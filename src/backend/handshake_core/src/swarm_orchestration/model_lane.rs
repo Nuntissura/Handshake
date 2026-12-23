@@ -21193,7 +21193,11 @@ mod profile_admission_tests {
     use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
     use crate::storage::surreal::{
         with_model_lane_operation, with_profile_admission_window, ContextCoordinationPurpose, ProjectedRow,
-        SurrealModelRegistryStore,
+        SurrealDatabase, SurrealModelRegistryStore,
+    };
+    use crate::storage::{
+        AccessMode, Database, EngineProfileSessionBindingV1, EntityRef, JobKind, JobMetrics, ModelSession,
+        ModelSessionState, NewAiJob, NewModelSession, SafetyMode, StorageError, StorageResult,
     };
     use crate::swarm_orchestration::ids::ModelInstanceId;
     use crate::swarm_orchestration::operator_chat::{OperatorChatLaneKind, OperatorChatSelection};
@@ -21203,6 +21207,10 @@ mod profile_admission_tests {
 
     const TRANSITION: &str = "launch_admission_transition";
     const TRANSITION_SCHEMA: &str = "hsk.operator_chat_launch_admission_transition@1";
+    const CHECKPOINT: &str = "recovery_checkpoint";
+    const HEAD_DENIED: &str = "model-lane recovery head authority or profile is not current";
+    const RECOVERY_DENIED: &str = "model-lane recovery membership authority denied";
+    const LANE_ENDED: &str = "ENGINE_PROFILE_SESSION_LANE_ENDED";
     /// How long one prepare, consume or attach may take.
     const STEP_LIMIT: Duration = Duration::from_secs(60);
 
@@ -21233,6 +21241,22 @@ mod profile_admission_tests {
             "{case}: refused as {refusal:?}: {}",
             error.message()
         );
+    }
+
+    /// Without a proven attachment, the watermark, a checkpoint and the recovery at the start of the backend
+    /// answer `HEAD_DENIED`; the recovery of one run by name answers `RECOVERY_DENIED`.
+    #[track_caller]
+    fn assert_not_attached<T: std::fmt::Debug>(outcome: ModelLaneResult<T>, denial: &str, case: &str) {
+        let error = outcome.expect_err(case).to_string();
+        assert!(error.contains(denial), "{case}: {error}");
+    }
+
+    #[track_caller]
+    fn assert_lane_ended(outcome: StorageResult<ModelSession>, case: &str) {
+        let Err(StorageError::Database(error)) = outcome else {
+            panic!("{case}: the database refuses the write: {outcome:?}");
+        };
+        assert!(error.contains(LANE_ENDED), "{case}: {error}");
     }
 
     fn finalizes(next: &str) -> bool {
@@ -21273,6 +21297,35 @@ mod profile_admission_tests {
             lane.startup_failure_ref = None;
             lane.reason_ref = None;
             lane
+        }
+    }
+
+    /// A checkpoint of the lane as it is now.
+    fn checkpoint_input(lane: &ModelLaneRecord, id: &str, head: i64) -> NewModelLaneRecoveryCheckpoint {
+        NewModelLaneRecoveryCheckpoint {
+            checkpoint_id: id.into(),
+            run_id: lane.run_id.clone(),
+            lane_id: Some(lane.lane_id.clone()),
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            lane_status: lane.status.clone(),
+            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+            last_event_ledger_seq: head,
+            last_message_id: None,
+            open_payload_refs: Vec::new(),
+            lease_id: None,
+            idempotency_scope: format!("recovery:{}", lane.run_id),
+            recovery_state: lane.recovery_state.clone(),
+            recovery_event_ref: None,
+            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+            work_packet_id: "WP-KERNEL-012".into(),
+            micro_task_id: "MT-172".into(),
+            task_board_id: lane.task_board_id.clone().expect("the lane names its task board"),
+            owner_session: lane.owner_session.clone(),
+            idempotency_key: format!("idem-{id}"),
+            created_at_utc: Utc::now().to_rfc3339(),
+            recovery_hint_ref: None,
+            diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
         }
     }
 
@@ -21627,6 +21680,10 @@ mod profile_admission_tests {
         }
 
         async fn recover(&self, run_id: &str) -> ModelLaneRecoveredRun {
+            self.try_recover(run_id).await.expect("recover the profile run")
+        }
+
+        async fn try_recover(&self, run_id: &str) -> ModelLaneResult<ModelLaneRecoveredRun> {
             Self::operation(&self.fixture, ResourceAction::Update, "model_lane.recovery.execute")
                 .await
                 .run_with_configured_registry(
@@ -21634,7 +21691,223 @@ mod profile_admission_tests {
                     self.store.recover_run_after_restart(run_id),
                 )
                 .await
-                .expect("recover the profile run")
+        }
+
+        /// The recovery of every run of this login, as after a restart.
+        async fn boot(&self) -> ModelLaneResult<Vec<ModelLaneRecoveredRun>> {
+            Self::operation(&self.fixture, ResourceAction::Update, "model_lane.recovery.execute")
+                .await
+                .run_with_configured_registry(
+                    self.fixture.capabilities.clone(),
+                    self.store.recover_restartable_runs_at_boot(),
+                )
+                .await
+        }
+
+        /// A profile run whose lane is saved and attached.
+        async fn attached(&self) -> (Admission, ModelLaneRecord) {
+            let mut admission = self.consumed(far_expiry()).await;
+            let lane = self.save_lane(&admission).await;
+            self.step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+                .await
+                .expect("attach the lane");
+            (admission, lane)
+        }
+
+        /// Another caller cancels the lane. The coordinator ends a lane through the same store call.
+        async fn cancel_lane(&self, lane: &ModelLaneRecord) -> ModelLaneRecord {
+            let ended = self
+                .created(self.store.record_lane_terminal_status(
+                    &lane.lane_id,
+                    ModelLaneStatus::Cancelled,
+                    "cancelled by another caller",
+                ))
+                .await
+                .expect("cancel the lane");
+            assert_eq!(ended.status, ModelLaneStatus::Cancelled);
+            assert_ne!(ended.event_ledger_event_id, lane.event_ledger_event_id, "the ending is a new event");
+            ended
+        }
+
+        async fn save_checkpoint(
+            &self,
+            lane: &ModelLaneRecord,
+            id: &str,
+            head: i64,
+        ) -> ModelLaneResult<ModelLaneRecoveryCheckpointRecord> {
+            self.created(self.store.record_recovery_checkpoint(checkpoint_input(lane, id, head))).await
+        }
+
+        async fn checkpoint_ids(&self, run_id: &str) -> Vec<String> {
+            let mut rows = self.authority(run_id).await;
+            rows.retain(|row| text(row, "record_kind") == CHECKPOINT);
+            let mut ids: Vec<_> = rows.iter().map(|row| text(row, "aggregate_id").to_owned()).collect();
+            ids.sort();
+            ids
+        }
+
+        /// One administrative write of stored state. `OPTION IMPORT` skips the events of the table.
+        async fn overwrite(&self, statement: &str, bindings: Value) {
+            self.fixture
+                .storage
+                .test_admin_query_bound(format!("OPTION IMPORT; {statement}"), bindings)
+                .await
+                .expect("reach the database")
+                .check()
+                .expect("overwrite the stored state");
+        }
+
+        /// Stores another state of the admission without the transition that would lead to it.
+        async fn overwrite_state(&self, admission: &Admission, generation: &Value, status: &Value) {
+            let state = self.stored(admission).await.state;
+            self.overwrite(
+                "UPDATE type::record('model_lane_profile_admission_state', $id) \
+                 SET generation = $generation, status = $status;",
+                json!({
+                    "id": state.record_id.key_string().expect("state key"),
+                    "generation": generation,
+                    "status": status,
+                }),
+            )
+            .await;
+            let state = self.stored(admission).await.state;
+            assert_eq!((&state.values["generation"], &state.values["status"]), (generation, status));
+        }
+
+        /// Stores another attachment in the row of the attaching transition and in its receipt, with the hash
+        /// that fits, so that only the comparison with the lane can refuse it.
+        async fn overwrite_attachment(&self, run_id: &str, event_id: &str) {
+            self.fixture
+                .storage
+                .test_rewrite_model_lane_record(TRANSITION, &format!("{run_id}:3"), |record| {
+                    record["attached_lane_event_id"] = json!(event_id);
+                })
+                .await
+                .expect("overwrite the attachment");
+        }
+
+        fn database(&self) -> SurrealDatabase {
+            SurrealDatabase::new(self.fixture.storage.clone())
+        }
+
+        /// One call on the model sessions as the signed-in user.
+        async fn session<T>(
+            &self,
+            operation: impl std::future::Future<Output = StorageResult<T>>,
+        ) -> StorageResult<T> {
+            self.created(async { Ok(operation.await) }).await.expect("authenticate the Workspace Create")
+        }
+
+        /// The session that every admission names as its parent. Its job makes it readable for the user.
+        async fn create_parent_session(&self) {
+            let database = self.database();
+            let job = database
+                .create_ai_job(NewAiJob {
+                    trace_id: Uuid::now_v7(),
+                    job_kind: JobKind::MicroTaskExecution,
+                    protocol_id: "micro_task_executor_v1".into(),
+                    profile_id: "micro_task_executor_v1".into(),
+                    capability_profile_id: "Coder".into(),
+                    access_mode: AccessMode::AnalysisOnly,
+                    safety_mode: SafetyMode::Normal,
+                    entity_refs: vec![EntityRef {
+                        entity_id: self.fixture.identity.workspace_id.clone(),
+                        entity_kind: "workspace".into(),
+                    }],
+                    planned_operations: Vec::new(),
+                    status_reason: "queued".into(),
+                    metrics: JobMetrics::zero(),
+                    job_inputs: None,
+                })
+                .await
+                .expect("create the job of the parent session");
+            database
+                .upsert_model_session(NewModelSession {
+                    engine_profile_binding: None,
+                    session_id: "admission-parent".into(),
+                    parent_session_id: None,
+                    spawn_depth: 0,
+                    state: ModelSessionState::Active,
+                    model_id: "admission-parent-model".into(),
+                    backend: "embedded".into(),
+                    parameter_class: "standard".into(),
+                    role: "CODER".into(),
+                    wp_id: Some("WP-KERNEL-012".into()),
+                    mt_id: Some("MT-172".into()),
+                    work_profile_id: None,
+                    execution_mode: "delegated".into(),
+                    memory_policy: "SESSION_SCOPED".into(),
+                    consent_receipt_id: None,
+                    capability_grants: Vec::new(),
+                    capability_token_ids: None,
+                    job_id: Some(job.job_id),
+                    checkpoint_artifact_id: None,
+                    last_checkpoint_at: None,
+                    checkpoint_count: 0,
+                    agent: None,
+                    purpose: None,
+                })
+                .await
+                .expect("create the parent session");
+        }
+
+        /// The model session of a profile launch, with the values that the launch service gives it.
+        async fn create_session(&self, admission: &Admission, lane: &ModelLaneRecord) -> StorageResult<ModelSession> {
+            let run = admission.prepared.run();
+            let snapshot = admission.selection.engine_profile.clone().expect("profile of the admission");
+            let declaration = admission.selection.engine_profile_session.clone().expect("declared session");
+            let database = self.database();
+            self.session(database.upsert_model_session(NewModelSession {
+                session_id: lane.model_session_id.clone(),
+                parent_session_id: Some(admission.selection.parent_session_id.clone()),
+                spawn_depth: declaration.spawn_depth,
+                state: ModelSessionState::Created,
+                model_id: snapshot.profile.model.id.clone(),
+                backend: lane.backend.clone(),
+                parameter_class: declaration.parameter_class.clone(),
+                role: lane.role.clone(),
+                wp_id: run.work_packet_id.clone(),
+                mt_id: run.micro_task_id.clone(),
+                work_profile_id: None,
+                execution_mode: declaration.execution_mode.clone(),
+                memory_policy: declaration.memory_policy.clone(),
+                consent_receipt_id: None,
+                capability_grants: Vec::new(),
+                capability_token_ids: None,
+                job_id: None,
+                checkpoint_artifact_id: None,
+                last_checkpoint_at: None,
+                checkpoint_count: 0,
+                agent: Some(admission.selection.owner_session.clone()),
+                purpose: Some("ordinary_engine_profile_one_shot".into()),
+                engine_profile_binding: Some(EngineProfileSessionBindingV1 {
+                    declaration,
+                    run_id: run.run_id.clone(),
+                    lane_id: lane.lane_id.clone(),
+                    scope: self.fixture.identity.exact.clone(),
+                    run_event_id: run.event_ledger_event_id.clone(),
+                    lane_event_id: lane.event_ledger_event_id.clone(),
+                    snapshot,
+                }),
+            }))
+            .await
+        }
+
+        async fn set_active(&self, session_id: &str) -> StorageResult<ModelSession> {
+            let database = self.database();
+            self.session(database.update_model_session_state(session_id, ModelSessionState::Active, None)).await
+        }
+
+        async fn close_session(&self, session_id: &str, state: ModelSessionState) -> StorageResult<ModelSession> {
+            let database = self.database();
+            let actor = format!("principal://{}", self.fixture.identity.exact.actor_principal_id.as_uuid());
+            self.session(database.close_model_session(session_id, state, "the lane has ended", &actor)).await
+        }
+
+        /// The stored session, read by the store owner. A write that a permission refuses raises no error.
+        async fn stored_session(&self, session_id: &str) -> StorageResult<Value> {
+            let session = self.database().get_model_session(session_id).await?;
+            Ok(serde_json::to_value(session).expect("session JSON"))
         }
 
         async fn head(&self, run_id: &str) -> ModelLaneResult<i64> {
@@ -21862,31 +22135,7 @@ mod profile_admission_tests {
         let run_id = admission.run_id().to_owned();
         let transitions = admissions.assert_history(&admission, &["consumed", "runtime_attached"]).await;
         let head = admissions.head(&run_id).await.expect("watermark of the attached run");
-        let input = NewModelLaneRecoveryCheckpoint {
-            checkpoint_id: "checkpoint-profile-run".into(),
-            run_id: run_id.clone(),
-            lane_id: Some(lane.lane_id.clone()),
-            session_id: lane.session_id.clone(),
-            model_session_id: lane.model_session_id.clone(),
-            lane_status: ModelLaneStatus::Ready,
-            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
-            last_event_ledger_seq: head,
-            last_message_id: None,
-            open_payload_refs: Vec::new(),
-            lease_id: None,
-            idempotency_scope: format!("recovery:{run_id}"),
-            recovery_state: ModelLaneRecoveryState::Restartable,
-            recovery_event_ref: None,
-            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
-            work_packet_id: "WP-KERNEL-012".into(),
-            micro_task_id: "MT-172".into(),
-            task_board_id: lane.task_board_id.clone().expect("the lane names its task board"),
-            owner_session: lane.owner_session.clone(),
-            idempotency_key: "idem-checkpoint-profile-run".into(),
-            created_at_utc: Utc::now().to_rfc3339(),
-            recovery_hint_ref: None,
-            diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
-        };
+        let input = checkpoint_input(&lane, "checkpoint-profile-run", head);
         let checkpoint = admissions
             .created(admissions.store.record_recovery_checkpoint(input))
             .await
@@ -21899,6 +22148,236 @@ mod profile_admission_tests {
         assert!(recovered.active_leases.is_empty() && recovered.reclaimable_lease_ids.is_empty());
         assert_eq!(admissions.recover(&run_id).await, recovered, "a second recovery finds the same");
         assert_eq!(admissions.stored(&admission).await, transitions, "recovery leaves the admission alone");
+        admissions.close().await;
+    }
+
+    /// Red when the end of the lane hides a checkpoint that was stored before, or refuses a later one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_ended_profile_run_keeps_its_checkpoints_and_takes_new_ones() {
+        let admissions = Admissions::open("admission-ended").await;
+        let (admission, lane) = admissions.attached().await;
+        let run_id = admission.run_id().to_owned();
+        let transitions = admissions.assert_history(&admission, &["consumed", "runtime_attached"]).await;
+        let head = admissions.head(&run_id).await.expect("watermark of the running lane");
+        let first = admissions
+            .save_checkpoint(&lane, "checkpoint-before-end", head)
+            .await
+            .expect("checkpoint the running lane");
+
+        let ended = admissions.cancel_lane(&lane).await;
+        let recovered = admissions.recover(&run_id).await;
+        assert_eq!(recovered.checkpoint, first, "the checkpoint from before the end stays readable");
+        assert_eq!(recovered.replay, admissions.replay(&run_id).await);
+        assert_eq!(recovered.replay.lanes, vec![ended.clone()], "the lane shows its end");
+        // This checkpoint was taken while the run could restart, so the start of the backend picks it up too.
+        assert_eq!(admissions.boot().await.expect("recover all runs"), vec![recovered]);
+
+        let head = admissions.head(&run_id).await.expect("watermark of the ended lane");
+        assert!(head > first.last_event_ledger_seq, "the end and the first checkpoint are later events");
+        let second = admissions
+            .save_checkpoint(&ended, "checkpoint-after-end", head)
+            .await
+            .expect("checkpoint the ended lane");
+        assert_eq!(admissions.checkpoint_ids(&run_id).await, ["checkpoint-after-end", "checkpoint-before-end"]);
+        let recovered = admissions.recover(&run_id).await;
+        assert_eq!(recovered.checkpoint, second, "recovery takes the latest checkpoint");
+        assert_eq!(recovered.replay.lanes, vec![ended]);
+        assert_eq!(admissions.boot().await.expect("recover all runs"), Vec::new(), "nothing left to restart");
+        assert_eq!(admissions.stored(&admission).await, transitions, "the admission stays as it was");
+        admissions.close().await;
+    }
+
+    /// Red when a run whose attachment names another event than the launch of its lane gets a checkpoint or is
+    /// recovered. The case of the ending event is the one that a comparison with the present lane would accept.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_foreign_or_forged_attachment_is_refused_on_a_running_and_an_ended_lane() {
+        let admissions = Admissions::open("admission-forged").await;
+        let (_, foreign) = admissions.attached().await;
+        let unknown = format!("evt-model-lane-{}", Uuid::now_v7());
+
+        // The attaching step itself: only the event of the running lane is accepted.
+        let mut admission = admissions.consumed(far_expiry()).await;
+        let lane = admissions.save_lane(&admission).await;
+        let before = admissions.assert_history(&admission, &["consumed"]).await;
+        for (case, event_id) in [("foreign", &foreign.event_ledger_event_id), ("unknown", &unknown)] {
+            let outcome = admissions.step(&mut admission, "runtime_attached", Some(event_id)).await;
+            assert_refused(outcome, Refusal::Receipt, case);
+            assert_eq!(admissions.stored(&admission).await, before, "attach the {case} event");
+        }
+        admissions
+            .step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+            .await
+            .expect("attach the lane's own event");
+
+        // A stored attachment that no writer would accept, first with the running lane, then with the ended one.
+        let run_id = admission.run_id().to_owned();
+        let head = admissions.head(&run_id).await.expect("watermark of the running lane");
+        admissions.save_checkpoint(&lane, "checkpoint-running", head).await.expect("checkpoint the running lane");
+        let mut current = lane.clone();
+        for phase in ["running", "ended"] {
+            let mut forged = vec![("foreign", foreign.event_ledger_event_id.clone()), ("unknown", unknown.clone())];
+            if phase == "ended" {
+                current = admissions.cancel_lane(&lane).await;
+                forged.push(("ending", current.event_ledger_event_id.clone()));
+            }
+            let head = admissions.head(&run_id).await.expect("watermark with the true attachment");
+            let stored = admissions.checkpoint_ids(&run_id).await;
+            for (kind, event_id) in forged {
+                let case = format!("{phase} lane, {kind} event");
+                admissions.overwrite_attachment(&run_id, &event_id).await;
+                let id = format!("checkpoint-{phase}-{kind}");
+                assert_not_attached(admissions.save_checkpoint(&current, &id, head).await, HEAD_DENIED, &case);
+                assert_not_attached(admissions.try_recover(&run_id).await, RECOVERY_DENIED, &case);
+                assert_eq!(admissions.checkpoint_ids(&run_id).await, stored, "{case}: nothing was stored");
+            }
+            // The same overwriting with the true event is accepted, so each refusal came from the event.
+            admissions.overwrite_attachment(&run_id, &lane.event_ledger_event_id).await;
+            let checkpoint = admissions
+                .save_checkpoint(&current, &format!("checkpoint-{phase}-true"), head)
+                .await
+                .unwrap_or_else(|error| panic!("{phase} lane, true event: {error}"));
+            assert_eq!(admissions.recover(&run_id).await.checkpoint, checkpoint, "{phase} lane");
+        }
+        admissions.close().await;
+    }
+
+    /// Red when a profile run that never attached a runtime stops the recovery of the other runs, or when it is
+    /// recovered itself or changed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn boot_recovery_passes_over_profile_runs_that_never_attached() {
+        let admissions = Admissions::open("admission-boot").await;
+        // Still open when the backend stopped: before the start, during it, and just before the attachment.
+        let staged = admissions.stage(far_expiry()).await;
+        let consumed = admissions.consumed(far_expiry()).await;
+        let saved = admissions.consumed(far_expiry()).await;
+        admissions.save_lane(&saved).await;
+        // Closed by their owner.
+        let mut cancelled = admissions.stage(far_expiry()).await;
+        admissions.step(&mut cancelled, "cancelled", None).await.expect("cancel the staged admission");
+        let mut failed = admissions.consumed(far_expiry()).await;
+        admissions.step(&mut failed, "failed", None).await.expect("fail the consumed admission");
+        let unattached = [staged, consumed, saved, cancelled, failed];
+
+        let (admission, lane) = admissions.attached().await;
+        let head = admissions.head(admission.run_id()).await.expect("watermark of the attached run");
+        let checkpoint = admissions
+            .save_checkpoint(&lane, "checkpoint-normal", head)
+            .await
+            .expect("checkpoint the normal run");
+
+        let mut before = Vec::new();
+        for admission in &unattached {
+            before.push((admissions.stored(admission).await, admissions.authority(admission.run_id()).await));
+        }
+        let recovered = admissions.boot().await.expect("the unattached runs do not stop the recovery");
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].checkpoint, checkpoint);
+        assert_eq!(recovered[0].replay.lanes, vec![lane]);
+        for (admission, before) in unattached.iter().zip(before) {
+            let after = (admissions.stored(admission).await, admissions.authority(admission.run_id()).await);
+            assert_eq!(after, before, "the run that was passed over is unchanged");
+            // Asked for by name, the same run is an error and not an empty answer.
+            let by_name = admissions.try_recover(admission.run_id()).await;
+            assert_not_attached(by_name, RECOVERY_DENIED, "an unattached run by name");
+        }
+        admissions.close().await;
+    }
+
+    /// Red when boot recovery passes over a run whose stored proof is damaged: an attached run with a false hash
+    /// or a foreign receipt, or an unattached one whose state was changed without the transition for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn boot_recovery_fails_on_a_damaged_attachment_or_admission_state() {
+        const SET_HASH: &str = "UPDATE type::record('kernel_event_ledger', $id) SET payload_hash = $hash;";
+        let admissions = Admissions::open("admission-damaged").await;
+        let (attached, lane) = admissions.attached().await;
+        let head = admissions.head(attached.run_id()).await.expect("watermark of the attached run");
+        admissions.save_checkpoint(&lane, "checkpoint-damaged", head).await.expect("checkpoint the attached run");
+        let staged = admissions.stage(far_expiry()).await;
+        let consumed = admissions.consumed(far_expiry()).await;
+        let intact = admissions.boot().await.expect("boot recovery of intact runs");
+        assert_eq!(intact.len(), 1);
+
+        let receipt = &admissions.stored(&attached).await.receipts[1];
+        let event_id = receipt.record_id.key_string().expect("receipt key");
+        let hash = text(receipt, "payload_hash");
+        admissions.overwrite(SET_HASH, json!({"id": event_id, "hash": "0".repeat(64)})).await;
+        assert_not_attached(admissions.boot().await, HEAD_DENIED, "a false hash on the attachment");
+        admissions.overwrite(SET_HASH, json!({"id": event_id, "hash": hash})).await;
+        assert_eq!(admissions.boot().await.expect("the true hash is back"), intact);
+
+        let storage = &admissions.fixture.storage;
+        storage.test_set_receipt_principal(event_id, &Uuid::now_v7().to_string()).await.expect("foreign receipt");
+        assert_not_attached(admissions.boot().await, HEAD_DENIED, "a foreign receipt on the attachment");
+        let principal = &admissions.fixture.identity.principal_id;
+        storage.test_set_receipt_principal(event_id, principal).await.expect("restore the receipt");
+        assert_eq!(admissions.boot().await.expect("the own receipt is back"), intact);
+
+        for (admission, generation, status) in [
+            (&staged, 1, "cancelled"),
+            (&staged, 2, "consumed"),
+            (&consumed, 1, "staged"),
+            (&consumed, 2, "failed"),
+            (&consumed, 3, "failed"),
+        ] {
+            let case = format!("generation {generation} as {status} without its transition");
+            let before = admissions.stored(admission).await;
+            admissions.overwrite_state(admission, &json!(generation), &json!(status)).await;
+            assert_not_attached(admissions.boot().await, HEAD_DENIED, &case);
+            let state = &before.state.values;
+            admissions.overwrite_state(admission, &state["generation"], &state["status"]).await;
+            assert_eq!(admissions.stored(admission).await, before, "{case}: restored");
+            assert_eq!(admissions.boot().await.expect("the true state is back"), intact, "{case}: restored");
+        }
+        admissions.close().await;
+    }
+
+    /// Red when the model session of a lane that another caller has ended cannot be closed, or when the database
+    /// accepts any other write for such a lane: a new session, its start, or a change that leaves it active.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_model_session_of_an_ended_lane_can_only_be_closed() {
+        let admissions = Admissions::open("admission-session").await;
+        admissions.create_parent_session().await;
+        for state in [ModelSessionState::Failed, ModelSessionState::Cancelled, ModelSessionState::Completed] {
+            let (admission, lane) = admissions.attached().await;
+            let session_id = &lane.model_session_id;
+            admissions.create_session(&admission, &lane).await.expect("create the session of the running lane");
+            let active = admissions.set_active(session_id).await.expect("start the session of the running lane");
+            assert_eq!(active.state, ModelSessionState::Active);
+            admissions.cancel_lane(&lane).await;
+
+            let before = admissions.stored_session(session_id).await.expect("the active session");
+            assert_lane_ended(admissions.set_active(session_id).await, "a change that leaves the session active");
+            assert_eq!(admissions.stored_session(session_id).await.expect("the active session"), before);
+
+            let closed = admissions
+                .close_session(session_id, state.clone())
+                .await
+                .unwrap_or_else(|error| panic!("close the session as {state:?}: {error}"));
+            assert_eq!(closed.state, state);
+            assert_eq!(closed.close_reason.as_deref(), Some("the lane has ended"));
+            assert!(closed.closed_at.is_some() && closed.closed_by_actor.is_some());
+            let closed = serde_json::to_value(closed).expect("session JSON");
+            assert_eq!(admissions.stored_session(session_id).await.expect("the closed session"), closed);
+        }
+
+        let (admission, lane) = admissions.attached().await;
+        let session_id = &lane.model_session_id;
+        admissions.create_session(&admission, &lane).await.expect("create the session of the running lane");
+        admissions.cancel_lane(&lane).await;
+        let before = admissions.stored_session(session_id).await.expect("the created session");
+        assert_lane_ended(admissions.set_active(session_id).await, "start the session");
+        assert_eq!(admissions.stored_session(session_id).await.expect("the created session"), before);
+        let closed = admissions
+            .close_session(session_id, ModelSessionState::Cancelled)
+            .await
+            .expect("close a session that never started");
+        assert_eq!(closed.state, ModelSessionState::Cancelled);
+
+        let (admission, lane) = admissions.attached().await;
+        admissions.cancel_lane(&lane).await;
+        assert_lane_ended(admissions.create_session(&admission, &lane).await, "create a session");
+        let missing = admissions.stored_session(&lane.model_session_id).await;
+        assert!(matches!(missing, Err(StorageError::NotFound(_))), "no session was stored: {missing:?}");
         admissions.close().await;
     }
 }

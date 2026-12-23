@@ -50,9 +50,9 @@ use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneCleanupReceiptInspection, ModelLaneCloudConsentReceiptStatus,
     ModelLaneCloudConsentScope, ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus,
     ModelLaneCloudRetentionPolicy, ModelLaneError, ModelLaneKind, ModelLaneProviderKind,
-    ModelLaneRecord, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore,
-    NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan, NewModelLaneSelectionAudit,
-    RuntimeBinding,
+    ModelLaneRecord, ModelLaneRecoveryStatus, ModelLaneReplay, ModelLaneRunRecord, ModelLaneStatus,
+    ModelLaneStore, NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
+    NewModelLaneRecoveryCheckpoint, NewModelLaneSelectionAudit, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
     ModelLaneCaptureRecorder, OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
@@ -5650,6 +5650,42 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
         bound_lane_event, lane.event_ledger_event_id,
         "ending the session replaced the launch event the close depends on"
     );
+
+    // The ended run still takes a recovery checkpoint.
+    let head = create
+        .run(store.test_recovery_run_high_watermark(&run_id))
+        .await
+        .expect("event watermark of the ended profile run");
+    let checkpoint = create
+        .run(store.record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
+            checkpoint_id: format!("checkpoint-{label}"),
+            run_id: run_id.clone(),
+            lane_id: Some(lane_id.clone()),
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            lane_status: lane.status.clone(),
+            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+            last_event_ledger_seq: head,
+            last_message_id: None,
+            open_payload_refs: Vec::new(),
+            lease_id: None,
+            idempotency_scope: format!("recovery:{run_id}"),
+            recovery_state: lane.recovery_state.clone(),
+            recovery_event_ref: None,
+            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+            work_packet_id: WP_ID.to_owned(),
+            micro_task_id: MT_ID.to_owned(),
+            task_board_id: lane.task_board_id.clone().expect("the lane names its task board"),
+            owner_session: lane.owner_session.clone(),
+            idempotency_key: format!("idem-checkpoint-{label}"),
+            created_at_utc: Utc::now().to_rfc3339(),
+            recovery_hint_ref: None,
+            diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
+        }))
+        .await
+        .expect("checkpoint the ended profile run");
+    assert_eq!(checkpoint.lane_status, lane_status);
+    assert_eq!(checkpoint.last_event_ledger_seq, head);
     assert_eq!(harness.coordinator.live_session_count(), 0);
 
     flush_durable(&mut harness, "profile turn process lifecycle").await;
