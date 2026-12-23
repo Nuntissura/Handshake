@@ -63021,5 +63021,18 @@
       "a stage with an API key is refused",
       "an approval alone starts nothing until N8"
     ]
+  },
+  "host_lead_20261223_watcher_part_e_schema": {
+    "recorded_at_utc": "2026-12-23T13:01:56.786695+00:00",
+    "by": "abdb3223ddf00424f",
+    "rights_part_e_would_give": [
+      "a later login of the same person reads the custodian, verifier and START of a watcher whose end is proven",
+      "that login creates the ledger rows report imported and watcher retired",
+      "that login sets retired_at on the verifier of that watcher"
+    ],
+    "decision": "left out until the Operator answers; no unused schema is added",
+    "timing": "a yes before the pins goes into the same round, a later yes costs one more round of pins",
+    "g_and_h2": "no schema text",
+    "pins": "only after part c is read"
   }
 }
