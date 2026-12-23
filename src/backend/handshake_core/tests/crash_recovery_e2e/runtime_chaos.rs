@@ -18,14 +18,13 @@ use handshake_core::{
         KillError, LedgerEvent, ProcessLedgerError, ProcessLedgerStore, ProcessStop,
         ReclaimKillOperationStatus, ScopedKillOutcome, ScopedReclaim, ScopedReclaimProcessStore,
         ScopedReclaimStopReservation, ScopedReclaimStopWriter, ScopedReclaimTrigger,
-        ScopedSandboxKill, SurrealProcessLedgerStore,
+        ScopedSandboxKill,
     },
     session_checkpoint::ResumeReport,
     storage::surreal::{
-        bootstrap_production_schemas, RowFilter, SurrealStorage, SurrealStorageConfig,
-        SurrealStorageError,
+        bootstrap_production_schemas, RowFilter, SurrealProcessLedgerStore, SurrealStorage,
+        SurrealStorageConfig, SurrealStorageError,
     },
-    storage::Database,
 };
 use surrealdb::types::SurrealValue;
 
@@ -332,6 +331,7 @@ async fn close_reaped_child_process(
     assert!(process.stopped_at.is_some());
 }
 
+/// The older unscoped store on purpose: only it implements `RestartReclaimStore`.
 struct ObservedReclaimStore {
     inner: handshake_core::process_ledger::SurrealProcessLedgerStore,
     storage: SurrealStorage,
