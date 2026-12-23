@@ -393,6 +393,7 @@ async fn scoped_set_swarm_max_concurrent(
 async fn scoped_enumerate_models(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     let store = operator_chat_store(&state)?;
@@ -400,11 +401,40 @@ async fn scoped_enumerate_models(
         store.surreal_storage().clone(),
     ).list_engine_profiles(scope.exact()).await;
     let mut inventory = enumerate_inventory(&state).await;
+    keep_sessions_of_the_workspace(
+        &mut inventory.sessions, store.surreal_storage(), caller.record_user_scope, scope.exact(),
+    ).await?;
     add_engine_profiles(&mut inventory, state.catalog.as_deref(), profiles);
     if let Some(service) = state.launch_service.as_ref() {
         inventory.running_sessions = service.running_sessions(scope.exact());
     }
     Ok(Json(json!(inventory)))
+}
+
+/// The registry holds the model sessions of the whole program. Keeps those that `caller` may read and that
+/// belong to the open workspace.
+async fn keep_sessions_of_the_workspace(
+    sessions: &mut Vec<OperatorChatSessionRow>,
+    surreal: &crate::storage::surreal::SurrealStorage,
+    caller: crate::storage::surreal::resource_authority::RecordUserScope,
+    scope: &ExactResourceScopeAttribution,
+) -> Result<(), ApiError> {
+    let listed = sessions.iter().map(|row| row.session_id.clone()).collect();
+    let database = crate::storage::surreal::SurrealDatabase::new(surreal.clone());
+    let kept = match surreal
+        .with_record_user_scope(
+            caller.clone(),
+            database.model_sessions_of_workspace(scope.workspace_id.as_str(), listed),
+        )
+        .await
+    {
+        Ok(kept) => kept,
+        Err(error) => return Err(crate::api::authority::read_refusal_or_fault(
+            surreal, &caller, "operator_chat.model_sessions", &error,
+        ).await),
+    };
+    sessions.retain(|row| kept.contains(&row.session_id));
+    Ok(())
 }
 
 /// Puts the engine profiles in front of the loaded models. A model without a profile stays in the

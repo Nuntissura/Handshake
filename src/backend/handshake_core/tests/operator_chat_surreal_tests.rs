@@ -5608,6 +5608,15 @@ async fn create_job_session(
     session_id: &str,
     parent_session_id: Option<&str>,
 ) -> ModelSession {
+    create_workspace_session(storage, &fixture.identity.workspace_id, session_id, parent_session_id).await
+}
+
+async fn create_workspace_session(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    session_id: &str,
+    parent_session_id: Option<&str>,
+) -> ModelSession {
     let database = SurrealDatabase::new(storage.clone());
     let job = database
         .create_ai_job(NewAiJob {
@@ -5619,7 +5628,7 @@ async fn create_job_session(
             access_mode: AccessMode::AnalysisOnly,
             safety_mode: SafetyMode::Normal,
             entity_refs: vec![EntityRef {
-                entity_id: fixture.identity.workspace_id.clone(),
+                entity_id: workspace_id.to_owned(),
                 entity_kind: "workspace".to_owned(),
             }],
             planned_operations: Vec::new(),
@@ -6746,7 +6755,7 @@ fn mounted_chat(
 
 /// The parent of a chat can be active while the signed-in user may not read its row. The launch
 /// route then refuses a chat before it stores or loads anything. With a parent of the user's own
-/// workspace the same request completes.
+/// workspace the same request completes. The model list names the sessions of the open workspace only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before_loading() {
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
@@ -6766,18 +6775,40 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
     register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
     register_work_profile(&storage, &fixture, binding.token(), &snapshot).await;
 
+    let elsewhere = AuthenticatedModelLaneTestOperation::create_workspace(
+        &storage,
+        &fixture.identity.session_token,
+        &channel_binding_hash,
+        handshake_core::storage::NewWorkspace {
+            name: "another workspace of the same person".to_owned(),
+        },
+    )
+    .await
+    .expect("create another workspace")
+    .id;
     let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
-    for (account, parent, child) in [
-        (&foreign, "foreign-parent", "foreign-child"),
-        (&fixture, "own-parent", "own-child"),
+    for (workspace, parent, child) in [
+        (&foreign.identity.workspace_id, "foreign-parent", "foreign-child"),
+        (&elsewhere, "elsewhere-parent", "elsewhere-child"),
+        (&fixture.identity.workspace_id, "own-parent", "own-child"),
     ] {
         registry
-            .upsert_session(create_job_session(&storage, account, parent, None).await)
+            .upsert_session(create_workspace_session(&storage, workspace, parent, None).await)
             .await;
         registry
-            .upsert_session(create_job_session(&storage, account, child, Some(parent)).await)
+            .upsert_session(create_workspace_session(&storage, workspace, child, Some(parent)).await)
             .await;
     }
+    fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read")
+        .run(async {
+            Ok(SurrealDatabase::new(storage.clone()).get_model_session("elsewhere-child").await)
+        })
+        .await
+        .expect("authenticate Workspace Read")
+        .expect("the person may read the session of the other workspace");
 
     let store = fixture.store();
     let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
@@ -6789,6 +6820,24 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
         process_store.clone(),
     );
     let router = mounted_chat(&storage, &fixture, catalog, registry, harness.service.clone());
+    let (status, models) = send_as_owner(
+        &router,
+        &fixture,
+        binding.token(),
+        "GET",
+        "/operator-chat/models",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{models}");
+    let listed = models["sessions"].as_array().expect("sessions array").iter()
+        .map(|row| json!([row["session_id"], row["parent_session_id"], row["status"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        listed,
+        [json!(["own-child", "own-parent", "available"]), json!(["own-parent", null, "unavailable"])]
+    );
+
     let launch = |owner: &'static str| {
         send_as_owner(
             &router,

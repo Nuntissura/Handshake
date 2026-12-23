@@ -766,6 +766,49 @@ impl SurrealDatabase {
         .await
     }
 
+    /// Those of `session_ids` that the login in effect may read and that belong to `workspace_id`: by their job, or,
+    /// for a session with an engine profile, which has no job, by the scope that it was started in. An unknown
+    /// session is left out like any other.
+    pub(crate) async fn model_sessions_of_workspace(
+        &self,
+        workspace_id: &str,
+        session_ids: Vec<String>,
+    ) -> StorageResult<Vec<String>> {
+        #[derive(SurrealValue)]
+        struct ListedSessions {
+            listed_sessions: Vec<RecordId>,
+            workspace_id: String,
+        }
+        if session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let bindings = ListedSessions {
+            listed_sessions: session_ids
+                .into_iter()
+                .map(|session_id| RecordId::new("model_sessions", session_id))
+                .collect(),
+            workspace_id: workspace_id.to_owned(),
+        };
+        // The purpose with which a login reads a single model session.
+        super::with_model_lane_operation(
+            super::ContextCoordinationPurpose::SourceRead,
+            self.storage.with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT VALUE record::id(id) FROM $listed_sessions \
+                             WHERE fn::mt154_job_workspace(job_id.entity_refs, job_id.job_inputs) = $workspace_id \
+                                OR (job_id = NONE AND engine_profile_binding.scope.workspace_id = $workspace_id);",
+                            bindings,
+                        )
+                        .await
+                })
+            }),
+        )
+        .await
+        .map_err(StorageError::from)
+    }
+
     /// Test-support replay seam (MT-150): runs the REAL guarded block update with an explicit,
     /// caller-held request identity, so a proof can submit one exact request twice (the
     /// production retry shape) and prove the receipt is reused, or resubmit the same identity
