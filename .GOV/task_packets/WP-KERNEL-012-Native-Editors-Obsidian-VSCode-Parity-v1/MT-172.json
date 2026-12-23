@@ -54881,5 +54881,69 @@
       "166: v2 needed"
     ],
     "push": "no"
+  },
+  "host_lead_20261223_commit_releases_8_and_9a_done": {
+    "recorded_at_utc": "2026-12-23T07:36:50.971187+00:00",
+    "by": "af7b957f013b5deab, checked by the host lead",
+    "head": "2f368984aa681fda262f07d74f648515b8e366f9",
+    "tree": "8b58a7f60dd7110a73f5e67b68b40366b1490974",
+    "commits_after_a26f58ef": 33,
+    "pushed": false
+  },
+  "host_lead_20261223_reviews_sixty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T07:36:50.971187+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "mounts-3": "GO",
+      "mounts-4": "GO"
+    },
+    "a7712e22ec5e7484e": {
+      "81a-v2": "CHANGE: channel token named wrongly in the rights text, hidden message not named, llm/mod.rs 603 missed"
+    },
+    "a37e1919321a7c901": {
+      "164-v3": "text confirmed"
+    },
+    "both_reviewers_have_accepted": [
+      "mounts-3",
+      "mounts-4"
+    ],
+    "open": [
+      "81a-v3",
+      "166-v2",
+      "170"
+    ],
+    "lost_proof_before_the_mounts": [
+      "three tests of the session run ledger: migration, replay by aggregate, divergent duplicate",
+      "two direct refusals of the database in the ingestion policy test",
+      "ledger decorator attached methods, ordered as 168"
+    ]
+  },
+  "host_lead_20261223_exceptions_turned_into_repairs": {
+    "recorded_at_utc": "2026-12-23T07:36:50.971187+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/doubtful-rows-repair.tsv",
+    "state": "12 of 55 rows judged",
+    "repairs": {
+      "172": "Candle: release the model lock when generation is finished",
+      "173": "open START rows without a session can be closed",
+      "174": "a full ledger queue is no longer answered as success by the remaining callers",
+      "175": "hidden message in the replay and artifact row of the own session, schema, after 166",
+      "176": "push_yjs_update writes event and update in one transaction",
+      "177": "a recorded kill without an answer is not counted as a proven end"
+    },
+    "path_exception_176": {
+      "file": "src/backend/handshake_core/src/storage/surreal/kernel_crdt_store.rs",
+      "only": "the transaction of push_yjs_update",
+      "why": "AC-5 of WP-1 MT-018, a source contract of MT-172, demands one transaction",
+      "authority": "delegation of 2026-12-21 as for the other exceptions, needs the explicit yes of the Operator; the list grows from 29 to 30"
+    },
+    "not_taken": "distillation/peft_pipeline.rs stays outside and is named as a rest of 174",
+    "stay_exceptions_or_operator_questions": {
+      "8": "no route gives a usable consent for a CLI step",
+      "15": "a used-up event number cannot be told from a removed event",
+      "16": "a stored denial contradicts an existing test; origin of that test is being looked up",
+      "18": "MT-020 AC-5 needs new wording",
+      "19": "nothing in the product writes a recovery checkpoint; how it was at 98efa4d0 is being looked up"
+    }
   }
 }
