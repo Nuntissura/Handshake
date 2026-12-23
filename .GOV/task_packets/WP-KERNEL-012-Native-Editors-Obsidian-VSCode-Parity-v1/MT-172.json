@@ -48835,5 +48835,24 @@
       "workspace_lease_limit"
     ],
     "workflow_model_swap": "EXCEPTION REQUESTED, not repaired: the last way that worked went with llm/ollama.rs, whose removal the Operator ordered (operator_decisions_20261127_mt172_unblock, decision 3). That record does not say that the swap was lost with it, so it is named to the Operator and the final validator in those words."
+  },
+  "host_lead_20261223_patch_86_draft_3": {
+    "recorded_at_utc": "2026-12-23T04:29:52.199538+00:00",
+    "refines": "host_lead_20261223_reviews_86_88_first_round",
+    "author": "aae5c5a0251ecda21",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/86-draft-3-ended-profile-lanes.patch",
+      "sha256": "6b07f313f341cd086965a00824e8ad17b53ccd2c03ee6aaef4a85f302ecdb26a"
+    },
+    "base": "daa3a90297b7d6b43418463a770c45e04157576b",
+    "tree": "1e57e672f305693c9b5e0d6373d98eac0b520fe2",
+    "verified_by": "host lead: hash and tree reproduced, difference to draft 2 read",
+    "changes": [
+      "the three old refusal texts are back unchanged",
+      "log and comments: its launch admission never reached runtime_attached",
+      "an ended lane must be the planned lane of the run"
+    ],
+    "tests": "86b by a672583dc5aa3fd19, second version follows on this tree",
+    "state": "difference in review by both reviewers; probe 11 before commit"
   }
 }
