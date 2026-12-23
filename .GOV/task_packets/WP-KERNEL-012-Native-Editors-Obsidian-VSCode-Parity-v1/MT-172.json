@@ -52739,5 +52739,38 @@
     },
     "145": "all 517 pinned terms are present with 138 and 138b",
     "ordered": "a6b0cac3c7533c6be reads all patches after tree f01cb7df only for compile faults, because the running check does not contain them"
+  },
+  "host_lead_20261223_gap_read_j": {
+    "recorded_at_utc": "2026-12-23T06:46:02.621583+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-j.tsv 090d56bb31f68889c5e72ee847376b52d76148b3b006fef5c56e552df4ff9f5a",
+    "reader": "a37e1919321a7c901",
+    "basis": "source reading only",
+    "rows": {
+      "NO_LOSS": 19,
+      "KNOWN": 11,
+      "LOSS": 3,
+      "PROTECTION": 2
+    },
+    "losses": {
+      "APPLY_EVENT_BATCH": "a STOP of the process's own owner is refused and dropped while a reclaim claim stands on the row, also an expired one; blocks; patch 156 ordered",
+      "RESOLVE_KILL_SUCCEEDED": "recorded_at_unix_ms of the last kill is no longer stored; patch 156",
+      "run_spec_router_job": "the recorder event of a model call is written only after a successful publication; joins the open SpecRouter condition of MT-174"
+    },
+    "corrects": "gap-read-g.tsv rows for these three"
+  },
+  "host_lead_20261223_reviews_forty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T06:46:02.621583+00:00",
+    "reviewer": "a37e1919321a7c901",
+    "basis": "source reading only",
+    "GO": [
+      "106b-v2",
+      "136-v3"
+    ],
+    "both_reviewers_have_accepted": [
+      "106b-v2"
+    ],
+    "138b": "two corrections, 138b-v2 ordered",
+    "136-v3_open": "af19d44964f4edc04",
+    "limit": "a store fault in the login step or in get_document still answers as a denial"
   }
 }
