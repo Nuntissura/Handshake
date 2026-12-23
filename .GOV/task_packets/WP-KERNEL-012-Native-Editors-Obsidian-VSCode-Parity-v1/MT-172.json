@@ -65428,5 +65428,52 @@
     "ordered": "ac958711ea80ac78b traces the first four to a route and a login, and to a test of the round that makes the write",
     "probe_25": "waits now only for the GO of a6addd25ecae27ab8 and the end of the compile checks",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_clear_screens_decision": {
+    "recorded_at_utc": "2026-12-23T14:34:01.981027+00:00",
+    "direction": "operator_direction_20261223_clear_screens",
+    "reading_and_proposal": "r52/closeout-drafts/ui-what-must-be-checked.md 216367b72c7d571075c28fab150028121177a6e5631c18ee8e48a96702d3dfa0",
+    "decisions": "r52/closeout-drafts/ui-decisions.md 2ad8dee4efa05c579ae41bd8b0845a275b502553ccfeeab9a30ad0def84d016d",
+    "taken": "a1 to a11, b1, b2, b3, b4, b6, b7, b8",
+    "not_taken": "b5 until the trial copy shows whether saving a new document fails; group (c) stays with its owners",
+    "path_exception": {
+      "files": [
+        "src/frontend/handshake_native/src/operator_chat_pane.rs",
+        "src/frontend/handshake_native/src/backend_client.rs",
+        "src/frontend/handshake_native/src/waiting_items.rs",
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/lib.rs",
+        "src/frontend/handshake_native/src/internal_diagnostics.rs",
+        "src/frontend/handshake_native/src/diagnostics/panel.rs",
+        "src/frontend/handshake_native/src/settings_dialog.rs",
+        "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+        "src/frontend/handshake_native/src/pane_registry.rs",
+        "src/frontend/handshake_native/src/local_account.rs",
+        "src/frontend/handshake_native/src/fems/memory_proposal.rs",
+        "src/frontend/handshake_native/src/manual_content_editors.rs"
+      ],
+      "tests": "the native screen tests that hold a changed text, and one new test for each new card",
+      "reason": "the Operator ordered clear screens for what must be checked; the decisions belong to functions MT-172 repairs, and today two of the four have no screen",
+      "authority": "the direction of the Operator and the delegation of host_lead decisions; the files are named to the Operator with the final list"
+    },
+    "authors": {
+      "ui-1": "a3a61f433a76b1283",
+      "ui-2": "a37e1919321a7c901",
+      "ui-3": "a2539380c15b9591e",
+      "ui-4": "aae5c5a0251ecda21"
+    },
+    "reviewers": {
+      "native code": "a7712e22ec5e7484e",
+      "ui-1 code": "ac958711ea80ac78b",
+      "rights": "af19d44964f4edc04"
+    },
+    "not_clear_before": "the host lead and a reviewer who wrote none of it opened real pictures from the built app"
+  },
+  "host_lead_20261223_projection_trial_98327cec": {
+    "recorded_at_utc": "2026-12-23T14:34:01.981027+00:00",
+    "by": "af7b957f013b5deab, by reading and text checks",
+    "numbers": "4650 fields and 943 indexes, 472 and 199 declarations, 181 functions",
+    "draft": "closeout-work/drafts/DRAFT-counts-4650-943-of-the-production-schema.patch e2a9843d77f0093b2eebb04fd6b14f3f63cf3fab3256d14d9fc731ba2d606ea6, void if schema text changes again",
+    "list": "199 changes, no new rule; no pin set"
   }
 }
