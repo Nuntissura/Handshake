@@ -45520,5 +45520,12 @@
       "61b": "live sibling, concurrent launches, negative guards, recovery receipts, artifact row, unapplied proposal",
       "61c": "the other eight"
     }
+  },
+  "operator_hold_20261223_gaming_ended": {
+    "recorded_at_utc": "2026-12-23T02:21:28.859020+00:00",
+    "refines": "operator_hold_20261223_gaming",
+    "operator_words": "done with gaming",
+    "effect": "The hold on builds, tests, probes, simulation and heavy load has ended. Every build and test still needs its own release by the host lead; one build per disk; six fresh queue samples before each step.",
+    "next": "Full compile check on c2 head ad048915b027f4a0a0e8248ab94d8fb2df6862b4, before patches 56, 58 to 61, because nothing after 9fdfdb62 has been compiled. It is no B7 and no proof for the final head."
   }
 }
