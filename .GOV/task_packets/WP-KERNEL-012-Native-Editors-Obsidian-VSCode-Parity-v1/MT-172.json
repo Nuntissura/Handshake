@@ -46804,5 +46804,30 @@
     "author": "aae5c5a0251ecda21",
     "reviewer": "a7712e22ec5e7484e",
     "open_condition": "the manual page editor-preferences-surface (seed.rs, page_editor_preferences) is not called by seed_corpus, so nobody can read it; owner UNASSIGNED, not repaired here"
+  },
+  "host_lead_20261223_ended_lanes_unreadable": {
+    "recorded_at_utc": "2026-12-23T03:17:32.405179+00:00",
+    "refines": "host_lead_20261223_promotion_path_second_reading",
+    "found_by": "af7b957f013b5deab; the same gap was named independently by a6b0cac3c7533c6be",
+    "verified_by": "host lead: model_lane_schema.surql 548-558, 2697-2701, 2713-2738 and 964-974, schema.surql 10571-10574",
+    "status": "source reading, not run",
+    "finding": "An ended lane is stored as version 2 and a restarted one as version 3. Only source_read, routing_diagnostics_read, routing_transition, lane_create and cloud_consent_revocation can read such a lane. Recovery and the recording of a recovery checkpoint cannot.",
+    "effect": [
+      "recovery of a run succeeds but the ended or restarted lane is silently missing from it",
+      "recovery is refused when a CRDT-bound message or an expired lease names an ended lane",
+      "a checkpoint that names an ended or restarted lane cannot be recorded"
+    ],
+    "origin": "MT-172's own work: the closed lists came with f96d076e, 2d8fde74 and e46d017c",
+    "decision": "BLOCKING: it breaks the durability protection of AC1. Patch 78 by af7b957f013b5deab after 75, for every purpose that a6b0cac3's table names as reached in normal use; read only, always with the checked receipt of the lane, no wider write.",
+    "ownership": "af7b957f013b5deab alone changes lane_create_receipt 548-558, source_identity 2697-2701 and schema.surql 10571-10580, also for navigation_read; aae5c5a0251ecda21 stays out of them in 77 and says what navigation needs there",
+    "tests": [
+      "a run with one ended and one live lane recovers with both",
+      "a restarted lane recovers in its last generation",
+      "a CRDT message and an expired lease of an ended lane",
+      "a checkpoint with an ended lane",
+      "a changed ending receipt hides the lane and does not pass silently",
+      "the original purposes stay closed for writing"
+    ],
+    "why_not_seen": "no test in model_lane_recovery_surreal_tests ends a lane and then recovers"
   }
 }
