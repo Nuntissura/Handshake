@@ -6,6 +6,16 @@ mod surreal_test_store_support;
 mod user_manual_support;
 #[path = "model_lane_recovery_scope_api_surreal_tests.rs"]
 mod recovery_scope_api;
+// Both runtime crash files run here, not in an executable of their own. The parent starts this executable
+// again with `--exact runtime_child::...`, so the two module names stay at the crate root.
+#[cfg(all(feature = "app-runtime", feature = "surreal-test-support", feature = "test-utils"))]
+#[path = "crash_recovery_e2e/runtime_chaos.rs"]
+mod runtime_chaos;
+#[cfg(all(feature = "app-runtime", feature = "surreal-test-support", feature = "test-utils"))]
+#[path = "crash_recovery_e2e/runtime_child.rs"]
+mod runtime_child;
+#[path = "candle_runtime_adapter_tests.rs"]
+mod candle_runtime_adapter_tests;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;
@@ -2081,6 +2091,82 @@ async fn boot_recovery_discovers_complete_scope_and_repeats_with_uncheckpointed_
     let (receipts, _) = harness.recovery_state(&uncheckpointed.run_id).await;
     assert!(receipts.iter().any(|row| row.record_kind == "run")
         && receipts.iter().all(|row| row.record_kind != "recovery_checkpoint"), "boot wrote no checkpoint for this run");
+    harness.cleanup().await;
+}
+
+/// Another signed-in account with the same recovery right in its own workspace neither finds nor recovers a
+/// restartable run of the owner, and its refusal is the one for a run that does not exist.
+#[tokio::test]
+async fn restart_recovery_of_another_account_neither_lists_nor_recovers_the_run_of_the_owner() {
+    let harness = Harness::create("restart-foreign-owner").await;
+    let posture = harness.posture("restart-foreign-owner").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("source message of the owner");
+    let mut input = checkpoint(&posture, &message, "checkpoint-restart-foreign-owner");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    let owned = harness.create_record(harness.store.record_recovery_checkpoint(input))
+        .await.expect("restartable run of the owner");
+    let mut own_run = harness.read(harness.store.replay_run(&posture.run_id))
+        .await.expect("run of the owner as a template").run.inner;
+    let state = harness.recovery_state(&posture.run_id).await;
+    let head = harness.head(&posture.run_id).await;
+    assert!(state.0.iter().any(|row| row.aggregate_id == owned.checkpoint_id));
+
+    let other = AuthenticatedModelLaneFixture::create(&harness.storage, "restart-foreign-other",
+        &["model_lane.navigation.read", "model_lane.recovery.execute"])
+        .await.expect("second signed-in account");
+    let owner = &harness.fixture.as_ref().expect("live owner fixture").identity;
+    assert_ne!(other.identity.account_id, owner.account_id);
+    assert_ne!(other.identity.session_id, owner.session_id);
+    assert_ne!(other.identity.workspace_id, owner.workspace_id);
+    let other_store = other.store();
+    own_run.run_id = "run-restart-other-account".into();
+    own_run.trace_id = "trace-restart-other-account".into();
+    own_run.run_span_id = "span-restart-other-account".into();
+    own_run.lane_ids = vec!["lane-restart-other-account".into()];
+    own_run.event_ledger_stream_id = "model-lane://restart-other-account".into();
+    own_run.idempotency_key = "idem-restart-other-account".into();
+    own_run.replay_order_key = "restart-other-account".into();
+    let own_run = other.workspace_create().await.expect("Workspace Create of the second account")
+        .run_with_configured_registry(other.capabilities.clone(), other_store.record_run(own_run))
+        .await.expect("run without checkpoint of the second account");
+    let update = other.operation(ResourceKind::Workspace, &other.identity.workspace_id,
+        ResourceAction::Update, "model_lane.recovery.execute").await.expect("recovery right of the second account");
+
+    let listed = update.run_with_configured_registry(other.capabilities.clone(),
+        other_store.recover_restartable_runs_at_boot()).await.expect("the second account may ask");
+    assert!(listed.is_empty(), "the restartable run of the owner is not listed");
+
+    // Its own run gets past the authority checks and lacks only a checkpoint. So the refusals below are
+    // about the run they name, not about the right of the second account.
+    let own = update.run_with_configured_registry(other.capabilities.clone(),
+        other_store.recover_run_after_restart(&own_run.run_id)).await.expect_err("no checkpoint");
+    assert!(own.to_string().contains(ModelLaneRecoveryFailureKind::MissingCheckpoint.as_str()), "{own}");
+
+    let unknown = "run-restart-never-recorded";
+    let denied = update.run_with_configured_registry(other.capabilities.clone(),
+        other_store.recover_run_after_restart(&posture.run_id)).await.expect_err("run of the owner");
+    let absent = update.run_with_configured_registry(other.capabilities.clone(),
+        other_store.recover_run_after_restart(unknown)).await.expect_err("run that does not exist");
+    assert_eq!(std::mem::discriminant(&denied), std::mem::discriminant(&absent), "{denied} against {absent}");
+    // The caller sent the run id itself. Everything else has to be the same text.
+    let texts = |error: &handshake_core::swarm_orchestration::model_lane::ModelLaneError, run_id: &str|
+        [error.to_string(), format!("{error:?}")].map(|text| text.replace(run_id, "RUN"));
+    let shown = texts(&denied, &posture.run_id);
+    assert_eq!(shown, texts(&absent, unknown));
+    for value in [&posture.lane_id, &posture.session_id, &posture.model_session_id, &message.message_id,
+        &message.payload_ref, &owned.checkpoint_id, &owned.event_ledger_stream_id, &harness.document_id,
+        &owner.account_id, &owner.principal_id, &owner.session_id, &owner.access_space_id, &owner.workspace_id] {
+        assert!(shown.iter().all(|text| !text.contains(value.as_str())), "the refusal names {value} of the owner");
+    }
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "nothing was written for the owner");
+    assert_eq!(harness.head(&posture.run_id).await, head);
+
+    let recovered = harness.recover(harness.store.recover_restartable_runs_at_boot())
+        .await.expect("recovery by the owner");
+    assert_eq!(recovered.len(), 1, "the owner has exactly one restartable run");
+    assert_eq!(recovered[0].checkpoint, owned);
+    drop(update); drop(other_store); drop(other);
     harness.cleanup().await;
 }
 

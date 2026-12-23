@@ -18,7 +18,9 @@ use handshake_core::{
     process_ledger::{ProcessEngineKind, ProcessStart},
     session_checkpoint::{CheckpointStateKind, SessionCheckpoint},
     storage::{
-        surreal::{bootstrap_schema, SurrealDatabase, SurrealStorage, SurrealStorageConfig},
+        surreal::{
+            bootstrap_production_schemas, SurrealDatabase, SurrealStorage, SurrealStorageConfig,
+        },
         Database,
     },
 };
@@ -554,7 +556,7 @@ pub async fn seed_closed_recovery_store(data_dir: &Path) -> SeededRecoveryEviden
     )
     .await
     .expect("open real-binary recovery seed store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap real-binary recovery seed store");
     let original_scope = mint_original_scope();
@@ -670,7 +672,7 @@ async fn run_child_entrypoint_from_env() {
     )
     .await
     .expect("open MT-195 child store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap MT-195 child store");
 
@@ -733,6 +735,8 @@ async fn run_child_entrypoint_from_env() {
     )
     .with_os_pid(std::process::id())
     .with_parent_session_id(&session_run_id)
+    // The scoped claim takes only processes that an adapter owns.
+    .with_sandbox_adapter_id("mt195-runtime-child")
     .with_mt_id("MT-195");
     let process_uuid = process.process_uuid;
     seed_original_process(&storage, &original_scope, &process).await;

@@ -10,13 +10,17 @@ use async_trait::async_trait;
 use handshake_core::{
     flight_recorder::fr_event_registry::FrEventId,
     kernel::{KernelActor, KernelEventType, NewKernelEvent},
-    process_ledger::restart_resume::{
-        RestartOrphanReclaimer, RestartReclaimStore, RestartResumeDbBackoffPolicy,
-        RestartResumeRuntimeError, StartupProcessCleanup, SurrealRestartResumeRunner,
+    process_ledger::{
+        restart_resume::{
+            RestartOrphanReclaimer, RestartReclaimStore, RestartResumeDbBackoffPolicy,
+            RestartResumeRuntimeError, StartupProcessCleanup, SurrealRestartResumeRunner,
+        },
+        ScopedReclaimProcessStore,
     },
     session_checkpoint::ResumeReport,
     storage::surreal::{
-        bootstrap_schema, RowFilter, SurrealStorage, SurrealStorageConfig, SurrealStorageError,
+        bootstrap_production_schemas, RowFilter, SurrealStorage, SurrealStorageConfig,
+        SurrealStorageError,
     },
     storage::Database,
 };
@@ -193,6 +197,41 @@ fn owned_reclaimer(
             )),
         ),
     )
+}
+
+/// The claimed row in the form that the startup cleanup receives.
+fn claimed_view(
+    process: &handshake_core::process_ledger::ScopedReclaimableProcess,
+) -> handshake_core::process_ledger::ReclaimableProcess {
+    handshake_core::process_ledger::ReclaimableProcess {
+        process_uuid: process.process_uuid,
+        os_pid: process.os_pid,
+        parent_session_id: process
+            .parent_session_id
+            .clone()
+            .expect("claimed process names its session"),
+        parent_process_id: process.parent_process_id,
+        sandbox_adapter_id: process.sandbox_adapter_id.clone(),
+        sandbox_internal_id: process.sandbox_internal_id.clone(),
+        engine_kind: process.engine_kind,
+        started_at: process.started_at,
+        model_artifact_sha256: process.model_artifact_sha256.clone(),
+        work_profile_id: process.work_profile_id.clone(),
+        owner_role: process.owner_role.clone(),
+        owner_wp: process.owner_wp.clone(),
+        role_id: process.role_id.clone(),
+        wp_id: process.wp_id.clone(),
+        mt_id: process.mt_id.clone(),
+        sandbox_capabilities_snapshot: process.sandbox_capabilities_snapshot.clone(),
+        metadata_jsonb: process.metadata_jsonb.clone(),
+        reclaim_claimed_at: chrono::DateTime::from_timestamp_millis(
+            process.reclaim_claim.claimed_at_unix_ms,
+        )
+        .expect("claim time is a valid timestamp"),
+        reclaim_expected_reason: "reclaim_claimed".to_owned(),
+        reclaim_expected_killed_reason: "kill_succeeded_pending_stop".to_owned(),
+        reclaim_cleanup_completed: process.kill_succeeded_pending_stop,
+    }
 }
 
 struct ObservedReclaimStore {
@@ -456,7 +495,7 @@ async fn mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_pro
     )
     .await
     .expect("reopen killed-child embedded store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap killed-child reopened schema");
     crate::runtime_child::verify_original_seed_rows(
@@ -488,19 +527,25 @@ async fn mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_pro
     assert_eq!(process.process_uuid, killed.ready.process_uuid);
     assert!(process.stopped_at.is_none());
 
+    // The seeded row names its owner. Only the scoped store may claim such a row.
     let process_store =
-        handshake_core::process_ledger::SurrealProcessLedgerStore::new(storage.clone());
-    let claimed = process_store
-        .claim_active(&format!("SR-{}", killed.ready.session_id))
-        .await
-        .expect("claim original owned process for evidence rejection");
-    assert_eq!(claimed.len(), 1);
+        handshake_core::storage::surreal::SurrealProcessLedgerStore::new(storage.clone());
     let scope = handshake_core::process_ledger::ReclaimResourceScope::from_exact(
         &killed.ready.original_scope,
     )
     .expect("hard-killed child attribution is an exact evidence scope");
+    let scoped = process_store
+        .active_processes_for_session(&scope, &format!("SR-{}", killed.ready.session_id))
+        .await
+        .expect("claim original owned process for evidence rejection");
+    let claimed = scoped.iter().map(claimed_view).collect::<Vec<_>>();
+    assert_eq!(claimed.len(), 1);
     let cleanup =
         OwnedReapedChildCleanup::from_killed_child(storage.clone(), scope.clone(), &killed);
+    cleanup
+        .cleanup(&claimed[0])
+        .await
+        .expect("the killed child's own process is accepted");
     let mut mismatch = claimed[0].clone();
     mismatch.process_uuid = uuid::Uuid::now_v7();
     assert!(
@@ -519,7 +564,7 @@ async fn mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_pro
         "no owned kill-and-wait receipt must be denied"
     );
     process_store
-        .abandon(&claimed)
+        .release_reclaim_claim(&scoped[0], &scoped[0].reclaim_claim)
         .await
         .expect("restore exact claim after negative evidence assertions");
     drop(process_store);
@@ -693,7 +738,7 @@ async fn mt195_runtime_real_handshake_core_binary_runs_startup_recovery_and_pers
     )
     .await
     .expect("reopen product-recovered store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap product-recovered store");
     crate::runtime_child::verify_original_seed_rows(
@@ -788,7 +833,7 @@ async fn mt195_runtime_event_gap_persists_failed_report_and_decision_evidence() 
     )
     .await
     .expect("reopen event-gap store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap event-gap store");
     crate::runtime_child::verify_original_seed_rows(
@@ -844,7 +889,7 @@ async fn mt195_runtime_operator_cancel_persists_failed_report_and_decision_evide
     )
     .await
     .expect("reopen operator-cancel store");
-    bootstrap_schema(&storage)
+    bootstrap_production_schemas(&storage)
         .await
         .expect("bootstrap operator-cancel store");
     crate::runtime_child::verify_original_seed_rows(
@@ -906,7 +951,7 @@ async fn mt195_runtime_transient_embedded_unavailable_backs_off_and_resumes_afte
                             .with_test_datastore_sync_durable(),
                     )
                     .await?;
-                    bootstrap_schema(&storage).await?;
+                    bootstrap_production_schemas(&storage).await?;
                     crate::runtime_child::verify_original_seed_rows(
                         &storage,
                         &origin.original_scope,
