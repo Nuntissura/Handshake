@@ -45385,5 +45385,46 @@
       "A stored STOP without exit code never counts as closed; GenieX writes its session STOP so."
     ],
     "decision": "Comment, and the scope test per field, are corrected together with whatever the lifecycle review asks for."
+  },
+  "host_lead_20261223_mapping_part_2_received": {
+    "recorded_at_utc": "2026-12-23T02:15:18.879659+00:00",
+    "refines": "host_lead_20261223_original_history_first_result",
+    "author": "a672583dc5aa3fd19, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/mapping-part-2.tsv",
+    "sha256": "f19be818a743fab6cdc2c27b1e0a8b2400079d5cf30f2aef71d0eb2beae7eb57",
+    "result": {
+      "names": 105,
+      "covered": 77,
+      "obsolete": 2,
+      "lost_AC1_whole": 7,
+      "lost_AC1_part": 17,
+      "lost_behaviour_only": 2
+    },
+    "product_code_of_the_lost_rows": "present in every case according to the author",
+    "lane_enrollment_d945eeb5_23a45038": "No difference in the enrollment functions; the two commits had different parents. Later intended state is the line of 23a45038, reason in 1c537138.",
+    "checker": "af19d44964f4edc04",
+    "open": [
+      "Does a signed-in read check the stored identity of a changed run attachment?",
+      "The reader of the routing outbox does not compare the body of a command."
+    ]
+  },
+  "host_lead_20261223_patch_61_order": {
+    "recorded_at_utc": "2026-12-23T02:15:18.879659+00:00",
+    "author": "a672583dc5aa3fd19",
+    "base_head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+    "content": "Tests only: the 24 AC1 losses of part 2 in 21 new or extended tests; auth first.",
+    "rules": [
+      "existing files with room in stages b, c or d or the library, no new target, nothing in e or f",
+      "allowed paths only; what needs another path is listed",
+      "a missing behaviour is reported and not written around"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_behaviour_only_losses": {
+    "recorded_at_utc": "2026-12-23T02:15:18.879659+00:00",
+    "decision": "Limits for the final validator, by name: ac9_all_six_policies_execute_real_production_waves_with_typed_lineage, ac9_local_first_failure_dispatches_the_cloud_escalation_contract, and the 17 non-AC1 names of part 1."
   }
 }
