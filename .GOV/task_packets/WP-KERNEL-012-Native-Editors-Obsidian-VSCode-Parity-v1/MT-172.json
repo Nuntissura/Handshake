@@ -62667,5 +62667,36 @@
     "changes": "host_lead_20261223_probe_21_split: main-21a.rs is now 2edf8cd7bddd2ea97835c866b092fd2ffa175d141c02d1168697408338f5da73, 23 compared lines, only the three questions on A2a",
     "reviewer": "af19d44964f4edc04",
     "released": false
+  },
+  "host_lead_20261223_exceptions_v12_draft_4": {
+    "recorded_at_utc": "2026-12-23T12:49:05.141879+00:00",
+    "file": "r52/closeout-drafts/validator-exceptions-v12-DRAFT-4.tsv",
+    "sha256": "8b9af7144d76f0737889aa81390b5331faf9d47e6ca388ad6138dfd64566a10c",
+    "replaces": "DRAFT-3",
+    "rows": 718,
+    "blocks": 73,
+    "exception_requested": 97,
+    "whole_WP_condition": 96,
+    "own_condition": 20,
+    "waits_for_operator": 72,
+    "pending": 140,
+    "N68": "stays blocks: every login can read verifier and START rows, and a 403 of a watcher request signs the person out; repaired by design 101",
+    "needs_another_judge": [
+      "N56 (248)",
+      "67c (253)",
+      "N60 (255)"
+    ],
+    "operator_rows_new": [
+      "N65",
+      "N66",
+      "N70"
+    ]
+  },
+  "host_lead_20261223_projection_producer_correction": {
+    "recorded_at_utc": "2026-12-23T12:49:05.141879+00:00",
+    "corrects": "host_lead_20261223_projection_producer_lost",
+    "fact": "the old PostgreSQL test file was deleted by abff11c7f (2026-10-11), not by eaeaace1; eaeaace1 (2026-10-15) added the new file without this test",
+    "neighbour": "authenticated_routing_diagnostics_preserve_lifecycle_receipts_and_reject_corrupt_outbox carries the same check on failure_reason, which by reading cannot be met; not changed, listed",
+    "test_list_10": "a37e1919321a7c901 in place of af7b957f013b5deab"
   }
 }
