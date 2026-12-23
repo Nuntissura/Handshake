@@ -52279,5 +52279,17 @@
     "recorded_at_utc": "2026-12-23T06:28:04.647260+00:00",
     "sha256": "2c198828b05157b304198c64d1d30b1d8e4bc0aa28ac497d5162339cbd9a56c8",
     "state": "NOT FOR REVIEW: written before the decision host_lead_20261223_artifact_lock_decision; a design and 146-v2 follow"
+  },
+  "host_lead_20261223_reviews_thirty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T06:29:05.962185+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading only",
+    "134b": "GO; both reviewers have accepted",
+    "125-v2": "GO, 1be7f41e78430486797f8970639dd65adcae576beed17fb045c1c30b7b972f26; a7712e22ec5e7484e open",
+    "150": "GO, d5265778f8b7db63780964af728bc63f87db6edb5f710385938cc22cda802de3; a7712e22ec5e7484e open; the consent check has no test in this patch",
+    "137": "no verdict on the first version, 137-v2 follows",
+    "stack": "replayed by the host lead: the committed set plus 127-v2, 108b-v2, 136, 141, 127b, 125-v2, 134b and 150 gives tree 10597e381d75a678de112aac5f4245084d043170",
+    "artifact_store": "independent reading confirms the losses against 98efa4d0: governance export with a file in its root, a second simultaneous write, a write while a process stands in the root, handles left open after a failure, overwrite into a filled folder. New: overwrite deletes the old root file before the rename fails, so that file is lost. The change came with 9044e6fc. All of it blocks and belongs to patch 146.",
+    "silent_edit": "the diagnostic of a refused AI creation of a workspace (workspaces.rs 781) has no owner and stays unseen; 98efa4d0 showed it: LOSS, repaired in 137-v2"
   }
 }
