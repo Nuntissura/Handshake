@@ -520,6 +520,7 @@ pub fn console_draft_for_swarm_event(event: &SwarmEvent) -> ConsoleEntryDraft {
             outcome,
             generated_tokens,
             error,
+            ..
         } => ConsoleEntryDraft::new(
             if outcome == "failed" {
                 ConsoleSeverity::Error
@@ -820,6 +821,7 @@ mod tests {
             outcome: "failed".to_string(),
             generated_tokens: 3,
             error: Some("provider failed".to_string()),
+            event_id: uuid::Uuid::now_v7(),
         });
         assert_eq!(finished.severity, ConsoleSeverity::Error);
         assert!(finished.detail.contains("provider failed"));

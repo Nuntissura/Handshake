@@ -1368,6 +1368,8 @@ struct ManagedGenerationInvocation {
     generated_tokens: u64,
     disposition: Option<ManagedGenerationDisposition>,
     usage_committed: bool,
+    /// Set by the first attempt to send the end, because the id also gives the event its time.
+    terminal_event_id: Option<Uuid>,
     terminal_emitted: bool,
 }
 
@@ -5521,6 +5523,7 @@ impl SwarmCoordinator {
                             generated_tokens: 0,
                             disposition: None,
                             usage_committed: false,
+                            terminal_event_id: None,
                             terminal_emitted: false,
                         });
                     }
@@ -5643,6 +5646,7 @@ impl SwarmCoordinator {
             outcome: disposition.outcome_str().to_string(),
             generated_tokens: invocation.generated_tokens,
             error: disposition.error.clone(),
+            event_id: *invocation.terminal_event_id.get_or_insert_with(Uuid::now_v7),
         };
         match self.inner.sink.emit(event) {
             Ok(()) => {

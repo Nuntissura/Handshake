@@ -3377,6 +3377,167 @@ async fn a_cleanup_with_a_refused_eviction_event_finishes_on_the_next_pass() {
     backend.close_and_remove().await.expect("close and remove the database");
 }
 
+/// Records nothing of `held_back` until `open`; everything else is recorded at once.
+struct HoldBackRecorder {
+    held_back: ModelInstanceId,
+    open: AtomicBool,
+    events: Mutex<Vec<crate::flight_recorder::FlightRecorderEvent>>,
+}
+
+#[async_trait]
+impl crate::flight_recorder::FlightRecorder for HoldBackRecorder {
+    async fn record_event(
+        &self,
+        event: crate::flight_recorder::FlightRecorderEvent,
+    ) -> Result<(), crate::flight_recorder::RecorderError> {
+        if !self.open.load(Ordering::SeqCst)
+            && event.payload["instance_id"] == self.held_back.to_string()
+        {
+            return Err(crate::flight_recorder::RecorderError::SinkError(
+                "held back".to_string(),
+            ));
+        }
+        self.events.lock().unwrap().push(event);
+        Ok(())
+    }
+
+    async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+        Ok(0)
+    }
+
+    async fn list_events(
+        &self,
+        _filter: crate::flight_recorder::EventFilter,
+    ) -> Result<Vec<crate::flight_recorder::FlightRecorderEvent>, crate::flight_recorder::RecorderError>
+    {
+        Ok(self.events.lock().unwrap().clone())
+    }
+}
+
+/// The outbox is full when a generation ends, so its end is refused. The drain sends the end again
+/// under the same id: it is stored once, and the shutdown reports everything as delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_generation_end_refused_by_a_full_outbox_is_settled_by_the_drain() {
+    use super::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+        OwnerAccountId, WorkspaceScopeRef,
+    };
+    use futures::StreamExt;
+
+    const CAPACITY: usize = 16;
+    let backend = crate::storage::tests::embedded_test_backend()
+        .await
+        .expect("isolated embedded database");
+    let scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::mint(),
+        actor_principal_id: ActorPrincipalId::mint(),
+        authenticated_session_id: AuthenticatedSessionRef::mint(),
+        access_space_id: AccessSpaceRef::mint(),
+        workspace_id: WorkspaceScopeRef::new("workspace-full-outbox")
+            .expect("valid workspace scope"),
+    };
+    let outbox = crate::storage::surreal::SurrealSwarmOutboxStore::new_exact(
+        backend.storage.clone(),
+        scope.clone(),
+    );
+    outbox.prepare().await.expect("prepare the outbox before its worker starts");
+    let earlier = instance(95);
+    let recorder = Arc::new(HoldBackRecorder {
+        held_back: earlier,
+        open: AtomicBool::new(false),
+        events: Default::default(),
+    });
+    let (bridge, drain) = super::events::DurableSwarmFrBridge::spawn_with_surreal_outbox(
+        recorder.clone(),
+        outbox.clone(),
+        CAPACITY,
+    );
+    let producer = bridge.clone();
+    let sink: Arc<dyn SwarmEventSink> = Arc::new(super::events::FlightRecorderSwarmSink::new_scoped(
+        uuid::Uuid::now_v7(),
+        scope,
+        move |event| producer.emit(event),
+    ));
+
+    let (ledger, _drain) = ledger_pair();
+    let factory = ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    );
+    let (teardowns, hold_teardown) =
+        (factory.teardown_invocations.clone(), factory.hold_teardown.clone());
+    let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        // The cleanup is held below for as long as the outbox needs to empty.
+        SwarmConfig::new(RunBudget::defaulted(1)).with_teardown_timeout(Duration::from_secs(60)),
+        Arc::new(factory),
+        sink.clone(),
+        ledger,
+    ));
+    let instance_id = instance(96);
+    coordinator.spawn_session(spawn_req(instance_id)).await.expect("spawn the session");
+    for number in 0..CAPACITY {
+        sink.emit(SwarmEvent::SessionCancelled {
+            instance_id: earlier,
+            reason: format!("waiting row {number}"),
+            event_id: Some(uuid::Uuid::now_v7()),
+        })
+        .expect("the outbox still has room");
+    }
+
+    // The refused end makes the session fail. Its cleanup is held until the outbox has room again,
+    // so that only the end of the generation is refused.
+    hold_teardown.store(true, Ordering::SeqCst);
+    let stream = coordinator
+        .generate_session_managed(instance_id, managed_generate_request(3))
+        .expect("start the generation");
+    let generation = tokio::spawn(stream.collect::<Vec<_>>());
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while teardowns.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the cleanup of the session starts");
+    assert!(bridge.terminal_is_fenced());
+    recorder.open.store(true, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while bridge.terminal_is_fenced()
+            || outbox.next_pending().await.expect("read the outbox").is_some()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("every waiting row is delivered");
+    hold_teardown.store(false, Ordering::SeqCst);
+    let output = generation.await.expect("the stream ends");
+    let error = output.last().expect("an end").as_ref().expect_err("the end was refused");
+    assert!(error.to_string().contains("bounded capacity"), "{error}");
+    assert_eq!(coordinator.live_session_count(), 0);
+
+    coordinator.drain_all().await.expect("the drain sends the end again");
+    assert!(
+        drain.drain_and_join(Duration::from_secs(30)).await,
+        "the stored end settles its refusal"
+    );
+    assert_eq!(bridge.dropped_count(), 0, "nothing was lost on the way");
+    assert_eq!(outbox.next_pending().await.expect("read the outbox"), None);
+    {
+        let events = recorder.events.lock().unwrap();
+        let ends = events
+            .iter()
+            .filter(|event| event.payload["invocation_event"] == "finished")
+            .collect::<Vec<_>>();
+        assert_eq!(ends.len(), 1, "one end for one generation");
+        assert_eq!(ends[0].payload["instance_id"], instance_id.to_string());
+        assert_eq!(ends[0].payload["outcome"], "completed");
+        assert_eq!(ends[0].payload["generated_tokens"], 3);
+    }
+    drop((coordinator, sink, bridge, drain, outbox));
+    backend.close_and_remove().await.expect("close and remove the database");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_cancel_and_cleanup_retry_have_one_owner_one_teardown_and_one_stop() {
     let (ledger, drain_handle) = ledger_pair();

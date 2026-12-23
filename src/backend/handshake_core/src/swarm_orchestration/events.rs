@@ -77,6 +77,9 @@ pub enum SwarmEvent {
         outcome: String,
         generated_tokens: u64,
         error: Option<String>,
+        /// The same for every attempt to send this end, so that a repeat settles a refusal and a
+        /// generation never gets a second end.
+        event_id: Uuid,
     },
     SessionCancelled {
         instance_id: ModelInstanceId,
@@ -316,6 +319,7 @@ where
                 outcome,
                 generated_tokens,
                 error,
+                ..
             } => (
                 json!({
                     "fr_event_id": fr_id,
@@ -426,6 +430,7 @@ where
             | SwarmEvent::SessionCompleted { event_id, .. }
             | SwarmEvent::SessionFailed { event_id, .. }
             | SwarmEvent::ResourceEvicted { event_id, .. } => *event_id,
+            SwarmEvent::ModelInvocationFinished { event_id, .. } => Some(*event_id),
             _ => None,
         } {
             fr_event.event_id = event_id;
@@ -1008,13 +1013,25 @@ pub(super) mod tests {
             terminal_state: ModelSessionState::Cancelled,
             event_id: Some(Uuid::new_v4()),
         };
-        for event in [event, timeless] {
+        let finished_id = Uuid::now_v7();
+        let finished = SwarmEvent::ModelInvocationFinished {
+            instance_id: ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 1),
+            trace_id: Uuid::now_v7(),
+            run_id: "run-1".to_string(),
+            session_id: "session-1".to_string(),
+            outcome: "completed".to_string(),
+            generated_tokens: 2,
+            error: None,
+            event_id: finished_id,
+        };
+        for event in [event, timeless, finished] {
             sink.emit(event.clone()).unwrap();
             std::thread::sleep(Duration::from_millis(5));
             sink.emit(event).unwrap();
         }
         let events = recorded.lock().expect("capture poisoned");
-        assert_eq!(events.len(), 4);
+        assert_eq!(events.len(), 6);
+        assert!(events[4..].iter().all(|event| event.event_id == finished_id));
         assert!(events[..2].iter().all(|event| event.event_id == event_id));
         let (seconds, nanos) = event_id.get_timestamp().expect("a UUIDv7 has a time").to_unix();
         assert_eq!(u64::try_from(events[0].timestamp.timestamp()), Ok(seconds));
@@ -1103,6 +1120,7 @@ pub(super) mod tests {
             outcome: "failed".to_string(),
             generated_tokens: 2,
             error: Some("provider failed".to_string()),
+            event_id: Uuid::now_v7(),
         });
 
         let events = captured.lock().unwrap();
@@ -1248,6 +1266,7 @@ pub(super) mod tests {
                 outcome: "failed".to_string(),
                 generated_tokens: 0,
                 error: Some("injected provider failure".to_string()),
+                event_id: Uuid::now_v7(),
             })
             .expect_err("terminal persistence rejection must reach the producer");
         assert!(producer_error.contains("persistence failed"));
