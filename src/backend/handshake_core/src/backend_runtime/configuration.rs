@@ -139,6 +139,7 @@ pub(super) async fn init_llm_client(
 pub(super) fn model_access_state(
     runtime: &ProcessReclaimRuntime,
     scope: &api::account_scope::ProductLocalResourceScope,
+    flight_recorder: Arc<dyn FlightRecorder>,
 ) -> Result<(
     api::model_access::ModelAccessState,
     crate::swarm_orchestration::production_factory::CloudLaneFactoryConfig,
@@ -146,7 +147,8 @@ pub(super) fn model_access_state(
     Vec<String>,
 ), Box<dyn std::error::Error>> {
     use crate::model_runtime::cloud::{
-        CliBridgeProvider, LiveCliSpawner, ProductionCliBridgeAuthStatusProbe,
+        CliBridgeProvider, CloudLaneObservability, LiveCliSpawner,
+        ProductionCliBridgeAuthStatusProbe,
     };
     use crate::model_runtime::cloud::official_cli_bridge::CliSubprocessSpawner;
     let spawner = Arc::new(LiveCliSpawner::new(
@@ -202,7 +204,9 @@ pub(super) fn model_access_state(
     for (provider, config) in launch_configs {
         providers.push(provider.clone());
         cloud = cloud.with_official_cli_provider_replay_captured(
-            provider, spawner.clone(), config, None,
+            provider, spawner.clone(), config, Some(Arc::new(CloudLaneObservability {
+                flight_recorder: flight_recorder.clone(), consent: None,
+            })),
         );
     }
     Ok((state, cloud, registry, providers))

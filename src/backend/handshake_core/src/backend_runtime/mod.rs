@@ -479,7 +479,7 @@ async fn run(
         )
         .await);
         let (model_access_state, cloud, cloud_registry, cli_providers) =
-            match model_access_state(&process_runtime, &product_local_scope) {
+            match model_access_state(&process_runtime, &product_local_scope, flight_recorder.clone()) {
                 Ok(dependencies) => dependencies,
                 Err(error) => {
                     tracing::error!(error = %error, "scoped model access initialization failed; no activation ACK published");
@@ -981,4 +981,144 @@ pub async fn load_genuine_configured_geniex_fixture(
     }).await.map_err(|_| ConfiguredGenieXFixtureFailure {
         reason: "original issued configured-adapter Create denied".into(), retained_client: None,
     })?
+}
+
+#[cfg(test)]
+mod model_access_tests {
+    use super::*;
+    use crate::{
+        api::{account_scope::ProductLocalResourceScope, model_access::HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH},
+        flight_recorder::{
+            events_llm_infer::{FR_EVT_LLM_INFER_END, FR_EVT_LLM_INFER_START},
+            EventFilter,
+        },
+        model_runtime::{cloud::CliInvocationContext, CancellationToken, GenPrompt, GenerateRequest, SamplingParams},
+        sandbox::{IsolationTier, NetPolicy, RequiredCapability, TrustClass},
+        storage::surreal::{SurrealStorage, SurrealStorageConfig},
+        swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+            OwnerAccountId, WorkspaceScopeRef,
+        },
+    };
+    use futures::StreamExt;
+
+    /// Names the CLI record for one call and puts the former value back.
+    struct CliConfigVariable(Option<std::ffi::OsString>);
+
+    impl CliConfigVariable {
+        fn set(path: &Path) -> Self {
+            let previous = std::env::var_os(HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH);
+            std::env::set_var(HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH, path);
+            Self(previous)
+        }
+    }
+
+    impl Drop for CliConfigVariable {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(previous) => std::env::set_var(HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH, previous),
+                None => std::env::remove_var(HANDSHAKE_OFFICIAL_CLI_CONFIG_PATH),
+            }
+        }
+    }
+
+    /// The configured CLI lane of the production start writes its inference events to the recorder of
+    /// the runtime, without the prompt. The CLI file is changed after its registration, so the launcher
+    /// refuses the run before any process starts; the events of a refused run come as a pair too.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn configured_cli_lane_writes_its_inference_events_to_the_recorder() {
+        const PROMPT: &str = "prompt-text-that-must-stay-out-of-the-recorder";
+        let directory = tempfile::tempdir().expect("test directory");
+        let executable = directory.path().join("claude-fixture");
+        std::fs::write(&executable, "registered").expect("write the CLI file");
+        let record = directory.path().join("official-cli.json");
+        std::fs::write(&record, serde_json::json!({
+            "version": 1,
+            "configured": true,
+            "provider": "claude_code",
+            "executable_path": executable,
+            "args_template": ["--model", "{model}", "-p", "{prompt}"],
+            "output_format": "raw_text",
+            "env_vars": {},
+            "working_dir": null,
+            "timeout_seconds": 30,
+            "model_allowlist": ["claude-sonnet"],
+        }).to_string()).expect("write the CLI record");
+
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::with_path(directory.path().join("store")).expect("store path"),
+        ).await.expect("open the store");
+        crate::storage::surreal::bootstrap_production_schemas(&storage).await.expect("production schemas");
+        let scope = ProductLocalResourceScope::from_exact(ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::mint(),
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: WorkspaceScopeRef::new("ws-cli-recorder").expect("workspace"),
+        }).expect("exact scope");
+        let runtime = ProcessReclaimRuntime::production(
+            storage.clone(),
+            ReclaimResourceScope::from_exact(scope.exact()).expect("reclaim scope"),
+            None,
+            crate::process_ledger::production_process_sandbox_registry(),
+            format!("cli-recorder-{}", uuid::Uuid::now_v7()),
+            Duration::from_secs(30),
+        ).await.expect("process runtime");
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+
+        let (state, cloud, registry, providers) = {
+            let _variable = CliConfigVariable::set(&record);
+            model_access_state(&runtime, &scope, recorder.clone()).expect("model access of the configured CLI")
+        };
+        assert_eq!(providers, ["claude_code"]);
+
+        let mut invocation = CliInvocationContext::new("TEST_ROLE", "claude-sonnet");
+        invocation.session_id = Some("cli-recorder#0".to_owned());
+        invocation.requested_trust_class = Some(TrustClass::Trusted);
+        invocation.requested_isolation_tier = Some(IsolationTier::Tier1Container);
+        invocation.requested_sandbox_capabilities =
+            Some(std::collections::BTreeSet::from([RequiredCapability::HighStdioThroughput]));
+        invocation.requested_net_policy = Some(NetPolicy::HostInherited);
+        invocation.requested_execution_policy_ref =
+            Some(crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF.to_owned());
+        let lane = cloud.official_cli_by_provider["claude_code"]
+            .build_loaded("claude-sonnet", Some(invocation), None)
+            .await
+            .expect("load the configured CLI lane");
+        std::fs::write(&executable, "changed after its registration").expect("change the CLI file");
+        let items = lane.runtime.generate(GenerateRequest {
+            id: lane.model_id,
+            prompt: GenPrompt::new(PROMPT),
+            sampling: SamplingParams::default(),
+            lora_overrides: Vec::new(),
+            steering_overrides: Vec::new(),
+            kv_prefix_handle: None,
+            cancel: CancellationToken::new(),
+            max_tokens: 8,
+            stop_sequences: Vec::new(),
+            speculative_mode: None,
+            structured_decoding: None,
+        }).collect::<Vec<_>>().await;
+        assert_eq!(items.len(), 1);
+        let refused = items[0].as_ref().expect_err("a changed CLI file is refused").to_string();
+        assert!(refused.contains("changed after bridge registration"), "{refused}");
+
+        let events = recorder.list_events(EventFilter::default()).await.expect("list the events");
+        let mut kinds = events.iter()
+            .map(|event| event.payload["event_id"].as_str().expect("event kind").to_owned())
+            .collect::<Vec<_>>();
+        kinds.sort();
+        let mut expected = [FR_EVT_LLM_INFER_START.to_owned(), FR_EVT_LLM_INFER_END.to_owned()];
+        expected.sort();
+        assert_eq!(kinds, expected);
+        for event in &events {
+            assert_eq!(event.payload["model_id"], lane.model_id.to_string());
+            assert!(!event.payload.to_string().contains(PROMPT), "{}", event.payload);
+        }
+
+        drop((lane, state, cloud, registry));
+        runtime.shutdown_and_drain(Duration::from_secs(35)).await;
+        drop(runtime);
+        storage.shutdown().await.expect("close the store");
+    }
 }
