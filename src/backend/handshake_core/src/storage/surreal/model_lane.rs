@@ -15051,3 +15051,159 @@ mod navigation_crdt_ledger_proof_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod promotion_source_access_tests {
+    //! `final_promotion_read` opens a message only when the decision names it as `model-lane-message://<id>`.
+    //! No product call returns an unnamed message, so these tests call the production schema functions as
+    //! root. Root has no session, so the check of the operation and its frame is replaced by `true`.
+    use super::*;
+
+    async fn replace_with_true(storage: &SurrealStorage, function: &str) {
+        let start = SCHEMA.find(&format!("DEFINE FUNCTION OVERWRITE {function}(")).expect("production function");
+        let head = SCHEMA[start..].lines().next().expect("function head");
+        assert!(head.ends_with('{'), "{function}: the head is one line");
+        storage.test_admin_query(format!("{head} RETURN true; }};")).await.expect("replace the session check")
+            .check().expect("the replacement is accepted");
+    }
+
+    async fn verdict(storage: &SurrealStorage, statement: String) -> Option<bool> {
+        let mut response = storage.test_admin_query(statement).await.expect("run the production function");
+        response.take(0).expect("a boolean verdict")
+    }
+
+    async fn message_verdict(storage: &SurrealStorage, input_ref: &str, message_id: &str) -> Option<bool> {
+        verdict(storage, format!(
+            "RETURN fn::wp012_promotion_source_access({{
+                record_kind: 'message', run_id: 'run', aggregate_id: '{message_id}', record_json: '{{}}',
+                owner_account_id: 'account', actor_principal_id: 'principal', authenticated_session_id: 'session',
+                access_space_id: 'space', workspace_id: 'workspace'
+            }}, false, NONE, NONE, NONE, 'workspace', 'fs.read', 'read', 'final_promotion_read', 'workspace',
+            'workspace',
+            NONE, NONE, NONE, NONE, {{
+                run_id: 'run', selectors_json: '{{}}',
+                input_json: encoding::json::encode({{ run_id: 'run', input_refs: ['{input_ref}'] }}),
+                creator: {{
+                    account_id: type::record('local_accounts', 'account'),
+                    principal_id: type::record('principals', 'principal'),
+                    session_id: type::record('authenticated_sessions', 'session'),
+                    access_space_id: type::record('access_spaces', 'space')
+                }}
+            }}, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE);"
+        )).await
+    }
+
+    async fn body(storage: SurrealStorage) {
+        SurrealModelLaneStore::initialize(storage.clone()).await.expect("model-lane schema");
+        replace_with_true(&storage, "fn::wp012_promotion_frame").await;
+        replace_with_true(&storage, "fn::wp012_model_lane_original_operation").await;
+
+        assert_eq!(message_verdict(&storage, "model-lane-message://named", "named").await, Some(true),
+            "the decision names this message");
+        assert_eq!(message_verdict(&storage, "model-lane-message://named", "unnamed").await, Some(false),
+            "another message of the same run stays hidden");
+        assert_eq!(message_verdict(&storage, "named", "named").await, Some(false),
+            "an id without its scheme names no message");
+
+        // The right to read the document is given here. The messages of the decision still decide.
+        storage.test_admin_query("DEFINE FUNCTION OVERWRITE fn::mt120_document_access($document: string,
+            $workspace: string, $action: string, $capability: string) { RETURN true; };".into()).await
+            .expect("replace the document right").check().expect("the replacement is accepted");
+        for (lease, case) in [
+            // The document rule takes a string, so it must not be asked for a lease without a document.
+            ("{ scope_kind: 'workspace', scope_id: 'workspace', workspace_id: 'workspace' }", "no document"),
+            ("{ scope_kind: 'document', scope_id: 'crdt-other', crdt_document_id: 'crdt-other', document_id: 'other',
+                workspace_id: 'workspace', owner_account_id: 'account', actor_principal_id: 'principal',
+                authenticated_session_id: 'session', access_space_id: 'space' }", "a document no named message uses"),
+        ] {
+            assert_eq!(verdict(&storage, format!("RETURN fn::wp012_model_lane_crdt_lease_access({lease}, false,
+                NONE, NONE, NONE, 'workspace', 'fs.read', 'read', 'final_promotion_read', 'workspace', 'workspace',
+                NONE, NONE, NONE, NONE, {{ input_json: encoding::json::encode({{ run_id: 'run',
+                    input_refs: ['model-lane-message://named'] }}) }},
+                NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE);")).await, Some(false), "{case}");
+        }
+    }
+
+    /// The ledger rule for the consumption of a promotion, with one stored value changed at a time.
+    async fn consumption_verdict(storage: &SurrealStorage, frame: &str, change: &str) -> Option<bool> {
+        verdict(storage, format!(
+            "RETURN {{
+                LET $body = encoding::json::encode({{ schema_id: 'handshake.role-promotion-consumption@1',
+                    operation_id: 'operation', run: {{ run_id: 'run' }} }});
+                LET $creator = {{
+                    account_id: type::record('local_accounts', 'account'),
+                    principal_id: type::record('principals', 'principal'),
+                    session_id: type::record('authenticated_sessions', 'session'),
+                    access_space_id: type::record('access_spaces', 'space'),
+                    resource_id: type::record('protected_resources', 'resource'),
+                    grant_id: type::record('resource_grants', 'grant')
+                }};
+                LET $frame = {{ run_id: 'run', operation_id: 'operation', selectors_json: '{{}}',
+                    input_json: '{{}}', creator: $creator, protected_binding_event_id: 'initial',
+                    current_consumption_event_id: 'event', current_consumption_body_json: $body }};
+                LET $row = object::extend({{
+                    id: type::record('kernel_event_ledger', 'event'), event_id: 'event', idempotency_key: 'event',
+                    source_component: 'model_lane', event_type: 'MODEL_LANE_AUTHORITY_RECORDED',
+                    event_version: 'kernel_event_v1', event_sequence: 1,
+                    aggregate_type: 'role_evidence_consumption', aggregate_id: 'operation',
+                    kernel_task_run_id: 'run', session_run_id: 'run', actor_kind: 'principal', actor_id: 'principal',
+                    owner_account_id: 'account', actor_principal_id: 'principal', authenticated_session_id: 'session',
+                    access_space_id: 'space', workspace_id: 'workspace', wsids: ['workspace'],
+                    authority_session_id: $creator.session_id, authority_resource_id: $creator.resource_id,
+                    authority_grant_id: $creator.grant_id, authority_action: 'create',
+                    authority_capability_id: 'fs.write', payload_hash: crypto::sha256($body),
+                    payload: {{ record_kind: 'role_evidence_consumption', run_id: 'run', event_stream_version: 1,
+                        event_payload_json: $body }}
+                }}, {change});
+                fn::wp012_promotion_receipt($row, true, 'resource', 'grant', 'session', 'workspace', 'fs.write',
+                    'create', 'final_promotion_record', 'workspace', 'workspace', NONE, NONE, NONE, NONE, {frame},
+                    NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE)
+            }};"
+        )).await
+    }
+
+    async fn consumption_body(storage: SurrealStorage) {
+        SurrealModelLaneStore::initialize(storage.clone()).await.expect("model-lane schema");
+        assert_eq!(consumption_verdict(&storage, "NONE", "{ event_sequence: 1 }").await, Some(false),
+            "no promotion frame, no ledger row");
+        replace_with_true(&storage, "fn::wp012_promotion_frame").await;
+        // The comparison of the body with its evidence needs stored roles. The approval tests run it.
+        replace_with_true(&storage, "fn::wp012_promotion_current_body").await;
+
+        assert_eq!(consumption_verdict(&storage, "$frame", "{ event_sequence: 1 }").await, Some(true),
+            "the consumption of this promotion");
+        for (case, change) in [
+            ("another body", "{ payload_hash: crypto::sha256('{\"run\":{}}'), payload: {
+                record_kind: 'role_evidence_consumption', run_id: 'run', event_stream_version: 1,
+                event_payload_json: '{\"run\":{}}' } }"),
+            ("another operation", "{ aggregate_id: 'other' }"),
+            ("another event", "{ id: type::record('kernel_event_ledger', 'other'), event_id: 'other',
+                idempotency_key: 'other' }"),
+            ("another stream", "{ session_run_id: 'other' }"),
+        ] {
+            assert_eq!(consumption_verdict(&storage, "$frame", change).await, Some(false), "{case}");
+        }
+    }
+
+    async fn on_isolated_store<F>(body: impl FnOnce(SurrealStorage) -> F)
+    where F: std::future::Future<Output = ()> + Send + 'static {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated production-schema store");
+        let outcome = tokio::spawn(body(backend.storage.clone())).await;
+        // Close before re-raising so a failed assertion cannot leave the store open.
+        let removed = backend.close_and_remove().await;
+        if let Err(panic) = outcome {
+            std::panic::resume_unwind(panic.into_panic());
+        }
+        removed.expect("remove the isolated store");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_promotion_reads_only_the_messages_it_names() {
+        on_isolated_store(body).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_promotion_stores_only_its_own_consumption() {
+        on_isolated_store(consumption_body).await;
+    }
+}

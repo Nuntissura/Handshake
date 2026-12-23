@@ -3139,7 +3139,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
             OR !fn::mt120_document_access($row.document_id, $row.workspace_id, 'read', 'fs.read') { RETURN false; };
         LET $input = encoding::json::decode($wp012_promotion_original.input_json);
         LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $input.run_id
-            AND aggregate_id IN $input.input_refs AND owner_account_id = $row.owner_account_id
+            AND ('model-lane-message://' + aggregate_id) IN $input.input_refs AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id LIMIT 4097;
         IF array::len($sources) > 4096 { RETURN false; };
@@ -3373,8 +3373,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_identity($row: object)
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_access($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF !$write AND $wp012_original_purpose = 'navigation_read' { RETURN fn::wp012_model_lane_navigation_crdt_dependency($row, 'lease', $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
-    IF !$write AND $wp012_original_purpose IN ['recovery_execute', 'source_read', 'routing_diagnostics_read'] {
-        IF $wp012_original_purpose = 'routing_diagnostics_read' AND $row.document_id = NONE { RETURN false; };
+    IF !$write AND $wp012_original_purpose IN ['recovery_execute', 'source_read', 'routing_diagnostics_read', 'final_promotion_read'] {
+        IF $wp012_original_purpose IN ['routing_diagnostics_read', 'final_promotion_read'] AND $row.document_id = NONE { RETURN false; };
         RETURN fn::wp012_model_lane_crdt_dependency_access($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF !$write AND $wp012_original_purpose IN ['consume', 'handoff', 'guarded_message', 'document_claim', 'workspace_claim', 'index_run_claim', 'crdt_update', 'crdt_snapshot', 'proposal_record', 'proposal_decide', 'proposal_apply'] {
@@ -4753,7 +4753,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_source_access($row: object, $write
     IF $write OR $row.run_id != $frame.run_id { RETURN false; };
     IF $row.record_kind IN ['run', 'lane'] { RETURN true; };
     IF $row.record_kind = 'message' {
-        RETURN $input.input_refs CONTAINS $row.aggregate_id
+        RETURN $input.input_refs CONTAINS ('model-lane-message://' + $row.aggregate_id)
             AND ($record.crdt_authority_binding = NONE OR $record.crdt_authority_binding = NULL
                 OR ($record.crdt_authority_binding.workspace_id = $row.workspace_id
                     AND fn::mt120_document_access($record.crdt_authority_binding.document_id, $row.workspace_id, 'read', 'fs.read')));

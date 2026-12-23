@@ -35,10 +35,12 @@ use handshake_core::{AccountBootstrapState, capabilities::CapabilityRegistry};
 use handshake_core::storage::{Database, surreal::SurrealDatabase};
 use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction};
 use handshake_core::test_harness::{ac9_role_authority::Ac9RoleAuthorityFixture,
-    crdt_workspace::AuthenticatedModelLaneTestOperation};
+    crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity,
+        AuthenticatedModelLaneTestOperation, SurrealAdmissibleCrdtPosture}};
 use handshake_core::swarm_orchestration::model_lane::{
     FinalPromotionAuthoritySelectors, ModelLaneError, ModelLaneResult, ModelLanePromotionDecisionRecord,
-    ModelLaneMessageRecord, ModelLaneReplay, ModelLaneNavigationProjection,
+    ModelLaneContextBundleArtifactBindingRecord, ModelLaneMessageRecord, ModelLaneNavigationProjection,
+    ModelLaneRecord, ModelLaneReplay, ModelLaneRunRecord,
 };
 use tokio::sync::Mutex;
 use futures::FutureExt;
@@ -1507,6 +1509,145 @@ async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() 
     }
 }
 
+/// The CRDT producers of the shared fixture, under the account, session and workspace of `store`.
+async fn crdt_context(store: &AuthenticatedPromotionStore) -> AuthenticatedModelLaneFixture {
+    let storage = &store.bootstrap.surreal;
+    let exact = store.store.access().exact_read_scope().expect("complete configured scope").clone();
+    let session_token = store.authorization.session_token.clone();
+    let channel_binding_hash = store.authorization.channel_binding_hash.clone().expect("channel binding");
+    let session = storage.authenticate_local_session(&session_token, &channel_binding_hash).await
+        .expect("the signed-in session");
+    AuthenticatedModelLaneFixture::attach(AuthenticatedModelLaneIdentity {
+        scope: handshake_core::test_harness::crdt_workspace::diagnostics_owner::resource_scope(&exact),
+        session_token,
+        channel_binding_hash,
+        account_id: exact.owner_account_id.to_string(),
+        principal_id: exact.actor_principal_id.to_string(),
+        access_space_id: exact.access_space_id.to_string(),
+        session_id: exact.authenticated_session_id.to_string(),
+        actor_kind: session.actor_kind,
+        actor_id: session.actor_id,
+        workspace_id: exact.workspace_id.as_str().to_owned(),
+        exact,
+    }, storage).await.expect("attach the CRDT producers")
+}
+
+/// Stores a proposal message whose CRDT binding names a real document, snapshot, update and lease.
+async fn record_crdt_message(context: &AuthenticatedModelLaneFixture, label: &str)
+    -> (SurrealAdmissibleCrdtPosture, ModelLaneMessageRecord) {
+    let store = context.store();
+    let document = context.create_document(label).await.expect("create the document");
+    let create = context.workspace_create().await.expect("workspace Create");
+    let update = context.document_update(&document).await.expect("document Update");
+    let posture = handshake_core::test_harness::crdt_workspace::build_surreal_admissible_crdt_posture_authenticated(
+        &store, &context.identity.workspace_id, label, "model://local/mt018", &document, &create, &update)
+        .await.expect("store the CRDT sources");
+    let message = create.run_with_configured_registry(context.capabilities.clone(),
+        store.record_message(posture.message.clone())).await.expect("store the bound message");
+    (posture, message)
+}
+
+/// A promotion reads the document sources of the message it names, up to the stored approval.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_readable_base() {
+    use handshake_core::storage::surreal::resource_authority::ResourceKind;
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let label = "crdt-promotion";
+    let mut harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let context = crdt_context(store).await;
+        let (posture, message) = Box::pin(record_crdt_message(&context, label)).await;
+        let foreign_store = harness.iteration("crdt-promotion-foreign").await;
+        let foreign_context = crdt_context(&foreign_store).await;
+        let (_, foreign) = Box::pin(record_crdt_message(&foreign_context, "crdt-promotion-foreign")).await;
+
+        let mut artifact = sample_artifact_binding(label);
+        artifact.run_id = posture.run_id.clone();
+        artifact.trace_id = posture.trace_id.clone();
+        artifact.event_ledger_stream_id = message.event_ledger_stream_id.clone();
+        artifact.micro_task_id = "MT-018".into();
+        artifact.owner_session = message.owner_session.clone();
+        let create = store.operation(ResourceAction::Create).await.expect("current Create authority");
+        let artifact = create.run(store.store.record_context_bundle_artifact_binding(artifact))
+            .await.expect("store the promoted artifact");
+        let replay = store.replay_run(&posture.run_id).await.expect("read the run");
+
+        let own_ref = format!("model-lane-message://{}", message.message_id);
+        let decision = |id: &str| {
+            let mut input = sample_decision(label, id, &format!("idem-{id}"), message.event_stream_version);
+            input.run_id = posture.run_id.clone();
+            input.trace_id = posture.trace_id.clone();
+            input.coordinator_session_id = message.coordinator_session_id.clone();
+            input.event_ledger_stream_id = message.event_ledger_stream_id.clone();
+            input.micro_task_id = Some("MT-018".into());
+            input.owner_session = message.owner_session.clone();
+            input.input_refs = vec![own_ref.clone()];
+            input.selected_input_refs = vec![own_ref.clone()];
+            input.rejected_input_refs = Vec::new();
+            input.expected_event_ledger_aggregate_id = message.message_id.clone();
+            input.base_snapshot_ref = posture.snapshot.snapshot_bytes_ref.clone();
+            input.state_vector = posture.update.state_vector_after.clone();
+            input
+        };
+        AC9_DESIGNATION_PROBE.scope((), Box::pin(hold_roles(store, Some(create), label, &replay.run, &replay.lanes[0],
+            &artifact, &decision("role-production-crdt")))).await;
+
+        let mut stale_base = decision("decision-stale-base");
+        stale_base.base_snapshot_ref = "snapshot://stale".into();
+        let mut stale_vector = decision("decision-stale-vector");
+        stale_vector.state_vector = posture.update.state_vector_before.clone();
+        assert_ne!(stale_vector.state_vector, posture.update.state_vector_after);
+        // The same user owns this message and its document, but in another workspace.
+        let mut foreign_document = decision("decision-foreign-document");
+        foreign_document.input_refs.push(format!("model-lane-message://{}", foreign.message_id));
+        for (input, reason) in [
+            (stale_base, ModelLanePromotionDenialReason::StaleBase),
+            (stale_vector, ModelLanePromotionDenialReason::StaleStateVector),
+            (foreign_document, ModelLanePromotionDenialReason::InputRefMismatch),
+        ] {
+            let id = input.decision_id.clone();
+            let denied = store.record_promotion_decision(input).await
+                .unwrap_or_else(|error| panic!("{id} is a stored denial: {error}"));
+            assert_eq!(denied.outcome, ModelLanePromotionOutcome::Denied, "{id}");
+            assert_eq!(denied.denial_reason, Some(reason), "{id}");
+        }
+
+        let approved = store.record_promotion_decision(decision("decision-current")).await
+            .expect("promote the message on its current base");
+        assert_eq!(approved.denial_reason, None);
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+        assert_eq!(approved.final_state, ModelLanePromotionState::Executed);
+        assert!(approved.event_ledger_seq > 0);
+        assert!(store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions")
+            .contains(&approved), "the approval is stored");
+
+        // Same message, same base: without the right to read its document the message is no input.
+        let mut read_document = store.authorization.clone();
+        read_document.resource_kind = ResourceKind::RichDocument;
+        read_document.external_resource_id = posture.document_id.clone();
+        read_document.action = ResourceAction::Read;
+        read_document.capability_id = "fs.read".into();
+        let grant = harness.storage.authorize_protected_resource(read_document.clone()).await
+            .expect("the document right of its creator");
+        harness.storage.revoke_grant(&grant.grant_id).await.expect("withdraw the document right");
+        assert!(harness.storage.authorize_protected_resource(read_document).await.is_err());
+        let unreadable = store.record_promotion_decision(decision("decision-unreadable-document")).await
+            .expect("the refusal is stored");
+        assert_eq!(unreadable.denial_reason, Some(ModelLanePromotionDenialReason::InputRefMismatch));
+    })).catch_unwind().await;
+    let drained = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    if result.is_err() || drained.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: drained.err().or(cleanup.err()),
+        }));
+    }
+}
+
 /// `source_read` returns a decision only when it is approved, in the reader's scope and named by a promoted message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn source_read_hides_unnamed_denied_and_foreign_promotion_decisions() {
@@ -1664,52 +1805,65 @@ async fn seed_authority(store: &AuthenticatedPromotionStore, label: &str, includ
     if include_messages {
         let candidate = sample_decision(label, &format!("role-production-{label}"),
             &format!("role-production-{label}"), version);
-        let policy = ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json#/ac9_current_surreal_two_author_source_admission_20261015/pure_role_authority_five_new_path_source_admission_20261015/actual_closed_handoff/exact_full_contract";
-        let retention = handshake_role_authority::domain::RetentionBinding {
-            policy_ref: policy.into(), authority_class: "Owner".into(),
-            replay_policy_ref: policy.into(), artifact_retention_ttl_days: None,
-        };
-        let task = json!({"format_version":1,"task_id":format!("mt004-promotion-{label}"),
-            "claimed_revision":1,"operations":[
-                {"tool":"delegate_workspace_read","resource_kind":"workspace",
-                 "external_resource_id":store.authorization.external_resource_id,
-                 "action":"read","capability_id":"fs.read"},
-                {"tool":"delegate_workspace_create","resource_kind":"workspace",
-                 "external_resource_id":store.authorization.external_resource_id,
-                 "action":"create","capability_id":"fs.write"}
-            ]});
-        let mut authorities = store.authorities.lock().await;
-        assert!(!authorities.contains_key(&run.run_id), "one original role producer per persisted run");
-        let produce = Ac9RoleAuthorityFixture::produce(
-            &store.bootstrap,
-            store.store.clone(),
-            store.authorization.clone(),
-            &run,
-            &lane,
-            &artifact,
-            &candidate,
-            retention.clone(),
-            retention,
-            task,
-        );
-        let authority = match probe_create {
-            Some(create) => {
-                create
-                    .run_with_configured_registry(
-                        store.bootstrap.capability_registry.clone(),
-                        produce,
-                    )
-                    .await
-            }
-            None => produce.await,
-        }
-        .expect("actual registered Validator review and authenticated Operator approval");
-        let selectors = authority.selectors();
-        authorities.insert(run.run_id.clone(), HeldPromotionAuthority {
-            operations: BTreeMap::new(), selectors, runtime: Some(authority),
-        });
+        hold_roles(store, probe_create, label, &run, &lane, &artifact, &candidate).await;
     }
     Seeded { proposal_version: version }
+}
+
+/// Lets the genuine Operator and Validator approve `candidate` and holds them for the decisions of `run`.
+async fn hold_roles(
+    store: &AuthenticatedPromotionStore,
+    probe_create: Option<AuthenticatedModelLaneTestOperation>,
+    label: &str,
+    run: &ModelLaneRunRecord,
+    lane: &ModelLaneRecord,
+    artifact: &ModelLaneContextBundleArtifactBindingRecord,
+    candidate: &NewModelLanePromotionDecision,
+) {
+    let policy = ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json#/ac9_current_surreal_two_author_source_admission_20261015/pure_role_authority_five_new_path_source_admission_20261015/actual_closed_handoff/exact_full_contract";
+    let retention = handshake_role_authority::domain::RetentionBinding {
+        policy_ref: policy.into(), authority_class: "Owner".into(),
+        replay_policy_ref: policy.into(), artifact_retention_ttl_days: None,
+    };
+    let task = json!({"format_version":1,"task_id":format!("mt004-promotion-{label}"),
+        "claimed_revision":1,"operations":[
+            {"tool":"delegate_workspace_read","resource_kind":"workspace",
+             "external_resource_id":store.authorization.external_resource_id,
+             "action":"read","capability_id":"fs.read"},
+            {"tool":"delegate_workspace_create","resource_kind":"workspace",
+             "external_resource_id":store.authorization.external_resource_id,
+             "action":"create","capability_id":"fs.write"}
+        ]});
+    let mut authorities = store.authorities.lock().await;
+    assert!(!authorities.contains_key(&run.run_id), "one original role producer per persisted run");
+    let produce = Ac9RoleAuthorityFixture::produce(
+        &store.bootstrap,
+        store.store.clone(),
+        store.authorization.clone(),
+        run,
+        lane,
+        artifact,
+        candidate,
+        retention.clone(),
+        retention,
+        task,
+    );
+    let authority = match probe_create {
+        Some(create) => {
+            create
+                .run_with_configured_registry(
+                    store.bootstrap.capability_registry.clone(),
+                    produce,
+                )
+                .await
+        }
+        None => produce.await,
+    }
+    .expect("actual registered Validator review and authenticated Operator approval");
+    let selectors = authority.selectors();
+    authorities.insert(run.run_id.clone(), HeldPromotionAuthority {
+        operations: BTreeMap::new(), selectors, runtime: Some(authority),
+    });
 }
 
 async fn seed_advisory_inputs(store: &ModelLaneStore, label: &str, include_messages: bool) -> Seeded {
