@@ -42652,5 +42652,19 @@
     "finding": "By the host's script, targets that are built anyway hold more than 100 tests that are neither in plan.json nor extras.json, almost all without a recorded reason, among them 8 of model_lane_recovery_surreal_tests and 4 of mt172_security_negative_tests.",
     "rule": "Every test of a planned target is either planned or listed with one reason: valid green run (head, log, no later change of the asserted behaviour), covered by a named planned test, missing input, child process helper, or another owner with an open record. Without such evidence it is planned.",
     "ordered": "Classification by a7712e22; plan draft-6 by a668e1b8; patch 31 by af7b957f (crash fixture, foreign boot recovery, Candle mount)."
+  },
+  "host_lead_20261223_patch_30_first_version": {
+    "recorded_at_utc": "2026-12-23T00:07:55.500609+00:00",
+    "refines": "host_lead_20261223_unlisted_tests_decision",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/30-restart-tests-and-stale-head.patch",
+      "sha256": "b1a2ac0b8f9c8ec7bd46bfe3183895bdba9000c77a9333c62389fbf92add4236",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "tree": "a7cc45d18ec6fa22a27d9852fb75a27a39f497a0 (author)"
+    },
+    "state": "Not released; a second version is ordered.",
+    "decision_bounded_kill": "The bound of the blocking-kill case in restart_resume_boot_bound_surreal_tests.rs rises from 100 ms to 10 s. This corrects the host's earlier instruction against a longer bound. Reason: the fault reclaimer blocks until it is cancelled, so the pass can only end at the bound, and the entered assertion stays; too short a bound gives a false red, a longer one cannot give a false green. It stays below the 30 s kill timeout. Rejected: tokio test-util (Cargo.toml not allowed, dependencies rebuild), a product hook.",
+    "decision_orphan": "The orphan stays on the resumed session, as in the original scenario. The cursor is compared with the exact last event of that session read from the store before the replay, instead of the literal 2 that ignored its own process receipts.",
+    "old_crdt_snapshot_test": "By the author it contradicts the current product at two places (applied_event_id, schema id) and stays red as written; file not allowed. Unproven after patch 30: creation over HTTP, logout route, recorder wiring, reading these receipts as the signed-in user."
   }
 }
