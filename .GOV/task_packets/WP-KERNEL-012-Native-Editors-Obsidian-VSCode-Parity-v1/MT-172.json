@@ -47956,5 +47956,23 @@
     "finding": "The acknowledgement of an operator or validator decision compares the hash of the decision artifact with the form of the database (model_lane_schema.surql 4452 and 5101). With a control character in the decision text it is refused and the stage waits until its lease ends.",
     "decision": "OPEN CONDITION, not in 84: no finished answer is lost, nothing false is stored, and the repair would either give up a second check in the database or change the hash of all artifacts. Owner UNASSIGNED, belongs to the common repair in canonical_json.rs.",
     "remark": "kernel/trace_projection.rs recomputes event hashes in the old form; it reads only its own kernel proof today, not routing"
+  },
+  "host_lead_20261223_never_run_part_2": {
+    "recorded_at_utc": "2026-12-23T03:59:29.430507+00:00",
+    "refines": "host_lead_20261223_never_run_paths",
+    "author": "af19d44964f4edc04",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/never-run-paths-part-2.tsv",
+    "sha256": "9c5679b932741b47bb103a65a0ea3a15e6d0143f138409672941ccb1f192ca8f",
+    "paths": 32,
+    "without_a_recorded_green_run": 21,
+    "basis": "index of the MT-172 run logs up to R48 and source reading",
+    "early_diagnosis": "The cloud lane ending tests and two model registry tests (restart, selection) join if their programs are built there anyway; a668e1b86ce6575e9 names time and size."
+  },
+  "host_lead_20261223_workflow_model_swap": {
+    "recorded_at_utc": "2026-12-23T03:59:29.430507+00:00",
+    "found_by": "af19d44964f4edc04, source reading; both places read by the host lead",
+    "finding": "When a micro-task moves to another local model, the swap is always refused: workflows.rs sends no metadata, and local_router.rs demands selection_request_id and expected_selection_revision. It ends as model_swap_failed; nothing false is stored. The existing test replaces the swap by a double that accepts everything.",
+    "origin": "34fb6f34 (2026-10-11), not from the later MT-172 commits",
+    "decision": "OPEN CONDITION, owner UNASSIGNED, named to the Operator. Not repaired here: workflows.rs is open to MT-172 only for the Ollama removal, and nothing in MT-172 depends on it. A repair must pass the revision that was really read."
   }
 }
