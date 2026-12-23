@@ -14,7 +14,7 @@ use handshake_core::{
         drain_and_join_ledger_writer, is_degraded, LedgerBatcher, LedgerBatcherConfig,
         LedgerDrainJoinOutcome, LedgerEvent, LedgerEventKind, LedgerOverflowEvent,
         NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessLedgerOverflowSink,
-        ProcessLedgerStore, ProcessLedgerWriter,
+        ProcessLedgerStore, ProcessLedgerWriter, StopRecordOutcome,
         ProcessRuntimeOwner, ProcessStart, ProcessStop, ReclaimKillOperationCandidate,
         ReclaimKillOperationStatus, ScopedReclaimProcessStore, ReclaimResourceScope,
         WriterConfig, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
@@ -1461,6 +1461,367 @@ async fn mt172_repeated_start_stop_batch_keeps_the_waiting_row_of_another_sessio
     assert_eq!(row.stopped_at, None);
     assert_eq!(fixture.lifecycle_count(waiting.process_uuid, &other_scope).await, 1);
     assert_eq!(fixture.process_event_count(&other_scope).await, 1);
+    drop(store);
+    fixture.close().await;
+}
+
+/// The real store with a record of every pass, and an outage the test can switch.
+struct PassStore {
+    inner: Arc<SurrealProcessLedgerStore>,
+    passes: Mutex<Vec<Vec<(LedgerEventKind, Uuid)>>>,
+    outage: std::sync::atomic::AtomicBool,
+    refused_in_outage: tokio::sync::Notify,
+}
+
+impl PassStore {
+    fn on(fixture: &SurrealFixture) -> Arc<Self> {
+        Arc::new(Self {
+            inner: fixture.store.clone(),
+            passes: Mutex::new(Vec::new()),
+            outage: std::sync::atomic::AtomicBool::new(false),
+            refused_in_outage: tokio::sync::Notify::new(),
+        })
+    }
+
+    fn passes(&self) -> Vec<Vec<(LedgerEventKind, Uuid)>> {
+        self.passes.lock().unwrap().clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl ProcessLedgerStore for PassStore {
+    async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+        let pass = events.iter().map(|event| (event.kind(), event.process_uuid())).collect();
+        self.passes.lock().unwrap().push(pass);
+        if self.outage.load(std::sync::atomic::Ordering::SeqCst) {
+            self.refused_in_outage.notify_one();
+            return Err(ProcessLedgerError::Store("outage of the test".to_owned()));
+        }
+        self.inner.write_batch(events).await
+    }
+}
+
+const CONFLICT_WAIT: Duration = Duration::from_secs(60);
+
+/// No tick and no full batch: only a row whose owner waits, or the close, causes a flush.
+fn conflict_writer(
+    store: &Arc<PassStore>,
+) -> (
+    ProcessLedgerWriter,
+    tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+) {
+    ProcessLedgerWriter::spawn(
+        store.clone(),
+        Arc::new(NoopOverflowSink),
+        WriterConfig {
+            capacity: 32,
+            batch_size: 32,
+            flush_interval: Duration::from_secs(3600),
+        },
+    )
+}
+
+async fn error_at_shutdown(
+    writer: &ProcessLedgerWriter,
+    join: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+) -> ProcessLedgerError {
+    writer.begin_close();
+    tokio::time::timeout(CONFLICT_WAIT, join)
+        .await
+        .expect("the writer ends")
+        .expect("the writer task joins")
+        .expect_err("the conflict is reported at shutdown")
+}
+
+/// Stores an ended process and returns a STOP that contradicts its row.
+async fn ended_process_and_wrong_stop(fixture: &SurrealFixture) -> (ProcessStart, ProcessStop) {
+    let ended = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004");
+    let stop = ProcessStop::from_start(&ended, Some(0)).with_stop_reason("graceful");
+    fixture
+        .store
+        .write_batch(vec![LedgerEvent::Start(ended.clone()), LedgerEvent::Stop(stop)])
+        .await
+        .expect("store the ended process");
+    let wrong = ProcessStop::from_start(&ended, Some(9)).with_stop_reason("late");
+    (ended, wrong)
+}
+
+#[tokio::test]
+async fn mt172_a_refused_stop_leaves_the_rows_of_two_other_sessions() {
+    let fixture = SurrealFixture::open().await;
+    let (ended, wrong_stop) = ended_process_and_wrong_stop(&fixture).await;
+    let store = PassStore::on(&fixture);
+    let (writer, join) = conflict_writer(&store);
+    let (before_scope, after_scope) = (exact_scope(), exact_scope());
+    let before = start_event(&before_scope, "kernel_builder", "WP-KERNEL-004");
+    let after = start_event(&after_scope, "kernel_builder", "WP-KERNEL-004");
+    let mut reserved = writer.try_reserve_lifecycles(2).expect("reserve two lifecycles");
+
+    let before_lifecycle = reserved
+        .pop()
+        .expect("first reservation")
+        .begin(before.clone())
+        .expect("queue the first session");
+    writer.append_stop(wrong_stop).expect("queue the wrong STOP");
+    let (after_lifecycle, acknowledgement) = reserved
+        .pop()
+        .expect("second reservation")
+        .begin_with_durable_ack(after.clone())
+        .expect("queue the second session");
+    acknowledgement
+        .wait(CONFLICT_WAIT)
+        .await
+        .expect("the refused STOP does not cost the waiting confirmation");
+    let kept = [
+        (LedgerEventKind::Start, before.process_uuid),
+        (LedgerEventKind::Start, after.process_uuid),
+    ];
+    assert_eq!(
+        store.passes(),
+        [
+            vec![kept[0], (LedgerEventKind::Stop, ended.process_uuid), kept[1]],
+            kept.to_vec(),
+        ]
+    );
+    assert_eq!(writer.flush_failed_rows(), 1, "only the refused STOP failed");
+    assert!(!writer.is_degraded());
+
+    for (lifecycle, scope) in [(&before_lifecycle, &before_scope), (&after_lifecycle, &after_scope)] {
+        let outcome = lifecycle
+            .stop_with_durable_ack(Some(0), "completed", CONFLICT_WAIT)
+            .await
+            .expect("the session kept its right to stop");
+        assert_eq!(outcome, StopRecordOutcome::Recorded);
+        let row = fixture.lifecycle(lifecycle.process_uuid(), scope).await.expect("stored row");
+        assert_eq!(row.exit_code, Some(0));
+    }
+    let error = error_at_shutdown(&writer, join).await;
+    assert!(
+        matches!(&error, ProcessLedgerError::StopIdentityConflict { process_uuid, .. }
+            if *process_uuid == ended.process_uuid),
+        "got {error:?}"
+    );
+    let row = fixture.lifecycle(ended.process_uuid, &fixture.scope).await.expect("ended row");
+    assert_eq!(row.exit_code, Some(0), "the wrong STOP changed nothing");
+    drop(store);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn mt172_a_refused_start_takes_only_its_own_stop() {
+    let fixture = SurrealFixture::open().await;
+    let taken = start_event_with_uuid(&fixture.scope, Uuid::now_v7(), 41_001);
+    fixture
+        .store
+        .write_batch(vec![LedgerEvent::Start(taken.clone())])
+        .await
+        .expect("store the process that owns the identity");
+    let refused = start_event_with_uuid(&fixture.scope, taken.process_uuid, 41_002);
+    let store = PassStore::on(&fixture);
+    let (writer, join) = conflict_writer(&store);
+    let scopes = [exact_scope(), exact_scope(), exact_scope()];
+    let [first, second, third] = [&scopes[0], &scopes[1], &scopes[2]]
+        .map(|scope| start_event(scope, "kernel_builder", "WP-KERNEL-004"));
+    let lifecycle = writer
+        .try_reserve_lifecycles(1)
+        .expect("reserve a lifecycle")
+        .pop()
+        .expect("one reservation");
+
+    writer.append_start(first.clone()).expect("queue the first session");
+    let lifecycle = lifecycle.begin(refused.clone()).expect("queue the conflicting START");
+    writer.append_start(second.clone()).expect("queue the second session");
+    let error = lifecycle
+        .stop_with_durable_ack(Some(0), "completed", CONFLICT_WAIT)
+        .await
+        .expect_err("the STOP falls with its START");
+    assert!(
+        matches!(&error, ProcessLedgerError::DurabilityRejected { process_uuid, .. }
+            if *process_uuid == taken.process_uuid),
+        "got {error:?}"
+    );
+
+    // A terminal owner sends the STOP of the refused START again. Each time costs that row only.
+    writer.append_start(third.clone()).expect("queue the third session");
+    let stop = ProcessStop::from_start(&refused, Some(0)).with_stop_reason("completed");
+    for _ in 0..2 {
+        let error = writer
+            .try_reserve_reclaim_stop()
+            .expect("reserve a STOP")
+            .commit_with_durable_ack(stop.clone())
+            .expect("queue the STOP again")
+            .wait(CONFLICT_WAIT)
+            .await
+            .expect_err("the store refuses it again");
+        assert!(
+            matches!(&error, ProcessLedgerError::DurabilityRejected { .. }),
+            "got {error:?}"
+        );
+    }
+    writer
+        .append_stop(ProcessStop::from_start(&third, Some(0)))
+        .expect("the third session can still stop");
+
+    let error = error_at_shutdown(&writer, join).await;
+    assert!(
+        matches!(&error, ProcessLedgerError::StartIdentityConflict { process_uuid, .. }
+            if *process_uuid == taken.process_uuid),
+        "the first conflict is the one reported; got {error:?}"
+    );
+    let row = |kind, start: &ProcessStart| (kind, start.process_uuid);
+    let (start, stop) = (LedgerEventKind::Start, LedgerEventKind::Stop);
+    assert_eq!(
+        store.passes(),
+        [
+            vec![row(start, &first), row(start, &refused), row(start, &second), row(stop, &refused)],
+            vec![row(start, &first), row(start, &second)],
+            vec![row(start, &third), row(stop, &refused)],
+            vec![row(start, &third)],
+            vec![row(stop, &refused)],
+            vec![row(stop, &third)],
+        ]
+    );
+    assert_eq!(writer.flush_failed_rows(), 4, "START, its STOP and two repeats");
+    for (event, scope) in [&first, &second, &third].into_iter().zip(&scopes) {
+        assert!(fixture.lifecycle(event.process_uuid, scope).await.is_some());
+    }
+    let kept = fixture.lifecycle(taken.process_uuid, &fixture.scope).await.expect("taken row");
+    assert_eq!(kept.stopped_at, None);
+    fixture
+        .store
+        .write_batch(vec![LedgerEvent::Start(taken)])
+        .await
+        .expect("the row still has the identity of its first owner");
+    drop(store);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn mt172_a_refused_stop_leaves_the_start_of_its_own_process() {
+    let fixture = SurrealFixture::open().await;
+    let start = start_event_with_uuid(&fixture.scope, Uuid::now_v7(), 41_001);
+    let wrong_stop = |start: &ProcessStart| {
+        let other = start_event_with_uuid(&fixture.scope, start.process_uuid, 41_002);
+        ProcessStop::from_start(&other, Some(9)).with_stop_reason("foreign")
+    };
+    let expected_passes = |start: &ProcessStart| {
+        let start_row = (LedgerEventKind::Start, start.process_uuid);
+        let stop_row = (LedgerEventKind::Stop, start.process_uuid);
+        [vec![start_row, stop_row], vec![start_row], vec![stop_row]]
+    };
+
+    // The background writer.
+    let store = PassStore::on(&fixture);
+    let (writer, join) = conflict_writer(&store);
+    writer.append_start(start.clone()).expect("queue START");
+    let mut outcomes = Vec::new();
+    for stop in [wrong_stop(&start), ProcessStop::from_start(&start, Some(0))] {
+        let acknowledgement = writer
+            .try_reserve_reclaim_stop()
+            .expect("reserve a STOP")
+            .commit_with_durable_ack(stop)
+            .expect("queue the STOP");
+        outcomes.push(acknowledgement.wait(CONFLICT_WAIT).await);
+    }
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [Err(ProcessLedgerError::DurabilityRejected { .. }), Ok(())]
+        ),
+        "got {outcomes:?}"
+    );
+    let error = error_at_shutdown(&writer, join).await;
+    assert!(
+        matches!(&error, ProcessLedgerError::StopIdentityConflict { .. }),
+        "got {error:?}"
+    );
+    assert_eq!(store.passes(), expected_passes(&start));
+    assert_eq!(writer.flush_failed_rows(), 1);
+    drop(store);
+
+    // The manual drain: one call stores the START and still returns the conflict.
+    let manual = start_event_with_uuid(&fixture.scope, Uuid::now_v7(), 41_001);
+    let store = PassStore::on(&fixture);
+    let (writer, drain) =
+        ProcessLedgerWriter::new_manual(8, Arc::new(NoopOverflowSink)).expect("manual writer");
+    writer.append_start(manual.clone()).expect("queue START");
+    writer.append_stop(wrong_stop(&manual)).expect("queue the wrong STOP");
+    let error = drain
+        .drain_available_to(store.clone())
+        .await
+        .expect_err("the drain reports the conflict");
+    assert!(
+        matches!(&error, ProcessLedgerError::StopIdentityConflict { process_uuid, .. }
+            if *process_uuid == manual.process_uuid),
+        "got {error:?}"
+    );
+    let row = fixture.lifecycle(manual.process_uuid, &fixture.scope).await.expect("stored START");
+    assert_eq!(row.stopped_at, None);
+    writer
+        .append_stop(ProcessStop::from_start(&manual, Some(0)))
+        .expect("queue the right STOP");
+    drain.drain_available_to(store.clone()).await.expect("the conflict does not return");
+    assert_eq!(store.passes(), expected_passes(&manual));
+    assert_eq!(drain.flush_failed_rows(), 1);
+
+    // The store takes a STOP only with the identity of the stored START.
+    for process_uuid in [start.process_uuid, manual.process_uuid] {
+        let row = fixture.lifecycle(process_uuid, &fixture.scope).await.expect("stored row");
+        assert_eq!(row.exit_code, Some(0));
+    }
+    drop(store);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn mt172_a_refused_row_waiting_at_the_close_leaves_the_others() {
+    let fixture = SurrealFixture::open().await;
+    let (ended, wrong_stop) = ended_process_and_wrong_stop(&fixture).await;
+    let store = PassStore::on(&fixture);
+    let (writer, join) = conflict_writer(&store);
+    let (before_scope, after_scope) = (exact_scope(), exact_scope());
+    let before = start_event(&before_scope, "kernel_builder", "WP-KERNEL-004");
+    let after = start_event(&after_scope, "kernel_builder", "WP-KERNEL-004");
+    let reservation = writer
+        .try_reserve_lifecycles(1)
+        .expect("reserve a lifecycle")
+        .pop()
+        .expect("one reservation");
+
+    // The outage keeps all three rows in the writer until it closes.
+    store.outage.store(true, std::sync::atomic::Ordering::SeqCst);
+    writer.append_start(before.clone()).expect("queue the first session");
+    writer.append_stop(wrong_stop).expect("queue the wrong STOP");
+    let (lifecycle, acknowledgement) = reservation
+        .begin_with_durable_ack(after.clone())
+        .expect("queue the second session");
+    tokio::time::timeout(CONFLICT_WAIT, store.refused_in_outage.notified())
+        .await
+        .expect("the writer tried the three rows");
+    store.outage.store(false, std::sync::atomic::Ordering::SeqCst);
+    // An unused STOP slot would keep the queue open.
+    drop(lifecycle);
+
+    let error = error_at_shutdown(&writer, join).await;
+    assert!(
+        matches!(&error, ProcessLedgerError::StopIdentityConflict { process_uuid, .. }
+            if *process_uuid == ended.process_uuid),
+        "got {error:?}"
+    );
+    acknowledgement
+        .wait(CONFLICT_WAIT)
+        .await
+        .expect("the waiting owner gets its confirmation at the close");
+    let kept = [
+        (LedgerEventKind::Start, before.process_uuid),
+        (LedgerEventKind::Start, after.process_uuid),
+    ];
+    let all = vec![kept[0], (LedgerEventKind::Stop, ended.process_uuid), kept[1]];
+    assert_eq!(store.passes(), [all.clone(), all, kept.to_vec()]);
+    assert_eq!(writer.flush_failed_rows(), 4, "three in the outage and the refused STOP");
+    for (event, scope) in [(&before, &before_scope), (&after, &after_scope)] {
+        assert!(fixture.lifecycle(event.process_uuid, scope).await.is_some());
+    }
     drop(store);
     fixture.close().await;
 }

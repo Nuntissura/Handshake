@@ -1222,15 +1222,31 @@ pub struct ProcessLedgerDrain {
 }
 
 impl ProcessLedgerDrain {
+    /// Rows of other processes are stored even when an identity conflict refuses one row.
+    /// The first conflict is returned after them; any other store error ends the drain.
     pub async fn drain_available_to<S>(&self, store: Arc<S>) -> Result<(), ProcessLedgerError>
+    where
+        S: ProcessLedgerStore,
+    {
+        let mut first_conflict = None;
+        let drained = self.drain_past_conflicts(&store, &mut first_conflict).await;
+        match first_conflict {
+            Some(conflict) => Err(conflict),
+            None => drained,
+        }
+    }
+
+    async fn drain_past_conflicts<S>(
+        &self,
+        store: &Arc<S>,
+        first_conflict: &mut Option<ProcessLedgerError>,
+    ) -> Result<(), ProcessLedgerError>
     where
         S: ProcessLedgerStore,
     {
         let mut receiver = self.receiver.lock().await;
         let mut batch = self.retained_batch.lock().await;
-        if !batch.is_empty() {
-            self.flush_batch_observed(&store, &mut batch).await?;
-        }
+        self.flush_batch_observed(store, &mut batch, first_conflict).await?;
         while let Ok(mut event) = receiver.try_recv() {
                 if rejected_lifecycle_stop(&event) {
                     if let Some(ack) = event.durable_ack.take() {
@@ -1240,13 +1256,10 @@ impl ProcessLedgerDrain {
                 }
             batch.push(event);
             if batch.len() >= self.batch_size {
-                self.flush_batch_observed(&store, &mut batch).await?;
+                self.flush_batch_observed(store, &mut batch, first_conflict).await?;
             }
         }
-        if !batch.is_empty() {
-            self.flush_batch_observed(&store, &mut batch).await?;
-        }
-        Ok(())
+        self.flush_batch_observed(store, &mut batch, first_conflict).await
     }
 
     /// Number of ledger rows this drain failed to flush to the store.
@@ -1256,19 +1269,19 @@ impl ProcessLedgerDrain {
 
     /// Flush helper that propagates store errors (preserving the manual-drain
     /// contract) but records the loss observably before returning the error, so
-    /// even the propagating path is never silent.
+    /// even the propagating path is never silent. An identity conflict is kept in
+    /// `first_conflict` instead, so the rest of the queue is still drained.
     async fn flush_batch_observed<S>(
         &self,
         store: &Arc<S>,
         batch: &mut Vec<LedgerWriteRequest>,
+        first_conflict: &mut Option<ProcessLedgerError>,
     ) -> Result<(), ProcessLedgerError>
     where
         S: ProcessLedgerStore,
     {
-        match flush_batch(store, batch, &self.degraded, &self.flush_failed_rows).await {
-            Ok(()) => Ok(()),
-            Err(error) => Err(error),
-        }
+        flush_past_conflicts(store, batch, &self.degraded, &self.flush_failed_rows, first_conflict)
+            .await
     }
 }
 
@@ -1419,16 +1432,7 @@ async fn run_writer(
             maybe_event = receiver.recv(), if !receiver_drained && batch.len() < config.capacity => {
                 let Some(mut event) = maybe_event else {
                     receiver_drained = true;
-                    if !batch.is_empty() {
-                        if let Err(error) = flush_batch(&store, &mut batch, &degraded, &flush_failed_rows).await {
-                        if terminal_rejection.is_none()
-                            && matches!(&error, ProcessLedgerError::StartIdentityConflict { .. }
-                                | ProcessLedgerError::StopIdentityConflict { .. })
-                        {
-                            terminal_rejection = Some(error);
-                        }
-                    }
-                    }
+                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
                     continue;
                 };
                 if rejected_lifecycle_stop(&event) {
@@ -1443,27 +1447,11 @@ async fn run_writer(
                     // The background writer must keep running across transient
                     // store failures. The failed batch stays retained and the
                     // receive branch is disabled once it reaches `capacity`.
-                    if let Err(error) = flush_batch(&store, &mut batch, &degraded, &flush_failed_rows).await {
-                        if terminal_rejection.is_none()
-                            && matches!(&error, ProcessLedgerError::StartIdentityConflict { .. }
-                                | ProcessLedgerError::StopIdentityConflict { .. })
-                        {
-                            terminal_rejection = Some(error);
-                        }
-                    }
+                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
                 }
             }
             _ = ticker.tick() => {
-                if !batch.is_empty() {
-                    if let Err(error) = flush_batch(&store, &mut batch, &degraded, &flush_failed_rows).await {
-                        if terminal_rejection.is_none()
-                            && matches!(&error, ProcessLedgerError::StartIdentityConflict { .. }
-                                | ProcessLedgerError::StopIdentityConflict { .. })
-                        {
-                            terminal_rejection = Some(error);
-                        }
-                    }
-                }
+                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
             }
             _ = close_notify.notified() => {
                 // WP-1 MT-013 (F1 graceful shutdown): close the receiving half so
@@ -1473,16 +1461,7 @@ async fn run_writer(
                 // succeeds, the receive branch drains that queued STOP before
                 // `recv()` can report the channel fully drained.
                 receiver.close();
-                if !batch.is_empty() {
-                    if let Err(error) = flush_batch(&store, &mut batch, &degraded, &flush_failed_rows).await {
-                        if terminal_rejection.is_none()
-                            && matches!(&error, ProcessLedgerError::StartIdentityConflict { .. }
-                                | ProcessLedgerError::StopIdentityConflict { .. })
-                        {
-                            terminal_rejection = Some(error);
-                        }
-                    }
-                }
+                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
             }
         }
     }
@@ -1494,8 +1473,8 @@ async fn run_writer(
 
 /// Make a ledger flush/store failure observable instead of silently discarding it.
 ///
-/// `flush_batch` records all rejected identities before permanent conflicts clear
-/// the batch; transient failures retain it for retry. This:
+/// `flush_batch` passes the rows an identity conflict refused, or the whole batch for
+/// every other failure; those retain the batch for retry. This:
 ///   * increments the per-writer and process-wide flush-failure row counters
 ///     (surfaceable via `ProcessLedgerWriter::flush_failed_rows` /
 ///     `flush_failed_row_count`), and
@@ -1503,14 +1482,14 @@ async fn run_writer(
 ///     (process_uuid, kind, parent_session_id) plus the store error.
 fn record_flush_failure(
     flush_failed_rows: &AtomicU64,
-    batch: &[LedgerWriteRequest],
+    failed: &[LedgerWriteRequest],
     error: &ProcessLedgerError,
 ) {
-    let row_count = batch.len() as u64;
+    let row_count = failed.len() as u64;
     flush_failed_rows.fetch_add(row_count, Ordering::SeqCst);
     GLOBAL_LEDGER_FLUSH_FAILED_ROWS.fetch_add(row_count, Ordering::SeqCst);
 
-    for request in batch {
+    for request in failed {
         let event = &request.event;
         tracing::error!(
             target: PROCESS_LEDGER_SOURCE_COMPONENT,
@@ -1524,6 +1503,94 @@ fn record_flush_failure(
     }
 }
 
+fn is_identity_conflict(error: &ProcessLedgerError) -> bool {
+    matches!(
+        error,
+        ProcessLedgerError::StartIdentityConflict { .. }
+            | ProcessLedgerError::StopIdentityConflict { .. }
+    )
+}
+
+/// Takes the rows an identity conflict refuses out of `batch`: the named START with the
+/// STOPs that got their authority from it, or only the named STOP. The other rows keep
+/// their order, their acknowledgement and their STOP authority.
+///
+/// A conflict that names no row of the batch takes the whole batch. Nothing would change
+/// otherwise, and the same refusal would come back on every retry.
+fn take_refused_rows(
+    batch: &mut Vec<LedgerWriteRequest>,
+    conflict: &ProcessLedgerError,
+) -> Vec<LedgerWriteRequest> {
+    let named = |event: &LedgerEvent| match (event, conflict) {
+        (
+            LedgerEvent::Start(start),
+            ProcessLedgerError::StartIdentityConflict { conflicting_start, .. },
+        ) => *start == **conflicting_start,
+        (
+            LedgerEvent::Stop(stop),
+            ProcessLedgerError::StopIdentityConflict { conflicting_stop, .. },
+        ) => *stop == **conflicting_stop,
+        _ => false,
+    };
+    let refused_authorities: Vec<Arc<AtomicBool>> = batch
+        .iter()
+        .filter(|request| matches!(request.event, LedgerEvent::Start(_)) && named(&request.event))
+        .filter_map(|request| request.stop_authorized.clone())
+        .collect();
+    let (refused, kept): (Vec<_>, Vec<_>) = batch.drain(..).partition(|request| {
+        named(&request.event)
+            || request.stop_authorized.as_ref().is_some_and(|authority| {
+                refused_authorities.iter().any(|refused| Arc::ptr_eq(refused, authority))
+            })
+    });
+    if refused.is_empty() {
+        return kept;
+    }
+    batch.extend(kept);
+    refused
+}
+
+/// Tells the owners of rows the store rejected: no STOP authority for a START, and the
+/// error for everyone who waits for the row.
+fn reject_rows(rows: &mut [LedgerWriteRequest], error: &ProcessLedgerError) {
+    for request in rows {
+        if matches!(request.event, LedgerEvent::Start(_)) {
+            if let Some(authorized) = request.stop_authorized.as_ref() {
+                authorized.store(false, Ordering::SeqCst);
+            }
+        }
+        if let Some(ack) = request.durable_ack.take() {
+            let _ = ack.send(Err(error.to_string()));
+        }
+    }
+}
+
+/// Flushes `batch` and repeats at once after an identity conflict, so the rows of other
+/// processes do not wait for the next interval. Every conflict takes at least one row out
+/// of the batch, so the repeats end. The first conflict stays in `first_conflict`; every
+/// other error is returned with the rows retained.
+async fn flush_past_conflicts<S>(
+    store: &Arc<S>,
+    batch: &mut Vec<LedgerWriteRequest>,
+    degraded: &Arc<AtomicBool>,
+    flush_failed_rows: &AtomicU64,
+    first_conflict: &mut Option<ProcessLedgerError>,
+) -> Result<(), ProcessLedgerError>
+where
+    S: ProcessLedgerStore + ?Sized,
+{
+    while !batch.is_empty() {
+        match flush_batch(store, batch, degraded, flush_failed_rows).await {
+            Err(error) if is_identity_conflict(&error) => {
+                first_conflict.get_or_insert(error);
+            }
+            flushed => return flushed,
+        }
+    }
+    Ok(())
+}
+
+/// One pass: the store writes all of `batch` or nothing.
 async fn flush_batch<S>(
     store: &Arc<S>,
     batch: &mut Vec<LedgerWriteRequest>,
@@ -1550,30 +1617,16 @@ where
             Ok(())
         }
         Err(error) => {
-            let permanent_identity_conflict = matches!(
-                &error,
-                ProcessLedgerError::StartIdentityConflict { .. }
-                    | ProcessLedgerError::StopIdentityConflict { .. }
-            );
-            if permanent_identity_conflict
-                || matches!(&error, ProcessLedgerError::ReclaimConflict { .. })
-            {
-                for request in batch.iter_mut() {
-                    // The authoritative transaction rejected the entire batch.
-                    if matches!(request.event, LedgerEvent::Start(_)) {
-                        if let Some(authorized) = request.stop_authorized.as_ref() {
-                            authorized.store(false, Ordering::SeqCst);
-                        }
-                    }
-                    if let Some(ack) = request.durable_ack.take() {
-                        let _ = ack.send(Err(error.to_string()));
-                    }
+            if is_identity_conflict(&error) {
+                // An immutable identity conflict never succeeds on a retry.
+                let mut refused = take_refused_rows(batch, &error);
+                reject_rows(&mut refused, &error);
+                record_flush_failure(flush_failed_rows, &refused, &error);
+            } else {
+                if matches!(&error, ProcessLedgerError::ReclaimConflict { .. }) {
+                    reject_rows(batch, &error);
                 }
-            }
-            record_flush_failure(flush_failed_rows, batch, &error);
-            // The authoritative transaction rejected the whole batch. Do not retry an immutable identity conflict.
-            if permanent_identity_conflict {
-                batch.clear();
+                record_flush_failure(flush_failed_rows, batch, &error);
             }
             mark_degraded(degraded);
             Err(error)
@@ -2053,16 +2106,20 @@ mod surreal_restart_tests {
                 .with_subscriber(subscriber)
                 .await
                 .is_err());
-            assert_eq!(counter.load(Ordering::SeqCst), 2);
-            assert!(flush_failed_row_count() >= global_before + 2);
+            // An identity conflict refuses only the named row. The unrelated START was
+            // expected to fail with it, which lost the rows of other sessions.
+            let failed_rows: u64 = if kind < 2 { 1 } else { 2 };
+            assert_eq!(counter.load(Ordering::SeqCst), failed_rows);
+            assert!(flush_failed_row_count() >= global_before + failed_rows);
             let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
             assert!(text.contains("ledger_flush_store_failed"));
             assert!(text.contains(&start.process_uuid.to_string()));
-            assert!(text.contains(&ordinary.process_uuid.to_string()));
-            assert_eq!(text.matches("ledger_flush_store_failed").count(), 2);
-            assert!(text.contains("START"));
+            assert_eq!(text.contains(&ordinary.process_uuid.to_string()), kind == 2);
+            assert_eq!(text.matches("ledger_flush_store_failed").count() as u64, failed_rows);
             if kind == 1 {
                 assert!(text.contains("STOP"));
+            } else {
+                assert!(text.contains("START"));
             }
             if kind < 2 {
                 assert!(time::timeout(Duration::from_secs(1), receiver)
@@ -2070,7 +2127,8 @@ mod surreal_restart_tests {
                     .unwrap()
                     .unwrap()
                     .is_err());
-                assert!(batch.is_empty());
+                assert_eq!(batch.len(), 1);
+                assert_eq!(batch[0].event, LedgerEvent::Start(ordinary));
             } else {
                 assert!(time::timeout(Duration::from_millis(20), &mut receiver)
                     .await
@@ -2080,6 +2138,51 @@ mod surreal_restart_tests {
             }
             clear_degraded(&degraded);
         }
+    }
+
+    #[tokio::test]
+    async fn an_identity_conflict_that_names_no_waiting_row_ends_instead_of_repeating() {
+        struct ForeignConflictStore(AtomicU64);
+        #[async_trait]
+        impl ProcessLedgerStore for ForeignConflictStore {
+            async fn write_batch(&self, _: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                let foreign = ProcessStart::new(ProcessEngineKind::Candle, "foreign", None);
+                Err(ProcessLedgerError::StartIdentityConflict {
+                    process_uuid: foreign.process_uuid,
+                    conflicting_start: Box::new(foreign),
+                })
+            }
+        }
+        let store = Arc::new(ForeignConflictStore(AtomicU64::new(0)));
+        let (sender, receiver) = oneshot::channel();
+        let authority = Arc::new(AtomicBool::new(true));
+        let start = ProcessStart::new(ProcessEngineKind::Candle, "fixture", None);
+        let mut batch = vec![LedgerWriteRequest::acknowledged(
+            LedgerEvent::Start(start),
+            sender,
+            Arc::clone(&authority),
+        )];
+        let degraded = Arc::new(AtomicBool::new(false));
+        let counter = AtomicU64::new(0);
+        let mut first_conflict = None;
+        time::timeout(
+            Duration::from_secs(10),
+            flush_past_conflicts(&store, &mut batch, &degraded, &counter, &mut first_conflict),
+        )
+        .await
+        .expect("the flush ends")
+        .expect("the conflict is reported apart");
+        assert!(matches!(
+            first_conflict,
+            Some(ProcessLedgerError::StartIdentityConflict { .. })
+        ));
+        assert_eq!(store.0.load(Ordering::SeqCst), 1);
+        assert!(batch.is_empty());
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+        assert!(!authority.load(Ordering::SeqCst));
+        assert!(receiver.await.expect("the waiting owner is told").is_err());
+        clear_degraded(&degraded);
     }
 
     #[tokio::test]
