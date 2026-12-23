@@ -68,6 +68,8 @@ struct ControllableWorker {
     /// loaded resource instead of two unrelated worker instances.
     loaded: Arc<AtomicBool>,
     output_tokens: Option<Arc<[String]>>,
+    /// How the answer is read from the complete output. `None`: the output is the answer.
+    answer: Option<fn(String) -> Result<String, ModelRuntimeError>>,
 }
 
 struct CountingLlmClient {
@@ -171,6 +173,7 @@ impl ControllableWorker {
             unloaded,
             loaded,
             output_tokens: None,
+            answer: None,
         }
     }
 }
@@ -216,6 +219,13 @@ impl ModelRuntime for ControllableWorker {
             }
         });
         Box::pin(stream::iter(items.collect::<Vec<_>>()))
+    }
+
+    fn answer_from_output(&self, output: String) -> Result<String, ModelRuntimeError> {
+        match self.answer {
+            Some(answer) => answer(output),
+            None => Ok(output),
+        }
     }
 
     async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
@@ -301,6 +311,7 @@ struct ControllableFactory {
     provider_stream_error: Option<String>,
     provider_terminal_gate: Option<GatedProviderTerminalConfig>,
     output_tokens: std::collections::HashMap<ModelInstanceId, Arc<[String]>>,
+    answer: Option<fn(String) -> Result<String, ModelRuntimeError>>,
 }
 
 impl ControllableFactory {
@@ -323,7 +334,13 @@ impl ControllableFactory {
             provider_stream_error: None,
             provider_terminal_gate: None,
             output_tokens: std::collections::HashMap::new(),
+            answer: None,
         }
+    }
+
+    fn with_answer(mut self, answer: fn(String) -> Result<String, ModelRuntimeError>) -> Self {
+        self.answer = Some(answer);
+        self
     }
 
     fn with_output_tokens(mut self, instance_id: ModelInstanceId, tokens: Vec<String>) -> Self {
@@ -390,6 +407,7 @@ impl ModelSessionFactory for ControllableFactory {
                     loaded,
                 );
                 shared.output_tokens = output_tokens;
+                shared.answer = self.answer;
                 let shared: Arc<dyn ModelRuntime> = Arc::new(shared);
                 self.handed_out
                     .lock()
@@ -674,6 +692,101 @@ async fn managed_generation_eof_records_one_correlated_invocation_and_usage() {
             assert_eq!(error, &None);
         }
         events => panic!("unexpected invocation event order: {events:?}"),
+    }
+}
+
+/// The review of a validator is the answer that its runtime reads from the output. An output without a
+/// readable answer, or with an empty one, is a failed review with a reason and leaves nothing to store.
+#[tokio::test]
+async fn a_validator_review_is_the_answer_of_the_runtime_and_never_its_event_log() {
+    use futures::StreamExt;
+
+    fn answer(output: String) -> Result<String, ModelRuntimeError> {
+        output
+            .strip_prefix("LOG answer=")
+            .map(str::to_owned)
+            .ok_or_else(|| ModelRuntimeError::GenerateError("no answer in the output".into()))
+    }
+
+    for (number, last_piece, expected) in [
+        (411, "answer=two defects", Ok("two defects")),
+        (412, "tool result: approved", Err("no answer in the output")),
+        (413, "answer= ", Err("the validator gave no review text")),
+    ] {
+        let instance_id = instance(number);
+        let (ledger, _drain) = ledger_pair();
+        let factory = Arc::new(
+            ControllableFactory::new(
+                FactoryBehavior::Succeed,
+                Duration::from_millis(1),
+                ledger.clone(),
+            )
+            .with_output_tokens(instance_id, vec!["LOG ".into(), last_piece.into()])
+            .with_answer(answer),
+        );
+        let sink = Arc::new(RecordingSwarmSink::new());
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            SwarmConfig::new(RunBudget::defaulted(1)),
+            factory,
+            sink.clone(),
+            ledger,
+        );
+        coordinator
+            .spawn_session(spawn_req(instance_id))
+            .await
+            .expect("start the validator session");
+        let registered = coordinator
+            .registered_validator_instance(instance_id)
+            .expect("the live validator session");
+        let (stream, mut observation) = coordinator
+            .run_registered_validator_review(
+                &registered,
+                managed_generate_request(8),
+                "run".into(),
+                "session".into(),
+                1024,
+            )
+            .expect("start the review");
+        let stream_error = stream
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .find_map(Result::err)
+            .map(|error| error.to_string());
+        let (outcome, event_error) = sink
+            .events()
+            .into_iter()
+            .find_map(|event| match event {
+                SwarmEvent::ModelInvocationFinished { outcome, error, .. } => Some((outcome, error)),
+                _ => None,
+            })
+            .expect("the end of the invocation is recorded");
+        match expected {
+            Ok(review) => {
+                assert_eq!(stream_error, None);
+                assert_eq!((outcome.as_str(), event_error), ("completed", None));
+                let observed = observation.take_output().expect("a completed review");
+                assert_eq!(observed.output(), review);
+                assert_eq!(observed.terminal().generated_tokens(), 2);
+                assert_eq!(
+                    coordinator.session_state(instance_id),
+                    Some(ModelSessionState::Ready)
+                );
+            }
+            Err(reason) => {
+                assert_eq!(outcome, "failed", "{last_piece}");
+                for error in [stream_error, event_error] {
+                    let error = error.expect("a failed review has a reason");
+                    assert!(error.contains(reason), "{error}");
+                    assert!(!error.contains("LOG"), "the reason repeats the log: {error}");
+                }
+                assert!(
+                    observation.take_output().is_err(),
+                    "a failed review gives nothing to store: {last_piece}"
+                );
+                assert_eq!(coordinator.session_state(instance_id), None);
+            }
+        }
     }
 }
 

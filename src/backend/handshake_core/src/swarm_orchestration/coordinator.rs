@@ -1411,6 +1411,32 @@ impl ManagedGenerationFinalizer {
         true
     }
 
+    /// The review is the answer of the model and not the event log that an official CLI can stream.
+    /// Without an answer there is no review, so the caller ends the generation as failed.
+    fn keep_validator_answer(&self) -> Result<(), crate::model_runtime::ModelRuntimeError> {
+        use crate::model_runtime::ModelRuntimeError;
+        let Some(capture) = self.validator_capture.as_ref() else { return Ok(()); };
+        let runtime = self
+            .coordinator
+            .inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .get(&self.instance_id)
+            .filter(|handle| handle.spawn_generation == self.spawn_generation)
+            .map(|handle| Arc::clone(&handle.runtime))
+            .ok_or_else(|| {
+                ModelRuntimeError::GenerateError("the validator session was gone before its review".into())
+            })?;
+        let output = std::mem::take(&mut capture.lock().expect("validator capture poisoned").output);
+        let answer = runtime.answer_from_output(output)?;
+        if answer.trim().is_empty() {
+            return Err(ModelRuntimeError::GenerateError("the validator gave no review text".into()));
+        }
+        capture.lock().expect("validator capture poisoned").output = answer;
+        Ok(())
+    }
+
     fn capture_validator_terminal(&self) {
         let Some(capture) = self.validator_capture.as_ref() else { return; };
         let generations = self.coordinator.inner.managed_generations.lock()
@@ -6250,15 +6276,28 @@ impl SwarmCoordinator {
                             (stream, finalizer, invocation_deadline, true),
                         ))
                     }
-                    Ok(None) => match finalizer.finish_ready().await {
-                        Ok(()) => None,
-                        Err(error) => Some((
-                            Err(crate::model_runtime::ModelRuntimeError::GenerateError(
-                                error,
-                            )),
-                            (stream, finalizer, invocation_deadline, true),
-                        )),
-                    },
+                    Ok(None) => {
+                        let ended = match finalizer.keep_validator_answer() {
+                            Ok(()) => finalizer
+                                .finish_ready()
+                                .await
+                                .map_err(crate::model_runtime::ModelRuntimeError::GenerateError),
+                            Err(error) => Err(match finalizer.finish_failure(error.to_string()).await {
+                                Ok(()) => error,
+                                Err(terminal_error) => {
+                                    crate::model_runtime::ModelRuntimeError::GenerateError(format!(
+                                        "{TERMINAL_EVENT_REJECTED}{terminal_error}; provider result: {error}"
+                                    ))
+                                }
+                            }),
+                        };
+                        match ended {
+                            Ok(()) => None,
+                            Err(error) => {
+                                Some((Err(error), (stream, finalizer, invocation_deadline, true)))
+                            }
+                        }
+                    }
                 }
             },
         ));
