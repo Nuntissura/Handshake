@@ -10095,7 +10095,7 @@ async fn run_model_run_job_inner(
         }
 
         let resolved_model_id = if request.model_id.trim().is_empty() {
-            state.llm_client.profile().model_id.clone()
+            state.llm_client.selected_model_id()
         } else {
             request.model_id.clone()
         };
@@ -12165,11 +12165,10 @@ async fn run_job(
                 .cloned()
                 .collect();
 
-            let req = CompletionRequest::new(
-                job.trace_id,
-                prompt.clone(),
-                state.llm_client.profile().model_id.clone(),
-            );
+            // Read once: the request and its event name the same model, also when the user selects
+            // another one while this call runs.
+            let model_id = state.llm_client.selected_model_id();
+            let req = CompletionRequest::new(job.trace_id, prompt.clone(), model_id.clone());
 
             let response = state.llm_client.completion(req).await?;
 
@@ -12180,7 +12179,6 @@ async fn run_job(
                 hex::encode(h.finalize())
             };
 
-            let model_id = state.llm_client.profile().model_id.clone();
             let outcome = if !violation_codes.is_empty() {
                 "poisoned"
             } else if !guards_failed.is_empty() {
@@ -31896,6 +31894,133 @@ mod tests {
             updated_job.state
         );
 
+        Ok(())
+    }
+
+    /// Stands for a client with a model selection: `profile()` keeps the model of the start,
+    /// `selected_model_id()` follows the user. Another selection arrives while the call runs.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    struct SelectingLlmClient {
+        profile: crate::llm::ModelProfile,
+        selected: Mutex<String>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[async_trait::async_trait]
+    impl crate::llm::LlmClient for SelectingLlmClient {
+        async fn completion(
+            &self,
+            req: crate::llm::CompletionRequest,
+        ) -> Result<crate::llm::CompletionResponse, crate::llm::LlmError> {
+            self.asked.lock().unwrap().push(req.model_id);
+            *self.selected.lock().unwrap() = "model-selected-during-the-call".to_string();
+            Ok(crate::llm::CompletionResponse {
+                text: "summary".to_string(),
+                usage: crate::llm::TokenUsage {
+                    prompt_tokens: 1,
+                    completion_tokens: 1,
+                    total_tokens: 2,
+                },
+                latency_ms: 1,
+            })
+        }
+
+        fn profile(&self) -> &crate::llm::ModelProfile {
+            &self.profile
+        }
+
+        fn selected_model_id(&self) -> String {
+            self.selected.lock().unwrap().clone()
+        }
+    }
+
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn document_job_asks_and_records_the_selected_model(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::{NewBlock, NewDocument, NewWorkspace, WriteContext};
+
+        let (mut state, _store) = setup_state().await?;
+        let client = Arc::new(SelectingLlmClient {
+            profile: crate::llm::ModelProfile::new("model-of-the-start".to_string(), 4096),
+            selected: Mutex::new("model-of-the-start".to_string()),
+            asked: Mutex::new(Vec::new()),
+        });
+        state.llm_client = client.clone();
+        let ctx = WriteContext::human(None);
+        let workspace = state
+            .storage
+            .create_workspace(
+                &ctx,
+                NewWorkspace {
+                    name: "selected-model".into(),
+                },
+            )
+            .await?;
+        let document = state
+            .storage
+            .create_document(
+                &ctx,
+                NewDocument {
+                    workspace_id: workspace.id.clone(),
+                    title: "Short document".into(),
+                },
+            )
+            .await?;
+        state
+            .storage
+            .create_block(
+                &ctx,
+                NewBlock {
+                    id: None,
+                    document_id: document.id.clone(),
+                    kind: "paragraph".into(),
+                    sequence: 1,
+                    raw_content: "A short paragraph about gardens.".into(),
+                    display_content: None,
+                    derived_content: None,
+                    sensitivity: None,
+                    exportable: None,
+                },
+            )
+            .await?;
+        let job = state
+            .storage
+            .create_ai_job(crate::storage::NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::DocSummarize,
+                protocol_id: "protocol-default".to_string(),
+                profile_id: "default".to_string(),
+                capability_profile_id: "Analyst".to_string(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({ "doc_id": document.id })),
+            })
+            .await?;
+
+        *client.selected.lock().unwrap() = "second-model".to_string();
+        let run = start_workflow_for_job(&state, job, None).await?;
+        assert!(
+            matches!(run.status, JobState::Completed),
+            "unexpected end of the job: {:?}",
+            run.status
+        );
+
+        assert_eq!(*client.asked.lock().unwrap(), ["second-model"]);
+        let named: Vec<Value> = state
+            .flight_recorder
+            .list_events(EventFilter::default())
+            .await?
+            .into_iter()
+            .filter(|event| event.event_type == FlightRecorderEventType::LlmInference)
+            .map(|event| event.payload["model_id"].clone())
+            .collect();
+        assert_eq!(named, [json!("second-model")]);
         Ok(())
     }
 
