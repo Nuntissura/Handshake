@@ -7405,7 +7405,7 @@ impl SurrealStorage {
         launch_grant: Option<&str>,
         limit: Duration,
     ) -> Result<Option<EndedLaunchAccess>, ResourceAuthorityError> {
-        const SESSION: &str = "SELECT account_id, principal_id, access_space_id, (revoked_at != NONE) AS revoked, (expires_at <= time::now()) AS expired FROM $session LIMIT 2;";
+        const SESSION: &str = "SELECT account_id, principal_id, access_space_id, (revoked_at != NONE) AS revoked, (expires_at <= time::now()) AS expired FROM $login_row LIMIT 2;";
         const GRANT: &str = "SELECT account_id, principal_id, access_space_id, (status = 'revoked') AS revoked, (expires_at != NONE AND expires_at <= time::now()) AS expired FROM $grant LIMIT 2;";
         let namespace = self.config().namespace().to_owned();
         let database = self.config().database().to_owned();
@@ -7426,7 +7426,7 @@ impl SurrealStorage {
                 authority.use_ns(namespace).use_db(database).await?;
                 let mut response = authority
                     .query(SESSION)
-                    .bind(("session", session))
+                    .bind(("login_row", session))
                     .await?
                     .check()?;
                 let sessions: Vec<AccessEndRow> = response.take(0)?;
