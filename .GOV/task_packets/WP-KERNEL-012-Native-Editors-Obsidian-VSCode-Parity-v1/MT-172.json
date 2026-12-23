@@ -49356,5 +49356,36 @@
     "for_patch_93": "check the consent again before that second prompt",
     "for_the_manual": "a resumed command-line step sends its prompt again",
     "patch_102_ordered": "the finish reason Error is treated like Cancelled, so that partial text of a failed guest is never stored as a success; author af7b957f013b5deab, after 92; the open condition on Length stays"
+  },
+  "host_lead_20261223_reviews_fourth_round": {
+    "recorded_at_utc": "2026-12-23T04:46:43.595856+00:00",
+    "refines": [
+      "host_lead_20261223_patch_88_v6_first_go",
+      "host_lead_20261223_patch_85_received",
+      "host_lead_20261223_patches_99_100_received"
+    ],
+    "basis": "source reading",
+    "patch_88_v6": {
+      "a7712e22ec5e7484e": "GO",
+      "complete": "both reviewers GO; commit after 86, 86b-v2 and 95",
+      "limit": "a generation that is cut off without a shutdown and without a stored cancel now ends as Failed; for local_first the cloud stage then becomes ready"
+    },
+    "patch_99": {
+      "a6b0cac3c7533c6be": "GO",
+      "complete": "ready for its commit"
+    },
+    "patch_85": {
+      "a6b0cac3c7533c6be": "GO",
+      "a7712e22ec5e7484e": "GO for the product code with one point",
+      "v2_ordered": "The drain of the factory has no limit of its own and can now wait up to 60 seconds more for each held child when the store hangs. It runs inside the 35 seconds of quiesce_swarm, so later steps of the shutdown that ran before could be cut off. v2 puts one limit around this wait.",
+      "tests": "four of the five new tests are red with the red patch; genie_x_child_with_an_unconfirmed_start_keeps_its_model guards present behaviour and is green",
+      "limits": [
+        "a child without an exit code is never read as durably closed; the repeated STOP decides",
+        "a STOP refused as an identity conflict keeps the model held",
+        "the changed observer in genie_x_run_child is not run by any test"
+      ],
+      "manual": "the sentence that no restart continues a clean-up depends on the decision on 98"
+    },
+    "review_moved": "patch 100 goes from af19d44964f4edc04 to a7712e22ec5e7484e"
   }
 }
