@@ -9618,7 +9618,7 @@ LET $resources = array::concat(array::concat((SELECT * FROM $resource), $child_r
     -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
     -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
 LET $job_artifacts = $child_resources[WHERE resource_kind = 'artifact' AND creator_grant_id = NONE].id;
-LET $granted_artifacts = IF array::len($job_artifacts) = 0 { [] } ELSE { (SELECT VALUE resource_id FROM resource_grants WHERE resource_id IN $job_artifacts) };
+LET $granted_artifacts = IF array::len($job_artifacts) = 0 { [] } ELSE { LET $granted = (SELECT VALUE resource_id FROM resource_grants WHERE resource_id IN $job_artifacts); $granted };
 LET $ungranted_artifacts = array::complement($job_artifacts, $granted_artifacts);
 FOR $owned IN $resources {
     LET $owned_id = $owned.id;
