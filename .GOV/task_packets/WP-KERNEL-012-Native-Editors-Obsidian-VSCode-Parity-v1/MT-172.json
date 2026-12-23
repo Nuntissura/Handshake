@@ -62187,5 +62187,37 @@
     ],
     "hole_in_draft_of_N4": "one write that sets the waiting operator and validator stages to in_flight and the execution to succeeded passes the draft; a stricter line and a product test are part of N4 now",
     "way_8": "in the product no stage follows an operator or validator stage today, so it is a gap without a present case; own patch after N5 and N4"
+  },
+  "host_lead_20261223_patch_252_v2_and_form_of_252c": {
+    "recorded_at_utc": "2026-12-23T12:27:42.006909+00:00",
+    "252_v2": {
+      "sha256": "945713c2454ae3e591577fd0226bfffc33d1cd8621546a73ce347b64178140b7",
+      "against_version_1": "header and one comment only; 252b applies on it unchanged; the reviews of version 1 hold"
+    },
+    "252c": "409 with HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION, a plain detail, reason watcher_blocked_by_other_operation and blocked_until, empty when no end is known; only after the authority over the watcher is proven, a foreign watcher keeps the answer of an unknown one; the operation that lost its own answer keeps UNCERTAIN",
+    "native_app_by_reading": "abdb3223ddf00424f: any unknown answer counts as refused and the watcher stays not active; 409 leaves the sign-in alone, 401 and 403 mark it as rejected, so a store without an answer must be 503; showing the reason and a new attempt need part h1; nothing calls these app functions yet"
+  },
+  "host_lead_20261223_release_19_committed": {
+    "recorded_at_utc": "2026-12-23T12:27:42.006909+00:00",
+    "head": "200aa4d7bf59012d873a4c7bddb1c262d12d808a",
+    "tree": "6ab55a1ff090ad2dab897539bc52cc864e8e5c8c",
+    "commits_after_a26f58ef": 146,
+    "read_by_host_lead": "head, tree and clean state",
+    "state": "not compiled, not run, not published"
+  },
+  "host_lead_20261223_work_profile_selector_unassigned": {
+    "recorded_at_utc": "2026-12-23T12:27:42.006909+00:00",
+    "by": "af7b957f013b5deab, reading",
+    "finding": "spec 4.3.7.2 demands a work profile selector and editor; the backend stores and serves both records, the registry starts empty, and the native app has no screen that writes one; a local GenieX launch and the crash watcher need these records",
+    "owner": "UNASSIGNED; MT-212 proposed with an explicit line for selector and editor",
+    "for_MT_172": "the files of such a screen are in neither path list of MT-172; the watcher is connected and proven through the real preferences routes, and it is named by name before the PASS that a normal user cannot switch it on in the app until the screen exists",
+    "operator": "told; the owner is on the Operator list"
+  },
+  "host_lead_20261223_patches_234i1_v2_234k": {
+    "recorded_at_utc": "2026-12-23T12:27:42.006909+00:00",
+    "234i1_v2": "1a3f60dae4d0aadd3770678ba6552abd12e95f7f5542ebcd04980c6b31e58208, reviewers a6addd25ecae27ab8 and af19d44964f4edc04",
+    "234k1": "980e7f6927b0674d89ac550913cb350eb314dc189bf0166891f2eb30d5e45d28, reviewers a6b0cac3c7533c6be and af19d44964f4edc04; exception for workspaces.rs after the review",
+    "234k2": "1f400fad46bdcdb521825902fcf79203c0367e20ba6bde8137e88cb609745b58, schema, second round with 234j",
+    "not_to_use": "234i1 version 1"
   }
 }
