@@ -64337,5 +64337,30 @@
     "tree_on_the_whole_chain": "8364dfddc7084f8e966b5cfacef930ea1ffe8366 (c8eb3898, 265, 260b)",
     "native_run_scripts": "accepted by reading by ad1ca30f2ac10807d: run.py 1d0aa0fa, input.json a252618a (DRAFT); before READY also a refusal of a head without 260b; final head, tree and nonce are missing",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_n12": {
+    "recorded_at_utc": "2026-12-23T13:50:10.996858+00:00",
+    "patch": "n12 885a00d4078b2dcf4af0bb732c968ce3fd7cccf505d3e5d77dbd259e51ac4972",
+    "by": "a672583dc5aa3fd19",
+    "content": "the second review of the designated runner ends the validator route: accept lets the execution succeed, a request for changes lets it fail, both signed; an unusable answer signs nothing; the same request never reviews twice",
+    "schema_text": "none",
+    "tree_on_the_whole_chain": "351d5c98ede1d9cb2151c2741811e6d552f7d452 (c8eb3898, 265, 260b, n12)",
+    "reviews": "a7712e22ec5e7484e (code) and af19d44964f4edc04 (rights), open",
+    "named_limits": [
+      "a signed review is lost with a restart of the program; the person cancels and starts the validation again",
+      "after a restart nobody ends the stored lane of a validator",
+      "if signing fails twice, the person asks for a new review",
+      "if the lease ends before the completion, the answer is 409 and the person cancels",
+      "no test cancels during the second review"
+    ],
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_early_compile_check": {
+    "recorded_at_utc": "2026-12-23T13:50:10.996858+00:00",
+    "decision": "one compile check of the combined chain before the last parts (watcher c, d2, Rust e, h1, h2; clean-up A3) are written, after probe 21d and with no other build or probe running",
+    "why": "more than 25 patches have never seen a compiler, and the nested futures of N8 and N12 can only be judged by it; a fault found now does not hold up the last head",
+    "not_a_new_gate": "it takes the place of nothing; the compile command on the final head stays as it is",
+    "opens_no_store": "so the pins are not needed for it",
+    "prepared_by": "a672583dc5aa3fd19 (list of patches), run by a668e1b86ce6575e9 after its own release"
   }
 }
