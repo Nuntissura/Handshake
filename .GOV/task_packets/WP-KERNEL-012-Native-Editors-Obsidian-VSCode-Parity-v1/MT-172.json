@@ -65227,5 +65227,27 @@
     "reviewer": "a6addd25ecae27ab8, parts and top now, the final file when the tree is named",
     "waits_for": "the reviewed tree with the repair of the call depth",
     "state": "NOT released"
+  },
+  "operator_direction_20261223_clear_screens": {
+    "recorded_at_utc": "2026-12-23T14:25:29.947878+00:00",
+    "verbatim": "make sure the ui is clean and clear for me to operate what must be checked",
+    "read_by_the_host_lead_as": "the places in the native app where the Operator must check, decide or answer are clean and clear: approval of finished work, cloud consent, cut-off runs, waiting answers, crash notices and crash records, the watcher line, sign-in and workspace choice",
+    "added_to_the_fixed_finish_line": "by the Operator, not by the host lead",
+    "steps": [
+      "a37e1919321a7c901 reads all these places and proposes the smallest changes: r52/closeout-drafts/ui-what-must-be-checked.md",
+      "the host lead decides, implementers write, an independent reviewer reads",
+      "pictures of the real screens from the trial copy, opened and judged by the host lead and by a reviewer who wrote none of it"
+    ],
+    "rules": [
+      "no function is removed; technical details stay reachable",
+      "nothing is called clear before its real picture was opened"
+    ],
+    "known_already": [
+      "the Runtime Chat pane can never answer",
+      "File > New Document opens a pane whose save should fail",
+      "the Launch button of a chat needs a running owner session, OI224-12",
+      "no screen opens a file from disk",
+      "no screen chooses a work profile"
+    ]
   }
 }
