@@ -3166,6 +3166,99 @@ pub(crate) mod tests {
         assert!(drained(&drain, store).await.is_empty());
     }
 
+    /// The builder is the first step that opens anything at a cloud provider.
+    #[tokio::test]
+    async fn cloud_provider_requires_exact_scope_before_builder_side_effects() {
+        use crate::swarm_orchestration::resource_scope::{
+            ActorPrincipalId, OwnerAccountId, ResourceScope,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingBuilder(ProviderKind, Arc<AtomicUsize>);
+        #[async_trait]
+        impl CloudRuntimeBuilder for CountingBuilder {
+            fn provider(&self) -> ProviderKind {
+                self.0
+            }
+
+            async fn build_loaded(
+                &self,
+                _model: &str,
+                _invocation_context: Option<crate::model_runtime::cloud::CliInvocationContext>,
+                _working_dir: Option<&str>,
+            ) -> Result<CloudLiveRuntime, String> {
+                self.1.fetch_add(1, Ordering::SeqCst);
+                Err("the builder was reached".to_string())
+            }
+        }
+
+        // An account without session, access space and workspace.
+        let partial = ModelLaneStore::new_scoped(
+            test_surreal_storage().await,
+            ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint()),
+        );
+        let complete = scoped_test_model_lane_store().await;
+        for provider in [ProviderKind::ByokCloud, ProviderKind::OfficialCli] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let builder = || -> Option<Arc<dyn CloudRuntimeBuilder>> {
+                Some(Arc::new(CountingBuilder(provider, Arc::clone(&calls))))
+            };
+            let (ledger, drain) = ledger_pair();
+            let factory = || {
+                let cloud = CloudLaneFactoryConfig {
+                    openai: builder(),
+                    anthropic: None,
+                    official_cli: builder(),
+                    official_cli_by_provider: HashMap::new(),
+                };
+                ProductionModelSessionFactory::new(ledger.clone(), cloud, None)
+            };
+            let request = SpawnRequest::new(
+                instance(0),
+                RuntimeBinding::Candle,
+                "swarm_prod_test",
+                "parent-1",
+            )
+            .with_cloud_provider(provider, "cloud-model")
+            .with_sandbox_posture(
+                crate::sandbox::TrustClass::Trusted,
+                crate::sandbox::IsolationTier::Tier1Container,
+                std::collections::BTreeSet::from([
+                    crate::sandbox::RequiredCapability::HighStdioThroughput,
+                ]),
+                crate::sandbox::NetPolicy::HostInherited,
+                crate::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF,
+            );
+
+            let error = create_err(&factory(), &request).await;
+            assert!(
+                matches!(&error, SwarmError::FactoryFailed(detail)
+                    if detail.contains("RESOURCE_SCOPE_EXACT_REQUIRED: cloud provider dispatch")),
+                "{provider:?} without a scope; got {error}"
+            );
+            let bound = factory().with_durable_worktree_vm_store(&partial);
+            let error = create_err(&bound, &request).await;
+            assert!(
+                matches!(&error, SwarmError::FactoryFailed(detail)
+                    if detail.contains("authenticated resource context is not active")),
+                "{provider:?} with a partial scope; got {error}"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "{provider:?} reached its builder");
+
+            // The same request does reach the builder once the scope is complete.
+            let bound = factory().with_durable_worktree_vm_store(&complete);
+            let error = create_err(&bound, &request).await;
+            assert!(
+                matches!(&error, SwarmError::ProviderNotConfigured { detail, .. }
+                    if detail == "the builder was reached"),
+                "{provider:?} with a complete scope; got {error}"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            let rows = drained(&drain, Arc::new(InMemoryStore::default())).await;
+            assert!(rows.is_empty(), "no session, no ledger row");
+        }
+    }
+
     #[tokio::test]
     async fn a_runtime_without_an_accepted_start_is_unloaded() {
         use std::sync::atomic::{AtomicUsize, Ordering};

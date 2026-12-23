@@ -510,6 +510,71 @@ async fn cloud_projection_and_consent_receipts_persist_and_replay() {
     harness.close().await;
 }
 
+/// The role that asks for the consent cannot also be named as its approver.
+#[tokio::test]
+async fn a_self_issued_role_label_approver_is_refused_at_write_time() {
+    let harness = Harness::create("self-issued-consent").await;
+    let (run, lane) = ("run-self-issued", "lane-self-issued");
+    let plan = harness
+        .as_create(harness.store.record_cloud_projection_plan(projection(
+            run,
+            lane,
+            &harness.scope,
+        )))
+        .await
+        .expect("persist projection");
+    let (from, until) = valid_window();
+    let rightful = receipt(
+        run,
+        lane,
+        &plan.projection_plan_hash,
+        &harness.scope,
+        &from,
+        &until,
+    );
+    // Only the named approver differs; the approving account stays the rightful one.
+    let mut self_issued = rightful.clone();
+    self_issued.approved_by_ref = format!("operator://{}/approval", self_issued.owner_session);
+
+    let inspector = harness.storage.test_inspector();
+    let authority = ("model_lane_cloud_authority", "kind");
+    let ledger = ("model_lane_cloud_event_ledger", "aggregate_kind");
+    let authority_before = currency_kinds(&inspector, authority.0, authority.1, run).await;
+    let ledger_before = currency_kinds(&inspector, ledger.0, ledger.1, run).await;
+    let refused = harness
+        .as_create(harness.store.record_cloud_consent_receipt(self_issued))
+        .await
+        .expect_err("a self-issued approval is refused");
+    assert!(refused.to_string().contains("is self-issued"), "{refused}");
+    assert_eq!(
+        currency_kinds(&inspector, authority.0, authority.1, run).await,
+        authority_before
+    );
+    assert_eq!(
+        currency_kinds(&inspector, ledger.0, ledger.1, run).await,
+        ledger_before
+    );
+    let replay = harness
+        .store
+        .replay_cloud_consent_authority(run)
+        .await
+        .expect("replay after the refusal");
+    assert!(replay.consent_receipts.is_empty());
+
+    // The same receipt id and idempotency key are still free for the rightful approver.
+    let accepted = harness
+        .as_create(harness.store.record_cloud_consent_receipt(rightful))
+        .await
+        .expect("the rightful approver is accepted");
+    let replay = harness
+        .store
+        .replay_cloud_consent_authority(run)
+        .await
+        .expect("replay the accepted consent");
+    assert_eq!(replay.consent_receipts, vec![accepted]);
+    harness.close().await;
+}
+
 #[tokio::test]
 async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence(
 ) {
