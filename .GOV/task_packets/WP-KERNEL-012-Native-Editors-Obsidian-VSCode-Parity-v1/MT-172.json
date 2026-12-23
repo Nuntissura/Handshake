@@ -55080,5 +55080,23 @@
     "A": "four rules on ingestion paths and decision ids; whether they acted at 98efa4d0 is being looked up, only then 180",
     "B": "project_ref and folder_ref of documents are stored unchecked, the same at 98efa4d0: open condition, MT-173 proposed",
     "state": "table not finished"
+  },
+  "host_lead_20261223_patches_178_and_179": {
+    "recorded_at_utc": "2026-12-23T07:41:01.042815+00:00",
+    "author": "aae5c5a0251ecda21",
+    "178": "4e312dac23a0880822c87235d944c0fa23dc9e2cb8064d66e447d845fa174b79",
+    "179": "583cc747960119465b6041c24a3f5d8e1b39c37c7dae1bc214d5de6bf8a8811c",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/desktop-app-red-tests-v2.tsv",
+    "table_sha256": "18852697041c787ad7c6175f6df749a7997378c0588eb441da9decd117dfec10",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a37e1919321a7c901"
+    ],
+    "state": "tests only, not reviewed, not compiled, not run",
+    "178b_ordered": "the provider check of chat_generate_inner in app/src-tauri/src/commands/swarm_runtime.rs as its own function with a test, behaviour unchanged; the exception of the 158 family is extended to this extraction",
+    "unproven": [
+      "the chat calls the check",
+      "local answer failed, then cloud without a receipt"
+    ]
   }
 }
