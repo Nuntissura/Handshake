@@ -61190,5 +61190,51 @@
     ],
     "judged_by": "a672583dc5aa3fd19, open",
     "release_18": "waits for that judgement and for probe 15c"
+  },
+  "host_lead_20261223_patch_234h": {
+    "recorded_at_utc": "2026-12-23T11:48:28.290999+00:00",
+    "sha256": "f646f18932f38f978d0fd40c2b4efb9f58bf6e63e0000c8ac606879b03488b08",
+    "base_tree": "42952b215570a1856c455fb7a13b6f249879807f",
+    "tree": "9c3bc1a1912e889a81172e164412a2fac8142da1",
+    "author": "a2539380c15b9591e",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "aae5c5a0251ecda21"
+    ],
+    "files": [
+      "storage/surreal/knowledge.rs",
+      "storage/surreal/loom_search.rs",
+      "storage/surreal/model_lane.rs"
+    ],
+    "not_changed_after_all": [
+      "storage/surreal/promotion_store.rs",
+      "storage/surreal/kernel_queue_store.rs"
+    ],
+    "release_19_with_244_245_246_tree": "dca9eb5fcd9d86e518336f138287d6c97a350952",
+    "checked_by_host": "replayed; restore to revision 171 EQUAL; function arguments 0 wrong",
+    "table": "ledger-reads-without-index-v2.tsv 77665bfc2114366cc764f55f6cb0de3f11d7bf6dd535c86f90c1fa5ae4069223"
+  },
+  "host_lead_20261223_order_234i_authorization_reads": {
+    "recorded_at_utc": "2026-12-23T11:48:28.290999+00:00",
+    "finding": "by reading: every authorization reads resource_grants and authenticated_sessions without an index (resource_authority.rs canonical_grant_query and the session query beside it); the scan is older than MT-172, the price of the rule per row is not",
+    "order": "repair with own names for the values of the login, no other change of meaning; also the index catch-up at workspace activation (database.rs 435, knowledge.rs 6190), which is new with MT-172, and the routing and clean-up reads model_lane.rs 120, 123, 10175; for the other rows of the 17 first evidence whether MT-172 raised the price; Atelier rows stay with MT-171",
+    "author": "a2539380c15b9591e",
+    "proof": "probe 20 by ad1ca30f2ac10807d: same answers old and new for 234h and 234i, index use, times",
+    "path_exceptions": "decided per file after the reviews",
+    "release": "19, if both reviews and probe 20 are in; otherwise a release of its own"
+  },
+  "host_lead_20261223_early_diagnosis_case_60": {
+    "recorded_at_utc": "2026-12-23T11:48:28.290999+00:00",
+    "added": "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved",
+    "reason": "needs no store and no pin; shows early whether an upgrade entry is missing, on which 243-v2 rests",
+    "limit": "that search rows of an older store survive the upgrade is proven by no test"
+  },
+  "host_lead_20261223_dropped_writes_table": {
+    "recorded_at_utc": "2026-12-23T11:48:28.290999+00:00",
+    "file": "dropped-writes.tsv",
+    "sha256": "a0884b7170f239d31152a6eb70d7624b1dc72e8c77495d5af62acc320667cc66",
+    "state": "by reading, not reviewed",
+    "result": "the search hits are the only product write found that is lost while the user is told success; 39 doubtful rows that nobody would notice and 6 noticed in part are still to be read",
+    "for_design_101": "palmistry.rs 638 register and 736 retire_exact answer stored and retired although the rules refuse the write inside a login"
   }
 }
