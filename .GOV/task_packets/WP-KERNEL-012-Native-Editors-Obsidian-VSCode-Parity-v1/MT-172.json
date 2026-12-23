@@ -62410,5 +62410,65 @@
       "a6addd25ecae27ab8"
     ],
     "open": "cost and index use of the owner walk, probe 21"
+  },
+  "host_lead_20261223_review_a2539_of_validator_lane_2": {
+    "recorded_at_utc": "2026-12-23T12:37:32.089723+00:00",
+    "verdict": "not ready as patches; six points first, by reading",
+    "points": [
+      "the refusal before generating would always refuse, because the lease of 300 s equals the limit of one call; the runner gets a default lifetime of its own",
+      "the refusal must cover the whole way and stand before the first write",
+      "a waiting authority stage cannot be resumed after a restart or a lapsed heartbeat; also so for the operator stage today",
+      "a heartbeat during the capture gives a 500 that looks like a refusal",
+      "the runner can block the candidate by the folder lease or the concurrency limit",
+      "more write rules with holes, for N4"
+    ],
+    "N4": "written by a2539380c15b9591e now, reviewers ac958711ea80ac78b and af19d44964f4edc04",
+    "version_3": "a672583dc5aa3fd19 after N5 version 2"
+  },
+  "host_lead_20261223_249_v2_250b_go": {
+    "recorded_at_utc": "2026-12-23T12:37:32.089723+00:00",
+    "249_v2": "f83bca8682382b3ab7fcb357ddf64db97d18077c1c5cac8f15a514ebf1232edf, review by a7712e22ec5e7484e open; a cancel ends the wait after 2 s",
+    "250b": "GO of both reviewers for version 1; version 2 with texts and one test follows",
+    "limits": [
+      "an official command-line program has its own limit, 120 s by default",
+      "the two cloud adapters with an own key end a model that sends nothing for 30 s"
+    ]
+  },
+  "host_lead_20261223_core_check_6_final_scope": {
+    "recorded_at_utc": "2026-12-23T12:37:32.089723+00:00",
+    "patches": [
+      "252-v2",
+      "252b",
+      "250",
+      "250n",
+      "250b",
+      "n5",
+      "253",
+      "234i1-v2",
+      "234i2",
+      "234k1",
+      "mounts-7",
+      "mounts-8",
+      "A2a",
+      "249-v2"
+    ],
+    "base": "200aa4d7bf59012d873a4c7bddb1c262d12d808a",
+    "tree": "8c9d886c0abad6b0f956e5c27c91ee8b25ef4ac4",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "released": false
+  },
+  "host_lead_20261223_design_101_v4": {
+    "recorded_at_utc": "2026-12-23T12:37:32.089723+00:00",
+    "sha256": "f6112160881d638915789d4d2981c91b299c5f952594a6e3f787c9f1837f67e5",
+    "reviewers": [
+      "a6b0cac3c7533c6be: 044, the sentence for R2-013, S2b",
+      "a7712e22ec5e7484e: S2b, S6, S8, S10, S12",
+      "af19d44964f4edc04: 4.7, 4.8, S14, 1.2"
+    ],
+    "decision_report_and_run": "the link is the sign-in with all five fields and the last watcher started before the run; the list says from the same sign-in and never that the report explains the end; only the state word leaves the supervision read",
+    "new_defects": [
+      "every login can read START rows",
+      "a 403 of a watcher request signs the person out in the app; watcher requests pass on only a 401"
+    ]
   }
 }
