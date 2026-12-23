@@ -62247,5 +62247,18 @@
     ],
     "moved_to_part_b": "two adoptions with a stored verifier and START through the product path, required",
     "limit": "a watcher of the ordinary launch still blocks through its verifier row and event"
+  },
+  "host_lead_20261223_234k1_go_both": {
+    "recorded_at_utc": "2026-12-23T12:30:50.634689+00:00",
+    "sha256": "980e7f6927b0674d89ac550913cb350eb314dc189bf0166891f2eb30d5e45d28",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "path_exception": "host_lead_20261223_path_exception_234k1 is valid now",
+    "on_release_19": "6ab55a1f with 234i1-v2 and 234i2 gives 8ef7bf87e3f7c6665275f9e0ef860dadc8bc6cf5",
+    "required": "the registry tests run on the final tree, because a wrong result index would answer with nothing and not fail loudly",
+    "follow_up": "a7712e22ec5e7484e lists for every moved result index of the 234 family which test would notice a wrong one",
+    "not_measured": "that the engine uses the index with these names"
   }
 }
