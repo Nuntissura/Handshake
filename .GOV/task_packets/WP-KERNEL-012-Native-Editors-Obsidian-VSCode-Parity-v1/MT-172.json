@@ -64041,5 +64041,58 @@
     "made_when": "the watcher's b and the schema part of e are in the chain; the host lead checks that they are in the tree, because the script does not",
     "review": "a6addd25ecae27ab8, open",
     "state": "NOT released"
+  },
+  "host_lead_20261223_watcher_part_b": {
+    "recorded_at_utc": "2026-12-23T13:40:17.946189+00:00",
+    "patch": "r52/patches/101-b-v2-registration-schema-and-admission-secret.patch f5e7e138070b8e0f17b9b8135bb67cacc5f162c00008bf119283ab038f582344",
+    "takes_the_place_of": "101-b 566da70e, same code",
+    "by": "abdb3223ddf00424f",
+    "base": "171820273cc366ddd1ec682a09d04c621e4bfef7",
+    "result": "a82cfd78916cd484cd15984f45a15a2cd1c72525, reproduced by the host lead",
+    "with_A2b_c1": "82ca1571d84e0075e36853b565a274780ffbec99, in either order; 366 functions, 0 wrong; restore to revision 171 EQUAL",
+    "wrong_count_in_the_chain": "since 243c-c1 schema.surql has 169 functions and FUNCTION_DEFINITION_COUNT says 168; the start of a database would be refused. Confirmed by the host lead. No compile check shows this. This patch sets 175. No store is opened on a tree of the chain without this patch",
+    "path_exceptions": [
+      "storage/surreal/palmistry_schema.surql",
+      "storage/surreal.rs",
+      "storage/surreal/schema_revision166_upgrade_tests.rs",
+      "api/workspaces.rs, only its tests"
+    ],
+    "reviewers": "a6addd25ecae27ab8 (code), af19d44964f4edc04 (rights), both open",
+    "state": "not compiled, not run, hashes not set"
+  },
+  "host_lead_20261223_restore_check_r2": {
+    "recorded_at_utc": "2026-12-23T13:40:17.946189+00:00",
+    "file": "r52/projection/check_restore_to_revision_171_r2.py 4f8a271db690a7588c2a1a4272a28ca5730a999b49e7fafb7a982a2a70addb76",
+    "by": "host lead, a checking script, no product code",
+    "why": "the first version stops at the new list of the crash watcher",
+    "difference": "knows that list and pairs of fragments in a constant of their own",
+    "tried_on": "200aa4d7, e2a733c5, b510f394, 17182027, 3afee1fc, 82ca1571: all EQUAL; the first version gave EQUAL for the older ones too"
+  },
+  "host_lead_20261223_a2b_c1": {
+    "recorded_at_utc": "2026-12-23T13:40:17.946189+00:00",
+    "patch": "A2b-c1 2f18b3469b0b488628e395c71339870f75e8c8fac8604a4a2c84abb665830f96",
+    "takes_the_place_of": "A2b ee3bc350, same changed lines",
+    "base": "171820273cc366ddd1ec682a09d04c621e4bfef7",
+    "result": "3afee1fcc338fcaed9468ba0a98d6d150fa2247e, reproduced by the host lead",
+    "named_limit": "a lane of a validator runner has no process of its own; after a crash the clean-up cannot prove its end and it stays open",
+    "for_A3": [
+      "one case for a cloud lane and one for a held operation",
+      "no rows, words or counts of SessionCleanUp go to the screen"
+    ]
+  },
+  "host_lead_20261223_login_question_answered": {
+    "recorded_at_utc": "2026-12-23T13:40:17.946189+00:00",
+    "by": "af19d44964f4edc04",
+    "withdrawn_until_259b": [
+      "258-v2",
+      "258-v2-c1",
+      "259-v3"
+    ],
+    "stay_accepted": [
+      "B1: the route runs inside navigation_authority under the login of the person",
+      "A2b: no route and no answer, only log lines",
+      "N8"
+    ],
+    "older_routes": "read once by ac958711ea80ac78b"
   }
 }
