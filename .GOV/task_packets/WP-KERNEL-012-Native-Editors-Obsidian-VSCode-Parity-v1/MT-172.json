@@ -47593,5 +47593,14 @@
     "reviews": "af19d44964f4edc04 and a6b0cac3c7533c6be GO",
     "known_red_until_69b": "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
     "proof": "source reading and probe 7b; not compiled"
+  },
+  "host_lead_20261223_patch_78b_withdrawn": {
+    "recorded_at_utc": "2026-12-23T03:44:30.646389+00:00",
+    "refines": "host_lead_20261223_ended_lane_scope",
+    "source": "a6b0cac3c7533c6be, source reading only on 813036d5",
+    "correction": "I had judged 78b as blocking because a restarted lane could neither send a message nor hold a lease. That does not hold for the product: only local and CLI routing stages are restarted, and they store output, artifacts and heartbeat under routing_transition, which admits later lane versions. No call in src/backend outside tests reaches guarded_message, claims, leases, handoff or consume with a restarted lane.",
+    "decision": "78b is withdrawn. It becomes an OPEN CONDITION, owner UNASSIGNED: the public Rust functions for messages, claims, lease renewal, release and expiry, handoff and consume refuse a lane that was restarted, and a lease taken before the lane ended can then neither be renewed nor released. They refuse; they lose nothing and admit nothing.",
+    "unchanged": "78a stays, including consume and handoff with an ENDED SOURCE lane: a bundle handed over correctly stays consumable after its source lane has ended. No stage_launch case of the diagnosis needs 78b.",
+    "effect": "81, the schema hash, follows directly after 78a and 80"
   }
 }
