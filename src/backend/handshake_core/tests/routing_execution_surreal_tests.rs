@@ -4851,6 +4851,8 @@ mod stage_launch {
                 assert!(matches!(&early, Err(SwarmError::LedgerFailed(reason))
                     if reason == "Dexterity session cannot become Ready before ModelLane persistence commits"), "{early:?}");
                 assert_eq!(launch.coordinator.session_state(instance), Some(ModelSessionState::Loading));
+                assert!(launch.coordinator.session_llm_client(instance).is_none(),
+                    "no caller gets the client of a model whose lane is not stored");
                 timeout(PUBLICATION, authority.storage.revoke_grant(&first)).await
                     .expect("a grant change does not wait for the save").expect("withdraw the launch grant");
                 TwoCreates::expire(&launch, &creator.grant_id, false).await;

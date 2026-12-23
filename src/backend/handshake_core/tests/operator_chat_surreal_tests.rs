@@ -2867,6 +2867,16 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
             .any(|lane| lane.lane_id == cancelled_lane_id
                 && lane.status == ModelLaneStatus::Cancelled)
     );
+    let cancelled_lane = cancelled_replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == cancelled_lane_id)
+        .expect("the cancelled lane");
+    assert_eq!(
+        cancelled_lane.reason_ref,
+        Some(format!("terminal-reason://dexterity/{cancelled_lane_id}/cancelled")),
+        "the stored lane says that it was cancelled"
+    );
     flush_durable(&mut cancelling, "cancelled process lifecycle").await;
 
     let mut retry = build_service_durable(

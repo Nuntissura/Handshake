@@ -693,6 +693,49 @@ async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable_bo
         retry.last_rebind_request_fingerprint,
         rebound.last_rebind_request_fingerprint
     );
+    // Another operator who still knows revision 1 wants the first adapter back.
+    let before = store
+        .load_by_artifact_sha256(&scope, &original.registration.sha256)
+        .await
+        .expect("read the rebound selection")
+        .expect("the rebound selection is stored");
+    assert_eq!(before.selection_revision, 2);
+    let stale = ExplicitModelRuntimeRebind::new(
+        KernelActor::Operator("second-operator".to_owned()),
+        "rebind from the revision before the last change",
+        1,
+    )
+    .expect("a well-formed request");
+    let refused = store
+        .rebind_selection_for_tests(&scope, &selection(&original), stale)
+        .await
+        .expect_err("a different rebind at an old revision");
+    assert!(
+        matches!(
+            refused,
+            ModelRegistryPersistenceError::SelectionRevisionMismatch { expected: 1, actual: 2 }
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        store
+            .load_by_artifact_sha256(&scope, &original.registration.sha256)
+            .await
+            .expect("read the selection after the refusal"),
+        Some(before),
+        "the refused rebind changes nothing"
+    );
+    for reason in ["", "   "] {
+        let unexplained = ExplicitModelRuntimeRebind::new(
+            KernelActor::Operator("verified-unload-operator".to_owned()),
+            reason,
+            2,
+        );
+        assert!(
+            matches!(unexplained, Err(ModelRegistryPersistenceError::InvalidRebind(_))),
+            "a rebind without a reason: {unexplained:?}"
+        );
+    }
 }
 
 #[test]

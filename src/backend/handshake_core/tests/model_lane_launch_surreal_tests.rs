@@ -2040,6 +2040,10 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
             coordinator.session_runtime(instance_id).is_some(),
             "a live {dimension} switch must fail closed without cancelling the owner's runtime"
         );
+        assert!(
+            !cancel.is_cancelled(),
+            "a live {dimension} switch must not cancel the owner's running model"
+        );
         assert_eq!(
             harness.persisted_scope(&contract.lane_id).await,
             scope_before,
