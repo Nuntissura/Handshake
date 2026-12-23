@@ -205,6 +205,8 @@ pub(crate) fn prepare_watcher_admission(
             body["grant_expires_at"] = ends.to_rfc3339().into();
         }
     }
+    // Sorted as the database gives it back, so that a later read finds the same hash.
+    body.sort_all_objects();
     let hash = sha256_hex(&serde_json::to_vec(&body).map_err(|_| SurrealPalmistryError::InvalidInput)?);
     let prepared = Arc::new(PalmistryWatcherPreparedAdmission {
         manifest: PalmistryWatcherAdmissionManifest { purpose,
@@ -979,6 +981,48 @@ struct WatcherAdoptionRow {
     receipt: PalmistryWatcherAdoptionReceipt,
 }
 
+/// How the adoption of one operation stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WatcherAdoptionState {
+    /// This operation has adopted no such watcher.
+    Missing,
+    /// Another login adopted it.
+    OtherLogin,
+    /// Its verifier is retired.
+    Retired,
+    /// The end of the watcher is recorded.
+    Ended,
+    Open,
+}
+
+/// The input of a stored admission, from the manifest of its permit.
+fn retained_adoption_input(manifest: &Value) -> Result<PalmistryWatcherAdoptionInput, SurrealPalmistryError> {
+    #[derive(serde::Deserialize)]
+    struct RetainedVerifier {
+        session_id: Uuid, launch_nonce: Uuid, parent_pid: i64, watcher_pid: i64,
+        watcher_creation_time_100ns: i64, process_uuid: Uuid,
+        executable_sha256: String, verifying_key_hex: String,
+    }
+    let verifier: RetainedVerifier = serde_json::from_value(manifest["verifier"].clone())
+        .map_err(|_| SurrealPalmistryError::CorruptAuthority)?;
+    Ok(PalmistryWatcherAdoptionInput {
+        verifier: SurrealPalmistryVerifier {
+            session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
+            parent_pid: verifier.parent_pid, watcher_pid: verifier.watcher_pid,
+            watcher_creation_time_100ns: verifier.watcher_creation_time_100ns,
+            process_uuid: verifier.process_uuid, executable_sha256: verifier.executable_sha256,
+            verifying_key_hex: verifier.verifying_key_hex,
+        },
+        original_start: serde_json::from_value(manifest["original_start"].clone())
+            .map_err(|_| SurrealPalmistryError::CorruptAuthority)?,
+        parent_creation_time_100ns: manifest["parent_creation_time_100ns"].as_i64()
+            .ok_or(SurrealPalmistryError::CorruptAuthority)?,
+        custodian_registration_id: manifest["custodian_registration_id"].as_str()
+            .ok_or(SurrealPalmistryError::CorruptAuthority)?.to_owned(),
+        signed_native_evidence: manifest["signed_native_evidence"].clone(),
+    })
+}
+
 impl SurrealPalmistryStore {
     pub(crate) async fn inspect_canonical_watcher_admission_read(
         &self,
@@ -1063,32 +1107,7 @@ impl SurrealPalmistryStore {
         {
             return Ok(uncertain("canonical admission graph is incomplete or conflicts with this operation"));
         }
-        #[derive(serde::Deserialize)]
-        struct RetainedVerifier {
-            session_id: Uuid, launch_nonce: Uuid, parent_pid: i64, watcher_pid: i64,
-            watcher_creation_time_100ns: i64, process_uuid: Uuid,
-            executable_sha256: String, verifying_key_hex: String,
-        }
-        let input = (|| -> Result<PalmistryWatcherAdoptionInput, SurrealPalmistryError> {
-            let verifier: RetainedVerifier = serde_json::from_value(manifest["verifier"].clone())
-                .map_err(|_| SurrealPalmistryError::CorruptAuthority)?;
-            Ok(PalmistryWatcherAdoptionInput {
-                verifier: SurrealPalmistryVerifier {
-                    session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
-                    parent_pid: verifier.parent_pid, watcher_pid: verifier.watcher_pid,
-                    watcher_creation_time_100ns: verifier.watcher_creation_time_100ns,
-                    process_uuid: verifier.process_uuid, executable_sha256: verifier.executable_sha256,
-                    verifying_key_hex: verifier.verifying_key_hex,
-                },
-                original_start: serde_json::from_value(manifest["original_start"].clone())
-                    .map_err(|_| SurrealPalmistryError::CorruptAuthority)?,
-                parent_creation_time_100ns: manifest["parent_creation_time_100ns"].as_i64()
-                    .ok_or(SurrealPalmistryError::CorruptAuthority)?,
-                custodian_registration_id: manifest["custodian_registration_id"].as_str()
-                    .ok_or(SurrealPalmistryError::CorruptAuthority)?.to_owned(),
-                signed_native_evidence: manifest["signed_native_evidence"].clone(),
-            })
-        })();
+        let input = retained_adoption_input(manifest);
         let canonical = match input {
             Ok(input) => match self.watcher_adoption_bindings(authority, &input) {
                 Ok(bindings) => self.read_watcher_adoption(bindings).await,
@@ -1267,6 +1286,68 @@ impl SurrealPalmistryStore {
         Ok(PalmistryWatcherAdoptionResult::Applied(receipt))
     }
 
+    /// The store looks as the program: a login that may not read the row must not get "there is none". The caller has
+    /// proven its right to adopt this watcher, and gets no detail about another login.
+    pub(crate) async fn watcher_adoption_state(
+        &self, authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
+    ) -> Result<WatcherAdoptionState, SurrealPalmistryError> {
+        #[derive(SurrealValue)]
+        struct Look { operation_id: Uuid, process_uuid: Uuid }
+        #[derive(SurrealValue)]
+        struct Row { login: String, retired: bool, running: bool }
+        if authority.purpose() != WatcherAdmissionPurpose::Adopt || authority.exact_scope() != &self.scope {
+            return Err(SurrealPalmistryError::PermissionDenied);
+        }
+        let look = Look { operation_id: authority.operation_id(), process_uuid: authority.watcher_id() };
+        let rows = self.storage.with_transaction(move |transaction| Box::pin(async move {
+            transaction.query_values_at::<Row, _>(
+                "SELECT authenticated_session_id AS login, verifier.retired_at != NONE AS retired, \
+                    array::len((SELECT VALUE id FROM kernel_process_lifecycle \
+                        WHERE process_uuid = $process_uuid AND stopped_at = NONE LIMIT 2)) = 1 AS running \
+                 FROM palmistry_watcher_adoption \
+                 WHERE operation_id = $operation_id AND process_uuid = $process_uuid LIMIT 2;",
+                look, 0,
+            ).await
+        })).await?;
+        Ok(match rows.as_slice() {
+            [] => WatcherAdoptionState::Missing,
+            [row] if row.login != self.scope.authenticated_session_id.to_string() => WatcherAdoptionState::OtherLogin,
+            [row] if row.retired => WatcherAdoptionState::Retired,
+            [row] if !row.running => WatcherAdoptionState::Ended,
+            [_] => WatcherAdoptionState::Open,
+            _ => return Err(SurrealPalmistryError::CorruptAuthority),
+        })
+    }
+
+    /// Reads the whole stored adoption of the operation under the login of `authority` and gives it to `publish`, which
+    /// runs while the rights are proven and cannot change. Writes nothing.
+    /// [`SurrealPalmistryError::CorruptAuthority`]: there is no such complete adoption.
+    pub(crate) async fn with_finished_watcher_adoption<U>(
+        &self, authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
+        publish: impl FnOnce(&PalmistryWatcherAdoptionInput, &PalmistryWatcherAdoptionReceipt) -> U,
+    ) -> Result<U, SurrealPalmistryError> {
+        #[derive(SurrealValue)]
+        struct Look { operation_id: Uuid }
+        let operation_id = authority.operation_id();
+        let read = async {
+            let manifests = self.storage.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<Value, _>(
+                    "SELECT VALUE manifest FROM palmistry_watcher_operation_permit \
+                     WHERE operation_id = $operation_id AND purpose = 'adopt' AND state = 'finalized' LIMIT 2;",
+                    Look { operation_id },
+                ).await
+            })).await?;
+            let [manifest] = manifests.as_slice() else { return Err(SurrealPalmistryError::CorruptAuthority) };
+            let input = retained_adoption_input(manifest)?;
+            // The hash of this input must be the one in the adoption, in its permit and in its event.
+            let row = self.read_watcher_adoption(self.watcher_adoption_bindings(authority, &input)?).await?;
+            Ok((input, row.receipt))
+        };
+        self.storage.with_palmistry_watcher_adoption_readback(
+            authority, read, |(input, receipt)| Ok(publish(&input, &receipt)),
+        ).await
+    }
+
     pub async fn inspect_uncertain_watcher_adoption(
         &self,
         authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
@@ -1357,7 +1438,7 @@ impl SurrealPalmistryStore {
         let original_start_hash = sha256_hex(serde_json::to_vec(&original_start).map_err(|_| SurrealPalmistryError::InvalidInput)?.as_slice());
         let start_engine_kind = serde_json::to_value(start.engine_kind.clone()).map_err(|_| SurrealPalmistryError::InvalidInput)?.as_str().ok_or(SurrealPalmistryError::InvalidInput)?.to_owned();
         let operation_id = authority.operation_id();
-        let identity = serde_json::json!({
+        let mut identity = serde_json::json!({
             "operation_id": operation_id, "process_uuid": verifier.process_uuid,
             "session_id": verifier.session_id, "launch_nonce": verifier.launch_nonce,
             "parent_pid": verifier.parent_pid, "watcher_pid": verifier.watcher_pid,
@@ -1367,6 +1448,8 @@ impl SurrealPalmistryStore {
             "custodian_registration_id": input.custodian_registration_id,
             "original_start": original_start, "signed_native_evidence": input.signed_native_evidence,
         });
+        // The evidence comes back from the database in sorted order too.
+        identity.sort_all_objects();
         let input_hash = sha256_hex(&serde_json::to_vec(&identity).map_err(|_| SurrealPalmistryError::InvalidInput)?);
         let signed = authority.record_user_scope();
         Ok(WatcherAdoptionBindings {

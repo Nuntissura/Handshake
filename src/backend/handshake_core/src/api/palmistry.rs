@@ -105,6 +105,8 @@ pub enum PalmistryLaunchMode {
 pub enum AdoptionIntent {
     Begin,
     Read,
+    /// Connects a watcher again whose adoption an earlier run of the backend has finished. Only with ADOPT_EXISTING.
+    Reattach,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -1241,6 +1243,9 @@ async fn prepare_owned_watcher_adoption(
     let intent = request.adoption_intent
         .ok_or_else(|| PalmistryLaunchError::bad_request("ADOPT_EXISTING requires adoption_intent"))?;
     let authentication = adoption_credentials(state, headers).await?;
+    if intent == AdoptionIntent::Reattach {
+        return reattach_owned_watcher(state, &authentication, &request).await;
+    }
     let existing = state.adoption_operations.lock().unwrap_or_else(|e| e.into_inner())
         .get(&operation_id).cloned();
     if let Some(owner) = existing {
@@ -1278,7 +1283,151 @@ async fn prepare_owned_watcher_adoption(
     response
 }
 
-fn registration_conflict(code: &'static str, detail: &str) -> PalmistryLaunchError {
+/// Connects the watcher of an adoption that an earlier run of this backend has finished: that run took the secret of the
+/// app with it. It writes nothing to the store. The rights are held until the answer is built, and dropping the request
+/// gives them back.
+async fn reattach_owned_watcher(
+    state: &PalmistryLaunchState, authentication: &AdoptionCallerAuthentication, request: &PalmistryLaunchRequest,
+) -> Result<Response, PalmistryLaunchError> {
+    let deadline = Instant::now().checked_add(state.receipt_storage.watcher_reattachment_limit())
+        .ok_or_else(|| PalmistryLaunchError::unavailable("invalid reattachment deadline"))?;
+    SurrealStorage::with_operation_deadline(deadline, async {
+        let authority = capture_reattachment_authority(state, authentication, request).await?;
+        let adopt = validate_adopt_existing_shape(request)?;
+        let connected = async {
+            let observed = observe_current_watcher_os_identity(request)?;
+            let recheck = || {
+                if Instant::now() >= deadline {
+                    return Err(PalmistryLaunchError::unavailable("the time for the reattachment is over"));
+                }
+                observed.recheck_after_challenge()?;
+                verify_native_runtime_lease(request, &observed)
+            };
+            recheck()?;
+            let evidence = challenge_current_owned_watcher(request, deadline).await.map_err(|error| {
+                if error.status == StatusCode::BAD_REQUEST {
+                    PalmistryLaunchError { code: "HSK-400-WATCHER-CHALLENGE", ..error }
+                } else {
+                    error
+                }
+            })?;
+            recheck()?;
+            publish_reattachment(state, &authority, request, &evidence, &recheck).await
+        }.await;
+        let error = match connected {
+            Ok(answer) => return Ok(answer),
+            Err(error) => error,
+        };
+        // Only a proven end may say that the watcher is gone: the app then stops trying.
+        let look = crate::sandbox::palmistry_watcher::look_at_process(
+            adopt.watcher_pid, adopt.os_creation_time_100ns, None,
+        ).await;
+        Err(if look == crate::sandbox::palmistry_watcher::ProcessLook::Gone { watcher_not_running() } else { error })
+    }).await
+}
+
+fn watcher_not_running() -> PalmistryLaunchError {
+    watcher_conflict("HSK-409-WATCHER-NOT-RUNNING", "this watcher has ended; restart Handshake to get a new one")
+}
+
+fn watcher_not_adopted() -> PalmistryLaunchError {
+    watcher_conflict("HSK-409-WATCHER-NOT-ADOPTED", "no finished adoption with this operation id fits this watcher")
+}
+
+/// While this backend knows an admission of the operation, open or ended, only its own result counts.
+fn require_adoption_of_an_earlier_backend(
+    state: &PalmistryLaunchState, operation_id: Uuid,
+) -> Result<(), PalmistryLaunchError> {
+    if state.receipt_storage.watcher_admission_end(operation_id).is_none() {
+        return Ok(());
+    }
+    Err(watcher_conflict(
+        "HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND",
+        "this backend has made the adoption itself; read its result with adoption_intent READ",
+    ))
+}
+
+/// The rights of the login that adopted the watcher, when the adoption is finished and still open.
+async fn capture_reattachment_authority(
+    state: &PalmistryLaunchState, authentication: &AdoptionCallerAuthentication, request: &PalmistryLaunchRequest,
+) -> Result<Arc<PalmistryWatcherAdoptionAuthority>, PalmistryLaunchError> {
+    use crate::storage::surreal::WatcherAdoptionState;
+    let adopt = validate_adopt_existing_shape(request)?;
+    let operation_id = request.adoption_operation_id.expect("validated operation");
+    let authority = capture_adoption_authority(state, authentication, operation_id, adopt.process_uuid).await?;
+    if authority.exact_scope() != &adopt.original_scope {
+        return Err(PalmistryLaunchError::receipt_permission_denied());
+    }
+    require_adoption_of_an_earlier_backend(state, operation_id)?;
+    let store = SurrealPalmistryStore::new_exact(state.receipt_storage.clone(), authority.exact_scope().clone());
+    match store.watcher_adoption_state(&authority).await.map_err(adoption_inspection_error)? {
+        WatcherAdoptionState::Open => Ok(authority),
+        WatcherAdoptionState::Missing => Err(watcher_not_adopted()),
+        WatcherAdoptionState::OtherLogin => Err(PalmistryLaunchError::receipt_permission_denied()),
+        WatcherAdoptionState::Ended => Err(watcher_not_running()),
+        WatcherAdoptionState::Retired => Err(watcher_conflict(
+            "HSK-409-WATCHER-RETIRED", "the key of this watcher is retired; restart Handshake to get a new one",
+        )),
+    }
+}
+
+/// Makes the watcher the active one of its session, with a new secret, or with the same one when an earlier reattachment
+/// has done that. `evidence` is the fresh answer of the watcher, `recheck` the last look at it.
+async fn publish_reattachment(
+    state: &PalmistryLaunchState, authority: &Arc<PalmistryWatcherAdoptionAuthority>,
+    request: &PalmistryLaunchRequest, evidence: &VerifiedWatcherChallenge,
+    recheck: &(dyn Fn() -> Result<(), PalmistryLaunchError> + Send + Sync),
+) -> Result<Response, PalmistryLaunchError> {
+    use crate::storage::surreal::SurrealPalmistryError;
+    let adopt = validate_adopt_existing_shape(request)?;
+    let (verifier, parent_birth) = requested_verifier(request)?;
+    let fresh = evidence.canonical_evidence(request)?;
+    let store = SurrealPalmistryStore::new_exact(state.receipt_storage.clone(), authority.exact_scope().clone());
+    let published = store.with_finished_watcher_adoption(authority, |adopted, canonical| {
+        // Of the evidence only the question, its answer and the bytes in between are new.
+        let same_evidence = ["original_readiness", "transport_public_key_hex", "expected_verifier_hex", "observed_os"]
+            .iter().all(|part| adopted.signed_native_evidence[*part] == fresh[*part]);
+        if adopted.verifier != verifier || adopted.parent_creation_time_100ns != parent_birth || !same_evidence {
+            return Err(watcher_not_adopted());
+        }
+        recheck()?;
+        require_adoption_of_an_earlier_backend(state, authority.operation_id())?;
+        let mut active = state.active.lock().unwrap_or_else(|e| e.into_inner());
+        let (receipt, secret) = match active.get(&request.session_id) {
+            Some(LaunchSlot::Active { request: earlier, receipt, signing_secret, .. })
+                if same_launch_identity(earlier, request) => (receipt.clone(), signing_secret.clone()),
+            Some(_) => return Err(PalmistryLaunchError::receipt_permission_denied()),
+            None => {
+                let receipt = PalmistryLaunchReceipt {
+                    session_id: request.session_id, process_uuid: adopt.process_uuid, os_pid: adopt.watcher_pid,
+                    sandbox_adapter_id: PALMISTRY_WATCHER_ADAPTER_ID, ledger_start_durable: true,
+                    os_creation_time_100ns: adopt.os_creation_time_100ns,
+                };
+                let secret = SessionSigningSecret::generate();
+                active.insert(request.session_id, LaunchSlot::Active {
+                    request: request.clone(), receipt: receipt.clone(), signing_secret: secret.clone(),
+                    watcher_verifying_key: evidence.expected_verifier,
+                    diagnostic_envelopes: std::collections::VecDeque::new(),
+                    lifecycle_ownership: WatcherLifecycleOwnership::Adopted,
+                });
+                (receipt, secret)
+            }
+        };
+        drop(active);
+        Ok((launch_response(receipt, &secret, request)?.0, adoption_receipt_json(canonical)))
+    }).await;
+    let (sealed, canonical) = match published {
+        Err(SurrealPalmistryError::CorruptAuthority | SurrealPalmistryError::InvalidInput) =>
+            return Err(watcher_not_adopted()),
+        published => published.map_err(adoption_inspection_error)??,
+    };
+    Ok((StatusCode::OK, Json(json!({
+        "adoption_operation_id": authority.operation_id(), "process_uuid": adopt.process_uuid,
+        "adoption_status": "REATTACHED", "receipt": sealed, "canonical_receipt": canonical,
+    }))).into_response())
+}
+
+fn watcher_conflict(code: &'static str, detail: &str) -> PalmistryLaunchError {
     PalmistryLaunchError { status: StatusCode::CONFLICT, code, detail: detail.to_owned() }
 }
 fn registration_response(
@@ -1353,13 +1502,13 @@ async fn registration_answer(
             let status = if applied_here { "REGISTERED" } else { "ALREADY_REGISTERED" };
             Ok(Some(registration_response(StatusCode::OK, operation_id, request, status)))
         }
-        WatcherRegistration::Another => Err(registration_conflict(
+        WatcherRegistration::Another => Err(watcher_conflict(
             "HSK-409-WATCHER-ALREADY-REGISTERED",
             "this watcher is already registered; restart Handshake to get a new one",
         )),
         WatcherRegistration::Nobody => match admission {
             None if owner.is_none() => Ok(None),
-            None | Some(Some(false)) if work_ended => Err(registration_conflict(
+            None | Some(Some(false)) if work_ended => Err(watcher_conflict(
                 "HSK-409-WATCHER-REGISTRATION-ENDED",
                 "this registration has ended and stored nothing; a new attempt needs a new operation id",
             )),
@@ -1376,7 +1525,8 @@ async fn own_watcher_registration(
     let operation_id = request.adoption_operation_id.filter(|id| !id.is_nil())
         .ok_or_else(|| PalmistryLaunchError::bad_request("REGISTER_WATCHER requires a nonnil adoption_operation_id"))?;
     let intent = request.adoption_intent
-        .ok_or_else(|| PalmistryLaunchError::bad_request("REGISTER_WATCHER requires adoption_intent"))?;
+        .filter(|intent| *intent != AdoptionIntent::Reattach)
+        .ok_or_else(|| PalmistryLaunchError::bad_request("REGISTER_WATCHER requires adoption_intent BEGIN or READ"))?;
     let begin_lock = (intent == AdoptionIntent::Begin).then(|| watcher_begin_lock(state, operation_id));
     let _begin_guard = match begin_lock.as_ref() {
         Some(lock) => Some(lock.lock().await),
@@ -1446,11 +1596,11 @@ async fn registration_start(
             "registry_revision": registry_revision, "selection_revision": selection_revision,
             "registry_receipt_id": registry_receipt_id, "selection_receipt_id": selection_receipt_id,
         })),
-        WorkProfileAt::None => return Err(registration_conflict(
+        WorkProfileAt::None => return Err(watcher_conflict(
             "HSK-409-WATCHER-WORK-PROFILE-NONE",
             "no work profile was chosen in this workspace when Handshake started",
         )),
-        WorkProfileAt::Invalid => return Err(registration_conflict(
+        WorkProfileAt::Invalid => return Err(watcher_conflict(
             "HSK-409-WATCHER-WORK-PROFILE-INVALID",
             "the work profile that was chosen when Handshake started does not fit its profile list",
         )),
@@ -1764,6 +1914,22 @@ fn settle_owned_watcher_admission(
     }
     *owner.outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(result));
     Ok(())
+}
+
+/// The mounted route. It connects the watcher that the app has started and never starts one itself: a request without
+/// `mode`, or with LEGACY, ends here, before anything is looked at or done.
+async fn connect_own_watcher(
+    State(state): State<PalmistryLaunchState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(request): Json<PalmistryLaunchRequest>,
+) -> Result<Response, PalmistryLaunchError> {
+    if request.mode == PalmistryLaunchMode::Legacy {
+        return Err(PalmistryLaunchError::bad_request(
+            "this route starts no crash watcher; it needs mode REGISTER_WATCHER or ADOPT_EXISTING",
+        ));
+    }
+    launch(State(state), ConnectInfo(peer_addr), headers, Json(request)).await
 }
 
 async fn launch(
@@ -5061,6 +5227,7 @@ fn timestamp_is_fresh(now_unix_ms: u64, observed_at_unix_ms: u64) -> bool {
 pub fn receipt_routes(state: PalmistryLaunchState) -> Router {
     Router::new()
         .route("/internal-diagnostics/argus/action-receipt", post(record_argus_receipt))
+        .route("/internal-diagnostics/palmistry/start", post(connect_own_watcher))
         .route("/internal-diagnostics/palmistry/recover", post(recover_own_report))
         .with_state(state)
 }
@@ -8293,6 +8460,15 @@ mod adoption_lock_tests {
         case.close().await;
     }
 
+    /// The status and the word of an answer: its state, or the code of a refusal.
+    async fn word_of(answer: Response, state: &str) -> (u16, String) {
+        let status = answer.status().as_u16();
+        let body = axum::body::to_bytes(answer.into_body(), 64 * 1024).await.expect("the answer");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("the answer as JSON");
+        let word = body.get(state).or_else(|| body.get("error")).and_then(|word| word.as_str());
+        (status, word.expect("a state or a code").to_owned())
+    }
+
     /// A signed-in person of the tests below.
     struct Person {
         login: AuthenticatedModelLaneFixture,
@@ -8319,7 +8495,7 @@ mod adoption_lock_tests {
             request
         }
 
-        /// The status and the word of the answer: its state, or the code of a refusal.
+        /// The answer as `word_of` gives it.
         async fn register(
             &self, person: &Person, request: &PalmistryLaunchRequest, intent: AdoptionIntent,
         ) -> (u16, String) {
@@ -8328,11 +8504,20 @@ mod adoption_lock_tests {
             let answer = tokio::time::timeout(
                 LIMIT, own_watcher_registration(&self.state, &person.authentication, request),
             ).await.expect("the answer does not wait for a lock").unwrap_or_else(IntoResponse::into_response);
-            let status = answer.status().as_u16();
-            let body = axum::body::to_bytes(answer.into_body(), 64 * 1024).await.expect("the answer");
-            let body: serde_json::Value = serde_json::from_slice(&body).expect("the answer as JSON");
-            let word = body.get("registration_status").or_else(|| body.get("error")).and_then(|word| word.as_str());
-            (status, word.expect("a state or a code").to_owned())
+            word_of(answer, "registration_status").await
+        }
+
+        /// A reattachment without the look at the operating system: the answer of the watcher is that of `adoption`.
+        async fn reattach(&self, person: &Person, adoption: &Operation, request: &PalmistryLaunchRequest) -> (u16, String) {
+            let evidence = match &*adoption.owner.preparation.lock().unwrap() {
+                AdoptionPreparation::Verified { _evidence, .. } => Arc::clone(_evidence),
+                _ => panic!("the watcher has answered"),
+            };
+            let answer = tokio::time::timeout(LIMIT, async {
+                let authority = capture_reattachment_authority(&self.state, &person.authentication, request).await?;
+                publish_reattachment(&self.state, &authority, request, &evidence, &|| Ok(())).await
+            }).await.expect("the answer does not wait for a lock").unwrap_or_else(IntoResponse::into_response);
+            word_of(answer, "adoption_status").await
         }
 
         /// Sets one of the two settings of the work profile, as the route of the settings does.
@@ -8471,6 +8656,36 @@ mod adoption_lock_tests {
         assert_eq!(columns[..5], [&identity.account_id, &identity.principal_id, &identity.session_id,
             &identity.access_space_id, &identity.workspace_id].map(String::clone));
 
+        // The backend starts again: the secret of the app is gone, and nothing is stored about the reattachment.
+        let request = adoption.request.clone();
+        assert_eq!(case.reattach(&person, &adoption, &request).await, refused("HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND"));
+        case.state.active.lock().unwrap().clear();
+        case.state.adoption_operations.lock().unwrap().clear();
+        case.storage.forget_watcher_admissions();
+        let answer = read_stored_watcher_adoption(&case.state, &request, &person.authentication).await.expect("a read");
+        let body = axum::body::to_bytes(answer.into_body(), 64 * 1024).await.expect("the answer");
+        let body: serde_json::Value = serde_json::from_slice(&body).expect("the answer as JSON");
+        assert_eq!(body["canonical_receipt"]["operation_id"], json!(adoption.id), "the adoption is found again");
+        let mut another = request.clone();
+        another.adoption_operation_id = Some(Uuid::now_v7());
+        assert_eq!(case.reattach(&person, &adoption, &another).await, refused("HSK-409-WATCHER-NOT-ADOPTED"), "its id");
+        let mut another = request.clone();
+        another.launch_nonce = Uuid::now_v7();
+        assert_eq!(case.reattach(&person, &adoption, &another).await, refused("HSK-409-WATCHER-NOT-ADOPTED"), "its facts");
+        let mut another = request.clone();
+        another.adopt_existing.as_mut().expect("the watcher").original_scope = same_person.login.identity.exact.clone();
+        assert_eq!(case.reattach(&same_person, &adoption, &another).await,
+            (403, "HSK-403-PROTECTED-RESOURCE".to_owned()), "another login of the same person");
+        assert!(case.state.active.lock().unwrap().is_empty(), "no refusal connects the watcher");
+        let secret = || match case.state.active.lock().unwrap().get(&request.session_id) {
+            Some(LaunchSlot::Active { signing_secret, .. }) => hex::encode(Sha256::digest(signing_secret.as_bytes())),
+            _ => panic!("the watcher is connected"),
+        };
+        assert_eq!(case.reattach(&person, &adoption, &request).await, (200, "REATTACHED".to_owned()));
+        let first = secret();
+        assert_eq!(case.reattach(&person, &adoption, &request).await, (200, "REATTACHED".to_owned()));
+        assert!(first == secret(), "the app keeps its secret");
+
         let processes = SurrealProcessLedgerStore::new(case.storage.clone());
         let ended = processes.stop_ended_watchers(BACKEND_HOST, &|| false).await.expect("look at the watchers");
         assert_eq!((ended.stopped, ended.row_errors), (1, Vec::<String>::new()), "the watcher has ended");
@@ -8480,6 +8695,11 @@ mod adoption_lock_tests {
             .recoverable_watcher(&rights, watcher, request.session_id, &identity.workspace_id).await
             .expect("read the watcher").expect("the import finds the registered watcher");
         assert_eq!((found.verifier.process_uuid, found.host_scope_id.as_deref()), (watcher, Some(BACKEND_HOST)));
+        assert_eq!(case.reattach(&person, &adoption, &request).await, refused("HSK-409-WATCHER-NOT-RUNNING"));
+        case.admin(format!(
+            "UPDATE palmistry_durable_verifier SET retired_at = time::now() WHERE process_uuid = u'{watcher}';"
+        )).await;
+        assert_eq!(case.reattach(&person, &adoption, &request).await, refused("HSK-409-WATCHER-RETIRED"));
         drop((operation, adoption));
         case.close().await;
     }

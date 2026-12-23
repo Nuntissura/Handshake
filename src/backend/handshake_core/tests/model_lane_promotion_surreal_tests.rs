@@ -3615,6 +3615,24 @@ mod cross_account_append {
                     require(field(&activation,key)? == field(&owner_identity,expected)?, "runtime activation differs from original Owner session")?;
                 }
                 require(field(&activation,"workspace_id")? == workspace_id, "runtime activated a different workspace")?;
+                // MT-175: the mounted route connects a crash watcher and starts none. The older launch would refuse this
+                // caller later with the same status, so the text tells the two apart.
+                for mode in [None, Some("LEGACY")] {
+                    let path = directory.path().join("watcher");
+                    let mut start = json!({"session_id":Uuid::now_v7(),"launch_nonce":Uuid::now_v7(),"parent_pid":1,
+                        "ring":path,"survivor_dir":path,"panic_signal":path,"panic_ack":path,"shutdown_signal":path,
+                        "ready_signal":path,"transport_public_key":"11".repeat(32)});
+                    if let Some(mode) = mode { start["mode"] = json!(mode); }
+                    let answer = http.client.post(format!("{}/internal-diagnostics/palmistry/start", http.base))
+                        .header("x-hsk-channel-binding-token", http.channel).header("x-hsk-session-token", &owner_token)
+                        .timeout(deadline.saturating_duration_since(tokio::time::Instant::now())).json(&start)
+                        .send().await.map_err(|e| e.to_string())?;
+                    let status = answer.status();
+                    let answer: Value = answer.json().await.map_err(|e| e.to_string())?;
+                    require(status == reqwest::StatusCode::BAD_REQUEST
+                        && field(&answer,"detail")?.starts_with("this route starts no crash watcher"),
+                        "the mounted route took a request of the older watcher launch")?;
+                }
                 // The owner may confirm an administrator, but is not one: no id in the owner's own answer.
                 let owner_session = http.request(Method::GET, "/authority/session", Some(&owner_token), Value::Null).await?;
                 require(field(&owner_session,"session_id")? == field(&owner_identity,"session_id")?

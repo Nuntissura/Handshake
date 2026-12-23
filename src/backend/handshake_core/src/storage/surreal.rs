@@ -145,7 +145,8 @@ pub(crate) use palmistry::{
     PalmistryWatcherOsRecheck,
     PalmistryWatcherAdmissionManifest, PalmistryWatcherPreparedAdmission,
     PalmistryWatcherAdmissionIdentity, PalmistryWatcherInstalledPermit,
-    WatcherAdmissionDeadline, WatcherAdmissionPurpose, WatcherRegistration, prepare_watcher_admission,
+    WatcherAdmissionDeadline, WatcherAdmissionPurpose, WatcherAdoptionState, WatcherRegistration,
+    prepare_watcher_admission,
 };
 pub(crate) use preferences::WorkProfileAt;
 pub use process_ledger::{
@@ -3566,6 +3567,12 @@ impl SurrealStorage {
             })
     }
 
+    /// A new backend knows no admission of an earlier one.
+    #[cfg(test)]
+    pub(crate) fn forget_watcher_admissions(&self) {
+        self.inner.watcher_admissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+    }
+
     async fn reconcile_existing_watcher_admission(
         &self, admission: Arc<WatcherAdmissionController>,
     ) -> Result<Vec<PalmistryWatcherAdoptionReceipt>, SurrealPalmistryError> {
@@ -3759,6 +3766,11 @@ impl SurrealStorage {
             self.inner.watcher_admission_configured.load(Ordering::Acquire),
             self.effective_statement_timeout().min(Duration::from_secs(300)),
         )
+    }
+
+    /// The time for one reattachment. It uses no admission secret, so the end of that secret does not count.
+    pub(crate) fn watcher_reattachment_limit(&self) -> Duration {
+        self.effective_statement_timeout().min(Duration::from_secs(300))
     }
 
     pub(crate) fn with_record_user_scope<T>(
