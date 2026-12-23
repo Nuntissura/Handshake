@@ -9685,7 +9685,7 @@ COMMIT TRANSACTION;
 
     /// EventLedger receipts of one record kind in a run. The table permission hides a row that differs
     /// from its receipt. The receipt stays readable unless it lost its own scope or identity, so a caller can
-    /// notice the missing row.
+    /// notice the missing row. [`Self::replay_rows`] shows the row of a receipt that is hidden too.
     pub(crate) async fn list_run_receipts(
         &self,
         kind: ModelLaneRecordKind,
@@ -9959,21 +9959,35 @@ COMMIT TRANSACTION;
     /// Kind and id of every row of one run that the diagnostics read shows, also of a row that the normal read hides
     /// because it or its receipt was damaged. The caller compares them with the readable rows and returns none of them.
     /// Read before the routing transaction, in which the table permission does not allow this query.
-    ///
-    /// One query per kind, so that the index on kind and run finds the rows. The table permission is checked for every
-    /// row that the index gives, before the other conditions, and it fails for a record that is no JSON. With
-    /// `record_kind IN [...]` such a record of another run would refuse this one.
     pub(crate) async fn diagnostics_rows(
         &self, run_id: &str, scope: &ModelLaneScope,
     ) -> Result<BTreeSet<(String, String)>, SurrealStorageError> {
         if !self.authorize_diagnostics_discovery(scope).await? {
             return Ok(BTreeSet::new());
         }
-        let mut rows = BTreeSet::new();
-        for kind in [
+        self.stored_rows(&[
             ModelLaneRecordKind::Run, ModelLaneRecordKind::Lane, ModelLaneRecordKind::Message,
             ModelLaneRecordKind::Lease, ModelLaneRecordKind::DiagnosticTier, ModelLaneRecordKind::MtRuntimeStatus,
-        ] {
+        ], run_id, scope).await
+    }
+
+    /// The same for the lanes and messages of a run under SourceRead with fs.read. Any other operation gets no row, so
+    /// the caller must also have the answer of [`Self::recorded_lanes`] that this operation is admitted.
+    pub(crate) async fn replay_rows(
+        &self, run_id: &str, scope: &ModelLaneScope,
+    ) -> Result<BTreeSet<(String, String)>, SurrealStorageError> {
+        validate_scope(scope)?;
+        self.stored_rows(&[ModelLaneRecordKind::Lane, ModelLaneRecordKind::Message], run_id, scope).await
+    }
+
+    /// One query per kind, so that the index on kind and run finds the rows. The table permission is checked for every
+    /// row that the index gives, before the other conditions, and it fails for a record that is no JSON. With
+    /// `record_kind IN [...]` such a record of another run would refuse this one.
+    async fn stored_rows(
+        &self, kinds: &[ModelLaneRecordKind], run_id: &str, scope: &ModelLaneScope,
+    ) -> Result<BTreeSet<(String, String)>, SurrealStorageError> {
+        let mut rows = BTreeSet::new();
+        for &kind in kinds {
             let bindings = scoped_bindings(kind, "", run_id, "", scope);
             let ids = self.storage.with_data_operation(|database| Box::pin(async move {
                 database.query_values_at::<String, _>(

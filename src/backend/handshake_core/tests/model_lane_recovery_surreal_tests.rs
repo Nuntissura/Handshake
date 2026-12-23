@@ -1660,6 +1660,18 @@ async fn an_undecodable_record_refuses_its_own_run_and_no_other() {
     with_diagnostics_owner("undecodable-record", check_undecodable_record_of_another_run).await;
 }
 
+/// A message or lane whose receipt left the scope of the reader is hidden together with the receipt. Its stored row still
+/// shows that it exists, so the replay refuses the run and does not return a shorter transcript. Red without `stored` in
+/// `replay_complete_run`, or if the table permission of `model_lane_authority` shows no such row under `source_read`.
+///
+/// The store owner changes the receipt, which the ledger grants to no signed-in user. This test replaces no old one; two
+/// tests in `model_lane_promotion_surreal_tests` recorded the gap for messages. Not proven here: a row that was removed
+/// or lost its scope too, which nothing notices, and recovery, which does not notice such a lane.
+#[tokio::test]
+async fn replay_refuses_a_run_whose_message_or_lane_has_a_receipt_outside_the_scope() {
+    with_diagnostics_owner("receipt-outside-scope", check_receipt_outside_scope).await;
+}
+
 const TIERS: [ModelLaneDiagnosticTier; 3] = [ModelLaneDiagnosticTier::FlightRecorder,
     ModelLaneDiagnosticTier::InternalDiagnostics, ModelLaneDiagnosticTier::Palmistry];
 
@@ -1872,11 +1884,32 @@ async fn check_undecodable_record_of_another_run(harness: Harness<&mut IsolatedS
 
     let stored = harness.swap_record("lane", &broken.lane_id, "no JSON").await;
     assert_ne!(stored, "no JSON", "the record is changed");
-    assert!(harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.is_err());
+    let refused = harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.map(|_| ());
+    assert!(matches!(&refused, Err(error) if !matches!(error,
+        handshake_core::swarm_orchestration::model_lane::ModelLaneError::NotFound(_))), "the damaged run: {refused:?}");
     assert_eq!(harness.diagnostics(harness.store.diagnostics_projection(&healthy.run_id)).await
         .expect("the healthy run by its id"), intact);
     assert_eq!(harness.diagnostics(harness.store.latest_diagnostics_projection()).await
         .expect("the healthy run as the latest one"), intact);
+}
+
+async fn check_receipt_outside_scope(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError::IntegrityViolation;
+    for kind in ["message", "lane"] {
+        let posture = harness.posture(&format!("outside-scope-{kind}")).await;
+        let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+        let (run, source) = harness.posture_run(&posture).await;
+        // No message or lease names this lane.
+        let lane = harness.launch(&run, &source, &format!("lane-outside-scope-{kind}"), &ModelId::new_v7()).await;
+        let replay = harness.read(harness.store.replay_run(&posture.run_id)).await.expect("the intact run");
+        assert_eq!((replay.lanes.len(), replay.messages.len()), (2, 1), "{kind}");
+        let id = if kind == "message" { &message.message_id } else { &lane.lane_id };
+        harness.store.test_corrupt_scoped_authority(kind, id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+            .await.expect("the store owner moves the receipt out of the scope of the reader");
+        let answer = harness.read(harness.store.replay_run(&posture.run_id)).await.map(|_| ());
+        let expected = format!("a recorded {kind} of this run is missing or differs from its receipt");
+        assert!(matches!(&answer, Err(IntegrityViolation(reason)) if *reason == expected), "{kind}: {answer:?}");
+    }
 }
 
 async fn check_unreadable_document(harness: Harness<&mut IsolatedSurrealTestStore>) {

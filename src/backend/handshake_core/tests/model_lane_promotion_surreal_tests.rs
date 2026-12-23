@@ -1344,7 +1344,6 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
             let result = std::panic::AssertUnwindSafe(async {
                 let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
                 let proposal_id = format!("message-mt004-{label}-proposal");
-                let critique_id = format!("message-mt004-{label}-critique");
                 let run_id = format!("run-mt004-{label}");
                 let holds_proposal = |replay: &ModelLaneReplay| {
                     replay.messages.iter().any(|message| message.message_id == proposal_id)
@@ -1357,22 +1356,12 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                     .expect("tamper the advisory input this decision will name");
 
                 // A signed-in reader never receives the tampered message, because the table permission drops the
-                // row. A receipt that kept its scope and identity still shows the gap, so replay refuses. A receipt
-                // that lost its scope is dropped too and leaves no record of the message that this reader can see.
+                // row. Its receipt or, when that is hidden too, its stored row still shows the gap, so replay refuses.
                 let replay = store.replay_run(&run_id).await;
-                if corruption == ModelLaneAuthorityTestCorruption::ReceiptScope {
-                    let replay = replay.unwrap_or_else(|error| panic!("{corruption:?}: {error}"));
-                    assert!(!holds_proposal(&replay), "{corruption:?}: replay returned the tampered message");
-                    assert!(
-                        replay.messages.iter().any(|message| message.message_id == critique_id),
-                        "{corruption:?}: the untouched message must stay readable"
-                    );
-                } else {
-                    assert!(
-                        matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
-                        "{corruption:?}: replay left the tampered message out without saying so"
-                    );
-                }
+                assert!(
+                    matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
+                    "{corruption:?}: replay left the tampered message out without saying so"
+                );
                 // A corruption that breaks the projection/receipt link leaves the row in scope, so the link
                 // check MUST fail replay closed for a reader that sees the row.
                 if !matches!(
@@ -1488,15 +1477,10 @@ async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() 
                 // Same split as the advisory matrix: a signed-in reader never receives the tampered message, and
                 // the link check must fail replay closed for a reader that still sees the row.
                 let replay = store.replay_run(&run_id).await;
-                if corruption == ModelLaneAuthorityTestCorruption::ReceiptScope {
-                    let replay = replay.unwrap_or_else(|error| panic!("{corruption:?}: {error}"));
-                    assert!(!holds_promoted(&replay), "{corruption:?}: replay returned a tampered promoted message");
-                } else {
-                    assert!(
-                        matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
-                        "{corruption:?}: replay left the tampered promoted message out without saying so"
-                    );
-                }
+                assert!(
+                    matches!(&replay, Err(ModelLaneError::IntegrityViolation(reason)) if reason.contains("recorded message")),
+                    "{corruption:?}: replay left the tampered promoted message out without saying so"
+                );
                 if corruption != ModelLaneAuthorityTestCorruption::ProjectionScope {
                     assert!(
                         store.replay_run_as_store_owner(&run_id).await.is_err(),

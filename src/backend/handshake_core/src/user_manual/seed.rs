@@ -5888,13 +5888,14 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  Replay returns an integrity error, not a shorter list, when a recorded decision \
                  is missing or differs from its receipt. Do not read that error as a run without \
                  decisions. `ModelLaneStore::replay_run` does the same for a message whose stored \
-                 row differs from its receipt. A message whose receipt lost its scope or identity \
-                 is still left out without an error, and so is a decision whose consumption \
-                 receipt was changed. `ModelLaneStore::replay_run` and \
+                 row differs from its receipt, also when the receipt lost its scope or identity. \
+                 Still left out without an error are such a message about a document that this \
+                 reader may not read, and a decision whose consumption receipt was changed. \
+                 `ModelLaneStore::replay_run` and \
                  `ModelLaneStore::recover_run_after_restart` return an error when a lane of the run \
                  has a receipt but its stored row is missing or differs from it. A planned lane that \
-                 was never stored refuses nothing, and a lane whose receipt lost its scope or \
-                 identity is not noticed. \
+                 was never stored refuses nothing. A lane whose receipt lost its scope or identity \
+                 is noticed by `replay_run`, but not by `recover_run_after_restart`. \
                  Inspect `canonical_hash_basis`, `canonical_decision_hash`, \
                  `current_event_ledger_version`, `current_schema_id`, `denial_reason`, \
                  `state_history`, `final_state`, `promotion_gate_ref`, \

@@ -1443,6 +1443,65 @@ async fn a_plain_handoff_counts_only_while_nothing_else_about_its_artifact_is_hi
     isolated.cleanup().await.expect("cleanup plain handoff scope");
 }
 
+/// A handoff with CRDT data proves only its own message. The artifact that it names is shown only while every other
+/// message and handoff of the run that names the artifact is readable too; the handoff itself stays visible. Red without
+/// the search for `$handed` and `$named` in `fn::wp012_model_lane_navigation_source_input_access`.
+///
+/// The store owner gives rows to another login and rewrites a message with its receipt; no signed-in user can. A document
+/// that does not exist stands for one that the caller may no longer read. This test replaces no old one. Not proven here:
+/// a grant on a document that is withdrawn after the message was recorded.
+#[tokio::test]
+async fn an_artifact_with_a_crdt_handoff_is_hidden_while_another_row_that_names_it_is_hidden() {
+    use handshake_core::storage::surreal::{refresh_model_lane_derived_inputs_for_test, TestModelLaneField};
+    let mut isolated = IsolatedSurrealTestStore::create().await.expect("allocate shared artifact scope");
+    let storage = isolated.storage().clone();
+    let label = "shared-artifact";
+    let fixture = NavigationFixture::create(&storage, label, None).await;
+    let posture = fixture.posture(label, None).await;
+    let crdt = fixture.create.run(fixture.store.record_message(posture.message.clone())).await.expect("record message");
+    fixture.context(label, &posture, &crdt).await;
+    let first = NavigationFixture::handoff(label, &posture, &crdt);
+    let shown = async |case: &str, handoffs: &[&str], artifact: bool| {
+        let found = fixture.by_context(Some(&first.artifact_ref), None).await.unwrap_or_else(|error| panic!("{case}: {error}"));
+        let mut ids = scalar_ids(&found.context_handoffs);
+        ids.sort_unstable();
+        assert_eq!(ids, handoffs, "{case}");
+        let id = artifact_id(&crdt);
+        assert_eq!(artifact_ids(&found), if artifact { vec![id.as_str()] } else { vec![] }, "{case}");
+    };
+    let handoff = first.handoff_id.as_str();
+    shown("one message and its handoff", &[handoff], true).await;
+
+    let other = fixture.record_plain(NavigationFixture::plain_draft(&posture.message, "other",
+        Some((crdt.payload_ref.as_str(), crdt.payload_sha256.as_str())))).await;
+    shown("another readable message", &[handoff], true).await;
+    let session = move_row(&storage, "message", &other.message_id).await;
+    shown("a message of another login", &[handoff], false).await;
+    swap(&storage, TestModelLaneField::SessionId, "message", &other.message_id, &session).await;
+    shown("the message is returned", &[handoff], true).await;
+
+    let binding = serde_json::to_value(&crdt.crdt_authority_binding).expect("encode the binding");
+    let former = rewrite_record(&storage, "message", &other.message_id, |record| {
+        record["inner"]["crdt_update_ref"] = json!(crdt.crdt_update_ref);
+        record["crdt_authority_binding"] = binding;
+        record["crdt_authority_binding"]["document_id"] = json!("shared-artifact-no-such-document");
+    }).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the changed message input");
+    shown("a message about an unreadable document", &[handoff], false).await;
+    rewrite_record(&storage, "message", &other.message_id, |record| *record = former).await;
+    refresh_model_lane_derived_inputs_for_test(&storage).await.expect("derive the original message input");
+    shown("the message is restored", &[handoff], true).await;
+
+    let second = named_handoff(&first, "second");
+    fixture.create.run(fixture.store.record_context_bundle_handoff(second.clone())).await.expect("record the second handoff");
+    shown("two handoffs", &[handoff, second.handoff_id.as_str()], true).await;
+    move_row(&storage, "context_handoff", &second.handoff_id).await;
+    shown("a handoff of another login", &[handoff], false).await;
+
+    drop(fixture); drop(storage);
+    isolated.cleanup().await.expect("cleanup shared artifact scope");
+}
+
 /// The reason code of a handoff finds its run only when no lane or recovery event of the run carries the code, and
 /// then only the handoffs with that code are shown. `error_codes` lists the reason codes of the handoffs that are
 /// shown, and of no other.

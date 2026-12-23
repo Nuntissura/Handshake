@@ -7867,21 +7867,31 @@ impl ModelLaneStore {
     /// The table permission hides a message or lane that differs from its receipt. Refuse the replay instead of
     /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
     /// lanes, which is intended: a run with damaged evidence is not used.
-    /// Not covered: a message or lane whose receipt lost its scope or identity, `replay_run` under Create, and
-    /// the routing reads, which call `replay_run_source` directly. The diagnostics read does so too, but compares
-    /// its rows with their receipts itself. So does recovery with its lanes, and its run proof counts the messages.
+    /// A receipt that lost its scope or identity is hidden together with its message or lane; the stored row still
+    /// shows that it exists. A message whose document this reader may not read is not reported by its row.
+    /// Not covered: a message or lane whose row lost its scope or run together with its receipt or was removed with it,
+    /// a row that was put back to an earlier receipt, `replay_run` under Create, and the routing reads, which call
+    /// `replay_run_source` directly. The diagnostics read does so too, but compares its rows with their receipts
+    /// itself. So does recovery with its lanes, and its run proof counts the messages.
     async fn replay_complete_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         require_token("run_id", run_id)?;
         let scope = self.surreal_read_scope("ModelLane replay")?;
-        // Receipts first: a message or lane recorded between the two reads is then extra or newer, never missing.
+        // Rows and receipts first: a message or lane recorded before the replay is then extra or newer, never missing.
         let provider = self.provider().await?;
+        let stored = provider.replay_rows(run_id, &scope).await?;
         let receipts = provider.list_run_receipts(SurrealRecordKind::Message, run_id, &scope).await?;
         let recorded_lanes = provider.recorded_lanes(run_id, &scope).await?;
         let replay = self.replay_run_source(run_id).await?;
         Self::require_recorded_lanes(&recorded_lanes, &replay.lanes)?;
+        let hidden = |kind: SurrealRecordKind, readable: BTreeSet<&str>| stored.iter()
+            .any(|(stored_kind, id)| stored_kind == kind.as_str() && !readable.contains(id.as_str()));
+        if hidden(SurrealRecordKind::Lane, replay.lanes.iter().map(|lane| lane.lane_id.as_str()).collect()) {
+            return Err(Self::recorded_lane_unreadable());
+        }
         let returned: std::collections::HashSet<&str> = replay.messages.iter()
             .map(|message| message.event_ledger_event_id.as_str()).collect();
-        if receipts.iter().any(|receipt| !returned.contains(receipt.event_id.as_str())) {
+        if receipts.iter().any(|receipt| !returned.contains(receipt.event_id.as_str()))
+            || hidden(SurrealRecordKind::Message, replay.messages.iter().map(|message| message.message_id.as_str()).collect()) {
             return Err(ModelLaneError::IntegrityViolation(
                 "a recorded message of this run is missing or differs from its receipt".into(),
             ));
@@ -7900,11 +7910,13 @@ impl ModelLaneStore {
         }
         let readable = lanes.iter().map(|lane| (lane.lane_id.as_str(), lane.event_ledger_seq)).collect();
         if !recorded.are_all_in(&readable) {
-            return Err(ModelLaneError::IntegrityViolation(
-                "a recorded lane of this run is missing or differs from its receipt".into(),
-            ));
+            return Err(Self::recorded_lane_unreadable());
         }
         Ok(())
+    }
+
+    fn recorded_lane_unreadable() -> ModelLaneError {
+        ModelLaneError::IntegrityViolation("a recorded lane of this run is missing or differs from its receipt".into())
     }
 
     async fn replay_run_source(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
