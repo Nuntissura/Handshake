@@ -900,10 +900,12 @@ mod tests {
         };
         let rows = storage.with_record_user_scope(scope, storage.with_data_operation(move |database| {
             Box::pin(async move {
+                #[derive(SurrealValue)]
+                struct AccountBinding { account: RecordId }
                 database.query_values::<OrdinaryOwnerAccount, _>(
                     "SELECT id, first_owner_administration_origin, password_verifier
                      FROM local_accounts WHERE id = $account;",
-                    ("account", selected_account),
+                    AccountBinding { account: selected_account },
                 ).await
             })
         })).await.unwrap_or_else(|_| panic!("ordinary owner account query must succeed"));
