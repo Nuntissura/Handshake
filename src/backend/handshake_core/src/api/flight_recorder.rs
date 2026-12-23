@@ -8587,52 +8587,87 @@ mod tests {
                 body["job_id"] = json!(job_id);
                 body
             };
-            let mut refusals = Vec::new();
+            // A report about a job that it may not name is stored without the link.
+            let mut unlinked = Vec::new();
             for (token, job_id) in [
                 (&first_login, &unknown),
                 (&first_login, &jobs[1]),
                 (&other_person, &jobs[0]),
             ] {
-                refusals.push(call(token, "/diagnostics", Some(with_job(job_id))).await?);
+                let mut body = with_job(job_id);
+                body["evidence_refs"] = json!({ "related_job_ids": [job_id] });
+                let (status, mut answer) = call(token, "/diagnostics", Some(body)).await?;
+                assert_eq!(status, StatusCode::OK, "{answer}");
+                assert!(answer["job_id"].is_null(), "{answer}");
+                let id = answer["id"].as_str().ok_or("unlinked id")?.to_owned();
+                let (_, found) = call(token, &format!("/diagnostics/{id}"), None).await?;
+                assert_eq!(found["id"], id.as_str(), "{found}");
+                for row in [&answer, &found] {
+                    assert!(!row.to_string().contains(job_id.as_str()), "{row}");
+                }
+                let fields = answer.as_object_mut().ok_or("diagnostic")?;
+                for own in ["id", "timestamp", "first_seen", "last_seen"] {
+                    fields.remove(own);
+                }
+                unlinked.push(answer);
             }
-            assert_eq!(refusals[0].0, forbidden, "{}", refusals[0].1);
             assert_eq!(
-                refusals[0], refusals[1],
+                unlinked[0], unlinked[1],
                 "a job of another workspace looks unknown"
             );
-            assert_eq!(refusals[0], refusals[2], "an unreadable job looks unknown");
+            assert_eq!(unlinked[0], unlinked[2], "an unreadable job looks unknown");
 
-            for actor in ["system", "agent"] {
-                let mut body = with_job(&jobs[0]);
-                body["actor"] = json!(actor);
+            let mut spoofed = with_job(&jobs[0]);
+            spoofed["actor"] = json!("agent");
+            assert_eq!(
+                call(&first_login, "/diagnostics", Some(spoofed)).await?,
+                (forbidden, json!({ "error": "HSK-403-FR-ACTOR-SPOOF" }))
+            );
+            // The first one named neither a workspace nor an actor. `system` names no actor either.
+            let mut recorded = vec![second.to_string()];
+            let mut related: Vec<String> = (0..150).map(|_| Uuid::now_v7().to_string()).collect();
+            related.extend([unknown.clone(), jobs[0].clone(), jobs[1].clone()]);
+            for actor in ["human", "system"] {
+                let mut own_job = with_job(&jobs[0]);
+                own_job["actor"] = json!(actor);
+                own_job["evidence_refs"] = json!({ "related_job_ids": related });
+                let (status, answer) = call(&first_login, "/diagnostics", Some(own_job)).await?;
+                assert_eq!(status, StatusCode::OK, "{actor}: {answer}");
+                assert_eq!(answer["job_id"], jobs[0].as_str(), "{actor}");
                 assert_eq!(
-                    call(&first_login, "/diagnostics", Some(body)).await?,
-                    (forbidden, json!({ "error": "HSK-403-FR-ACTOR-SPOOF" })),
-                    "{actor}"
+                    answer["evidence_refs"]["related_job_ids"],
+                    json!([jobs[0]]),
+                    "{actor}: only the job that the report may name"
                 );
+                assert_eq!(answer["actor"], "human", "{actor}: the actor of the login");
+                recorded.push(answer["id"].as_str().ok_or("id of a diagnostic")?.to_owned());
             }
-            let mut own_job = with_job(&jobs[0]);
-            own_job["actor"] = json!("human");
-            let (status, answer) = call(&first_login, "/diagnostics", Some(own_job)).await?;
-            assert_eq!(status, StatusCode::OK, "{answer}");
-            assert_eq!(answer["job_id"], jobs[0].as_str());
 
             let all = state
                 .diagnostics
                 .list_diagnostics(crate::diagnostics::DiagFilter::default())
                 .await?;
-            assert_eq!(all.len(), 5, "a refused request stores nothing");
-            // This one named neither a workspace nor an actor.
+            assert_eq!(all.len(), 9, "a refused request stores nothing");
             let events = state
                 .flight_recorder
                 .list_events(crate::flight_recorder::EventFilter::default())
                 .await?;
-            let event = events
-                .iter()
-                .find(|event| event.payload["diagnostic_id"] == second.as_str())
-                .ok_or("event of the second diagnostic")?;
-            assert_eq!(event.actor.to_string(), "human");
-            assert_eq!(event.wsids, [TEST_WORKSPACE_ID]);
+            for id in &recorded {
+                let stored = all
+                    .iter()
+                    .find(|row| row.id.to_string() == *id)
+                    .ok_or("stored diagnostic")?;
+                assert_eq!(
+                    stored.actor,
+                    Some(crate::diagnostics::DiagnosticActor::Human)
+                );
+                let event = events
+                    .iter()
+                    .find(|event| event.payload["diagnostic_id"] == id.as_str())
+                    .ok_or("event of a diagnostic")?;
+                assert_eq!(event.actor.to_string(), "human");
+                assert_eq!(event.wsids, [TEST_WORKSPACE_ID]);
+            }
 
             // A failure of the store is answered without its cause.
             state

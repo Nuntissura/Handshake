@@ -430,6 +430,15 @@ async fn list_atelier_roles(
     Ok(Json(AtelierRolesResponseV1 { roles }))
 }
 
+/// The job that a refused write names, if the login of the request may read it. The debug bundle of
+/// a job collects every diagnostic that names it, so a job of anybody else must not be named. Without
+/// a login nobody can tell, and the store would answer as the system.
+async fn readable_job_id(state: &AppState, job_id: Uuid) -> Option<String> {
+    crate::storage::surreal::current_record_user_scope()?;
+    let job_id = job_id.to_string();
+    state.storage.get_ai_job(&job_id).await.ok().map(|_| job_id)
+}
+
 async fn record_silent_edit_diagnostic(
     state: &AppState,
     headers: &HeaderMap,
@@ -444,7 +453,10 @@ async fn record_silent_edit_diagnostic(
 
     let ctx_job_id = ctx_hint.and_then(|ctx| ctx.job_id);
     let header_job_id = parse_uuid(header_str(headers, HSK_HEADER_JOB_ID));
-    let job_id = ctx_job_id.or(header_job_id).map(|id| id.to_string());
+    let job_id = match ctx_job_id.or(header_job_id) {
+        Some(named) => readable_job_id(state, named).await,
+        None => None,
+    };
 
     let ctx_workflow_id = ctx_hint.and_then(|ctx| ctx.workflow_id);
     let header_workflow_id = parse_uuid(header_str(headers, HSK_HEADER_WORKFLOW_ID));
@@ -2928,24 +2940,27 @@ pub(crate) mod tests {
         }
         let own = job_marks(&jobs[0])?;
         let foreign = job_marks(&jobs[1])?;
-        for (case, marks) in [
-            ("unknown job", vec![kind("AI"), id(HSK_HEADER_JOB_ID), id(HSK_HEADER_WORKFLOW_ID)]),
-            ("wrong workflow", vec![own[0].clone(), own[1].clone(), id(HSK_HEADER_WORKFLOW_ID)]),
-            ("workflow of another job", vec![own[0].clone(), own[1].clone(), foreign[2].clone()]),
-            ("job of another account", foreign.clone()),
+        // The diagnostic names only a job which the login may read.
+        let own_job = Some(own[1].1.as_str());
+        for (case, marks, named_job) in [
+            ("unknown job", vec![kind("AI"), id(HSK_HEADER_JOB_ID), id(HSK_HEADER_WORKFLOW_ID)], None),
+            ("wrong workflow", vec![own[0].clone(), own[1].clone(), id(HSK_HEADER_WORKFLOW_ID)], own_job),
+            ("workflow of another job", vec![own[0].clone(), own[1].clone(), foreign[2].clone()], own_job),
+            ("job of another account", foreign.clone(), None),
         ] {
             let (status, Json(body)) = create(&marks, "silent").await.err().ok_or(case)?;
             assert_eq!((status, body.error), silent, "{case}");
-            let job_id = marks[1].1.as_str();
             let workflow = format!("workflow_id:{}", marks[2].1);
             let diagnostics = state.diagnostics.list_diagnostics(DiagFilter::default()).await?;
-            assert!(diagnostics.iter().any(|row| row.job_id.as_deref() == Some(job_id)
+            assert!(diagnostics.iter().any(|row| row.job_id.as_deref() == named_job
                 && row.tags.as_ref().is_some_and(|tags| {
                     ["silent_edit:context_invalid", "route:/workspaces", workflow.as_str()]
                         .iter()
                         .all(|expected| tags.iter().any(|tag| tag == expected))
                 })), "{case}: no diagnostic");
         }
+        let diagnostics = state.diagnostics.list_diagnostics(DiagFilter::default()).await?;
+        assert!(diagnostics.iter().all(|row| row.job_id.is_none() || row.job_id.as_deref() == own_job));
         let listed = list_workspaces(State(state.clone()), headers.clone()).await
             .map_err(|_| "the second listing failed")?.0;
         assert_eq!(listed.len(), 1, "a refused creation stored a workspace");

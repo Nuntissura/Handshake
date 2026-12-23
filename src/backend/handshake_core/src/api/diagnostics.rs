@@ -9,9 +9,11 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     str::FromStr,
     sync::{Arc, Mutex, OnceLock},
 };
+use surrealdb::types::{RecordId, SurrealValue};
 use uuid::Uuid;
 
 use crate::api::account_scope::{
@@ -370,7 +372,8 @@ async fn get_diagnostic(
         .ok_or_else(diagnostic_not_found)
 }
 
-/// The actor of a diagnostic is the one of the login. The body may only confirm it.
+/// The actor of a diagnostic is the one of the login. The body may only confirm it. `system` counts
+/// as no claim: the automatic reports of the web client send it, whoever is signed in.
 fn bind_diagnostic_actor(
     claimed: &mut Option<DiagnosticActor>,
     actor_kind: &str,
@@ -380,10 +383,9 @@ fn bind_diagnostic_actor(
         NativeEditorActorKind::Agent => DiagnosticActor::Agent,
         NativeEditorActorKind::System => DiagnosticActor::System,
     };
-    if claimed
-        .as_ref()
-        .is_some_and(|claimed| claimed.as_str() != actor.as_str())
-    {
+    if claimed.as_ref().is_some_and(|claimed| {
+        *claimed != DiagnosticActor::System && claimed.as_str() != actor.as_str()
+    }) {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "HSK-403-FR-ACTOR-SPOOF"})),
@@ -393,33 +395,85 @@ fn bind_diagnostic_actor(
     Ok(())
 }
 
-/// The debug bundle of a job collects every diagnostic that names the job. So a diagnostic may name
-/// only a job of `workspace_id` that the caller can read. An unknown job and any other job get the
-/// same refusal.
-async fn authorize_diagnostic_job(
+#[derive(SurrealValue)]
+struct NamedJobBindings {
+    jobs: Vec<RecordId>,
+    workspace_id: String,
+}
+
+/// Those of `job_ids` that a diagnostic of `workspace_id` may name. The debug bundle collects
+/// diagnostics by their job and reads the workflow run from it, so the job has to belong to the
+/// workspace, and the login of the request has to be able to read it. An unknown job is left out like
+/// any other. One query reads all of them; the size of a request body limits their number.
+async fn jobs_a_diagnostic_may_name(
     state: &AppState,
     broker: &authority::AuthorizedResourceContext,
     workspace_id: &str,
-    named: &str,
-) -> PersonResult<String> {
-    let job_id = Uuid::parse_str(named)
-        .map_err(|error| invalid_diagnostics_input(error.to_string()))?
-        .to_string();
-    let job = state
+    job_ids: HashSet<Uuid>,
+) -> PersonResult<HashSet<String>> {
+    if job_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let bindings = NamedJobBindings {
+        jobs: job_ids
+            .into_iter()
+            .map(|job_id| RecordId::new("ai_jobs", job_id.to_string()))
+            .collect(),
+        workspace_id: workspace_id.to_owned(),
+    };
+    let found: Vec<String> = state
         .surreal
         .with_record_user_scope(
             broker.record_user_scope.clone(),
-            state.storage.get_ai_job(&job_id),
+            state.surreal.with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT VALUE record::id(id) FROM $jobs \
+                             WHERE fn::mt154_job_workspace(entity_refs, job_inputs) = $workspace_id;",
+                            bindings,
+                        )
+                        .await
+                })
+            }),
         )
         .await
-        .map_err(|error| match error {
-            StorageError::NotFound(_) | StorageError::Guard(_) => authority::constant_denial(),
-            _ => diagnostics_failure("read_job"),
-        })?;
-    if !crate::api::jobs::job_belongs_to_workspace(&job, workspace_id) {
-        return Err(authority::constant_denial());
+        .map_err(|_| diagnostics_failure("read_jobs"))?;
+    Ok(found.into_iter().collect())
+}
+
+/// Keeps only the job links that a report may have: its job and the related jobs of its evidence.
+/// The report itself is stored in any case, because the web client reports a job that it did not find
+/// with exactly that id. The answer does not tell whether the job exists.
+async fn bind_diagnostic_jobs(
+    state: &AppState,
+    broker: &authority::AuthorizedResourceContext,
+    workspace_id: &str,
+    payload: &mut DiagnosticInput,
+) -> PersonResult<()> {
+    let named = match payload.job_id.take() {
+        Some(named) => Some(
+            Uuid::parse_str(&named).map_err(|error| invalid_diagnostics_input(error.to_string()))?,
+        ),
+        None => None,
+    };
+    let related = payload
+        .evidence_refs
+        .as_mut()
+        .and_then(|refs| refs.related_job_ids.as_mut());
+    let related_ids: Vec<Uuid> = related
+        .iter()
+        .flat_map(|ids| ids.iter())
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+    let asked = related_ids.iter().copied().chain(named).collect();
+    let allowed = jobs_a_diagnostic_may_name(state, broker, workspace_id, asked).await?;
+    let link = |job_id: Uuid| Some(job_id.to_string()).filter(|id| allowed.contains(id));
+    payload.job_id = named.and_then(link);
+    if let Some(related) = related {
+        *related = related_ids.into_iter().filter_map(link).collect();
     }
-    Ok(job_id)
+    Ok(())
 }
 
 async fn create_diagnostic(
@@ -433,10 +487,7 @@ async fn create_diagnostic(
         authorize_person_diagnostics(&state, &headers, named.as_deref(), &host, &Method::POST)
             .await?;
     bind_diagnostic_actor(&mut payload.actor, &broker.actor_kind)?;
-    if let Some(job_id) = payload.job_id.take() {
-        let job_id = authorize_diagnostic_job(&state, &broker, &workspace_id, &job_id).await?;
-        payload.job_id = Some(job_id);
-    }
+    bind_diagnostic_jobs(&state, &broker, &workspace_id, &mut payload).await?;
     payload.wsid = Some(workspace_id);
     let mut diagnostic = payload
         .into_diagnostic()
