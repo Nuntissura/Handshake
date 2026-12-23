@@ -7,7 +7,6 @@ use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
     kernel::{
-        context_bundle::{canonical_json_bytes, sha256_hex},
         KernelActor, KernelEventType, NewKernelEvent,
     },
     model_runtime::{
@@ -2097,8 +2096,9 @@ fn scope_json(scope: &ExactResourceScopeAttribution) -> Value {
     })
 }
 
+/// The registry rules compute these hashes again in the database.
 fn fingerprint(value: &Value) -> String {
-    sha256_hex(&canonical_json_bytes(value))
+    super::database_json_sha256(value)
 }
 
 fn selection_json(selection: &ModelRuntimeSelection) -> Result<Value, serde_json::Error> {
@@ -2377,7 +2377,7 @@ fn scoped_receipt_write(
         actor_id: event.actor.actor_id().to_owned(),
         causation_id: event.causation_id,
         correlation_id: event.correlation_id,
-        payload_hash: event.payload_hash,
+        payload_hash: fingerprint(&event.payload),
         source_component: event.source_component,
         payload: event.payload,
         owner_account_id: scope.owner_account_id.to_string(),

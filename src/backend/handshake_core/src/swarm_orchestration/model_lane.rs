@@ -2559,7 +2559,7 @@ impl ModelLaneStore {
         let scope = self.surreal_write_scope("record CRDT AI edit proposal")?;
         validate_new_crdt_proposal(&input)?;
         let actor = validated_crdt_actor(&input.actor_id, &input.actor_kind)?;
-        let diff_sha256 = dexterity_sha256_hex(&canonical_json_bytes(&input.proposed_diff));
+        let diff_sha256 = crate::storage::surreal::database_json_sha256(&input.proposed_diff);
         let event = new_surreal_crdt_event(
             &scope,
             &input.kernel_task_run_id,
@@ -14940,7 +14940,8 @@ fn new_surreal_crdt_event(
         actor_id: event.actor.actor_id().to_owned(),
         causation_id: event.causation_id,
         correlation_id: event.correlation_id,
-        payload_hash: event.payload_hash,
+        // The rules for CRDT receipts compute this hash themselves.
+        payload_hash: crate::storage::surreal::database_json_sha256(&event.payload),
         source_component: event.source_component,
         payload: event.payload,
     })
@@ -14990,7 +14991,8 @@ fn new_surreal_crdt_promotion_event(
         actor_id: event.actor.actor_id().to_owned(),
         causation_id: event.causation_id,
         correlation_id: event.correlation_id,
-        payload_hash: event.payload_hash,
+        // The rules for CRDT receipts compute this hash themselves.
+        payload_hash: crate::storage::surreal::database_json_sha256(&event.payload),
         source_component: event.source_component,
         payload: event.payload,
     })
@@ -18203,16 +18205,13 @@ fn cloud_consent_target_bindings_hash(
     Ok(None)
 }
 
+/// `fn::wp012_cloud_record_identity` computes this hash and the one of the consent receipt again.
 fn cloud_projection_plan_hash(input: &NewModelLaneCloudProjectionPlan) -> ModelLaneResult<String> {
-    Ok(dexterity_sha256_hex(canonical_json_bytes(
-        &serde_json::to_value(input)?,
-    )))
+    Ok(crate::storage::surreal::database_json_sha256(&serde_json::to_value(input)?))
 }
 
 fn cloud_consent_receipt_hash(input: &NewModelLaneCloudConsentReceipt) -> ModelLaneResult<String> {
-    Ok(dexterity_sha256_hex(canonical_json_bytes(
-        &serde_json::to_value(input)?,
-    )))
+    Ok(crate::storage::surreal::database_json_sha256(&serde_json::to_value(input)?))
 }
 
 fn cloud_consent_revocation_input_hash(
@@ -18460,7 +18459,7 @@ pub(crate) fn derive_crdt_proposal_application_evidence(
             return Err(crdt_authority_denied("proposal canonical base/application identity differs"));
         }
         let intent = CanonicalAppendTextIntent::parse(&proposal.proposed_diff)?;
-        if dexterity_sha256_hex(&canonical_json_bytes(&proposal.proposed_diff)) != proposal.diff_sha256 {
+        if crate::storage::surreal::database_json_sha256(&proposal.proposed_diff) != proposal.diff_sha256 {
             return Err(crdt_authority_denied("approved proposal diff hash differs from canonical JSON"));
         }
         let expected = materialize_canonical_crdt_records(

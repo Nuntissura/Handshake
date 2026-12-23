@@ -725,7 +725,7 @@ fn consent_overlay_matches_base(base: &serde_json::Value, overlay: &serde_json::
     for key in ["consent_receipt_hash", "event_ledger_event_id", "event_ledger_seq", "event_stream_version", "transaction_seq", "target_bindings_hash"] {
         body.remove(key);
     }
-    let receipt_hash = sha256_hex(&canonical_json_bytes(&Value::Object(body)));
+    let receipt_hash = super::database_json_sha256(&Value::Object(body));
     overlay["diagnostic_payload"] == Value::Object(diagnostics)
         && overlay["revocation_input_hash"].as_str() == Some(input_hash.as_str())
         && overlay["consent_receipt_hash"].as_str() == Some(receipt_hash.as_str())

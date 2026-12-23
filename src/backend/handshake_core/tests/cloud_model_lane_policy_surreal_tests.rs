@@ -2569,6 +2569,74 @@ fn one_consent_launches_three_cloud_lanes_over_http() {
     });
 }
 
+/// The database computes the hashes of plan, consent and withdrawal itself, from a text with escaped control characters.
+/// Red when `cloud_projection_plan_hash` or `cloud_consent_receipt_hash` writes control characters raw. Red at the
+/// reading of the withdrawn consent when only `consent_overlay_matches_base` still does so.
+#[test]
+fn a_withdrawal_with_colour_codes_in_its_reason_ends_the_lanes() {
+    use handshake_storage_support::canonical_json::canonical_json_bytes;
+    use sha2::{Digest, Sha256};
+    const COLOURED: &str = "\u{1b}[31mwithdraw\u{1b}[0m \u{c}\u{8} the batch";
+    run_batch_test("batch-coloured-withdrawal", || async {
+        for (name, text) in [("plain", BATCH_REVOKE_REASON), ("coloured", COLOURED)] {
+            let run = format!("run-batch-withdrawal-{name}");
+            let harness = Harness::create(&format!("batch-withdrawal-{name}")).await;
+            let rig = BatchRig::of(&harness).await;
+            let checkout = BatchCheckout::new();
+            let (base, server) = serve_batch(&harness, &rig).await;
+
+            let mut request = batch_request(&harness.scope, &run, checkout.two_providers());
+            request.grant.projection_plan.redaction_summary = text.into();
+            request.grant.diagnostic_payload = json!({"provider_call_attempted": false, "note": text});
+            let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+            assert_eq!(status, 200, "{name}: {body}");
+            let started = rig.probe.started();
+            assert_eq!(started.len(), 2, "{name}");
+
+            let (status, body) = post_batch(
+                &harness,
+                &base,
+                "revoke",
+                &json!({
+                    "consent_receipt_id": batch_consent_id(&run),
+                    "revoked_by_ref": BATCH_REVOKER,
+                    "reason": text,
+                }),
+            )
+            .await;
+            assert_eq!(status, 200, "{name}: {body}");
+            assert_eq!(body["cancelled_lanes"].as_array().map(Vec::len), Some(2), "{name}: {body}");
+            for lane in &started {
+                assert_ended_once(&harness, &rig, lane).await;
+            }
+
+            let stored = harness
+                .store
+                .replay_cloud_consent_authority(&run)
+                .await
+                .expect("read the withdrawn consent");
+            assert_eq!((stored.projection_plans.len(), stored.consent_receipts.len()), (1, 1), "{name}");
+            let (plan, consent) = (&stored.projection_plans[0], &stored.consent_receipts[0]);
+            assert_eq!(consent.status, ModelLaneCloudConsentReceiptStatus::Revoked, "{name}");
+            assert_eq!(consent.revocation_ref.as_deref(), Some(BATCH_REVOKER), "{name}");
+            assert_eq!(plan.redaction_summary, text);
+            assert_eq!(consent.diagnostic_payload["note"], text);
+            assert_eq!(consent.diagnostic_payload["revocation_reason"], text);
+            // Without control characters the hashes are the ones that were always stored.
+            let earlier = |value: serde_json::Value| format!("{:x}", Sha256::digest(canonical_json_bytes(&value)));
+            let plan_body = serde_json::to_value(&plan.inner).expect("plan body");
+            let consent_body = serde_json::to_value(&consent.inner).expect("consent body");
+            assert_eq!(plan.projection_plan_hash == earlier(plan_body), name == "plain", "{name}");
+            assert_eq!(consent.consent_receipt_hash == earlier(consent_body), name == "plain", "{name}");
+
+            server.abort();
+            let _ = server.await;
+            rig.close().await;
+            harness.close().await;
+        }
+    });
+}
+
 /// Each case differs from an approved batch in one point and starts nothing. Cases a and b in Rust, and the refusals
 /// of the design. Red, for the cases that name a field, when `ensure_cloud_target_binding` compares the six fields
 /// one by one against the whole list, or leaves out that field; for the others when

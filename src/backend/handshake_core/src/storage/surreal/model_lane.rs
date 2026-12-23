@@ -3835,7 +3835,7 @@ struct CrdtProposalSemanticReceiptRow {
 }
 impl CrdtProposalReceiptRow {
     fn into_semantic(self) -> Result<CrdtProposalSemanticReceiptRow, SurrealStorageError> {
-        if self.payload_hash != sha256_hex(&canonical_json_bytes(&self.payload)) {
+        if self.payload_hash != database_json_sha256(&self.payload) {
             return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "CRDT proposal canonical EventLedger payload hash differs" });
         }
         let mut original = self.payload;
@@ -12117,7 +12117,7 @@ fn prove_navigation_crdt_update(mut row: SurrealModelLaneCrdtUpdate) -> SurrealM
         "state_vector_after": row.state_vector_after,
         "site_id": site_id,
     });
-    if sha256_hex(&canonical_json_bytes(&payload)) == row.ledger_payload_hash {
+    if database_json_sha256(&payload) == row.ledger_payload_hash {
         row.ledger_update_id = row.update_id.clone();
         row.ledger_update_seq = row.update_seq;
         row.ledger_actor_payload_id = row.actor_id.clone();
@@ -12141,7 +12141,7 @@ fn prove_navigation_crdt_snapshot(mut row: SurrealModelLaneCrdtSnapshot) -> Surr
         "state_vector": row.state_vector,
         "snapshot_sha256": row.snapshot_sha256,
     });
-    if sha256_hex(&canonical_json_bytes(&payload)) == row.ledger_payload_hash {
+    if database_json_sha256(&payload) == row.ledger_payload_hash {
         row.ledger_document_id = row.document_id.clone();
         row.ledger_state_vector = row.state_vector.clone();
         row.ledger_covered_update_seq = row.covered_update_seq;
@@ -12172,7 +12172,6 @@ fn validate_crdt_update_write(
         .map_err(|_| SurrealStorageError::InvalidModelLaneRecord {
             reason: "CRDT update bytes are not valid base64",
         })?;
-    let payload_bytes = canonical_json_bytes(&event.payload);
     if row.update_seq <= 0
         || row.update_sha256 != sha256_hex(&bytes)
         || row.storage_authority != "embedded_surrealdb"
@@ -12186,7 +12185,7 @@ fn validate_crdt_update_write(
         || row.ledger_actor_id != event.actor_id
         || row.ledger_correlation_id != event.correlation_id
         || row.ledger_payload_hash != event.payload_hash
-        || event.payload_hash != sha256_hex(&payload_bytes)
+        || event.payload_hash != database_json_sha256(&event.payload)
         || event.event_version != "kernel_event_v1"
         || event.event_type != "KNOWLEDGE_CRDT_UPDATE_RECORDED"
         || event.aggregate_type != "knowledge_crdt_document"
@@ -12241,7 +12240,6 @@ fn validate_crdt_snapshot_write(
         .map_err(|_| SurrealStorageError::InvalidModelLaneRecord {
             reason: "CRDT snapshot bytes are not valid base64",
         })?;
-    let payload_bytes = canonical_json_bytes(&event.payload);
     if row.owner_account_id != scope.owner_account_id
         || row.actor_principal_id != scope.actor_principal_id
         || row.authenticated_session_id != scope.authenticated_session_id
@@ -12258,7 +12256,7 @@ fn validate_crdt_snapshot_write(
         || row.ledger_actor_kind != event.actor_kind
         || row.ledger_actor_id != event.actor_id
         || row.ledger_payload_hash != event.payload_hash
-        || event.payload_hash != sha256_hex(&payload_bytes)
+        || event.payload_hash != database_json_sha256(&event.payload)
         || event.event_version != "kernel_event_v1"
         || event.event_type != "KNOWLEDGE_CRDT_SNAPSHOT_RECORDED"
         || event.aggregate_type != "knowledge_crdt_document"
@@ -12377,11 +12375,10 @@ fn validate_crdt_transition_event(
     ttl_seconds: i64,
     event: &SurrealModelLaneCrdtEventWrite,
 ) -> Result<(), SurrealStorageError> {
-    let payload_bytes = canonical_json_bytes(&event.payload);
     if ttl_seconds <= 0
         || event.aggregate_id != identity
         || event.actor_id != actor_id
-        || event.payload_hash != sha256_hex(&payload_bytes)
+        || event.payload_hash != database_json_sha256(&event.payload)
         || event.event_version != "kernel_event_v1"
         || event.source_component != "model_lane_crdt"
         || [
@@ -12426,8 +12423,8 @@ fn validate_crdt_promotion_event_pair(
     requested: &SurrealModelLaneCrdtEventWrite,
     accepted: &SurrealModelLaneCrdtEventWrite,
 ) -> Result<(), SurrealStorageError> {
-    let requested_hash = sha256_hex(&canonical_json_bytes(&requested.payload));
-    let accepted_hash = sha256_hex(&canonical_json_bytes(&accepted.payload));
+    let requested_hash = database_json_sha256(&requested.payload);
+    let accepted_hash = database_json_sha256(&accepted.payload);
     let canonical = requested.event_version == "kernel_event_v1"
         && accepted.event_version == "kernel_event_v1"
         && requested.event_type == "PROMOTION_REQUESTED"
@@ -12476,7 +12473,6 @@ fn validate_crdt_proposal_write(
         "knowledge_crdt_ai_edit_proposal",
         "AI_EDIT_PROPOSAL_RECORDED",
     )?;
-    let diff_bytes = canonical_json_bytes(&row.proposed_diff);
     if row.owner_account_id != scope.owner_account_id
         || row.actor_principal_id != scope.actor_principal_id
         || row.authenticated_session_id != scope.authenticated_session_id
@@ -12485,7 +12481,7 @@ fn validate_crdt_proposal_write(
         || row.base_update_seq < 0
         || !row.base_state_vector.starts_with("hsk-sv1:")
         || !row.proposed_diff.is_object()
-        || row.diff_sha256 != sha256_hex(&diff_bytes)
+        || row.diff_sha256 != database_json_sha256(&row.proposed_diff)
         || !matches!(row.actor_kind.as_str(), "local_model" | "cloud_model")
         || row.source_span_citations.is_empty()
         || [

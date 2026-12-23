@@ -1293,6 +1293,80 @@ async fn mt172_proposal_replays_after_later_transitions_never_write() {
     case.cleanup().await;
 }
 
+/// The database computes the payload hash of every CRDT receipt and the hash of the proposed diff itself, from a text
+/// with escaped control characters. Red when one of these hashes is written, or checked before the write, with raw
+/// control characters: the claim and each later change of a lease, the snapshot, the update, and the record,
+/// decision, application and promotion of a proposal.
+#[tokio::test]
+async fn mt172_control_characters_pass_through_leases_updates_and_proposals() {
+    use handshake_core::storage::surreal::RowFilter;
+    use handshake_storage_support::canonical_json::canonical_json_bytes;
+    const ESC: &str = "\u{1b}[32m";
+    let mut case = ProposalLedgerCase::create("control-characters").await;
+    let text = format!("{ESC}approved\u{1b}[0m \u{c}\u{8}text");
+    let lease_id = format!("lease-{ESC}control");
+    case.input.proposal_id = format!("proposal-{ESC}control");
+    case.input.idempotency_key = format!("control-{ESC}record");
+    case.input.proposed_diff["value"] = json!(text);
+    case.input.lease_id = lease_id.clone();
+    let posture = &case.posture;
+    case.lease_transition("release", &posture.lease.lease_id).await
+        .expect("release the first lease").expect("open lease");
+    let claimed = match case.update.run(case.store.claim_crdt_lease(NewModelLaneCrdtLease {
+        lease_id: lease_id.clone(),
+        lane_id: posture.lane_id.clone(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: posture.session_id.clone(),
+        correlation_id: posture.trace_id.clone(),
+        ttl_seconds: 3600,
+        kernel_task_run_id: posture.run_id.clone(),
+        idempotency_key: format!("control-{ESC}claim"),
+    })).await.expect("claim the lease") {
+        ModelLaneCrdtLeaseClaimOutcome::Claimed(lease) => lease,
+        other => panic!("expected a new lease, got {other:?}"),
+    };
+    let renewed = case.lease_transition("renew", &lease_id).await.expect("renew the lease").expect("open lease");
+
+    let recorded = case.record().await.expect("record the proposal");
+    assert_eq!(recorded.proposed_diff["value"], text);
+    assert_ne!(recorded.diff_sha256, sha256_hex(&canonical_json_bytes(&case.input.proposed_diff)));
+    let approved = case.approve().await.expect("approve").expect("proposal present");
+    let update_id = case.append_realizing_update().await;
+    assert!(update_id.contains(ESC));
+    let applied = case.apply(&update_id).await.expect("apply").expect("proposal present");
+    let promoted = case.decide(ModelLaneCrdtProposalDecision::Promoted).await.expect("promote").expect("proposal present");
+    assert_eq!(promoted.review_state, "promoted");
+    let released = case.lease_transition("release", &lease_id).await.expect("release the lease").expect("open lease");
+
+    let update = case.stored_rows("kernel_crdt_updates", "update_id", &update_id, &["update_id"]).await;
+    let snapshot = case.stored_rows("kernel_crdt_snapshots", "snapshot_id",
+        &format!("snapshot-{}", case.input.idempotency_key), &["snapshot_id"]).await;
+    assert_eq!((update.0.len(), snapshot.0.len()), (1, 1), "the update and the snapshot are stored");
+    // Each of these receipts holds a control character, so its stored hash is not the one of the raw text.
+    let inspector = case.storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+    let fields = ["payload", "payload_hash"].map(|field| ledger.field(field).expect("ledger field"));
+    for (name, event_id) in [
+        ("claim", &claimed.last_transition_event_id),
+        ("renewal", &renewed.last_transition_event_id),
+        ("release", &released.last_transition_event_id),
+        ("record", &recorded.recorded_event_id),
+        ("approval", &approved.last_transition_event_id),
+        ("application", &applied.last_transition_event_id),
+        ("promotion", &promoted.last_transition_event_id),
+    ] {
+        let rows = inspector.project(&ledger, &fields, RowFilter::IdEquals(event_id.clone())).await.expect("read the receipt");
+        assert_eq!(rows.len(), 1, "{name}");
+        let row = &rows[0].values;
+        assert_ne!(row["payload_hash"], json!(sha256_hex(&canonical_json_bytes(&row["payload"]))), "{name}");
+    }
+    drop(inspector);
+    case.cleanup().await;
+}
+
 /// An Update on one document does not reach a proposal of another document of the same workspace and
 /// owner: it gets the same answer as for a proposal that does not exist, and writes nothing.
 #[tokio::test]

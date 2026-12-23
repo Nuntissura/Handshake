@@ -748,6 +748,79 @@ async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable_bo
 }
 
 #[test]
+fn a_reason_with_colour_codes_is_stored_with_the_changed_selection() {
+    run_on_large_stack("a_reason_with_colour_codes_is_stored_with_the_changed_selection", Flavor::CurrentThread, a_reason_with_colour_codes_is_stored_with_the_changed_selection_body);
+}
+
+/// The database computes the payload hash of these receipts itself, from a text with escaped control characters.
+/// Red when `scoped_receipt_write` keeps the hash of the event builder, which writes them raw.
+async fn a_reason_with_colour_codes_is_stored_with_the_changed_selection_body() {
+    const REASON: &str = "\u{1b}[32mverified\u{1b}[0m \u{c}\u{8}by hand";
+    let temp = TempDir::new().expect("tempdir");
+    let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
+    let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
+    let config = SurrealStorageConfig::for_test_scope(
+        temp.path().join("store"),
+        &namespace,
+        &database,
+        DEFAULT_SHUTDOWN_WAIT,
+    )
+    .expect("config");
+    let (_storage, store) = open_store(config).await;
+    let scope = exact_scope("WS-MODEL-REGISTRY-COLOUR");
+    let scope = prepare_scope(&store, &scope).await;
+    let first = registration(0x60, ModelRuntimeRole::Completion, RuntimeBinding::Candle, "colour-a");
+    let second = registration(0x61, ModelRuntimeRole::Completion, RuntimeBinding::Candle, "colour-b");
+    store
+        .persist_role_bound_boot_set_and_read_back(&scope, &[first.clone(), second.clone()])
+        .await
+        .expect("persist both models");
+    store
+        .ensure_active_defaults(
+            &scope,
+            &[(ModelRuntimeSelectionPurpose::ApplicationDefault, first.registration.sha256)],
+        )
+        .await
+        .expect("initial default");
+    let operator = || KernelActor::Operator("colour-operator".to_owned());
+    for attempt in ["selection", "identical retry"] {
+        let selected = store
+            .select_active_model(
+                &scope,
+                ModelRuntimeSelectionPurpose::ApplicationDefault,
+                second.registration.sha256,
+                1,
+                operator(),
+                REASON,
+            )
+            .await
+            .expect(attempt);
+        assert_eq!(selected.selection_revision, 2, "{attempt}");
+        assert_eq!(selected.artifact_sha256, second.registration.sha256, "{attempt}");
+    }
+
+    let target = ModelRuntimeSelection {
+        artifact_sha256: first.registration.sha256,
+        runtime_binding: RuntimeBinding::LlamaCpp,
+        runtime_role: ModelRuntimeRole::Completion,
+        declared_capabilities: capabilities(ModelRuntimeRole::Completion, RuntimeBinding::LlamaCpp),
+        provider: ProviderKind::Local,
+    };
+    let request = ExplicitModelRuntimeRebind::new(operator(), REASON, 1).expect("a well-formed request");
+    let rebound = store
+        .rebind_selection_for_tests(&scope, &target, request)
+        .await
+        .expect("rebind with a coloured reason");
+    assert_eq!(rebound.selection_revision, 2);
+    let read = store
+        .load_by_artifact_sha256(&scope, &first.registration.sha256)
+        .await
+        .expect("read the rebound selection")
+        .expect("the rebound selection is stored");
+    assert_eq!(read, rebound);
+}
+
+#[test]
 fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction() {
     run_on_large_stack("boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction", Flavor::CurrentThread, boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body);
 }
