@@ -1,3 +1,5 @@
+#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+mod large_stack_support;
 mod surreal_test_store_support;
 
 use std::path::Path;
@@ -2486,6 +2488,1531 @@ mod routing_conservation {
                 Err(primary) => std::panic::resume_unwind(primary),
             }
         })).await;
+    }
+}
+
+/// The producer of the projection file that the native proof
+/// `native_consumes_backend_generated_schema_v3_projection_artifact` reads. It needs
+/// `HANDSHAKE_MT017_DIAGNOSTICS_PROOF_NONCE` and `HANDSHAKE_ARTIFACTS_DIR`, as that proof does.
+#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+#[test]
+fn swarm_lane_diagnostics_backend_projection_matches_eventledger() {
+    large_stack_support::run_on_large_stack(
+        "swarm-lane-diagnostics-producer",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        || async {
+            backend_projection::assert_canonical_artifact_root();
+            let wire = with_fixture(|fixture| Box::pin(backend_projection::prove(fixture))).await;
+            // Only here: every assertion has passed and the store is closed.
+            emit_completed_projection(wire);
+        },
+    );
+}
+
+/// Stored lanes and three routing executions, produced signed in over the mounted routes. The models of the
+/// routing stages answer in this process: no real model and no outside program takes part.
+#[cfg(all(feature = "runtime-full", feature = "duckdb-flight-recorder"))]
+mod backend_projection {
+    use super::*;
+    use std::future::Future;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use axum::Extension;
+    use futures::stream;
+    use handshake_core::api::operator_chat;
+    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::kernel::context_bundle::ContextBundle;
+    use handshake_core::kernel::crdt::actor_site::{
+        derive_knowledge_site_id, KnowledgeActorIdV1, KnowledgeActorKind,
+    };
+    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+    use handshake_core::llm::{
+        CompletionRequest, CompletionResponse, InMemoryLlmClient, LlmClient, LlmError, ModelProfile,
+    };
+    use handshake_core::model_runtime::registry::RuntimeBinding as EngineBinding;
+    use handshake_core::model_runtime::{
+        BaseModelTag, CancellationToken, Embedding, GenerateRequest, GeneratedToken, KvCacheHandle, LoadSpec,
+        LoraStackHandle, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
+        ModelRegistryStore, ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind, Score, SteeringHookHandle,
+        TokenStream, UNKNOWN_MODEL_LABEL,
+    };
+    use handshake_core::process_ledger::{
+        drain_and_join_ledger_writer, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome, NoopOverflowSink,
+        ProcessLedgerError, ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
+    };
+    use handshake_core::storage::surreal::{
+        RowFilter, SurrealProcessLedgerStore, TestFieldMutation, TestMutationValue,
+    };
+    use handshake_core::swarm_orchestration::model_lane::{
+        diagnostics_model_identity_label, LaunchAuthority, ModelLaneAuthority, ModelLaneCrdtLeaseClaimOutcome,
+        ModelLaneCrdtProposalDecision, ModelLaneCrdtUpdateAppendOutcome, ModelLaneCrdtUpdateRecord,
+        ModelLaneDiagnosticTier, ModelLaneDiagnosticTierState, ModelLaneKind, ModelLaneLeaseScope,
+        ModelLaneLeaseState, ModelLaneLocusBinding, ModelLaneMessageKind, ModelLaneMessageRecord,
+        ModelLaneMtRuntimeStatus, ModelLanePromotionOutcome, ModelLaneProviderKind, ModelLaneRecoveryState,
+        ModelLaneRoutingMetadata, ModelLaneRoutingPolicy, ModelLaneStatus, ModelLaneTarget, NewModelLaneCrdtLease,
+        NewModelLaneCrdtProposal, NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
+        NewModelLaneDiagnosticTierStatus, NewModelLaneLease, NewModelLaneMtRuntimeStatus,
+        NewModelLanePromotionDecision, RuntimeBinding,
+    };
+    use handshake_core::swarm_orchestration::operator_chat::{
+        OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatRoutingLifecycleRequest,
+        OperatorChatRoutingStageRequest, OperatorChatSelection,
+    };
+    use handshake_core::swarm_orchestration::routing::{
+        ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingStageLaunchPlan,
+    };
+    use handshake_core::swarm_orchestration::routing_execution::{
+        ModelLaneRoutingDispatchBatch, ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionState,
+        ModelLaneRoutingExecutionStatus,
+    };
+    use handshake_core::swarm_orchestration::{
+        LiveSession, ModelSessionFactory, RecordingSwarmSink, RunBudget, SessionTeardown, SpawnRequest, SwarmConfig,
+        SwarmCoordinator, SwarmError,
+    };
+    use handshake_core::test_harness::crdt_workspace::{
+        AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity,
+    };
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+
+    const WP_ID: &str = "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1";
+    const OWNER: &str = "KERNEL_BUILDER-20260630-045713";
+    const RUN: &str = "run-mt008-diag";
+    const KNOWN_LANE: &str = "lane-mt008-local";
+    const STALE_LANE: &str = "lane-mt014-stale";
+    const VALIDATOR_LANE: &str = "lane-mt017-validator";
+    const FAILED_LANE: &str = "lane-mt017-routing-authority-failed";
+    const CANCELLED_LANE: &str = "lane-mt017-routing-local";
+    const AWAITING_LANE: &str = "lane-mt017-routing-awaiting";
+    const MESSAGE: &str = "msg-mt008-001";
+    const FAILED: &str = "execution-mt017-diagnostics-authority-failed";
+    const CANCELLED: &str = "execution-mt017-diagnostics-cancelled";
+    const AWAITING: &str = "execution-mt017-diagnostics-awaiting";
+    const CANCEL_REASON: &str = "operator cancelled MT-017 diagnostics execution";
+    const VALIDATOR_REF: &str = "validator://mt017/diagnostics";
+    const CANDIDATE_STAGE: &str = "validation-candidate";
+    const VERDICT_STAGE: &str = "validator-verdict";
+    /// Hex of the artifact hash of the one local model.
+    const MODEL_SHA256: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+    const BY_ID: &str = "/swarm/model-lanes/diagnostics/run-mt008-diag";
+    const LATEST: &str = "/swarm/model-lanes/diagnostics/latest";
+
+    /// The native proof reads from `HANDSHAKE_ARTIFACTS_DIR` and accepts only the folder beside the worktree.
+    /// [`emit_completed_projection`] must write into the same one.
+    pub(super) fn assert_canonical_artifact_root() {
+        let configured = std::env::var("HANDSHAKE_ARTIFACTS_DIR")
+            .expect("HANDSHAKE_ARTIFACTS_DIR must point at the Handshake_Artifacts directory");
+        let configured = std::fs::canonicalize(configured)
+            .expect("HANDSHAKE_ARTIFACTS_DIR must resolve to an existing directory");
+        let manifest = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR")).expect("backend crate directory");
+        let worktree = manifest.ancestors().nth(3).expect("the crate lives below the worktree src directory");
+        let sibling = std::fs::canonicalize(
+            worktree.parent().expect("the worktree has a parent").join("Handshake_Artifacts"),
+        ).expect("canonical sibling Handshake_Artifacts directory must exist");
+        assert_eq!(configured, sibling, "artifact root must be the canonical sibling Handshake_Artifacts directory");
+        let written = std::fs::canonicalize(
+            surreal_test_store_support::canonical_artifacts_root_for_proof().expect("verified artifact root"),
+        ).expect("resolve the artifact root of the producer");
+        assert_eq!(written, sibling, "the projection must be written where the native proof reads it");
+    }
+
+    fn exact_scope(fixture: &DiagnosticsFixture) -> ExactResourceScopeAttribution {
+        let scope = fixture.authenticated.as_ref().expect("public session").scope.as_ref().expect("public workspace");
+        ExactResourceScopeAttribution::try_from_resource_scope(scope).expect("complete public scope")
+    }
+
+    async fn signed_in<T>(
+        fixture: &DiagnosticsFixture,
+        action: ResourceAction,
+        capability: &str,
+        work: impl Future<Output = Result<T, ModelLaneError>>,
+    ) -> Result<T, ModelLaneError> {
+        let operation = fixture.authorized_operation(action, capability).await;
+        operation.run_with_configured_registry(fixture.capabilities.clone(), work).await
+    }
+
+    /// A signed-in request, with one more header if `assertion` names it.
+    async fn send(
+        fixture: &DiagnosticsFixture,
+        router: &Router,
+        method: &str,
+        path: &str,
+        body: Value,
+        assertion: Option<(&str, String)>,
+    ) -> (StatusCode, String) {
+        let mut request = Request::builder().method(method).uri(path)
+            .header("content-type", "application/json")
+            .header("x-hsk-channel-binding-token", &fixture.native_channel.as_ref().expect("owned channel").token)
+            .header("x-hsk-session-token",
+                &fixture.authenticated.as_ref().expect("genuine session").session_token);
+        if let Some((name, value)) = assertion {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(serde_json::to_vec(&body).expect("serialize the request")))
+            .expect("construct the request");
+        let response = router.clone().oneshot(request).await.expect("the mounted route responds");
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded response");
+        (status, String::from_utf8(bytes.to_vec()).expect("UTF-8 response"))
+    }
+
+    fn parsed(text: &str) -> Value {
+        serde_json::from_str(text).unwrap_or_else(|error| panic!("JSON response, not {text}: {error}"))
+    }
+
+    fn assert_no_leak(text: &str, step: &str) {
+        for protected in [RUN, KNOWN_LANE, "msg-mt008"] {
+            assert!(!text.contains(protected), "{step}: the denial leaked {protected}");
+        }
+    }
+
+    /// Registers the one local artifact under a new model id, stores the registration, and publishes it in a
+    /// catalog of its own.
+    async fn published_catalog(fixture: &DiagnosticsFixture, path: &str) -> (ModelId, Arc<ModelCatalog>) {
+        let model_id = ModelId::new_v7();
+        let registration = ModelRegistration {
+            model_id,
+            artifact_path: PathBuf::from(path),
+            sha256: [0x5a; 32],
+            runtime_binding: EngineBinding::LlamaCpp,
+            declared_capabilities: ModelCapabilities::default(),
+            base_model_tag: BaseModelTag::new("mt014-diagnostics-base"),
+            registered_at_utc: chrono::Utc::now(),
+            registered_by: OperatorId::new("mt014-diagnostics-proof"),
+            provider: ProviderKind::Local,
+        };
+        ModelRegistryStore::new(fixture.isolated.storage().clone())
+            .persist_and_read_back(&exact_scope(fixture), &registration).await
+            .expect("persist the stable anchor of the diagnostics model");
+        let mut registry = ModelRegistry::default();
+        registry.register(registration).expect("register the diagnostics model");
+        registry.mark_loaded(model_id).expect("mark the diagnostics model ready");
+        (model_id, ModelCatalog::from_registry(Arc::new(registry)))
+    }
+
+    /// Gives the diagnostics route the catalog that names the models. It never generates.
+    struct CatalogClient {
+        inner: InMemoryLlmClient,
+        catalog: Arc<ModelCatalog>,
+    }
+
+    #[async_trait]
+    impl LlmClient for CatalogClient {
+        async fn completion(&self, request: CompletionRequest) -> Result<CompletionResponse, LlmError> {
+            self.inner.completion(request).await
+        }
+        fn profile(&self) -> &ModelProfile { self.inner.profile() }
+        fn model_catalog(&self) -> Option<Arc<ModelCatalog>> { Some(self.catalog.clone()) }
+    }
+
+    /// Starts no program: a stage gets [`CandidateRuntime`] and a stored process lifecycle.
+    struct CandidateFactory {
+        ledger: LedgerBatcher,
+        scope: ReclaimResourceScope,
+    }
+
+    #[async_trait]
+    impl ModelSessionFactory for CandidateFactory {
+        async fn cancel_pending_create(&self, _request: &SpawnRequest) -> Result<(), SwarmError> { Ok(()) }
+        async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+            let process = ProcessOwnershipRecordId::new_v7();
+            let os_pid = 63_000 + request.instance_id.instance;
+            let start = ProcessStart::new(request.runtime_binding.process_engine_kind(), request.owner_role.clone(),
+                request.owner_wp.clone())
+                .with_process_uuid(process.as_uuid())
+                .with_os_pid(os_pid)
+                .with_parent_session_id(request.parent_session_id.clone())
+                .with_wp_id(request.wp_id.clone().expect("routing stage work packet"))
+                .with_mt_id(request.mt_id.clone().expect("routing stage microtask"))
+                .with_metadata_jsonb(json!({
+                    "owner_account_id": self.scope.account_uuid.to_string(),
+                    "actor_principal_id": self.scope.actor_uuid.to_string(),
+                    "authenticated_session_id": self.scope.session_uuid.to_string(),
+                    "access_space_id": self.scope.access_space_uuid.to_string(),
+                    "workspace_id": self.scope.workspace_id,
+                }));
+            self.ledger.record_start(start).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
+            let teardown: SessionTeardown = Arc::new(|| Box::pin(async { Ok(()) }));
+            // As in the real adapters, every load has an id of its own.
+            let loaded = ModelId::new_v7();
+            Ok(LiveSession::new(Arc::new(CandidateRuntime::new(loaded)), loaded, CancellationToken::new(), teardown,
+                process, os_pid))
+        }
+    }
+
+    struct CandidateRuntime {
+        loaded: ModelId,
+        capabilities: ModelCapabilities,
+        kv: KvCacheHandle,
+        lora: LoraStackHandle,
+        steering: SteeringHookHandle,
+    }
+
+    impl CandidateRuntime {
+        fn new(loaded: ModelId) -> Self {
+            Self {
+                loaded,
+                capabilities: ModelCapabilities::default(),
+                kv: KvCacheHandle::new("diagnostics-candidate-kv"),
+                lora: LoraStackHandle::new("diagnostics-candidate-lora"),
+                steering: SteeringHookHandle::new("diagnostics-candidate-steering"),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl ModelRuntime for CandidateRuntime {
+        async fn load(&mut self, _spec: LoadSpec) -> Result<ModelId, ModelRuntimeError> { Ok(self.loaded) }
+        async fn unload(&mut self, _id: ModelId) -> Result<(), ModelRuntimeError> { Ok(()) }
+        fn generate(&self, request: GenerateRequest) -> TokenStream {
+            let answer = if request.id == self.loaded {
+                Ok(GeneratedToken { token_id: 1, text: "MT-017 diagnostics candidate".into(), logprob: None,
+                    finish_reason: None })
+            } else {
+                Err(ModelRuntimeError::GenerateError(format!("model {} is not loaded", request.id)))
+            };
+            Box::pin(stream::once(async move { answer }))
+        }
+        async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
+            Ok(Score { token_logprobs: Vec::new(), mean_logprob: 0.0 })
+        }
+        async fn embed(&self, _id: ModelId, _text: &str) -> Result<Embedding, ModelRuntimeError> {
+            Ok(Embedding { vector: Vec::new() })
+        }
+        fn capabilities(&self, _id: ModelId) -> Result<&ModelCapabilities, ModelRuntimeError> { Ok(&self.capabilities) }
+        fn kv_cache(&self, _id: ModelId) -> Result<KvCacheHandle, ModelRuntimeError> { Ok(self.kv.clone()) }
+        fn lora_stack(&self, _id: ModelId) -> Result<LoraStackHandle, ModelRuntimeError> { Ok(self.lora.clone()) }
+        fn steering_hooks(&self, _id: ModelId) -> Result<SteeringHookHandle, ModelRuntimeError> { Ok(self.steering.clone()) }
+        fn cancel(&self, token: CancellationToken) { token.cancel(); }
+    }
+
+    /// The mounted routing routes with their coordinator and its durable process ledger.
+    struct Routing {
+        router: Router,
+        service: Arc<OperatorChatLaunchService>,
+        coordinator: Arc<SwarmCoordinator>,
+        ledger: LedgerBatcher,
+        writer: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+        checkout: tempfile::TempDir,
+    }
+
+    impl Routing {
+        async fn mount(fixture: &DiagnosticsFixture, catalog: &Arc<ModelCatalog>) -> Self {
+            let storage = fixture.isolated.storage().clone();
+            let exact = exact_scope(fixture);
+            let root = fixture.isolated.scope_path().parent().expect("owned test store root").to_owned();
+            let checkout = tempfile::tempdir_in(&root).expect("own checkout of the routing stages");
+            let processes = Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await
+                .expect("open the ProcessLedger on the same storage"));
+            let (ledger, writer) =
+                LedgerBatcher::spawn(processes, Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
+            let factory = CandidateFactory {
+                ledger: ledger.clone(),
+                scope: ReclaimResourceScope::from_exact(&exact).expect("process scope of the login"),
+            };
+            let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+                SwarmConfig::new(RunBudget::defaulted(8)),
+                Arc::new(factory),
+                Arc::new(RecordingSwarmSink::new()),
+                ledger.clone(),
+                fixture.model_lane_store().with_model_catalog(catalog.clone()),
+            ));
+            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+            let service =
+                Arc::new(OperatorChatLaunchService::new(coordinator.clone(), catalog.clone(), recorder.clone()));
+            let state = operator_chat::OperatorChatState::production()
+                .with_account_bootstrap(fixture.bootstrap.as_ref().expect("open bootstrap authority").clone())
+                .with_launch_service(service.clone())
+                .with_recorder(recorder);
+            let router = operator_chat::scoped_routes(state)
+                .layer(Extension(ProductLocalResourceScope::from_exact(exact).expect("mount the exact owner context")))
+                .layer(Extension(storage.resource_access_lifecycle()));
+            Self { router, service, coordinator, ledger, writer, checkout }
+        }
+
+        async fn execute(&self, fixture: &DiagnosticsFixture, request: &OperatorChatRoutingLifecycleRequest)
+            -> ModelLaneRoutingExecutionState {
+            let (status, body) = send(fixture, &self.router, "POST", "/operator-chat/routing/lifecycle",
+                serde_json::to_value(request).expect("serialize the routing request"), None).await;
+            assert_eq!(status, StatusCode::OK, "{}: {body}", request.execution_id);
+            let batch: ModelLaneRoutingDispatchBatch =
+                serde_json::from_str(&body).expect("typed routing dispatch batch");
+            assert!(batch.cleanup_pending_instance_ids.is_empty(), "{body}");
+            batch.execution
+        }
+
+        async fn cancel(&self, fixture: &DiagnosticsFixture, execution_id: &str, reason: &str)
+            -> ModelLaneRoutingExecutionState {
+            let (status, body) = send(fixture, &self.router, "POST", "/operator-chat/routing/cancel",
+                json!({"execution_id": execution_id, "reason": reason}), None).await;
+            assert_eq!(status, StatusCode::OK, "{execution_id}: {body}");
+            serde_json::from_str(&body).expect("typed cancelled execution")
+        }
+
+        async fn retire(self) {
+            let Self { router, service, coordinator, ledger, writer, checkout } = self;
+            coordinator.drain_all().await.expect("release the routing runtime after the projection capture");
+            drop(router);
+            drop(service);
+            drop(coordinator);
+            let flushed = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(5)).await;
+            assert!(matches!(flushed, LedgerDrainJoinOutcome::Flushed), "{flushed:?}");
+            drop(checkout);
+        }
+    }
+
+    /// The four references of the approved and applied change that the source message cites.
+    struct CrdtPosture {
+        update_ref: String,
+        base_snapshot_ref: String,
+        state_vector: String,
+        proposal_ref: String,
+    }
+
+    fn append_text(canonical: &Doc, client_id: u64, text: &str) -> Vec<u8> {
+        let state = canonical.transact().encode_state_as_update_v1(&StateVector::default());
+        let author = Doc::with_client_id(client_id);
+        let content = author.get_or_insert_text("mt018-shared-document");
+        author.transact_mut().apply_update(Update::decode_v1(&state).expect("decode the canonical Yjs state"))
+            .expect("apply the canonical Yjs state");
+        let before = author.transact().state_vector();
+        {
+            let mut transaction = author.transact_mut();
+            let end = content.len(&transaction);
+            content.insert(&mut transaction, end, text);
+        }
+        let update = author.transact().encode_diff_v1(&before);
+        canonical.transact_mut().apply_update(Update::decode_v1(&update).expect("decode the new Yjs update"))
+            .expect("apply the new Yjs update");
+        update
+    }
+
+    fn stored_update(outcome: ModelLaneCrdtUpdateAppendOutcome) -> ModelLaneCrdtUpdateRecord {
+        match outcome {
+            ModelLaneCrdtUpdateAppendOutcome::Stored(update)
+            | ModelLaneCrdtUpdateAppendOutcome::AlreadyStored(update) => update,
+            _ => panic!("the first writer of the document stores its update"),
+        }
+    }
+
+    /// Creates a document over its route and changes it on the session of [`KNOWN_LANE`]: base update, snapshot,
+    /// lease, proposal, approval by the signed-in owner, applied update, and the bond between the last two.
+    async fn approved_crdt_change(fixture: &DiagnosticsFixture) -> CrdtPosture {
+        let workspace_id = fixture.authenticated.as_ref().expect("public session").workspace_id.clone();
+        let document_id = fixture.create_document().await;
+        let edit = fixture.document_update_operation(&document_id).await;
+        let store = fixture.model_lane_store();
+        let registry = || fixture.capabilities.clone();
+        let crdt_document_id = format!("crdt-mt008-diag-{workspace_id}");
+        let session_id = format!("session-{KNOWN_LANE}");
+        let trace_id = format!("trace-{RUN}");
+        let actor = KnowledgeActorIdV1::new(KnowledgeActorKind::LocalModel, "mt008-diag-local".to_owned())
+            .expect("local model actor");
+        let (actor_id, actor_kind) = (actor.canonical(), actor.kind().as_str().to_owned());
+        let site = derive_knowledge_site_id(&workspace_id, &crdt_document_id, &actor);
+        let client_id = u64::from(site.yjs_client_id);
+        let canonical = Doc::new();
+        let mut vector = KnowledgeStateVectorV1::new();
+
+        let update = |update_id: &str, update_seq, update_bytes, before: &str, after: &str, dependencies: Vec<String>| {
+            NewModelLaneCrdtUpdate {
+                schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+                document_id: document_id.clone(),
+                crdt_document_id: crdt_document_id.clone(),
+                update_id: update_id.into(),
+                update_seq,
+                update_bytes,
+                actor_id: actor_id.clone(),
+                actor_kind: actor_kind.clone(),
+                session_id: session_id.clone(),
+                trace_id: trace_id.clone(),
+                state_vector_before: before.into(),
+                state_vector_after: after.into(),
+                replay_order_key: format!("{update_seq:04}-mt008-diag"),
+                dependency_update_ids: dependencies,
+                site_id: site.site_id.clone(),
+                kernel_task_run_id: RUN.into(),
+                idempotency_key: format!("idem-{update_id}"),
+            }
+        };
+
+        const BASE: &str = "update-mt008-diag-base";
+        const APPLIED: &str = "update-mt008-diag-applied";
+        const PROPOSAL: &str = "proposal-mt008-diag";
+        let base_bytes = append_text(&canonical, client_id, "[mt008-diag-base]");
+        let empty = vector.encode();
+        vector.increment(&site.site_id);
+        let covered = vector.encode();
+        stored_update(edit.run_with_configured_registry(registry(), store.append_crdt_update(
+            update(BASE, 1, base_bytes, &empty, &covered, Vec::new()))).await.expect("append the base update"));
+        let snapshot = edit.run_with_configured_registry(registry(), store.append_crdt_snapshot(
+            NewModelLaneCrdtSnapshot {
+                schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
+                snapshot_id: "snapshot-mt008-diag".into(),
+                document_id: document_id.clone(),
+                crdt_document_id: crdt_document_id.clone(),
+                covered_update_seq: 1,
+                state_vector: covered.clone(),
+                snapshot_bytes: canonical.transact().encode_state_as_update_v1(&StateVector::default()),
+                actor_id: actor_id.clone(),
+                actor_kind: actor_kind.clone(),
+                promotion_evidence_update_ids: vec![BASE.into()],
+                session_id: session_id.clone(),
+                kernel_task_run_id: RUN.into(),
+                idempotency_key: "idem-snapshot-mt008-diag".into(),
+            })).await.expect("append the base snapshot");
+        let lease = match edit.run_with_configured_registry(registry(), store.claim_crdt_lease(NewModelLaneCrdtLease {
+            lease_id: "lease-mt008-diag-crdt".into(),
+            lane_id: KNOWN_LANE.into(),
+            document_id: document_id.clone(),
+            crdt_document_id: crdt_document_id.clone(),
+            actor_id: actor_id.clone(),
+            actor_kind: actor_kind.clone(),
+            session_id: session_id.clone(),
+            correlation_id: trace_id.clone(),
+            ttl_seconds: 3600,
+            kernel_task_run_id: RUN.into(),
+            idempotency_key: "idem-lease-mt008-diag-crdt".into(),
+        })).await.expect("claim the document") {
+            ModelLaneCrdtLeaseClaimOutcome::Claimed(lease)
+            | ModelLaneCrdtLeaseClaimOutcome::AlreadyClaimed(lease) => lease,
+            ModelLaneCrdtLeaseClaimOutcome::ScopeHeld(_) => panic!("nobody else holds the new document"),
+        };
+        const APPROVED_TEXT: &str = "[mt008-diag-approved]";
+        let recorded = edit.run_with_configured_registry(registry(), store.record_crdt_proposal(
+            NewModelLaneCrdtProposal {
+                proposal_id: PROPOSAL.into(),
+                document_id: document_id.clone(),
+                crdt_document_id: crdt_document_id.clone(),
+                base_update_seq: 1,
+                base_state_vector: covered.clone(),
+                proposed_diff: json!({"op": "append_text", "path": ["mt018-shared-document"], "value": APPROVED_TEXT}),
+                source_span_citations: vec!["span://mt008/diagnostics/source".into()],
+                actor_id: actor_id.clone(),
+                actor_kind: actor_kind.clone(),
+                session_id: session_id.clone(),
+                correlation_id: trace_id.clone(),
+                lease_id: lease.lease_id.clone(),
+                kernel_task_run_id: RUN.into(),
+                idempotency_key: "idem-proposal-mt008-diag".into(),
+            })).await.expect("record the proposal");
+        let (reviewer, reviewer_session) = edit.run_with_configured_registry(registry(),
+            store.authenticated_crdt_proposal_reviewer()).await.expect("the signed-in owner may review");
+        let approved = edit.run_with_configured_registry(registry(), store.decide_crdt_proposal(PROPOSAL,
+            ModelLaneCrdtProposalDecision::Approved, &reviewer, Some("approved for exact Yjs application".into()),
+            RUN, &reviewer_session, "idem-proposal-approve-mt008-diag")).await
+            .expect("approve the proposal").expect("the proposal is stored");
+        assert_eq!(approved.diff_sha256, recorded.diff_sha256, "the approval keeps the proposed change");
+        let applied_bytes = append_text(&canonical, client_id, APPROVED_TEXT);
+        vector.increment(&site.site_id);
+        let applied_vector = vector.encode();
+        let applied = stored_update(edit.run_with_configured_registry(registry(), store.append_crdt_update(
+            update(APPLIED, 2, applied_bytes, &covered, &applied_vector, vec![BASE.into()]))).await
+            .expect("append the approved update"));
+        let bound = edit.run_with_configured_registry(registry(), store.bind_crdt_proposal_update(PROPOSAL,
+            &applied.update_id, RUN, "idem-proposal-apply-mt008-diag")).await
+            .expect("bind the approved update").expect("the proposal is stored");
+        assert_eq!(bound.applied_update_id.as_deref(), Some(APPLIED));
+        CrdtPosture {
+            update_ref: applied.update_bytes_ref,
+            base_snapshot_ref: snapshot.snapshot_bytes_ref,
+            state_vector: applied_vector,
+            proposal_ref: format!("crdt-proposal://{PROPOSAL}"),
+        }
+    }
+
+    fn sample_run() -> NewModelLaneRun {
+        let run_id = RUN;
+        NewModelLaneRun {
+            run_id: run_id.into(),
+            trace_id: format!("trace-{run_id}"),
+            run_span_id: format!("span-{run_id}"),
+            coordinator_session_id: format!("coordinator-{run_id}"),
+            routing_policy: "mixed_local_cloud_subagent".into(),
+            context_bundle_id: format!("ctx-{run_id}"),
+            lane_ids: [KNOWN_LANE, STALE_LANE, VALIDATOR_LANE, FAILED_LANE, CANCELLED_LANE, AWAITING_LANE]
+                .map(str::to_owned).to_vec(),
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            artifact_namespace: format!("artifact://model-lane/{run_id}"),
+            projection_plan_ref: None,
+            consent_receipt_ref: None,
+            work_packet_id: Some(WP_ID.into()),
+            micro_task_id: Some("MT-008".into()),
+            task_board_id: Some("task-board://wp-1".into()),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-{run_id}"),
+            replay_order_key: "00000001/run".into(),
+            replay_after_event_ledger_seq: None,
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            failstate_code: None,
+            reason_ref: None,
+            recovery_hint_ref: Some("usermanual://dexterity/diagnostics".into()),
+            locus_binding: Some(sample_locus(run_id, &format!("coordinator-{run_id}"))),
+            memory_pack_ref: format!("memory-pack://fems/{run_id}"),
+            memory_pack_hash: sample_sha256(),
+            determinism_mode: "deterministic_replay".into(),
+            budget_summary_ref: "budget://mt008".into(),
+            selected_model_id: Some("model://mt008/local".into()),
+            candidate_model_ids: vec!["model://mt008/local".into()],
+            procedural_review_status: "reviewed_by_kernel_builder".into(),
+            truncation_warning_ref: None,
+            rejection_reason_refs: vec![],
+            engine_profile: None,
+        }
+    }
+
+    fn sample_lane(lane_id: &str) -> NewModelLane {
+        let run_id = RUN;
+        NewModelLane {
+            lane_id: lane_id.into(),
+            run_id: run_id.into(),
+            trace_id: format!("trace-{run_id}"),
+            lane_span_id: format!("span-{lane_id}"),
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            kind: ModelLaneKind::LocalModel,
+            role: "implementer".into(),
+            backend: RuntimeBinding::Local.as_str().into(),
+            model_id: Some("model://mt008/local".into()),
+            session_id: format!("session-{lane_id}"),
+            model_session_id: format!("model-session-{lane_id}"),
+            adapter_id: "local-runtime".into(),
+            runtime_binding: RuntimeBinding::Local,
+            launch_authority: LaunchAuthority::ModelRuntime,
+            provider_kind: ModelLaneProviderKind::LocalRuntime,
+            capability_token_ids: vec!["capability://mt008/read".into()],
+            effective_capability_snapshot_ref: Some("capability-snapshot://mt008".into()),
+            capability_negotiation_ref: Some("capability-negotiation://mt008".into()),
+            provider_feature_profile_ref: Some("provider-feature-profile://mt008".into()),
+            requested_execution_policy_ref: Some("execution-policy://requested/mt008".into()),
+            effective_execution_policy_ref: Some("execution-policy://effective/mt008".into()),
+            projection_plan_ref: None,
+            consent_receipt_ref: None,
+            tool_gate_decision_refs: vec!["toolgate://mt008/allow".into()],
+            status: ModelLaneStatus::Running,
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            heartbeat_at_utc: Some("2026-06-30T00:00:00Z".into()),
+            lease_expires_at_utc: Some("2099-01-01T00:00:00Z".into()),
+            reclaim_after_utc: Some("2099-01-01T00:01:00Z".into()),
+            restart_generation: 0,
+            cancellation_ref: Some(format!("cancel-token://mt008/{lane_id}")),
+            reclaim_policy_ref: Some("reclaim-policy://mt008".into()),
+            terminal_status_mapping_ref: Some("terminal-status://mt008".into()),
+            process_ownership_ref: Some(format!("process-ledger://mt008/{lane_id}")),
+            no_os_process_reason_ref: None,
+            backpressure_ref: None,
+            loop_counter_ref: Some("loop-counter://mt008".into()),
+            last_runtime_status_ref: Some("runtime-status://mt008/running".into()),
+            last_recovery_event_ref: Some("recovery://mt008/running".into()),
+            failstate_code: None,
+            startup_failure_ref: None,
+            reason_ref: None,
+            recovery_hint_ref: Some("usermanual://dexterity/diagnostics#lane".into()),
+            work_packet_id: Some(WP_ID.into()),
+            micro_task_id: Some("MT-008".into()),
+            task_board_id: Some("task-board://wp-1".into()),
+            owner_session: OWNER.into(),
+            locus_binding: Some(sample_locus(run_id, &format!("session-{lane_id}"))),
+            engine_profile: None,
+        }
+    }
+
+    fn sample_message() -> NewModelLaneMessage {
+        let (message_id, run_id, lane_id) = (MESSAGE, RUN, KNOWN_LANE);
+        NewModelLaneMessage {
+            message_id: message_id.into(),
+            run_id: run_id.into(),
+            trace_id: format!("trace-{run_id}"),
+            message_span_id: format!("span-{message_id}"),
+            parent_span_id: Some(format!("span-{lane_id}")),
+            // The trace of the cited change must be among them.
+            linked_span_contexts: vec![format!("trace-link://{run_id}/{lane_id}"), format!("trace-{run_id}")],
+            from_lane_id: lane_id.into(),
+            to_lane: ModelLaneTarget::Coordinator,
+            routing: Some(ModelLaneRoutingMetadata {
+                target_role: "coordinator".into(),
+                target_session: format!("coordinator-{run_id}"),
+                correlation_id: format!("corr-{run_id}-{message_id}"),
+                requires_ack: true,
+                ack_for: None,
+            }),
+            kind: ModelLaneMessageKind::Proposal,
+            payload_ref: format!("artifact://model-lane/messages/{message_id}"),
+            payload_sha256: sample_sha256(),
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            summary: "MT-008 diagnostics payload".into(),
+            authority: ModelLaneAuthority::PromotionCandidate,
+            promotion_decision_id: Some(format!("promotion://{message_id}")),
+            promotion_gate_ref: Some(format!("promotion-gate://{message_id}")),
+            promotion_receipt_ref: Some(format!("promotion-receipt://{message_id}")),
+            validator_verdict_ref: None,
+            operator_decision_ref: None,
+            promoted_artifact_ref: Some(format!("artifact://promoted/{message_id}")),
+            promoted_artifact_sha256: Some(sample_sha256()),
+            promoted_artifact_version: Some("1".into()),
+            tool_gate_decision_refs: vec!["toolgate://mt008/allow".into()],
+            coordinator_session_id: format!("coordinator-{run_id}"),
+            work_packet_id: Some(WP_ID.into()),
+            micro_task_id: Some("MT-008".into()),
+            task_board_id: Some("task-board://wp-1".into()),
+            owner_session: OWNER.into(),
+            locus_binding: Some(sample_locus(run_id, &format!("session-{lane_id}"))),
+            idempotency_key: format!("idem-{message_id}"),
+            replay_order_key: "00000002/message".into(),
+            replay_after_event_ledger_seq: Some(1),
+            proposal_ref: Some(format!("proposal://mt008/{message_id}")),
+            // Filled from the applied change, see `approved_crdt_change`.
+            crdt_update_ref: None,
+            crdt_base_snapshot_ref: None,
+            crdt_state_vector: None,
+            crdt_proposal_ref: None,
+            crdt_stale_base_ref: None,
+            failstate_code: None,
+            reason_ref: None,
+            recovery_hint_ref: Some("usermanual://dexterity/diagnostics#message".into()),
+            created_at_utc: "2026-06-30T00:00:00Z".into(),
+            diagnostic_payload: json!({
+                "artifact_ref": format!("artifact://model-lane/messages/{message_id}"),
+                "loom_ref": format!("loom://{run_id}/{message_id}"),
+                "fems_ref": format!("fems://{run_id}/{message_id}"),
+                "payload_error": null
+            }),
+        }
+    }
+
+    fn routing_input_payload(message: &NewModelLaneMessage) -> Value {
+        json!({
+            "schema_id": "hsk.model_lane_message_payload@1",
+            "message_id": message.message_id,
+            "run_id": message.run_id,
+            "payload_ref": message.payload_ref,
+            "crdt_update_ref": message.crdt_update_ref,
+            "locus": message
+                .diagnostic_payload
+                .get("locus_ref")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        })
+    }
+
+    fn routing_input_binding(
+        message: &NewModelLaneMessage,
+    ) -> NewModelLaneContextBundleArtifactBinding {
+        NewModelLaneContextBundleArtifactBinding {
+            artifact_binding_id: format!("artifact-binding-{}", message.message_id),
+            run_id: message.run_id.clone(),
+            trace_id: message.trace_id.clone(),
+            artifact_ref: message.payload_ref.clone(),
+            artifact_sha256: message.payload_sha256.clone(),
+            content_hash: message.payload_sha256.clone(),
+            artifact_kind: "model_lane_message_payload".into(),
+            artifact_manifest_ref: format!(
+                "artifact-store://model-lane/mt017/{}/artifact.json",
+                message.message_id
+            ),
+            artifact_payload_ref: message.payload_ref.clone(),
+            payload_json: routing_input_payload(message),
+            event_ledger_stream_id: message.event_ledger_stream_id.clone(),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: "MT-008".into(),
+            task_board_id: "task-board://wp-1".into(),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-routing-input-binding-{}", message.message_id),
+            created_at_utc: "2026-07-18T00:00:00Z".into(),
+            diagnostic_payload: json!({
+                "flight_recorder": "ArtifactStore/EventLedger binding for MT-017 routing diagnostics",
+                "internal_diagnostics": "hbr-int-009",
+            }),
+        }
+    }
+
+    fn expired_lease() -> NewModelLaneLease {
+        let (lease_id, run_id, lane_id) = ("lease-mt008-expired", RUN, KNOWN_LANE);
+        NewModelLaneLease {
+            lease_id: lease_id.into(),
+            run_id: run_id.into(),
+            lane_id: Some(lane_id.into()),
+            scope: ModelLaneLeaseScope::Lane,
+            scope_ref: format!("model-lane://{run_id}/{lane_id}"),
+            holder_actor_id: "actor://kernel-builder/mt008".into(),
+            holder_session_id: OWNER.into(),
+            lease_expires_at_utc: "2020-01-01T00:00:00Z".into(),
+            takeover_policy_ref: "lease-policy://mt008/recover-or-reclaim".into(),
+            state: ModelLaneLeaseState::Active,
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: "MT-008".into(),
+            task_board_id: "task-board://wp-1".into(),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-{lease_id}"),
+            recovery_hint_ref: Some("usermanual://dexterity/diagnostics#lease".into()),
+            diagnostic_payload: json!({"tier": "internal_diagnostics"}),
+        }
+    }
+
+    fn sample_tier(
+        tier: ModelLaneDiagnosticTier,
+        state: ModelLaneDiagnosticTierState,
+        evidence_ref: &str,
+    ) -> NewModelLaneDiagnosticTierStatus {
+        let run_id = RUN;
+        NewModelLaneDiagnosticTierStatus {
+            diagnostic_status_id: format!("diag-{run_id}-mt008-{}", tier.as_str()),
+            behavior_id: "HBR-INT-009".into(),
+            run_id: run_id.into(),
+            tier,
+            state,
+            reason: format!("MT-008 diagnostics posture for {run_id}"),
+            evidence_ref: evidence_ref.into(),
+            follow_up_ref: Some("palmistry://external-worktree/in-progress".into()),
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: "MT-008".into(),
+            task_board_id: "task-board://wp-1".into(),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-diag-{run_id}-mt008-{}", tier.as_str()),
+            diagnostic_payload: json!({"behavior_id": "HBR-INT-009", "run_id": run_id}),
+        }
+    }
+
+    fn sample_mt_status() -> NewModelLaneMtRuntimeStatus {
+        let run_id = RUN;
+        NewModelLaneMtRuntimeStatus {
+            mt_status_id: "mt-status-mt008-rfv".into(),
+            run_id: run_id.into(),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: "MT-008".into(),
+            task_board_id: "task-board://wp-1".into(),
+            status: ModelLaneMtRuntimeStatus::ReadyForValidation,
+            claimed_by_ref: Some(format!("session://{OWNER}")),
+            blocker_ref: None,
+            missing_resource_ref: None,
+            proof_status_ref: Some("proof://mt008/swarm_lane_diagnostics_surreal_tests".into()),
+            hbr_status_ref: Some("hbr-int-009://dexterity/diagnostics".into()),
+            last_recovery_event_ref: None,
+            last_runtime_status_ref: Some("runtime-status://mt008/ready-for-validation".into()),
+            event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+            owner_session: OWNER.into(),
+            idempotency_key: "idem-mt-status-mt008-rfv".into(),
+            diagnostic_payload: json!({"state_recovery": true}),
+        }
+    }
+
+    fn sample_locus(run_id: &str, session_id: &str) -> ModelLaneLocusBinding {
+        let model_session_id = if let Some(lane_suffix) = session_id.strip_prefix("session-") {
+            format!("model-session-{lane_suffix}")
+        } else {
+            format!("model-session-{session_id}")
+        };
+        ModelLaneLocusBinding {
+            work_packet_id: WP_ID.into(),
+            micro_task_id: "MT-008".into(),
+            task_board_id: Some("task-board://wp-1".into()),
+            coordinator_session_id: format!("coordinator-{run_id}"),
+            session_id: session_id.into(),
+            model_session_id,
+            owner_session: OWNER.into(),
+            locus_binding_ref: format!("locus://wp1/mt008/{run_id}/{session_id}"),
+        }
+    }
+
+    fn sample_sha256() -> String {
+        hex::encode(Sha256::digest(b"mt008-diagnostics"))
+    }
+
+    /// The known, the stale and the validator lane, the source message with its applied change, one expired lease,
+    /// the three diagnostic tiers and the microtask status.
+    async fn store_display_rows(
+        fixture: &DiagnosticsFixture,
+        catalog: &Arc<ModelCatalog>,
+        model_id: &str,
+        stale_model_id: &str,
+    ) -> (ModelLaneMessageRecord, CrdtPosture) {
+        // The lane keeps the anchor that the catalog names when the lane is stored.
+        let store = fixture.model_lane_store().with_model_catalog(catalog.clone());
+        let mut known = sample_lane(KNOWN_LANE);
+        known.model_id = Some(model_id.to_owned());
+        let mut stale = sample_lane(STALE_LANE);
+        stale.model_id = Some(stale_model_id.to_owned());
+        let mut validator = sample_lane(VALIDATOR_LANE);
+        validator.kind = ModelLaneKind::Validator;
+        validator.role = "validator".into();
+        validator.backend = RuntimeBinding::Validator.as_str().into();
+        validator.model_id = None;
+        validator.runtime_binding = RuntimeBinding::Validator;
+        validator.launch_authority = LaunchAuthority::ValidatorRunner;
+        validator.provider_kind = ModelLaneProviderKind::Validator;
+        validator.process_ownership_ref = None;
+        validator.no_os_process_reason_ref = Some("no-os://mt017-diagnostics/validator-runner".into());
+        signed_in(fixture, ResourceAction::Create, "fs.write", store.record_run(sample_run())).await
+            .expect("record the diagnostics run");
+        for lane in [known, stale, validator] {
+            signed_in(fixture, ResourceAction::Create, "fs.write", store.record_lane(lane)).await
+                .expect("record a display lane");
+        }
+
+        let crdt = approved_crdt_change(fixture).await;
+        let mut message = sample_message();
+        message.crdt_update_ref = Some(crdt.update_ref.clone());
+        message.crdt_base_snapshot_ref = Some(crdt.base_snapshot_ref.clone());
+        message.crdt_state_vector = Some(crdt.state_vector.clone());
+        message.crdt_proposal_ref = Some(crdt.proposal_ref.clone());
+        message.payload_sha256 = ContextBundle::new("mt017-diagnostics-routing-input", RUN, routing_input_payload(&message))
+            .expect("canonicalize the routing input through the public ContextBundle contract")
+            .context_hash;
+        let binding = routing_input_binding(&message);
+        let source = signed_in(fixture, ResourceAction::Create, "fs.write",
+            store.record_message_with_payload_binding(message, binding)).await
+            .expect("record the source message with its canonical payload binding");
+        signed_in(fixture, ResourceAction::Create, "fs.write", store.record_lane_lease(expired_lease())).await
+            .expect("record the expired lease");
+        for (tier, state, evidence) in [
+            (ModelLaneDiagnosticTier::FlightRecorder, ModelLaneDiagnosticTierState::Wired,
+                "eventledger://kernel/model-lane/diagnostics"),
+            (ModelLaneDiagnosticTier::InternalDiagnostics, ModelLaneDiagnosticTierState::DeferredWithReason,
+                "internal-diagnostics://separate-worktree/panic-heartbeat-frame-resource-open-event"),
+            (ModelLaneDiagnosticTier::Palmistry, ModelLaneDiagnosticTierState::DeferredWithReason,
+                "palmistry://external-worktree/in-progress"),
+        ] {
+            signed_in(fixture, ResourceAction::Create, "fs.write",
+                store.record_diagnostic_tier_status(sample_tier(tier, state, evidence))).await
+                .expect("record a diagnostic tier");
+        }
+        signed_in(fixture, ResourceAction::Create, "fs.write", store.record_mt_runtime_status(sample_mt_status())).await
+            .expect("record the microtask status");
+        (source, crdt)
+    }
+
+    fn validator_authority() -> ModelLaneRoutingAuthority {
+        ModelLaneRoutingAuthority {
+            cloud_consent_receipt_ref: None,
+            validator_authority_ref: Some(VALIDATOR_REF.into()),
+            operator_authority_ref: None,
+        }
+    }
+
+    /// Seeds the Approved decision `decision-…` for `execution_id` and returns the request that executes it. The
+    /// production writer of a decision needs the evidence of a real validator; that approval is not proven here.
+    async fn planned_execution(
+        fixture: &DiagnosticsFixture,
+        source: &ModelLaneMessageRecord,
+        catalog_model: &str,
+        checkout: &Path,
+        decision_id: &str,
+        execution_id: &str,
+        candidate_lane: &str,
+        authority_lane: &str,
+    ) -> OperatorChatRoutingLifecycleRequest {
+        let authenticated = fixture.authenticated.as_ref().expect("public session");
+        let exact = exact_scope(fixture);
+        let channel = &fixture.native_channel.as_ref().expect("owned native channel").token;
+        let seeder = AuthenticatedModelLaneFixture::attach(AuthenticatedModelLaneIdentity {
+            scope: authenticated.scope.clone().expect("public workspace"),
+            session_token: authenticated.session_token.clone(),
+            channel_binding_hash: hex::encode(Sha256::digest(channel.as_bytes())),
+            account_id: exact.owner_account_id.to_string(),
+            principal_id: exact.actor_principal_id.to_string(),
+            access_space_id: exact.access_space_id.to_string(),
+            session_id: exact.authenticated_session_id.to_string(),
+            actor_kind: "operator".into(),
+            actor_id: exact.actor_principal_id.to_string(),
+            workspace_id: authenticated.workspace_id.clone(),
+            exact,
+        }, fixture.isolated.storage()).await.expect("attach the signed-in owner for the seeded decision");
+
+        let suffix = decision_id.strip_prefix("decision-").expect("decision id");
+        let source_ref = format!("model-lane-message://{MESSAGE}");
+        let crdt = |value: &Option<String>| value.clone().expect("the source message cites its applied change");
+        let decision = seeder.seed_selecting_decision(NewModelLanePromotionDecision {
+            decision_id: decision_id.into(),
+            run_id: RUN.into(),
+            trace_id: format!("trace-{RUN}"),
+            decision_span_id: format!("span-{decision_id}"),
+            parent_span_id: Some(source.message_span_id.clone()),
+            linked_span_contexts: vec![source.message_span_id.clone()],
+            coordinator_session_id: format!("coordinator-{RUN}"),
+            routing_policy: ModelLaneRoutingPolicy::ValidatorLane,
+            routing_launch_plan: vec![
+                ModelLaneRoutingStageLaunchPlan {
+                    stage_id: CANDIDATE_STAGE.into(),
+                    dispatch_target: ModelLaneRoutingDispatchTarget::LocalModel,
+                    lane_id: Some(candidate_lane.into()),
+                    // The planned session, not the id of the catalog.
+                    model_id: Some(ModelId::new_v7().to_string()),
+                    provider: None,
+                },
+                ModelLaneRoutingStageLaunchPlan {
+                    stage_id: VERDICT_STAGE.into(),
+                    dispatch_target: ModelLaneRoutingDispatchTarget::Validator,
+                    lane_id: Some(authority_lane.into()),
+                    model_id: None,
+                    provider: None,
+                },
+            ],
+            input_refs: vec![source_ref.clone()],
+            selected_input_refs: vec![source_ref.clone()],
+            rejected_input_refs: Vec::new(),
+            validator_authority_ref: Some(VALIDATOR_REF.into()),
+            operator_authority_ref: None,
+            expected_event_ledger_aggregate_type: "model_lane_message".into(),
+            expected_event_ledger_aggregate_id: MESSAGE.into(),
+            expected_event_ledger_version: source.event_stream_version,
+            base_snapshot_ref: crdt(&source.crdt_base_snapshot_ref),
+            current_base_snapshot_ref: crdt(&source.crdt_base_snapshot_ref),
+            state_vector: crdt(&source.crdt_state_vector),
+            current_state_vector: crdt(&source.crdt_state_vector),
+            schema_id: "hsk.model_lane_message@1".into(),
+            deterministic_tie_break_rule: "event_ledger_seq_then_message_id".into(),
+            promotion_gate_ref: format!("promotion-gate://{suffix}"),
+            promotion_receipt_ref: Some(format!("promotion-receipt://{suffix}")),
+            promoted_artifact_ref: Some(format!("artifact://promoted/{suffix}")),
+            promoted_artifact_sha256: Some(sample_sha256()),
+            promoted_artifact_version: Some("1".into()),
+            direct_authority_mutation_attempt_ref: None,
+            event_ledger_stream_id: format!("mlane-stream-{RUN}"),
+            work_packet_id: Some(WP_ID.into()),
+            micro_task_id: Some("MT-008".into()),
+            task_board_id: Some("task-board://wp-1".into()),
+            owner_session: OWNER.into(),
+            idempotency_key: format!("idem-{decision_id}"),
+            replay_order_key: format!("00000090/promotion/{suffix}"),
+            recovery_hint_ref: Some("usermanual://model-lane-validation-harness#recovery".into()),
+            created_at_utc: "2026-07-18T00:00:00Z".into(),
+            diagnostic_payload: json!({
+                "fixture": "mt017-routing-lifecycle-diagnostics",
+                "routing_stage_models": {CANDIDATE_STAGE: {"artifact_sha256": MODEL_SHA256}},
+            }),
+        }).await;
+        assert_eq!(decision.outcome, ModelLanePromotionOutcome::Approved);
+
+        let working_dir = checkout.join(suffix);
+        std::fs::create_dir(&working_dir).expect("own checkout of the candidate stage");
+        OperatorChatRoutingLifecycleRequest {
+            execution_id: execution_id.into(),
+            selecting_decision_id: decision.decision_id.clone(),
+            authority: validator_authority(),
+            context: ModelLaneRoutingExecutionContext {
+                run_id: RUN.into(),
+                trace_id: format!("trace-{RUN}"),
+                run_span_id: format!("span-{RUN}"),
+                coordinator_session_id: format!("coordinator-{RUN}"),
+                locus_ref: format!("locus://wp1/mt008/{RUN}/coordinator-{RUN}"),
+                work_packet_id: WP_ID.into(),
+                micro_task_id: Some("MT-008".into()),
+                task_board_id: "task-board://wp-1".into(),
+                owner_session: OWNER.into(),
+                initial_input_ref: source_ref,
+                initial_input_sha256: source.payload_sha256.clone(),
+            },
+            stages: vec![
+                OperatorChatRoutingStageRequest {
+                    stage_id: CANDIDATE_STAGE.into(),
+                    lane_id: Some(candidate_lane.into()),
+                    selection: Some(OperatorChatSelection {
+                        engine_profile: None,
+                        engine_profile_session: None,
+                        lane_kind: OperatorChatLaneKind::Local,
+                        model_id: catalog_model.into(),
+                        cloud_provider: None,
+                        cli_provider: None,
+                        working_dir: working_dir.to_str().expect("UTF-8 checkout path").into(),
+                        worktree_id: None,
+                        prompt: "produce MT-017 diagnostics candidate".into(),
+                        owner_session: OWNER.into(),
+                        parent_session_id: format!("coordinator-{RUN}"),
+                        work_packet_id: Some(WP_ID.into()),
+                        micro_task_id: Some("MT-008".into()),
+                    }),
+                    authority_lane_id: None,
+                },
+                OperatorChatRoutingStageRequest {
+                    stage_id: VERDICT_STAGE.into(),
+                    lane_id: Some(authority_lane.into()),
+                    selection: None,
+                    authority_lane_id: Some(authority_lane.into()),
+                },
+            ],
+        }
+    }
+
+    /// One failed, one cancelled and one waiting execution of the run.
+    async fn run_executions(
+        fixture: &DiagnosticsFixture,
+        routing: &Routing,
+        source: &ModelLaneMessageRecord,
+        catalog_model: &str,
+    ) {
+        let checkout = routing.checkout.path();
+        // The planned authority lane is a model lane, so nobody may give the verdict.
+        let failing = planned_execution(fixture, source, catalog_model, checkout,
+            "decision-mt017-diagnostics-authority-failed", FAILED, FAILED_LANE, STALE_LANE).await;
+
+        // Without the authority of the decision an execution does not begin, and nothing is stored.
+        let mut unauthorized = failing.clone();
+        unauthorized.execution_id = "execution-mt017-diagnostics-without-authority".into();
+        unauthorized.authority = ModelLaneRoutingAuthority::default();
+        let (status, body) = send(fixture, &routing.router, "POST", "/operator-chat/routing/lifecycle",
+            serde_json::to_value(&unauthorized).expect("serialize the routing request"), None).await;
+        assert!(!status.is_success(), "an execution without its authority must not begin: {status} {body}");
+        let store = fixture.model_lane_store();
+        let absent = signed_in(fixture, ResourceAction::Read, "fs.read",
+            store.routing_execution_snapshot(&unauthorized.execution_id)).await.expect("read the refused execution");
+        assert!(absent.is_none(), "a refused execution leaves no row");
+
+        let failed = routing.execute(fixture, &failing).await;
+        assert_eq!(failed.status, ModelLaneRoutingExecutionStatus::Failed);
+        assert!(failed.failure_reason.is_some());
+        assert!(failed.stages[VERDICT_STAGE].detail.as_deref().is_some_and(|detail| detail.contains("authority")),
+            "{:?}", failed.stages[VERDICT_STAGE]);
+
+        let cancelled = planned_execution(fixture, source, catalog_model, checkout,
+            "decision-mt017-diagnostics-awaiting", CANCELLED, CANCELLED_LANE, VALIDATOR_LANE).await;
+        let waiting = routing.execute(fixture, &cancelled).await;
+        assert_eq!(waiting.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority,
+            "routing failure={:?}; stages={:?}", waiting.failure_reason, waiting.stages);
+        let ended = routing.cancel(fixture, CANCELLED, CANCEL_REASON).await;
+        assert_eq!(ended.status, ModelLaneRoutingExecutionStatus::Cancelled);
+        assert_eq!(ended.cancel_reason.as_deref(), Some(CANCEL_REASON));
+
+        let awaiting = planned_execution(fixture, source, catalog_model, checkout,
+            "decision-mt017-diagnostics-retained-awaiting", AWAITING, AWAITING_LANE, VALIDATOR_LANE).await;
+        let waiting = routing.execute(fixture, &awaiting).await;
+        assert_eq!(waiting.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority,
+            "routing failure={:?}; stages={:?}", waiting.failure_reason, waiting.stages);
+    }
+
+    /// The projected row names one stored receipt of its own aggregate, with the same sequence.
+    async fn assert_receipt(fixture: &DiagnosticsFixture, kind: &str, id: &str, event_id: &str, event_seq: i64) {
+        assert!(!event_id.is_empty() && event_seq > 0, "{kind} {id} names its event");
+        let receipts = fixture.account_events(kind, id).await;
+        let own = receipts.iter().filter(|receipt| receipt.event_id == event_id).collect::<Vec<_>>();
+        assert_eq!(own.len(), 1, "{kind} {id}: one EventLedger receipt {event_id}");
+        assert_eq!(own[0].event_sequence, event_seq, "{kind} {id}: the sequence of the EventLedger");
+        assert_eq!((own[0].aggregate_type.as_str(), own[0].aggregate_id.as_str()), (kind, id));
+    }
+
+    /// The same for the rows of a routing execution. The waiting stage renews its lease, so its newest receipt may
+    /// already be a later one than the projection names.
+    async fn assert_routing_receipt(fixture: &DiagnosticsFixture, execution_id: &str, kind: &str, id: &str,
+        event_id: &str, event_seq: i64) {
+        assert!(!event_id.is_empty() && event_seq > 0, "{kind} {id} names its event");
+        let store = fixture.model_lane_store();
+        let receipts = signed_in(fixture, ResourceAction::Read, "fs.read",
+            store.test_routing_execution_receipts(execution_id, kind, id)).await.expect("read the routing receipts");
+        let own = receipts.iter().filter(|receipt| receipt.event_id == event_id).collect::<Vec<_>>();
+        assert_eq!(own.len(), 1, "{kind} {id}: one EventLedger receipt {event_id}");
+        assert_eq!(own[0].event_sequence, event_seq, "{kind} {id}: the sequence of the EventLedger");
+        assert_eq!((own[0].aggregate_type.as_str(), own[0].aggregate_id.as_str()), (kind, id));
+    }
+
+    /// Every event reference of the projection against the EventLedger.
+    async fn assert_projection_matches_event_ledger(
+        fixture: &DiagnosticsFixture, projection: &ModelLaneDiagnosticsProjection,
+    ) {
+        let run = &projection.run;
+        assert_receipt(fixture, "run", &run.run_id, &run.event_ledger_event_id, run.event_ledger_seq).await;
+        assert_eq!(run.flight_recorder_correlation_id, run.event_ledger_event_id);
+        for lane in &projection.lanes {
+            assert_receipt(fixture, "lane", &lane.lane_id, &lane.event_ledger_event_id, lane.event_ledger_seq).await;
+            assert_eq!(lane.flight_recorder_correlation_id, lane.event_ledger_event_id);
+        }
+        for message in &projection.messages {
+            assert_receipt(fixture, "message", &message.message_id, &message.event_ledger_event_id,
+                message.event_ledger_seq).await;
+            assert_eq!(message.flight_recorder_correlation_id, message.event_ledger_event_id);
+        }
+        let [status] = projection.mt_runtime_statuses.as_slice() else {
+            panic!("one microtask status: {:?}", projection.mt_runtime_statuses);
+        };
+        assert_receipt(fixture, "mt_runtime_status", "mt-status-mt008-rfv", &status.event_ledger_event_id,
+            status.event_ledger_seq).await;
+        for execution in &projection.routing_executions {
+            let id = execution.execution_id.as_str();
+            assert_receipt(fixture, "promotion_decision", &execution.selecting_decision_id,
+                &execution.selecting_decision_event_id, execution.selecting_decision_event_seq).await;
+            assert_routing_receipt(fixture, id, "model_lane_routing_execution", id,
+                &execution.event_ledger_event_id, execution.event_ledger_seq).await;
+            for stage in &execution.stages {
+                assert_routing_receipt(fixture, id, "model_lane_routing_stage_attempt",
+                    &format!("{id}:{}:{}", stage.stage_id, stage.attempt),
+                    &stage.event_ledger_event_id, stage.event_ledger_seq).await;
+                assert_routing_receipt(fixture, id, "model_lane_routing_outbox", &stage.outbox.command_id,
+                    &stage.outbox.event_ledger_event_id, stage.outbox.event_ledger_seq).await;
+            }
+        }
+    }
+
+    fn assert_run_and_lanes(projection: &ModelLaneDiagnosticsProjection, model_id: &str, stale_model_id: &str) {
+        assert_eq!(projection.schema_id, "hsk.model_lane_diagnostics_projection@3");
+        assert_eq!(projection.surface_contract_id, "native_swarm_lane_diagnostics");
+        let run = &projection.run;
+        assert_eq!(run.run_id, RUN);
+        assert_eq!(run.coordinator_session_id, "coordinator-run-mt008-diag");
+        assert_eq!(run.routing_policy, "mixed_local_cloud_subagent");
+        assert_eq!(run.artifact_namespace, "artifact://model-lane/run-mt008-diag");
+        assert_eq!(run.work_packet_id.as_deref(), Some(WP_ID));
+        assert_eq!(run.micro_task_id.as_deref(), Some("MT-008"));
+        assert_eq!(run.task_board_id.as_deref(), Some("task-board://wp-1"));
+        assert_eq!(run.owner_session, OWNER);
+        assert_eq!(run.context_bundle_id, "ctx-run-mt008-diag");
+        assert_eq!(run.memory_pack_ref, "memory-pack://fems/run-mt008-diag");
+
+        assert_eq!(projection.lanes.len(), 6, "three display lanes plus three real routing-execution lanes");
+        let lane = |id: &str| projection.lanes.iter().find(|lane| lane.lane_id == id)
+            .unwrap_or_else(|| panic!("lane {id} is projected"));
+        // Each sent its output. The two that reached the validator also sent the request for its verdict.
+        for (routed, sent) in [(FAILED_LANE, 1), (CANCELLED_LANE, 2), (AWAITING_LANE, 2)] {
+            assert_eq!(lane(routed).message_count, sent, "{routed}");
+        }
+        let known = lane(KNOWN_LANE);
+        assert_eq!(known.model_id.as_deref(), Some(model_id));
+        assert_eq!(known.model_display_name, "mt014-diagnostics-base");
+        assert_eq!(known.model_stable_anchor.as_deref(), Some(MODEL_SHA256));
+        assert!(known.model_anchor_unavailable_reason.is_none());
+        let stale = lane(STALE_LANE);
+        assert_eq!(stale.model_id.as_deref(), Some(stale_model_id));
+        assert_eq!(stale.model_display_name, UNKNOWN_MODEL_LABEL);
+        assert!(stale.model_anchor_unavailable_reason.as_deref().is_some_and(|reason| reason.contains("legacy")));
+        assert_eq!(known.message_count, 1, "lane message_count is scoped to messages originating from this lane");
+        assert_eq!(known.role, "implementer");
+        assert_eq!(known.session_id, "session-lane-mt008-local");
+        assert_eq!(known.model_session_id, "model-session-lane-mt008-local");
+        assert_eq!(known.launch_authority, "model_runtime");
+        assert_eq!(known.locus_ref.as_deref(), Some("locus://wp1/mt008/run-mt008-diag/session-lane-mt008-local"));
+        assert_eq!(known.last_runtime_status_ref.as_deref(), Some("runtime-status://mt008/running"));
+        assert_eq!(known.recovery_hint_ref.as_deref(), Some("usermanual://dexterity/diagnostics#lane"));
+        assert_eq!(known.orphan_state, "reclaimable");
+        assert_eq!(projection.reclaimable_lease_ids, vec!["lease-mt008-expired"]);
+    }
+
+    fn assert_messages_and_status(
+        projection: &ModelLaneDiagnosticsProjection, source: &ModelLaneMessageRecord, crdt: &CrdtPosture,
+    ) {
+        assert_eq!(projection.messages.len(), 6, "the source, three candidate outputs and two authority requests");
+        let first = &projection.messages[0];
+        assert_eq!(first.message_id, MESSAGE);
+        assert_eq!((&first.event_ledger_event_id, first.event_ledger_seq),
+            (&source.event_ledger_event_id, source.event_ledger_seq));
+        assert_eq!(first.payload_sha256, source.payload_sha256);
+        assert_eq!(first.payload_ref, "artifact://model-lane/messages/msg-mt008-001");
+        assert_eq!(first.to_lane, "coordinator");
+        assert_eq!(first.routing_target_role.as_deref(), Some("coordinator"));
+        assert_eq!(first.routing_correlation_id.as_deref(), Some("corr-run-mt008-diag-msg-mt008-001"));
+        assert!(first.routing_requires_ack);
+        assert_eq!(first.promotion_decision_id.as_deref(), Some("promotion://msg-mt008-001"));
+        assert_eq!(first.promotion_gate_ref.as_deref(), Some("promotion-gate://msg-mt008-001"));
+        assert_eq!(first.promotion_receipt_ref.as_deref(), Some("promotion-receipt://msg-mt008-001"));
+        assert_eq!(first.proposal_ref.as_deref(), Some("proposal://mt008/msg-mt008-001"));
+        assert_eq!(first.crdt_update_ref.as_deref(), Some(crdt.update_ref.as_str()));
+        assert_eq!(first.crdt_base_snapshot_ref.as_deref(), Some(crdt.base_snapshot_ref.as_str()));
+        assert_eq!(first.crdt_state_vector.as_deref(), Some(crdt.state_vector.as_str()));
+        assert_eq!(first.crdt_proposal_ref.as_deref(), Some(crdt.proposal_ref.as_str()));
+        assert_eq!(first.recovery_hint_ref.as_deref(), Some("usermanual://dexterity/diagnostics#message"));
+        assert_eq!(first.loom_ref.as_deref(), Some("loom://run-mt008-diag/msg-mt008-001"));
+        assert_eq!(first.fems_ref.as_deref(), Some("fems://run-mt008-diag/msg-mt008-001"));
+
+        assert_eq!(projection.diagnostic_tiers.len(), 3);
+        assert!(projection.diagnostic_tiers.iter().any(|tier| tier.tier == "flight_recorder" && tier.state == "wired"));
+        assert_eq!(projection.mt_runtime_statuses.len(), 1);
+        assert_eq!(projection.mt_runtime_statuses[0].micro_task_id, "MT-008");
+    }
+
+    fn assert_routing_executions(projection: &ModelLaneDiagnosticsProjection) {
+        assert_eq!(projection.routing_executions.len(), 3);
+        let execution = |id: &str| projection.routing_executions.iter().find(|row| row.execution_id == id)
+            .unwrap_or_else(|| panic!("execution {id} is projected"));
+        let stage_of = |id: &str, stage_id: &str| execution(id).stages.iter().find(|stage| stage.stage_id == stage_id)
+            .unwrap_or_else(|| panic!("stage {stage_id} of {id} is projected"));
+
+        let failed = execution(FAILED);
+        assert_eq!(failed.status, "failed");
+        // The execution has one fixed reason for every failed stage. The stage itself names the authority.
+        assert!(failed.failure_reason.is_some());
+        let refused = stage_of(FAILED, VERDICT_STAGE);
+        assert_eq!(refused.state, "failed");
+        assert!(refused.detail.as_deref().is_some_and(|detail| detail.contains("authority")), "{refused:?}");
+
+        let cancelled = execution(CANCELLED);
+        assert_eq!(cancelled.status, "cancelled");
+        assert_eq!(cancelled.cancel_reason.as_deref(), Some(CANCEL_REASON));
+        assert!(cancelled.stages.iter()
+            .all(|stage| stage.outbox.status == "acked" || stage.outbox.status == "cancelled"));
+
+        let routing = execution(AWAITING);
+        assert_eq!(routing.status, "awaiting_authority");
+        assert!(routing.revision >= 4);
+        assert!(routing.failure_reason.is_none());
+        assert!(routing.cancel_reason.is_none());
+        assert_eq!(routing.validator_authority_ref.as_deref(), Some(VALIDATOR_REF));
+        let candidate = stage_of(AWAITING, CANDIDATE_STAGE);
+        assert_eq!(candidate.state, "succeeded");
+        assert_eq!(candidate.outbox.status, "acked");
+        assert!(candidate.output_ref.is_some());
+        assert!(candidate.output_message_ref.is_some());
+        assert!(candidate.output_sha256.is_some());
+        let verdict = stage_of(AWAITING, VERDICT_STAGE);
+        assert_eq!(verdict.state, "awaiting_authority");
+        assert_eq!(verdict.dependency_stage_ids, vec![CANDIDATE_STAGE]);
+        assert_eq!(verdict.outbox.status, "claimed");
+        assert_eq!(verdict.outbox.lease_owner, verdict.lease_owner);
+        assert_eq!(verdict.outbox.fencing_token, verdict.fencing_token);
+        assert_eq!(verdict.outbox.lease_expires_at_unix_ms, verdict.lease_expires_at_unix_ms);
+        assert!(verdict.authority_request_message_ref.is_some());
+        assert!(verdict.authority_ref.is_some());
+    }
+
+    fn assert_identity_labels(wire: &Value, model_id: &str, catalog: &ModelCatalog) {
+        let known = wire["lanes"].as_array().and_then(|lanes| lanes.iter().find(|lane| lane["lane_id"] == KNOWN_LANE))
+            .expect("serialized known-model lane");
+        assert_eq!(known["model_id"], model_id);
+        assert_eq!(known["model_display_name"], "mt014-diagnostics-base");
+        assert_eq!(known["model_stable_anchor"], MODEL_SHA256);
+        let (cloud, reason) = diagnostics_model_identity_label("cloud_model", "cloud", "openai", Some("gpt-4o-mini"),
+            None, Some(catalog));
+        assert_eq!(cloud, "openai / gpt-4o-mini");
+        assert!(reason.is_none());
+        let (subagent, reason) = diagnostics_model_identity_label("subagent", "subagent", "subagent",
+            Some("subagent://coder"), None, Some(catalog));
+        assert_eq!(subagent, "subagent / subagent://coder");
+        assert!(reason.is_none());
+    }
+
+    /// The diagnostics routes behind another workspace selection of the host.
+    fn mounted_for(state: &AppState, exact: ExactResourceScopeAttribution) -> Router {
+        handshake_core::api::diagnostics::routes(state.clone())
+            .layer(Extension(ProductLocalResourceScope::from_exact(exact).expect("complete host selection")))
+    }
+
+    /// Nobody can select another owner or workspace, also not while the owner reads.
+    async fn assert_scope_is_bound_to_the_login(fixture: &DiagnosticsFixture, state: &AppState, scope: &Value) {
+        let router = fixture.diagnostics_router();
+        let exact = exact_scope(fixture);
+        let get = |router: Router, assertion: Option<(&'static str, String)>| async move {
+            send(fixture, &router, "GET", BY_ID, Value::Null, assertion).await
+        };
+        let own_owner = ("x-handshake-owner-account", exact.owner_account_id.as_uuid().to_string());
+        let foreign_owner = ("x-handshake-owner-account", OwnerAccountId::mint().as_uuid().to_string());
+        let foreign_workspace = ("x-handshake-workspace", "workspace-mt008-foreign".to_owned());
+        let mut elsewhere = exact.clone();
+        elsewhere.workspace_id = WorkspaceScopeRef::new("workspace-mt008-foreign").expect("foreign workspace");
+        let elsewhere = mounted_for(state, elsewhere);
+
+        let (status, text) = get(router.clone(), Some(own_owner)).await;
+        assert_eq!(status, StatusCode::OK, "the own account may be named: {text}");
+        let (own, owner, workspace, selection) = tokio::join!(
+            get(router.clone(), None),
+            get(router.clone(), Some(foreign_owner)),
+            get(router.clone(), Some(foreign_workspace)),
+            get(elsewhere, None),
+        );
+        assert_eq!(own.0, StatusCode::OK, "{}", own.1);
+        assert_eq!(&parsed(&own.1)["resource_scope"], scope,
+            "concurrent foreign reads cannot change the authorized privacy-safe scope commitment");
+        assert_public_scope_fingerprints(&parsed(&own.1),
+            fixture.authenticated.as_ref().expect("session").scope.as_ref().expect("workspace"));
+        for (dimension, (status, text)) in
+            [("owner header", owner), ("workspace header", workspace), ("mounted workspace", selection)] {
+            assert_eq!(status, StatusCode::FORBIDDEN, "foreign {dimension}: {text}");
+            assert!(parsed(&text).get("run").is_none(), "foreign {dimension}");
+            assert_no_leak(&text, dimension);
+        }
+
+        // The other four dimensions come from the login alone. A host selection that differs in one of them gives
+        // the login its own rows under its own scope.
+        let mut mounts = std::array::from_fn::<_, 4, _>(|_| exact.clone());
+        mounts[0].owner_account_id = OwnerAccountId::mint();
+        mounts[1].actor_principal_id = ActorPrincipalId::mint();
+        mounts[2].authenticated_session_id = AuthenticatedSessionRef::mint();
+        mounts[3].access_space_id = AccessSpaceRef::mint();
+        for mount in mounts {
+            let (status, text) = get(mounted_for(state, mount), None).await;
+            assert_eq!(status, StatusCode::OK, "{text}");
+            assert_eq!(&parsed(&text)["resource_scope"], scope, "the scope is that of the login");
+        }
+    }
+
+    /// A store of another owner, actor, session, access space or workspace finds nothing, alone and beside the owner.
+    async fn assert_five_foreign_stores_find_nothing(fixture: &DiagnosticsFixture) {
+        let own = fixture.authenticated.as_ref().expect("session").scope.as_ref().expect("workspace");
+        let mut scopes = std::array::from_fn::<_, 5, _>(|_| own.clone());
+        scopes[0].owner_account_id = OwnerAccountId::mint();
+        scopes[1].actor_principal_id = ActorPrincipalId::mint();
+        scopes[2].authenticated_session = Some(AuthenticatedSessionRef::mint());
+        scopes[3].access_space = Some(AccessSpaceRef::mint());
+        scopes[4].workspace = Some(WorkspaceScopeRef::new("workspace-mt008-foreign").expect("foreign workspace"));
+        let store = fixture.model_lane_store();
+        let before = signed_in(fixture, ResourceAction::Read, "diagnostics.read", store.diagnostics_projection(RUN)).await
+            .expect("the owner reads the run");
+        for scope in scopes {
+            let foreign = ModelLaneStore::new_scoped_with_lifecycle(fixture.isolated.storage().clone(), scope,
+                fixture.isolated.storage().resource_access_lifecycle());
+            let (authorized, denied) = tokio::join!(
+                signed_in(fixture, ResourceAction::Read, "diagnostics.read", store.diagnostics_projection(RUN)),
+                signed_in(fixture, ResourceAction::Read, "diagnostics.read", foreign.diagnostics_projection(RUN)),
+            );
+            assert_eq!(authorized.expect("the owner reads beside a foreign store"), before);
+            assert_scope_denial(denied);
+            assert_scope_denial(signed_in(fixture, ResourceAction::Read, "diagnostics.read",
+                foreign.latest_diagnostics_projection()).await);
+        }
+    }
+
+    /// Changes one stored value as the store owner, expects the typed integrity failure, and restores the value.
+    async fn assert_tamper_fails_closed(
+        fixture: &DiagnosticsFixture, table: &str, key: (&str, &str), column: &str,
+        change: impl Fn(&Value) -> (TestMutationValue, TestMutationValue), detail: Option<&str>,
+    ) {
+        let storage = fixture.isolated.storage();
+        let inspector = storage.test_inspector();
+        let table = inspector.table_selector(table).await.expect("select the authority table");
+        let field = |name: &str| table.field(name).expect("cataloged field");
+        let rows = inspector.project(&table, &[field(column)],
+            RowFilter::FieldEquals { field: field(key.0), value: key.1.into() }).await.expect("read the stored row");
+        let [row] = rows.as_slice() else { panic!("one row {key:?}: {}", rows.len()) };
+        let record_id = row.record_id.key_string().expect("text key");
+        let (tampered, original) = change(&row.values[column]);
+
+        storage.test_mutator().update_row(&table, record_id, &[TestFieldMutation::new(field(column), tampered)]).await
+            .expect("tamper the stored lineage for the fail-closed proof");
+        let router = fixture.diagnostics_router();
+        let (status, text) = send(fixture, &router, "GET", BY_ID, Value::Null, None).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{column}: {text}");
+        let error = parsed(&text);
+        assert_eq!(error["error"], "MODEL_LANE_DIAGNOSTICS_INTEGRITY_FAILURE", "{column}: {text}");
+        assert!(error.get("run").is_none(), "{column}: no partial projection");
+        if let Some(detail) = detail {
+            assert!(string(&error, "detail").contains(detail), "{column}: {text}");
+        }
+
+        storage.test_mutator().update_row(&table, record_id, &[TestFieldMutation::new(field(column), original)]).await
+            .expect("restore the stored lineage");
+        let (status, text) = send(fixture, &router, "GET", BY_ID, Value::Null, None).await;
+        assert_eq!(status, StatusCode::OK, "{column}: the restored run is read again: {text}");
+    }
+
+    async fn assert_closed_store_is_an_outage(fixture: &mut DiagnosticsFixture) {
+        let (before, direct, latest) = {
+            let operation = fixture.authorized_operation(ResourceAction::Read, "diagnostics.read").await;
+            let store = fixture.model_lane_store();
+            let router = fixture.diagnostics_router();
+            let before = operation.run_with_configured_registry(fixture.capabilities.clone(),
+                store.diagnostics_projection(RUN)).await.expect("projection before the store is closed");
+            let direct = operation.run_with_configured_registry(fixture.capabilities.clone(), async {
+                fixture.isolated.storage().shutdown().await.expect("close the store after a genuine authorization");
+                store.latest_diagnostics_projection().await
+            }).await;
+            let latest = send(fixture, &router, "GET", LATEST, Value::Null, None).await;
+            (before, direct, latest)
+        };
+        // Open again before the first assertion: the clean-up of the fixture needs the store.
+        fixture.reopen().await;
+        assert!(matches!(direct, Err(ModelLaneError::Surreal(_)) | Err(ModelLaneError::Storage(_))),
+            "a closed store is a typed storage failure");
+        let (status, text) = latest;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{text}");
+        let error = parsed(&text);
+        // The login is checked first, and it needs the same store.
+        assert!(["MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE", "store_unavailable"].contains(&string(&error, "error")),
+            "{text}");
+        assert!(error.get("run").is_none(), "no partial projection");
+        assert_no_leak(&text, "closed store");
+        let store = fixture.model_lane_store();
+        let after = signed_in(fixture, ResourceAction::Read, "diagnostics.read", store.diagnostics_projection(RUN)).await
+            .expect("projection after the store is open again");
+        assert_eq!(after, before);
+    }
+
+    /// Returns the answer of the diagnostics route while one execution waits for its validator.
+    pub(super) async fn prove(fixture: &mut DiagnosticsFixture) -> Value {
+        fixture.authenticate_workspace().await;
+        let (model_id, first_catalog) = published_catalog(fixture, "models/mt014-diagnostics-model.gguf").await;
+        let (model_id, stale_model_id) = (model_id.to_string(), ModelId::new_v7().to_string());
+        let (source, crdt) = store_display_rows(fixture, &first_catalog, &model_id, &stale_model_id).await;
+        let routing = Routing::mount(fixture, &first_catalog).await;
+        run_executions(fixture, &routing, &source, &model_id).await;
+
+        // The same artifact under a new model id and at a new path: only its hash still names the model of the lane.
+        let (_, catalog) = published_catalog(fixture, "models/mt014-diagnostics-model-moved.gguf").await;
+        let mut state = fixture.app_state();
+        state.llm_client = Arc::new(CatalogClient {
+            inner: InMemoryLlmClient::new("mounted-diagnostics-proof".into()),
+            catalog: catalog.clone(),
+        });
+        fixture.activate_router(state.clone()).await;
+        let router = fixture.diagnostics_router();
+
+        let (status, text) = send(fixture, &router, "GET", BY_ID, Value::Null, None).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let wire = parsed(&text);
+        assert_public_scope_fingerprints(&wire,
+            fixture.authenticated.as_ref().expect("session").scope.as_ref().expect("workspace"));
+        assert_eq!(wire["resource_scope"].as_object().expect("typed privacy-safe scope").len(), 7,
+            "the privacy-safe scope has no raw-id fields");
+        let projection: ModelLaneDiagnosticsProjection =
+            serde_json::from_value(wire.clone()).expect("typed diagnostics projection");
+        assert_run_and_lanes(&projection, &model_id, &stale_model_id);
+        assert_messages_and_status(&projection, &source, &crdt);
+        assert_routing_executions(&projection);
+        assert_identity_labels(&wire, &model_id, &catalog);
+        assert_projection_matches_event_ledger(fixture, &projection).await;
+
+        // The store gives the same rows as the route. The routing rows are left out: the waiting stage renews its lease.
+        let store = fixture.model_lane_store();
+        let stored = signed_in(fixture, ResourceAction::Read, "diagnostics.read",
+            store.diagnostics_projection_with_model_catalog(RUN, Some(catalog.as_ref()))).await
+            .expect("projection of the stored rows");
+        assert_eq!(
+            (&stored.run, &stored.lanes, &stored.messages, &stored.diagnostic_tiers, &stored.mt_runtime_statuses),
+            (&projection.run, &projection.lanes, &projection.messages, &projection.diagnostic_tiers,
+                &projection.mt_runtime_statuses),
+        );
+        assert_routing_executions(&stored);
+        let latest = signed_in(fixture, ResourceAction::Read, "diagnostics.read",
+            store.latest_diagnostics_projection_with_model_catalog(Some(catalog.as_ref()))).await
+            .expect("the newest run of the owner");
+        assert_eq!(latest.run.run_id, RUN);
+        let (status, text) = send(fixture, &router, "GET", LATEST, Value::Null, None).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(parsed(&text)["run"]["run_id"], RUN);
+        assert_scope_is_bound_to_the_login(fixture, &state, &wire["resource_scope"]).await;
+
+        // The projection is captured. From here on no lease may be renewed between two reads.
+        routing.cancel(fixture, AWAITING, "the projection is captured").await;
+        routing.retire().await;
+
+        let (status, text) = send(fixture, &router, "GET", "/swarm/model-lanes/diagnostics/run-does-not-exist",
+            Value::Null, Some(("x-handshake-owner-account",
+                exact_scope(fixture).owner_account_id.as_uuid().to_string()))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{text}");
+        let error = parsed(&text);
+        assert_eq!(error["error"], "MODEL_LANE_DIAGNOSTICS_NOT_FOUND");
+        assert!(!string(&error, "detail").contains("run-does-not-exist"),
+            "the detail must not name the run, or absence and denial stop being one answer: {text}");
+
+        assert_tamper_fails_closed(fixture, "model_lane_routing_outbox",
+            ("command_id", "routing-command:execution-mt017-diagnostics-awaiting:validator-verdict:1"),
+            "event_ledger_seq", |stored| {
+                let stored = stored.as_i64().expect("stored event sequence");
+                (TestMutationValue::i64(stored + 1_000_000), TestMutationValue::i64(stored))
+            }, Some("routing outbox")).await;
+        assert_tamper_fails_closed(fixture, "model_lane_authority", ("aggregate_id", KNOWN_LANE), "record_json",
+            |stored| {
+                let stored = stored.as_str().expect("stored lane");
+                let mut lane = parsed(stored);
+                assert_eq!(lane["role"], "implementer");
+                lane["role"] = "tampered-role".into();
+                (TestMutationValue::string(lane.to_string()), TestMutationValue::string(stored))
+            }, None).await;
+
+        assert_five_foreign_stores_find_nothing(fixture).await;
+        // The store can only be closed when no other handle is left.
+        drop((router, store, state));
+        assert_genuine_foreign_run_http_denial(fixture, RUN).await;
+        assert_closed_store_is_an_outage(fixture).await;
+        wire
     }
 }
 
