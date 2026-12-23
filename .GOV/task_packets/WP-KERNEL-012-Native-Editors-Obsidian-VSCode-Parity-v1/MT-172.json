@@ -53682,5 +53682,15 @@
       "diagnostic_tier_posture alone says missing for a damaged tier"
     ],
     "expected_red": "assert_lineage_tamper_fails_without_partial_projection probably fails because the ledger refuses updates by a signed-in user; being read"
+  },
+  "host_lead_20261223_desktop_app_causes": {
+    "recorded_at_utc": "2026-12-23T07:12:44.903101+00:00",
+    "found_by": "a6addd25ecae27ab8, independent of the author",
+    "basis": "source reading and text checks only",
+    "at_00caecea": "the app source fitted the core, program and tests; its Cargo.lock was already out of date, so no locked build was possible",
+    "ten_compile_faults": "34fb6f34",
+    "refused_start": "6f67873b (N1), which switched the launch contract on without the app",
+    "decision": "both count as losses of MT-172 and block; N1 stays switched on; leaving the start refused would need the Operator",
+    "next": "158 for the compile faults, design 159 for the outbox scope and the start"
   }
 }
