@@ -21,8 +21,8 @@ use uuid::Uuid;
 
 use crate::model_runtime::{
     decode_warm_agent_frame, encode_warm_agent_frame, WarmAgentFrameStream,
-    WarmAgentGenerateRequest, WarmAgentGuestFrame, WarmAgentHostFrame, WarmAgentTransport,
-    WarmVmTransportError, WARM_AGENT_MAX_FRAME_BYTES,
+    WarmAgentGenerateRequest, WarmAgentGuestFrame, WarmAgentHostFrame, WarmAgentProtocolError,
+    WarmAgentTransport, WarmVmTransportError, WARM_AGENT_MAX_FRAME_BYTES,
 };
 use crate::sandbox::handshake_native::process_creation_time_100ns;
 use crate::sandbox::wsl2_podman::wsl_detection::default_wsl_exe;
@@ -4935,25 +4935,14 @@ sock.connect(path)
 sock.setblocking(False)
 
 buf = b""
-seen = []
 wanted_ready = b"HSK-AGENT-READY "
 wanted_done = ("HSK-EXEC-DONE " + request_id + " ").encode("utf-8")
 wanted_error = ("HSK-AGENT-ERROR " + request_id + " ").encode("utf-8")
 
-def remember(stage, line):
-    if len(seen) < 12:
-        seen.append(stage + ":" + repr(line[:220]))
-
-def debug_preview():
-    tail = repr(buf[-220:])
-    if seen:
-        return " seen=" + " | ".join(seen) + " tail=" + tail
-    return " seen=<none> tail=" + tail
-
 try:
     sock.sendall(payload)
 except OSError as error:
-    sys.stderr.write("failed to send guest channel request for " + request_id + ": " + str(error) + "\n")
+    sys.stderr.write(str(error.errno) + "\n")
     sys.exit(126)
 
 while time.monotonic() < deadline:
@@ -4970,16 +4959,41 @@ while time.monotonic() < deadline:
         sys.exit(125)
     while b"\n" in buf:
         line, buf = buf.split(b"\n", 1)
-        remember("response", line)
         if line.startswith(wanted_ready):
             continue
         if line.startswith(wanted_done) or line.startswith(wanted_error):
             sys.stdout.buffer.write(line + b"\n")
             sys.exit(0)
 
-sys.stderr.write("timed out waiting for guest channel response for " + request_id + debug_preview() + "\n")
+sys.stderr.write("timed out waiting for guest channel response for " + request_id + "\n")
 sys.exit(124)
 "#;
+
+/// What the bridge writes before it ends with 125.
+const SERIAL_REQUEST_TOO_LARGE: &str = "guest channel request exceeded max frame bytes";
+const SERIAL_ANSWER_TOO_LARGE: &str = "guest channel response exceeded max frame bytes";
+
+/// The bridge ended without an answer. Its own exit codes get a fixed cause, so that no text of the guest or of
+/// the command can come along; a failed send adds the number of its system error. Any other code is
+/// a failure of Python or WSL itself, whose text says what is wrong.
+fn serial_bridge_failed(output: &CliOutput) -> SandboxAdapterError {
+    let stderr = output.stderr_text();
+    let cause = match output.exit_code {
+        124 => "no answer before the timeout or the end of the channel".to_string(),
+        125 if stderr.contains(SERIAL_REQUEST_TOO_LARGE) => "the request is too large".to_string(),
+        125 if stderr.contains(SERIAL_ANSWER_TOO_LARGE) => "the answer is too large".to_string(),
+        125 => "the request or the answer is too large".to_string(),
+        126 => match stderr.lines().last().map(str::parse::<i32>) {
+            Some(Ok(errno)) => format!("the request could not be sent, error {errno}"),
+            _ => "the request could not be sent".to_string(),
+        },
+        _ => stderr,
+    };
+    spawn_failed(format!(
+        "persistent guest channel bridge failed (exit {}): {cause}",
+        output.exit_code
+    ))
+}
 
 async fn run_serial_agent_rpc(
     config: &CloudHypervisorConfig,
@@ -5011,11 +5025,7 @@ async fn run_serial_agent_rpc(
     )
     .await?;
     if output.exit_code != 0 {
-        return Err(spawn_failed(format!(
-            "persistent guest channel bridge failed (exit {}): {}",
-            output.exit_code,
-            output.stderr_text()
-        )));
+        return Err(serial_bridge_failed(&output));
     }
     let line = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if line.is_empty() {
@@ -5134,7 +5144,7 @@ impl WarmAgentTransport for CloudHypervisorSerialWarmAgentTransport {
                 }
                 Err(_) => continue,
             };
-            let frame = match decode_first_warm_frame(&line) {
+            let frame = match decode_warm_line(&line) {
                 Ok(frame) => frame,
                 Err(error) => {
                     let stderr_text = bridge.kill_and_stderr().await;
@@ -5395,7 +5405,7 @@ async fn run_warm_serial_agent_stream(task: WarmSerialStreamTask) {
             }
             Err(_) => continue,
         };
-        match decode_warm_agent_frame::<WarmAgentGuestFrame>(&line) {
+        match decode_warm_line(&line) {
             Ok(frame) => {
                 saw_guest_frame = true;
                 let terminal = matches!(frame, WarmAgentGuestFrame::Complete { .. })
@@ -5430,8 +5440,17 @@ async fn run_warm_serial_agent_stream(task: WarmSerialStreamTask) {
     }
 }
 
-fn decode_first_warm_frame(line: &str) -> Result<WarmAgentGuestFrame, WarmVmTransportError> {
-    decode_warm_agent_frame::<WarmAgentGuestFrame>(line).map_err(WarmVmTransportError::Protocol)
+/// The frame in a line of the guest, or why there is none. A JSON error can quote the line, so it is not passed on.
+fn decode_warm_line(line: &str) -> Result<WarmAgentGuestFrame, String> {
+    decode_warm_agent_frame(line).map_err(|error| match error {
+        WarmAgentProtocolError::Json(_) => {
+            match serde_json::from_str::<serde::de::IgnoredAny>(line) {
+                Ok(_) => "the line is JSON but no known frame".to_string(),
+                Err(error) => format!("the line is not JSON, error at column {}", error.column()),
+            }
+        }
+        error => error.to_string(),
+    })
 }
 
 fn warm_agent_cancel_path(vm_root: &str, request_id: &str) -> String {
@@ -5487,6 +5506,13 @@ sock.setblocking(False)
 send_lock = threading.Lock()
 cancel_lock = threading.Lock()
 cancel_state = {"request_id": None, "cancel_path": None, "sent": False}
+
+# The guest writes the type, and stderr can end up in an error.
+RESPONSE_TYPES = ("ready", "token", "complete", "error", "heartbeat")
+
+def response_type(frame):
+    kind = frame.get("type")
+    return kind if kind in RESPONSE_TYPES else "<unknown>"
 
 def bridge_log(message):
     sys.stderr.write("warm-agent bridge: " + message + "\n")
@@ -5625,7 +5651,7 @@ while True:
         if not suppress_response:
             try:
                 frame = json.loads(line.decode("utf-8"))
-                bridge_log("response type=" + str(frame.get("type")))
+                bridge_log("response type=" + response_type(frame))
             except Exception:
                 bridge_log("response type=<decode-failed>")
         clear_cancel_if_terminal(line)
@@ -9120,6 +9146,141 @@ done
         assert!(SERIAL_AGENT_BRIDGE_PY.contains("len(payload) > MAX_FRAME_BYTES"));
         assert!(SERIAL_AGENT_BRIDGE_PY.contains("len(buf) > MAX_FRAME_BYTES"));
         assert!(SERIAL_AGENT_BRIDGE_PY.contains("guest channel response exceeded max frame bytes"));
+    }
+
+    #[test]
+    fn a_failed_serial_bridge_names_its_cause_without_text_of_the_guest() {
+        const OUTPUT: &str = "a private answer";
+        let failed = |exit_code| {
+            serial_bridge_failed(&CliOutput {
+                exit_code,
+                stdout: Bytes::new(),
+                stderr: Bytes::from(format!("seen=response:{OUTPUT}")),
+                duration_ms: 1,
+            })
+            .to_string()
+        };
+        for (exit_code, cause) in [
+            (124, "no answer before the timeout"),
+            (125, "too large"),
+            (126, "could not be sent"),
+        ] {
+            let error = failed(exit_code);
+            assert!(error.contains(&format!("(exit {exit_code})")), "{error}");
+            assert!(error.contains(cause), "{error}");
+            assert!(!error.contains(OUTPUT), "{error}");
+            assert!(
+                SERIAL_AGENT_BRIDGE_PY.contains(&format!("sys.exit({exit_code})")),
+                "the bridge ends with {exit_code}"
+            );
+        }
+
+        for (written, cause) in [
+            (SERIAL_REQUEST_TOO_LARGE, "the request is too large"),
+            (SERIAL_ANSWER_TOO_LARGE, "the answer is too large"),
+        ] {
+            assert!(SERIAL_AGENT_BRIDGE_PY.contains(written), "{written}");
+            let error = serial_bridge_failed(&CliOutput {
+                exit_code: 125,
+                stdout: Bytes::new(),
+                stderr: Bytes::from(format!("{written} for request-1 {OUTPUT}")),
+                duration_ms: 1,
+            })
+            .to_string();
+            assert!(error.ends_with(&format!("(exit 125): {cause}")), "{error}");
+        }
+
+        // A failed send adds the number of its system error, and nothing that is not a number.
+        for (stderr, cause) in [
+            ("32\n".to_string(), "could not be sent, error 32"),
+            (format!("{OUTPUT}\n32\n"), "could not be sent, error 32"),
+            ("None\n".to_string(), "could not be sent"),
+            (format!("32 {OUTPUT}\n"), "could not be sent"),
+            (String::new(), "could not be sent"),
+        ] {
+            let error = serial_bridge_failed(&CliOutput {
+                exit_code: 126,
+                stdout: Bytes::new(),
+                stderr: Bytes::from(stderr),
+                duration_ms: 1,
+            })
+            .to_string();
+            assert!(error.contains(cause), "{error}");
+            assert_eq!(
+                error.contains(", error"),
+                cause.contains(", error"),
+                "{error}"
+            );
+            assert!(
+                !error.contains(OUTPUT) && !error.contains("None"),
+                "{error}"
+            );
+        }
+        assert!(SERIAL_AGENT_BRIDGE_PY.contains("sys.stderr.write(str(error.errno) + \"\\n\")"));
+
+        // Without Python there is no bridge, and only the text of WSL says so.
+        let error = serial_bridge_failed(&CliOutput {
+            exit_code: 1,
+            stdout: Bytes::new(),
+            stderr: Bytes::from("execvpe(python3) failed: No such file or directory"),
+            duration_ms: 1,
+        })
+        .to_string();
+        assert!(
+            error.contains("(exit 1): execvpe(python3) failed"),
+            "{error}"
+        );
+
+        // The bridge itself writes nothing that it read.
+        for line in SERIAL_AGENT_BRIDGE_PY.lines() {
+            if line.contains("sys.stderr") {
+                assert!(!line.contains("buf") && !line.contains("preview"), "{line}");
+            }
+        }
+        assert!(!SERIAL_AGENT_BRIDGE_PY.contains("repr("));
+    }
+
+    #[test]
+    fn a_warm_line_that_is_no_frame_is_not_quoted() {
+        const TEXT: &str = "a private answer";
+        for (line, cause) in [
+            (format!("{{\"type\":\"{TEXT}\"}}"), "no known frame"),
+            (
+                format!("{{\"type\":\"token\",\"request_id\":\"r\",\"token_id\":\"{TEXT}\",\"text\":\"\"}}"),
+                "no known frame",
+            ),
+            (TEXT.to_string(), "not JSON, error at column 1"),
+            (
+                "x".repeat(WARM_AGENT_MAX_FRAME_BYTES + 1),
+                "exceeds max size",
+            ),
+        ] {
+            let error = decode_warm_line(&line).expect_err("no frame");
+            assert!(error.contains(cause), "{error}");
+            assert!(!error.contains(TEXT), "{error}");
+        }
+        decode_warm_line("{\"type\":\"heartbeat\",\"request_id\":null}").expect("a frame");
+    }
+
+    #[test]
+    fn the_warm_bridge_logs_only_known_types_of_the_guest() {
+        let script = WARM_AGENT_PERSISTENT_SERIAL_BRIDGE_PY;
+        assert!(script.contains(
+            "RESPONSE_TYPES = (\"ready\", \"token\", \"complete\", \"error\", \"heartbeat\")"
+        ));
+        assert!(script.contains("return kind if kind in RESPONSE_TYPES else \"<unknown>\""));
+        let logged: Vec<&str> = script
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("bridge_log(\"response"))
+            .collect();
+        assert_eq!(
+            logged,
+            [
+                "bridge_log(\"response type=\" + response_type(frame))",
+                "bridge_log(\"response type=<decode-failed>\")",
+            ]
+        );
     }
 
     #[test]
