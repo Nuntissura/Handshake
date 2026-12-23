@@ -668,8 +668,43 @@ fn watcher_admission_controller_error() -> SurrealStorageError {
     }
 }
 
+/// The record of one admission. Its operation id stays taken in both states.
+enum WatcherAdmissionEntry {
+    /// The transaction can still commit, or nobody knows whether it did. This entry holds the authority publication lock.
+    Open(Arc<WatcherAdmissionController>),
+    /// The end is known. Neither the captured rights nor the lock are kept.
+    Ended(EndedWatcherAdmission),
+}
+
+struct EndedWatcherAdmission {
+    scope: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    watcher_id: uuid::Uuid,
+    purpose: WatcherAdmissionPurpose,
+    committed: bool,
+    /// The permit is written before the transaction and outside it, so it may stand although nothing committed.
+    permit_sent: bool,
+}
+
+/// The request of one admission before its transaction has a worker. If it ends there, nothing was sent to the engine.
+struct UnstartedWatcherAdmission {
+    storage: SurrealStorage,
+    admission: Arc<WatcherAdmissionController>,
+}
+
+impl Drop for UnstartedWatcherAdmission {
+    fn drop(&mut self) {
+        if !self.admission.worker_started.load(Ordering::Acquire) {
+            self.storage.close_watcher_admission(&self.admission, false);
+        }
+    }
+}
+
 struct WatcherAdmissionController {
     prepared: Arc<PalmistryWatcherPreparedAdmission>,
+    /// From here on the worker of the transaction reports the end, not the request.
+    worker_started: AtomicBool,
+    /// The installation of the permit was sent. Not read from `stage`, which a repeated request overwrites.
+    permit_sent: AtomicBool,
     state: Mutex<WatcherAdmissionControllerState>,
 }
 
@@ -700,6 +735,8 @@ impl WatcherAdmissionController {
         }
         Ok(Arc::new(Self {
             prepared,
+            worker_started: AtomicBool::new(false),
+            permit_sent: AtomicBool::new(false),
             state: Mutex::new(WatcherAdmissionControllerState {
                 phase: WatcherAdmissionControllerPhase::Prepared,
                 stage: WatcherAdmissionStage::Prepared,
@@ -713,21 +750,35 @@ impl WatcherAdmissionController {
         }))
     }
 
-    async fn observe_settlement(&self, observed: ActualSettlement) {
+    async fn permit_installation_starts(&self) {
+        self.state.lock().await.stage = WatcherAdmissionStage::PermitInstall;
+        self.permit_sent.store(true, Ordering::Release);
+    }
+
+    /// Answers whether the transaction committed, or nothing while that is unknown.
+    async fn observe_settlement(&self, observed: ActualSettlement, without_effect: bool) -> Option<bool> {
         let mut state = self.state.lock().await;
-        let outcome = match observed {
-            ActualSettlement::CommitObserved => match state.callback_receipts.take() {
+        // The end came at the stage PermitInstall or PermitRead: nobody knows whether the permit was stored.
+        let permit_unknown = self.permit_sent.load(Ordering::Acquire) && state.installed_permit.is_none();
+        let (outcome, committed) = match observed {
+            ActualSettlement::CommitObserved => (match state.callback_receipts.take() {
                 Some(receipts) => WatcherAdmissionActualOutcome::Committed(receipts),
                 None => WatcherAdmissionActualOutcome::Uncertain,
-            },
-            ActualSettlement::CancelNoEffectObserved => WatcherAdmissionActualOutcome::CancelNoEffectObserved,
-            ActualSettlement::CallbackPanicRollbackObserved => WatcherAdmissionActualOutcome::CallbackPanicRollbackObserved,
-            _ => WatcherAdmissionActualOutcome::Uncertain,
+            }, Some(true)),
+            ActualSettlement::CancelNoEffectObserved =>
+                (WatcherAdmissionActualOutcome::CancelNoEffectObserved, Some(false)),
+            ActualSettlement::CallbackPanicRollbackObserved =>
+                (WatcherAdmissionActualOutcome::CallbackPanicRollbackObserved, Some(false)),
+            // ADOPT-030 and 038: uncertain, but the worker has ended and nothing committed, so the lock is given back.
+            _ if without_effect && permit_unknown => (WatcherAdmissionActualOutcome::Uncertain, Some(false)),
+            _ if without_effect => (WatcherAdmissionActualOutcome::CancelNoEffectObserved, Some(false)),
+            _ => (WatcherAdmissionActualOutcome::Uncertain, None),
         };
         state.phase = if matches!(&outcome, WatcherAdmissionActualOutcome::Uncertain) {
             WatcherAdmissionControllerPhase::Uncertain
         } else { WatcherAdmissionControllerPhase::Settled };
         state.actual_outcome = Some(outcome);
+        committed
     }
 
     async fn begin_issuance(&self) -> Result<(), SurrealPalmistryError> {
@@ -2947,7 +2998,7 @@ struct SurrealStorageInner {
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
     watcher_admission_configured: AtomicBool,
     watcher_admission_bootstrap_failure: StdMutex<Option<WatcherAdmissionBootstrapFailure>>,
-    watcher_admissions: StdMutex<BTreeMap<uuid::Uuid, Arc<WatcherAdmissionController>>>,
+    watcher_admissions: StdMutex<BTreeMap<uuid::Uuid, WatcherAdmissionEntry>>,
     resource_access_lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry,
     config: SurrealStorageConfig,
     client: RwLock<Option<SurrealClient>>,
@@ -3096,19 +3147,28 @@ impl SurrealStorage {
         }
         let registry = self.inner.watcher_admissions.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(controller) = registry.get(&operation_id) else { return Ok(inspection); };
-        let retained = controller.prepared.authorization().authority();
-        if retained.exact_scope() != authority.exact_scope()
-            || retained.watcher_id() != authority.watcher_id()
-            || controller.prepared.manifest().purpose() != purpose
-        {
+        let Some(entry) = registry.get(&operation_id) else { return Ok(inspection); };
+        let (scope, watcher_id, admitted, diagnostic) = match entry {
+            WatcherAdmissionEntry::Open(controller) => {
+                let retained = controller.prepared.authorization().authority();
+                (retained.exact_scope(), retained.watcher_id(), controller.prepared.manifest().purpose(),
+                    "same-operation admission controller exists; canonical receipt unavailable")
+            }
+            WatcherAdmissionEntry::Ended(ended) => (&ended.scope, ended.watcher_id, ended.purpose, if ended.committed {
+                "same-operation admission has committed; canonical receipt unavailable"
+            } else if ended.permit_sent {
+                "same-operation admission has ended without a commit; the permit may be installed"
+            } else {
+                "same-operation admission has ended without a commit"
+            }),
+        };
+        if scope != authority.exact_scope() || watcher_id != authority.watcher_id() || admitted != purpose {
             return Err(SurrealPalmistryError::PermissionDenied);
         }
         Ok(match inspection {
             WatcherAdmissionInspection::NoPriorRelevantAdmission =>
                 WatcherAdmissionInspection::ExistingReadOnly(PalmistryWatcherAdoptionResult::Uncertain {
-                    operation_id, canonical_receipt: None,
-                    diagnostic: "same-operation admission controller exists; canonical receipt unavailable".into(),
+                    operation_id, canonical_receipt: None, diagnostic: diagnostic.into(),
                 }),
             existing => existing,
         })
@@ -3127,8 +3187,167 @@ impl SurrealStorage {
         if !is_new {
             return self.reconcile_existing_watcher_admission(admission).await;
         }
+        let _unstarted = UnstartedWatcherAdmission { storage: self.clone(), admission: admission.clone() };
         admission.begin_issuance().await?;
         self.watcher_admission_transaction(admission).await
+    }
+
+    /// The worker of an admission has ended. While nobody knows whether its transaction committed, the entry and with it
+    /// the publication lock stay, and the background looks until it knows.
+    fn end_watcher_admission(&self, admission: &Arc<WatcherAdmissionController>, committed: Option<bool>) {
+        match committed {
+            Some(committed) => self.close_watcher_admission(admission, committed),
+            None => {
+                let operation_id = admission.prepared.operation_id();
+                tracing::error!(%operation_id, "watcher admission without an answer to its commit; looking for its end");
+                tokio::spawn(Self::look_for_watcher_admission_end(Arc::downgrade(&self.inner), operation_id));
+            }
+        }
+    }
+
+    /// Replaces the entry by a record without rights and without the publication lock.
+    fn close_watcher_admission(&self, admission: &Arc<WatcherAdmissionController>, committed: bool) {
+        let prepared = &admission.prepared;
+        let ended = EndedWatcherAdmission {
+            scope: prepared.authorization().exact_scope().clone(),
+            watcher_id: prepared.authorization().authority().watcher_id(),
+            purpose: prepared.manifest().purpose(),
+            committed,
+            permit_sent: admission.permit_sent.load(Ordering::Acquire),
+        };
+        let mut registry = self.inner.watcher_admissions.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(entry) = registry.get_mut(&prepared.operation_id()) else { return };
+        let same = match &*entry {
+            WatcherAdmissionEntry::Open(held) => Arc::ptr_eq(held, admission),
+            WatcherAdmissionEntry::Ended(_) => false,
+        };
+        if !same { return; }
+        let held = std::mem::replace(entry, WatcherAdmissionEntry::Ended(ended));
+        drop(registry);
+        drop(held);
+    }
+
+    /// Looks in the database whether an admission committed whose answer was lost. The engine has ended the commit before
+    /// the worker does, so one successful look is final; a look that fails is repeated. While the storage closes it does
+    /// not look and gives its handle of the engine back; a failed shutdown opens the storage again, a closed one ends it.
+    async fn look_for_watcher_admission_end(storage: std::sync::Weak<SurrealStorageInner>, operation_id: uuid::Uuid) {
+        const SHORTEST_WAIT: Duration = Duration::from_millis(250);
+        const LONGEST_WAIT: Duration = Duration::from_secs(30);
+        let mut wait = SHORTEST_WAIT;
+        let mut next_look = Instant::now();
+        loop {
+            {
+                let Some(inner) = storage.upgrade() else { return };
+                let storage = SurrealStorage { inner };
+                let admission = match storage.inner.watcher_admissions.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
+                {
+                    Some(WatcherAdmissionEntry::Open(admission)) => admission.clone(),
+                    _ => return,
+                };
+                if !storage.is_accepting_operations() {
+                    admission.state.lock().await.installer_client = None;
+                    if storage.is_closed().await { return; }
+                } else if Instant::now() >= next_look {
+                    match storage.watcher_admission_has_committed(operation_id).await {
+                        Ok(committed) => {
+                            storage.close_watcher_admission(&admission, committed);
+                            return;
+                        }
+                        Err(error) =>
+                            tracing::warn!(%operation_id, %error, "the end of a watcher admission is still unknown"),
+                    }
+                    next_look = Instant::now() + wait;
+                    wait = (wait * 2).min(LONGEST_WAIT);
+                }
+            }
+            tokio::time::sleep(SHORTEST_WAIT).await;
+        }
+    }
+
+    /// Reads as the system. All rows of an adoption stand in one transaction.
+    async fn watcher_admission_has_committed(&self, operation_id: uuid::Uuid) -> Result<bool, SurrealStorageError> {
+        #[cfg(test)]
+        if matches!(engine_fault(Some(operation_id)), Some(EngineFault::LostCommitAnswer { looks_fail: true, .. })) {
+            return Err(SurrealStorageError::Database(surrealdb::Error::internal("the look fails in this test".to_owned())));
+        }
+        #[derive(surrealdb::types::SurrealValue)]
+        struct Look { operation_id: uuid::Uuid }
+        self.with_transaction(move |transaction| Box::pin(async move {
+            let found: Vec<uuid::Uuid> = transaction.query_values_at(
+                "SELECT VALUE operation_id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id LIMIT 1;",
+                Look { operation_id }, 0).await?;
+            Ok::<_, SurrealStorageError>(!found.is_empty())
+        })).await
+    }
+
+    /// True while anything holds the publication lock.
+    #[cfg(test)]
+    pub(crate) fn authority_publication_lock_is_held(&self) -> bool {
+        self.inner.authority_publication_gate.clone().try_write_owned().is_err()
+    }
+
+    /// The entry of a new admission without a transaction. No test can bring a transaction to its commit without a real
+    /// watcher; `report_watcher_admission_end` reports the end that its worker would report.
+    #[cfg(test)]
+    pub(crate) fn open_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
+        let (_, is_new) = self.watcher_admission_controller(prepared).expect("the admission is valid");
+        assert!(is_new, "the operation is new");
+    }
+
+    /// The request of a new admission ends before its transaction has a worker.
+    #[cfg(test)]
+    pub(crate) fn leave_watcher_admission_unstarted(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
+        let (admission, _) = self.watcher_admission_controller(prepared).expect("the admission is valid");
+        drop(UnstartedWatcherAdmission { storage: self.clone(), admission });
+    }
+
+    /// `None`: the answer to the commit was lost.
+    #[cfg(test)]
+    pub(crate) async fn report_watcher_admission_end(&self, operation_id: uuid::Uuid, committed: Option<bool>) {
+        let admission = match self.inner.watcher_admissions.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
+        {
+            Some(WatcherAdmissionEntry::Open(admission)) => admission.clone(),
+            _ => panic!("the admission is open"),
+        };
+        let observed = match committed {
+            Some(true) => ActualSettlement::CommitObserved,
+            Some(false) => ActualSettlement::CancelNoEffectObserved,
+            None => ActualSettlement::Unobserved,
+        };
+        let committed = admission.observe_settlement(observed, false).await;
+        self.end_watcher_admission(&admission, committed);
+    }
+
+    /// The worker ends while it installs the permit, and the answer to the installation is lost.
+    #[cfg(test)]
+    pub(crate) async fn report_watcher_admission_end_at_permit_installation(&self, operation_id: uuid::Uuid) {
+        let admission = match self.inner.watcher_admissions.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
+        {
+            Some(WatcherAdmissionEntry::Open(admission)) => admission.clone(),
+            _ => panic!("the admission is open"),
+        };
+        admission.permit_installation_starts().await;
+        let committed = admission.observe_settlement(ActualSettlement::Unobserved, true).await;
+        assert_eq!(committed, Some(false), "nothing committed");
+        let state = admission.state.lock().await;
+        assert!(matches!(state.actual_outcome, Some(WatcherAdmissionActualOutcome::Uncertain)));
+        assert!(matches!(state.phase, WatcherAdmissionControllerPhase::Uncertain));
+        drop(state);
+        self.end_watcher_admission(&admission, committed);
+    }
+
+    /// `None`: there is no entry. `Some(None)`: it is open. Otherwise whether it committed.
+    #[cfg(test)]
+    pub(crate) fn watcher_admission_end(&self, operation_id: uuid::Uuid) -> Option<Option<bool>> {
+        self.inner.watcher_admissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&operation_id).map(|entry| match entry {
+                WatcherAdmissionEntry::Open(_) => None,
+                WatcherAdmissionEntry::Ended(ended) => Some(ended.committed),
+            })
     }
 
     async fn reconcile_existing_watcher_admission(
@@ -3244,7 +3463,7 @@ impl SurrealStorage {
             access: "palmistry_watcher_permit_installer".to_owned(),
             params: watcher_admission_signin_params(prepared, scope, credentials)?,
         }).await.map_err(|_| watcher_admission_controller_error())?;
-        admission.state.lock().await.stage = WatcherAdmissionStage::PermitInstall;
+        admission.permit_installation_starts().await;
         let response = installer.query(palmistry::WATCHER_PERMIT_INSTALL_SQL)
             .bind(surrealdb::types::SurrealValue::into_value(install_bindings))
             .await.map_err(|_| watcher_admission_controller_error())?;
@@ -3282,11 +3501,13 @@ impl SurrealStorage {
         match registry.entry(prepared.operation_id()) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 let controller = WatcherAdmissionController::new(prepared)?;
-                entry.insert(controller.clone());
+                entry.insert(WatcherAdmissionEntry::Open(controller.clone()));
                 Ok((controller, true))
             }
             std::collections::btree_map::Entry::Occupied(entry) => {
-                let controller = entry.get();
+                let WatcherAdmissionEntry::Open(controller) = entry.get() else {
+                    return Err(SurrealPalmistryError::PermissionDenied);
+                };
                 if controller.prepared.manifest().hash() != prepared.manifest().hash()
                     || controller.prepared.deadline().monotonic() != prepared.deadline().monotonic()
                     || controller.prepared.deadline().expires_at() != prepared.deadline().expires_at()
@@ -5028,7 +5249,11 @@ impl SurrealStorage {
         let worker_invocation = invocation.clone();
         let worker_settlement_mode = settlement_mode.clone();
         let worker_admission = match &invocation {
-            TransactionInvocation::WatcherAdmission { admission, .. } => Some(admission.clone()),
+            TransactionInvocation::WatcherAdmission { admission, .. } => {
+                // Nothing between here and the start of the worker waits or returns.
+                admission.worker_started.store(true, Ordering::Release);
+                Some(admission.clone())
+            }
             _ => None,
         };
         let operation_purpose = MODEL_LANE_OPERATION_PURPOSE.try_with(|purpose| *purpose).ok();
@@ -5361,17 +5586,19 @@ impl SurrealStorage {
                     })
                 })
                 .await;
-            if let Some(admission) = &worker_admission {
-                let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
-                admission.observe_settlement(observed).await;
-            }
             if let Err(error) = &result {
                 tracing::error!(error = %error, "embedded transaction controller failed");
             }
-            // An error that proves that nothing was written: the engine was never asked to commit (only that request
-            // makes it write, a failed cancel included), or it rejected the commit with a definite write conflict.
+            // An error that proves that the transaction wrote nothing: the engine was never asked to commit (only that
+            // request makes a transaction write, a failed cancel included), or it rejected the commit with a definite
+            // write conflict. It says nothing about the permit of a watcher admission, which is written before the begin.
             let without_effect = result.as_ref().err().is_some_and(|error|
                 !commit_submitted.load(Ordering::Acquire) || Self::is_definite_transaction_conflict(error));
+            if let Some(admission) = &worker_admission {
+                let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
+                let committed = admission.observe_settlement(observed, without_effect).await;
+                storage.end_watcher_admission(admission, committed);
+            }
             if let Some(operation_id) = settlement_id {
                 let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
                 let mut role_publication_ended = false;

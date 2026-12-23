@@ -344,25 +344,38 @@ pub struct PalmistryLaunchState {
 }
 
 // The state owner, not the HTTP future, retains the one operation and its actual task result.
+// It outlives the worker, so outside `holders` it keeps nothing that holds the authority publication lock.
 struct OwnedWatcherAdoption {
     request: PalmistryLaunchRequest,
-    authority: Arc<crate::storage::surreal::resource_authority::PalmistryWatcherAdoptionAuthority>,
-    authentication: AdoptionCallerAuthentication,
+    /// Who began the operation, for which resource and under which parent. A later read must be the same.
+    caller: AdoptionCaller,
+    resource_id: String,
+    workspace_parent: surrealdb::types::RecordId,
+    holders: Mutex<AdoptionLockHolders>,
     preparation: Mutex<AdoptionPreparation>,
     observed: Mutex<Option<Arc<CurrentWatcherOsObservation>>>,
-    recheck: Mutex<Option<Arc<dyn Fn() -> Result<(), String> + Send + Sync + 'static>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     original_monotonic: Instant,
     original_utc: chrono::DateTime<chrono::Utc>,
     budget: Mutex<Option<WatcherAdmissionBudget>>,
-    binding: Mutex<Option<Arc<NativeWatcherOwnerBinding>>>,
     deadline: Mutex<Option<WatcherAdmissionDeadline>>,
     issuance: Mutex<NativeWitnessIssuance>,
-    prepared: Mutex<Option<Arc<PalmistryWatcherPreparedAdmission>>>,
     verified_evidence: Mutex<Option<Arc<VerifiedWatcherChallenge>>>,
     outcome: Mutex<Option<Arc<crate::storage::surreal::PalmistryWatcherAdoptionResult>>>,
     publication: Mutex<Option<(PalmistryLaunchReceipt, SessionSigningSecret)>>,
     readback: Mutex<Option<WatcherAdmissionInspection>>,
+}
+
+/// Everything of an operation that holds the authority publication lock: while one of these lives, every logout and
+/// every revocation waits. Only the worker needs them; its guard drops them when it ends in any way.
+#[derive(Default)]
+struct AdoptionLockHolders {
+    authority: Option<Arc<PalmistryWatcherAdoptionAuthority>>,
+    binding: Option<Arc<NativeWatcherOwnerBinding>>,
+    /// Holds the binding.
+    recheck: Option<Arc<dyn Fn() -> Result<(), String> + Send + Sync + 'static>>,
+    /// While its transaction can still commit, the store holds a second one.
+    prepared: Option<Arc<PalmistryWatcherPreparedAdmission>>,
 }
 
 enum AdoptionPreparation {
@@ -370,7 +383,6 @@ enum AdoptionPreparation {
     Unknown,
     Verified {
         _observed: Arc<CurrentWatcherOsObservation>,
-        _recheck: Arc<dyn Fn() -> Result<(), String> + Send + Sync + 'static>,
         _evidence: Arc<VerifiedWatcherChallenge>,
     },
     Failed(String),
@@ -387,6 +399,9 @@ impl Drop for AdoptionPreparationGuard {
         if result_missing && matches!(&*preparation, AdoptionPreparation::Running | AdoptionPreparation::Verified { .. }) {
             *preparation = AdoptionPreparation::Unknown;
         }
+        drop(preparation);
+        let holders = std::mem::take(&mut *self.owner.holders.lock().unwrap_or_else(|e| e.into_inner()));
+        drop(holders);
     }
 }
 
@@ -517,10 +532,16 @@ fn issue_native_watcher_adoption_witness(
     authorization: &Arc<PalmistryWatcherAdmissionAuthorization>,
     deadline: &WatcherAdmissionDeadline,
 ) -> Result<NativeWatcherAdoptionWitness, NativeWitnessError> {
-    let binding = owner.binding.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref().cloned().ok_or(NativeWitnessError)?;
+    let (authority, binding, recheck) = {
+        let holders = owner.holders.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            holders.authority.clone().ok_or(NativeWitnessError)?,
+            holders.binding.clone().ok_or(NativeWitnessError)?,
+            holders.recheck.clone().ok_or(NativeWitnessError)?,
+        )
+    };
     if !Arc::ptr_eq(authorization, &binding.authorization)
-        || !Arc::ptr_eq(&owner.authority, &binding.authority)
+        || !Arc::ptr_eq(&authority, &binding.authority)
         || !same_launch_identity(&owner.request, &binding.request)
         || deadline.monotonic() != binding.monotonic
         || deadline.expires_at() != &binding.expires_at
@@ -535,11 +556,9 @@ fn issue_native_watcher_adoption_witness(
     };
     let observed = owner.observed.lock().unwrap_or_else(|e| e.into_inner())
         .as_ref().cloned().ok_or(NativeWitnessError)?;
-    let recheck = owner.recheck.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref().cloned().ok_or(NativeWitnessError)?;
     let witness = NativeWatcherAdoptionWitness { binding, observed, recheck, evidence };
     witness.recheck_native_continuity()?;
-    authorization.validate_binding(&owner.authority, deadline.expires_at())
+    authorization.validate_binding(&authority, deadline.expires_at())
         .map_err(|_| NativeWitnessError)?;
     let mut issuance = owner.issuance.lock().unwrap_or_else(|e| e.into_inner());
     match &*issuance {
@@ -935,16 +954,38 @@ impl IntoResponse for PalmistryLaunchError {
 
 struct AdoptionCallerAuthentication {
     token: String,
+    caller: AdoptionCaller,
+}
+/// The signed-in caller without its token.
+#[derive(Clone, PartialEq, Eq)]
+struct AdoptionCaller {
     channel: String,
     account: String,
     principal: String,
     session: String,
     space: String,
+    actor_id: String,
+    actor_kind: String,
+    principal_kind: String,
 }
 impl AdoptionCallerAuthentication {
+    fn new(
+        token: &str, channel: &str, context: crate::storage::surreal::local_accounts::LocalSessionContext,
+    ) -> Self {
+        Self {
+            token: token.to_owned(),
+            caller: AdoptionCaller {
+                channel: channel.to_owned(),
+                account: context.identity.account_id, principal: context.identity.principal_id,
+                session: context.session_id, space: context.identity.access_space_id,
+                actor_id: context.actor_id, actor_kind: context.actor_kind,
+                principal_kind: context.principal_kind,
+            },
+        }
+    }
     fn input(&self) -> crate::storage::surreal::resource_authority::RoleAuthorityAuthInput {
         crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
-            self.token.clone(), self.channel.clone(),
+            self.token.clone(), self.caller.channel.clone(),
         )
     }
 }
@@ -958,11 +999,35 @@ async fn adoption_credentials(
         .ok_or_else(PalmistryLaunchError::receipt_authentication_required)?;
     let context = state.receipt_storage.authenticate_local_session(token, &channel.binding_hash)
         .await.map_err(|_| PalmistryLaunchError::receipt_authentication_required())?;
-    Ok(AdoptionCallerAuthentication {
-        token: token.to_owned(), channel: channel.binding_hash,
-        account: context.identity.account_id, principal: context.identity.principal_id,
-        session: context.session_id, space: context.identity.access_space_id,
-    })
+    Ok(AdoptionCallerAuthentication::new(token, &channel.binding_hash, context))
+}
+/// Without an answer of the store nobody knows whether the right exists: a busy lock is not a missing right.
+fn adoption_authority_error(
+    error: crate::storage::surreal::resource_authority::ResourceAuthorityError,
+) -> PalmistryLaunchError {
+    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+    match error {
+        ResourceAuthorityError::Storage(SurrealStorageError::StatementTimeout { .. }
+            | SurrealStorageError::StatementBudgetExhausted { .. }
+            | SurrealStorageError::TransactionSettlementPending { .. }
+            | SurrealStorageError::Closed) =>
+            PalmistryLaunchError::unavailable("the rights for this watcher cannot be read now; try again"),
+        _ => PalmistryLaunchError::receipt_permission_denied(),
+    }
+}
+/// The rights of this caller for this watcher. Holds the authority publication lock as long as it lives.
+async fn capture_adoption_authority(
+    state: &PalmistryLaunchState, authentication: &AdoptionCallerAuthentication,
+    operation_id: Uuid, watcher_id: Uuid,
+) -> Result<Arc<PalmistryWatcherAdoptionAuthority>, PalmistryLaunchError> {
+    let registry = state.receipt_capability_registry.as_ref()
+        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
+    let parent = state.receipt_storage.canonical_watcher_workspace_parent(watcher_id)
+        .await.map_err(adoption_authority_error)?
+        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
+    state.receipt_storage.capture_palmistry_watcher_adoption_authority(
+        operation_id, registry, authentication.input(), watcher_id, parent,
+    ).await.map_err(adoption_authority_error)
 }
 fn adoption_receipt_json(
     receipt: &crate::storage::surreal::PalmistryWatcherAdoptionReceipt,
@@ -1028,7 +1093,7 @@ fn uncertain_adoption_value(request: &PalmistryLaunchRequest) -> serde_json::Val
         "adoption_operation_id": request.adoption_operation_id,
         "process_uuid": request.adopt_existing.as_ref().map(|adopt| adopt.process_uuid),
         "adoption_status": "UNCERTAIN", "receipt": null, "canonical_receipt": null,
-        "diagnostic": "original operation not positively settled; original custody retained",
+        "diagnostic": "original operation not positively settled; its operation id stays taken",
     })
 }
 fn uncertain_adoption_response(request: &PalmistryLaunchRequest) -> Response {
@@ -1038,20 +1103,26 @@ async fn read_owned_watcher_adoption(
     state: &PalmistryLaunchState, request: &PalmistryLaunchRequest,
     authentication: &AdoptionCallerAuthentication, owner: Arc<OwnedWatcherAdoption>,
 ) -> Result<Response, PalmistryLaunchError> {
-    if !same_launch_identity(&owner.request, request) {
+    if !same_launch_identity(&owner.request, request) || owner.caller != authentication.caller {
         return Err(PalmistryLaunchError::receipt_permission_denied());
     }
-    let registry = state.receipt_capability_registry.as_ref()
-        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
-    let read_authorization = state.receipt_storage.authorize_current_watcher_admission_read(
-        &owner.authority, registry, authentication.input(),
-    ).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
-    let inspection = state.receipt_storage.inspect_watcher_admission_read(
-        &read_authorization, request.adoption_operation_id.expect("validated operation"),
-        WatcherAdmissionPurpose::Adopt,
+    let operation_id = request.adoption_operation_id.expect("validated operation");
+    let watcher_id = validate_adopt_existing_shape(request)?.process_uuid;
+    // The rights of this request, not those of the one that began. They end with this request.
+    let authority = capture_adoption_authority(state, authentication, operation_id, watcher_id).await?;
+    if authority.record_user_scope().resource_id != owner.resource_id
+        || authority.workspace_parent().id != owner.workspace_parent
+    {
+        return Err(PalmistryLaunchError::receipt_permission_denied());
+    }
+    let inspection = state.receipt_storage.inspect_watcher_admission(
+        &authority, operation_id, WatcherAdmissionPurpose::Adopt,
     ).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
     *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(inspection);
-    owned_adoption_response(&owner)
+    let response = owned_adoption_response(&owner);
+    // The answer can carry the sealed secret: no logout finishes before it is built.
+    drop(authority);
+    response
 }
 async fn prepare_owned_watcher_adoption(
     state: &PalmistryLaunchState, headers: &HeaderMap, request: PalmistryLaunchRequest,
@@ -1081,14 +1152,7 @@ async fn prepare_owned_watcher_adoption(
     if let Some(owner) = existing {
         return read_owned_watcher_adoption(state, &request, &authentication, owner).await;
     }
-    let registry = state.receipt_capability_registry.as_ref()
-        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
-    let parent = state.receipt_storage.canonical_watcher_workspace_parent(watcher_id)
-        .await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?
-        .ok_or_else(PalmistryLaunchError::receipt_permission_denied)?;
-    let authority = state.receipt_storage.capture_palmistry_watcher_adoption_authority(
-        operation_id, registry, authentication.input(), watcher_id, parent,
-    ).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
+    let authority = capture_adoption_authority(state, &authentication, operation_id, watcher_id).await?;
     if intent == AdoptionIntent::Read {
         let inspection = state.receipt_storage.inspect_watcher_admission(
             &authority, operation_id, WatcherAdmissionPurpose::Adopt,
@@ -1103,31 +1167,62 @@ async fn prepare_owned_watcher_adoption(
     }
     let budget = state.receipt_storage.watcher_admission_operation_budget()
         .map_err(|_| PalmistryLaunchError::unavailable("native admission configuration unavailable"))?;
-    let original_monotonic = Instant::now();
-    let original_utc = chrono::Utc::now();
-    let owner = Arc::new(OwnedWatcherAdoption {
-        request, authority, authentication,
-        preparation: Mutex::new(AdoptionPreparation::Running),
-        observed: Mutex::new(None), recheck: Mutex::new(None), task: Mutex::new(None),
-        original_monotonic, original_utc, budget: Mutex::new(Some(budget)),
-        binding: Mutex::new(None), deadline: Mutex::new(None),
-        issuance: Mutex::new(NativeWitnessIssuance::Unissued),
-        prepared: Mutex::new(None), verified_evidence: Mutex::new(None),
-        outcome: Mutex::new(None), publication: Mutex::new(None), readback: Mutex::new(None),
-    });
+    let owner = Arc::new(OwnedWatcherAdoption::begin(
+        request, authentication.caller, Arc::clone(&authority), budget,
+    ));
     state.adoption_operations.lock().unwrap_or_else(|e| e.into_inner())
         .insert(operation_id, Arc::clone(&owner));
     let worker_owner = Arc::clone(&owner);
     let worker_state = state.clone();
+    spawn_adoption_worker(&owner, async move {
+        run_owned_watcher_admission(&worker_state, &worker_owner).await
+    });
+    let response = owned_adoption_response(&owner);
+    // The answer can carry the sealed secret: no logout finishes before it is built.
+    drop(authority);
+    response
+}
+
+impl OwnedWatcherAdoption {
+    /// The deadline of the operation counts from here.
+    fn begin(
+        request: PalmistryLaunchRequest, caller: AdoptionCaller,
+        authority: Arc<PalmistryWatcherAdoptionAuthority>, budget: WatcherAdmissionBudget,
+    ) -> Self {
+        Self {
+            request, caller,
+            resource_id: authority.record_user_scope().resource_id,
+            workspace_parent: authority.workspace_parent().id.clone(),
+            holders: Mutex::new(AdoptionLockHolders { authority: Some(authority), ..Default::default() }),
+            preparation: Mutex::new(AdoptionPreparation::Running),
+            observed: Mutex::new(None), task: Mutex::new(None),
+            original_monotonic: Instant::now(), original_utc: chrono::Utc::now(),
+            budget: Mutex::new(Some(budget)), deadline: Mutex::new(None),
+            issuance: Mutex::new(NativeWitnessIssuance::Unissued),
+            verified_evidence: Mutex::new(None),
+            outcome: Mutex::new(None), publication: Mutex::new(None), readback: Mutex::new(None),
+        }
+    }
+}
+
+/// Runs the work of one operation. The guard exists before the task does, so every end of it, a panic, a cancellation
+/// and a task that never ran included, gives the authority publication lock back.
+fn spawn_adoption_worker(
+    owner: &Arc<OwnedWatcherAdoption>,
+    work: impl std::future::Future<Output = Result<(), PalmistryLaunchError>> + Send + 'static,
+) {
+    let guard = AdoptionPreparationGuard { owner: Arc::clone(owner) };
     let task = tokio::spawn(async move {
-        let _preparation_guard = AdoptionPreparationGuard { owner: Arc::clone(&worker_owner) };
-        if run_owned_watcher_admission(&worker_state, &worker_owner).await.is_err() {
+        let guard = guard;
+        let result = work.await;
+        if result.is_err() {
+            let owner = &guard.owner;
             let issued = matches!(
-                &*worker_owner.issuance.lock().unwrap_or_else(|e| e.into_inner()),
+                &*owner.issuance.lock().unwrap_or_else(|e| e.into_inner()),
                 NativeWitnessIssuance::Issued,
             );
-            let prepared = worker_owner.prepared.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-            let mut preparation = worker_owner.preparation.lock().unwrap_or_else(|e| e.into_inner());
+            let prepared = owner.holders.lock().unwrap_or_else(|e| e.into_inner()).prepared.is_some();
+            let mut preparation = owner.preparation.lock().unwrap_or_else(|e| e.into_inner());
             if issued || prepared || matches!(&*preparation, AdoptionPreparation::Unknown) {
                 *preparation = AdoptionPreparation::Unknown;
             } else {
@@ -1136,15 +1231,27 @@ async fn prepare_owned_watcher_adoption(
         }
     });
     *owner.task.lock().unwrap_or_else(|e| e.into_inner()) = Some(task);
-    owned_adoption_response(&owner)
 }
 
+/// One deadline, taken once, for the whole work: no read of the store outlives it. It does not cut the wait for the
+/// answer to a commit that is already sent.
 async fn run_owned_watcher_admission(
     state: &PalmistryLaunchState, owner: &Arc<OwnedWatcherAdoption>,
 ) -> Result<(), PalmistryLaunchError> {
+    let limit = owner.budget.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|budget| budget.limit);
+    let deadline = limit.and_then(|limit| owner.original_monotonic.checked_add(limit))
+        .ok_or_else(|| PalmistryLaunchError::unavailable("invalid original admission budget"))?;
+    SurrealStorage::with_operation_deadline(deadline, admit_owned_watcher(state, owner)).await
+}
+
+async fn admit_owned_watcher(
+    state: &PalmistryLaunchState, owner: &Arc<OwnedWatcherAdoption>,
+) -> Result<(), PalmistryLaunchError> {
     let operation_id = owner.request.adoption_operation_id.expect("validated BEGIN operation");
+    let authority = owner.holders.lock().unwrap_or_else(|e| e.into_inner()).authority.clone()
+        .ok_or_else(|| PalmistryLaunchError::unavailable("original admission authority unavailable"))?;
     let inspection = state.receipt_storage.inspect_watcher_admission(
-        &owner.authority, operation_id, WatcherAdmissionPurpose::Adopt,
+        &authority, operation_id, WatcherAdmissionPurpose::Adopt,
     ).await.map_err(|_| PalmistryLaunchError::unavailable("canonical admission inspection unavailable"))?;
     if !matches!(&inspection, WatcherAdmissionInspection::NoPriorRelevantAdmission) {
         *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(inspection);
@@ -1163,17 +1270,17 @@ async fn run_owned_watcher_admission(
     ).ok_or_else(|| PalmistryLaunchError::unavailable("admission deadline overflow"))?
         .min(budget.credential_not_after);
     let authorization = state.receipt_storage.seal_palmistry_watcher_admission_authorization(
-        &owner.authority, requested_expires_at,
+        &authority, requested_expires_at,
     ).await.map_err(|_| PalmistryLaunchError::unavailable("admission authorization unavailable"))?;
     let deadline = WatcherAdmissionDeadline::capture_for_original_owner(
         &authorization, owner.original_monotonic, owner.original_utc, budget,
     ).map_err(|_| PalmistryLaunchError::unavailable("original admission deadline unavailable"))?;
     let binding = Arc::new(NativeWatcherOwnerBinding {
-        operation_id, request: owner.request.clone(), authority: Arc::clone(&owner.authority),
+        operation_id, request: owner.request.clone(), authority: Arc::clone(&authority),
         authorization: Arc::clone(&authorization), monotonic: deadline.monotonic(),
         expires_at: *deadline.expires_at(),
     });
-    *owner.binding.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&binding));
+    owner.holders.lock().unwrap_or_else(|e| e.into_inner()).binding = Some(Arc::clone(&binding));
     *owner.deadline.lock().unwrap_or_else(|e| e.into_inner()) = Some(deadline);
     let observed = Arc::new(observe_current_watcher_os_identity(&owner.request)?);
     *owner.observed.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&observed));
@@ -1189,13 +1296,13 @@ async fn run_owned_watcher_admission(
             lease.recheck(&observed).map_err(|e| e.to_string())
         })
     };
-    *owner.recheck.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&recheck));
+    owner.holders.lock().unwrap_or_else(|e| e.into_inner()).recheck = Some(Arc::clone(&recheck));
     recheck().map_err(PalmistryLaunchError::unavailable)?;
     let evidence = Arc::new(challenge_current_owned_watcher(&owner.request, binding.monotonic).await?);
     *owner.verified_evidence.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&evidence));
     recheck().map_err(PalmistryLaunchError::unavailable)?;
     *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Verified {
-        _observed: Arc::clone(&observed), _recheck: Arc::clone(&recheck), _evidence: Arc::clone(&evidence),
+        _observed: Arc::clone(&observed), _evidence: Arc::clone(&evidence),
     };
     authorization.revalidate(&state.receipt_storage).await
         .map_err(|_| PalmistryLaunchError::unavailable("admission authorization unavailable"))?;
@@ -1210,7 +1317,7 @@ async fn run_owned_watcher_admission(
         verifying_key_hex: hex::encode(evidence.expected_verifier),
     };
     let input = state.palmistry_store.resolve_canonical_watcher_adoption_input(
-        &owner.authority, None, verifier,
+        &authority, None, verifier,
         i64::try_from(observed.parent_creation_time_100ns)
             .map_err(|_| PalmistryLaunchError::unavailable("parent generation range"))?,
         evidence.canonical_evidence(&owner.request)?,
@@ -1220,11 +1327,11 @@ async fn run_owned_watcher_admission(
         .ok_or_else(|| PalmistryLaunchError::unavailable("original admission deadline already consumed"))?;
     let witness = issue_native_watcher_adoption_witness(owner, &authorization, &deadline)
         .map_err(|_| PalmistryLaunchError::unavailable("native admission witness unavailable"))?;
-    witness.validate_admission_binding(&owner.authority, &input, deadline.monotonic())
+    witness.validate_admission_binding(&authority, &input, deadline.monotonic())
         .map_err(|_| PalmistryLaunchError::unavailable("native admission binding unavailable"))?;
     let prepared = prepare_watcher_admission(authorization, input, witness, deadline)
         .map_err(|_| PalmistryLaunchError::unavailable("native admission preparation unavailable"))?;
-    *owner.prepared.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&prepared));
+    owner.holders.lock().unwrap_or_else(|e| e.into_inner()).prepared = Some(Arc::clone(&prepared));
     publish_owned_watcher_admission(state, owner, prepared, observed, recheck, evidence).await
 }
 async fn publish_owned_watcher_admission(
@@ -1237,8 +1344,9 @@ async fn publish_owned_watcher_admission(
 ) -> Result<(), PalmistryLaunchError> {
     let publish_owner = Arc::clone(owner);
     let active = Arc::clone(&state.active);
+    let authority = Arc::clone(prepared.authorization().authority());
     let result = state.palmistry_store.adopt_existing_watcher(
-        &owner.authority, prepared, Arc::clone(&recheck), move |verifier| {
+        &authority, prepared, Arc::clone(&recheck), move |verifier| {
             recheck()?;
             if verifier.process_uuid != observed.process_uuid
                 || verifier.session_id != publish_owner.request.session_id
@@ -5090,7 +5198,7 @@ mod adoption_wire_tests {
         AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
         OwnerAccountId, WorkspaceScopeRef,
     };
-    fn request() -> PalmistryLaunchRequest {
+    pub(super) fn request() -> PalmistryLaunchRequest {
         let root = std::env::current_dir().unwrap();
         PalmistryLaunchRequest {
             mode: PalmistryLaunchMode::AdoptExisting,
@@ -5651,5 +5759,450 @@ mod argus_receipt_tests {
         assert_eq!(ask(forged_login(&headers)).await, no_login);
         writer.abort();
         Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod adoption_lock_tests {
+    //! How long the adoption of a watcher holds the authority publication lock. While it is held, every logout and
+    //! every revocation waits. No test here starts a watcher or brings an admission to its commit in the engine:
+    //! that needs a real watcher process. The end of such a transaction is reported to the store instead.
+    use super::*;
+    use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use crate::process_ledger::{
+        KillError, LedgerBatcherConfig, NoopOverflowSink, ProcessLedgerError, ProcessRuntimeOwner,
+        ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
+    };
+    use crate::storage::surreal::resource_authority::{
+        ProvisionedIdentity, ResourceAction, ResourceGrantSpec, ResourceKind,
+    };
+    use crate::storage::surreal::{set_engine_fault, EngineFault, SurrealProcessLedgerStore};
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use ed25519_dalek::Signer;
+
+    /// Far below the 300 s that a change of rights waits by default, far above what a free lock needs.
+    const LIMIT: Duration = Duration::from_secs(20);
+    const ADOPT: &str = "diagnostics.watcher.adopt_existing";
+    const UNIX_EPOCH_AS_FILETIME: u64 = 116_444_736_000_000_000;
+    const WATCHER_STARTED: i64 = 1_700_000_000;
+
+    struct NoKill;
+    #[async_trait::async_trait]
+    impl ScopedSandboxKill for NoKill {
+        async fn kill(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid) -> Result<(), KillError> {
+            panic!("this test ends no process")
+        }
+        async fn kill_operation_status(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid)
+            -> Result<ReclaimKillOperationStatus, KillError> {
+            panic!("this test ends no process")
+        }
+    }
+
+    struct Case {
+        isolated: IsolatedSurrealTestStore,
+        fixture: AuthenticatedModelLaneFixture,
+        storage: SurrealStorage,
+        state: PalmistryLaunchState,
+        writer: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+    }
+
+    /// One adoption that has begun: its own login, its own watcher and the right to adopt it.
+    struct Operation {
+        id: Uuid,
+        session: String,
+        grant: String,
+        request: PalmistryLaunchRequest,
+        authentication: AdoptionCallerAuthentication,
+        owner: Arc<OwnedWatcherAdoption>,
+    }
+
+    impl Case {
+        async fn open(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
+            let fixture = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[ADOPT]).await
+                .expect("signed-in operator with a workspace");
+            let storage = isolated.storage().clone();
+            let processes =
+                Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await.expect("open the ProcessLedger"));
+            let (ledger, writer) =
+                LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
+            let reclaim = Arc::new(ScopedReclaim::new(processes, Arc::new(NoKill), Arc::new(ledger.clone())));
+            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+            let state = PalmistryLaunchState::new(
+                ledger, recorder, storage.clone(), fixture.identity.exact.clone(), reclaim,
+            ).with_capability_registry(fixture.capabilities.clone());
+            Self { isolated, fixture, storage, state, writer }
+        }
+
+        async fn close(self) {
+            let Self { mut isolated, fixture, storage, state, writer } = self;
+            drop((fixture, storage, state));
+            writer.abort();
+            let _ = writer.await;
+            isolated.cleanup().await.expect("remove the database");
+        }
+
+        async fn authentication(&self, login: &AuthenticatedModelLaneFixture) -> AdoptionCallerAuthentication {
+            let (token, channel) = (&login.identity.session_token, &login.identity.channel_binding_hash);
+            let context = self.storage.authenticate_local_session(token, channel).await.expect("signed in");
+            AdoptionCallerAuthentication::new(token, channel, context)
+        }
+
+        /// The watcher is registered by the general functions of the store; no product path does that yet.
+        async fn begin(&self) -> Operation {
+            let login = self.fixture.another_login().await.expect("a login of the same person");
+            let identity = &login.identity;
+            let person = ProvisionedIdentity {
+                account_id: identity.account_id.clone(), principal_id: identity.principal_id.clone(),
+                access_space_id: identity.access_space_id.clone(),
+            };
+            let (id, watcher) = (Uuid::now_v7(), Uuid::now_v7());
+            let workspace = self.storage.register_workspace_resource(&person, &identity.workspace_id).await
+                .expect("the resource of the workspace").resource_id;
+            let resource = self.storage.register_protected_resource(
+                &person, ResourceKind::PalmistryWatcher, &watcher.to_string(), Some(&workspace), "private",
+            ).await.expect("the resource of the watcher").resource_id;
+            let grant = self.storage.grant_resource(&person.account_id, &person.access_space_id, ResourceGrantSpec {
+                principal_id: person.principal_id.clone(), resource_id: resource,
+                actions: vec![ResourceAction::Read, ResourceAction::Reconcile],
+                capability_ids: vec![ADOPT.to_owned()], expires_at: None, delegation_chain: Vec::new(),
+            }).await.expect("the right to adopt").grant_id;
+
+            let mut request = super::adoption_wire_tests::request();
+            request.adoption_operation_id = Some(id);
+            request.adoption_intent = Some(AdoptionIntent::Begin);
+            let adopt = request.adopt_existing.as_mut().expect("the watcher of the request");
+            adopt.process_uuid = watcher;
+            adopt.os_creation_time_100ns =
+                UNIX_EPOCH_AS_FILETIME + u64::try_from(WATCHER_STARTED).expect("after 1970") * 10_000_000;
+            adopt.parent_os_creation_time_100ns = adopt.os_creation_time_100ns - 10_000_000;
+            adopt.original_scope = identity.exact.clone();
+
+            let authentication = self.authentication(&login).await;
+            let authority = capture_adoption_authority(&self.state, &authentication, id, watcher).await
+                .expect("this login may adopt this watcher");
+            let owner = Arc::new(OwnedWatcherAdoption::begin(
+                request.clone(), authentication.caller.clone(), authority,
+                WatcherAdmissionBudget {
+                    limit: Duration::from_secs(300),
+                    credential_not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                },
+            ));
+            self.state.adoption_operations.lock().unwrap().insert(id, Arc::clone(&owner));
+            Operation { id, session: identity.session_id.clone(), grant, request, authentication, owner }
+        }
+
+        /// Brings the operation to the point where the store would run its transaction, with everything that holds the
+        /// lock by then. The answer of the watcher is signed with its key; the operating system is not asked.
+        async fn prepare(&self, operation: &Operation) -> Arc<PalmistryWatcherPreparedAdmission> {
+            let (owner, request) = (&operation.owner, &operation.request);
+            let adopt = validate_adopt_existing_shape(request).expect("a valid request");
+            let authority = owner.holders.lock().unwrap().authority.clone().expect("the captured rights");
+            let budget = owner.budget.lock().unwrap().take().expect("the budget of the operation");
+            let expires_at = owner.original_utc + chrono::Duration::from_std(budget.limit).expect("limit");
+            let authorization = self.storage.seal_palmistry_watcher_admission_authorization(&authority, expires_at)
+                .await.expect("the rights are still valid");
+            let deadline = WatcherAdmissionDeadline::capture_for_original_owner(
+                &authorization, owner.original_monotonic, owner.original_utc, budget,
+            ).expect("the deadline of the operation");
+            let binding = Arc::new(NativeWatcherOwnerBinding {
+                operation_id: operation.id, request: request.clone(), authority: Arc::clone(&authority),
+                authorization: Arc::clone(&authorization), monotonic: deadline.monotonic(),
+                expires_at: *deadline.expires_at(),
+            });
+            let recheck: Arc<dyn Fn() -> Result<(), String> + Send + Sync + 'static> = {
+                let binding = Arc::clone(&binding);
+                Arc::new(move || if Instant::now() < binding.monotonic { Ok(()) } else { Err("too late".to_owned()) })
+            };
+            {
+                let mut holders = owner.holders.lock().unwrap();
+                holders.binding = Some(binding);
+                holders.recheck = Some(recheck);
+            }
+
+            #[cfg(target_os = "windows")]
+            let file = || tempfile::tempfile().expect("a handle in place of the process");
+            let observed = Arc::new(CurrentWatcherOsObservation {
+                process_uuid: adopt.process_uuid, watcher_pid: adopt.watcher_pid,
+                creation_time_100ns: adopt.os_creation_time_100ns,
+                parent_creation_time_100ns: adopt.parent_os_creation_time_100ns,
+                executable_sha256: adopt.watcher_executable_sha256.clone(),
+                #[cfg(target_os = "windows")]
+                process: file().into(),
+                #[cfg(target_os = "windows")]
+                parent: file().into(),
+                #[cfg(target_os = "windows")]
+                _pinned_executable: file(),
+            });
+            *owner.observed.lock().unwrap() = Some(Arc::clone(&observed));
+
+            let key = SigningKey::from_bytes(&[7; 32]);
+            let (verifier, challenge, transport) = (key.verifying_key().to_bytes(), [8_u8; 32], [0x44_u8; 32]);
+            let wire = CurrentWatcherChallenge::ProvenanceChallengeV1 {
+                identity: current_watcher_identity(request).expect("the identity of the watcher"),
+                challenge, transport_public_key: transport,
+            };
+            let mut challenge_wire = serde_json::to_vec(&wire).expect("the question to the watcher");
+            challenge_wire.push(b'\n');
+            let identity = current_watcher_identity(request).expect("the identity of the watcher");
+            let signed_payload =
+                current_watcher_challenge_bytes(&identity, challenge, transport).expect("the signed bytes");
+            let reply = serde_json::to_vec(&json!({
+                "type": "ProvenanceReadyV1", "identity": identity, "challenge": challenge,
+                "transport_public_key": transport, "public_verifier": verifier,
+                "signature": key.sign(&signed_payload).to_bytes().to_vec(),
+            })).expect("the answer of the watcher");
+            let evidence = Arc::new(VerifiedWatcherChallenge {
+                challenge_wire, reply, signed_payload, fresh_challenge: challenge,
+                expected_verifier: verifier, transport_public_key: transport,
+            });
+            *owner.preparation.lock().unwrap() = AdoptionPreparation::Verified {
+                _observed: observed, _evidence: Arc::clone(&evidence),
+            };
+
+            let created = i64::try_from(adopt.os_creation_time_100ns).expect("creation time");
+            let mut start =
+                ProcessStart::new(ProcessEngineKind::HelperSubprocess, "handshake-native", Some(OWNER_WP.to_owned()))
+                    .with_process_uuid(adopt.process_uuid)
+                    .with_os_pid(adopt.watcher_pid)
+                    .with_parent_session_id(request.session_id.to_string())
+                    .with_sandbox_adapter_id(PALMISTRY_WATCHER_ADAPTER_ID)
+                    .with_sandbox_internal_id(adopt.process_uuid.to_string())
+                    .with_work_profile_id("adoption-lock-test")
+                    .with_runtime_owner(ProcessRuntimeOwner {
+                        runtime_instance_id: adopt.runtime_instance_id,
+                        host_scope_id: adopt.runtime_host_scope_id.clone(),
+                        lease_schema_id: adopt.runtime_instance_schema_id.clone(),
+                        lease_protocol: adopt.runtime_lease_protocol.clone(),
+                        lease_address: adopt.runtime_lease_address.to_string(),
+                        lease_port: adopt.runtime_lease_port,
+                    })
+                    .with_sandbox_capabilities_snapshot(json!({}))
+                    .with_metadata_jsonb(json!({
+                        "executable_sha256": adopt.watcher_executable_sha256, "os_creation_time_100ns": created,
+                    }));
+            start.started_at = chrono::DateTime::from_timestamp(WATCHER_STARTED, 0).expect("start time");
+            let input = PalmistryWatcherAdoptionInput {
+                verifier: SurrealPalmistryVerifier {
+                    session_id: request.session_id, launch_nonce: request.launch_nonce,
+                    parent_pid: i64::from(request.parent_pid), watcher_pid: i64::from(adopt.watcher_pid),
+                    watcher_creation_time_100ns: created, process_uuid: adopt.process_uuid,
+                    executable_sha256: adopt.watcher_executable_sha256.clone(),
+                    verifying_key_hex: hex::encode(verifier),
+                },
+                original_start: start,
+                parent_creation_time_100ns:
+                    i64::try_from(adopt.parent_os_creation_time_100ns).expect("creation time of the parent"),
+                custodian_registration_id: "adoption-lock-test".to_owned(),
+                signed_native_evidence: evidence.canonical_evidence(request).expect("the evidence"),
+            };
+            let witness = issue_native_watcher_adoption_witness(owner, &authorization, &deadline)
+                .expect("the witness of the operation");
+            let prepared = prepare_watcher_admission(authorization, input, witness, deadline)
+                .expect("the prepared admission");
+            owner.holders.lock().unwrap().prepared = Some(Arc::clone(&prepared));
+            prepared
+        }
+
+        fn assert_held(&self, case: &str) {
+            assert!(self.storage.authority_publication_lock_is_held(), "{case}: the lock is held");
+        }
+
+        /// Takes the right to adopt away and logs the login out, while the entry of the operation is still there.
+        async fn assert_rights_can_end(&self, case: &str, operation: &Operation) {
+            tokio::time::timeout(LIMIT, self.storage.revoke_grant(&operation.grant)).await
+                .unwrap_or_else(|_| panic!("{case}: the revocation waits for the lock"))
+                .unwrap_or_else(|error| panic!("{case}: the revocation: {error}"));
+            tokio::time::timeout(LIMIT, self.storage.revoke_session(&operation.session)).await
+                .unwrap_or_else(|_| panic!("{case}: the logout waits for the lock"))
+                .unwrap_or_else(|error| panic!("{case}: the logout: {error}"));
+            assert!(self.state.adoption_operations.lock().unwrap().contains_key(&operation.id),
+                "{case}: the entry of the operation is still there");
+        }
+
+        async fn read(&self, operation: &Operation, authentication: &AdoptionCallerAuthentication)
+            -> Result<StatusCode, (StatusCode, &'static str)> {
+            let answer = tokio::time::timeout(LIMIT, read_owned_watcher_adoption(
+                &self.state, &operation.request, authentication, Arc::clone(&operation.owner),
+            )).await.expect("a read never waits for its own lock");
+            answer.map(|response| response.status()).map_err(|error| (error.status, error.code))
+        }
+    }
+
+    /// Waits for the end of the worker. True: it ran to its end.
+    async fn worker_ended(operation: &Operation) -> bool {
+        let task = operation.owner.task.lock().unwrap().take().expect("the worker was started");
+        tokio::time::timeout(LIMIT, task).await.expect("the worker ends").is_ok()
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum End { Success, Failure, Panic, Cancelled }
+
+    /// Red without the release in the guard: the revocation then waits as long as the entry exists.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_every_end_of_an_adoption_worker_gives_the_authority_lock_back() {
+        let case = Case::open("adoption-lock-worker").await;
+        for end in [End::Success, End::Failure, End::Panic, End::Cancelled] {
+            let label = format!("{end:?}");
+            let operation = case.begin().await;
+            let prepared = case.prepare(&operation).await;
+            let running = Arc::new(tokio::sync::Semaphore::new(0));
+            let go_on = Arc::new(tokio::sync::Semaphore::new(0));
+            spawn_adoption_worker(&operation.owner, {
+                let (running, go_on) = (Arc::clone(&running), Arc::clone(&go_on));
+                async move {
+                    // As the real work: it has its own clone of everything while it runs.
+                    let _prepared = prepared;
+                    running.add_permits(1);
+                    go_on.acquire().await.expect("the test lets the worker go on").forget();
+                    match end {
+                        End::Success => Ok(()),
+                        End::Failure => Err(PalmistryLaunchError::unavailable("the work fails in this test")),
+                        End::Panic => panic!("the work panics in this test"),
+                        End::Cancelled => std::future::pending().await,
+                    }
+                }
+            });
+            tokio::time::timeout(LIMIT, running.acquire()).await.expect("the worker runs").expect("open").forget();
+            case.assert_held(&label);
+            go_on.add_permits(1);
+            if end == End::Cancelled {
+                operation.owner.task.lock().unwrap().as_ref().expect("the worker").abort();
+            }
+            assert_eq!(worker_ended(&operation).await, matches!(end, End::Success | End::Failure), "{label}");
+            case.assert_rights_can_end(&label, &operation).await;
+            assert!(matches!(&*operation.owner.preparation.lock().unwrap(), AdoptionPreparation::Unknown),
+                "{label}: a prepared admission without a result stays unknown");
+        }
+        case.close().await;
+    }
+
+    /// The real work of an operation whose watcher does not exist. Afterwards the operation can still be read, but only
+    /// by its own login and only with the rights that this login has at that time.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_failed_adoption_is_read_with_present_rights_and_holds_no_lock() {
+        let denied = Err((StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
+        let case = Case::open("adoption-lock-read").await;
+        let operation = case.begin().await;
+        let (state, owner) = (case.state.clone(), Arc::clone(&operation.owner));
+        case.assert_held("before the work");
+        spawn_adoption_worker(&operation.owner, async move { run_owned_watcher_admission(&state, &owner).await });
+        assert!(worker_ended(&operation).await, "the work ends without a panic");
+        assert!(matches!(&*operation.owner.preparation.lock().unwrap(), AdoptionPreparation::Failed(_)),
+            "there is no such watcher");
+        assert!(!case.storage.authority_publication_lock_is_held(), "the work has ended");
+
+        assert_eq!(case.read(&operation, &operation.authentication).await, Ok(StatusCode::ACCEPTED));
+        assert!(!case.storage.authority_publication_lock_is_held(), "the read has ended");
+        let other = case.fixture.another_login().await.expect("another login of the same person");
+        let other = case.authentication(&other).await;
+        assert_eq!(case.read(&operation, &other).await, denied, "another login of the same person");
+        tokio::time::timeout(LIMIT, case.storage.revoke_grant(&operation.grant)).await
+            .expect("the revocation does not wait").expect("the revocation");
+        assert_eq!(case.read(&operation, &operation.authentication).await, denied, "the right was taken away");
+        assert!(!case.storage.authority_publication_lock_is_held(), "a refused read has ended");
+        tokio::time::timeout(LIMIT, case.storage.revoke_session(&operation.session)).await
+            .expect("the logout does not wait").expect("the logout");
+        assert!(case.state.adoption_operations.lock().unwrap().contains_key(&operation.id));
+        case.close().await;
+    }
+
+    /// The worker has gone, the store still has the admission: it keeps the lock exactly until it knows the end.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_the_store_holds_the_authority_lock_until_it_knows_the_end_of_an_admission() {
+        let case = Case::open("adoption-lock-store").await;
+        for committed in [true, false] {
+            let label = format!("committed: {committed}");
+            let operation = case.begin().await;
+            case.storage.open_watcher_admission(case.prepare(&operation).await);
+            spawn_adoption_worker(&operation.owner, async { Ok(()) });
+            assert!(worker_ended(&operation).await, "{label}");
+            case.assert_held(&label);
+            case.storage.report_watcher_admission_end(operation.id, Some(committed)).await;
+            assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(committed)), "{label}");
+            case.assert_rights_can_end(&label, &operation).await;
+        }
+
+        // The answer to the commit is lost, and the first looks fail.
+        for committed in [false, true] {
+            let label = format!("lost answer, committed: {committed}");
+            let operation = case.begin().await;
+            if committed {
+                // The look asks only for the operation id. A complete row needs a real watcher, so this table loses
+                // its rules here, in the database of this test.
+                case.storage.test_admin_query(format!(
+                    "REMOVE TABLE palmistry_watcher_adoption; \
+                     DEFINE TABLE palmistry_watcher_adoption SCHEMALESS PERMISSIONS NONE; \
+                     CREATE palmistry_watcher_adoption SET operation_id = u'{}';", operation.id,
+                )).await.expect("store the adoption").check().expect("the adoption is stored");
+            }
+            case.storage.open_watcher_admission(case.prepare(&operation).await);
+            spawn_adoption_worker(&operation.owner, async { Ok(()) });
+            assert!(worker_ended(&operation).await, "{label}");
+            set_engine_fault(operation.id, EngineFault::LostCommitAnswer { committed, looks_fail: true });
+            case.storage.report_watcher_admission_end(operation.id, None).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(case.storage.watcher_admission_end(operation.id), Some(None), "{label}: still unknown");
+            case.assert_held(&label);
+            set_engine_fault(operation.id, EngineFault::LostCommitAnswer { committed, looks_fail: false });
+            case.assert_rights_can_end(&label, &operation).await;
+            assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(committed)), "{label}");
+        }
+        case.close().await;
+    }
+
+    /// The request ends before its transaction has a worker: nothing was sent, and the operation id stays taken.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_an_admission_that_never_started_gives_the_authority_lock_back() {
+        let case = Case::open("adoption-lock-unstarted").await;
+        let operation = case.begin().await;
+        case.storage.leave_watcher_admission_unstarted(case.prepare(&operation).await);
+        spawn_adoption_worker(&operation.owner, async { Ok(()) });
+        assert!(worker_ended(&operation).await, "the worker ends");
+        assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(false)));
+        case.assert_rights_can_end("never started", &operation).await;
+        case.close().await;
+    }
+
+    /// The answer to the installation of the permit is lost. Nothing committed, so the lock is free, and the record
+    /// says that the permit may be there. The end is reported by a test function; no permit is stored here.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_an_end_during_the_permit_installation_frees_the_lock_and_names_the_permit() {
+        let case = Case::open("adoption-lock-permit").await;
+        let operation = case.begin().await;
+        case.storage.open_watcher_admission(case.prepare(&operation).await);
+        spawn_adoption_worker(&operation.owner, async { Ok(()) });
+        assert!(worker_ended(&operation).await, "the worker ends");
+        case.assert_held("before the end is reported");
+        case.storage.report_watcher_admission_end_at_permit_installation(operation.id).await;
+        assert!(!case.storage.authority_publication_lock_is_held(), "the lock is free");
+        assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(false)), "the operation id stays taken");
+
+        assert_eq!(case.read(&operation, &operation.authentication).await, Ok(StatusCode::ACCEPTED));
+        {
+            let readback = operation.owner.readback.lock().unwrap();
+            let Some(WatcherAdmissionInspection::ExistingReadOnly(
+                crate::storage::surreal::PalmistryWatcherAdoptionResult::Uncertain { diagnostic, .. },
+            )) = readback.as_ref() else { panic!("the operation is uncertain") };
+            assert_eq!(diagnostic, "same-operation admission has ended without a commit; the permit may be installed");
+        }
+        case.assert_rights_can_end("permit installation", &operation).await;
+        case.close().await;
+    }
+
+    /// Red when every failure of the read of the rights is answered as a missing right.
+    #[test]
+    fn mt172_a_busy_authority_lock_is_not_a_missing_right() {
+        use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+        for error in [
+            SurrealStorageError::StatementTimeout { waited_ms: 1 },
+            SurrealStorageError::TransactionSettlementPending { operation_id: Uuid::now_v7() },
+        ] {
+            let answer = adoption_authority_error(ResourceAuthorityError::Storage(error));
+            assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+        }
+        let refused = adoption_authority_error(ResourceAuthorityError::Denied { decision_id: "test".to_owned() });
+        assert_eq!((refused.status, refused.code), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
     }
 }
