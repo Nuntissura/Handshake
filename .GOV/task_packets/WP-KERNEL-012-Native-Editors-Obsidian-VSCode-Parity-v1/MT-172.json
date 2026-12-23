@@ -48753,5 +48753,30 @@
       "sibling_cancel_limit": "the same at 98efa4d0 (coordinator.rs 4939-5095); the origin before MT-172 is corrected to that"
     },
     "order": "both change the schema, so they go before 81 and the pins; design first"
+  },
+  "host_lead_20261223_reviews_86_88_first_round": {
+    "recorded_at_utc": "2026-12-23T04:27:20.576892+00:00",
+    "refines": [
+      "host_lead_20261223_patch_86_draft_2",
+      "host_lead_20261223_patch_88_received"
+    ],
+    "basis": "source reading, nothing compiled or run",
+    "patch_86_draft_2": {
+      "af19d44964f4edc04": "GO for the source, probe 11 still required; no other purpose and no other account gains access",
+      "a7712e22ec5e7484e": "NOT YET: the new refusal text also appears for ordinary runs without a profile, two tests would turn red",
+      "draft_3_must": [
+        "keep the old refusal texts at the start of the message",
+        "log text: its launch admission never reached runtime_attached",
+        "the lane id of the ended lane must equal the planned one (optional by the reviewer, taken over by the host lead)"
+      ],
+      "corrected_claim": "The ended lane row and its ending receipt DO become readable under profile_session_write (model_lane_schema.surql 2598). Not a leak: account, principal, session, access space, workspace and grant are still compared, and the same caller could read both before the end."
+    },
+    "patch_88": {
+      "af19d44964f4edc04": "one defect, then GO",
+      "a7712e22ec5e7484e": "review open",
+      "defect": "After a shutdown has begun the loop still claims the next stage; its launch is refused and the whole execution is stored as Failed and cannot be recovered, although the earlier output is good.",
+      "repair": "return before the next wave when spawn admission is closed; a test with a drain between two waves; the execution stays Running",
+      "limit": "a very small window between check and claim remains"
+    }
   }
 }
