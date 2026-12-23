@@ -130,7 +130,7 @@ fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
         "fems_memory_commit_fr_outbox",
         "fems_memory_lifecycle_fr_outbox",
     ]);
-    let mut sql = String::from("IF array::len(SELECT id FROM atelier_intake_item_loom_projection WHERE workspace_id = $workspace) > 0 { THROW 'HSK-403-PROTECTED-RESOURCE'; };\n");
+    let mut sql = String::new();
     for table in &reachable {
         let scope = scopes.get(table).ok_or_else(|| {
             SurrealStorageError::TransactionWorker("unresolved cascade provenance".to_owned())

@@ -416,6 +416,31 @@ async fn real_atelier_endpoint_returns_durable_canonical_loom_identity() {
         .expect("conflicting relink request");
     assert_eq!(conflict.status(), reqwest::StatusCode::CONFLICT);
 
+    // MT-172: the owner deletes the workspace although the item is linked. The link goes, the item stays.
+    let deleted = http
+        .delete(format!("{base}/workspaces/{workspace_id}"))
+        .headers(owner.headers())
+        .send()
+        .await
+        .expect("delete the workspace with the linked item");
+    let status = deleted.status();
+    let body = deleted.text().await.unwrap_or_default();
+    assert_eq!(status, reqwest::StatusCode::NO_CONTENT, "owner deletes the workspace: {body}");
+    let after = http
+        .get(format!("{base}/atelier/intake/batches/{batch_id}/items"))
+        .send()
+        .await
+        .expect("list batch items after the delete");
+    assert_eq!(after.status(), reqwest::StatusCode::OK);
+    let after: Value = after.json().await.expect("items after the delete");
+    let kept = after["items"]
+        .as_array()
+        .expect("items array")
+        .iter()
+        .find(|row| row["item_id"] == item_id.to_string())
+        .expect("the Atelier item stays");
+    assert_eq!(kept["loom_block_id"], Value::Null, "the link is gone");
+
     server.abort();
     let _ = server.await;
     harness.shutdown().await;

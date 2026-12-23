@@ -9667,7 +9667,8 @@ IF array::len(SELECT id FROM documents WHERE workspace_id = $workspace) > 0 {
 -- MT-153/MT-154/MT-157 (Operator decision 2026-09-22 extended as C2 did): rows of the account-scoped Loom,
 -- calendar, Stage, Canvas and breakpoint surfaces can only be created by holders of this workspace's grants,
 -- so the owner's delete removes them through their workspace REFERENCE ON DELETE CASCADE.
-IF array::len(SELECT id FROM atelier_intake_item_loom_projection WHERE workspace_id = $workspace) > 0 { RETURN false; };
+-- MT-172: a link of an Atelier item to a block of the workspace does not refuse the delete. The delete removes the link
+-- itself, whoever made it, before the blocks; the table lets the holder of the delete right do that. The item stays.
 IF array::len(SELECT id FROM ai_bronze_records WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM ai_silver_records WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM blocks WHERE document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace)) > 0 { RETURN false; };

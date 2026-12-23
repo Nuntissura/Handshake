@@ -1009,6 +1009,9 @@ FOR $owned IN $resources {
     } ELSE IF $owned.resource_kind = 'flight_recorder' {
 "#, r#"        IF array::len($child_grants) = 0 { RETURN false; };
     } ELSE {
+"#), (r#"-- MT-172: a link of an Atelier item to a block of the workspace does not refuse the delete. The delete removes the link
+-- itself, whoever made it, before the blocks; the table lets the holder of the delete right do that. The item stays.
+"#, r#"IF array::len(SELECT id FROM atelier_intake_item_loom_projection WHERE workspace_id = $workspace) > 0 { RETURN false; };
 "#), (r#"    -- MT-172: every search stores a trace with its result set and results. They belong to the workspace and go with it.
     -- A trace of any other writer, account or access space still refuses. The receipts in the ledger stay.
 IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true) > 0 { RETURN false; };

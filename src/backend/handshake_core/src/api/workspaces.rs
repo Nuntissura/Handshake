@@ -4199,6 +4199,132 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// A note of the workspace and an Atelier item of `account` that is linked to it, written by the administrator.
+    /// PUT /atelier/intake/items/:item_id/loom-projection links only a block with a source document or an asset and
+    /// refuses a plain note; the delete does not look at that. The link by the route, to an imported file, is deleted in
+    /// tests/atelier_loom_projection_api_tests.rs.
+    async fn mt172_atelier_link(
+        state: &AppState,
+        headers: &HeaderMap,
+        ws: &str,
+        account: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (status, note) = owned_route_json(
+            crate::api::loom::routes(state.clone()),
+            "POST",
+            &format!("/workspaces/{ws}/loom/blocks"),
+            headers,
+            Some(json!({"content_type": "note", "title": "Linked note"})),
+        )
+        .await?;
+        assert!(status.is_success(), "create note -> {status}: {note}");
+        state
+            .surreal
+            .test_admin_query_bound(
+                "LET $owner = type::record('local_accounts', $account_id); \
+                 LET $batch = rand::uuid(); \
+                 LET $item = rand::uuid(); \
+                 CREATE type::record('atelier_intake_batch', $batch) CONTENT { batch_id: $batch, \
+                   owner_account_id: $owner, idempotency_key: <string>$batch, source_label: $workspace_id, \
+                   source_ref: 'mt172', profile_mode: 'loose_profile' }; \
+                 CREATE type::record('atelier_intake_item', $item) CONTENT { item_id: $item, owner_account_id: $owner, \
+                   batch_id: type::record('atelier_intake_batch', $batch), source_path: 'mt172.png', \
+                   file_name: 'mt172.png' }; \
+                 CREATE type::record('atelier_intake_item_loom_projection', $item) CONTENT { \
+                   item_id: type::record('atelier_intake_item', $item), owner_account_id: $owner, \
+                   loom_block_id: type::record('loom_blocks', $block_id), \
+                   workspace_id: type::record('workspaces', $workspace_id), linked_by: 'mt172' };"
+                    .to_owned(),
+                json!({
+                    "account_id": account,
+                    "workspace_id": ws,
+                    "block_id": note["block_id"].as_str().ok_or("note block_id")?,
+                }),
+            )
+            .await?
+            .check()?;
+        Ok(())
+    }
+
+    async fn mt172_link_rows(
+        state: &AppState,
+        ws: &str,
+    ) -> Result<Value, Box<dyn std::error::Error>> {
+        let mut rows = state
+            .surreal
+            .test_admin_query_bound(
+                "LET $ws = type::record('workspaces', $workspace_id); \
+                 RETURN { \
+                   workspace: array::len(SELECT VALUE id FROM $ws), \
+                   blocks: array::len(SELECT VALUE id FROM loom_blocks WHERE workspace_id = $ws), \
+                   links: array::len(SELECT VALUE id FROM atelier_intake_item_loom_projection WHERE workspace_id = $ws), \
+                   items: array::len(SELECT VALUE id FROM atelier_intake_item WHERE batch_id.source_label = $workspace_id) \
+                 };"
+                .to_owned(),
+                json!({"workspace_id": ws}),
+            )
+            .await?
+            .check()?;
+        rows.take::<Option<Value>>(1)?
+            .ok_or_else(|| "MT-172 link row snapshot missing".into())
+    }
+
+    /// MT-172: links of Atelier items to blocks of the workspace, of the owner and of another account, go with the
+    /// workspace and the items stay. A foreign person, and the owner without the delete right, are refused at the route,
+    /// before the store; so these two parts do not prove the rule in the database.
+    #[tokio::test]
+    async fn mt172_owner_deletes_a_workspace_with_atelier_links(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) =
+            workspace_test_principal(&state, &binding, "mt172-link-owner").await?;
+        let (other, other_headers) =
+            workspace_test_principal(&state, &binding, "mt172-link-other").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let kept = create_owned_test_workspace(&state, &headers).await?.id;
+        let linked = json!({"workspace": 1, "blocks": 2, "links": 2, "items": 2});
+        for workspace in [&ws, &kept] {
+            for account in [&owner.identity.account_id, &other.identity.account_id] {
+                mt172_atelier_link(&state, &headers, workspace, account).await?;
+            }
+            assert_eq!(mt172_link_rows(&state, workspace).await?, linked);
+        }
+
+        let denied = delete_workspace(State(state.clone()), Path(ws.clone()), other_headers)
+            .await
+            .expect_err("a foreign person cannot delete, also with a link of its own");
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        assert_eq!(mt172_link_rows(&state, &ws).await?, linked);
+
+        let status = delete_workspace(State(state.clone()), Path(ws.clone()), headers.clone())
+            .await
+            .map_err(|(status, Json(body))| format!("owner delete: {status} {}", body.error))?;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            mt172_link_rows(&state, &ws).await?,
+            json!({"workspace": 0, "blocks": 0, "links": 0, "items": 2})
+        );
+        assert_eq!(mt172_link_rows(&state, &kept).await?, linked);
+
+        state
+            .surreal
+            .test_admin_query_bound(
+                "UPDATE resource_grants SET actions = array::complement(actions, ['delete']) \
+                   WHERE resource_id.resource_kind = 'workspace' AND resource_id.external_resource_id = $workspace_id;"
+                    .to_owned(),
+                json!({"workspace_id": kept}),
+            )
+            .await?
+            .check()?;
+        let denied = delete_workspace(State(state.clone()), Path(kept.clone()), headers.clone())
+            .await
+            .expect_err("without the delete right the owner is refused");
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        assert_eq!(mt172_link_rows(&state, &kept).await?, linked);
+        Ok(())
+    }
+
     /// DX-172-SETTLEMENT-RECONCILE-01 negative: when the canonical reread cannot prove that the
     /// failed delete did not commit (the workspace row is gone, as after a commit), the writer
     /// fence is kept and every retry is refused; uncertainty is never resolved as no-commit.
