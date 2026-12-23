@@ -45900,5 +45900,35 @@
     "head": "bab9b9536c1e1721c843c3143b07a4393b355661",
     "tree": "22999eabfb5b1438ce40ab4513c395a089a5238a",
     "state": "Not pushed, compiled or run; not the final head."
+  },
+  "host_lead_20261223_requested_model_judged": {
+    "recorded_at_utc": "2026-12-23T02:34:50.056532+00:00",
+    "refines": "host_lead_20261223_requested_model_not_compared",
+    "judged_by": "af19d44964f4edc04, source reading only; not reproduced",
+    "decision": "OPEN CONDITION, owner UNASSIGNED; no repair in MT-172.",
+    "facts": [
+      "true for local and official CLI routing stages; a BYOK stage cannot be launched there today",
+      "no later check compares the model with the plan; the plan holds only a UUID, no name or hash",
+      "only the signed-in owner can cause it, with models that login may start anyway",
+      "what ran is found in the process ledger; the stored lane does not name it"
+    ],
+    "reasons": "98efa4d0 had no check on the model either, and login, scope, file integrity and the CLI list all still hold.",
+    "strongest_against": "f96d076e, an MT-172 commit, puts the plan's UUID into the request. Before it every such launch was refused, the right one too; since then the route works and the gap can be reached. Shown to the final validator.",
+    "tie": "Must be repaired before BYOK routing is opened under a single_run consent (MT-224).",
+    "later_repair": "Write the artifact hash or cloud model name into launch_intent; compare a map of stage to model in the selecting decision.",
+    "manual": "One sentence in patch 64: the plan fixes lane, provider and identity, not the model name."
+  },
+  "host_lead_20261223_refused_launch_checkpoint_judged": {
+    "recorded_at_utc": "2026-12-23T02:34:50.056532+00:00",
+    "refines": "host_lead_20261223_refused_launch_checkpoint",
+    "judged_by": "af19d44964f4edc04, source reading only",
+    "decision": "The earlier decision stands: OPEN CONDITION, owner UNASSIGNED, no repair in MT-172.",
+    "corrections": [
+      "the cause is at cloud_model_lane_schema.surql 252-262; line 295 is only the caller",
+      "mapping-part-2.tsv file lines 18 and 21: product behaviour is missing, no test can pass; af19d44964f4edc04 withdrew that part of its acceptance"
+    ],
+    "reasons": "By reading, the original tests could not compile at 98efa4d0, and recovery there returned an empty denial list. The present refusal came with 3fca9514. It fails closed, and record_recovery_checkpoint has no caller in the crate source or the native frontend.",
+    "strongest_against": "After one refusal the whole run can store no newer checkpoint, and 8decc695 repaired only half of the cause. Must be repaired before any product path writes checkpoints.",
+    "manual": "seed.rs 6281, 7101, 8851 and 9198 promise the denial after recovery; corrected in patch 64."
   }
 }
