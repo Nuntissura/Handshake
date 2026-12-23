@@ -2622,9 +2622,12 @@ async fn rank6_committed_memory_ceiling_ignores_a_memory_estimate_on_a_cloud_req
     );
 }
 
-/// Local starts fail, cloud starts succeed, and neither proceeds before both are in the factory.
+/// Local starts fail and cloud starts succeed. A start of the `held` provider stays in the factory
+/// until the test releases it.
 struct ProviderSplitFactory {
-    both_started: tokio::sync::Barrier,
+    held: Option<ProviderKind>,
+    arrived: tokio::sync::Notify,
+    release: tokio::sync::Notify,
     local: ControllableFactory,
     cloud: ControllableFactory,
 }
@@ -2632,9 +2635,12 @@ struct ProviderSplitFactory {
 #[async_trait]
 impl ModelSessionFactory for ProviderSplitFactory {
     async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
-        tokio::time::timeout(Duration::from_secs(10), self.both_started.wait())
-            .await
-            .expect("both starts are in the factory at the same time");
+        if request.provider == self.held {
+            self.arrived.notify_one();
+            tokio::time::timeout(Duration::from_secs(60), self.release.notified())
+                .await
+                .expect("the test releases the held start");
+        }
         match request.provider {
             Some(ProviderKind::ByokCloud) => self.cloud.create(request).await,
             _ => self.local.create(request).await,
@@ -2642,55 +2648,90 @@ impl ModelSessionFactory for ProviderSplitFactory {
     }
 }
 
+/// Both orders, each made certain by signals: the local start fails while the cloud start is still in
+/// the factory, and the local start, already in the factory, fails after the cloud session is registered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failing_local_start_does_not_disturb_a_cloud_start_at_the_same_time() {
-    let (ledger, _drain) = ledger_pair();
-    let part =
-        |behavior| ControllableFactory::new(behavior, Duration::from_millis(1), ledger.clone());
-    let factory = Arc::new(ProviderSplitFactory {
-        both_started: tokio::sync::Barrier::new(2),
-        local: part(FactoryBehavior::AlwaysFail),
-        cloud: part(FactoryBehavior::Succeed),
-    });
-    let budget = RunBudget::defaulted(2)
-        .with_concurrency(2)
-        .with_cold_start_concurrency(2);
-    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
-        SwarmConfig::new(budget),
-        factory.clone(),
-        Arc::new(RecordingSwarmSink::new()),
-        ledger.clone(),
-    );
+    for cloud_is_held in [true, false] {
+        let (ledger, _drain) = ledger_pair();
+        let part =
+            |behavior| ControllableFactory::new(behavior, Duration::from_millis(1), ledger.clone());
+        let factory = Arc::new(ProviderSplitFactory {
+            held: cloud_is_held.then_some(ProviderKind::ByokCloud),
+            arrived: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            local: part(FactoryBehavior::AlwaysFail),
+            cloud: part(FactoryBehavior::Succeed),
+        });
+        let budget = RunBudget::defaulted(2)
+            .with_concurrency(2)
+            .with_cold_start_concurrency(2);
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            SwarmConfig::new(budget),
+            factory.clone(),
+            Arc::new(RecordingSwarmSink::new()),
+            ledger.clone(),
+        );
 
-    let (local, cloud) = tokio::join!(
-        coordinator.spawn_session(spawn_req(instance(1))),
-        coordinator.spawn_session(
-            spawn_req(instance(2)).with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o"),
-        ),
-    );
+        let cloud_id = instance(2);
+        let local = coordinator.spawn_session(spawn_req(instance(1)));
+        let cloud = coordinator.spawn_session(
+            spawn_req(cloud_id).with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o"),
+        );
+        let (held, other) = if cloud_is_held {
+            (cloud, local)
+        } else {
+            (local, cloud)
+        };
+        // The other start runs from its beginning to its end while the held one is in the factory.
+        let whole_other_start = async {
+            tokio::time::timeout(Duration::from_secs(10), factory.arrived.notified())
+                .await
+                .expect("the held start is in the factory");
+            let other = tokio::time::timeout(Duration::from_secs(10), other)
+                .await
+                .expect("the other start does not wait for the held one");
+            let registered = (!cloud_is_held).then_some(ModelSessionState::Ready);
+            assert_eq!(
+                coordinator.session_state(cloud_id),
+                registered,
+                "cloud start held: {cloud_is_held}"
+            );
+            factory.release.notify_one();
+            other
+        };
+        let (held, other) = tokio::join!(held, whole_other_start);
+        let (local, cloud) = if cloud_is_held {
+            (other, held)
+        } else {
+            (held, other)
+        };
 
-    match local {
-        Err(SwarmError::FactoryFailed(message)) => assert_eq!(message, factory.local.fail_message),
-        other => panic!("expected the failure of the local factory, got {other:?}"),
+        match local {
+            Err(SwarmError::FactoryFailed(message)) => {
+                assert_eq!(message, factory.local.fail_message)
+            }
+            other => panic!("expected the failure of the local factory, got {other:?}"),
+        }
+        let cloud = cloud.expect("the cloud start is live");
+        assert_eq!(
+            coordinator.session_state(cloud),
+            Some(ModelSessionState::Ready)
+        );
+        assert_eq!(coordinator.live_session_count(), 1);
+        assert_eq!(
+            coordinator.remaining().concurrency_permits_available,
+            1,
+            "only the cloud session holds a place; the failed local start gave its place back"
+        );
+
+        coordinator
+            .cancel_session(cloud, "test_cancel")
+            .await
+            .expect("cancel the cloud session");
+        assert_eq!(coordinator.live_session_count(), 0);
+        assert_eq!(coordinator.remaining().concurrency_permits_available, 2);
     }
-    let cloud = cloud.expect("the cloud start is live");
-    assert_eq!(
-        coordinator.session_state(cloud),
-        Some(ModelSessionState::Ready)
-    );
-    assert_eq!(coordinator.live_session_count(), 1);
-    assert_eq!(
-        coordinator.remaining().concurrency_permits_available,
-        1,
-        "only the cloud session holds a place; the failed local start gave its place back"
-    );
-
-    coordinator
-        .cancel_session(cloud, "test_cancel")
-        .await
-        .expect("cancel the cloud session");
-    assert_eq!(coordinator.live_session_count(), 0);
-    assert_eq!(coordinator.remaining().concurrency_permits_available, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
