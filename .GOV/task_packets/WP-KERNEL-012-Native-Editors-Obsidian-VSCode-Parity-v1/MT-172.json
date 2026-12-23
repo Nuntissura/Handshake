@@ -62579,5 +62579,26 @@
     "fallback": "01bee9e22169bfaeada656df7646311d31e52313 if the clone was already renewed",
     "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
     "released": false
+  },
+  "host_lead_20261223_probe_20b_release": {
+    "recorded_at_utc": "2026-12-23T12:45:54.754764+00:00",
+    "released": true,
+    "once": true,
+    "folder": "r52/engine-probe/proposed-20-login-reads",
+    "main_sha256": "955853c3670e3e57512fa72b010d37b2579c655e10a2df577198092874bbe5fd",
+    "parts_sha256": "8eea84f9274ada334955e840d42ed470376869957dc335a790af4dd9f5d459d7",
+    "gen_sha256": "e5d40ec53e664f36aabf1ab05c4810ccbb54b8c982839291fb99c902b719de58",
+    "probe_py": "2441211f",
+    "expected": "SAME 1961 DIFFERENT 0 PROVES NOTHING 0",
+    "checked_by": "a6addd25ecae27ab8, GO by reading, file generated again byte for byte",
+    "runner": "a668e1b86ce6575e9",
+    "condition": "after probe 22 has ended; the usual quiet samples; nothing beside it; core-check-6 goes first if its release is there in time",
+    "time": "limits of the program 60 + 25 minutes; the reviewer estimates 5 to 15 minutes from probe 18 v2, not measured",
+    "reading_rule": "question 26 has the same text old and new, so only its line in part I counts",
+    "decides": [
+      "234i1-v2",
+      "234i2",
+      "234k1"
+    ]
   }
 }
