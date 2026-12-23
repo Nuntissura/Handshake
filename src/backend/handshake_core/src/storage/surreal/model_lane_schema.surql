@@ -5871,8 +5871,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_lineage($workspace: string, $wp012
 DEFINE FUNCTION OVERWRITE fn::wp012_promotion_current_body($body: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_promotion_original: any) {
     LET $frame = $wp012_promotion_original;
     LET $workspace = $body.exact_consumer_scope.workspace_id;
-    IF !fn::wp012_promotion_frame($workspace, $write, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_promotion_original)
-        OR $body.schema_id != 'handshake.role-promotion-consumption@1'
+    -- A statement of its own on purpose: as the first term of the condition below it uses up the depth of the engine.
+    IF !fn::wp012_promotion_frame($workspace, $write, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_promotion_original) { RETURN false; };
+    IF $body.schema_id != 'handshake.role-promotion-consumption@1'
         OR <string>$body.operation_id != $frame.operation_id OR $body.decision_id != $frame.decision_id
         OR $body.input_json != $frame.input_json OR $body.selectors_json != $frame.selectors_json
         OR $body.exact_consumer_scope != fn::wp012_promotion_scope($frame.creator, $workspace)
