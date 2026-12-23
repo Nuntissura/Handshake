@@ -42740,5 +42740,19 @@
     ],
     "possible_product_fault": "By the author's reading perform_startup_recovery claims only process rows without an owner, so an orphan written by the scoped production writer is skipped there; its session is rescheduled first and the orphan is reclaimed later by ProcessReclaimRuntime. The runner's contract names reclaim before resume. Being examined.",
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_32_received": {
+    "recorded_at_utc": "2026-12-23T00:12:33.839080+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_6",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/32-swarm-outbox-mount.patch",
+      "sha256": "b10c2e9bcc9be8ade5405f8d033705be3aef5e518dc698ae5c9eb326c60a6ac4",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "tree": "784b726c022391b9a3bed846c37e8384d961217e"
+    },
+    "tree_29_30v2_31_32": "78232713bdf12ec1e307d767ff981ef72f4cc0ba",
+    "content": "Two lines: swarm_outbox_surreal_tests.rs mounted in user_manual_knowledge_surreal_tests (stage f). Read by the host.",
+    "plan_condition": "The test list of the built executable must show all 11 swarm_outbox tests, because without their features they would be silently absent.",
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
