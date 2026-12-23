@@ -51635,5 +51635,14 @@
       "122: FR-EVT-MEM-005 and the memory events written by workflows stay hidden",
       "112c: a panic in the start could free the locks without a proven end; the author closes it with the next version"
     ]
+  },
+  "host_lead_20261223_patch_123b_and_reason_code": {
+    "recorded_at_utc": "2026-12-23T06:04:21.181630+00:00",
+    "author": "a672583dc5aa3fd19",
+    "sha256": "12640af41b7a1ad2dc866c3bdd3044a1874d02d6f2e32140267e9864291a952c",
+    "open": "af19d44964f4edc04 and a6b0cac3c7533c6be",
+    "decision": "the reason code of a handoff that the caller may read is listed in error_codes again",
+    "corrects": "host_lead_20261222_patch_23_go and patch_23_answers, point d_reason_code, which said that it is not shown as an error code. 98efa4d0 listed it (swarm_orchestration/model_lane.rs 11677), and no protection was named.",
+    "assertions": "two assertions in tests/model_lane_navigation_surreal_tests.rs (1474 and 1507) change to the answer of 98efa4d0. Both came with f2cb32af on 2026-12-22, a commit of this MT, and stated the wrong decision; they are no older protection. They stay exact comparisons of the whole list."
   }
 }
