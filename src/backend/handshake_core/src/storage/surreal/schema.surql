@@ -7301,6 +7301,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_row($row: object, $kind:
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_receipt($row: object, $write: bool) {
+    IF $row.event_type != 'PALMISTRY_WATCHER_ADOPTED' { RETURN false; };
     LET $custodians = SELECT VALUE id FROM palmistry_watcher_custodian WHERE id = type::record('palmistry_watcher_custodian', $row.payload.custodian_registration_id) AND process_uuid = type::uuid($row.payload.process_uuid) AND authority_resource_id = $row.authority_resource_id AND authority_parent_resource_id = $row.authority_parent_resource_id AND workspace_id = $row.workspace_id LIMIT 2;
     RETURN array::len($custodians) = 1 AND $row.actor_kind = $row.authority_session_id.principal_id.actor_kind AND $row.actor_id = $row.authority_session_id.principal_id.actor_id AND $row.event_id = 'evt-palmistry-adopt-' + $row.payload.operation_id AND record::id($row.id) = $row.event_id AND $row.source_component = 'palmistry' AND $row.event_type = 'PALMISTRY_WATCHER_ADOPTED' AND $row.aggregate_type = 'palmistry_watcher_adoption' AND $row.aggregate_id = $row.payload.process_uuid AND $row.idempotency_key = 'palmistry-adopt:' + $row.payload.operation_id AND $row.wsids = [$row.workspace_id] AND (IF $write { fn::wp012_palmistry_watcher_record($row) AND fn::wp012_palmistry_admission_row($row, 'receipt') } ELSE { fn::wp012_palmistry_watcher_record_read($row) });
 };

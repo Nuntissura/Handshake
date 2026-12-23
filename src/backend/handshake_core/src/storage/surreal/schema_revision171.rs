@@ -482,6 +482,11 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
         "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_verifier(",
         Inverse::Fragments(&[(r#"SELECT * FROM"#, r#"SELECT VALUE id FROM"#), (r#" AND fn::wp012_palmistry_watcher_custodian($custodians[0])"#, "")]),
     ),
+    // MT-172: other receipts name a custodian without the process id that the next line converts.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_receipt(",
+        Inverse::Fragments(&[("    IF $row.event_type != 'PALMISTRY_WATCHER_ADOPTED' { RETURN false; };\n", "")]),
+    ),
     (
         "DEFINE TABLE OVERWRITE protected_resources ",
         Inverse::Fragments(&[(r#" OR fn::wp012_palmistry_registration_resource($this)"#, "")]),

@@ -7463,12 +7463,28 @@ mod adoption_lock_tests {
                 case.admin("LET $c = (SELECT * FROM palmistry_watcher_custodian)[0]; \
                     LET $receipt = type::record('kernel_event_ledger', 'evt-palmistry-retire-' + <string>$c.process_uuid); \
                     CREATE $receipt SET event_id = record::id($receipt), event_version = '1', kernel_task_run_id = 'test', \
-                        session_run_id = 'test', aggregate_type = 'palmistry_watcher_retirement', \
-                        aggregate_id = <string>$c.process_uuid, idempotency_key = 'palmistry-retire:test', \
+                        session_run_id = <string>$c.diagnostic_session_id, aggregate_type = 'palmistry_watcher_retirement', \
+                        aggregate_id = <string>$c.process_uuid, \
+                        idempotency_key = 'palmistry-retire:' + <string>$c.process_uuid, \
                         event_type = 'PALMISTRY_WATCHER_RETIRED', actor_kind = 'operator', actor_id = 'test', \
                         payload_hash = $c.original_start_hash, source_component = 'palmistry_recovery', \
-                        payload = { custodian_registration_id: record::id($c.id) }, wsids = [$c.workspace_id];"
+                        payload = { custodian_registration_id: record::id($c.id), reason: 'report_imported' }, \
+                        wsids = [$c.workspace_id], owner_account_id = $c.owner_account_id, \
+                        actor_principal_id = $c.actor_principal_id, authenticated_session_id = $c.authenticated_session_id, \
+                        access_space_id = $c.access_space_id, workspace_id = $c.workspace_id, \
+                        authority_resource_id = $c.authority_parent_resource_id, \
+                        authority_capability_id = 'fs.write', authority_action = 'create';"
                     .to_owned()).await;
+                let read = case.storage.with_record_user_scope(
+                    second.clone(),
+                    case.storage.with_data_operation(|database| Box::pin(async move {
+                        database.query_values::<String, _>(
+                            "SELECT VALUE event_type FROM kernel_event_ledger WHERE source_component = 'palmistry_recovery';",
+                            json!({}),
+                        ).await
+                    })),
+                ).await.expect("read the receipt as another login of the person");
+                assert_eq!(read, ["PALMISTRY_WATCHER_RETIRED"]);
             }
             let (_, answer) = case.stored_by(
                 &other_login, RETIRE, &json!({}), "type::record('palmistry_durable_verifier', 'none')",
