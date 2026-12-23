@@ -57503,5 +57503,30 @@
     "limit": "a login that lives across the update and repeats an earlier search gets an error until it signs in again",
     "to_check": "the two other callers of receipt_event for the same fault",
     "answers_host_lead_20261223_repeated_search_after_a_deletion": "a deletion alone does not break the check of the stored result set"
+  },
+  "host_lead_20261223_running_work_at_logout": {
+    "recorded_at_utc": "2026-12-23T08:40:22.953960+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/running-work-at-logout.md",
+    "sha256": "8b5feb67f8c39bb64ec4a5d4565ddd002f584e4f75636acf05041400f7c24fde",
+    "result": "no false end, no access of a stranger, no stored row lost; ends do get lost and the lane stays Ready",
+    "finding_1": "a lane half-ended at logout lets the drain at the next activation or at an orderly shutdown fail, and main.rs ends the process with code 1 for everybody on this backend",
+    "finding_2": "a turn of a local model whose client goes away has no guard: the model stops, but the session is not ended, no STOP, the slot stays taken; the native app gives up after 15 s",
+    "judgement": "both are worse than at 98efa4d0 and block by rule 1 until repaired or refuted by a run",
+    "213": "guard for the local turn as for the cloud turn, author a3a61f433a76b1283",
+    "214": "design first: a lane end that the database refuses because the login has ended, with a proven end of its process and nothing written, counts as settled for the drain, is named and leaves the lane open; an undecided end stays unsettled; follows host_lead_20261223_shutdown_after_refusals and gives nobody a new right",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a2539380c15b9591e"
+    ],
+    "to_refute": "that every live lane fails a drain, also without a logout; the coordinator keeps the operation of the launch"
+  },
+  "host_lead_20261223_release_11_checked": {
+    "recorded_at_utc": "2026-12-23T08:40:22.953960+00:00",
+    "list_sha256": "7a22116c6700d6fef733a97f4a19cfeb0b35c4d8feccce4dd10a29cf3c3563ce",
+    "script_sha256": "af96aacf27b4b16f70cc549074dc9252ad246fbeadc6af82ad451602bee1743a",
+    "end_tree": "ab81e8f6236adac43882b8f7cd929a6988ade166",
+    "checked_by_host_lead": "own replay of 18 patch files gives the same end tree, script read, 17 messages with trailer",
+    "state": "NOT RELEASED, waits for the end of compile check 6"
   }
 }
