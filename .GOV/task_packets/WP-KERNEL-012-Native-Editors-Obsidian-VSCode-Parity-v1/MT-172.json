@@ -45021,5 +45021,28 @@
       "ReclaimConflict still tells every waiting owner, unchanged; the current store was not seen to return it."
     ],
     "state": "Behaviour review by a6b0cac3c7533c6be still open; not released."
+  },
+  "host_lead_20261223_original_history_first_result": {
+    "recorded_at_utc": "2026-12-23T01:58:39.116173+00:00",
+    "refines": "host_lead_20261223_original_history_both_readings",
+    "author": "af7b957f013b5deab",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/result-dd48be24",
+    "head": "dd48be2466eed3af34ebc049c61c09b33de05f63",
+    "state": "Comparison at the present head, no verdict; repeated after 54.",
+    "contracts": "All 268 records and 3173 items present and equal to source and present contract; 16 records gained assertion_level_bindings, nothing changed or removed.",
+    "gaps": [
+      "242 test names in owned files are gone, 206 without a counterpart by name; most were removed as obsolete PostgreSQL tests, the behaviour behind each name is not mapped",
+      "261 of 602 commits on owned paths are not named in MT-172.json",
+      "d945eeb5 and its rebuilt commit 23a45038 differ in lane enrollment without a recorded reason",
+      "preserved copies not at the recorded place; the SHA-256 of record 0 fits no version in git, its items are equal",
+      "three replaced verdict entries of MT-155, MT-009 and 14 build profile decisions are only in git history"
+    ],
+    "decision": "A name that is gone is no finding by itself. For each of the 206 the behaviour is mapped: covered by a named present test, meaningful only for the removed database, or lost. A lost protection of AC1 is repaired by a test before the build; every other loss is a limit for the final validator.",
+    "mapping": {
+      "aae5c5a0251ecda21": "94 WP-1 names that never entered and all removals except abff11c7",
+      "a672583dc5aa3fd19": "removals of abff11c7, and the reason for d945eeb5 against 23a45038",
+      "af7b957f013b5deab": "index of the 261 commits by piece of work"
+    },
+    "reviewer": "a7712e22ec5e7484e"
   }
 }
