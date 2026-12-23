@@ -54318,5 +54318,13 @@
     "recorded_at_utc": "2026-12-23T07:25:54.982112+00:00",
     "finding": "162 does not apply after 144-v3 (tests/mixed_model_lane_integration_surreal_tests.rs near 1243)",
     "ordered": "162-v2 on tree d8629149f88a023b72757963be5311445ad118b5"
+  },
+  "host_lead_20261223_patch_162_v2": {
+    "recorded_at_utc": "2026-12-23T07:26:41.569079+00:00",
+    "sha256": "453cc7b31cdbae57a27e09c55a1983c1e2c07c3faf6871398614684b238ea8a5",
+    "replaces": "162; the same added and removed lines, compared by the host lead",
+    "tree": "6135d1372866ac103e24916b322b76e2ed8a0be3",
+    "with_163": "a90b52de26b30eec95470d0ee6381b9eee220581",
+    "state": "in review by a7712e22ec5e7484e and af19d44964f4edc04"
   }
 }
