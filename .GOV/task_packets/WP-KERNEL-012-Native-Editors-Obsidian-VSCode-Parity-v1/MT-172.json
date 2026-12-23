@@ -44828,5 +44828,30 @@
     "decision": "Both accepted by the host in principle; 52 keeps the high space estimate at 217.1 GB instead of 218.8 against the limit of 218.5.",
     "reviewer": "a7712e22ec5e7484e",
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_patch_44_received": {
+    "recorded_at_utc": "2026-12-23T01:48:33.336926+00:00",
+    "refines": "host_lead_20261223_patch_44_scope",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/44-manual-cloud-launch-and-version.patch",
+    "sha256": "f2909a3ed9f6b0fca2edc5b71460bffcc0dd238a680b6e8d7f070c53efd334cb",
+    "trees": {
+      "on_a096c29e": "22035c1749c60f4d033cac437faf4b5a0382ae2f",
+      "after_50b": "a5d87f0c19052a17c823f274ddca644da516331f",
+      "after_52": "536424df288b733900543bb9702cad10632c60e1"
+    },
+    "outdated_comments": {
+      "corrects": "the candidates in draft 6 of the Operator list",
+      "places": [
+        "src/backend_runtime/mod.rs 775-776 and log text 750",
+        "src/llm/mod.rs 602-603",
+        "src/llm/embedded_ledger.rs 52, 362, 373 and log text 378",
+        "tests/process_ledger_writer_tests.rs 410"
+      ],
+      "why": "They promise a later pass that closes an embedded START; by the author's reading none does.",
+      "state": "Not changed by 44; open point."
+    },
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed, goes last."
   }
 }
