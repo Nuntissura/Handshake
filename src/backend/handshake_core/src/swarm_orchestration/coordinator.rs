@@ -5137,6 +5137,17 @@ impl SwarmCoordinator {
             .len()
     }
 
+    /// Whether a start is pending and every pending start has received its cancellation.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn pending_spawns_are_cancelled_for_test(&self) -> bool {
+        let pending = self
+            .inner
+            .pending_spawns
+            .lock()
+            .expect("pending spawns poisoned");
+        !pending.is_empty() && pending.values().all(|spawn| spawn.cancel.is_cancelled())
+    }
+
     fn begin_routing_spawn_admission(
         &self,
         identity: RoutingAttemptIdentity,

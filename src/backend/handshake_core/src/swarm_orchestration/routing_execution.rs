@@ -2384,6 +2384,139 @@ mod cancel_step_tests {
         }
     }
 
+    /// The HTTP request cannot name another model identity than the plan, so only this check sees one.
+    #[test]
+    fn a_launch_that_differs_from_the_canonical_plan_is_refused() {
+        use super::super::operator_chat::{build_spawn_request, OperatorChatSelection};
+        use crate::model_runtime::{
+            CancellationToken, GenPrompt, GenerateRequest, ModelId, ProviderKind, SamplingParams,
+        };
+        const LOCAL: &str = "debate-local";
+        const CLOUD: &str = "debate-cloud";
+        type Change = fn(&mut ModelLaneRoutingExecutionState, &mut ModelLaneRoutingStageLaunch);
+
+        let mut planned = execution(
+            ModelLaneRoutingPolicy::ParallelDebate,
+            &[
+                ModelLaneRoutingStageStateKind::Scheduled,
+                ModelLaneRoutingStageStateKind::Scheduled,
+            ],
+        );
+        let mut launch = |stage_id: &str, provider: Option<ProviderKind>| {
+            let model_id = ModelId::new_v7();
+            let lane_id = format!("lane-{stage_id}");
+            let plan = planned
+                .canonical_launch_plan
+                .iter_mut()
+                .find(|plan| plan.stage_id == stage_id)
+                .expect("planned stage");
+            plan.lane_id = Some(lane_id.clone());
+            plan.model_id = Some(model_id.to_string());
+            plan.provider = provider;
+            let selection: OperatorChatSelection = serde_json::from_value(json!({
+                "lane_kind": "cli",
+                "model_id": "never-called-model",
+                "cli_provider": "codex",
+                "working_dir": "never-opened-checkout",
+                "prompt": "Execute the routing stage.",
+                "owner_session": "owner",
+                "parent_session_id": "coordinator",
+            }))
+            .expect("selection");
+            let mut request = build_spawn_request(&selection, 1).expect("spawn request");
+            request.instance_id.model_id = model_id;
+            request.provider = provider;
+            let contract = request.dexterity_launch.as_mut().expect("launch contract");
+            contract.run_id = "run".into();
+            contract.lane_id = lane_id.clone();
+            ModelLaneRoutingStageLaunch {
+                stage_id: stage_id.to_owned(),
+                request: Some(request),
+                generate_request: Some(GenerateRequest {
+                    id: model_id,
+                    prompt: GenPrompt::new("Execute the routing stage."),
+                    sampling: SamplingParams::default(),
+                    lora_overrides: vec![],
+                    steering_overrides: vec![],
+                    kv_prefix_handle: None,
+                    cancel: CancellationToken::new(),
+                    max_tokens: 1,
+                    stop_sequences: vec![],
+                    speculative_mode: None,
+                    structured_decoding: None,
+                }),
+                authority_lane_id: None,
+                expected_run_id: "run".into(),
+                expected_lane_id: lane_id,
+                expected_model_id: model_id.to_string(),
+                expected_provider: provider,
+            }
+        };
+        let launches = [
+            launch(LOCAL, None),
+            launch(CLOUD, Some(ProviderKind::OfficialCli)),
+        ];
+        assert_eq!(check_launches(&planned, &launches), Ok(()));
+
+        // Request and expectation change together, so that only the plan can tell the difference.
+        fn set_provider(launch: &mut ModelLaneRoutingStageLaunch, provider: Option<ProviderKind>) {
+            launch.request.as_mut().expect("spawn request").provider = provider;
+            launch.expected_provider = provider;
+        }
+        let another_model: Change = |_, launch| {
+            let model_id = ModelId::new_v7();
+            let request = launch.request.as_mut().expect("spawn request");
+            request.instance_id.model_id = model_id;
+            launch.expected_model_id = model_id.to_string();
+        };
+        let another_lane: Change = |_, launch| {
+            let request = launch.request.as_mut().expect("spawn request");
+            let contract = request.dexterity_launch.as_mut().expect("launch contract");
+            contract.lane_id = "another-lane".into();
+            launch.expected_lane_id = "another-lane".into();
+        };
+        let another_run: Change = |_, launch| {
+            let request = launch.request.as_mut().expect("spawn request");
+            let contract = request.dexterity_launch.as_mut().expect("launch contract");
+            contract.run_id = "another-run".into();
+            launch.expected_run_id = "another-run".into();
+        };
+        let another_target: Change = |execution, launch| {
+            let plan = execution
+                .canonical_launch_plan
+                .iter_mut()
+                .find(|plan| plan.stage_id == launch.stage_id)
+                .expect("planned stage");
+            plan.dispatch_target = ModelLaneRoutingDispatchTarget::CoordinatorJoin;
+        };
+        let to_cli: Change = |_, launch| set_provider(launch, Some(ProviderKind::OfficialCli));
+        let to_byok: Change = |_, launch| set_provider(launch, Some(ProviderKind::ByokCloud));
+        let to_local: Change = |_, launch| set_provider(launch, None);
+        const MODEL: &str = "model launch mismatch";
+        const AUTHORITY: &str = "launch authority mismatch";
+        for (name, stage_id, change, refusal) in [
+            ("local model", LOCAL, another_model, MODEL),
+            ("cloud model", CLOUD, another_model, MODEL),
+            ("local stage in the cloud", LOCAL, to_cli, MODEL),
+            ("another cloud provider", CLOUD, to_byok, MODEL),
+            ("cloud stage as a local one", CLOUD, to_local, MODEL),
+            ("local lane", LOCAL, another_lane, MODEL),
+            ("cloud lane", CLOUD, another_lane, MODEL),
+            ("local run", LOCAL, another_run, AUTHORITY),
+            ("cloud run", CLOUD, another_run, AUTHORITY),
+            ("local target", LOCAL, another_target, AUTHORITY),
+            ("cloud target", CLOUD, another_target, AUTHORITY),
+        ] {
+            let (mut execution, mut changed) = (planned.clone(), launches.clone());
+            let launch = changed
+                .iter_mut()
+                .find(|launch| launch.stage_id == stage_id)
+                .expect("launch of the stage");
+            change(&mut execution, launch);
+            assert_eq!(check_launches(&execution, &changed), Err(refusal.to_owned()), "{name}");
+        }
+    }
+
     #[test]
     fn a_cancel_ends_an_execution_whose_stages_have_all_ended() {
         for (state, outbox) in [
