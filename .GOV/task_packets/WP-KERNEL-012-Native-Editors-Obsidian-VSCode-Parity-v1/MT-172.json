@@ -51215,5 +51215,72 @@
       "the real duration of a kill",
       "the answers of Docker and Podman"
     ]
+  },
+  "host_lead_20261223_loss_second_workspace": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "found_by": "a7712e22ec5e7484e; read again by the host lead, not run",
+    "status": "BLOCKS, repair is patch_132, author a672583dc5aa3fd19",
+    "what": "the owner who made the first setup can create a further workspace only while the login that created the first one is still live and the first workspace, its resource and its grant are unchanged. After a logout, the end of the session or the deletion of the first workspace the creation is refused with 403.",
+    "origin": "storage/surreal/workspaces.rs, branch created of run_first_owner_workspace_creation, reads the strict receipt of the first workspace; it came with 3f8391ef (2026-11-25, checkpoint of MT-172 core work). fn::mt120_workspace_create in schema.surql demands that the first workspace still exists; it came with fb5624af (2026-10-22). Before that a live owner session was enough.",
+    "path_exception": {
+      "authority": "packet.json#/operator_delegation_20261221",
+      "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+      "limit": "only the branch created of run_first_owner_workspace_creation and tests of it in that file; no other change",
+      "shown_to": "final validator and Operator list"
+    },
+    "conditions": [
+      "the first claim keeps every check of today",
+      "a further creation demands a live owner session, the actor of the origin and a well-formed stored original",
+      "the strict receipt stays for recovery; each other place that uses it is listed with its effect after a logout",
+      "an existing store gets the changed function by the upgrade step",
+      "tests: second workspace after logout and login, after a rename, after deletion of the only workspace; refusal for a member, a foreign account and an ended session"
+    ]
+  },
+  "host_lead_20261223_reviews_twenty_second_round": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "basis": "source reading only",
+    "118-v3": "GO a2539380c15b9591e",
+    "116-v2": "GO a2539380c15b9591e",
+    "121-v2": "GO a6b0cac3c7533c6be",
+    "126": "GO a6b0cac3c7533c6be, only with 124 and 124b; the wrong manual sentence is repaired in 108b-v2",
+    "123": "GO af19d44964f4edc04"
+  },
+  "host_lead_20261223_patches_112av2_112b_116v2_122_129_131_received": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "patches": {
+      "112a-v2": "5a6c4c3760ddf5c74c55953dd4ac6c32198ab46d731808b31679e2c0f9e2fc56",
+      "112b": "63078704b4306857f5823b007edc3057f43c86c3c7f51112a21e10b07d8baa35",
+      "116-v2": "ac4c9f51a8089bdad40d65f452a78e74d7c7b4b47b30b546d68311719476ffc2",
+      "122": "2cab52b20f42281bc46644f1923b45cb6d9a18756ab0ef95c95d20b5040b1db3",
+      "129": "9542389bc6366ad80a5c83c7fa83542e835a157406f8128e0fdce18c7a0054c7",
+      "131": "c3bbdf9c554f4a4950107034d537a8307e8546cc84cc9745a62bab815cc73816"
+    },
+    "checked_by_host_lead": "hashes; the whole stack applies, tree 790f8a466cc4c5e1219b69e9e7967537a1ce4232, restore script EQUAL",
+    "limits": [
+      "129: an expired lease that nobody took over may still finish its run, as at 98efa4d0; a run that is held can be cancelled only by its holder",
+      "122: a review event is shown to the reviewer, a commit to the person who committed; without the right memory.read nothing is shown",
+      "131: the two typed shutdown errors have no common prefix any more; the retry after a failed flush has no test",
+      "112a-v2: a detached process counts as running while a descendant lives; a withdrawal that keeps failing holds its folder until the backend ends"
+    ]
+  },
+  "host_lead_20261223_decision_112c": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "decision": "the bridge for the official command-line tools keeps the locks on the program files until an open start is settled, as its own patch 112c in official_cli_bridge.rs by ad1ca30f2ac10807d, after 130. 98efa4d0 released them too."
+  },
+  "host_lead_20261223_decision_116_no_receipt_before_activation": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "exception_requested": "before activation no person is signed in and no workspace is mounted, so opening the manual stores no receipt; the answer says so with a reason. The specification asks for a receipt of every navigation of a model (2.3.13.11, module 10).",
+    "version": "USER_MANUAL_VERSION is raised once, with patch 81"
+  },
+  "host_lead_20261223_error_codes_of_recovery_and_handoff": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "found_by": "af19d44964f4edc04",
+    "decision": "98efa4d0 also listed failure_kind of a recovery event and reason_code of a handoff in error_codes. patch_123b by a672583dc5aa3fd19 brings them back, unless the security decision for patch 23 names a protection."
+  },
+  "host_lead_20261223_native_manual_without_text": {
+    "recorded_at_utc": "2026-12-23T05:51:05.931756+00:00",
+    "found_by": "af7b957f013b5deab, read again by the host lead",
+    "status": "open whole-WP condition, not of MT-172",
+    "what": "user_manual_pane.rs looks for the section text under body_markdown, markdown, body or content, the backend sends body_md; by reading the native manual shows headings without text. The same at 98efa4d0. Native GUI file, outside the paths."
   }
 }
