@@ -2846,8 +2846,11 @@ fn read_survivor_report(
     // Caller-authenticated timestamp plus record id form the writer's exact durable filename;
     // recovery never performs an attacker-amplifiable full-directory scan.
     let path = survivor_dir.join(format!("survivor-{observed_at_unix_ms}-{record_id}.json"));
-    // A file that cannot be read now says nothing about its content.
-    let unreadable = |error: std::io::Error| PalmistryLaunchError::unavailable(error.to_string());
+    // A file that cannot be read now says nothing about its content. Not a 503: the app would then also hold back its
+    // newer reports.
+    let unreadable = |error: std::io::Error| PalmistryLaunchError {
+        status: StatusCode::INTERNAL_SERVER_ERROR, code: "internal_error", detail: error.to_string(),
+    };
     if is_symlink_or_reparse(&path).map_err(unreadable)? {
         return Err(PalmistryLaunchError::bad_request(
             "Palmistry survivor artifact may not be a symlink or reparse point",
@@ -8085,7 +8088,7 @@ mod adoption_lock_tests {
                 read_survivor_report(folder.path(), &watcher.verifier.clone().into(), 1, Uuid::now_v7())
                     .expect_err("there is no such file"),
             );
-            assert_eq!((missing.error.status, missing.reason), (StatusCode::SERVICE_UNAVAILABLE, None));
+            assert_eq!((missing.error.status, missing.reason), (StatusCode::INTERNAL_SERVER_ERROR, None));
             for change in [
                 json!({ "process_uuid": Uuid::now_v7() }), json!({ "parent_creation_time_100ns": 6 }),
                 json!({ "host_scope_id": "another-computer" }), json!({ "session_id": Uuid::now_v7() }),
