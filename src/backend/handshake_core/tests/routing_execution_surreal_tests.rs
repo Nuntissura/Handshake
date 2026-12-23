@@ -2685,6 +2685,8 @@ mod stage_launch {
         refuse_next_unload: AtomicBool,
         /// The output of a local stage in place of [`OUTPUT`].
         local_output: std::sync::Mutex<Option<&'static str>>,
+        /// Before the process of a session starts.
+        hold_create: std::sync::Mutex<Option<Hold>>,
         hold_load: std::sync::Mutex<Option<Hold>>,
         /// Not taken by a refused unload.
         hold_unload: std::sync::Mutex<Option<Hold>>,
@@ -2714,6 +2716,8 @@ mod stage_launch {
     enum End {
         AtOnce,
         OnCancel,
+        /// Not at all, not even on a cancel.
+        Never,
         /// With text that is marked with `reason` and a normal end of the stream: at once, or on a cancel.
         CutOff { at_once: bool, reason: FinishReason },
         /// With its output when the test releases it.
@@ -2753,6 +2757,7 @@ mod stage_launch {
             if matches!(self.end, End::CliStartFails { .. }) && request.provider == Some(ProviderKind::OfficialCli) {
                 return Err(SwarmError::FactoryFailed(FAILURE.into()));
             }
+            Probe::wait_if_held(&self.probe.hold_create).await;
             let process = ProcessOwnershipRecordId::new_v7();
             let os_pid = 62_000 + request.instance_id.instance;
             let engine = match request.provider {
@@ -2857,6 +2862,7 @@ mod stage_launch {
                         request.cancel.cancelled().await;
                         return Err(ModelRuntimeError::Cancelled);
                     }
+                    End::Never => std::future::pending::<()>().await,
                     End::WhenReleased(release) | End::First { release, .. }
                     | End::FirstLate { release, .. } => tokio::select! {
                         () = release.notified() => {}
@@ -3603,6 +3609,54 @@ mod stage_launch {
             assert!(processes.is_empty(), "no other process was started: {processes:?}");
         }
 
+        /// Stores the run of the plan with another trace, as the owner of the database: its receipt carries the changed
+        /// record with the right hash. An event of the schema refuses the update of a run, so the row is created again.
+        async fn store_run_with_another_trace(&self) {
+            const OTHER_TRACE: &str = "another-trace";
+            let storage = &self.seeded.authority.storage;
+            let (inspector, mutator) = (storage.test_inspector(), storage.test_mutator());
+            let authority = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
+            let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+            let columns = ["record_kind", "aggregate_id", "run_id", "idempotency_key", "record_json", "search_terms", "event_id",
+                "event_seq", "event_stream_version", "transaction_seq", "owner_account_id", "actor_principal_id",
+                "authenticated_session_id", "access_space_id", "workspace_id"]
+                .map(|name| authority.field(name).expect("cataloged field"));
+            let mut run = inspector.project(&authority, &columns, RowFilter::FieldEquals {
+                field: authority.field("aggregate_id").expect("cataloged field"), value: self.plan.run.run_id.as_str().into(),
+            }).await.expect("read the run as root").into_iter()
+                .find(|row| row.values["record_kind"] == "run").expect("the stored run");
+            let key = run.record_id.key_string().expect("run key").to_owned();
+            let event_id = self.plan.run.event_ledger_event_id.as_str();
+            assert_eq!(run.values["event_id"], event_id);
+
+            let mut record: Value = serde_json::from_str(run.values["record_json"].as_str().expect("record text")).expect("record JSON");
+            assert_eq!(record["trace_id"], json!(self.plan.selection.trace_id));
+            record["trace_id"] = OTHER_TRACE.into();
+            run.values.insert("record_json".into(), record.to_string().into());
+
+            let payload_field = ledger.field("payload").expect("cataloged field");
+            let mut payload = inspector.project(&ledger, &[payload_field.clone()], RowFilter::IdEquals(event_id.to_owned())).await
+                .expect("read the receipt of the run as root").remove(0).values["payload"].clone();
+            let mut body: Value = serde_json::from_str(payload["event_payload_json"].as_str().expect("payload text")).expect("payload JSON");
+            body["record"] = record;
+            let body = body.to_string();
+            let hash = hex::encode(Sha256::digest(&body));
+            payload["event_payload_json"] = body.into();
+            mutator.update_row(&ledger, event_id, &[
+                TestFieldMutation::new(payload_field, TestMutationValue::json(payload)),
+                TestFieldMutation::new(ledger.field("payload_hash").expect("cataloged field"), TestMutationValue::string(hash)),
+            ]).await.expect("change the receipt of the run");
+
+            let mut row: Vec<_> = columns.into_iter().map(|column| {
+                let value = TestMutationValue::json(run.values[column.name()].clone());
+                TestFieldMutation::new(column, value)
+            }).collect();
+            row.push(TestFieldMutation::new(authority.field("event_ledger_event_id").expect("cataloged field"),
+                TestMutationValue::record(&ledger, event_id)));
+            mutator.delete_row(&authority, key.as_str()).await.expect("remove the row of the run");
+            mutator.create_row(&authority, key.as_str(), &row).await.expect("create the changed row of the run");
+        }
+
         /// A second login on the same database, with grants of its own.
         async fn another_login(&self) -> AuthenticatedModelLaneFixture {
             AuthenticatedModelLaneFixture::create(self.seeded.isolated.storage(), "unrelated", &[]).await
@@ -3718,6 +3772,28 @@ mod stage_launch {
                     "{} has no lane", planned.stage_id);
             }
         }
+        /// Read as root: the first attempt of the local stage was taken back and holds no claim. `left` is how its worker
+        /// left it. The second attempt had another fence, as its claim was recorded.
+        async fn assert_first_attempt_compensated(&self, left: &ModelLaneRoutingStageState) {
+            let inspector = self.seeded.authority.storage.test_inspector();
+            let table = inspector.table_selector("model_lane_routing_stage_attempt").await.expect("select the stage attempts");
+            let fields = ["attempt", "state", "lease_owner", "fencing_token", "lease_expires_at_unix_ms"]
+                .map(|name| table.field(name).expect("cataloged field"));
+            let rows = inspector.project(&table, &fields, RowFilter::All).await.expect("read the attempts as root");
+            let first = rows.iter().find(|row| row.values["attempt"].as_u64() == Some(1)).expect("the first attempt");
+            assert_eq!(first.values["state"].as_str(), Some("compensated"));
+            assert!(["lease_owner", "fencing_token", "lease_expires_at_unix_ms"].iter().all(|name| first.values[*name].is_null()),
+                "{:?}", first.values);
+
+            let ledger = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+            let field = |name: &str| ledger.field(name).expect("cataloged field");
+            let fences: Vec<Value> = inspector.project(&ledger, &[field("payload")], RowFilter::FieldEquals {
+                field: field("aggregate_id"), value: format!("{}:{STAGE_ID}:2", self.seeded.execution_id).as_str().into(),
+            }).await.expect("read the receipts of the second attempt as root").into_iter()
+                .map(|row| row.values["payload"]["record"]["fencing_token"].clone()).filter(|fence| !fence.is_null()).collect();
+            assert!(left.fencing_token.is_some() && !fences.is_empty(), "{left:?}");
+            assert!(fences.iter().all(|fence| fence.as_str() != left.fencing_token.as_deref()), "the second attempt has its own fence");
+        }
         /// The stored request of the waiting stage links the span of the output that it asks about, names its schema and
         /// claims no change of a document.
         async fn assert_authority_request(&self, execution: &ModelLaneRoutingExecutionState, source: &str, waiting: &str) {
@@ -3734,6 +3810,40 @@ mod stage_launch {
                 ("crdt_stale_base_ref", &request.crdt_stale_base_ref)] {
                 assert_eq!(value.as_deref(), None, "{field}");
             }
+        }
+        /// Stores the approval that the operator gives to the request of the waiting decision stage. Returns it with the
+        /// payload that acknowledges the stage with it.
+        async fn record_operator_answer(&self, label: &str, execution: &ModelLaneRoutingExecutionState)
+            -> (ModelLaneMessageRecord, Value) {
+            const DECISION: &str = "operator-decision";
+            let seeded = &self.seeded;
+            let waiting = &execution.stages[DECISION];
+            let messages = self.plan.replay(&seeded.authority).await.messages;
+            let request = messages.iter().find(|message| Some(&message.message_id) == waiting.authority_request_message_ref.as_ref())
+                .expect("the replay holds the operator request");
+            let input = messages.iter().find(|message| self.plan.request.context.initial_input_ref
+                == format!("model-lane-message://{}", message.message_id)).expect("the replay holds the input");
+
+            let mut response = run_message(&self.plan.run, label, "decision");
+            response.from_lane_id = waiting.lane_id.clone().expect("operator lane");
+            response.kind = ModelLaneMessageKind::Status;
+            response.authority = ModelLaneAuthority::OperatorDecision;
+            response.operator_decision_ref = self.plan.selection.operator_authority_ref.clone();
+            // The approved artifact is the input.
+            response.payload_ref = input.payload_ref.clone(); response.payload_sha256 = input.payload_sha256.clone();
+            response.parent_span_id = Some(request.message_span_id.clone());
+            response.linked_span_contexts = vec![request.message_span_id.clone()];
+            let routing = response.routing.as_mut().expect("message routing");
+            routing.correlation_id = request.routing.as_ref().expect("request routing").correlation_id.clone();
+            routing.requires_ack = false; routing.ack_for = Some(request.message_id.clone());
+            response.diagnostic_payload = json!({ "execution_id": seeded.execution_id, "stage_id": DECISION });
+            let response = signed_in(&seeded.authority, ResourceAction::Create, seeded.store.record_message(response)).await
+                .expect("the operator answers signed in");
+            let payload = serde_json::to_value(OperatorChatRoutingAuthorityRequest {
+                execution_id: seeded.execution_id.clone(), stage_id: DECISION.into(), message_id: response.message_id.clone(),
+                routing_request: self.plan.request.clone(),
+            }).expect("authority request JSON");
+            (response, payload)
         }
         async fn stored_stage_is(&self, state: &str) -> bool {
             field_value_exists(&self.seeded.authority.storage.test_inspector(), "model_lane_routing_stage_attempt",
@@ -4021,8 +4131,13 @@ mod stage_launch {
         launch.finish().await;
     }
 
-    /// The dispatch reads the run together with its selecting decision. Here the stored decision no longer
-    /// matches its receipt when that read comes, which is after the launch intent.
+    /// The dispatch reads the run after the launch intent. When that read comes, the owner of the database has stored the
+    /// run again with another trace, in its row and in its receipt. The run is still readable, so the routing store takes
+    /// the end of the stage, but the run no longer fits its selecting decision and the launch refuses it. The schema lets
+    /// nobody update a run like this, so its row is removed and created again.
+    ///
+    /// It replaces the run part of `ac9_rejects_policy_decision_projection_pointer_run_and_attempt_tamper`. It does not
+    /// prove the answer to a run whose receipt is damaged; for that see the next test.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_refused_run_read_stores_the_stage_as_failed_and_starts_nothing() {
         let launch = StageLaunch::create("stage-run-read", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
@@ -4033,12 +4148,7 @@ mod stage_launch {
             batch = &mut execute => panic!("the stage ended before its launch intent: {:?}", batch.dispatched),
             () = arrived.notified() => {}
         }
-        let storage = &launch.seeded.authority.storage;
-        let decisions = storage.test_inspector().table_selector("model_lane_authority").await.expect("select the ModelLane authority");
-        let sequence = TestFieldMutation::new(decisions.field("event_seq").expect("cataloged field"),
-            TestMutationValue::i64(launch.plan.selection.event_ledger_seq + 1));
-        let key = launch.seeded.authority.identity.selecting_decision_key(&launch.plan.selection.decision_id);
-        storage.test_mutator().update_row(&decisions, key.as_str(), &[sequence]).await.expect("damage the stored decision");
+        launch.store_run_with_another_trace().await;
         release.notify_one();
         let batch = execute.await;
         let stage = &batch.dispatched[0];
@@ -4049,6 +4159,72 @@ mod stage_launch {
         assert!(launch.probe.processes.lock().expect("process probe").is_empty(), "no runtime was created");
         assert_eq!(launch.coordinator.live_session_count(), 0);
         launch.finish().await;
+    }
+
+    /// The stored decision changes after the launch intent, in its receipt sequence or in its content, or the receipt of
+    /// the run no longer has the hash of its payload. Every routing step needs both, so no end of the stage can be stored:
+    /// the request fails, no session starts and the routing rows stay as they are. With the stored value back, the stage
+    /// is still in flight.
+    ///
+    /// It replaces the decision part of `ac9_rejects_policy_decision_projection_pointer_run_and_attempt_tamper`. It does
+    /// not prove which step refuses first, because the route answers every such error with the same body.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_decision_or_run_receipt_that_changes_after_the_launch_intent_starts_nothing_and_stores_no_end() {
+        for (label, table, field) in [("stage-decision-seq", "model_lane_authority", "event_seq"),
+            ("stage-decision-record", "model_lane_authority", "record_json"),
+            ("stage-run-receipt", "kernel_event_ledger", "payload_hash")] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+            let intent = Hold::default();
+            launch.coordinator.set_routing_after_launch_intent_pause_for_test(intent.arrived.clone(), intent.release.clone());
+            let storage = &launch.seeded.authority.storage;
+            let table = storage.test_inspector().table_selector(table).await.expect("select the damaged table");
+            let selected = table.field(field).expect("cataloged field");
+            let key = if field == "payload_hash" {
+                launch.plan.run.event_ledger_event_id.clone()
+            } else {
+                launch.seeded.authority.identity.selecting_decision_key(&launch.plan.selection.decision_id)
+            };
+            let mut rows = storage.test_inspector().project(&table, &[selected.clone()], RowFilter::IdEquals(key.clone())).await
+                .expect("read the stored value as root");
+            assert_eq!(rows.len(), 1, "{field}");
+            let own = rows.remove(0).values[field].clone();
+            let damaged = match field {
+                "event_seq" => json!(own.as_i64().expect("receipt sequence") + 1),
+                "payload_hash" => json!("0".repeat(64)),
+                _ => {
+                    let mut record: Value = serde_json::from_str(own.as_str().expect("record text")).expect("record JSON");
+                    assert_eq!(record["trace_id"], json!(launch.plan.selection.trace_id));
+                    record["trace_id"] = "another-trace".into();
+                    json!(record.to_string())
+                }
+            };
+            assert_ne!(own, damaged, "{field}");
+            let write = |value: Value| {
+                let change = TestFieldMutation::new(selected.clone(), TestMutationValue::json(value));
+                let (table, key) = (&table, key.as_str());
+                async move { storage.test_mutator().update_row(table, key, &[change]).await }
+            };
+
+            let damage = async {
+                intent.reached("launch intent").await;
+                let stored = launch.seeded.stored().await;
+                write(damaged).await.expect("damage the stored value");
+                intent.release.notify_one();
+                stored
+            };
+            let (response, stored) = tokio::join!(launch.post("lifecycle", launch.payload()), damage);
+            assert_eq!(response, failed_closed(), "{field}");
+            assert_eq!(launch.seeded.stored().await, stored, "{field}: no end is stored");
+            assert!(launch.probe.processes.lock().expect("process probe").is_empty(), "{field}: no runtime was created");
+            assert_eq!(launch.coordinator.live_session_count(), 0, "{field}");
+
+            write(own).await.expect("restore the stored value");
+            let execution = launch.seeded.snapshot().await.expect("the stored execution");
+            let stage = &execution.stages[STAGE_ID];
+            assert_eq!((execution.status, stage.state, stage.attempt),
+                (ModelLaneRoutingExecutionStatus::Running, ModelLaneRoutingStageStateKind::InFlight, 1), "{field}");
+            launch.finish().await;
+        }
     }
 
     /// Two executions of one login on their own runs. Two local stages of one execution do not exist: the
@@ -4315,7 +4491,13 @@ mod stage_launch {
     }
 
     /// Damages one stored value at a time, as the owner of the database: the pointers of the execution, of its
-    /// attempt and of its outbox command, the receipts that they name, and the lease and status of the command.
+    /// attempt and of its outbox command, the receipts that they name, the content of the execution and of the attempt,
+    /// and the identity, lease and status of the attempt and the command.
+    ///
+    /// It replaces the attempt part of `ac9_rejects_policy_decision_projection_pointer_run_and_attempt_tamper` and
+    /// `ac9_outbox_projection_and_pointer_tamper_fail_eventledger_replay`. The outbox no longer stores a `command_json`:
+    /// its columns hold that content. Not proven: a damage of the scope columns, of `updated_at_unix_ms`, or of a row
+    /// together with its receipt.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_routing_row_that_differs_from_its_receipt_is_not_read_and_not_recovered() {
         const EXECUTION: &str = "model_lane_routing_execution";
@@ -4326,6 +4508,7 @@ mod stage_launch {
         const NO_ATTEMPT: &str = "routing execution is missing its current attempt authority";
         const NO_COMMAND: &str = "routing execution is missing its current outbox authority";
         const OTHER_COMMAND: &str = "routing outbox projection/EventLedger identity mismatch";
+        const OTHER_CONTEXT: &str = "routing execution projection does not bind its exact durable row";
         let launch = StageLaunch::create("stage-receipt", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         for revision in 1..=2 { launch.store_revision(revision).await; }
         let original = launch.seeded.snapshot().await.expect("the stored execution");
@@ -4345,8 +4528,16 @@ mod stage_launch {
                 keys.insert(name, stored[0].record_id.key_string().expect("string record key").to_owned());
                 sequences.insert(name, stored[0].values["event_ledger_seq"].as_i64().expect("receipt sequence"));
             }
+            let executions = inspector.table_selector(EXECUTION).await.expect("select the executions");
+            let context = inspector.project(&executions, &[executions.field("context_hash").expect("cataloged field")], RowFilter::All)
+                .await.expect("read the context hash as root").remove(0).values["context_hash"].as_str().expect("context hash").to_owned();
+            let revision = i64::try_from(original.revision).expect("small revision");
+            let lease = i64::try_from(stage.lease_expires_at_unix_ms.expect("the lease of the claim")).expect("lease in milliseconds");
+            let command = format!("routing-command:{}:{STAGE_ID}:{}", original.execution_id, stage.attempt);
             let text = |value: &str| TestMutationValue::string(value);
             let number = TestMutationValue::i64;
+            // The write merges, so this changes one value of the record.
+            let record = |name: &str, value: &str| TestMutationValue::json(json!({ name: value }));
             let event = |id: &str| TestMutationValue::record(&ledger, id);
             let (execution_event, attempt_event) = (original.event_ledger_event_id.as_str(), stage.event_ledger_event_id.as_str());
             for (table, key, field, own, damaged, refusal) in [
@@ -4366,6 +4557,21 @@ mod stage_launch {
                 (OUTBOX, keys[OUTBOX].as_str(), "lease_owner", text("stopped-worker"), text("another-worker"), OTHER_COMMAND),
                 (OUTBOX, keys[OUTBOX].as_str(), "fencing_token", text("stopped-fence"), text("another-fence"), OTHER_COMMAND),
                 (OUTBOX, keys[OUTBOX].as_str(), "status", text("claimed"), text("pending"), NO_COMMAND),
+                (EXECUTION, keys[EXECUTION].as_str(), "record_json",
+                    record("trace_id", &original.trace_id), record("trace_id", "another-trace"), NO_EXECUTION),
+                (EXECUTION, keys[EXECUTION].as_str(), "revision", number(revision), number(revision + 1), NO_EXECUTION),
+                (EXECUTION, keys[EXECUTION].as_str(), "context_hash", text(&context), text(&"0".repeat(64)), OTHER_CONTEXT),
+                (ATTEMPT, keys[ATTEMPT].as_str(), "record_json", record("expected_lane_id", &stage.expected_lane_id),
+                    record("expected_lane_id", "another-lane"), NO_ATTEMPT),
+                (ATTEMPT, keys[ATTEMPT].as_str(), "state", text("claimed"), text("scheduled"), NO_ATTEMPT),
+                (ATTEMPT, keys[ATTEMPT].as_str(), "lease_owner", text("stopped-worker"), text("another-worker"), NO_ATTEMPT),
+                (ATTEMPT, keys[ATTEMPT].as_str(), "fencing_token", text("stopped-fence"), text("another-fence"), NO_ATTEMPT),
+                (ATTEMPT, keys[ATTEMPT].as_str(), "lease_expires_at_unix_ms", number(lease), number(lease + 1), NO_ATTEMPT),
+                (OUTBOX, keys[OUTBOX].as_str(), "lease_expires_at_unix_ms", number(lease), number(lease + 1), OTHER_COMMAND),
+                (OUTBOX, keys[OUTBOX].as_str(), "run_id", text(&original.run_id), text("another-run"), NO_COMMAND),
+                (OUTBOX, keys[OUTBOX].as_str(), "command_id", text(&command), text("another-command"), NO_COMMAND),
+                (OUTBOX, keys[OUTBOX].as_str(), "stage_id", text(STAGE_ID), text("another-stage"), NO_COMMAND),
+                (OUTBOX, keys[OUTBOX].as_str(), "attempt", number(1), number(2), NO_COMMAND),
             ] {
                 let name = format!("{table}.{field}");
                 let selector = inspector.table_selector(table).await.expect("select the damaged table");
@@ -4679,35 +4885,9 @@ mod stage_launch {
         assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
         assert_eq!((launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count()), (0, 1),
             "the candidate still waits for its cleanup");
-        let (run, seeded) = (&launch.plan.run, &launch.seeded);
-        let waiting = &batch.execution.stages[DECISION];
-        let messages = launch.plan.replay(&seeded.authority).await.messages;
-        let request = messages.iter().find(|message| Some(&message.message_id) == waiting.authority_request_message_ref.as_ref())
-            .expect("the replay holds the operator request");
-        let input = messages.iter().find(|message| launch.plan.request.context.initial_input_ref
-            == format!("model-lane-message://{}", message.message_id)).expect("the replay holds the input");
-
-        let mut response = run_message(run, "stage-acknowledged", "decision");
-        response.from_lane_id = waiting.lane_id.clone().expect("operator lane");
-        response.kind = ModelLaneMessageKind::Status;
-        response.authority = ModelLaneAuthority::OperatorDecision;
-        response.operator_decision_ref = launch.plan.selection.operator_authority_ref.clone();
-        // The approved artifact is the input.
-        response.payload_ref = input.payload_ref.clone(); response.payload_sha256 = input.payload_sha256.clone();
-        response.parent_span_id = Some(request.message_span_id.clone());
-        response.linked_span_contexts = vec![request.message_span_id.clone()];
-        let routing = response.routing.as_mut().expect("message routing");
-        routing.correlation_id = request.routing.as_ref().expect("request routing").correlation_id.clone();
-        routing.requires_ack = false; routing.ack_for = Some(request.message_id.clone());
-        response.diagnostic_payload = json!({ "execution_id": seeded.execution_id, "stage_id": DECISION });
-        let response = signed_in(&seeded.authority, ResourceAction::Create, seeded.store.record_message(response)).await
-            .expect("the operator answers signed in");
-
+        let seeded = &launch.seeded;
+        let (response, payload) = launch.record_operator_answer("stage-acknowledged", &batch.execution).await;
         let other = launch.another_login().await;
-        let payload = serde_json::to_value(OperatorChatRoutingAuthorityRequest {
-            execution_id: seeded.execution_id.clone(), stage_id: DECISION.into(), message_id: response.message_id.clone(),
-            routing_request: launch.plan.request.clone(),
-        }).expect("authority request JSON");
         let unload = Probe::hold(&launch.probe.hold_unload);
         let revoke = async {
             unload.reached("retried unload").await;
@@ -5066,6 +5246,100 @@ mod stage_launch {
         assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&cancelled), "nothing changes after the cancel");
         launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0),
             (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Cancelled, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The unload of one of two cancelled sessions fails. The cancel ends the other one all the same, and a repeated
+    /// cancel ends the first one too. The generations never end by themselves, so only a cancel can end a session here.
+    ///
+    /// It replaces `ac9_cancel_attempts_every_live_sibling_after_first_cleanup_error`, whose first cancel answered with
+    /// the cleanup error. Now the stored cancel is the answer and the error is only logged. The test does not prove
+    /// which of the two unloads fails, nor that the error is logged.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_ends_the_other_sibling_after_a_failed_unload_and_a_repeated_cancel_ends_both() {
+        let launch = StageLaunch::create("stage-cancel-unload", ModelLaneRoutingPolicy::ParallelDebate, End::Never).await;
+        let held = launch.hold_spawn_of(DEBATE_CLOUD);
+        let sessions = || (launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count());
+        let cancel = |reason: &str| {
+            let answer = launch.post("cancel", json!({ "execution_id": launch.plan.request.execution_id, "reason": reason }));
+            async move {
+                let (status, body) = answer.await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                serde_json::from_value::<ModelLaneRoutingExecutionState>(body).expect("typed cancelled execution")
+            }
+        };
+        let order = async {
+            let start = held.await;
+            launch.wait_for_generation_of(DEBATE_LOCAL).await;
+            launch.assert_lease_of(DEBATE_CLOUD).await;
+            start.notify_one();
+            launch.wait_for_generation().await;
+            assert_eq!(sessions(), (0, 2), "both sessions run");
+            launch.probe.refuse_next_unload.store(true, Ordering::SeqCst);
+            let cancelled = cancel("operator stop").await;
+            assert_eq!(sessions(), (1, 1), "the other session has ended");
+            assert_eq!(cancel("operator stop again").await, cancelled, "the first cancel stays stored");
+            assert_eq!(sessions(), (2, 0), "both sessions have ended");
+            cancelled
+        };
+        let (response, cancelled) = timeout(Duration::from_secs(180),
+            async { tokio::join!(launch.post("lifecycle", launch.payload()), order) }).await.expect("both workers see the cancel");
+        assert_eq!((cancelled.status, cancelled.cancel_reason.as_deref()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some("operator stop")));
+        let batch = dispatched(response);
+        let mut ends = stages_of(&batch);
+        ends.sort_by_key(|(stage, _)| *stage);
+        assert_eq!(ends, [(DEBATE_CLOUD, ModelLaneRoutingStageStateKind::Cancelled),
+            (DEBATE_LOCAL, ModelLaneRoutingStageStateKind::Cancelled)]);
+        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&cancelled));
+        launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0),
+            (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Cancelled, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The cancel is stored just before the request to the operator would be. The request then leaves no message, no
+    /// artifact and no receipt, and the candidate that waited for it ends with the cancel.
+    ///
+    /// It replaces `ac9_cancel_before_authority_request_commit_leaves_no_post_terminal_side_effects`. It does not prove
+    /// what happens when the cancel comes while the request is being committed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_before_the_operator_request_is_stored_leaves_no_request() {
+        const CANDIDATE: &str = "operator-candidate";
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::create("stage-cancel-request", ModelLaneRoutingPolicy::OperatorLane, End::AtOnce).await;
+        let first = launch.first_wave().await;
+        assert_eq!(launch.coordinator.live_session_count(), 1, "the candidate waits");
+        let counts = launch.stored_messages_and_artifacts().await;
+        let request = Hold::default();
+        launch.coordinator.set_routing_before_authority_request_commit_pause_for_test(request.arrived.clone(), request.release.clone());
+        let cancel = async {
+            request.reached("authority request").await;
+            let (status, body) = launch.post("cancel",
+                json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            request.release.notify_one();
+            serde_json::from_value::<ModelLaneRoutingExecutionState>(body).expect("typed cancelled execution")
+        };
+        let (batch, cancelled) = tokio::join!(launch.dispatch("recover"), cancel);
+        assert_eq!(stages_of(&batch), [(DECISION, ModelLaneRoutingStageStateKind::Cancelled)], "{:?}", batch.dispatched);
+        assert_eq!((cancelled.status, cancelled.cancel_reason.as_deref()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some("operator stop")));
+        assert_eq!(batch.execution, cancelled);
+        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&cancelled));
+        let stage = &cancelled.stages[DECISION];
+        assert!(stage.state == ModelLaneRoutingStageStateKind::Cancelled && stage.authority_request_message_ref.is_none(), "{stage:?}");
+
+        let output = first.execution.stages[CANDIDATE].output_message_ref.clone().expect("the output message of the candidate");
+        let refused = format!("routing-authority-request:{}:{DECISION}:1", launch.plan.request.execution_id);
+        let inspector = launch.seeded.authority.storage.test_inspector();
+        for table in ["kernel_event_ledger", "model_lane_authority"] {
+            // The output message of the candidate shows that this read finds a stored message.
+            for (message, stored) in [(&output, true), (&refused, false)] {
+                assert_eq!(field_value_exists(&inspector, table, "aggregate_id", message).await, stored, "{table}: {message}");
+            }
+        }
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts);
+        launch.assert_lanes(1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Cancelled, 0)]).await;
         launch.finish().await;
     }
 
@@ -5946,6 +6220,195 @@ mod stage_launch {
         assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 1, artifacts + 1]);
         launch.assert_only_local_attempts(2).await;
         launch.assert_lanes(2, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, 1)]).await;
+        launch.finish().await;
+    }
+
+    /// The request that runs a stage is dropped, before the process of its session starts or while it generates. A
+    /// generating session is ended by that. The stage stays as it was until its lease has ended. A recovery then ends the
+    /// first attempt and runs a second one with a fence of its own.
+    ///
+    /// It replaces `ac9_crash_after_intent_before_spawn_completion_recovers_without_orphan` and
+    /// `ac9_crash_after_persisted_spawn_intent_recovers_with_new_fence_and_compensation`. It does not prove the end of a
+    /// process whose START was recorded when the request was dropped during the load, nor that of a stopped backend.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_aborted_worker_leaves_its_stage_to_a_recovery_and_no_session_behind() {
+        for (label, generating) in [("stage-abort-start", false), ("stage-abort-generation", true)] {
+            let release = Arc::new(Notify::new());
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::WhenReleased(release.clone())).await;
+            let counts = launch.stored_messages_and_artifacts().await;
+            let start = (!generating).then(|| Probe::hold(&launch.probe.hold_create));
+            let worker = tokio::spawn(launch.answer_to("lifecycle", launch.payload()));
+            match &start {
+                Some(start) => start.reached("session start").await,
+                None => launch.wait_for_generation_of(STAGE_ID).await,
+            }
+            worker.abort();
+            assert!(worker.await.expect_err("the worker was aborted").is_cancelled(), "{label}");
+            let started = usize::from(generating);
+            timeout(Duration::from_secs(60), async {
+                while (launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count()) != (started, 0) {
+                    sleep(Duration::from_millis(100)).await;
+                }
+            }).await.expect("the session of the aborted worker ends");
+            let left = launch.stored_stage(STAGE_ID).await;
+            assert_eq!((left.state, left.attempt), (ModelLaneRoutingStageStateKind::InFlight, 1), "{label}");
+            assert_eq!(launch.probe.processes.lock().expect("process probe").len(), started, "{label}");
+            let first = if generating { Some(launch.stage_lane().await) } else { None };
+            if let Some(first) = &first {
+                assert_eq!((&first.status, first.restart_generation), (&ModelLaneStatus::Cancelled, 0));
+            }
+            launch.pass_lease_of(STAGE_ID).await;
+            assert_eq!(launch.stored_stage(STAGE_ID).await, left, "{label}: nothing changes the stage before the recovery");
+
+            release.notify_one();
+            let batch = launch.dispatch("recover").await;
+            assert_eq!(stages_of(&batch), [(STAGE_ID, ModelLaneRoutingStageStateKind::Succeeded)], "{label}: {:?}", batch.dispatched);
+            assert_eq!(batch.execution.stages[STAGE_ID].attempt, 2, "{label}");
+            launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+            assert_eq!(launch.stored_messages_and_artifacts().await, counts.map(|count| count + 1), "{label}: one output");
+            launch.assert_only_local_attempts(2).await;
+            launch.assert_first_attempt_compensated(&left).await;
+            if let Some(first) = &first { launch.assert_restart_of(first).await; }
+            launch.assert_lanes(started + 1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, started as i64)]).await;
+            launch.finish().await;
+        }
+    }
+
+    /// What a recovery stores when it takes the attempt of `stage_id` in `execution` back.
+    fn taken_back(execution: &ModelLaneRoutingExecutionState, stage_id: &str) -> RoutingCommit {
+        let mut next = execution.clone();
+        next.revision += 1;
+        let stage = next.stages.get_mut(stage_id).expect("the stage to take back");
+        stage.state = ModelLaneRoutingStageStateKind::Compensated;
+        stage.lease_owner = None;
+        stage.fencing_token = None;
+        stage.lease_expires_at_unix_ms = None;
+        stage.detail = Some("expired lease compensated; requeue pending".into());
+        stage.updated_at_unix_ms = now_ms();
+        let attempt = stage.clone();
+        let events = required_events(&next, &attempt, "compensate", "compensated");
+        (next, attempt, events)
+    }
+
+    /// Two recoveries read the execution while its stage generates and store their change only after the output was
+    /// stored, which either took the very next revision or a later one. Both are refused and change no row, and no
+    /// second attempt starts.
+    ///
+    /// It replaces `ac9_reassignment_cannot_cross_post_validation_output_barrier_or_create_stale_rows`, which held the
+    /// output inside its transaction. It does not prove the order of two writes that are committed at the same time.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_that_stored_its_output_is_not_taken_back_by_an_older_read() {
+        let release = Arc::new(Notify::new());
+        let launch = StageLaunch::create("stage-taken-back", ModelLaneRoutingPolicy::LocalFirst,
+            End::WhenReleased(release.clone())).await;
+        let counts = launch.stored_messages_and_artifacts().await;
+        let order = async {
+            launch.wait_for_generation_of(STAGE_ID).await;
+            let older = launch.seeded.snapshot().await.expect("the stored execution");
+            // Ends just after a renewal, so that the output is the next revision.
+            launch.assert_runs_on(STAGE_ID).await;
+            let last = launch.seeded.snapshot().await.expect("the stored execution");
+            release.notify_one();
+            (older, last)
+        };
+        let (batch, (older, last)) = tokio::join!(launch.dispatch("lifecycle"), order);
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        assert!(older.revision < last.revision);
+        assert_eq!(batch.execution.revision, last.revision + 1, "the output was stored before the next renewal");
+        let stored = launch.seeded.stored().await;
+        for (read, refusal) in [(&older, "stale model-lane routing execution revision"),
+            (&last, "model-lane routing execution retry conflict")] {
+            assert_eq!((read.stages[STAGE_ID].state, read.stages[STAGE_ID].attempt), (ModelLaneRoutingStageStateKind::InFlight, 1));
+            let error = launch.seeded.commit(read.revision, "compensated", taken_back(read, STAGE_ID)).await
+                .expect_err("the stage has its output").to_string();
+            assert!(error.contains(refusal), "{refusal}: {error}");
+            assert_eq!(launch.seeded.stored().await, stored, "{refusal}: no row changes");
+        }
+
+        let recovered = launch.dispatch("recover").await;
+        assert_eq!((recovered.dispatched.len(), &recovered.execution), (0, &batch.execution));
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts.map(|count| count + 1), "one output");
+        launch.assert_only_local_attempts(1).await;
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The operator answers the request of the first attempt, but a second attempt of the decision stage is stored
+    /// before that answer is used. The answer is refused and changes nothing. The same answer to a waiting first attempt
+    /// completes the execution: see `an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock`.
+    ///
+    /// It replaces `ac9_authority_retry_rejects_late_prior_attempt_ack_and_uses_new_fence`. A second attempt that waits
+    /// for its own answer cannot be reached, because the lane of the candidate has ended and takes no new request. So
+    /// this does not prove the comparison of the answer with the request of the second attempt, nor a later success.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_late_operator_answer_does_not_settle_the_second_attempt() {
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::open("stage-late-answer", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        let (_, answer) = launch.record_operator_answer("stage-late-answer", &batch.execution).await;
+
+        // Just after a renewal, so that no other one meets the change.
+        let lease = launch.stored_lease_of(DECISION).await;
+        timeout(Duration::from_secs(25), async {
+            while launch.stored_lease_of(DECISION).await == lease { sleep(Duration::from_millis(100)).await; }
+        }).await.expect("the waiting stage renews its lease");
+        let waiting = launch.seeded.snapshot().await.expect("the stored execution");
+        launch.seeded.commit(waiting.revision, "compensated", taken_back(&waiting, DECISION)).await
+            .expect("take the first attempt back");
+        let error = launch.recovery_error().await;
+        assert!(error.contains("cannot append ModelLaneMessage for terminal source lane"), "{error}");
+        let second = launch.stored_stage(DECISION).await;
+        assert_eq!((second.state, second.attempt), (ModelLaneRoutingStageStateKind::Claimed, 2));
+        assert!(second.fencing_token.is_some() && second.fencing_token != waiting.stages[DECISION].fencing_token, "{second:?}");
+
+        let (stored, counts) = (launch.seeded.stored().await, launch.stored_messages_and_artifacts().await);
+        assert_eq!(launch.post("authority", answer).await,
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "model_lane_error" })));
+        assert_eq!(launch.seeded.stored().await, stored, "the late answer changes no routing row");
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts);
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// A renewal of the lease is a stored revision with receipts of its own: the stage and the execution name newer ones
+    /// than before, and the claim stays the same.
+    ///
+    /// It replaces `ac9_inflight_heartbeat_renews_lease_and_eventledger_pointer`. It does not prove the renewal of a
+    /// stage that waits for its authority.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_lease_renewal_moves_the_stage_and_its_execution_to_new_receipts() {
+        let release = Arc::new(Notify::new());
+        let launch = StageLaunch::create("stage-renewal", ModelLaneRoutingPolicy::LocalFirst,
+            End::WhenReleased(release.clone())).await;
+        let order = async {
+            launch.wait_for_generation_of(STAGE_ID).await;
+            let before = launch.seeded.snapshot().await.expect("the stored execution");
+            launch.assert_runs_on(STAGE_ID).await;
+            let after = launch.seeded.snapshot().await.expect("the stored execution");
+            release.notify_one();
+            (before, after)
+        };
+        let (batch, (before, after)) = tokio::join!(launch.dispatch("lifecycle"), order);
+        assert!(after.revision > before.revision);
+        let (old, new) = (&before.stages[STAGE_ID], &after.stages[STAGE_ID]);
+        assert!(new.lease_expires_at_unix_ms > old.lease_expires_at_unix_ms, "{old:?} {new:?}");
+        assert_eq!((new.state, new.attempt, &new.lease_owner, &new.fencing_token, &new.instance_id),
+            (ModelLaneRoutingStageStateKind::InFlight, 1, &old.lease_owner, &old.fencing_token, &old.instance_id));
+        let inspector = launch.seeded.authority.storage.test_inspector();
+        for (kind, old_event, new_event, old_sequence, new_sequence) in [
+            ("stage", &old.event_ledger_event_id, &new.event_ledger_event_id, old.event_ledger_seq, new.event_ledger_seq),
+            ("execution", &before.event_ledger_event_id, &after.event_ledger_event_id, before.event_ledger_seq, after.event_ledger_seq),
+        ] {
+            assert_ne!(new_event, old_event, "{kind}");
+            assert!(new_sequence > old_sequence, "{kind}: {old_sequence} {new_sequence}");
+            for event in [old_event, new_event] {
+                assert!(field_value_exists(&inspector, "kernel_event_ledger", "event_id", event).await, "{kind}: {event} is stored");
+            }
+        }
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
     }
 
