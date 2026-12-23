@@ -1673,14 +1673,20 @@ async fn check_assertion_headers(
         if let Some(workspace) = workspace_assertion {
             request = request.header("x-handshake-workspace", workspace);
         }
-        assert_eq!(
-            app.clone()
-                .oneshot(request.body(Body::empty()).unwrap())
-                .await
-                .unwrap()
-                .status(),
-            expected
-        );
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::FORBIDDEN {
+            let body = axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                serde_json::json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+                "{owner_assertion:?} {workspace_assertion:?}"
+            );
+        }
     }
 }
 

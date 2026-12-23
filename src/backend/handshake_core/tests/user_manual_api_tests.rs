@@ -2526,6 +2526,8 @@ async fn without_a_workspace_everything_but_a_manual_read_is_refused() {
             ("GET", "/usermanual", &refused),
             ("GET", "/knowledge/ingestion/roots", &refused),
             ("GET", "/operator-chat/models", &refused),
+            ("GET", "/swarm/model-lanes/diagnostics/latest", &refused),
+            ("GET", "/swarm/model-lanes/diagnostics/some-run", &refused),
         ] {
             let method = reqwest::Method::from_bytes(method.as_bytes()).expect("method");
             let response = http

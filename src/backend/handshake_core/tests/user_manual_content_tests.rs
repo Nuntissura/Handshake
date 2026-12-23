@@ -1060,6 +1060,47 @@ async fn mt172_a_signed_in_owner_finds_the_manual_by_graph_search_proof(kpg: &Ma
     );
 }
 
+/// The manual names the two routes that read a model lane run among the routes with the constant refusal, and says what
+/// they answer for a run that the caller may not read.
+#[test]
+fn mt172_the_manual_names_the_refusals_of_the_model_lane_diagnostics_routes() {
+    let corpus = seed_corpus();
+    let page = corpus
+        .pages
+        .iter()
+        .find(|page| page.slug == "backend-navigation-and-identity")
+        .expect("the page about identity");
+    let section = page
+        .sections
+        .iter()
+        .find(|section| section.title == "Server-owned product-local resource scope")
+        .expect("the section about the scope");
+    let exception = &section.body_json.as_ref().expect("the section json")["errors_exception"];
+    let routes = exception["routes"].as_array().expect("routes with the constant refusal");
+    for route in [
+        "GET /swarm/model-lanes/diagnostics/latest",
+        "GET /swarm/model-lanes/diagnostics/:run_id",
+    ] {
+        assert!(routes.iter().any(|named| named == route), "{route}");
+    }
+    assert_eq!(
+        exception["workspace_mounted"],
+        serde_json::json!({"status": 403, "error": "HSK-403-PROTECTED-RESOURCE"})
+    );
+    assert_eq!(
+        exception["no_workspace_mounted"],
+        serde_json::json!({"status": 503, "code": "workspace_activation_required"})
+    );
+    for sentence in [
+        "the `/diagnostics` routes, `/swarm/model-lanes/diagnostics/latest`, \
+         `/swarm/model-lanes/diagnostics/{run_id}` and the operator-chat model list",
+        "The two `/swarm/model-lanes/diagnostics` routes always work on the mounted workspace. A run that the \
+         caller may not read answers 404 `MODEL_LANE_DIAGNOSTICS_NOT_FOUND`, like a run that does not exist.",
+    ] {
+        assert!(section.body_md.contains(sentence), "the section does not say: {sentence}");
+    }
+}
+
 /// The manual names the workspace that a Loom lookup compares, the three forms in which a selecting decision names the
 /// model of a stage, and that nothing is compared without them.
 #[test]
