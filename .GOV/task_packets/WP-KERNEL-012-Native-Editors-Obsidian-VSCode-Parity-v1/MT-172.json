@@ -45183,5 +45183,22 @@
     "status_of_the_test": "Stays the one measurement and is not counted as passed until it has run green once.",
     "reviewer": "a7712e22ec5e7484e",
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_draft_9_review": {
+    "recorded_at_utc": "2026-12-23T02:05:55.689255+00:00",
+    "refines": "host_lead_20261223_draft_9_received",
+    "reviewer": "af19d44964f4edc04, source and plan only",
+    "verdict": "Plan, stages and scripts ACCEPTED; one must-fix in left-out-targets.json",
+    "must_fix": "Five test files changed by MT-172 are neither built nor mounted nor listed; check-coverage.py looks only at built targets.",
+    "decision": {
+      "mt_cancellation_tests": "Mounted and run: its two mt_186 tests on refused and unfinished stops came with MT-172 and no planned test asserts the same refusal.",
+      "local_execution_authority_surreal_tests": "Mounted and run if the mount is cheap: two tests were red and later repaired, and no run of the repaired state is on the list.",
+      "mt_executor_integration_tests": "Entry with its reason: 10 of 10 green, only the constructor call changed",
+      "micro_task_executor_tests": "Entry: run held by MT-158 and MT-159",
+      "kernel_session_run_ledger_tests": "Entry: reverted, no difference left"
+    },
+    "also": "check-coverage.py is to name every test file changed by MT-172 that is neither planned nor listed.",
+    "space": "f holds with 0.24 GB in the high case; the mounts must be counted before they are taken in.",
+    "open": "full simulation on the final head after the hold"
   }
 }
