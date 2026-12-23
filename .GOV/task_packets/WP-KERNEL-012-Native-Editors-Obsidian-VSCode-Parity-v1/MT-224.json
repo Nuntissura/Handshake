@@ -955,6 +955,10 @@
     {
       "id": "OI224-15",
       "item": "Recorded 2026-12-23 by the host lead, by reading tree 62e3039e: a person cannot bring work into the waiting list from the screens, also when OI224-12 is done. A routed run needs a stored approved decision (selecting_decision_id). For validator_lane the routes of MT-172 make it (POST /operator-chat/artifact-approval, then /operator-chat/routing/lifecycle), but there is no window for the first two steps. For the other five policies, operator_lane among them, no route and no app action records such a decision; at 98efa4d0 the same, so this is a gap and not a loss. The card 'Approve' in Operator Chat exists for operator_lane, so today only tests can show it. Wanted: from Operator Chat a person can send a stored text to a validator and can start each of the other policies, with the rights of the signed-in Owner, a design and an independent rights review, so that the cards 'Approve' and 'Start the review' are reached with real work. To be taken up together with OI224-12."
+    },
+    {
+      "id": "OI224-16",
+      "item": "Recorded 2026-12-23 by the host lead, found by a668e1b86ce6575e9 by reading: without HANDSHAKE_HOST_SCOPE_ID the backend starts, answers /health and takes the sign-in, and then ends itself with exit code 1 when a workspace is opened (backend_runtime/mod.rs 526, handshake_runtime_instance/src/lease.rs 90-111); the person only sees that the backend is gone. The same requirement stood at 98efa4d0: a gap, not a loss. Until then start.cmd makes a fixed value per computer. Wanted: the backend makes and keeps a value for this computer in its data folder and the app gets the same one, or it refuses at the start with a sentence that says what is missing."
     }
   ],
   "hbr_delta_20261221": {

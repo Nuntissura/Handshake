@@ -66250,5 +66250,23 @@
     "checked_by_the_host_lead": "record_promotion_decision has no caller outside validator_route.rs, the harness and tests; so only validator_lane can be started and the card Approve is reached by tests only; the sentence of the manual is right",
     "follows": "OI224-15 in MT-224; not part of the fixed finish line, the same gap stood at 98efa4d0; named to the Operator and to the final validator",
     "native_check_2": "list b closed with end tree 62e3039e; scripts -c with a seventh command for the test behind the feature mounted-routing-cancel"
+  },
+  "host_lead_20261223_host_scope_and_pictures": {
+    "recorded_at_utc": "2026-12-23T15:27:24.490829+00:00",
+    "manual_81": {
+      "second_reading": "GO of a7712e22ec5e7484e on draft 6a8e022c with two sentences to correct",
+      "third_correction": "HANDSHAKE_HOST_SCOPE_ID is required; the manual described an automatic value that the code does not have"
+    },
+    "host_scope": {
+      "checked_by_the_host_lead": "lease.rs 90-111, backend_runtime/mod.rs 526 and main.rs in tree 62e3039e; the same requirement at 98efa4d0 (process_ledger/reclaim.rs 108-120)",
+      "for_the_operator": "start.cmd makes a fixed value once per computer, closeout-drafts/usable-app-shortest-way.md c994e741",
+      "product_change": "OI224-16, not in the fixed finish line, because start.cmd removes the effect"
+    },
+    "pictures": {
+      "script": "r52/pictures by a668e1b86ce6575e9, draft, review ad1ca30f2ac10807d",
+      "crash_notice": "not reachable in the trial without a work profile; shown as test-data",
+      "test_data": "ordered as ui-5-pictures from a2539380c15b9591e: existing screen tests write a picture, no new case, no changed assertion; joins native-check-2 only if accepted in time"
+    },
+    "native_check_2": "scripts -c read by ad1ca30f2ac10807d without a fault: native-check-c.py 71eb9bdda93b4c7297a407bc6d933e88a7d46c5078982c04f4b33ddd7a4ca896, start-c.sh de8d5bec5f118568973c97842a1d6edfc1d2864155f86ce4f9fb58c1662b441e; not released yet"
   }
 }
