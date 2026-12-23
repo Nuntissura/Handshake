@@ -65178,5 +65178,28 @@
     },
     "same_pattern_elsewhere": "aae5c5a0251ecda21 reads the statements that MT-172 changed",
     "all_other_parts": "SAME: event, filling step, sibling read and the rest"
+  },
+  "host_lead_20261223_101_c": {
+    "recorded_at_utc": "2026-12-23T14:23:40.596661+00:00",
+    "patch": "r52/patches/101-c-registration-of-a-running-watcher.patch 112c3ee7aea05702aa86564eaf143b93dc5fcaea089ee84005f510c074fb6864",
+    "by": "abdb3223ddf00424f",
+    "replayed_by_the_host_lead": "on 5be31e10818659fbc3aa46a02805ab6906e39000 gives f6e0997954144646174d00d7ad42f4b22d85d3a9; it does NOT apply on e3d4a9b4f295954dced51d0be274c738b1674632 behind 101-e-rust (api/palmistry.rs 7604), its author combines it",
+    "schema_text": "none",
+    "decisions": {
+      "path_exception": "src/backend/handshake_core/src/storage/surreal/preferences.rs, one read function for the newest receipt of a setting, needed by point X11 of the final design",
+      "turned_assertion_a": "the first read after a failed preparation expects HSK-409-WATCHER-ADOPTION-NOT-SENT, as ordered",
+      "turned_assertion_b": "yes: a permit that was installed and never used blocks no other operation once its time is over; otherwise one failed registration would block the adoption of that watcher for good; condition: the reviewers confirm that a permit whose time is over can store nothing",
+      "new_code": "HSK-409-WATCHER-REGISTRATION-ENDED; the app takes a new operation id"
+    },
+    "named_limit": "a work profile counts only for a watcher that starts after the choice, so after the first choice the app must be restarted once",
+    "two_faults_repaired_in_it": [
+      "the mounted route adopted with the store of the program, so every adoption would have been refused",
+      "the hash of a START depended on the order of its keys, so the adoption would not have found its registration"
+    ],
+    "reviews_open": [
+      "a6addd25ecae27ab8 (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
   }
 }
