@@ -1662,9 +1662,12 @@ async fn diagnostics_do_not_report_a_message_whose_document_the_reader_may_not_r
 /// read, by its id and as the latest one. Red if the query of the stored rows reaches the lanes of other runs, as with
 /// `record_kind IN [...]`, because the table permission fails for such a record.
 ///
+/// The damaged run, also one whose own run record is no JSON, answers that the authority is unavailable, which the route
+/// sends as 503. That answer has no text of its own, so it names neither the kind nor the run.
+///
 /// The store owner changes the row with `OPTION IMPORT`, which runs no event and no field rule; no signed-in user can.
-/// This test replaces no old one. Not proven here: another run whose own run record is no JSON. The query for the latest
-/// run reads every run of the login, so that read fails then, as it did before.
+/// This test replaces no old one. Not proven here: what another run and the latest read answer while a run record is no
+/// JSON.
 #[tokio::test]
 async fn an_undecodable_record_refuses_its_own_run_and_no_other() {
     with_diagnostics_owner("undecodable-record", check_undecodable_record_of_another_run).await;
@@ -1883,6 +1886,8 @@ async fn check_damaged_receipts(harness: Harness<&mut IsolatedSurrealTestStore>)
 }
 
 async fn check_undecodable_record_of_another_run(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    use handshake_core::storage::surreal::SurrealStorageError;
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
     let broken = harness.posture("undecodable-broken").await;
     harness.record_tiers(&broken).await;
     let healthy = harness.posture("undecodable-healthy").await;
@@ -1894,13 +1899,21 @@ async fn check_undecodable_record_of_another_run(harness: Harness<&mut IsolatedS
 
     let stored = harness.swap_record("lane", &broken.lane_id, "no JSON").await;
     assert_ne!(stored, "no JSON", "the record is changed");
-    let refused = harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.map(|_| ());
-    assert!(matches!(&refused, Err(error) if !matches!(error,
-        handshake_core::swarm_orchestration::model_lane::ModelLaneError::NotFound(_))), "the damaged run: {refused:?}");
+    let assert_unavailable = async |what: &str| {
+        let refused = harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.map(|_| ());
+        assert!(matches!(&refused, Err(ModelLaneError::Surreal(SurrealStorageError::ResourceAuthorityUnavailable))),
+            "{what}: {refused:?}");
+    };
+    assert_unavailable("a lane that is no JSON").await;
     assert_eq!(harness.diagnostics(harness.store.diagnostics_projection(&healthy.run_id)).await
         .expect("the healthy run by its id"), intact);
     assert_eq!(harness.diagnostics(harness.store.latest_diagnostics_projection()).await
         .expect("the healthy run as the latest one"), intact);
+
+    harness.swap_record("lane", &broken.lane_id, &stored).await;
+    harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.expect("the restored run");
+    harness.swap_record("run", &broken.run_id, "no JSON").await;
+    assert_unavailable("a run that is no JSON").await;
 }
 
 async fn check_receipt_outside_scope(harness: Harness<&mut IsolatedSurrealTestStore>) {

@@ -1059,3 +1059,41 @@ async fn mt172_a_signed_in_owner_finds_the_manual_by_graph_search_proof(kpg: &Ma
         refs(&expected)
     );
 }
+
+/// The manual names the workspace that a Loom lookup compares, the three forms in which a selecting decision names the
+/// model of a stage, and that nothing is compared without them.
+#[test]
+fn mt172_the_manual_names_the_loom_workspace_and_the_models_of_routing_stages() {
+    let corpus = seed_corpus();
+    for (slug, sentences) in [
+        (
+            "model-lane-navigation",
+            &[
+                "`loom_block_id` finds the run whose stored context handoff names that Loom block and the \
+                 workspace of the request together in one `loom_refs` entry",
+            ][..],
+        ),
+        (
+            "operator-chat-launch",
+            &[
+                "when the `diagnostic_payload` of its selecting decision holds `routing_stage_models`: an \
+                 object with exactly one entry for each model stage, under its `stage_id`, and no other entry.",
+                "The entry of a local stage is `{artifact_sha256}`",
+                "The entry of a cloud stage is `{official_cli_provider, model}` or `{byok_provider, model}`.",
+                "Without the key nothing is compared",
+            ][..],
+        ),
+    ] {
+        let page = corpus
+            .pages
+            .iter()
+            .find(|page| page.slug == slug)
+            .unwrap_or_else(|| panic!("no manual page {slug}"));
+        for sentence in sentences {
+            assert!(
+                page.sections.iter().any(|section| section.body_md.contains(sentence)),
+                "{slug} does not say: {sentence}"
+            );
+        }
+    }
+}

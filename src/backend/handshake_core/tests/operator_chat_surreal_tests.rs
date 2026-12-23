@@ -2997,6 +2997,12 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
         Some(format!("terminal-reason://dexterity/{cancelled_lane_id}/cancelled")),
         "the stored lane says that it was cancelled"
     );
+    let endings = endings_of(&cancelling, instance_id);
+    assert!(
+        matches!(endings.as_slice(), [SwarmEvent::SessionCancelled { reason, .. }]
+            if reason == "operator-requested-cancellation"),
+        "exactly one event ends the session: {endings:?}"
+    );
     flush_durable(&mut cancelling, "cancelled process lifecycle").await;
 
     let mut retry = build_service_durable(
