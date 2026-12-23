@@ -65940,5 +65940,34 @@
     ],
     "open_question": "how many rows one waiting read stores for good, and what grows with the store; asked to a3a61f433a76b1283 before acceptance",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_ui_4b": {
+    "recorded_at_utc": "2026-12-23T15:00:27.384473+00:00",
+    "patch": "ui-4b-crash-notice-memory-chat-and-launch-texts-in-plain-words.patch 9c36d40c33e5728b81ec39642e9ea85d9e9fa572ed65410f8758cb1e23169ab3 by aae5c5a0251ecda21",
+    "replayed_by_the_host_lead": "behind ui-4c: ce712f9c0df48495d93059e00ea9610aee789237; header and new texts read",
+    "difference_from_the_order": "a11 names the tab Jobs and Operator Chat, because the question for cloud use moved to MT-224; accepted",
+    "review_open": "a7712e22ec5e7484e",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_new_tests_list_11b": {
+    "recorded_at_utc": "2026-12-23T15:00:27.384473+00:00",
+    "by": "abdb3223ddf00424f",
+    "file": "closeout-drafts/new-tests-for-the-plan-11b.tsv 4a40f0f076ef19b296dd430e8a5ea24868a9fcfbcd888d9334c35fdba3259392",
+    "proofs": "closeout-drafts/new-tests-for-the-plan-11b-plan-proofs.tsv 772107a25a62d7364b0616235d7b01c263ac47c082a024ca8fdbb64096c5c31e",
+    "covers": "32e9d3d7 to a58ac09c; ui-0 to ui-4 and h1-c3 to be added",
+    "missing_in_draft_12": 45,
+    "first": [
+      "the_owner_walk_names_each_other_instance_of_this_host_once_and_the_newest_first",
+      "an_operator_acknowledgement_completes_the_execution_and_holds_no_publication_lock",
+      "an_accepting_review_starts_the_validator_route_once",
+      "model_lane_promotion_appends_eventledger_and_replays_decision",
+      "promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts"
+    ],
+    "to_check_for_the_plan": "whether the last two may run before the step ac9",
+    "left_out": "only unchanged tests; no new test is left out"
+  },
+  "host_lead_20261223_header_of_101_h1_c3": {
+    "recorded_at_utc": "2026-12-23T15:00:27.384473+00:00",
+    "decision": "the file stays as reviewed (f9c73f0d); its header names a 403 as in another Workspace, for which no place in BEGIN was found; this record corrects the words, the code does not depend on them"
   }
 }
