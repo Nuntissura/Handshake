@@ -1076,7 +1076,9 @@ impl SurrealLoomSearchStore {
                 "loom_search_result_set",
                 &result_set_id,
                 "loom_search::surreal_search",
-                &result_set_fingerprint,
+                // Not the fingerprint of the hits: equal hits, or none, are the rule for other queries and logins,
+                // and the ledger allows a key once in the whole store.
+                &identity_hash,
                 receipt_payload,
             )?,
             scope,
@@ -2338,6 +2340,80 @@ mod search_after_a_new_login_tests {
             drop((login, store, storage));
             backend.close_and_remove().await.expect("remove the store");
         }
+    }
+
+    /// Red at the state before this change: the key of a search receipt named only the hits, so the second search with the
+    /// same hits, or without any, ended with an error (500 for the user) instead of a result or an empty list. The list
+    /// names every search that failed. It goes red as well if two searches shared a receipt, or if a repeated search
+    /// wrote a second one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn searches_with_the_same_hits_or_none_each_get_their_result_and_receipt() {
+        #[derive(SurrealValue)]
+        struct ReceiptKey { event_id: String }
+        #[derive(Debug, PartialEq, SurrealValue)]
+        struct Asked { login: String, workspace: String, query: String }
+
+        async fn evidence(login: &Login, query: &str, content_type: Option<LoomBlockContentType>)
+            -> StorageResult<SurrealLoomSearchEvidence> {
+            let store = SurrealLoomSearchStore::new(login.storage.clone());
+            let request = LoomSearchV2Request { query: query.to_owned(), content_type, limit: 25, ..Default::default() };
+            act(login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read,
+                store.search(&login.identity.exact, &request)).await
+        }
+
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let first = Box::pin(Login::create(&storage, "loom-equal-hits", &[])).await.expect("signed-in owner");
+        let harbour = note(&first, "alpha harbour").await;
+        let second = Box::pin(first.another_login()).await.expect("a second login of the same person");
+        assert_ne!(second.identity.session_id, first.identity.session_id);
+        let stranger = Box::pin(Login::create(&storage, "loom-equal-hits-stranger", &[])).await
+            .expect("another person in another workspace");
+        assert_ne!(stranger.identity.workspace_id, first.identity.workspace_id);
+
+        let only_notes = Some(LoomBlockContentType::Note);
+        let searches = [
+            ("a word without a hit", &first, "quartz", None, false),
+            ("another word without a hit", &first, "basalt", None, false),
+            ("a word with a hit", &first, "alpha", None, true),
+            ("the same word for notes only", &first, "alpha", only_notes, true),
+            ("the same word in the second login", &second, "alpha", None, true),
+            ("no hit in the second login", &second, "quartz", None, false),
+            ("no hit for another person in another workspace", &stranger, "quartz", None, false),
+        ];
+        let mut failed = Vec::new();
+        let mut receipts = std::collections::BTreeSet::new();
+        for (name, login, query, content_type, found) in &searches {
+            let evidence = match evidence(login, query, content_type.clone()).await {
+                Ok(evidence) => evidence,
+                Err(error) => {
+                    failed.push(format!("{name}: {error}"));
+                    continue;
+                }
+            };
+            let hits = evidence.response.hits.iter().map(|hit| hit.block.block_id.as_str()).collect::<Vec<_>>();
+            assert_eq!(hits, if *found { vec![harbour.as_str()] } else { Vec::new() }, "{name}");
+            assert!(evidence.changed, "{name}: a new search is recorded");
+            let key = ReceiptKey { event_id: evidence.receipt_event_id.clone() };
+            let asked = storage.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<Asked, _>("SELECT authenticated_session_id AS login, workspace_id AS workspace, \
+                    payload.query_text AS query FROM type::record('kernel_event_ledger', $event_id);", key).await
+            })).await.expect("the database owner reads the receipt");
+            assert_eq!(asked, [Asked {
+                login: login.identity.session_id.clone(), workspace: login.identity.workspace_id.clone(),
+                query: (*query).to_owned(),
+            }], "{name}: the receipt names this search");
+            assert!(receipts.insert(evidence.receipt_event_id), "{name}: a receipt of its own");
+        }
+        assert!(failed.is_empty(), "searches that ended with an error: {failed:#?}");
+
+        // The same searches again are the recorded ones.
+        for (name, login, query, content_type, _) in &searches {
+            let again = evidence(login, query, content_type.clone()).await.expect("the repeated search runs");
+            assert!(!again.changed && receipts.contains(&again.receipt_event_id), "{name}: no second receipt");
+        }
+        drop((first, second, stranger, storage));
+        backend.close_and_remove().await.expect("remove the store");
     }
 
     /// Held before this change as well, through the unique key of the ledger. It goes red if a receipt were used again
