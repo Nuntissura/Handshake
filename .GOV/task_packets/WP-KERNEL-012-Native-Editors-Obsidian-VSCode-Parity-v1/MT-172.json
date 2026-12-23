@@ -43499,5 +43499,38 @@
       "operator chat lineage looks up a session without comparing the account, suspected and older",
       "whether a GenieX child ends with the runtime"
     ]
+  },
+  "host_lead_20261223_outside_list_draft_4": {
+    "recorded_at_utc": "2026-12-23T00:49:57.760583+00:00",
+    "author": "aae5c5a0251ecda21, git, source and records only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-4.txt",
+    "sha256": "d5924545a426366fa2ce049211cf92320af3db9117e49a2a53ffdd60846a2167",
+    "at_head": "ea89ae02f3c66f88d4b3be2f1643f6bab29c29cc",
+    "counts": {
+      "files": 88,
+      "at_least_one_change_without_record": 55,
+      "record_for_every_change": 30,
+      "changed_and_put_back": 3,
+      "findings": 23
+    },
+    "newly_attributed_published_commits": [
+      "f42c10bc",
+      "f96d076e",
+      "ca01af94"
+    ],
+    "open": [
+      "one more pass after patches 36, 37, 39 and 40",
+      "B9, clean-up after a workspace delete skipped when the client disconnects, needs a second reader",
+      "draft-3 approvals were only spot-checked"
+    ]
+  },
+  "host_lead_20261223_log_route_open_to_web_pages": {
+    "recorded_at_utc": "2026-12-23T00:49:57.760583+00:00",
+    "refines": "host_lead_20261222_log_route_without_session",
+    "finding": "GET /logs/tail checks no session, and the app sets CorsLayer allow_origin(Any), allow_methods(Any), allow_headers(Any) for every route (backend_runtime/mod.rs:191). By reading, a web page open in a browser on this computer could fetch the log once a workspace is open. Not tested; browsers may add their own block. Contents of the log not yet checked.",
+    "host_check": "CORS setting and route read by the host.",
+    "origin": "The log route dates from December 2025 by the author's reading; not an MT-172 change.",
+    "relation": "Patch 33 makes opening a workspace possible in the native app, which is also the condition for this route to answer.",
+    "status": "OPEN CONDITION FOR THE WHOLE WORK PACKET, owner UNASSIGNED. Not repaired in MT-172: neither its change nor its paths."
   }
 }
