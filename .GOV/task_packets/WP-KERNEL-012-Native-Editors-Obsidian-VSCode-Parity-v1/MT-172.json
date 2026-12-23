@@ -66073,5 +66073,21 @@
       "after a start of the program or a new login the first call makes the full read once"
     ],
     "to_be_shown_by_a_run": "it compiles and a_waiting_stage_shows_its_work_only_to_its_owner_and_can_be_approved_with_it passes"
+  },
+  "host_lead_20261223_ui_2_c1": {
+    "recorded_at_utc": "2026-12-23T15:05:35.761175+00:00",
+    "patch": "ui-2-c1-the-card-tells-the-recommendation-and-never-changes-by-itself.patch 1f261ee67fe7c0e7ee769a784e90b58089dc4bdf27b60067f00f8231d7226708 by a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind 7f8a2f32 in the order ui-2, ui-3 v2, ui-4a, ui-4a-c1, ui-4c, ui-4b, ui-2-c1: 58c53eb952c3aa866c40560ae154aa726ae321e4; header and texts read",
+    "order": "ui-1, ui-1-c1, ui-2, ui-3 v2, ui-4a, ui-4a-c1, ui-4c, ui-4b, ui-2-c1, ui-3-c1, ui-4b-c1; ui-2-c1 never without ui-3-c1, because the list comes from there",
+    "wording": "work whose lease has ended: the words of ui-2-c1 count in both places",
+    "limits": [
+      "a review whose answer was lost can be sent again only until a new sign-in or a restart",
+      "one answer at a time"
+    ],
+    "reviews_open": [
+      "a7712e22ec5e7484e (code)",
+      "af19d44964f4edc04 (its condition)"
+    ],
+    "state": "not compiled, not run"
   }
 }
