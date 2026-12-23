@@ -2082,6 +2082,54 @@ async fn two_identical_second_launches_extend_the_run_once_and_a_changed_attachm
     harness.cleanup().await;
 }
 
+/// Three lanes of one run send their messages at once. Each message is stored once, with a number of its own, and the
+/// replay returns them in the order of these numbers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn messages_of_three_lanes_at_once_are_stored_once_each_and_replayed_in_their_stored_order() {
+    let label = "three-senders";
+    let harness = Harness::create(label).await;
+    let lanes = [
+        sample_lane(label),
+        scoped_lane(label, "lane-subagent", ModelLaneKind::Subagent, RuntimeBinding::Subagent,
+            LaunchAuthority::SubagentManager),
+        scoped_lane(label, "lane-human", ModelLaneKind::HumanOperator, RuntimeBinding::Human, LaunchAuthority::Operator),
+    ];
+    let lane_ids = lanes.iter().map(|lane| lane.lane_id.clone()).collect::<Vec<_>>();
+    harness.as_create(harness.store.record_run(sample_run_with_lanes(label, lane_ids.clone(), false))).await
+        .expect("store the run");
+    for lane in lanes {
+        harness.as_create(harness.store.record_lane(lane)).await.expect("store the lane");
+    }
+    let start = Arc::new(tokio::sync::Barrier::new(lane_ids.len()));
+    let senders: Vec<_> = lane_ids.into_iter().map(|lane_id| {
+        let mut message = sample_message_with(label, &format!("message-of-{lane_id}"));
+        message.locus_binding = Some(sample_locus_for(label, &session_id_for(&lane_id), &model_session_id_for(&lane_id)));
+        message.from_lane_id = lane_id;
+        let (create, store, start) = (harness.create.clone(), harness.store.clone(), start.clone());
+        let capabilities = harness.fixture.capabilities.clone();
+        tokio::spawn(async move {
+            start.wait().await;
+            create.run_with_configured_registry(capabilities, store.record_message(message)).await
+        })
+    }).collect();
+    let mut stored: Vec<ModelLaneMessageRecord> = Vec::new();
+    for sender in senders {
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(60), sender).await;
+        stored.push(sent.expect("the message is stored in time").expect("join the sender")
+            .expect("store the message of one lane"));
+    }
+    stored.sort_by_key(|message| message.event_ledger_seq);
+    assert!(stored.windows(2).all(|pair| pair[0].event_ledger_seq < pair[1].event_ledger_seq),
+        "every message has its own number");
+    for message in &stored {
+        assert_eq!(message.message_id, format!("message-of-{}", message.from_lane_id));
+        assert_eq!(harness.ledger_rows_where("aggregate_id", &message.message_id).await, 1, "{}", message.message_id);
+    }
+    let replay = harness.read.run(harness.store.replay_run(&run_id(label))).await.expect("replay the run");
+    assert_eq!(replay.messages, stored);
+    harness.cleanup().await;
+}
+
 /// One table of refused writes on two stored runs. Each refusal names its own reason and stores no receipt. The same
 /// inputs without the defect are stored.
 #[tokio::test]

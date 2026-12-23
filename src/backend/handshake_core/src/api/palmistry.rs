@@ -4608,6 +4608,199 @@ mod tests {
             .contains_key(&session_id));
     }
 
+    /// The backend has imported the report of an earlier watcher, but that watcher was not cleaned up. The next import
+    /// of the same report reclaims its process, with one stored stop, and retires its verifier. The process is not a
+    /// real one: the killer of this test only counts. The first import, which reads the report from the diagnostics
+    /// folder, and the launch of a real watcher are not part of this test.
+    #[cfg(feature = "surreal-test-support")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_repeated_import_reclaims_the_recovered_watcher_once_and_retires_its_verifier() {
+        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::process_ledger::{
+            drain_and_join_ledger_writer, KillError, LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEvent,
+            NoopOverflowSink, ProcessLedgerStore, ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
+        };
+        use crate::storage::surreal::{RowFilter, SurrealProcessLedgerStore};
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId,
+            WorkspaceScopeRef,
+        };
+        use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+
+        #[derive(Default)]
+        struct CountingKill(Mutex<Vec<Uuid>>);
+        #[async_trait::async_trait]
+        impl ScopedSandboxKill for CountingKill {
+            async fn kill(&self, _: &ReclaimResourceScope, process: Uuid, _: Uuid) -> Result<(), KillError> {
+                self.0.lock().expect("killed processes").push(process);
+                Ok(())
+            }
+            async fn kill_operation_status(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid)
+                -> Result<ReclaimKillOperationStatus, KillError> {
+                Ok(ReclaimKillOperationStatus::Succeeded)
+            }
+        }
+
+        let isolated = IsolatedSurrealTestStore::create().await.expect("isolated watcher database");
+        let storage = isolated.storage().clone();
+        let folder = tempfile::tempdir_in(isolated.scope_path().parent().expect("owned test store root"))
+            .expect("own diagnostics folder");
+        let scope = ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::from_uuid(Uuid::now_v7()),
+            actor_principal_id: ActorPrincipalId::from_uuid(Uuid::now_v7()),
+            authenticated_session_id: AuthenticatedSessionRef::from_uuid(Uuid::now_v7()),
+            access_space_id: AccessSpaceRef::from_uuid(Uuid::now_v7()),
+            workspace_id: WorkspaceScopeRef::new("workspace-recovered-watcher").expect("workspace id"),
+        };
+        let processes = Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await.expect("open the ProcessLedger"));
+        let (ledger, writer) =
+            LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
+        let killer = Arc::new(CountingKill::default());
+        let reclaim = Arc::new(ScopedReclaim::new(processes.clone(), killer.clone(), Arc::new(ledger.clone())));
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let state = PalmistryLaunchState::new(ledger.clone(), recorder.clone(), storage.clone(), scope.clone(), reclaim);
+
+        // The process and the verifier of the earlier watcher, as its launch stored them.
+        let (source, source_nonce, process) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let start = ProcessStart::new(ProcessEngineKind::HelperSubprocess, "handshake-native", Some(OWNER_WP.to_owned()))
+            .with_process_uuid(process)
+            .with_os_pid(43)
+            .with_parent_session_id(source.to_string())
+            .with_sandbox_adapter_id(PALMISTRY_WATCHER_ADAPTER_ID)
+            .with_sandbox_internal_id(process.to_string())
+            .with_metadata_jsonb(json!({
+                "executable_sha256": "11".repeat(32),
+                "os_creation_time_100ns": 44,
+                "owner_account_id": scope.owner_account_id.to_string(),
+                "actor_principal_id": scope.actor_principal_id.to_string(),
+                "authenticated_session_id": scope.authenticated_session_id.to_string(),
+                "access_space_id": scope.access_space_id.to_string(),
+                "workspace_id": scope.workspace_id.as_str(),
+            }));
+        processes.write_batch(vec![LedgerEvent::Start(start)]).await.expect("store the start of the watcher");
+        let verifier = SurrealPalmistryVerifier {
+            session_id: source,
+            launch_nonce: source_nonce,
+            parent_pid: 42,
+            watcher_pid: 43,
+            watcher_creation_time_100ns: 44,
+            process_uuid: process,
+            executable_sha256: "11".repeat(32),
+            verifying_key_hex: "22".repeat(32),
+        };
+        state.palmistry_store.register(verifier.clone()).await.expect("store the verifier of the watcher");
+        assert_eq!(state.palmistry_store.active_for_session(source).await.expect("read the verifier"), [verifier]);
+
+        let root = folder.path();
+        let slot = |session_id: Uuid, launch_nonce: Uuid, process_uuid: Uuid| LaunchSlot::Active {
+            request: PalmistryLaunchRequest {
+                mode: PalmistryLaunchMode::Legacy,
+                adoption_operation_id: None,
+                adoption_intent: None,
+                adopt_existing: None,
+                session_id,
+                launch_nonce,
+                parent_pid: 42,
+                ring: root.join(format!("ring-{session_id}.bin")),
+                survivor_dir: root.join("survivors"),
+                panic_signal: root.join(format!("panic-{session_id}.signal.json")),
+                panic_ack: root.join(format!("panic-{session_id}.ack")),
+                shutdown_signal: root.join(format!("shutdown-{session_id}.signal")),
+                ready_signal: root.join(format!("ready-{session_id}.json")),
+                transport_public_key: "11".repeat(32),
+            },
+            receipt: PalmistryLaunchReceipt {
+                session_id,
+                process_uuid,
+                os_pid: 43,
+                sandbox_adapter_id: PALMISTRY_WATCHER_ADAPTER_ID,
+                ledger_start_durable: true,
+                os_creation_time_100ns: 44,
+            },
+            signing_secret: SessionSigningSecret(Arc::new(Zeroizing::new([7_u8; 32]))),
+            watcher_verifying_key: [8_u8; 32],
+            diagnostic_envelopes: std::collections::VecDeque::new(),
+            lifecycle_ownership: WatcherLifecycleOwnership::DetachedReattached,
+        };
+        let (current, current_nonce) = (Uuid::now_v7(), Uuid::now_v7());
+        state.active.lock().expect("active watchers").extend([
+            (source, slot(source, source_nonce, process)),
+            (current, slot(current, current_nonce, Uuid::now_v7())),
+        ]);
+
+        // The report and the event of its first import.
+        let summary = RecoveredSurvivorSummary {
+            record_id: Uuid::now_v7(),
+            source_session_id: source,
+            kind: "unexpected_exit".to_owned(),
+            observed_at_unix_ms: unix_ms_now(),
+            parent_pid: 42,
+            parent_exit_code: Some(1),
+            heartbeat_stale_ms: None,
+            os_hung_window_confirmed: false,
+            minidump_status: "not_requested".to_owned(),
+            imported: false,
+        };
+        let (diagnostic, system) = (FlightRecorderEventType::Diagnostic, FlightRecorderActor::System);
+        let mut imported = FlightRecorderEvent::new(diagnostic, system, source, json!({
+            "diagnostic_id": "palmistry.survivor_recovered",
+            "type": "palmistry.survivor_recovered",
+            "record_id": summary.record_id,
+            "kind": summary.kind,
+            "observed_at_unix_ms": summary.observed_at_unix_ms,
+            "parent_pid": summary.parent_pid,
+            "parent_exit_code": summary.parent_exit_code,
+            "heartbeat_stale_ms": summary.heartbeat_stale_ms,
+            "os_hung_window_confirmed": summary.os_hung_window_confirmed,
+            "minidump_status": summary.minidump_status,
+            "source_launch_nonce": source_nonce,
+            "source_process_uuid": process,
+            "verified_recovery_summary_sha256": recovery_summary_digest(&summary),
+        }))
+        .with_actor_id("palmistry");
+        imported.event_id = summary.record_id;
+        recorder.record_event(imported).await.expect("record the first import");
+        let mut request = PalmistryRecoverRequest {
+            current_session_id: current, launch_nonce: current_nonce, summary, proof: String::new(),
+        };
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&[7_u8; 32]).expect("proof key");
+        mac.update(&recovery_proof_bytes(&request));
+        request.proof = hex::encode(mac.finalize().into_bytes());
+
+        let Json(answer) = recover_survivor(State(state.clone()), Json(request)).await.expect("import the report again");
+        assert_eq!(answer, json!({ "imported": true, "idempotent": true, "cleanup_pending": false }));
+        assert!(root.join(format!("shutdown-{source}.signal")).is_file(), "the watcher was first asked to stop");
+        assert_eq!(*killer.0.lock().expect("killed processes"), [process], "the watcher process is reclaimed once");
+
+        // Read as root: one stop with its reason, and no process other than this one.
+        let inspector = storage.test_inspector();
+        let events = inspector.table_selector("kernel_event_ledger").await.expect("select the EventLedger");
+        let field = |name: &str| events.field(name).expect("cataloged field");
+        let stops = inspector.project(&events, &[field("event_type")], RowFilter::FieldEquals {
+            field: field("aggregate_id"), value: process.to_string().as_str().into(),
+        }).await.expect("read the process events").into_iter()
+            .filter(|row| row.values["event_type"] == "PROCESS_STOP").count();
+        assert_eq!(stops, 1, "one stop is stored");
+        let lifecycle = inspector.table_selector("kernel_process_lifecycle").await.expect("select the processes");
+        let columns = ["stop_reason", "stopped_at"].map(|name| lifecycle.field(name).expect("cataloged field"));
+        let stored = inspector.project(&lifecycle, &columns, RowFilter::All).await.expect("read the process");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].values["stop_reason"], "reclaim");
+        assert!(!stored[0].values["stopped_at"].is_null(), "{:?}", stored[0].values);
+
+        assert!(state.palmistry_store.active_for_session(source).await.expect("read the verifier").is_empty(),
+            "the verifier is retired");
+        let left: Vec<Uuid> = state.active.lock().expect("active watchers").keys().copied().collect();
+        assert_eq!(left, [current], "only the current watcher is left");
+
+        drop(state);
+        let flushed = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(5)).await;
+        assert!(matches!(flushed, LedgerDrainJoinOutcome::Flushed), "{flushed:?}");
+        drop(ledger); drop(processes); drop(inspector); drop(storage);
+        drop(folder);
+        isolated.shutdown_and_cleanup().await.expect("remove the watcher database");
+    }
+
     #[test]
     fn survivor_timestamp_rejects_stale_and_future_signed_records() {
         let now = 2 * SURVIVOR_MAX_AGE_MS;

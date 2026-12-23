@@ -2725,6 +2725,11 @@ mod stage_launch {
         /// The generation of the official CLI session, or the one of the local session, ends at once. The other
         /// one ends when the test releases it.
         First { cli: bool, release: Arc<Notify> },
+        /// The local session fails as with `Fail`. The official CLI session, which the plan then has, ends at once.
+        LocalFails,
+        /// The first generation gives its output at once. It then blocks the thread of its worker until the test sends
+        /// to it, so that worker renews no lease and sees no cancel. Every later one ends as with `WhenReleased`.
+        FirstLate { first: Arc<std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>>, release: Arc<Notify> },
         /// Together with every other generation of the barrier.
         Together(Arc<tokio::sync::Barrier>),
     }
@@ -2831,15 +2836,28 @@ mod stage_launch {
             self.probe.prompts.lock().expect("prompt probe").push(request.prompt.text.clone());
             self.probe.generating.notify_one();
             let (end, output) = (self.end.clone(), self.output);
+            if let End::FirstLate { first, .. } = &end {
+                if let Some(sent) = first.lock().expect("first generation").take() {
+                    let token =
+                        GeneratedToken { token_id: 1, text: output.to_owned(), logprob: None, finish_reason: None };
+                    return Box::pin(stream::unfold((Some(token), sent), |(token, sent)| async move {
+                        if let Some(token) = token { return Some((Ok(token), (None, sent))); }
+                        let _ = tokio::task::block_in_place(|| sent.recv());
+                        None
+                    }));
+                }
+            }
             Box::pin(stream::once(async move {
                 match end {
                     End::AtOnce | End::CliStartFails { at_once: true } => {}
                     End::First { cli, .. } if cli == (output == CLI_OUTPUT) => {}
+                    End::LocalFails if output == CLI_OUTPUT => {}
                     End::OnCancel | End::CliStartFails { .. } => {
                         request.cancel.cancelled().await;
                         return Err(ModelRuntimeError::Cancelled);
                     }
-                    End::WhenReleased(release) | End::First { release, .. } => tokio::select! {
+                    End::WhenReleased(release) | End::First { release, .. }
+                    | End::FirstLate { release, .. } => tokio::select! {
                         () = release.notified() => {}
                         () = request.cancel.cancelled() => return Err(ModelRuntimeError::Cancelled),
                     },
@@ -2848,7 +2866,7 @@ mod stage_launch {
                         return Ok(GeneratedToken { token_id: 1, text: output.to_owned(), logprob: None,
                             finish_reason: Some(FinishReason::Cancelled) });
                     }
-                    End::Fail => return Err(ModelRuntimeError::GenerateError(FAILURE.into())),
+                    End::Fail | End::LocalFails => return Err(ModelRuntimeError::GenerateError(FAILURE.into())),
                     End::Together(barrier) => { barrier.wait().await; }
                 }
                 Ok(GeneratedToken { token_id: 1, text: output.to_owned(), logprob: None, finish_reason: None })
@@ -2932,9 +2950,11 @@ mod stage_launch {
         /// With `approver`, the operator authority of the decision is a genuine approval receipt. `cloud` is the
         /// provider of the cloud stage of a debate, a cloud review or a cloud plan. The in-process factory serves an
         /// official CLI, which needs no consent record. A BYOK stage never starts here: see
-        /// [`StageLaunch::store_ended_cloud_lane`].
+        /// [`StageLaunch::store_ended_cloud_lane`]. With `escalates`, the cloud stage of a local-first plan can start
+        /// too.
         async fn create(authority: &AuthenticatedModelLaneFixture, label: &str, policy: ModelLaneRoutingPolicy,
-            cloud: ProviderKind, model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>) -> Self {
+            cloud: ProviderKind, model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>,
+            escalates: bool) -> Self {
             let store = authority.store();
             let model_id = model.to_string();
             let mut input = sample_run(label);
@@ -2945,7 +2965,7 @@ mod stage_launch {
             let byok = cloud == ProviderKind::ByokCloud;
             if byok { input.projection_plan_ref = Some(format!("cloud-projection-plan://{successor_id}")); }
             let debate = policy == ModelLaneRoutingPolicy::ParallelDebate;
-            let runs_cloud = debate
+            let runs_cloud = debate || escalates
                 || matches!(policy, ModelLaneRoutingPolicy::CloudReview | ModelLaneRoutingPolicy::CloudPlanLocalExecute);
             let cloud_checkout = checkout.join("cloud");
             if runs_cloud { std::fs::create_dir(&cloud_checkout).expect("own checkout of the cloud stage"); }
@@ -3118,7 +3138,7 @@ mod stage_launch {
             let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(authority.storage.clone()));
             let bootstrap = AccountBootstrapState::new(database, authority.storage.clone(), authority.capabilities.clone());
             let plan = StagePlan::create(&authority, label, policy, cloud, model, checkout.path(),
-                approved.then_some(&bootstrap)).await;
+                approved.then_some(&bootstrap), matches!(end, End::LocalFails)).await;
 
             let exact = &authority.identity.exact;
             let process_scope = ReclaimResourceScope {
@@ -3178,15 +3198,22 @@ mod stage_launch {
         }
 
         async fn post(&self, action: &str, payload: Value) -> (StatusCode, Value) {
+            self.answer_to(action, payload).await
+        }
+        /// As [`Self::post`], for a task of its own.
+        fn answer_to(&self, action: &str, payload: Value) -> impl Future<Output = (StatusCode, Value)> + Send + 'static {
+            let router = self.router.clone();
             let request = Request::post(format!("/operator-chat/routing/{action}"))
                 .header("content-type", "application/json")
                 .header("x-hsk-session-token", &self.seeded.authority.identity.session_token)
                 .header("x-hsk-channel-binding-token", &self.channel.token)
                 .body(Body::from(payload.to_string())).expect("routing request");
-            let response = Box::pin(self.router.clone().oneshot(request)).await.expect("dispatch the mounted routing route");
-            let status = response.status();
-            let body = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded routing response");
-            (status, serde_json::from_slice(&body).expect("routing response JSON"))
+            async move {
+                let response = Box::pin(router.oneshot(request)).await.expect("dispatch the mounted routing route");
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded routing response");
+                (status, serde_json::from_slice(&body).expect("routing response JSON"))
+            }
         }
         async fn dispatch_plan(&self, action: &str, plan: &StagePlan) -> ModelLaneRoutingDispatchBatch {
             dispatched(self.post(action, serde_json::to_value(&plan.request).expect("routing request JSON")).await)
@@ -3456,13 +3483,17 @@ mod stage_launch {
             assert_eq!(source.lane_id.as_deref(), Some(self.plan.lane_of(DEBATE_CLOUD)));
         }
 
-        /// The latest generation got the stored output of the stage `before` as its only predecessor output.
-        fn assert_latest_input(&self, before: &ModelLaneRoutingStageState) {
+        /// The input that the latest generation got.
+        fn latest_input(&self) -> Value {
             let prompts = self.probe.prompts.lock().expect("prompt probe");
             let prompt = prompts.last().expect("a generation");
             // The input is one JSON value, followed by the instruction of the stage.
-            let input = serde_json::Deserializer::from_str(prompt).into_iter::<Value>().next()
-                .expect("the stage input").expect("stage input JSON");
+            serde_json::Deserializer::from_str(prompt).into_iter::<Value>().next()
+                .expect("the stage input").expect("stage input JSON")
+        }
+        /// The latest generation got the stored output of the stage `before` as its only predecessor output.
+        fn assert_latest_input(&self, before: &ModelLaneRoutingStageState) {
+            let input = self.latest_input();
             let outputs = input["predecessor_outputs"].as_array().expect("predecessor outputs");
             assert_eq!(outputs.len(), 1, "{input}");
             assert_eq!(outputs[0]["stage_id"], json!(before.stage_id));
@@ -3951,7 +3982,7 @@ mod stage_launch {
         let checkout = launch.checkout.path().join("second");
         std::fs::create_dir(&checkout).expect("own checkout of the second stage");
         let second = StagePlan::create(&launch.seeded.authority, "stage-pair-b", ModelLaneRoutingPolicy::LocalFirst,
-            ProviderKind::OfficialCli, launch.second_model, &checkout, None).await;
+            ProviderKind::OfficialCli, launch.second_model, &checkout, None, false).await;
         // Each checks its own outcome, so that a stage which fails early does not leave the other one waiting.
         let launch_ref = &launch;
         let complete = |plan| async move {
@@ -4063,7 +4094,7 @@ mod stage_launch {
         let checkout = launch.checkout.path().join("second");
         std::fs::create_dir(&checkout).expect("own checkout of the second plan");
         let second = StagePlan::create(&launch.seeded.authority, "stage-decision-b", ModelLaneRoutingPolicy::LocalFirst,
-            ProviderKind::OfficialCli, launch.second_model, &checkout, None).await;
+            ProviderKind::OfficialCli, launch.second_model, &checkout, None, false).await;
         let own = launch.plan.request.selecting_decision_id.clone();
         assert_ne!(second.request.selecting_decision_id, own);
         for (name, decision) in [("unknown", format!("{own}-unknown")), ("foreign", second.request.selecting_decision_id.clone())] {
@@ -5591,6 +5622,88 @@ mod stage_launch {
         launch.assert_cancel_ends(&failed).await;
         launch.assert_only_local_attempts(1).await;
         launch.assert_lanes(1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Failed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The local stage fails and the same request runs the cloud stage in its place, which completes the execution. The
+    /// failure stays stored. The cloud stage gets the first input and the failure, and no output of the failed stage.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cloud_escalation_completes_a_local_first_execution_and_keeps_the_local_failure() {
+        const ESCALATION: &str = "cloud-escalation";
+        let launch = StageLaunch::create("stage-escalation", ModelLaneRoutingPolicy::LocalFirst, End::LocalFails).await;
+        let [messages, artifacts] = launch.stored_messages_and_artifacts().await;
+
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(stages_of(&batch), [(STAGE_ID, ModelLaneRoutingStageStateKind::Failed),
+            (ESCALATION, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), batch.execution);
+        let (local, cloud) = (&batch.execution.stages[STAGE_ID], &batch.execution.stages[ESCALATION]);
+        assert_eq!((local.state, local.attempt), (ModelLaneRoutingStageStateKind::Failed, 1));
+        assert!(local.detail.as_deref().is_some_and(|detail| detail.contains(FAILURE)), "{:?}", local.detail);
+        assert!(local.output_ref.is_none() && local.output_message_ref.is_none() && local.output_payload.is_none(),
+            "{local:?}");
+        assert_eq!(cloud.attempt, 1);
+        assert_eq!(cloud.output_payload.as_ref().expect("cloud output")["typed_output"]["proposal"], CLI_OUTPUT);
+        assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 1, artifacts + 1],
+            "only the cloud stage stores an output");
+
+        let input = launch.latest_input();
+        let context = &launch.plan.request.context;
+        assert_eq!((&input["stage_id"], &input["initial_input_ref"], &input["initial_input_sha256"]),
+            (&json!(ESCALATION), &json!(context.initial_input_ref), &json!(context.initial_input_sha256)));
+        assert_eq!(input["predecessor_outputs"], json!([]));
+        assert_eq!(input["predecessor_states"], json!([{ "stage_id": STAGE_ID, "dispatch_target": local.dispatch_target,
+            "state": local.state, "attempt": 1, "detail": local.detail }]));
+
+        let lanes = [(launch.plan.lane_of(STAGE_ID), ModelLaneStatus::Failed, 0),
+            (launch.plan.lane_of(ESCALATION), ModelLaneStatus::Completed, 0)];
+        launch.assert_lanes(2, &lanes).await;
+        launch.finish().await;
+    }
+
+    /// The first worker hangs with its finished output until its lease has ended and a second attempt runs. Its late
+    /// output is refused, and the second attempt keeps its claim and its session.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_late_output_of_a_replaced_attempt_is_refused_and_the_second_attempt_completes() {
+        let release = Arc::new(Notify::new());
+        let (end_first, first) = std::sync::mpsc::channel();
+        let launch = StageLaunch::create("stage-late-output", ModelLaneRoutingPolicy::LocalFirst,
+            End::FirstLate { first: Arc::new(std::sync::Mutex::new(Some(first))), release: release.clone() }).await;
+        let late = tokio::spawn(launch.answer_to("lifecycle", launch.payload()));
+        launch.wait_for_generation().await;
+        let replaced = launch.stored_stage(STAGE_ID).await;
+        assert_eq!((replaced.state, replaced.attempt), (ModelLaneRoutingStageStateKind::InFlight, 1));
+        let [messages, artifacts] = launch.stored_messages_and_artifacts().await;
+        launch.pass_lease_of(STAGE_ID).await;
+
+        let order = async {
+            launch.wait_for_generation_of(STAGE_ID).await;
+            let running = launch.stored_stage(STAGE_ID).await;
+            assert_eq!(running.attempt, 2);
+            assert!(running.fencing_token.is_some() && running.fencing_token != replaced.fencing_token, "{running:?}");
+            assert_ne!(running.instance_id, replaced.instance_id);
+
+            end_first.send(()).expect("the first worker waits");
+            let answer = timeout(Duration::from_secs(60), late).await.expect("the first request ends").expect("join it");
+            assert_eq!(answer, failed_closed());
+            let kept = launch.stored_stage(STAGE_ID).await;
+            assert_eq!((kept.state, kept.attempt, &kept.fencing_token, &kept.instance_id),
+                (ModelLaneRoutingStageStateKind::InFlight, 2, &running.fencing_token, &running.instance_id));
+            assert_eq!(launch.coordinator.live_session_count(), 1, "the second session runs on");
+            assert_eq!(launch.stored_messages_and_artifacts().await, [messages, artifacts],
+                "the late output is not stored");
+            release.notify_one();
+        };
+        let (batch, ()) = tokio::join!(launch.dispatch("recover"), order);
+        assert_eq!(stages_of(&batch), [(STAGE_ID, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!((batch.execution.status, batch.execution.stages[STAGE_ID].attempt),
+            (ModelLaneRoutingExecutionStatus::Succeeded, 2));
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), batch.execution);
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 1, artifacts + 1]);
+        launch.assert_only_local_attempts(2).await;
+        launch.assert_lanes(2, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, 1)]).await;
         launch.finish().await;
     }
 

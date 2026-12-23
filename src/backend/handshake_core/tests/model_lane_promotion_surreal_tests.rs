@@ -1706,6 +1706,7 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
         // The same user owns this message and its document, but in another workspace.
         let mut foreign_document = decision("decision-foreign-document");
         foreign_document.input_refs.push(format!("model-lane-message://{}", foreign.message_id));
+        let mut denials = Vec::new();
         for (input, reason) in [
             (stale_base, ModelLanePromotionDenialReason::StaleBase),
             (stale_vector, ModelLanePromotionDenialReason::StaleStateVector),
@@ -1716,6 +1717,7 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
                 .unwrap_or_else(|error| panic!("{id} is a stored denial: {error}"));
             assert_eq!(denied.outcome, ModelLanePromotionOutcome::Denied, "{id}");
             assert_eq!(denied.denial_reason, Some(reason), "{id}");
+            denials.push(denied);
         }
 
         let approved = store.record_promotion_decision(decision("decision-current")).await
@@ -1724,8 +1726,11 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
         assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
         assert_eq!(approved.final_state, ModelLanePromotionState::Executed);
         assert!(approved.event_ledger_seq > 0);
-        assert!(store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions")
-            .contains(&approved), "the approval is stored");
+        let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
+        assert!(decisions.contains(&approved), "the approval is stored");
+        for denied in &denials {
+            assert!(decisions.contains(denied), "the denial {} is stored as it was returned", denied.decision_id);
+        }
 
         // The lane that sent the message ends. Its message is still the same input.
         let lane = &replay.lanes[0];

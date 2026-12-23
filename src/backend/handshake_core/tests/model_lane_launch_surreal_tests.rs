@@ -1808,9 +1808,16 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         assert!(lane.provider_feature_profile_ref.is_some());
         assert!(lane.requested_execution_policy_ref.is_some());
         assert!(lane.effective_execution_policy_ref.is_some());
-        assert!(lane.cancellation_ref.is_some());
-        assert!(lane.reclaim_policy_ref.is_some());
-        assert!(lane.terminal_status_mapping_ref.is_some());
+        for (reference, beginning) in [
+            (&lane.cancellation_ref, "cancel-token://"),
+            (&lane.reclaim_policy_ref, "reclaim-policy://"),
+            (&lane.terminal_status_mapping_ref, "terminal-status://session-broker/"),
+        ] {
+            assert!(
+                reference.as_deref().is_some_and(|value| value.starts_with(beginning)),
+                "adapter {adapter_kind:?}: {reference:?} starts with {beginning}"
+            );
+        }
         assert_eq!(lane.owner_session, OWNER_SESSION);
         assert_eq!(lane.trace_id, format!("trace-mt003-{idx}"));
         if matches!(
@@ -1944,6 +1951,92 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
         .await
         .expect("drain the all-lane-kind proof");
     drop(foreign_contexts);
+    drop(read);
+    drop(auth);
+    harness.cleanup().await;
+}
+
+/// A lane names how it is cancelled, reclaimed and ended. Without one of these a launch is refused and stores nothing.
+/// A subagent whose start failed is stored as a failed lane that can be reclaimed, and no runtime is loaded for it.
+#[tokio::test]
+async fn a_launch_names_its_cleanup_and_a_failed_subagent_start_is_stored_as_reclaimable() {
+    let (harness, auth) = authenticated_launch_harness("launch-cleanup").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let registry = DexterityLaunchAdapterRegistry::standard();
+    let kind = DexterityLaunchAdapterKind::LocalModelRuntime;
+    let fields = ["cancellation_ref", "reclaim_policy_ref", "terminal_status_mapping_ref"];
+    for (idx, missing) in fields.into_iter().enumerate() {
+        let mut launch = registry.normalize(launch_request(kind.clone(), idx, ModelLaneStatus::Ready))
+            .expect("the adapter fills in the cleanup of the lane");
+        let field = match missing {
+            "cancellation_ref" => &mut launch.cancellation_ref,
+            "reclaim_policy_ref" => &mut launch.reclaim_policy_ref,
+            _ => &mut launch.terminal_status_mapping_ref,
+        };
+        assert!(field.take().is_some(), "{missing}");
+        let run_id = launch.run_id.clone();
+        let refused = auth.create
+            .run_with_configured_registry(auth.capabilities.clone(), harness.store.record_normalized_launch(launch))
+            .await
+            .expect_err("a launch without its cleanup is refused");
+        assert!(
+            matches!(&refused, ModelLaneError::InvalidInput(reason) if *reason == format!("{missing} is required")),
+            "{refused}"
+        );
+        let replay = read.run(harness.store.replay_run(&run_id)).await;
+        assert!(matches!(&replay, Err(ModelLaneError::NotFound(_))), "{missing}: {replay:?}");
+    }
+
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
+        LedgerBatcherConfig { capacity: 256, ..LedgerBatcherConfig::default() },
+        Arc::new(NoopOverflowSink),
+    )
+    .expect("manual process ledger");
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let loads = Arc::new(AtomicUsize::new(0));
+    let unloads = Arc::new(AtomicUsize::new(0));
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory { ledger: ledger.clone(), loads: loads.clone(), unloads: unloads.clone() }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    // The live session that vouches for the subagent.
+    let launch = registry
+        .normalize(launch_request(kind.clone(), 3, ModelLaneStatus::Ready))
+        .expect("normalize the local launch");
+    let spawn = spawn_request_for_adapter(kind, 3, spawn_contract_from_normalized(&launch));
+    let authority = auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async { Ok(coordinator.spawn_session(spawn).await) })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("start the local session");
+    let loaded = loads.load(Ordering::SeqCst);
+
+    let mut failed = launch_request(DexterityLaunchAdapterKind::Subagent, 4, ModelLaneStatus::Failed);
+    failed.startup_failure_code = Some("startup_failed".into());
+    failed.startup_failure_ref = Some("startup-failure://mt003/4".into());
+    failed.reason_ref = Some("reason://mt003/4/subagent-startup".into());
+    let caller = coordinator
+        .authorize_no_os_model_lane(&failed, authority)
+        .expect("the live session authorizes the subagent");
+    let (run, lane) = auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.launch_no_os_model_lane(failed, caller).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("store the failed start of the subagent");
+    assert_eq!(loads.load(Ordering::SeqCst), loaded, "no runtime is loaded for a subagent");
+    assert_eq!((&lane.status, &lane.recovery_state), (&ModelLaneStatus::Failed, &ModelLaneRecoveryState::Reclaimable));
+    assert_eq!(lane.failstate_code.as_deref(), Some("startup_failed"));
+    assert_eq!(lane.startup_failure_ref.as_deref(), Some("startup-failure://mt003/4"));
+    assert_eq!(lane.reason_ref.as_deref(), Some("reason://mt003/4/subagent-startup"));
+    let replay = read.run(harness.store.replay_run(&run.run_id)).await.expect("replay the run of the subagent");
+    assert_eq!(replay.lanes, vec![lane]);
+
+    coordinator.drain_all().await.expect("end the local session");
     drop(read);
     drop(auth);
     harness.cleanup().await;
