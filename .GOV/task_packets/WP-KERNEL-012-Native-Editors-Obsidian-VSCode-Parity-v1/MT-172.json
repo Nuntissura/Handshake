@@ -44268,5 +44268,20 @@
     "state": "Prepared, not final; final version after the last commit under a new name.",
     "result": "88 files outside the first path list in the source and one more in patch 45; 55 with at least one change without an approval on record. 29 points without a repair, plus known reds, comments and two questions.",
     "native_selection": "By reading, choosing a model in the native operator chat is always refused, because the request lacks run_id and the pane accepts a choice only after the server's answer. Owner MT-212 proposed."
+  },
+  "host_lead_20261223_patch_48_behaviour_review": {
+    "recorded_at_utc": "2026-12-23T01:28:44.480147+00:00",
+    "refines": "host_lead_20261223_patches_48_46b_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO on behaviour, no must-fix; authority review by af19d44964f4edc04 still open",
+    "note": "The library tests exist only with test-utils and surreal-test-support; the number of tests run must be checked."
+  },
+  "host_lead_20261223_routed_byok_stage_model_name": {
+    "recorded_at_utc": "2026-12-23T01:28:44.480147+00:00",
+    "found_by": "a6b0cac3c7533c6be while reviewing patch 48; the lines read by the host; not run",
+    "finding": "For a routed BYOK stage operator_chat.rs puts the planned model UUID first in contract.candidate_model_ids, and persisted_model_id stores that value on success. The preflight takes model://dexterity/byok_cloud/<name>. With a single-lane consent, which must name one of them, the save after a successful start would be refused.",
+    "not_known": "Whether such a stage can pass the preflight at all, because its consent must also name the session of an instance that is created only at the launch.",
+    "origin": "The line that puts the UUID first came with 34fb6f34, 2026-10-11, by git history.",
+    "state": "OPEN, undecided. Facts by a672583dc5aa3fd19, judged together with single-run consent (9b) by a6b0cac3c7533c6be."
   }
 }
