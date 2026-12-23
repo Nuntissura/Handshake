@@ -47246,5 +47246,26 @@
     "limits": [
       "stand-ins for lane_create_projection, attachment authority and identity, and the read check of the field always say yes; the probe shows nothing about them"
     ]
+  },
+  "host_lead_20261223_patches_73b_59c_received": {
+    "recorded_at_utc": "2026-12-23T03:30:13.631819+00:00",
+    "author": "aae5c5a0251ecda21",
+    "base": "a3f74f0494be22c3f125145ae09c99eb5e5bab7a",
+    "verified_by": "host lead, hashes and trees; both touch tests only",
+    "patches": {
+      "73b": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/73b-real-model-receipt-link.patch",
+        "sha256": "85e09c6a80a706e2711b472a8b1b47bc189a7cc36fb46b3e2e023111ad99c682",
+        "tree": "eeb736d78a032371969f3e17e60439ce653c2db3"
+      },
+      "59c": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/59c-chat-prefix-late-block-and-cloud-plan-artifacts.patch",
+        "sha256": "689748ad72533f467f560fcb1444aed44a75b46d1795f4a578484c9e65c7f45b",
+        "tree_after_73b": "2d3a7cf74bcffca4419a97970ca0026e4be9f0c0"
+      }
+    },
+    "limit": "73b changes a test that needs a real model and is never selected, so no run will show it",
+    "reviewer": "a6b0cac3c7533c6be",
+    "state": "in review, not compiled or run"
   }
 }
