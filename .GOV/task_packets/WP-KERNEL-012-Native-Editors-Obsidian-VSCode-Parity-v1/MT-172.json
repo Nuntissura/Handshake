@@ -57955,5 +57955,29 @@
     ],
     "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator",
     "open_whole_wp_condition": "kick_model_run_dispatcher runs the job of a user with the rights of the store owner, also after logout; no loss against 98efa4d0, MT-174 proposed"
+  },
+  "host_lead_20261223_patches_216_and_184c_v3": {
+    "recorded_at_utc": "2026-12-23T08:55:59.754731+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "state": "not compiled, not run, in review",
+    "216": {
+      "sha256": "30e2cb1d49d891da2f7cad3665b092f47b05f70a9f527c2edfb848c43085bc43",
+      "reviewers": [
+        "aae5c5a0251ecda21",
+        "a7712e22ec5e7484e"
+      ],
+      "design": "option A, no schema change: the snapshot reads the resource of the original workspace operation and checks scope, grant, capability and purpose itself",
+      "limit": "without an fs.read grant the statement cannot compare resource and workspace; the envelope and the permission of every record still do",
+      "runs_of_an_earlier_login": "stay 404, decided as PROTECTION"
+    },
+    "184c-v3": {
+      "sha256": "49a6bcc6818ed489ce0874c6244ffeebd732f7c6e07463291bdd68c15ab23397",
+      "reviewers": [
+        "a672583dc5aa3fd19",
+        "af19d44964f4edc04"
+      ],
+      "replaces": "184c-v2"
+    },
+    "checked_by_host_lead": "replay on b65bd9502d17009b62940d658cbbb3605e95bee1: 216 gives 7c06b7f3d1f35a4cfef8900da904e329a6d88dbc, then 184c-v3 369d8fe37d59e45428396c7225a5b8787f9e92f2, then 217 446b2bd06981c8a5f6f20b8b72021d10a1fea705; restore script EQUAL, 0 wrong argument counts"
   }
 }
