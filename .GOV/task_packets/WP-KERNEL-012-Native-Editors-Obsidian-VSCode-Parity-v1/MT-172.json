@@ -61236,5 +61236,45 @@
     "state": "by reading, not reviewed",
     "result": "the search hits are the only product write found that is lost while the user is told success; 39 doubtful rows that nobody would notice and 6 noticed in part are still to be read",
     "for_design_101": "palmistry.rs 638 register and 736 retire_exact answer stored and retired although the rules refuse the write inside a login"
+  },
+  "host_lead_20261223_probe_18_v2_judged": {
+    "recorded_at_utc": "2026-12-23T11:49:04.445078+00:00",
+    "judgement": "holds up nothing: 234, 234b, 234c, 234f and 241 may go into release 18",
+    "read_55": "old and new text found the same row po, which the probe itself had stored; the expected value was wrong. Read by host in run.log line 1708 and in both schema texts; the same by a668e1b86ce6575e9 (runner, not the author) and a672583dc5aa3fd19 (author)",
+    "read_29": "two rows not compared: the setup gave both rows the same execution_id; the case can exist and is asked again in probe 19",
+    "limits": [
+      "234f rests on the like read 02 of 234c; its own statement is asked in probe 20",
+      "of 29 whole functions only 8 ever accepted a row; for the other 21 the read alone is proven, the store tests must carry the rest",
+      "engine in memory, unoptimised"
+    ],
+    "follow_up": "234j for the second schema round: own names for the reads of model_lane_authority that name a run or an aggregate id (2806, 3309, 5207 and the like); 3332 names no run and would need a new index, decided there with a measurement"
+  },
+  "host_lead_20261223_search_hit_no_throw": {
+    "recorded_at_utc": "2026-12-23T11:49:04.445078+00:00",
+    "decision": "no THROW for a refused hit",
+    "reason": "by reading of ac958711ea80ac78b only an access ending during the statement or a score that is not finite can refuse a single hit",
+    "order_243b": "a search whose score would not be finite (graph_boost from the request has no limit) is refused as a bad request before anything is stored; no schema change; author ac958711ea80ac78b, reviewers a7712e22ec5e7484e and a6addd25ecae27ab8; release 19",
+    "named_limit": "searches stored without hits by earlier builds stay refused in the same login"
+  },
+  "host_lead_20261223_early_cases_exchanged": {
+    "recorded_at_utc": "2026-12-23T11:49:04.445078+00:00",
+    "table": "early-run-cases-reread-v3.tsv 9382cdd90d0e68aea140e41706ac2a48c3201ea9d0dcaf649e613772da4ec537",
+    "in": [
+      "the_stored_hits_are_those_of_the_receipt_and_only_their_login_reads_them (900 s)",
+      "ingestion_api::mt172_owner_deletes_a_workspace_with_repair_entries (600 s)"
+    ],
+    "out": [
+      "37 routing-failed",
+      "43 routing-cloud-plan",
+      "55 three-lanes"
+    ],
+    "stay_in_the_final_plan": true,
+    "with_case_60": "59 cases in all"
+  },
+  "host_lead_20261223_patch_246_first_go": {
+    "recorded_at_utc": "2026-12-23T11:49:04.445078+00:00",
+    "sha256": "9adb3626ab94396b71aac2a841d32a9029d9f359c8a8d712c3114d253668da47",
+    "go": "ac958711ea80ac78b",
+    "open": "a3a61f433a76b1283"
   }
 }
