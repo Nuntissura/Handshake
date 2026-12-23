@@ -58679,5 +58679,35 @@
       "2151 function calls, 0 wrong"
     ],
     "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_probe_16b_release": {
+    "recorded_at_utc": "2026-12-23T09:18:55.692252+00:00",
+    "decision": "RELEASED, one run",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-16b.rs",
+    "sha256": "40b1f5cd0508c9a79f87c14b19b21c135244299c4947cf796b1ff642bbf0b10d",
+    "runner_by": "a668e1b86ce6575e9",
+    "when": "not beside another compile, test or probe; it does not interrupt the order already released",
+    "expected": "## finished: SAME 29 DIFFERENT 0",
+    "read_by_host_lead": "made-up data in memory, no file, no network, no program started",
+    "meaning": "A4 to A6 and B4 to B8 different = fault to examine; A1 to A3 and B1 to B3 different = the limit does not exist. In-memory engine, no proof for the product"
+  },
+  "host_lead_20261223_reviews_hundred_seventeenth_round": {
+    "recorded_at_utc": "2026-12-23T09:18:55.692252+00:00",
+    "basis": "source reading only",
+    "222a-v2": {
+      "sha256": "59218666d2e6db35fd5a1fcdc41e9849fec3f8e3e96ac2114ffb96114a2286d7",
+      "reviewers": "abdb3223ddf00424f, a672583dc5aa3fd19: open"
+    },
+    "222d": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/222d-exact-gap-error-two-navigation-rights-and-the-production-builder.patch",
+      "sha256": "52b78c5fbcb338dada33bd13ded1b2144c17708940da3f3f6776c25f8ecfb91c",
+      "covers": "check 68, D220, check 43",
+      "reviewers": "abdb3223ddf00424f, a672583dc5aa3fd19: open"
+    },
+    "old_delete_routes": {
+      "by": "af19d44964f4edc04",
+      "canvases": "allowed for the owner by the source; no test calls the route",
+      "documents": "DELETE and every other item route below /documents/ worked at 98efa4d0 and is refused for everybody today; ruling D-154-1 (MT-154) retired the table in favour of /knowledge/documents but names only the collection route; EXCEPTION REQUESTED by name: single rows of an old store can neither be read nor deleted"
+    }
   }
 }
