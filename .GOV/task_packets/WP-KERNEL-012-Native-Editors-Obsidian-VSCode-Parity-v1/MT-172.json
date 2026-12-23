@@ -60667,5 +60667,52 @@
     ],
     "limit": "a search recorded without hits by an older build stays refused in the same login; a restart of the backend alone does not end the login, at most 12 hours",
     "question_to_the_reviewers": "do the hits that are now really stored stop an older delete"
+  },
+  "host_lead_20261223_release_17": {
+    "recorded_at_utc": "2026-12-23T11:28:09.183918+00:00",
+    "released": true,
+    "base_head": "6086713afd8a7509cc37b3af0f602614b2dda1d3",
+    "base_tree": "45007e3b83f1717ba4c72d41e2c8bc81200a52b3",
+    "order_and_trees": {
+      "235": "013a94932c9f6fc803aeefce1800635b4b3b2951",
+      "239": "5f742d0cf5fe682f0e519d6287fa9f7dcc67641f",
+      "242": "2c42f3fcab1fd98202b6594b08ecfbb33ad2aed6",
+      "242b": "39defb3469c5f9a92373f0469b3cfba0cd71d69f",
+      "236": "086858138dbccaf8ef7c5ff573bb66c49eb980f7",
+      "238-v2": "98002f258bc2409ef3b2e6b849eebe768bae90f3"
+    },
+    "list_sha256": "df114c06cda91423886905f76e0af55f1c0918f26f4d8c28fd7e6480419feff4",
+    "script_sha256": "624e3fa143e24630c4530891f4d7004ffee326dc1fa384c60833ff9f20c3e972",
+    "message_hashes_sha256": "75596c84bba17b6544a68b3c685af621e7b7f0abad1d396c4472f3ad96589e1f",
+    "checked_by_host_lead": [
+      "patch hashes, trees and messages replayed",
+      "restore to revision 171 EQUAL",
+      "fn_arguments 0 wrong",
+      "query_bindings exit 3 with only places it cannot judge; the new one of 242b was read by af7b957f013b5deab"
+    ],
+    "committer": "af7b957f013b5deab",
+    "state": "accepted by reading, not compiled, not run"
+  },
+  "host_lead_20261223_native_check_release": {
+    "recorded_at_utc": "2026-12-23T11:28:09.183918+00:00",
+    "released": true,
+    "head": "a90c718550811f119edf0053d420896146fa662f",
+    "tree": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+    "command": "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_ckc_embed -j 1 --keep-going",
+    "script_sha256": "79161eb799b44df7604934500448a7804c6af11c75a9ed49012cd75e3c9a0912",
+    "start_sha256": "812b22c8dff4517963ead3b9902c6f876f9a7af5b5345351847829e99846bddf",
+    "input_sha256": "6f471c061fb8b390be4b8ef88b4cd64e744ac6f4a16107b4131bd5424b762834",
+    "runner": "a668e1b86ce6575e9",
+    "kind": "DIAGNOSIS, compile only, once, not a B7",
+    "operator_told": true
+  },
+  "host_lead_20261223_answers_to_plan_draft_11": {
+    "recorded_at_utc": "2026-12-23T11:28:09.183918+00:00",
+    "loom_block_collection_views_tests": "planned as mounts-7, all 10",
+    "cloud_os_keychain_vault_tests": "not planned; listed with the reason that they write into the real credential store; owner MT-128 proposed",
+    "atelier_facial_and_closed_scope_requires_held_owner_marker": "listed with the evidenced reason only where the contract of MT-027/028 or MT-154 names them; else UNASSIGNED",
+    "native_consumes_backend_generated_schema_v3_projection_artifact": "planned",
+    "other_16_native_checks": "plan those that read a file or an answer changed by MT-172, name the rest one by one with owner MT-175",
+    "desktop_app_tests": "the three of 178 and the two of 205 get a small run of their own after the early diagnosis, own release"
   }
 }
