@@ -4,9 +4,13 @@
 //! can create any runtime resource. A guard moves from pending-spawn state into
 //! the live session and is dropped only after teardown, ProcessOwnershipLedger
 //! STOP, and the completed cleanup receipt all succeed.
+//!
+//! The locks are exclusive against every other launch. The one exception is a
+//! SingleRun cloud batch, see [`CloudBatchCheckout`].
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
@@ -15,19 +19,40 @@ use uuid::Uuid;
 use super::error::{SwarmError, SwarmResult};
 #[cfg(test)]
 use super::ids::ModelInstanceId;
-use super::ids::{CheckoutLeaseRef, SpawnRequest};
+use super::ids::{ByokCloudProvider, CheckoutLeaseRef, SpawnRequest};
+use crate::model_runtime::ProviderKind;
 
-#[derive(Debug)]
-pub(crate) struct CheckoutLeaseGuard {
-    lease_ref: CheckoutLeaseRef,
-    locked_files: Vec<File>,
+/// What a request locks: its canonical checkout and its worktree id.
+#[derive(Debug, Clone)]
+struct CheckoutKeys {
+    worktree_id: Option<String>,
+    canonical_working_dir: Option<String>,
+    locks: Vec<CheckoutKey>,
 }
 
-impl CheckoutLeaseGuard {
-    pub(crate) fn acquire(
-        request: &SpawnRequest,
-        owner_generation: u64,
-    ) -> SwarmResult<Option<Self>> {
+#[derive(Debug, Clone)]
+struct CheckoutKey {
+    kind: &'static str,
+    normalized: String,
+    display: String,
+}
+
+impl CheckoutKey {
+    fn is_same_lock(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.normalized == other.normalized
+    }
+
+    fn conflict(&self) -> SwarmError {
+        SwarmError::CheckoutLeaseConflict {
+            key_kind: self.kind.to_string(),
+            key: self.display.clone(),
+        }
+    }
+}
+
+impl CheckoutKeys {
+    /// `None` when the request has no host checkout to protect.
+    fn of(request: &SpawnRequest) -> SwarmResult<Option<Self>> {
         let worktree_id = request
             .worktree_id()
             .map(str::trim)
@@ -36,7 +61,8 @@ impl CheckoutLeaseGuard {
         let canonical_working_dir = request
             .working_dir()
             .map(canonical_checkout_root)
-            .transpose()?;
+            .transpose()?
+            .map(|path| path.display().to_string());
 
         // A grouping-only worktree id has no host checkout to protect. Warm VM
         // requests are the exception: their remote worktree identity is itself
@@ -45,31 +71,53 @@ impl CheckoutLeaseGuard {
             return Ok(None);
         }
 
-        let lease_id = Uuid::now_v7();
-        let lease_ref = CheckoutLeaseRef {
-            lease_id,
-            owner_generation,
-            owner_instance_id: request.instance_id,
-            worktree_id: worktree_id.clone(),
-            canonical_working_dir: canonical_working_dir
-                .as_ref()
-                .map(|path| path.display().to_string()),
-        };
-
-        let mut keys = Vec::with_capacity(2);
-        if let Some(worktree_id) = worktree_id {
-            keys.push((
-                "worktree_id",
-                normalized_identity(&worktree_id),
-                worktree_id,
-            ));
+        let mut locks = Vec::with_capacity(2);
+        for (kind, value) in [
+            ("canonical_path", canonical_working_dir.as_ref()),
+            ("worktree_id", worktree_id.as_ref()),
+        ] {
+            if let Some(value) = value {
+                locks.push(CheckoutKey {
+                    kind,
+                    normalized: normalized_identity(value),
+                    display: value.clone(),
+                });
+            }
         }
-        if let Some(path) = canonical_working_dir {
-            let display = path.display().to_string();
-            keys.push(("canonical_path", normalized_identity(&display), display));
-        }
-        keys.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
+        Ok(Some(Self {
+            worktree_id,
+            canonical_working_dir,
+            locks,
+        }))
+    }
 
+    fn is_same_checkout(&self, other: &Self) -> bool {
+        self.locks.len() == other.locks.len()
+            && self
+                .locks
+                .iter()
+                .zip(&other.locks)
+                .all(|(left, right)| left.is_same_lock(right))
+    }
+
+    /// A lock that both would take.
+    fn shared_lock(&self, other: &Self) -> Option<&CheckoutKey> {
+        self.locks
+            .iter()
+            .find(|key| other.locks.iter().any(|held| key.is_same_lock(held)))
+    }
+}
+
+/// The locked files of one checkout. Dropping the last share unlocks them.
+#[derive(Debug)]
+struct LockedCheckout {
+    lease_id: Uuid,
+    keys: CheckoutKeys,
+    locked_files: Vec<File>,
+}
+
+impl LockedCheckout {
+    fn lock(keys: CheckoutKeys) -> SwarmResult<Self> {
         let lock_root = std::env::temp_dir()
             .join("handshake")
             .join("worktree_checkout_leases");
@@ -80,9 +128,15 @@ impl CheckoutLeaseGuard {
             ))
         })?;
 
-        let mut locked_files = Vec::with_capacity(keys.len());
-        for (key_kind, normalized, display) in keys {
-            let lock_path = lock_path(&lock_root, key_kind, &normalized);
+        // The locks taken before a refusal are released with `locked`.
+        let mut locked = Self {
+            lease_id: Uuid::now_v7(),
+            locked_files: Vec::with_capacity(keys.locks.len()),
+            keys,
+        };
+        for key in &locked.keys.locks {
+            let key_kind = key.kind;
+            let lock_path = lock_path(&lock_root, key_kind, &key.normalized);
             let file = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -96,23 +150,63 @@ impl CheckoutLeaseGuard {
                 })?;
             if let Err(error) = file.try_lock_exclusive() {
                 if error.kind() == fs2::lock_contended_error().kind() {
-                    return Err(SwarmError::CheckoutLeaseConflict {
-                        key_kind: key_kind.to_string(),
-                        key: display,
-                    });
+                    return Err(key.conflict());
                 }
                 return Err(SwarmError::CheckoutLeaseFailed(format!(
                     "cannot acquire {key_kind} checkout lease {}: {error}",
                     lock_path.display()
                 )));
             }
-            locked_files.push(file);
+            locked.locked_files.push(file);
         }
+        Ok(locked)
+    }
+}
 
-        Ok(Some(Self {
-            lease_ref,
-            locked_files,
-        }))
+impl Drop for LockedCheckout {
+    fn drop(&mut self) {
+        for file in self.locked_files.iter().rev() {
+            let _ = FileExt::unlock(file);
+        }
+    }
+}
+
+/// One owner of a locked checkout. The lanes of one cloud batch hold the same
+/// lock, each with its own guard and lease reference.
+#[derive(Debug)]
+pub(crate) struct CheckoutLeaseGuard {
+    lease_ref: CheckoutLeaseRef,
+    _locked: Arc<LockedCheckout>,
+}
+
+impl CheckoutLeaseGuard {
+    pub(crate) fn acquire(
+        request: &SpawnRequest,
+        owner_generation: u64,
+    ) -> SwarmResult<Option<Self>> {
+        let Some(keys) = CheckoutKeys::of(request)? else {
+            return Ok(None);
+        };
+        let locked = Arc::new(LockedCheckout::lock(keys.clone())?);
+        Ok(Some(Self::of(request, owner_generation, keys, locked)))
+    }
+
+    fn of(
+        request: &SpawnRequest,
+        owner_generation: u64,
+        keys: CheckoutKeys,
+        locked: Arc<LockedCheckout>,
+    ) -> Self {
+        Self {
+            lease_ref: CheckoutLeaseRef {
+                lease_id: locked.lease_id,
+                owner_generation,
+                owner_instance_id: request.instance_id,
+                worktree_id: keys.worktree_id,
+                canonical_working_dir: keys.canonical_working_dir,
+            },
+            _locked: locked,
+        }
     }
 
     pub(crate) fn lease_ref(&self) -> &CheckoutLeaseRef {
@@ -120,12 +214,89 @@ impl CheckoutLeaseGuard {
     }
 }
 
-impl Drop for CheckoutLeaseGuard {
-    fn drop(&mut self) {
-        for file in self.locked_files.iter().rev() {
-            let _ = FileExt::unlock(file);
+/// The checkouts of one approved SingleRun cloud batch, locked before its
+/// consent is stored.
+///
+/// Its lanes run no program on this host, so they may work for one checkout
+/// together. Only a holder of this value can share it: no run id or consent id
+/// gives a right to it. The batch holds its own share until its last handover
+/// or, after a failure, until its cleanup ended; every lane holds one until its
+/// cleanup receipt. The checkout is free when the last share is gone.
+#[derive(Debug)]
+pub(crate) struct CloudBatchCheckout {
+    locked: Vec<Arc<LockedCheckout>>,
+}
+
+impl CloudBatchCheckout {
+    /// Lanes share a lock only when both keys are equal. Any other overlap of
+    /// two lanes is refused like that of two separate launches.
+    pub(crate) fn reserve(requests: &[SpawnRequest]) -> SwarmResult<Self> {
+        let mut batch = Self { locked: Vec::new() };
+        for request in requests {
+            require_no_local_program(request)?;
+            let Some(keys) = CheckoutKeys::of(request)? else {
+                continue;
+            };
+            if batch.find(&keys).is_some() {
+                continue;
+            }
+            if let Some(key) = batch
+                .locked
+                .iter()
+                .find_map(|held| keys.shared_lock(&held.keys))
+            {
+                return Err(key.conflict());
+            }
+            batch.locked.push(Arc::new(LockedCheckout::lock(keys)?));
         }
+        Ok(batch)
     }
+
+    /// The share of one lane, checked again at its launch.
+    pub(crate) fn share_for(
+        &self,
+        request: &SpawnRequest,
+        owner_generation: u64,
+    ) -> SwarmResult<Option<CheckoutLeaseGuard>> {
+        require_no_local_program(request)?;
+        let Some(keys) = CheckoutKeys::of(request)? else {
+            return Ok(None);
+        };
+        let locked = self.find(&keys).cloned().ok_or_else(|| {
+            SwarmError::CheckoutLeaseFailed(
+                "the approved cloud batch did not reserve the checkout of this lane".to_string(),
+            )
+        })?;
+        Ok(Some(CheckoutLeaseGuard::of(
+            request,
+            owner_generation,
+            keys,
+            locked,
+        )))
+    }
+
+    fn find(&self, keys: &CheckoutKeys) -> Option<&Arc<LockedCheckout>> {
+        self.locked
+            .iter()
+            .find(|held| held.keys.is_same_checkout(keys))
+    }
+}
+
+/// Only an API-key lane of a known provider outside a warm VM may share a
+/// checkout. Every other launch may write to it, so a new kind of launch is
+/// refused until it is added here.
+fn require_no_local_program(request: &SpawnRequest) -> SwarmResult<()> {
+    let known_cloud_api = request.provider == Some(ProviderKind::ByokCloud)
+        && match request.byok_cloud_provider {
+            Some(ByokCloudProvider::Anthropic | ByokCloudProvider::OpenAi) => true,
+            None => false,
+        };
+    if known_cloud_api && !request.wants_warm_vm_execution() {
+        return Ok(());
+    }
+    Err(SwarmError::CheckoutLeaseFailed(
+        "only cloud API lanes that start no local program can share a checkout".to_string(),
+    ))
 }
 
 pub(crate) fn canonical_checkout_root(raw: &str) -> SwarmResult<PathBuf> {

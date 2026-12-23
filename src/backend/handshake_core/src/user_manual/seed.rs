@@ -5976,9 +5976,12 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `model_lane_cloud_event_ledger`; there is no embedded SurrealDB or embedded SurrealDB fallback. \
                  `single_lane` authority binds `run_id`, \
                  `lane_id`, `model_session_id`, `provider_kind`, and `requested_model_id` \
-                 exactly. `single_run` authority drops those lane identity bindings and is meant to \
-                 authorize only launches whose `run_id` matches, but the database refuses \
-                 the run and lane of such a launch today, so use one `single_lane` consent per lane. Both scopes also bind `scope_hash`, \
+                 exactly. `single_run` authority covers one run and names each of its lanes in \
+                 `target_bindings`: `lane_id`, `model_session_id`, `provider_kind`, \
+                 `requested_model_id`, `capability_snapshot_ref`, and `provider_endpoint_ref`. A lane \
+                 may start only when exactly one binding equals it in all six fields; the service and \
+                 the database both check that. A `single_run` consent from before these bindings can \
+                 be read and revoked but starts nothing. Both scopes also bind `scope_hash`, \
                  source artifact refs, payload artifact refs, hashes, retention/export \
                  posture, fan-out targets, EventLedger event id/seq, `user_manual_behavior_ref`, \
                  and Locus fields. Replay uses \
@@ -6086,11 +6089,34 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  checks for `single_lane` cover `projection_plan_hash`, `run_id`, `lane_id`, \
                  `model_session_id`, `provider_kind`, `requested_model_id`, `scope_hash`, retention \
                  policy, export posture, and fan-out targets. Checks for `single_run` cover \
-                 `projection_plan_hash`, `run_id`, `scope_hash`, retention policy, export posture, \
-                 and fan-out targets, and reject lane-bound identity fields. Operator Chat exposes \
-                 the governed launch route `/operator-chat/cloud/single-run/grant-launch` and the \
-                 matching revocation route `/operator-chat/cloud/single-run/revoke`, but the database \
-                 refuses the run and lane of such a launch today, so a grant-launch does not succeed.\n\n\
+                 `projection_plan_hash`, `run_id`, `scope_hash`, `target_bindings`, retention policy, \
+                 export posture, and fan-out targets, and reject top-level lane identity fields.\n\n\
+                 ONE CONSENT FOR SEVERAL CLOUD LANES. `POST /operator-chat/cloud/single-run/grant-launch` \
+                 takes a grant and at least two cloud selections. Sending it is the approval: it \
+                 stores one consent and starts every lane under it. The server derives the bindings, \
+                 the endpoints, the audience, and `scope_hash` from the selections and ignores what \
+                 the body says there. The answer returns the stored `target_bindings` and the \
+                 `instance_ids`. `valid_until_utc` may lie at most 12 hours ahead. The login must \
+                 hold workspace Update as well as Create, because a failed launch revokes its \
+                 consent; without it the answer is 403 `single_run_revocation_authority_required` \
+                 and nothing starts. The number of lanes, the budget, the run, and the checkouts are \
+                 checked before the consent is stored.\n\n\
+                 The lanes of one such launch may share a checkout, because they start no local \
+                 program. They must then name the same working directory and the same \
+                 `worktree_id`; if only one of the two is equal the launch is refused. Every other \
+                 launch gets `SWARM_CHECKOUT_LEASE_CONFLICT` for that checkout until the last of \
+                 these lanes has finished its cleanup. Official CLI lanes never share.\n\n\
+                 If one lane fails, the started lanes are cancelled and the consent is revoked, also \
+                 when the caller has disconnected. When that cleanup does not finish, the error \
+                 answer has a `cleanup` object with the code `single_run_cleanup_incomplete`, the \
+                 lanes that were not cancelled, and `retry_revocation`. Send exactly the object in \
+                 `retry_revocation` to `/operator-chat/cloud/single-run/revoke` until it succeeds. It \
+                 is null when you or someone else revoked the consent first; repeat that revocation \
+                 instead. A launch that succeeds after its caller disconnected leaves its lanes running: revoke \
+                 the consent to end them.\n\n\
+                 A routing stage cannot use a `single_run` consent: the routing lifecycle is refused \
+                 before it starts with `routing_single_run_consent_unsupported`. Give each cloud \
+                 stage a `single_lane` consent.\n\n\
                  WIRE CONTRACT CHANGE — `POST /operator-chat/cloud/single-run/grant-launch` now \
                  REQUIRES `export_delegation` inside `projection_plan`. A grant body whose \
                  `projection_plan` omits it does not deserialize, so a caller that worked before \
@@ -8725,7 +8751,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ],
         recovery_steps: vec![
             "Record or replay the ProjectionPlan with ModelLaneStore::record_cloud_projection_plan, then compare projection_plan_hash and event_ledger_seq to model_lane_cloud_event_ledger.".into(),
-            "Record or replay the ConsentReceipt with ModelLaneStore::record_cloud_consent_receipt. For single_lane verify projection_plan_hash/run_id/lane_id/model_session_id/provider_kind/requested_model_id/scope_hash/retention/export/fan_out_targets; for single_run verify projection_plan_hash/run_id/scope_hash/retention/export/fan_out_targets and confirm no lane-bound identity is present.".into(),
+            "Record or replay the ConsentReceipt with ModelLaneStore::record_cloud_consent_receipt. For single_lane verify projection_plan_hash/run_id/lane_id/model_session_id/provider_kind/requested_model_id/scope_hash/retention/export/fan_out_targets; for single_run verify projection_plan_hash/run_id/scope_hash/target_bindings/retention/export/fan_out_targets and confirm that exactly one target binding equals the lane.".into(),
             "For CX-MM-007 denials, inspect model_lane_cloud_consent_denial payloads and confirm provider_call_attempted = false before retrying with a new valid receipt.".into(),
             "For revocations, call SwarmCoordinator::revoke_cloud_consent_receipt and replay the affected run to confirm Cancelled lanes with failstate_code CX-MM-007.".into(),
             "For cloud outputs, keep ModelLaneAuthority::Advisory until a PromotionGate decision exists; never write ModelLaneAuthority::Promoted directly.".into(),

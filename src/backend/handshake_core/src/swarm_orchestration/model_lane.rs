@@ -3703,8 +3703,29 @@ impl ModelLaneStore {
             merge_run_for_lane(&existing, records.0.clone(), &records.1)?.is_some()
         } else { false };
         if !requires_attachment { return self.record_prepared_launch_source(records).await; }
+        // A cloud lane that joins a run needs three commits in this order: the revocable cloud run row, the run
+        // attachment, the lane. The attachment sources cover the second one only. An outer transaction over all
+        // three would block the cloud writes, and its rollback would leave their rows behind.
+        let attaches_run_only = is_cloud_lane(&records.1);
+        if attaches_run_only { self.publish_cloud_run_of_launch(&records).await?; }
         let sources = self.storage.capture_run_attachment_sources(self, records.0.run_id.clone()).await?;
         let worker = sources.clone(); let run_id = records.0.run_id.clone(); let store = self.clone();
+        if attaches_run_only {
+            let (run, lane) = records;
+            let attached = lane.clone();
+            let stored_run = crate::storage::surreal::resource_authority::with_routing_original_sources(sources,
+                provider.with_context_bundle_transaction(crate::storage::surreal::ContextCoordinationPurpose::RunAttachment,
+                    run_id, Vec::new(), scope, move || async move {
+                        worker.revalidate().await?;
+                        let stored_run = store.record_or_extend_run_surreal(run, &attached).await?;
+                        worker.revalidate().await?;
+                        Ok::<_, ModelLaneError>(stored_run)
+                    })).await?;
+            // The sources ended with the attachment. The lane is saved under the Create authority alone and
+            // checks its consent again.
+            let stored_lane = self.record_lane(lane).await?;
+            return Ok((stored_run, stored_lane));
+        }
         crate::storage::surreal::resource_authority::with_routing_original_sources(sources,
             provider.with_context_bundle_transaction(crate::storage::surreal::ContextCoordinationPurpose::RunAttachment,
                 run_id, Vec::new(), scope, move || async move {
@@ -3715,27 +3736,29 @@ impl ModelLaneStore {
                 })).await
     }
 
+    /// Checks the consent of a cloud launch and publishes the cloud run row that its revocation reads.
+    async fn publish_cloud_run_of_launch(&self, records: &(NewModelLaneRun, NewModelLane)) -> ModelLaneResult<()> {
+        let check = cloud_launch_check_from_records(&records.0, &records.1);
+        require_exact_cloud_launch_scope(&self.access)?;
+        if let Err(error) = self.ensure_cloud_launch_authority_surreal(&check).await {
+            return self
+                .deny_cloud_launch(
+                    check,
+                    &format!("final cloud launch insertion fence denied: {error}"),
+                )
+                .await;
+        }
+        self.record_cloud_run_surreal(records.0.clone(), check).await?;
+        Ok(())
+    }
+
     async fn record_prepared_launch_source(
         &self, records: (NewModelLaneRun, NewModelLane),
     ) -> ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
         validate_run(&records.0)?;
         validate_lane(&records.1)?;
         validate_prepared_launch_pair(&records.0, &records.1)?;
-        let cloud_check = is_cloud_lane(&records.1)
-            .then(|| cloud_launch_check_from_records(&records.0, &records.1));
-        let is_cloud = cloud_check.is_some();
-        if let Some(check) = cloud_check {
-            require_exact_cloud_launch_scope(&self.access)?;
-            if let Err(error) = self.ensure_cloud_launch_authority_surreal(&check).await {
-                return self
-                    .deny_cloud_launch(
-                        check,
-                        &format!("final cloud launch insertion fence denied: {error}"),
-                    )
-                    .await;
-            }
-        }
-        if is_cloud {
+        if is_cloud_lane(&records.1) {
             // Consent revocation derives its covered lanes from model_lane_cloud_authority via
             // list_consent_lanes (storage/surreal/cloud_model_lane.rs). Until now the only writer
             // of those rows was a #[cfg(feature = "test-utils")] helper, so in production the
@@ -3748,8 +3771,7 @@ impl ModelLaneStore {
             // without its revocable binding; publishing first would leave a window in which a
             // running lane cannot be revoked. The cloud_lane binding itself has one writer:
             // record_lane (first insert), which runs below before the live Lane row.
-            let check = cloud_launch_check_from_records(&records.0, &records.1);
-            self.record_cloud_run_surreal(records.0.clone(), check).await?;
+            self.publish_cloud_run_of_launch(&records).await?;
         }
         let stored_run = self
             .record_or_extend_run_surreal(records.0, &records.1)
@@ -10081,7 +10103,7 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<()> {
         require_exact_cloud_launch_scope(&self.access)?;
         match self.ensure_cloud_launch_authority_surreal(&check).await {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             Err(reason) => self.deny_cloud_launch(check, &reason.to_string()).await,
         }
     }
@@ -10170,6 +10192,7 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneCloudProjectionPlanRecord> {
         canonicalize_cloud_consent_targets(&mut input.target_bindings);
         validate_cloud_projection_plan(&input)?;
+        require_cloud_consent_targets_for_write(input.consent_scope, &input.target_bindings)?;
         ensure_authority_matches_write_scope(
             "ProjectionPlan.export_delegation.source_scope",
             &input.export_delegation.source_scope,
@@ -10227,6 +10250,7 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneCloudConsentReceiptRecord> {
         canonicalize_cloud_consent_targets(&mut input.target_bindings);
         validate_cloud_consent_receipt(&input)?;
+        require_cloud_consent_targets_for_write(input.consent_scope, &input.target_bindings)?;
         ensure_authority_matches_write_scope(
             "ConsentReceipt.approver",
             &input.approver,
@@ -10339,7 +10363,10 @@ impl ModelLaneStore {
         })
     }
 
-    async fn ensure_cloud_launch_authority_surreal(&self, check: &CloudLaunchAuthorityCheck) -> ModelLaneResult<()> {
+    /// Answers with the scope of the consent that admits exactly this lane.
+    async fn ensure_cloud_launch_authority_surreal(
+        &self, check: &CloudLaunchAuthorityCheck,
+    ) -> ModelLaneResult<ModelLaneCloudConsentScope> {
         use crate::storage::surreal::{ContextCoordinationPurpose, resource_authority::ResourceAction};
         let purpose = match crate::storage::surreal::current_record_user_scope().map(|scope| scope.action) {
             Some(ResourceAction::Create) => ContextCoordinationPurpose::CloudLane,
@@ -10353,7 +10380,7 @@ impl ModelLaneStore {
     async fn ensure_cloud_launch_authority_in_operation(
         &self,
         check: &CloudLaunchAuthorityCheck,
-    ) -> ModelLaneResult<()> {
+    ) -> ModelLaneResult<ModelLaneCloudConsentScope> {
         require_token("cloud.run_id", &check.run_id)?;
         require_token("cloud.lane_id", &check.lane_id)?;
         require_token("cloud.model_session_id", &check.model_session_id)?;
@@ -10402,7 +10429,54 @@ impl ModelLaneStore {
         validate_cloud_projection_authority_surreal(&projection, &projection_row)?;
         validate_cloud_consent_authority_surreal(&consent, &consent_row)?;
         validate_cloud_authority_pair(&projection, &consent)?;
-        validate_cloud_launch_pair(&self.access, &projection, &consent, check)
+        validate_cloud_launch_pair(&self.access, &projection, &consent, check)?;
+        Ok(consent.consent_scope)
+    }
+
+    /// The stored consent, or `None` when the current login has no such consent. A Create reads it as a launch
+    /// does, an Update as a revocation does.
+    pub(crate) async fn stored_cloud_consent(
+        &self, consent_receipt_id: &str,
+    ) -> ModelLaneResult<Option<ModelLaneCloudConsentReceiptRecord>> {
+        use crate::storage::surreal::{ContextCoordinationPurpose, resource_authority::ResourceAction};
+        let purpose = match crate::storage::surreal::current_record_user_scope().map(|scope| scope.action) {
+            Some(ResourceAction::Create) => ContextCoordinationPurpose::CloudLane,
+            Some(ResourceAction::Update) => ContextCoordinationPurpose::CloudConsentRevocation,
+            _ => return Err(ModelLaneError::AuthorityDenied("cloud consent read lacks its original authenticated operation".into())),
+        };
+        let scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
+        crate::storage::surreal::with_model_lane_operation(purpose, async {
+            let store = self.cloud_authority().await?;
+            let Some(row) = store.get(CloudModelLaneRecordKind::ConsentReceipt, consent_receipt_id, &scope).await? else {
+                return Ok(None);
+            };
+            let consent: ModelLaneCloudConsentReceiptRecord = serde_json::from_str(&row.record_json)?;
+            validate_cloud_consent_authority_surreal(&consent, &row)?;
+            Ok(Some(consent))
+        }).await
+    }
+
+    /// Reads the stored run of an approved batch, if there is one, and checks that every lane can join it.
+    pub(crate) async fn preflight_cloud_batch_run(&self, requests: &[SpawnRequest]) -> ModelLaneResult<()> {
+        use crate::storage::surreal::{with_model_lane_operation, ContextCoordinationPurpose};
+        let planned = planned_cloud_batch_records(requests)?;
+        let Some((first, _)) = planned.first() else { return Ok(()); };
+        let scope = self.surreal_write_scope("cloud batch run preflight")?;
+        let provider = self.provider().await?;
+        let stored_run = with_model_lane_operation(ContextCoordinationPurpose::RunCreate,
+            provider.get(SurrealRecordKind::Run, &first.run_id, &scope)).await?
+            .map(surreal_run_record).transpose()?;
+        let cloud_scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
+        let cloud_run = with_model_lane_operation(ContextCoordinationPurpose::CloudRun, async {
+            let cloud = self.cloud_authority().await?;
+            Ok::<_, ModelLaneError>(cloud.get(CloudModelLaneRecordKind::CloudRun, &first.run_id, &cloud_scope).await?)
+        }).await?
+            .map(|row| serde_json::from_str::<ModelLaneRunRecord>(&row.record_json)).transpose()?;
+        for (run, lane) in &planned {
+            if let Some(stored) = &stored_run { require_same_run_for_lane(stored, run, &lane.lane_id)?; }
+            if let Some(stored) = &cloud_run { require_joinable_cloud_run(stored, run)?; }
+        }
+        Ok(())
     }
 
     async fn record_cloud_lane_surreal(&self, input: NewModelLane) -> ModelLaneResult<ModelLaneRecord> {
@@ -10512,8 +10586,8 @@ impl ModelLaneStore {
                 "cloud run launch check names a different run".into(),
             ));
         }
-        self.ensure_cloud_launch_authority_surreal(&check).await?;
-        self.write_cloud_run_record(input).await
+        let consent_scope = self.ensure_cloud_launch_authority_surreal(&check).await?;
+        self.write_cloud_run_record(input, consent_scope).await
     }
 
     /// Test-only: writes a cloud_run authority without the Rust launch check so the
@@ -10525,11 +10599,18 @@ impl ModelLaneStore {
         let store = self.clone();
         provider.with_cloud_authority_transaction(
             crate::storage::surreal::ContextCoordinationPurpose::CloudRun, scope,
-            move || async move { validate_run(&input)?; store.write_cloud_run_record(input).await },
+            move || async move {
+                validate_run(&input)?;
+                store.write_cloud_run_record(input, ModelLaneCloudConsentScope::SingleLane).await
+            },
         ).await
     }
 
-    async fn write_cloud_run_record(&self, input: NewModelLaneRun) -> ModelLaneResult<ModelLaneRunRecord> {
+    /// One cloud run row stands for a whole run. A SingleLane consent has exactly one input for it; the lanes of a
+    /// SingleRun consent share the row of the first lane, and only under the same plan, consent and engine profile.
+    async fn write_cloud_run_record(
+        &self, input: NewModelLaneRun, consent_scope: ModelLaneCloudConsentScope,
+    ) -> ModelLaneResult<ModelLaneRunRecord> {
         let exact_scope = require_exact_cloud_launch_scope(&self.access)?;
         let scope = cloud_model_lane_scope(&exact_scope);
         let store = self.cloud_authority().await?;
@@ -10539,6 +10620,10 @@ impl ModelLaneStore {
         {
             let existing: ModelLaneRunRecord = serde_json::from_str(&existing.record_json)?;
             if existing.inner == input {
+                return Ok(existing);
+            }
+            if consent_scope == ModelLaneCloudConsentScope::SingleRun {
+                require_joinable_cloud_run(&existing, &input)?;
                 return Ok(existing);
             }
             return Err(ModelLaneError::IdempotencyConflict(format!(
@@ -11024,6 +11109,40 @@ fn merge_run_for_lane(
     input: NewModelLaneRun,
     lane: &NewModelLane,
 ) -> ModelLaneResult<Option<NewModelLaneRun>> {
+    require_same_run_for_lane(existing, &input, &lane.lane_id)?;
+    if existing
+        .lane_ids
+        .iter()
+        .any(|lane_id| lane_id == &lane.lane_id)
+    {
+        return Ok(None);
+    }
+    let mut merged = existing.inner.clone();
+    let mut lane_ids: BTreeSet<String> = merged.lane_ids.into_iter().collect();
+    lane_ids.extend(input.lane_ids);
+    lane_ids.insert(lane.lane_id.clone());
+    merged.lane_ids = lane_ids.into_iter().collect();
+    let mut candidate_model_ids: BTreeSet<String> =
+        merged.candidate_model_ids.into_iter().collect();
+    candidate_model_ids.extend(input.candidate_model_ids);
+    if let Some(model_id) = input.selected_model_id {
+        candidate_model_ids.insert(model_id);
+    }
+    if let Some(model_id) = lane.model_id.as_ref() {
+        candidate_model_ids.insert(model_id.clone());
+    }
+    merged.candidate_model_ids = candidate_model_ids.into_iter().collect();
+    merged.projection_plan_ref = merged.projection_plan_ref.or(input.projection_plan_ref);
+    merged.consent_receipt_ref = merged.consent_receipt_ref.or(input.consent_receipt_ref);
+    Ok(Some(merged))
+}
+
+/// Every lane of one run names the same immutable run and never a second plan or consent.
+fn require_same_run_for_lane(
+    existing: &NewModelLaneRun,
+    input: &NewModelLaneRun,
+    lane_id: &str,
+) -> ModelLaneResult<()> {
     let stable_match = existing.trace_id == input.trace_id
         && existing.run_span_id == input.run_span_id
         && existing.coordinator_session_id == input.coordinator_session_id
@@ -11059,36 +11178,30 @@ fn merge_run_for_lane(
     ] {
         if existing_ref.is_some() && incoming_ref.is_some() && existing_ref != incoming_ref {
             return Err(ModelLaneError::IdempotencyConflict(format!(
-                "run_id {} cannot change {name} while attaching lane {}",
-                input.run_id, lane.lane_id
+                "run_id {} cannot change {name} while attaching lane {lane_id}",
+                input.run_id
             )));
         }
     }
-    if existing
-        .lane_ids
-        .iter()
-        .any(|lane_id| lane_id == &lane.lane_id)
+    Ok(())
+}
+
+/// Admits a further lane of a SingleRun consent to the cloud run row that the first lane published.
+fn require_joinable_cloud_run(existing: &NewModelLaneRun, input: &NewModelLaneRun) -> ModelLaneResult<()> {
+    let same_consent = existing.projection_plan_ref.is_some()
+        && existing.projection_plan_ref == input.projection_plan_ref
+        && existing.consent_receipt_ref.is_some()
+        && existing.consent_receipt_ref == input.consent_receipt_ref;
+    if !same_consent
+        || existing.engine_profile != input.engine_profile
+        || existing.failstate_code.is_some()
     {
-        return Ok(None);
+        return Err(ModelLaneError::IdempotencyConflict(format!(
+            "run_id {} already belongs to another plan, consent or engine profile, or its first lane failed",
+            input.run_id
+        )));
     }
-    let mut merged = existing.inner.clone();
-    let mut lane_ids: BTreeSet<String> = merged.lane_ids.into_iter().collect();
-    lane_ids.extend(input.lane_ids);
-    lane_ids.insert(lane.lane_id.clone());
-    merged.lane_ids = lane_ids.into_iter().collect();
-    let mut candidate_model_ids: BTreeSet<String> =
-        merged.candidate_model_ids.into_iter().collect();
-    candidate_model_ids.extend(input.candidate_model_ids);
-    if let Some(model_id) = input.selected_model_id {
-        candidate_model_ids.insert(model_id);
-    }
-    if let Some(model_id) = lane.model_id.as_ref() {
-        candidate_model_ids.insert(model_id.clone());
-    }
-    merged.candidate_model_ids = candidate_model_ids.into_iter().collect();
-    merged.projection_plan_ref = merged.projection_plan_ref.or(input.projection_plan_ref);
-    merged.consent_receipt_ref = merged.consent_receipt_ref.or(input.consent_receipt_ref);
-    Ok(Some(merged))
+    require_same_run_for_lane(existing, input, &input.lane_ids.join(","))
 }
 
 fn scoped_surreal_event_payload<T: Serialize>(
@@ -16210,6 +16323,30 @@ pub(crate) fn build_failed_launch_records(
     ))
 }
 
+/// The run and lane records of a batch that is not started yet, checked against each other: all lanes share one
+/// run, plan and consent. Nothing is stored. The records of a failed start are used because they need no runtime,
+/// and the fields compared here are the same in the records of a successful start.
+fn planned_cloud_batch_records(
+    requests: &[SpawnRequest],
+) -> ModelLaneResult<Vec<(NewModelLaneRun, NewModelLane)>> {
+    let not_started = SwarmError::LedgerFailed("cloud batch is not started yet".into());
+    let planned = requests
+        .iter()
+        .map(|request| build_failed_launch_records(request, &not_started))
+        .collect::<ModelLaneResult<Vec<_>>>()?;
+    if let Some((first, rest)) = planned.split_first() {
+        for (run, lane) in rest {
+            if run.run_id != first.0.run_id {
+                return Err(ModelLaneError::InvalidInput(
+                    "cloud batch lanes must share one run_id".into(),
+                ));
+            }
+            require_same_run_for_lane(&first.0, run, &lane.lane_id)?;
+        }
+    }
+    Ok(planned)
+}
+
 struct MappedSpawnProvider {
     kind: ModelLaneKind,
     runtime_binding: RuntimeBinding,
@@ -16687,38 +16824,55 @@ fn ensure_cloud_target_binding(
     target_bindings: &[ModelLaneCloudConsentTargetBinding],
     check: &CloudLaunchAuthorityCheck,
 ) -> ModelLaneResult<()> {
-    if scope == ModelLaneCloudConsentScope::SingleRun {
-        return Ok(());
+    match scope {
+        ModelLaneCloudConsentScope::SingleLane => {
+            require_equal(
+                &format!("{label}.lane_id"),
+                lane_id.unwrap_or_default(),
+                "lane.lane_id",
+                &check.lane_id,
+            )?;
+            require_equal(
+                &format!("{label}.model_session_id"),
+                model_session_id.unwrap_or_default(),
+                "lane.model_session_id",
+                &check.model_session_id,
+            )?;
+            require_equal(
+                &format!("{label}.provider_kind"),
+                provider_kind.unwrap_or_default(),
+                "lane.provider_kind",
+                &check.provider_kind,
+            )?;
+            require_equal(
+                &format!("{label}.requested_model_id"),
+                requested_model_id.unwrap_or_default(),
+                "lane.model_id",
+                &check.requested_model_id,
+            )
+        }
+        // The consent names every lane of the run. The database asks for the same six fields.
+        ModelLaneCloudConsentScope::SingleRun => {
+            let matching = target_bindings
+                .iter()
+                .filter(|target| {
+                    target.lane_id == check.lane_id
+                        && target.model_session_id == check.model_session_id
+                        && target.provider_kind == check.provider_kind
+                        && target.requested_model_id == check.requested_model_id
+                        && target.capability_snapshot_ref == check.capability_snapshot_ref
+                        && target.provider_endpoint_ref == check.provider_endpoint_ref
+                })
+                .count();
+            if matching != 1 {
+                return Err(ModelLaneError::AuthorityDenied(format!(
+                    "{label} target_bindings do not name lane {} with its session, provider, model, capabilities and endpoint exactly once",
+                    check.lane_id
+                )));
+            }
+            Ok(())
+        }
     }
-    if scope == ModelLaneCloudConsentScope::SingleLane {
-        require_equal(
-            &format!("{label}.lane_id"),
-            lane_id.unwrap_or_default(),
-            "lane.lane_id",
-            &check.lane_id,
-        )?;
-        require_equal(
-            &format!("{label}.model_session_id"),
-            model_session_id.unwrap_or_default(),
-            "lane.model_session_id",
-            &check.model_session_id,
-        )?;
-        require_equal(
-            &format!("{label}.provider_kind"),
-            provider_kind.unwrap_or_default(),
-            "lane.provider_kind",
-            &check.provider_kind,
-        )?;
-        return require_equal(
-            &format!("{label}.requested_model_id"),
-            requested_model_id.unwrap_or_default(),
-            "lane.model_id",
-            &check.requested_model_id,
-        );
-    }
-
-    let _ = target_bindings;
-    Ok(())
 }
 
 /// Recovery records are children of one canonical ModelLaneRun. Account writes
@@ -17792,7 +17946,7 @@ fn validate_cloud_provider_kind(provider_kind: &str) -> ModelLaneResult<()> {
     }
 }
 
-fn canonicalize_cloud_consent_targets(targets: &mut Vec<ModelLaneCloudConsentTargetBinding>) {
+pub(super) fn canonicalize_cloud_consent_targets(targets: &mut Vec<ModelLaneCloudConsentTargetBinding>) {
     targets.sort_by(|left, right| {
         (
             &left.lane_id,
@@ -17844,11 +17998,8 @@ fn validate_cloud_consent_scope_bindings(
                     "single_run cloud consent must not carry lane-bound identity".into(),
                 ));
             }
-            if !target_bindings.is_empty() {
-                return Err(ModelLaneError::InvalidInput(
-                    "single_run cloud consent must not carry lane-bound target_bindings".into(),
-                ));
-            }
+            // An empty list is not refused here: consents from before the bindings stay readable and revocable.
+            // `require_cloud_consent_targets_for_write` refuses it for a new one, and it never admits a launch.
         }
     }
 
@@ -17889,6 +18040,20 @@ fn validate_cloud_consent_scope_bindings(
         }
     }
     Ok(())
+}
+
+/// A new SingleRun consent names its lanes. One without any could never admit a launch.
+fn require_cloud_consent_targets_for_write(
+    scope: ModelLaneCloudConsentScope,
+    target_bindings: &[ModelLaneCloudConsentTargetBinding],
+) -> ModelLaneResult<()> {
+    match scope {
+        ModelLaneCloudConsentScope::SingleLane => Ok(()),
+        ModelLaneCloudConsentScope::SingleRun if !target_bindings.is_empty() => Ok(()),
+        ModelLaneCloudConsentScope::SingleRun => Err(ModelLaneError::InvalidInput(
+            "single_run cloud consent requires target_bindings".into(),
+        )),
+    }
 }
 
 fn cloud_consent_target_bindings_hash(

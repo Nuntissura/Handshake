@@ -219,13 +219,23 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_record_identity($row: object, $record:
         LET $consent = encoding::json::decode($consents[0].record_json);
         IF $consent.run_id != $record.run_id OR $consent.projection_plan_id != $record.projection_plan_ref
             OR $row.projection_plan_id != $record.projection_plan_ref OR $row.consent_receipt_id != $record.consent_receipt_ref { RETURN false; };
-        IF $row.kind = 'cloud_run' { RETURN $record.run_id = $row.aggregate_id AND $consent.lane_id IN $record.lane_ids; };
+        IF $row.kind = 'cloud_run' {
+            IF $consent.consent_scope = 'single_lane' { RETURN $record.run_id = $row.aggregate_id AND $consent.lane_id IN $record.lane_ids; };
+            IF $consent.consent_scope = 'single_run' {
+                IF !type::is_array($consent.target_bindings) OR array::len($consent.target_bindings) = 0
+                    OR !type::is_array($record.lane_ids) OR array::len($record.lane_ids) = 0 { RETURN false; };
+                LET $approved = array::map($consent.target_bindings, |$target| $target.lane_id);
+                RETURN $record.run_id = $row.aggregate_id
+                    AND array::len(array::filter($record.lane_ids, |$lane| $lane NOT IN $approved)) = 0;
+            };
+            RETURN false;
+        };
         // A lane record serializes ModelLaneProviderKind::OpenAi as 'open_ai'; consent and plan use its as_str() 'openai'.
         LET $lane_provider = IF $record.provider_kind = 'open_ai' { 'openai' } ELSE { $record.provider_kind };
         RETURN $record.lane_id = $row.aggregate_id AND (($consent.consent_scope = 'single_lane'
             AND $record.lane_id = $consent.lane_id AND $record.model_session_id = $consent.model_session_id
             AND $lane_provider = $consent.provider_kind AND $record.model_id = $consent.requested_model_id)
-            OR ($consent.consent_scope != 'single_lane' AND array::len(array::filter($consent.target_bindings, |$target|
+            OR ($consent.consent_scope = 'single_run' AND array::len(array::filter($consent.target_bindings, |$target|
                 $target.lane_id = $record.lane_id AND $target.model_session_id = $record.model_session_id
                 AND $target.provider_kind = $lane_provider AND $target.requested_model_id = $record.model_id
                 AND $target.capability_snapshot_ref = $record.effective_capability_snapshot_ref

@@ -1518,9 +1518,9 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::ModelLaneCloudConsent,
         "POST",
         "/operator-chat/cloud/single-run/grant-launch",
-        "Grant a governed run-scoped cloud consent receipt and launch the covered ModelLane run.",
-        "JSON run-scoped projection, consent, provider, model, retention, and fan-out authority payload; projection_plan.export_delegation (audience_refs subset of fan_out_targets, source_scope, authorization_receipt_ref) is REQUIRED.",
-        "JSON launch/consent projection with durable plan and receipt references; mismatched or partial authority fails closed."
+        "Approve one cloud consent for several lanes of one run and start them all; sending the request is the approval.",
+        "JSON {grant, selections}: at least two cloud selections; projection_plan.export_delegation (audience_refs, source_scope, authorization_receipt_ref) is REQUIRED. The server derives target_bindings, fan_out_targets, audience_refs and scope_hash from the selections; valid_until_utc is at most 12 hours ahead. Needs workspace Create and Update.",
+        "JSON {projection_plan_id, consent_receipt_id, target_bindings, instance_ids}. A failed launch cancels its lanes and revokes the consent; an unfinished cleanup is reported in the field cleanup (single_run_cleanup_incomplete) with the revocation to repeat."
     ),
     surface!(
         "model_lane.cloud_single_run.revoke",

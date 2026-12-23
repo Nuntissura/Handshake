@@ -30,7 +30,7 @@ use crate::process_ledger::{
 use crate::storage::surreal::CapturedModelLaneOperation;
 
 use super::breaker::{AdmitDecision, BreakerConfig, FailureFingerprint, FailureFingerprintBreaker};
-use super::checkout_lease::CheckoutLeaseGuard;
+use super::checkout_lease::{CheckoutLeaseGuard, CloudBatchCheckout};
 use super::error::{SwarmError, SwarmResult};
 use super::events::{SwarmEvent, SwarmEventSink};
 use super::factory::{LiveSession, ModelSessionFactory, SessionReadyHook, SessionTeardown};
@@ -1947,6 +1947,41 @@ pub enum LaneSaveFaultForTest {
     },
 }
 
+/// The lanes of one SingleRun consent that passed every check that needs no stored consent, with the locks of
+/// their checkouts.
+pub(crate) struct ReservedCloudBatch {
+    requests: Vec<SpawnRequest>,
+    checkout: CloudBatchCheckout,
+}
+
+/// Why a SingleRun batch failed, and which of its started lanes could not be cancelled.
+pub(crate) struct CloudBatchFailure {
+    pub(crate) error: SwarmError,
+    pub(crate) uncancelled: Vec<(ModelInstanceId, SwarmError)>,
+}
+
+impl From<SwarmError> for CloudBatchFailure {
+    fn from(error: SwarmError) -> Self {
+        Self {
+            error,
+            uncancelled: Vec::new(),
+        }
+    }
+}
+
+impl CloudBatchFailure {
+    fn into_swarm_error(self) -> SwarmError {
+        if self.uncancelled.is_empty() {
+            return self.error;
+        }
+        let mut detail = format!("{}; started lanes were not cancelled:", self.error);
+        for (instance_id, cleanup) in &self.uncancelled {
+            detail.push_str(&format!(" {instance_id}: {cleanup};"));
+        }
+        SwarmError::LedgerFailed(detail)
+    }
+}
+
 /// Added to the refusal of a terminal lane write that had no Create of the session's launch.
 const LAUNCH_CREATE_REQUIRED: &str =
     "only a cancel under the workspace Create of this session's launch can end its lane";
@@ -2309,7 +2344,7 @@ impl SwarmCoordinator {
         if original.is_some() && request.dexterity_launch.is_none() {
             return Err(SwarmError::LedgerFailed("original launch contract unavailable".into()));
         }
-        self.spawn_session_with_run(request, existing_run, original, None)
+        self.spawn_session_with_run(request, existing_run, original, None, None)
             .await.map(|(instance, _)| instance)
     }
 
@@ -3560,20 +3595,22 @@ impl SwarmCoordinator {
         &self,
         request: SpawnRequest,
     ) -> SwarmResult<(ModelInstanceId, u64)> {
-        self.spawn_session_with_run(request, None, None, None).await
+        self.spawn_session_with_run(request, None, None, None, None).await
     }
 
     pub(crate) async fn spawn_session_for_existing_run(
         &self, request: SpawnRequest, run: ModelLaneRunRecord,
     ) -> SwarmResult<ModelInstanceId> {
-        self.spawn_session_with_run(request, Some(run), None, None).await.map(|(instance, _)| instance)
+        self.spawn_session_with_run(request, Some(run), None, None, None).await.map(|(instance, _)| instance)
     }
 
     /// `restart_grant` is the grant of the first launch of a lane that this launch restarts.
+    /// `batch_checkout` is the checkout of the approved cloud batch that this launch belongs to.
     async fn spawn_session_with_run(
         &self, mut request: SpawnRequest, mut existing_run: Option<ModelLaneRunRecord>,
         original: Option<Arc<super::operator_chat::CapturedOperatorChatLaunch>>,
         restart_grant: Option<String>,
+        batch_checkout: Option<&CloudBatchCheckout>,
     ) -> SwarmResult<(ModelInstanceId, u64)> {
         let inner = Arc::clone(&self.inner);
         let instance_id = request.instance_id;
@@ -3919,7 +3956,10 @@ impl SwarmCoordinator {
         // preflight but before factory.create crosses a runtime side-effect
         // boundary. The guard is first owned by pending-spawn state, then moves
         // into the live SessionHandle and survives until teardown + STOP.
-        let checkout_lease = CheckoutLeaseGuard::acquire(&request, checkout_generation)?;
+        let checkout_lease = match batch_checkout {
+            Some(batch) => batch.share_for(&request, checkout_generation)?,
+            None => CheckoutLeaseGuard::acquire(&request, checkout_generation)?,
+        };
         request.checkout_lease = checkout_lease
             .as_ref()
             .map(|guard| guard.lease_ref().clone());
@@ -4465,10 +4505,25 @@ impl SwarmCoordinator {
 
     }
 
+    /// Starts every lane of one approved SingleRun consent, or none: the lanes that already run when a later one
+    /// fails are cancelled.
     pub async fn spawn_cloud_consent_batch(
         &self,
         requests: Vec<SpawnRequest>,
     ) -> SwarmResult<Vec<ModelInstanceId>> {
+        let batch = self.reserve_cloud_consent_batch(requests).await?;
+        self.spawn_reserved_cloud_consent_batch(batch)
+            .await
+            .map_err(CloudBatchFailure::into_swarm_error)
+    }
+
+    /// Everything that can refuse a SingleRun batch before its consent is stored: the shape of the requests, the
+    /// limits of this coordinator, the checkout of every lane and the run that they join. Starts nothing. The
+    /// limits are only read, so a launch that comes in between can still use them up.
+    pub(crate) async fn reserve_cloud_consent_batch(
+        &self,
+        requests: Vec<SpawnRequest>,
+    ) -> SwarmResult<ReservedCloudBatch> {
         if requests.len() < 2 {
             return Err(SwarmError::LedgerFailed(
                 "CX-MM-007 SingleRun cloud batch requires at least two targets".into(),
@@ -4484,10 +4539,9 @@ impl SwarmCoordinator {
                 "CX-MM-007 SingleRun cloud batch request lacks Dexterity contract".into(),
             )
         })?;
-        let consent_receipt_id = first_contract.consent_receipt_ref.clone().ok_or_else(|| {
+        let consent_receipt_id = first_contract.consent_receipt_ref.as_deref().ok_or_else(|| {
             SwarmError::LedgerFailed("CX-MM-007 SingleRun cloud batch lacks consent receipt".into())
         })?;
-        let run_id = first_contract.run_id.clone();
         for request in &requests {
             if request.provider != Some(ProviderKind::ByokCloud) {
                 return Err(SwarmError::LedgerFailed(
@@ -4499,22 +4553,14 @@ impl SwarmCoordinator {
                     "CX-MM-007 SingleRun cloud batch request lacks Dexterity contract".into(),
                 )
             })?;
-            if contract.run_id != run_id
-                || contract.consent_receipt_ref.as_deref() != Some(consent_receipt_id.as_str())
+            if contract.run_id != first_contract.run_id
+                || contract.consent_receipt_ref.as_deref() != Some(consent_receipt_id)
             {
                 return Err(SwarmError::LedgerFailed(
                     "CX-MM-007 SingleRun batch requests must share run and receipt authority"
                         .into(),
                 ));
             }
-            store
-                .preflight_cloud_spawn_request(request)
-                .await
-                .map_err(|error| {
-                    SwarmError::LedgerFailed(format!(
-                        "CX-MM-007 SingleRun batch cloud preflight failed: {error}"
-                    ))
-                })?;
             DexterityLaunchAdapterRegistry::standard()
                 .preflight_spawn_request(request)
                 .map_err(|error| {
@@ -4523,19 +4569,124 @@ impl SwarmCoordinator {
                     ))
                 })?;
         }
+        self.require_room_for_batch(&requests)?;
+        let checkout = CloudBatchCheckout::reserve(&requests)?;
+        store
+            .preflight_cloud_batch_run(&requests)
+            .await
+            .map_err(|error| {
+                SwarmError::LedgerFailed(format!(
+                    "CX-MM-007 SingleRun batch cannot join its run: {error}"
+                ))
+            })?;
+        Ok(ReservedCloudBatch { requests, checkout })
+    }
+
+    /// Compares the limits of this coordinator with a whole batch, in the order in which a launch checks them.
+    fn require_room_for_batch(&self, requests: &[SpawnRequest]) -> SwarmResult<()> {
+        let inner = &self.inner;
+        let refuse = |reason: &str, error: SwarmError| -> SwarmResult<()> {
+            for request in requests {
+                self.emit_spawn_rejected(request.instance_id, reason)?;
+            }
+            Err(error)
+        };
+        if inner.spawn_admission_closed.load(Ordering::SeqCst) {
+            return Err(SwarmError::LedgerFailed(
+                "spawn rejected: coordinator is draining".to_string(),
+            ));
+        }
+        if let Some(dimension) = inner.exhausted_global_budget_dimension() {
+            return refuse(
+                &format!("budget:{dimension}"),
+                SwarmError::BudgetExhausted { dimension },
+            );
+        }
+        let spawned = inner.lifetime_spawns.load(Ordering::SeqCst);
+        let ceiling = inner.config.budget.max_lifetime_spawns;
+        if spawned.saturating_add(requests.len() as u64) > ceiling {
+            return refuse(
+                "lifetime_ceiling",
+                SwarmError::LifetimeSpawnCeilingReached { spawned, ceiling },
+            );
+        }
+        let cap = inner.reconcile_concurrency_cap();
+        let free = inner.semaphore.available_permits();
+        if free < requests.len() {
+            return refuse(
+                "concurrency_cap",
+                SwarmError::ConcurrencyCapReached {
+                    in_flight: cap.saturating_sub(free),
+                    cap,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// Starts a reserved batch whose consent is stored. The reservation ends with this call, so it covers the
+    /// cancelling of the started lanes too; each lane keeps its own share of the checkout.
+    pub(crate) async fn spawn_reserved_cloud_consent_batch(
+        &self,
+        batch: ReservedCloudBatch,
+    ) -> Result<Vec<ModelInstanceId>, CloudBatchFailure> {
+        let ReservedCloudBatch { requests, checkout } = batch;
+        let store = self.inner.model_lane_store.as_ref().ok_or_else(|| {
+            SwarmError::LedgerFailed(
+                "CX-MM-007 SingleRun cloud batch requires ModelLaneStore".into(),
+            )
+        })?;
+        for request in &requests {
+            store
+                .preflight_cloud_spawn_request(request)
+                .await
+                .map_err(|error| {
+                    SwarmError::LedgerFailed(format!(
+                        "CX-MM-007 SingleRun batch cloud preflight failed: {error}"
+                    ))
+                })?;
+        }
         let mut launched = Vec::with_capacity(requests.len());
         for request in requests {
-            match self.spawn_session(request).await {
-                Ok(instance_id) => launched.push(instance_id),
-                Err(error) => {
-                    for instance_id in launched.iter().copied() {
-                        let _ = self
-                            .cancel_session(instance_id, "SingleRun batch compensation")
-                            .await;
+            let failed_id = request.instance_id;
+            let spawn = self.spawn_session_with_run(request, None, None, None, Some(&checkout));
+            let error = match Box::pin(spawn).await {
+                Ok((instance_id, _)) => {
+                    launched.push(instance_id);
+                    continue;
+                }
+                Err(error) => error,
+            };
+            // A lane whose own clean-up failed is still registered. It is cancelled again with the others.
+            if !matches!(error, SwarmError::DuplicateInstance(_))
+                && self
+                    .inner
+                    .registry
+                    .lock()
+                    .expect("registry poisoned")
+                    .contains_key(&failed_id)
+            {
+                launched.push(failed_id);
+            }
+            let mut uncancelled = Vec::new();
+            for instance_id in launched {
+                match self
+                    .cancel_session(instance_id, "SingleRun batch compensation")
+                    .await
+                {
+                    Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+                    Err(cleanup) => {
+                        tracing::error!(
+                            target: "handshake_core::swarm_orchestration",
+                            instance_id = %instance_id,
+                            error = %cleanup,
+                            "a started lane of a failed SingleRun batch was not cancelled"
+                        );
+                        uncancelled.push((instance_id, cleanup));
                     }
-                    return Err(error);
                 }
             }
+            return Err(CloudBatchFailure { error, uncancelled });
         }
         Ok(launched)
     }
@@ -6877,7 +7028,7 @@ impl SwarmCoordinator {
                 .await;
             }
             let spawned = self
-                .spawn_session_with_run(request, Some(launch_run), None, restart_grant)
+                .spawn_session_with_run(request, Some(launch_run), None, restart_grant, None)
                 .await;
             // The grant went away during the load. Nothing was generated, and it is refused as above.
             if let (Err(error), Some(detail)) = (&spawned, routing_spawn_admission.refusal()) {
@@ -11170,7 +11321,7 @@ mod routing_spawn_admission_tests {
             let admission = coordinator
                 .begin_routing_spawn_admission(identity.clone(), instance_id)
                 .expect("admit the stage");
-            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None, None));
+            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None, None, None));
             let note = async {
                 factory.entered.notified().await;
                 assert!(coordinator

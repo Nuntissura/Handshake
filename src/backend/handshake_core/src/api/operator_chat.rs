@@ -38,6 +38,7 @@ use crate::model_runtime::cloud::{
 use crate::storage::ModelSessionState;
 use crate::swarm_orchestration::model_lane::{ModelLaneStore, NewModelLaneSelectionAudit};
 use crate::swarm_orchestration::operator_chat::{
+    OPERATOR_CHAT_FAILED_SINGLE_RUN_REASON, OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
     OperatorChatCloudRow, OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchRequest,
     OperatorChatLaunchService, OperatorChatModelInventory, OperatorChatModelRow,
     OperatorChatRoutingAuthorityRequest, OperatorChatRoutingCancelRequest,
@@ -1331,6 +1332,42 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "bad_request"})),
         ),
+        OperatorChatError::SingleRunConsentInRouting => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": "routing_single_run_consent_unsupported",
+                "detail": "a routing stage needs a single_lane consent for its own lane",
+            })),
+        ),
+        OperatorChatError::SingleRunRevocationAuthorityRequired => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "single_run_revocation_authority_required"})),
+        ),
+        // The error of the launch keeps its own status and code; the field `cleanup` says what is left to do.
+        OperatorChatError::SingleRunCleanupIncomplete {
+            launch,
+            consent_receipt_id,
+            consent_revoked,
+            revoked_by_another,
+            uncancelled_instance_ids,
+            ..
+        } => {
+            let (status, Json(mut body)) = launch_api_error(*launch);
+            let retry_revocation = (!revoked_by_another).then(|| {
+                json!({
+                    "consent_receipt_id": consent_receipt_id,
+                    "revoked_by_ref": OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
+                    "reason": OPERATOR_CHAT_FAILED_SINGLE_RUN_REASON,
+                })
+            });
+            body["cleanup"] = json!({
+                "code": "single_run_cleanup_incomplete",
+                "consent_revoked": consent_revoked,
+                "uncancelled_instance_ids": uncancelled_instance_ids,
+                "retry_revocation": retry_revocation,
+            });
+            (status, Json(body))
+        }
         // Fail-closed launches (absent ModelLaneStore / bypass) surface here as a
         // SwarmError::LedgerFailed — a hard 500, never a partial success.
         OperatorChatError::Swarm(_)

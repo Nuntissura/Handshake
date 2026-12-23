@@ -48,11 +48,13 @@ use futures::StreamExt;
 
 use super::error::SwarmError;
 use super::ids::{ByokCloudProvider, ModelInstanceId, SpawnRequest};
+use super::coordinator::{CloudBatchFailure, ReservedCloudBatch};
 use super::model_lane::{
-    dexterity_spawn_model_session_id, CloudExportDelegation, DexterityLaunchAdapterKind,
+    canonicalize_cloud_consent_targets, dexterity_spawn_model_session_id, CloudExportDelegation, DexterityLaunchAdapterKind,
     DexterityLaunchAdapterRequest, DexterityLaunchContract, LaunchAuthority, ModelLaneAuthority,
     ModelLaneCloudConsentReceiptRecord, ModelLaneCloudConsentReceiptStatus,
-    ModelLaneCloudConsentScope, ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanRecord,
+    ModelLaneCloudConsentScope, ModelLaneCloudConsentTargetBinding, ModelLaneCloudExportPosture,
+    ModelLaneCloudProjectionPlanRecord,
     ModelLaneCloudProjectionPlanStatus, ModelLaneCloudRetentionPolicy, ModelLaneDiagnosticTier,
     ModelLaneDiagnosticTierState, ModelLaneError, ModelLaneKind, ModelLaneLocusBinding,
     ModelLaneMessageKind, ModelLaneProviderKind, ModelLaneRecord, ModelLaneRecoveryState,
@@ -836,6 +838,12 @@ pub const OPERATOR_CHAT_CLOUD_CONSENT_VALIDITY_HOURS: i64 = 12;
 /// is not rejected as "not yet valid" by a check on a slightly earlier clock.
 pub const OPERATOR_CHAT_CLOUD_CONSENT_BACKDATE_MINUTES: i64 = 5;
 
+/// `revoked_by_ref` and `reason` of the revocation that follows a failed SingleRun launch. A retry must name
+/// exactly these two, because a stored revocation accepts no other values.
+pub const OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY: &str =
+    "operator-chat://single-run/failed-launch";
+pub const OPERATOR_CHAT_FAILED_SINGLE_RUN_REASON: &str = "SingleRun batch launch failed closed";
+
 /// Recorded as `approved_by_ref` when the operator-chat launch path has no
 /// authenticated account to bind the approval to.
 ///
@@ -878,6 +886,8 @@ pub struct OperatorChatSingleRunCloudLaunchRequest {
 pub struct OperatorChatSingleRunCloudLaunched {
     pub projection_plan_id: String,
     pub consent_receipt_id: String,
+    /// The lanes that the stored consent names. The server derived them from the selections.
+    pub target_bindings: Vec<ModelLaneCloudConsentTargetBinding>,
     pub instance_ids: Vec<String>,
 }
 
@@ -901,6 +911,21 @@ pub enum OperatorChatError {
     Swarm(#[from] SwarmError),
     #[error("operator chat selection invalid: {0}")]
     Invalid(String),
+    #[error("a routing stage cannot use a cloud consent for a whole run; it needs a consent for its own lane")]
+    SingleRunConsentInRouting,
+    #[error("a SingleRun cloud launch needs a login that may also revoke its consent (fs.write update on the workspace); nothing was started")]
+    SingleRunRevocationAuthorityRequired,
+    /// The first error stays the cause; the rest says what the clean-up left behind.
+    #[error("{launch}; the clean-up of the failed SingleRun launch is incomplete: {cleanup}")]
+    SingleRunCleanupIncomplete {
+        launch: Box<OperatorChatError>,
+        cleanup: String,
+        consent_receipt_id: String,
+        consent_revoked: bool,
+        /// Another revocation came first; only that one can be repeated.
+        revoked_by_another: bool,
+        uncancelled_instance_ids: Vec<String>,
+    },
     #[error("validator association readback failed: {0}")]
     ValidatorAssociationReadback(crate::storage::surreal::resource_authority::ResourceAuthorityError),
     #[error("validator association reservation rejected")]
@@ -1453,6 +1478,78 @@ fn cloud_requested_model_id(request: &SpawnRequest, contract: &DexterityLaunchCo
                 .map(|model| format!("model://dexterity/byok_cloud/{model}"))
                 .unwrap_or_else(|| request.instance_id.model_id.to_string())
         })
+}
+
+/// The identity of one launch as its consent names it: the same six values that the launch is checked against.
+fn cloud_consent_target(
+    request: &SpawnRequest,
+) -> Result<ModelLaneCloudConsentTargetBinding, OperatorChatError> {
+    let contract = request.dexterity_launch.as_ref().ok_or_else(|| {
+        OperatorChatError::Invalid(
+            "operator-chat SingleRun launch requires Dexterity contracts".into(),
+        )
+    })?;
+    Ok(ModelLaneCloudConsentTargetBinding {
+        lane_id: contract.lane_id.clone(),
+        model_session_id: dexterity_spawn_model_session_id(request),
+        provider_kind: cloud_provider_kind_for_request(request)?.to_owned(),
+        requested_model_id: cloud_requested_model_id(request, contract),
+        capability_snapshot_ref: contract.effective_capability_snapshot_ref.clone(),
+        provider_endpoint_ref: contract.adapter_id.clone(),
+    })
+}
+
+/// One endpoint per lane, so that two lanes of one provider are disclosed as two.
+fn single_run_endpoints(targets: &[ModelLaneCloudConsentTargetBinding]) -> Vec<String> {
+    targets
+        .iter()
+        .map(|target| format!("provider-endpoint://{}", target.provider_endpoint_ref))
+        .collect()
+}
+
+/// Refuses a SingleRun plan whose lanes and disclosed endpoints differ, and sets the scope hash over what was
+/// approved. The storage refuses a lane or a model session that is named twice.
+fn bind_single_run_plan(plan: &mut NewModelLaneCloudProjectionPlan) -> Result<(), OperatorChatError> {
+    if plan.target_bindings.is_empty() {
+        return Err(OperatorChatError::Invalid(
+            "operator-chat SingleRun grant requires target_bindings for every lane".into(),
+        ));
+    }
+    canonicalize_cloud_consent_targets(&mut plan.target_bindings);
+    let mut endpoints = single_run_endpoints(&plan.target_bindings);
+    endpoints.sort();
+    for (field, disclosed) in [
+        ("fan_out_targets", &plan.fan_out_targets),
+        ("audience_refs", &plan.export_delegation.audience_refs),
+    ] {
+        let mut disclosed = disclosed.clone();
+        disclosed.sort();
+        if disclosed != endpoints {
+            return Err(OperatorChatError::Invalid(format!(
+                "operator-chat SingleRun {field} must name the endpoint of every bound lane once per lane"
+            )));
+        }
+    }
+    let scope = json!({
+        "run_id": &plan.run_id,
+        "projection_plan_id": &plan.projection_plan_id,
+        "target_bindings": &plan.target_bindings,
+    });
+    plan.scope_hash = sha256_hex(&canonical_json_bytes(&scope));
+    Ok(())
+}
+
+/// The caller of a SingleRun grant chooses the window, so it gets the limit of the SingleLane one.
+fn require_consent_ends_within_a_working_day(valid_until_utc: &str) -> Result<(), OperatorChatError> {
+    let until = chrono::DateTime::parse_from_rfc3339(valid_until_utc).map_err(|_| {
+        OperatorChatError::Invalid("operator-chat SingleRun valid_until_utc is not RFC 3339".into())
+    })?;
+    if until > Utc::now() + Duration::hours(OPERATOR_CHAT_CLOUD_CONSENT_VALIDITY_HOURS) {
+        return Err(OperatorChatError::Invalid(format!(
+            "operator-chat SingleRun consent must end within {OPERATOR_CHAT_CLOUD_CONSENT_VALIDITY_HOURS} hours"
+        )));
+    }
+    Ok(())
 }
 
 fn build_cloud_projected_payload(
@@ -2426,6 +2523,8 @@ impl OperatorChatLaunchService {
         projection_plan.export_delegation.source_scope = approver.clone();
         projection_plan.export_delegation.authorization_receipt_ref =
             Some(request.consent_receipt_id.clone());
+        bind_single_run_plan(&mut projection_plan)?;
+        require_consent_ends_within_a_working_day(&request.valid_until_utc)?;
         let stored_plan = store.record_cloud_projection_plan(projection_plan).await?;
         let receipt = store
             .record_cloud_consent_receipt(NewModelLaneCloudConsentReceipt {
@@ -2499,6 +2598,10 @@ impl OperatorChatLaunchService {
 
     /// Grant and consume SingleRun cloud authority through the production
     /// coordinator batch boundary. All targets preflight before any factory call.
+    ///
+    /// The request is the approval: it names every lane, and the server stores the
+    /// bindings it derived from them. A launch that fails ends its started lanes and
+    /// revokes its consent, also when the caller has gone away.
     pub async fn launch_single_run_cloud_consent(
         &self,
         request: OperatorChatSingleRunCloudLaunchRequest,
@@ -2530,7 +2633,7 @@ impl OperatorChatLaunchService {
             ));
         }
         let mut spawn_requests = Vec::with_capacity(request.selections.len());
-        let mut fan_out_targets = Vec::with_capacity(request.selections.len());
+        let mut target_bindings = Vec::with_capacity(request.selections.len());
         for selection in &request.selections {
             if selection.lane_kind != OperatorChatLaneKind::Cloud {
                 return Err(OperatorChatError::Invalid(
@@ -2562,7 +2665,12 @@ impl OperatorChatLaunchService {
                 "budget://operator-chat/{}",
                 request.grant.projection_plan.run_id
             );
-            fan_out_targets.push(format!("provider-endpoint://{}", contract.adapter_id));
+            // The two references are the caller's own. Setting them before the grant lets every check that needs no
+            // stored consent run first.
+            contract.projection_plan_ref =
+                Some(request.grant.projection_plan.projection_plan_id.clone());
+            contract.consent_receipt_ref = Some(request.grant.consent_receipt_id.clone());
+            target_bindings.push(cloud_consent_target(&spawn)?);
             spawn_requests.push(spawn);
         }
         request.grant.projection_plan.consent_scope = ModelLaneCloudConsentScope::SingleRun;
@@ -2570,56 +2678,242 @@ impl OperatorChatLaunchService {
         request.grant.projection_plan.model_session_id = None;
         request.grant.projection_plan.provider_kind = None;
         request.grant.projection_plan.requested_model_id = None;
-        // SingleRun is deliberately run-bound rather than lane-bound. Keep the
-        // lane identity fields and target_bindings empty, while disclosing the
-        // exact provider endpoints through the plan's fan-out/audience gate.
-        request.grant.projection_plan.target_bindings.clear();
-        request.grant.projection_plan.fan_out_targets = fan_out_targets;
-        // HBR-PRIV-007: the SingleRun audience is exactly the enumerated launch
-        // targets. Deriving it here (rather than trusting the caller's list)
-        // means a broadcast grant cannot name an endpoint that is not one of the
-        // lanes actually being launched under it.
+        // The consent covers exactly the lanes of this request. Their bindings, the disclosed endpoints and the
+        // audience (HBR-PRIV-007) all come from the built launches, never from the caller's lists: a broadcast
+        // grant cannot name an endpoint that is not one of the lanes launched under it.
+        let fan_out_targets = single_run_endpoints(&target_bindings);
         request
             .grant
             .projection_plan
             .export_delegation
-            .audience_refs = request.grant.projection_plan.fan_out_targets.clone();
-        let (plan, receipt) = self.grant_single_run_cloud_consent(request.grant).await?;
-        for spawn in &mut spawn_requests {
-            let contract = spawn.dexterity_launch.as_mut().ok_or_else(|| {
-                OperatorChatError::Invalid(
-                    "operator-chat SingleRun launch requires Dexterity contracts".into(),
-                )
-            })?;
-            contract.projection_plan_ref = Some(plan.projection_plan_id.clone());
-            contract.consent_receipt_ref = Some(receipt.consent_receipt_id.clone());
-        }
-        let instances = match self
+            .audience_refs = fan_out_targets.clone();
+        request.grant.projection_plan.fan_out_targets = fan_out_targets;
+        request.grant.projection_plan.target_bindings = target_bindings;
+
+        // The consent must be revocable by this login before it exists: a failed launch revokes it.
+        let revocation = self.single_run_revocation_authority().await?;
+        let batch = self
             .coordinator
-            .spawn_cloud_consent_batch(spawn_requests)
+            .reserve_cloud_consent_batch(spawn_requests)
+            .await?;
+
+        // From here on the launch owns its lanes. It runs in its own task, under the login of this request, so that a
+        // caller that goes away cannot stop it between a started lane and its clean-up.
+        let service = self.clone();
+        let storage = self.single_run_store()?.surreal_storage().clone();
+        let captured = crate::storage::surreal::capture_model_lane_operation();
+        let (result, launched) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let launch = service.run_single_run_cloud_launch(request.grant, batch, revocation);
+            let outcome = crate::storage::surreal::with_captured_model_lane_operation(
+                &storage, captured, launch,
+            )
+            .await;
+            if let Err(unread) = result.send(outcome) {
+                match unread {
+                    Ok(launched) => tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        consent_receipt_id = %launched.consent_receipt_id,
+                        lanes = launched.instance_ids.len(),
+                        "a SingleRun launch succeeded after its caller went away; its lanes stay live until they are cancelled or the consent is revoked"
+                    ),
+                    Err(error) => tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        error = %error,
+                        "a SingleRun launch failed after its caller went away"
+                    ),
+                }
+            }
+        });
+        launched.await.map_err(|_| {
+            OperatorChatError::Swarm(SwarmError::Internal(
+                "the SingleRun launch task ended without a result".into(),
+            ))
+        })?
+    }
+
+    fn single_run_store(&self) -> Result<ModelLaneStore, OperatorChatError> {
+        self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid(
+                "operator-chat SingleRun launch requires a ModelLaneStore".into(),
+            )
+        })
+    }
+
+    /// The workspace Update of the login that asked for this launch. It is authorized afresh, not derived from its
+    /// Create, and signs in again at every use.
+    async fn single_run_revocation_authority(
+        &self,
+    ) -> Result<crate::storage::surreal::resource_authority::RecordUserScope, OperatorChatError> {
+        use crate::storage::surreal::resource_authority::{
+            AuthorizationRequest, RecordUserScope, ResourceAction, ResourceAuthorityError,
+            ResourceKind,
+        };
+
+        let exact = self.require_exact_cloud_scope(None)?;
+        let refused = || OperatorChatError::SingleRunRevocationAuthorityRequired;
+        let login = crate::storage::surreal::current_record_user_scope().ok_or_else(refused)?;
+        let registry =
+            crate::storage::surreal::configured_capability_registry().ok_or_else(refused)?;
+        let store = self.single_run_store()?;
+        let decision = store
+            .surreal_storage()
+            .authorize_profiled_resource(
+                &registry,
+                AuthorizationRequest {
+                    session_token: login.session_token.clone(),
+                    channel_binding_hash: login.channel_binding_hash.clone(),
+                    capability_id: "fs.write".to_owned(),
+                    resource_kind: ResourceKind::Workspace,
+                    external_resource_id: exact.workspace_id.as_str().to_owned(),
+                    action: ResourceAction::Update,
+                },
+            )
+            .await
+            .map_err(|error| match error {
+                ResourceAuthorityError::Storage(error) => {
+                    OperatorChatError::ModelLane(ModelLaneError::Surreal(error))
+                }
+                _ => refused(),
+            })?;
+        if decision.account_id != exact.owner_account_id.to_string()
+            || decision.principal_id != exact.actor_principal_id.to_string()
+            || decision.session_id != exact.authenticated_session_id.to_string()
+            || decision.access_space_id != exact.access_space_id.to_string()
+            || decision.resource_id.is_empty()
+            || decision.grant_id.is_empty()
+        {
+            return Err(refused());
+        }
+        Ok(RecordUserScope {
+            grant_id: Some(decision.grant_id),
+            workspace_id: Some(exact.workspace_id.as_str().to_owned()),
+            session_token: login.session_token,
+            channel_binding_hash: login.channel_binding_hash,
+            resource_id: decision.resource_id,
+            session_id: decision.session_id,
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Update,
+        })
+    }
+
+    /// Stores the consent, starts its lanes and, when one fails, cancels the others and revokes the consent.
+    async fn run_single_run_cloud_launch(
+        &self,
+        grant: OperatorChatSingleRunCloudConsentGrant,
+        batch: ReservedCloudBatch,
+        revocation: crate::storage::surreal::resource_authority::RecordUserScope,
+    ) -> Result<OperatorChatSingleRunCloudLaunched, OperatorChatError> {
+        // A refused grant is never followed by a revocation: the stored consent under this id, if there is one,
+        // belongs to an earlier launch.
+        let (plan, receipt) = self.grant_single_run_cloud_consent(grant).await?;
+        let CloudBatchFailure { error, mut uncancelled } = match self
+            .coordinator
+            .spawn_reserved_cloud_consent_batch(batch)
             .await
         {
-            Ok(instances) => instances,
+            Ok(instances) => {
+                return Ok(OperatorChatSingleRunCloudLaunched {
+                    projection_plan_id: plan.projection_plan_id.clone(),
+                    consent_receipt_id: receipt.consent_receipt_id.clone(),
+                    target_bindings: receipt.target_bindings.clone(),
+                    instance_ids: instances
+                        .into_iter()
+                        .map(|instance| instance.to_string())
+                        .collect(),
+                })
+            }
+            Err(failure) => failure,
+        };
+        let launch = OperatorChatError::Swarm(error);
+        let store = self.single_run_store()?;
+        let storage = store.surreal_storage();
+        let revoked = storage
+            .with_record_user_scope(
+                revocation.clone(),
+                self.coordinator.revoke_cloud_consent_receipt(
+                    &receipt.consent_receipt_id,
+                    OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
+                    OPERATOR_CHAT_FAILED_SINGLE_RUN_REASON,
+                ),
+            )
+            .await;
+        // Somebody else may have revoked the consent during the launch. That revocation stands, ends its lanes itself
+        // and accepts only its own repeat, so it is no unfinished clean-up of this launch.
+        let (consent_revoked, revoked_by_another, revocation_error) = match revoked {
+            Ok(_) => (true, false, None),
             Err(error) => {
-                let _ = self
-                    .coordinator
-                    .revoke_cloud_consent_receipt(
-                        &receipt.consent_receipt_id,
-                        "operator-chat://single-run/failed-launch",
-                        "SingleRun batch launch failed closed",
+                let stored = storage
+                    .with_record_user_scope(
+                        revocation,
+                        store.stored_cloud_consent(&receipt.consent_receipt_id),
                     )
                     .await;
-                return Err(error.into());
+                match stored {
+                    Ok(Some(consent))
+                        if consent.status == ModelLaneCloudConsentReceiptStatus::Revoked =>
+                    {
+                        let own = consent.revocation_ref.as_deref()
+                            == Some(OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY);
+                        (true, !own, own.then_some(error))
+                    }
+                    _ => (false, false, Some(error)),
+                }
             }
         };
-        Ok(OperatorChatSingleRunCloudLaunched {
-            projection_plan_id: plan.projection_plan_id.clone(),
+        // The revocation cancels the lanes of the consent once more and may have ended one whose first cancel failed.
+        uncancelled.retain(|(instance_id, _)| self.coordinator.session_state(*instance_id).is_some());
+        if uncancelled.is_empty() && revocation_error.is_none() {
+            return Err(launch);
+        }
+        let mut cleanup: Vec<String> = uncancelled
+            .iter()
+            .map(|(instance_id, error)| format!("lane {instance_id} was not cancelled: {error}"))
+            .collect();
+        if let Some(error) = revocation_error {
+            cleanup.push(format!("the revocation did not finish: {error}"));
+        }
+        let failure = OperatorChatError::SingleRunCleanupIncomplete {
+            launch: Box::new(launch),
+            cleanup: cleanup.join("; "),
             consent_receipt_id: receipt.consent_receipt_id.clone(),
-            instance_ids: instances
+            consent_revoked,
+            revoked_by_another,
+            uncancelled_instance_ids: uncancelled
                 .into_iter()
-                .map(|instance| instance.to_string())
+                .map(|(instance_id, _)| instance_id.to_string())
                 .collect(),
-        })
+        };
+        tracing::error!(
+            target: "handshake_core::swarm_orchestration",
+            consent_receipt_id = %receipt.consent_receipt_id,
+            error = %failure,
+            "the clean-up of a failed SingleRun launch is incomplete"
+        );
+        Err(failure)
+    }
+
+    /// Routing starts its lanes one at a time, while a SingleRun consent starts its lanes only as the one batch that
+    /// was approved. Without this check such a stage would fail later, after its execution is stored.
+    async fn refuse_single_run_consent_in_routing(
+        &self,
+        store: &ModelLaneStore,
+        request: &OperatorChatRoutingLifecycleRequest,
+    ) -> Result<(), OperatorChatError> {
+        let Some(consent) = request.authority.cloud_consent_receipt_ref.as_deref() else {
+            return Ok(());
+        };
+        // A missing consent is refused by the launch of the stage that needs it.
+        let scope = store
+            .stored_cloud_consent(consent)
+            .await?
+            .map(|consent| consent.consent_scope);
+        match scope {
+            Some(ModelLaneCloudConsentScope::SingleRun) => {
+                Err(OperatorChatError::SingleRunConsentInRouting)
+            }
+            Some(ModelLaneCloudConsentScope::SingleLane) | None => Ok(()),
+        }
     }
 
     async fn routing_launches(
@@ -2801,6 +3095,7 @@ impl OperatorChatLaunchService {
     ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
         let store = self.coordinator.model_lane_store().ok_or_else(||
             OperatorChatError::Invalid("routing lifecycle requires its scoped ModelLaneStore".into()))?;
+        self.refuse_single_run_consent_in_routing(&store, &request).await?;
         let storage = store.surreal_storage();
         let sources = Box::pin(storage.capture_routing_lifecycle_sources(&store, request.context.run_id.clone(),
             request.execution_id.clone(), request.selecting_decision_id.clone(), request.context.initial_input_ref.clone())).await
@@ -2831,6 +3126,7 @@ impl OperatorChatLaunchService {
     ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
         let store = self.coordinator.model_lane_store().ok_or_else(||
             OperatorChatError::Invalid("routing recovery requires its scoped ModelLaneStore".into()))?;
+        self.refuse_single_run_consent_in_routing(&store, &request).await?;
         let sources = Box::pin(store.surreal_storage().capture_routing_original_sources(&store,
             crate::storage::surreal::resource_authority::ResourceAction::Update, "fs.write",
             request.context.run_id.clone(), request.execution_id.clone(), Some(request.selecting_decision_id.clone()),
