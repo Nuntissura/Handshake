@@ -50139,5 +50139,45 @@
       "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/check_restore_to_revision_171.py",
       "sha256": "58b8e3b9fb4347cc7718f11979d45d7352161953a11591c68871969ce3a4cc4c"
     }
+  },
+  "host_lead_20261223_patches_111_v3_78b_108_received": {
+    "recorded_at_utc": "2026-12-23T05:14:32.296497+00:00",
+    "tree_of_the_stack": "833042ad5de16844f4de5d9c147f52459ee7417a",
+    "order": "the stack of host_lead_20261223_patches_110_86c_received, then 111-v3, 106, 109, 78b, 108",
+    "patch_111_v3": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/111-v3-retry-of-a-revocation-ends-the-session.patch",
+      "sha256": "9e4533e17614c8aedbff795bf3e3fe97e2d5a5999593edb5c315c3d06a541e15",
+      "author": "a672583dc5aa3fd19",
+      "replaces": "111 and 111-v2",
+      "reviews": "GO a7712e22ec5e7484e; a6b0cac3c7533c6be open"
+    },
+    "patch_78b": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/78b-lane-receipt-bodies-test.patch",
+      "sha256": "3d54c9c543dfd8b2ad8c4d1b6f29289aceff380c7afd33aeb39aff1585f258b8",
+      "author": "abdb3223ddf00424f",
+      "reviewer": "a2539380c15b9591e"
+    },
+    "patch_108": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/108-manual-open-sentences.patch",
+      "sha256": "21293d75b5dd803939d84e6ea4ab27db0f604713944b54f678d8f57dfb4af4e8",
+      "author": "abdb3223ddf00424f",
+      "reviewer": "a2539380c15b9591e",
+      "order": "never without 106"
+    },
+    "conditions_closed_with_108": [
+      "97: the sentence that a plan does not fix the model name",
+      "104: deferred reason and comments of behavior_coverage.rs"
+    ]
+  },
+  "host_lead_20261223_expected_values_check_closed_2": {
+    "recorded_at_utc": "2026-12-23T05:14:32.296497+00:00",
+    "reader": "abdb3223ddf00424f",
+    "result": "78a, 79, 83, 84, 62a, 62b, 63 and 65 read; two wrong values in 78a, corrected by 78b",
+    "not_decided_by_reading": [
+      "78a promotion addition: use of the role evidence for a repeated decision",
+      "84: NewKernelEvent.build not read",
+      "62a: fake adapters and the lease of the warm path not fully read"
+    ],
+    "author_of_62a_62b_63": "UNVERIFIED by the reader"
   }
 }
