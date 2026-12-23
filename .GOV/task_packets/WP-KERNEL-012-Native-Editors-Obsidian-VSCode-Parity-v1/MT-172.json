@@ -63344,5 +63344,18 @@
       "the test module of src/workflows.rs for the missing proof of PT020, tests only, if it does not fit into api/jobs.rs"
     ],
     "spec_gap": "local and cloud steps in one job, entered as MT-224 OI224-10"
+  },
+  "host_lead_20261223_draft_12_scripts_reviewed": {
+    "recorded_at_utc": "2026-12-23T13:20:46.142371+00:00",
+    "reviewer": "a7712e22ec5e7484e, GO by reading, short hashes as reported",
+    "verify_runtime": "6372ad04",
+    "make_stage": "32d64ceb",
+    "scripts_diff": "1fb85de9",
+    "steps": 135,
+    "ordered": [
+      "the step routing-real-model-and-cli gets a hold, so that its provider calls need a release of their own by script and not only by its note",
+      "the chain check of a confirming run looks at every earlier case, or the limit is named"
+    ],
+    "open": "no rehearsal yet; simulate.py on the final plan before the first stage"
   }
 }
