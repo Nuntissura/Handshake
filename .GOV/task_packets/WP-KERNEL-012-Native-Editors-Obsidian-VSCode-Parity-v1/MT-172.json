@@ -60720,5 +60720,32 @@
     "suspends": "host_lead_20261223_native_check_release",
     "reason": "host lead error: the released input.json 6f471c06 names head cb87541c, the release names a90c7185; the script would refuse",
     "next": "new input for a90c7185, its hash recorded in a new release"
+  },
+  "host_lead_20261223_design_boot_cleanup_2": {
+    "recorded_at_utc": "2026-12-23T11:29:24.202360+00:00",
+    "file": "r52/closeout-drafts/design-boot-cleanup-2.md",
+    "sha256": "b928052c4d8bdc218b2c3cdf7ebd95f13cab6c803aea11ff140a40531ebcf3fc",
+    "author": "a3a61f433a76b1283",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6addd25ecae27ab8"
+    ],
+    "state": "design only; no code before the Operator's answer",
+    "needs_operator": "may a new sign-in of the same person in the same workspace close what an earlier one left half finished; without a yes the clean-up finds nothing after a crash",
+    "exception_needed_to": "host_lead_20261223_two_rule_decisions, both parts, exact text in section 12; NOT granted",
+    "named_now": [
+      "the restart writes the STOP at the earliest about 30 s after activation and in some cases never; those lanes stay open and are logged",
+      "an end event resent by a new login would be stored twice; corrects the earlier statement that the outbox refuses it"
+    ],
+    "row_43": "settled only with a yes",
+    "row_8": "not settled by this design; sheet ordered"
+  },
+  "host_lead_20261223_code_index_with_imports_measured": {
+    "recorded_at_utc": "2026-12-23T11:29:24.202360+00:00",
+    "refines": "host_lead_20261223_code_index_with_imports",
+    "by": "ad1ca30f2ac10807d, with part E of probe 17 v2",
+    "result": "a folder with one parsed file that has an import answers 500 each time; the index stays half filled; the reason is only in the log",
+    "since": "456dc63a (2026-09-20), before 34fb6f34; at 98efa4d0 the route file does not exist",
+    "decision": "no blocker of MT-172; open whole-WP condition, MT-140 proposed"
   }
 }
