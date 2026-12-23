@@ -1023,19 +1023,27 @@ Jobs\" (waiting-items.show-jobs) opens the tab Jobs. It shows the same rows, or 
 below them \"Stopped\": jobs that you set aside, and jobs and work that cannot be continued from this window, \
 each with the reason. After \"Start again\" the row says the state of the job that was read; \"Close\" removes \
 the row. Ids and codes are under \"Details\" of each row.\n\n\
-Operator Chat shows at the top the work that waits for an answer, one card at a time (operator-chat.waiting; \
-operator-chat.waiting.next goes to the next one). A card shows which model made the work, what was asked and \
-the work itself. If only the beginning is shown, \"Show the whole text\" (operator-chat.waiting.whole) loads \
-the rest; long texts are shown in parts. \"Approve\" (operator-chat.waiting.approve) appears only when the \
-whole text is loaded. \"Refuse and end this run\" (operator-chat.waiting.refuse) asks once more before it ends \
-the run; copy the text first if you need it, because it can no longer be read here afterwards. Work that \
-waits for the separate validator cannot be approved by you: write what is to be checked, one point in each \
-line (operator-chat.waiting.criteria), and choose \"Start the review\" (operator-chat.waiting.review). Work \
-under \"Stopped, cannot go on here\" (operator-chat.waiting.stopped) can only be read, copied and ended; ask \
-again to get new work. After each answer one sentence says what is true now (operator-chat.waiting.told). If \
-it is not known whether an answer arrived, \"Send again\" (operator-chat.waiting.send-again) sends exactly the \
-same one. \"Earlier chats and runs\" (operator-chat.earlier) lists work from before this sign-in; \"Read\" shows \
-the stored text of a chat. The routing request in JSON and its actions are under \"Details\" \
+Operator Chat shows at the top the work that waits for an answer, one card at a time \
+(operator-chat.waiting). A card shows which model made the work, what was asked and the work itself. The \
+card never changes to other work by itself. After an answer, or when the work is gone or has changed, one \
+sentence says so and names its work (operator-chat.waiting.told, operator-chat.waiting.note). \"Show the next \
+work\", or \"Show the changed work\" (both operator-chat.waiting.show-next), brings the next card. \"Next\" \
+(operator-chat.waiting.next) stands above the texts when there is more than one work. If only the beginning \
+is shown, \"Show the whole text\" (operator-chat.waiting.whole) loads the rest; long texts are shown in parts. \
+\"Approve\" (operator-chat.waiting.approve) appears only when the whole text is loaded. It makes this work the \
+result of this step of the run. For a long text the card says which part is on the screen; the approval \
+counts for all parts. Work that waits for the separate validator cannot be approved by you: write what is to \
+be checked, one point in each line (operator-chat.waiting.criteria), and choose \"Start the review\" \
+(operator-chat.waiting.review). After a review the card says what the validator recommends, with the summary \
+and the findings. If the validator does not accept the work, the run ends. If it is not known whether an \
+answer arrived, \"Send again\" (operator-chat.waiting.send-again) sends exactly the same one; after a review \
+without a clear end only this button is there, no new review. \"Refuse and end this run\" \
+(operator-chat.waiting.refuse) asks once more before it ends the run. When a run is ended, its work can no \
+longer be read here. \"Copy the text\" (operator-chat.waiting.copy) stands beside that question, and on work \
+that was stopped by a restart or an interruption. Such work stands under \"Stopped, cannot go on here\" \
+(operator-chat.waiting.stopped); it can be read, copied and ended, but not approved or reviewed. Ask again \
+to get new work. \"Earlier chats and runs\" (operator-chat.earlier) lists work from before this sign-in; \
+\"Read\" shows the stored text of a chat. The routing request in JSON and its actions are under \"Details\" \
 (operator-chat.details)."
         .to_owned()
 }
