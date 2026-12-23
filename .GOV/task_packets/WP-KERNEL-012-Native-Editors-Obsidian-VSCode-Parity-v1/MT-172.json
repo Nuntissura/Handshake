@@ -56822,5 +56822,34 @@
     "correction_to_decisions_191_and_192": "no third receipt is expected in model_lane_launch_surreal_tests.rs, the old expectation stays",
     "open": "the routing output path stores its payload receipt without a cause; 206 ordered from ac958711ea80ac78b",
     "tree_for_compile_check_6": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02"
+  },
+  "host_lead_20261223_reviews_eighty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T08:22:01.680109+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "193-v2 with 193b-v2": "GO",
+      "204": "GO",
+      "190": "CHANGE of the header, 190-v2 ordered from af7b957f013b5deab"
+    },
+    "open": {
+      "193-v2": "af19d44964f4edc04",
+      "204": "a6addd25ecae27ab8"
+    }
+  },
+  "host_lead_20261223_warm_vm_under_a_login": {
+    "recorded_at_utc": "2026-12-23T08:22:01.680109+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "finding": "the reservation of a warm VM is written by the signed-in user, who has no right on worktree_vm_bindings, and its receipt is not admitted; without a login the lane itself cannot be stored, so a lane with a launch contract and a warm VM works in neither form",
+    "at_98efa4d0": "the registry always ran as the system, the block did not exist",
+    "product_reach_today": "none found: operator chat asks for no warm VM, the old desktop app sets no launch contract",
+    "judgement": "no exception while MT-172 can repair it itself; worktree_vm_registry.rs is in the path lists; facts and design as 207 first, author ac958711ea80ac78b, reviewers a37e1919321a7c901 and a2539380c15b9591e",
+    "bound": "no right for the signed-in user on the table, the right of the caller is checked before the system writes"
+  },
+  "host_lead_20261223_probe_15_published": {
+    "recorded_at_utc": "2026-12-23T08:22:01.680109+00:00",
+    "author": "a2539380c15b9591e",
+    "main-15.rs": "0857cadd23b07834402695617b036ca88ab9b27f5db47ae28aa43140e8889cad",
+    "expected": "SAME 83 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "state": "NOT RELEASED, needs the GO of the reader aae5c5a0251ecda21 and a free machine"
   }
 }
