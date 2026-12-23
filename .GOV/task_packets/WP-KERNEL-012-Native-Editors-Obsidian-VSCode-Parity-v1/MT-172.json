@@ -53650,5 +53650,37 @@
       "the wait still blocks on a LocalSet thread, a current-thread runtime and threads with another name",
       "a scanner that holds the folder at the moment of removal leaves an empty folder"
     ]
+  },
+  "host_lead_20261223_patches_forty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T07:12:31.409463+00:00",
+    "author": "a2539380c15b9591e",
+    "state": "written, not reviewed, not compiled, not run",
+    "157": {
+      "sha256": "65cf8e3a2258a550f1105a1201b2df6d644b5dd379aedcae677ddefe0b6123bb",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "af19d44964f4edc04"
+      ]
+    },
+    "151-v2": {
+      "sha256": "dbdeaf5704f5e93254071bb71deba446f5c489f0ae04f2b476ba93af0b994f84",
+      "state": "to be replaced by 151-v3"
+    },
+    "144-v3": {
+      "sha256": "0bfcf030cbef2f675661aff1761c25b7aedc86c5529864da47fbfeadbab50838",
+      "state": "to be replaced where the run case is tested"
+    },
+    "decision_damaged_run": {
+      "answer": "NotFound, the same as for an absent run, plus one warning in the log with kind and run id",
+      "why": "assert_incomplete_legacy_scope_is_absent demands it, the navigation amendment of the Operator uses the same rule, the test file is outside the paths and no assertion is weakened",
+      "others": "lane, message, lease, tier and MT status under a readable run are named as damaged or not readable"
+    },
+    "limits": [
+      "a receipt that was itself changed is not noticed",
+      "a row put back to an earlier receipt is not noticed",
+      "a missing document right shortens the list without a notice",
+      "diagnostic_tier_posture alone says missing for a damaged tier"
+    ],
+    "expected_red": "assert_lineage_tamper_fails_without_partial_projection probably fails because the ledger refuses updates by a signed-in user; being read"
   }
 }
