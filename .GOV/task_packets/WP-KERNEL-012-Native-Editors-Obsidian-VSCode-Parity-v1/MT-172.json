@@ -50012,5 +50012,60 @@
       "sha256": "1e784e7e146d5d03a307f084480e3542928efbd67ff8d02eb62855d043f8b1a9",
       "state": "found in the folder and replays; the author has not reported it yet"
     }
+  },
+  "host_lead_20261223_probe_12c_release": {
+    "recorded_at_utc": "2026-12-23T05:11:05.575498+00:00",
+    "decision": "RELEASED, one compile and one run, once slots c and d are free and no other probe or build runs",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-12c.rs",
+    "sha256": "3c7dd5656bf3fa2cf26e04067e09d5f4c22493ff39eed24d39baf3109448adf2",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "author": "a672583dc5aa3fd19",
+    "reader": "a6b0cac3c7533c6be, GO for a run",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-12c.rs 3c7dd5656bf3fa2cf26e04067e09d5f4c22493ff39eed24d39baf3109448adf2 <scratchpad>/engine-probe/out-12c, with full paths",
+    "expected_last_line": "## finished: SAME 136 DIFFERENT 0 parts without a result 0",
+    "rule": "No retry. A DIFFERENT line goes to the host lead before anyone changes an expected value. NO_RESULT parts are not proven.",
+    "limits": "in-memory engine, no proof of the product"
+  },
+  "host_lead_20261223_reviews_eleventh_round": {
+    "recorded_at_utc": "2026-12-23T05:11:05.575498+00:00",
+    "basis": "source reading",
+    "patch_91_v3": "GO a6b0cac3c7533c6be for the difference; both reviewers GO for the product text. Commit after probe 12c.",
+    "patch_92": "GO af19d44964f4edc04; a6b0cac3c7533c6be open; 92-v2 moves a comment into the function. Notes: messages written under routing_transition are not asked whether the lane runs, as before; a message without CRDT and the claims hold no lane fence, so an end at the same moment can slip in (suspected).",
+    "patch_93_v2": "GO af19d44964f4edc04; a7712e22ec5e7484e open. Limits: a command-line or local session that names the consent but does not generate when it is withdrawn is cancelled, not ended, and no error is reported; only routing passes a consent there today, and its worker ends the session. Run, lane and provider are not compared.",
+    "patch_109": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/109-ledger-config-log-limit-and-settings-codes.patch",
+      "sha256": "e27c4c7cf2a5584792437012a5c649d6e5f9b3b39b04ce22a37cfdd6e6b49b27",
+      "author": "ac958711ea80ac78b",
+      "reviewer": "a7712e22ec5e7484e",
+      "accepted": "the attempt counter starts again after a successful write, and a row refused for an identity conflict always logs a line; both say more than 98efa4d0 did, so nothing is lost"
+    }
+  },
+  "host_lead_20261223_patch_106_received": {
+    "recorded_at_utc": "2026-12-23T05:11:05.575498+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/106-detached-jail-withdraws-its-file-rights.patch",
+    "sha256": "b88fb1ca6ae74608d438519cc25d3ee28236454ccf9cc5eaf4454a0825a6686a",
+    "author": "ad1ca30f2ac10807d",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "tree_on_the_stack": "75dc7aab5b445897bb2f67cbbb186128f9416a17",
+    "tree_with_109": "fd37ec249ea1e7d46d44a59aca7b4b722c9699cd",
+    "limit_deleted_file": "A deleted or renamed bound file blocks later starts until its journal is settled. 98efa4d0 refused the adapter in the same case (adapter.rs 110). The reviewers compare whether a start that 98efa4d0 allowed is refused now.",
+    "test_red_before_mt172": "windows_native_jail_backend_uses_approved_rappct_dependency_without_hand_rolled_win32 forbids unsafe outside two files, while acl_transaction.rs contains it at 98efa4d0, at ec118fb3 and at daa3a902. Red by reading in all three; not named in MT-172. UNASSIGNED, MT-046 proposed; the check is not weakened."
+  },
+  "host_lead_20261223_attached_start_decision_replaced": {
+    "recorded_at_utc": "2026-12-23T05:11:05.575498+00:00",
+    "replaces": "r172_remediation_batch11_20261214/host_lead_decisions/item8_windows_jail_7s_bound",
+    "corrects": "host_lead_20261223_attached_start_without_limit, which said that no order was found; ad1ca30f2ac10807d found this one",
+    "why": "The decision of 2026-12-14 kept the endless wait because a return at a time limit would drop the owner of a late child. That reason stays valid and is met in another way: the worker, child, job, handles, folder guard and journal pass to one owner in the background. The behaviour of 98efa4d0, an error within the limits, comes back. The older decision was a decision of the host lead, not of the Operator.",
+    "patch_112": [
+      "error at the start limit, at most 7 seconds later after a resume, with limit, step and for access lists operation and path",
+      "a third answer for a start whose worker has not returned, because nobody can say then whether a child exists; no caller may treat it as no child",
+      "the admission permit is held until the worker has returned and a late child is proven ended, then released even if only file clean-up remains",
+      "a worker that hangs inside a Windows call refuses later attached starts, each at its own limit and with the reason",
+      "the loops in sandbox/adapter.rs and handshake_native.rs only where 98efa4d0 had a limit or MT-172 wrote them new"
+    ]
   }
 }
