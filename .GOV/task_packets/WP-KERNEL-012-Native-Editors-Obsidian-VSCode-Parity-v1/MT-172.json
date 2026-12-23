@@ -61036,5 +61036,21 @@
     },
     "no_way_in_found": "by reading, for a forged watcher or crash report; condition for part g: the signature covers all fields and the record id, the folder is fixed by the backend",
     "draft_9": "accepted but for one sentence on the 409 answer; DRAFT-10 with order 244"
+  },
+  "host_lead_20261223_review_af19_of_validator_design_1": {
+    "recorded_at_utc": "2026-12-23T11:43:11.224272+00:00",
+    "verdict": "section 3 accepted with conditions, section 5 rejected; version 2 needed before V6 to V8",
+    "second_reviewer_open": "a6b0cac3c7533c6be",
+    "must_change": [
+      "H1: today's Rust checks refuse a verdict about the candidate; one separate check, the common one stays",
+      "H2: the designation and consumption records are not readable in the routing frame",
+      "H3: the database lets the Owner's login end a stage that waits for authority without any receipt; read in the source, not tried; no product route found that uses it",
+      "H4: a cut-off, too long, timed-out or empty answer ends the runner, so the run can only be cancelled; the idle limit of 30 s also covers the wait for the first token",
+      "M1: one refused candidate must not be reviewed again through a new attempt",
+      "M2 to M5: two receipts told apart, bound to the stored record, answer taken from the observed output, database compares subject, hash and version"
+    ],
+    "smaller_version": "three new routes instead of five; stage review and completion in one request",
+    "H3_status": "to be measured in probe 19; MT-172's own work; repaired with the database part of the validator lane, blocks",
+    "decisions_D1_to_D10": "after the contract review of a6b0cac3c7533c6be"
   }
 }
