@@ -768,6 +768,33 @@ async fn memory_pack_lookup_resolves_only_runs_with_a_pack_the_caller_may_read()
     assert_navigation_target_absent(trace("span-memory-lookup-unknown").await, "unknown span");
     drop(store); drop(navigation);
 
+    // MT-172 PT023: a run names its pack by a reference and a hash. A run with a bad pair is not stored, and the
+    // reference is checked before the hash.
+    for (bad_reference, bad_hash, message) in [
+        (" ", "not-a-hash", "memory_pack_ref is required"),
+        (reference, "not-a-hash", "memory_pack_hash must be lowercase sha256 hex"),
+    ] {
+        match try_record_memory_run(&owner, "bad-pair", bad_reference, bad_hash).await {
+            Err(lane::ModelLaneError::InvalidInput(found)) => assert_eq!(found, message),
+            Err(error) => panic!("{message}: refused for another reason: {error}"),
+            Ok(_) => panic!("{message}: the run was stored"),
+        }
+        assert_navigation_target_absent(memory_lookup(&owner, "run_id", "run-memory-lookup-bad-pair").await, message);
+    }
+    // Both parts of a pair are checked before several runs are ambiguous: two runs that name the same pair without a
+    // pack behind it are the answer for an unknown value.
+    record_memory_run(&owner, "second-other-hash", reference, &other_hash).await;
+    record_memory_run(&owner, "second-other-reference", other_reference, hash).await;
+    for (kind, value) in [
+        ("memory_pack_hash", other_hash.as_str()), ("memory_pack_ref", other_reference), ("fems_ref", other_reference),
+    ] {
+        assert_navigation_target_absent(memory_lookup(&owner, kind, value).await, "two runs without a verified pack");
+    }
+    for (kind, value) in pack_lookups {
+        let found = memory_lookup(&owner, kind, value).await.expect("still the one run with a readable pack");
+        assert_eq!(found.run.expect("run of the pack").run_id, "run-memory-lookup-visible");
+    }
+
     record_memory_run(&owner, "second-visible", reference, hash).await;
     for (kind, value) in pack_lookups {
         assert!(matches!(memory_lookup(&owner, kind, value).await,
@@ -1420,6 +1447,39 @@ async fn an_artifact_without_a_handoff_is_found_only_through_plain_readable_mess
     swap(&storage, TestModelLaneField::OwnerAccountId, "message", &other_hash.message_id, &owner).await;
     assert_navigation_target_absent(fixture.find(kind, &source.payload_ref).await, "the row is the caller's own again");
 
+    // MT-172 PT024: the reader takes an artifact input of up to 1 MiB. Only the number of its event is not known
+    // before, and it has 1 to 19 digits: the first artifact stays at most 18 bytes below the bound, the second one
+    // is 1 to 19 bytes above it. The second one is an error and not an unknown target.
+    const BOUND: usize = 1024 * 1024;
+    let event_id = unnamed.artifacts[0].source.event_ledger_event_id.clone();
+    let size_without_number = |message: &lane::NewModelLaneMessage| {
+        json!({"source_kind": "context_sources", "run_id": message.run_id, "kind": "context_artifact", "artifact": {
+            "source_kind": "context_artifact", "run_id": message.run_id, "artifact_binding_id": artifact_id(message),
+            "source_event_id": event_id, "source_event_seq": 0, "artifact_ref": message.payload_ref,
+            "artifact_manifest_ref": format!("artifact-manifest://{}", message.message_id),
+            "artifact_payload_ref": message.payload_ref, "artifact_sha256": message.payload_sha256,
+            "content_hash": message.payload_sha256, "payload_json": NavigationFixture::payload(message).to_string(),
+        }}).to_string().len() - 1
+    };
+    let sized = |name: &str, size: usize| {
+        let mut draft = NavigationFixture::plain_draft(&run.message, name, None);
+        draft.summary = String::new();
+        draft.summary = "x".repeat(size - size_without_number(&draft));
+        draft.payload_sha256 = NavigationFixture::payload_sha256(&draft);
+        assert_eq!(size_without_number(&draft), size, "{name}");
+        draft
+    };
+    let largest = sized("largest", BOUND - 19);
+    fixture.record_artifact(&largest).await;
+    let found = fixture.find(kind, &largest.payload_ref).await.expect("an artifact within the bound");
+    assert_eq!(artifact_ids(&found), [artifact_id(&largest).as_str()]);
+    let too_large = sized("too-large", BOUND);
+    fixture.record_artifact(&too_large).await;
+    match fixture.find(kind, &too_large.payload_ref).await {
+        Err(refused) => assert!(refused.to_string().contains("navigation source input exceeds bound"), "{refused}"),
+        Ok(_) => panic!("an artifact above the bound was answered"),
+    }
+
     drop(fixture); drop(storage);
     isolated.cleanup().await.expect("cleanup artifact scope");
 }
@@ -1772,6 +1832,11 @@ async fn memory_lookup(fixture: &AuthenticatedModelLaneFixture, kind: &str, valu
 }
 
 async fn record_memory_run(fixture: &AuthenticatedModelLaneFixture, name: &str, reference: &str, hash: &str) {
+    try_record_memory_run(fixture, name, reference, hash).await.expect("record run");
+}
+
+async fn try_record_memory_run(fixture: &AuthenticatedModelLaneFixture, name: &str, reference: &str, hash: &str)
+    -> lane::ModelLaneResult<lane::ModelLaneRunRecord> {
     let locus = lane::ModelLaneLocusBinding {
         work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(), micro_task_id: "MT-010".into(),
         task_board_id: Some("task-board://wp-1".into()),
@@ -1803,7 +1868,7 @@ async fn record_memory_run(fixture: &AuthenticatedModelLaneFixture, name: &str, 
     };
     let store = fixture.store();
     fixture.workspace_create().await.expect("authorize the run")
-        .run_with_configured_registry(fixture.capabilities.clone(), store.record_run(run)).await.expect("record run");
+        .run_with_configured_registry(fixture.capabilities.clone(), store.record_run(run)).await
 }
 
 fn checkpoint(

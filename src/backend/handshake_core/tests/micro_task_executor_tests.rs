@@ -1208,6 +1208,75 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
             "spec_router output should still include spec_artifact_ref"
         );
 
+        // MT-172 PT022: the job wrote six artifacts and registered each one with the eight fields of its row. The
+        // manifest in the row is the one beside the payload, and it names the job and the artifacts it was made from.
+        use handshake_core::storage::artifacts;
+        let registered: Vec<Value> = state
+            .surreal
+            .with_data_operation(|database| Box::pin(async move {
+                database.query_values::<Value, _>(
+                    "SELECT record::id(id) AS record_key, artifact_id, artifact_resource_id, workspace_external_id, workspace_resource_id, manifest_json, manifest_sha256, producer_operation_id, registration_version FROM artifact_publication;",
+                    json!({}),
+                ).await
+            }))
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(registered.len(), 6, "one registration for each of the six artifacts");
+        let mut manifests = std::collections::BTreeMap::new();
+        let mut artifact_resources = std::collections::BTreeSet::new();
+        for row in &registered {
+            let text = |field: &str| row[field].as_str().filter(|value| !value.is_empty())
+                .ok_or(format!("registration without {field}"));
+            assert_eq!(row["record_key"], row["artifact_id"]);
+            assert_eq!(text("workspace_external_id")?, workspace_id);
+            assert_eq!(text("workspace_resource_id")?, registered[0]["workspace_resource_id"]);
+            assert_eq!(text("producer_operation_id")?, registered[0]["producer_operation_id"], "one job, one operation");
+            assert_eq!(row["registration_version"], json!(1));
+            assert!(artifact_resources.insert(text("artifact_resource_id")?), "each artifact is a resource of its own");
+            let manifest_json = text("manifest_json")?;
+            assert_eq!(text("manifest_sha256")?, artifacts::sha256_hex(manifest_json.as_bytes()));
+            let manifest: artifacts::ArtifactManifest =
+                serde_json::from_str(manifest_json).map_err(|error| error.to_string())?;
+            assert_eq!(text("artifact_id")?, manifest.artifact_id.to_string());
+            assert_eq!(manifest.created_by_job_id.map(|id| id.to_string()).as_deref(), Some(job_id.as_str()));
+            let on_disk = artifacts::read_artifact_manifest(&workspace_root, manifest.layer, manifest.artifact_id)
+                .map_err(|error| error.to_string())?;
+            assert_eq!(json!(on_disk), json!(manifest), "the registered manifest is the written one");
+            // This read compares the payload with the size and the hash of its manifest.
+            artifacts::read_file_artifact(&workspace_root, manifest.layer, manifest.artifact_id)
+                .map_err(|error| error.to_string())?;
+            let name = manifest.filename_hint.clone().ok_or("artifact without a name")?;
+            assert!(manifests.insert(name, manifest).is_none(), "two artifacts of one name");
+        }
+        let prompt = prompt_ref.artifact_id;
+        let id = |name: &str| manifests.get(name).map(|manifest| manifest.artifact_id)
+            .ok_or(format!("no artifact {name}"));
+        let capability = id("capability_snapshot.json")?;
+        let payload = id("spec_router_prompt.txt")?;
+        let context = id("context_snapshot.json")?;
+        let intent = id("spec_intent.json")?;
+        let decision = id("spec_router_decision.json")?;
+        for (name, kind, classification, exportable, sources) in [
+            ("capability_snapshot.json", "file", "low", true, vec![prompt]),
+            ("spec_router_prompt.txt", "prompt_payload", "high", false, vec![prompt, capability]),
+            ("context_snapshot.json", "file", "low", true, vec![prompt, capability, payload]),
+            ("spec_intent.json", "file", "low", true, vec![prompt, context, capability]),
+            ("spec_router_decision.json", "file", "low", true, vec![prompt, context, capability]),
+            ("spec_artifact.md", "report", "medium", true, vec![intent, decision]),
+        ] {
+            let manifest = manifests.get(name).ok_or(format!("no artifact {name}"))?;
+            assert_eq!(
+                (json!(manifest.layer), json!(manifest.kind), json!(manifest.classification), manifest.exportable),
+                (json!("L3"), json!(kind), json!(classification), exportable),
+                "{name}"
+            );
+            assert_eq!(
+                manifest.source_artifact_refs.iter().map(|source| source.artifact_id).collect::<Vec<_>>(),
+                sources,
+                "the lineage of {name}"
+            );
+        }
+
         // MT-158/159 scope Locus keys by account. Read as the original workspace owner.
         let status_run = post_json(
             &task_router,

@@ -1412,6 +1412,184 @@ mod tests {
         Ok(())
     }
 
+    /// MT-172 PT020. The job route stores the MemoryPack of a memory job while the person holds
+    /// `memory.commit` on the packs of the workspace. After that one grant is withdrawn the route
+    /// refuses the next job, and a workflow that still carries the former right is refused as well;
+    /// neither stores a pack. The right to write in the workspace stays the whole time.
+    #[tokio::test]
+    async fn a_memory_job_stores_its_pack_only_with_the_memory_commit_right(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        const MEMORY_JOB: &str = "memory_extract_v0.1";
+        const DENIED: &str = "HSK-403-PROTECTED-RESOURCE";
+
+        let (state, _store) = setup_state().await?;
+        let binding = crate::api::workspaces::tests::WorkspaceBindingFixture::new()?;
+        let (_principal, mut headers) = crate::api::workspaces::tests::workspace_test_principal(
+            &state,
+            &binding,
+            "jobs-memory-setup",
+        )
+        .await?;
+        // That person has every right of the next one except memory.commit.
+        let channel = headers
+            .get("x-hsk-channel-binding-token")
+            .ok_or("missing channel binding")?
+            .clone();
+        let owner = state
+            .surreal
+            .provision_principal(
+                "jobs-memory-owner",
+                "jobs-memory-owner",
+                "human_account",
+                "jobs-memory-owner",
+                "Operator",
+                &[
+                    "fs.read",
+                    "fs.write",
+                    "fr.read",
+                    "fr.ingest.runtime_chat",
+                    "fr.ingest.native_editor",
+                    "memory.read",
+                    "memory.propose",
+                    "memory.commit",
+                ]
+                .map(str::to_owned),
+                "jobs-memory-owner",
+                Some(&crate::storage::artifacts::sha256_hex(channel.as_bytes())),
+                Duration::from_secs(3600),
+            )
+            .await?;
+        headers.insert("x-hsk-session-token", owner.session.token.parse()?);
+        let workspace_id =
+            crate::api::workspaces::tests::create_owned_test_workspace(&state, &headers)
+                .await?
+                .id;
+
+        let request = |memory_id: &str| CreateJobRequest {
+            job_kind: MEMORY_JOB.to_string(),
+            protocol_id: MEMORY_JOB.to_string(),
+            doc_id: None,
+            job_inputs: Some(json!({
+                "memory_policy": "WORKSPACE_SCOPED",
+                "memory_items": [{
+                    "memory_id": memory_id,
+                    "memory_class": "working",
+                    "trust_level": "trusted",
+                    "classification": "medium",
+                    "content": "project preference: keep concise action items",
+                    "source_ref_id": uuid::Uuid::from_u128(500).to_string(),
+                    "source_hash": "f".repeat(64),
+                    "requires_review": true
+                }]
+            })),
+            workspace_id: Some(workspace_id.clone()),
+        };
+        let stored_packs = || async {
+            let mut answer = state
+                .surreal
+                .test_admin_query(
+                    "SELECT pack_id, pack.memory_pack_hash AS hash, record::id(workspace_id) AS workspace FROM fems_memory_packs;"
+                        .to_owned(),
+                )
+                .await?
+                .check()?;
+            let rows: Vec<Value> = answer.take(0)?;
+            Ok::<_, Box<dyn std::error::Error>>(rows)
+        };
+        assert!(stored_packs().await?.is_empty(), "no pack before the first job");
+
+        let run = create_new_job(State(state.clone()), headers.clone(), Json(request("mem_first")))
+            .await?
+            .0;
+        let job = state.storage.get_ai_job(&run.job_id.to_string()).await?;
+        assert!(matches!(job.state, JobState::Completed), "{:?}", job.error_message);
+        let outputs = job.job_outputs.ok_or("missing job outputs")?;
+        let pack_id = outputs["memory_pack"]["pack_id"].as_str().ok_or("missing pack id")?;
+        let pack_hash = outputs["memory_pack_hash"].as_str().ok_or("missing pack hash")?;
+        // The reference in the output is made only from the witness that the store returned.
+        assert_eq!(outputs["memory_state_ref"], json!(format!("{pack_id}:{pack_hash}")));
+        let stored = stored_packs().await?;
+        assert_eq!(
+            stored,
+            [json!({"pack_id": pack_id, "hash": pack_hash, "workspace": workspace_id})]
+        );
+
+        // The right is taken along here, as a job does that starts just before the withdrawal.
+        let commit_right = || {
+            crate::api::authority::authorize_request(
+                &state,
+                &headers,
+                "memory.commit",
+                ResourceKind::MemoryPack,
+                &workspace_id,
+                ResourceAction::Create,
+            )
+        };
+        let former = commit_right().await.map_err(|_| "the owner has memory.commit")?;
+        let grant_id = former
+            .record_user_scope
+            .grant_id
+            .clone()
+            .ok_or("missing memory.commit grant")?;
+        state.surreal.revoke_grant(&grant_id).await?;
+        assert!(commit_right().await.is_err(), "no other memory.commit grant remains");
+        let (_, scope) = job_workspace_authority(
+            &state,
+            &headers,
+            Some(workspace_id.clone()),
+            ResourceAction::Create,
+        )
+        .await?;
+
+        let refused =
+            create_new_job(State(state.clone()), headers.clone(), Json(request("mem_refused")))
+                .await;
+        assert!(matches!(refused, Err(JobRouteError::Denied)), "the route refuses the job");
+        assert_eq!(stored_packs().await?, stored, "a refused job stores no pack");
+
+        let profile_id = state
+            .capability_registry
+            .profile_for_job_request("workflow_run", MEMORY_JOB)
+            .map_err(|error| error.to_string())?
+            .id
+            .clone();
+        let late = request("mem_late");
+        let (late_job_id, late_run) = state
+            .surreal
+            .with_record_user_scope(scope, async {
+                let input = prepare_job_input(
+                    &state,
+                    &late,
+                    workspace_id.clone(),
+                    JobKind::WorkflowRun,
+                    profile_id,
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+                let job = create_job_from_input(&state, input)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let job_id = job.job_id.to_string();
+                let run = crate::workflows::start_workflow_for_job(
+                    &state,
+                    job,
+                    Some(crate::workflows::WorkflowMemoryPackAuthority::from_authorized(former)),
+                )
+                .await;
+                Ok::<_, String>((job_id, run))
+            })
+            .await?;
+        assert!(
+            matches!(&late_run, Err(WorkflowError::Terminal(reason)) if reason == DENIED),
+            "the workflow is refused"
+        );
+        let late_job = state.storage.get_ai_job(&late_job_id).await?;
+        assert!(matches!(late_job.state, JobState::Failed), "the refused job ends as failed");
+        assert_eq!(stored_packs().await?, stored, "a refused workflow stores no pack");
+        Ok(())
+    }
+
     /// A job whose stored row no longer decodes is a fault on every route that reads a job. An
     /// unknown job and a missing login stay the constant denial.
     #[tokio::test]
