@@ -105,6 +105,16 @@ mod distillation_trace;
 mod gvisor_adapter;
 #[path = "knowledge_crdt_bridge_api_tests.rs"]
 mod crdt_bridge;
+#[path = "loom_block_collection_views_tests.rs"]
+mod block_views;
+#[path = "loom_canvas_board_tests.rs"]
+mod canvas_board;
+#[path = "atelier_ckc_media_api_tests.rs"]
+mod ckc_media;
+#[path = "atelier_loom_projection_api_tests.rs"]
+mod atelier_loom_projection;
+#[path = "mt016_surreal_loom_search_tests.rs"]
+mod mt016_loom_search;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
