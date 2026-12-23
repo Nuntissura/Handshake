@@ -4852,16 +4852,17 @@ fn pre_account_setup_schema() -> String {
 /// [`DECLARATIVE_SCHEMA_CATALOG_SHA256`] and [`GENERATED_SURREALQL_SHA256`].
 pub const SCHEMA_LINEAGE_SHA256: &str =
     "225ed19c0259ef121867ca5da1995813db0c48ee0cbfaded2d871e47b50f7fc1";
-// MT-142 re-pin: the predecessor artifact is derived from the current schema.surql
-// (see `mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current`), so it
-// moves with the knowledge_rich_document_title_anchors block.
+// The predecessor artifact is made from the frozen `schema_pre_mt109.surql`
+// (see `mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current`), so a change of
+// schema.surql does not move it. The notes below are from the time when it followed schema.surql.
+// MT-142 re-pin: it moves with the knowledge_rich_document_title_anchors block.
 // MT-151 re-pin: moves again with loom_blocks.journal_key and storage_graph_anchors.
 // MT-152 re-pin: moves again with fems_workspace_write_anchors, then with
 // loom_folders.sibling_key / uq_loom_folders_sibling_key (I-152-2 sweep finding; offline
 // recomputation, same derivation as the test).
 const PREDECESSOR_GENERATED_SURREALQL_SHA256: &str =
     "cd6c96a495e65b24958c4583a3d9935645e25b765ff7403911e08c3c72804a7e";
-// MT-142 re-pin: the synthesized predecessor store (derived from the current schema.surql
+// MT-142 re-pin: the synthesized predecessor store (at that time derived from the current schema.surql
 // with the retired registry field) now carries knowledge_rich_document_title_anchors.
 // MT-151 re-pin: it now also carries journal_key and storage_graph_anchors, with table catalog
 // ids stripped (run mt142-LIB-20260911T124916Z, HANDSHAKE_SURREAL_PREDECESSOR_INFO_FINGERPRINT_MISMATCH observed).
@@ -5003,8 +5004,10 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the kernel_event_ledger read permission tries the row receipt first for recovery_execute, ahead of
 // its unchanged alternatives; the receipt still checks the live session itself. Previous 67f2ab4c25163e884d349efc0a0febbe84e18c979a319e1aaf734ab9376bc0e0.
 // MT-172 a routing transition reads the receipt of an ended or restarted lane. Previous 4fd5c3a1677fb103ae6c7ccc516be32b5285123518dc16a430c64b77a40b20bc.
+// MT-172 round 52: reads of ended and restarted lanes, deletes by the workspace owner, reads that use their index, the
+// search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee";
+    "993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -5043,8 +5046,11 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // (previous 820fac0236b9cadc78ceefb84f92c95c297caf13d5862c6261bbe071cd72ddf6); batch-07 f1 manifest.
 // MT-172 batch-08 re-pin: the reviewer function is reverted, so the catalog identities equal batch-06's
 // (previous 5259ba150cae47f8d29ea96d3fbf8873dafa7ce542f0656765317da16e3d20e4); batch-08 f2 manifest.
+// MT-172 round 52 re-pin: catalog identities gained 13 functions, fn::wp012_search_block_read and twelve
+// fn::wp012_palmistry_ functions (previous 1341a1fa9c14b19799b2988e5659ad9d38c6882261636fd66192ca03d5e9b482);
+// statically derived with the compiled_schema_catalog_entries algorithm (reproduces the previous pin on its source).
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "1341a1fa9c14b19799b2988e5659ad9d38c6882261636fd66192ca03d5e9b482";
+    "723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
