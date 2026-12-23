@@ -67829,5 +67829,31 @@
       "60 GB or more free for new programs"
     ],
     "run_by": "a668e1b86ce6575e9, once"
+  },
+  "host_lead_20261223_stage_a_release": {
+    "recorded_at_utc": "2026-12-23T19:23:10.518744+00:00",
+    "released": true,
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+    "stage": "a",
+    "targets": [
+      "handshake_core"
+    ],
+    "config_sha256": "304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "covered_mts": [
+      "MT-172"
+    ],
+    "growth_cap": 6500000000,
+    "signal": 5500000000,
+    "reviewed_sha256": "b237ca25feffa747a4bc50ae4f64415eee0be27114db12ed1b66d2846c589dc8",
+    "stages_sha256": "56d1c96214dafc9d6a72560379a93015b744030e09318d1473c2f95b10ad63f6",
+    "start_sha256": "dbf44719a9281130871a69431032766c064c62cadbe986646f49c917122e2bc9",
+    "vault_baseline_sha256": "774157014ba5782f3277771524078e22171da3cf69fbab015abd6d6941050447",
+    "approval": "start-a.py gives the host lead's approval of make-stage.py for the build of stage a on the strength of this record",
+    "conditions": [
+      "final compile COMPILED",
+      "head published on feat/WP-KERNEL-012"
+    ],
+    "run_by": "a668e1b86ce6575e9, once, before the production build"
   }
 }
