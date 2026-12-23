@@ -49872,5 +49872,15 @@
       "expected": "SAME 135 DIFFERENT 0",
       "state": "not released; reader a7712e22ec5e7484e, because a668e1b86ce6575e9 prepares 11c"
     }
+  },
+  "host_lead_20261223_attached_start_without_limit": {
+    "recorded_at_utc": "2026-12-23T05:04:44.583308+00:00",
+    "found_by": "a6b0cac3c7533c6be while reading the rows of the lost behaviour table; read again by the host lead in tree a3dba1aa and at 98efa4d0",
+    "file": "sandbox/windows_native_jail/adapter.rs",
+    "origin": "3fca9514 of 2026-10-25; no order for it found in MT-172.json by a search for its terms",
+    "loss_a": "98efa4d0 answered with an error at the start limit, or at most 7 seconds later after a resume. Today the start waits for its worker without a limit. settle_prechild_cleanup, the loop after a late child and Drop repeat every 25 ms for ever and without a log line. When a grant, a recovery or a deletion keeps failing, the caller never gets an answer.",
+    "loss_b": "The error no longer names the limit, the step, and for access lists the operation and path.",
+    "fault_c": "spawn_waiter writes an error line about every 5 seconds for a healthy detached process that runs longer than 5 seconds.",
+    "decision": "BLOCKING, A and B under rule 1, C under rule 2. Patch 112, author ad1ca30f2ac10807d after 106 in the same file; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be. The caller gets its error within the old limits; a living child or an unfinished clean-up is not given up but passes to an owner in the background, with a log line that is limited in number."
   }
 }
