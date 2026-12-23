@@ -49245,5 +49245,35 @@
       "a folder under construction without a marker stays on disk"
     ],
     "manual": "one sentence on machines of older builds, with the next patch of the manual"
+  },
+  "host_lead_20261223_patch_85_received": {
+    "recorded_at_utc": "2026-12-23T04:43:05.657536+00:00",
+    "author": "aae5c5a0251ecda21",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/85-genie-x-child-ledger.patch",
+      "sha256": "88ef38d3dbd464e9ea9e19352f8a92807c2a655592282f7a840f02a4cf31b39b"
+    },
+    "tree_on_daa3a902": "92202365a1aac438954d07318516956424619611",
+    "replayed_by": "host lead",
+    "never_commit": "85-red-old-cleanup.patch, only to see the tests fail",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "added_by_the_author": [
+      "an unload of a model now repeats the cleanup too; before, only the drain of the factory did",
+      "the answer of a child whose START was refused stays refused"
+    ],
+    "limits": [
+      "the child in the tests is a fake that has already ended; the start of a real process is not tested"
+    ],
+    "tests": [
+      "genie_x_child_with_a_refused_start_frees_its_model",
+      "genie_x_child_with_an_unconfirmed_start_keeps_its_model",
+      "genie_x_child_sends_a_refused_stop_again",
+      "genie_x_child_sends_an_unacknowledged_stop_again",
+      "genie_x_child_accepts_a_stop_that_was_stored_late"
+    ],
+    "rerun_needed": "the existing GenieX session tests, whose setup moved into helpers"
   }
 }
