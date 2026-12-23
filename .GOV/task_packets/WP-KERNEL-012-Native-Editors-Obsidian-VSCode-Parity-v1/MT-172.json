@@ -44966,5 +44966,36 @@
       "the time limit of both console-gate steps must be clearly above 120 seconds",
       "that a routed BYOK preflight can never pass today is taken from the author's record, the order and the error path were confirmed"
     ]
+  },
+  "host_lead_20261223_patch_54_received": {
+    "recorded_at_utc": "2026-12-23T01:56:39.386424+00:00",
+    "refines": "host_lead_20261223_patch_54_order",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/54-ledger-identity-conflict-keeps-other-rows.patch",
+    "sha256": "7b1b4e9ce7f89bf46f1f25fae73ad1a8ba08de1333a802178f10fcc6f1c0b6e9",
+    "trees": {
+      "on_6329fb1e": "d61eb09b1c606ed879fe8e0e867276683552dc21",
+      "on_c925f5f8_after_44": "11d9c6d069aa6a29ebb120c94e675241eb9d683f"
+    },
+    "paths": "Both files in both path lists of MT-172, checked by the host.",
+    "for_review": [
+      "a refused row not found in the batch still clears the whole batch",
+      "the manual drain now goes on after a conflict and returns the first conflict; a store error after it is only logged",
+      "a tied STOP with a waiting owner now gets the refusal, which the source did not send",
+      "the coordinator can still repeat a refused STOP; each repeat costs only its own row"
+    ],
+    "existing_test": "permanent_identity_conflicts_reject_ack_while_transient_store_retains_it: expectations on the unrelated row changed, and the check for the word START in the STOP case no longer applies.",
+    "tests": [
+      "mt172_a_refused_stop_leaves_the_rows_of_two_other_sessions",
+      "mt172_a_refused_start_takes_only_its_own_stop",
+      "mt172_a_refused_stop_leaves_the_start_of_its_own_process",
+      "mt172_a_refused_row_waiting_at_the_close_leaves_the_others",
+      "an_identity_conflict_that_names_no_waiting_row_ends_instead_of_repeating"
+    ],
+    "reviewers": {
+      "behaviour": "a6b0cac3c7533c6be",
+      "authority": "af19d44964f4edc04"
+    },
+    "state": "In review; not committed, comes last."
   }
 }
