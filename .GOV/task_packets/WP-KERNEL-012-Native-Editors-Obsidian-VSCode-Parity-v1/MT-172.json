@@ -58911,5 +58911,84 @@
     "checked_by_host_lead": "on 23c486a7c2a84c7084c79a2467a34e01d8a29af9 after 221, 221b and 226 it gives 7488bbb3b1b67c9103e4bd099e3826f96b483579",
     "exception": "src/api/loom.rs: only the three tests mt172_ of this patch and what they need in the test module; no route changes",
     "named_limit": "a login without memory.propose, for example an enrolled member, cannot delete a document that somebody indexed"
+  },
+  "host_lead_20261223_release_13_committed": {
+    "recorded_at_utc": "2026-12-23T09:26:41.927887+00:00",
+    "head": "fa3e396b45f99b7e18a3a74340294733d3b3c1fa",
+    "tree": "23c486a7c2a84c7084c79a2467a34e01d8a29af9",
+    "commits_after_a26f58ef": 108,
+    "read_by_host_lead": "head, tree and clean state are as released",
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_patch_214": {
+    "recorded_at_utc": "2026-12-23T09:26:41.927887+00:00",
+    "author": "a3a61f433a76b1283",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/214-a-shutdown-ends-lanes-under-the-operation-of-their-launch.patch",
+    "sha256": "272abc5afda1ee6f85f2e2ba3d49aadb05a4f4f72d78071cf11bdeab241f0ace",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a2539380c15b9591e"
+    ],
+    "checked_by_host_lead": "on 23c486a7c2a84c7084c79a2467a34e01d8a29af9 after 221, 221b, 226 and 224-v2 it applies and gives 74e047c589bcbc288043f186f4c663f6beef6b26",
+    "exception": "host_lead_20261223_path_exception_for_214, one read-only function with its two types",
+    "accepted_differences_from_the_design": [
+      "cleanup receipts are still tried after an ended access; a refusal no longer keeps the session",
+      "the last receipt of a lane left open stays cleanup_pending"
+    ],
+    "limits": [
+      "a lane left open is closed by nobody (two_rule_decisions)",
+      "exit code 1 stays when only the parent of a delegated login has ended, when a logout falls into the running lane write, when a session has no kept operation, and when a STOP is not acknowledged",
+      "up to 10 s more per session on a slow store"
+    ],
+    "order_214b": "tests only, author a3a61f433a76b1283, reviewers a7712e22ec5e7484e and a672583dc5aa3fd19: one login ended while another lives in the same shutdown; shutdown during a cloud revocation, including its failed owner",
+    "sheet": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/running-work-at-logout-v2.md",
+      "sha256": "1adf4f39e6ac324366cbf0e8fad0c79a04cff7dd70053a59682ed853b3f19f48"
+    }
+  },
+  "host_lead_20261223_probe_14": {
+    "recorded_at_utc": "2026-12-23T09:26:41.927887+00:00",
+    "run_log_sha256": "d129a9a4d002362baa26f4a4219b3566db92705572f7370f70c82fb72b1d002e",
+    "result": "SAME 364 DIFFERENT 1",
+    "difference": "the fingerprint of the base schema: 55c8b6db6c2b measured, 13be7fca0b43 expected",
+    "cause": "the expected value was the pin projected for 3b166b85, while the probe holds the schema of 2f368984; the pins are due after the last schema patch, so the expectation of the probe was wrong",
+    "support": "a668e1b86ce6575e9 reports that the projection for 2f368984 gives exactly the measured value; this was found after the run and is no pin, no measured value is taken over",
+    "decision": "no second run; the 364 rows on the rules of diagnostics are as expected",
+    "limit": "in-memory engine, no product proof",
+    "pin_tool": "r4 stops on the three fields that 149 gave a REFERENCE; r5 adds one rule for that; r4 stays; r5 needs an independent reading by a672583dc5aa3fd19 before it is used"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_first_round": {
+    "recorded_at_utc": "2026-12-23T09:26:41.927887+00:00",
+    "basis": "source reading only",
+    "221": {
+      "a7712e22ec5e7484e": "GO",
+      "af19d44964f4edc04": "ACCEPT"
+    },
+    "221b": {
+      "a7712e22ec5e7484e": "GO",
+      "a2539380c15b9591e": "open"
+    },
+    "224-v2": {
+      "a7712e22ec5e7484e": "GO",
+      "af19d44964f4edc04": "ACCEPT"
+    },
+    "226": {
+      "a7712e22ec5e7484e": "GO",
+      "a672583dc5aa3fd19": "GO"
+    },
+    "limits": [
+      "221b: if the database engine reports an input or output error after it wrote its log, the look can find nothing although a restart brings the row back; the row would then lack its files; from general knowledge of the engine, not inspected",
+      "224-v2: whoever may delete the whole workspace can pass where the function says no",
+      "224-v2: a document linked to an Atelier intake item cannot be deleted, 500 by reading; the same rule stood in the schema of 98efa4d0"
+    ],
+    "tables": {
+      "patches-read-together.md": "1fe8240f24e758b61f8296f7f9be5f7f4de5b3c8ab9c826888c47a5be35240f4",
+      "test-helpers-compared.tsv": "7e82f828a1c6ac0fd95efc2b1ba40a5bb62585c54dd4d263b6ab8b6a90e541b7",
+      "demanded-runs-to-do.tsv": "0d80b2044776ee239648e7bf66d12e5e0147902da914671edde201c0ce2c94ae"
+    },
+    "corrections_of_demanded_runs": {
+      "D162": "closed for source by host_lead_20261222_restart_database_tests_accepted; it needs only the run of those tests",
+      "D224": "patch 16b was cancelled by a later record; no test is owed"
+    }
   }
 }
