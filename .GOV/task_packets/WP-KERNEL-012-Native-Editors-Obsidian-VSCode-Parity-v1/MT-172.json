@@ -66015,5 +66015,21 @@
     "checked_by_the_host_lead": "script hashes and input 9be36ff5",
     "not_at_the_same_time": "no probe and no test while it runs",
     "user": "told before the start"
+  },
+  "host_lead_20261223_ui_1_c1": {
+    "recorded_at_utc": "2026-12-23T15:03:08.456737+00:00",
+    "patch": "ui-1-c1-an-empty-list-of-waiting-stages-stores-one-row.patch e0c2efa5dd6865747b3025a9873a44fafa6e73718e22b6624e79efae76bd8549 by a3a61f433a76b1283",
+    "replayed_by_the_host_lead": "behind ui-1 (4d380e61): 7f8a2f321b84ad501ee56e59b560b9e89eb77c07; read whole",
+    "answers": "one call stored 8 rows for good in authorization_audit_events once the login ever had a request; with c1 1 row (that of the guard of the route) when nothing waits, 8 while something waits; no lock is taken when nothing waits",
+    "read_by_the_host_lead": "the memory of ended requests stands in the store that the coordinator of the service holds; clones share it, so it survives from call to call",
+    "limits": [
+      "nothing in the product removes rows of authorization_audit_events",
+      "the plain look passes over the stored requests of all logins; no index without schema text; not measured"
+    ],
+    "reviews_open": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (rights), also for ui-1"
+    ],
+    "state": "not compiled, not run"
   }
 }
