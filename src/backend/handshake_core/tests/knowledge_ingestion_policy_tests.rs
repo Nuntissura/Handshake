@@ -25,6 +25,7 @@ mod mt_081_root_allowlist {
     use handshake_core::knowledge_ingestion::engine::RootRegistrationRequest;
     use handshake_core::knowledge_ingestion::IngestionError;
     use handshake_core::storage::knowledge::{KnowledgeRootKind, KnowledgeStore};
+    use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
     use handshake_core::storage::Database;
     use serde_json::json;
 
@@ -282,13 +283,76 @@ mod mt_081_root_allowlist {
         assert_eq!(active.policy_id, v2.policy_id);
         assert!(active.policy.require_operator_approval);
 
-        // DISPOSITION MT-141: the former direct-bypass index/CHECK probes are
-        // retired because the embedded public test surface exposes typed
-        // writes and catalog observations, not raw writes. The v1/v2 active
-        // policy transition and engine-level path/identity validation above
-        // are the superseding proofs; the active-policy read below confirms
-        // the durable winner.
         assert_eq!(active.policy_version, 2);
+
+        // The database refuses a second active policy and a policy id that is
+        // not the record id, also for the store owner. The same row is accepted
+        // when it is not active, so only the refused value is wrong.
+        let inspector = env.store.storage.test_inspector();
+        let policies = inspector
+            .table_selector("knowledge_ingestion_root_policies")
+            .await
+            .expect("select policies table");
+        let workspaces = inspector
+            .table_selector("workspaces")
+            .await
+            .expect("select workspaces table");
+        let field = |name: &str| policies.field(name).expect("select policy field");
+        let write_policy = async |record_id: &str, policy_id: &str, is_active: bool| {
+            env.store
+                .storage
+                .test_mutator()
+                .create_row(
+                    &policies,
+                    record_id,
+                    &[
+                        TestFieldMutation::new(
+                            field("policy_id"),
+                            TestMutationValue::string(policy_id),
+                        ),
+                        TestFieldMutation::new(
+                            field("workspace_id"),
+                            TestMutationValue::record(&workspaces, workspace_id.as_str()),
+                        ),
+                        TestFieldMutation::new(field("policy_version"), TestMutationValue::i64(9)),
+                        TestFieldMutation::new(field("active"), TestMutationValue::bool(is_active)),
+                    ],
+                )
+                .await
+        };
+        for (record_id, policy_id, is_active, refused_by) in [
+            (
+                "policy-second-active",
+                "policy-second-active",
+                true,
+                "uq_knowledge_ingestion_root_policies_active",
+            ),
+            ("policy-other-id", "policy-foreign-id", false, "policy_id"),
+        ] {
+            let error = write_policy(record_id, policy_id, is_active)
+                .await
+                .expect_err("the database refuses the direct write");
+            assert!(error.to_string().contains(refused_by), "{error}");
+            assert_eq!(
+                inspector
+                    .row_count(&policies, RowFilter::IdEquals(record_id.to_string()))
+                    .await
+                    .expect("count the refused policy"),
+                0,
+                "{record_id}"
+            );
+        }
+        write_policy("policy-second-active", "policy-second-active", false)
+            .await
+            .expect("the same policy is accepted when it is not active");
+        let active = env
+            .engine
+            .store()
+            .get_active_root_policy(&workspace_id)
+            .await
+            .expect("get active")
+            .expect("an active policy exists");
+        assert_eq!(active.policy_id, v2.policy_id);
     }
 }
 

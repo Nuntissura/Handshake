@@ -1243,3 +1243,122 @@ async fn row7_parallel_debate_disagreement_is_adjudicated_and_recorded() {
     drop(read);
     harness.close().await;
 }
+
+/// Replaces `mt004_every_routing_policy_stage_output_routes_through_shared_crdt_admission_boundary`. The output of
+/// every stage of every routing policy goes through the one CRDT admission: with an update reference that is not
+/// stored it is refused and nothing is written, and the same output without CRDT references is stored.
+///
+/// Not proven here: the routing executor itself, which sends no CRDT references today, and the checks after the
+/// update reference (state vector, snapshot, proposal). Every output comes from a local lane.
+#[tokio::test]
+async fn every_routing_stage_output_with_an_unknown_crdt_update_is_refused_and_stores_nothing() {
+    use handshake_core::storage::surreal::RowFilter;
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneError, ModelLaneMessageKind, ModelLaneRoutingPolicy,
+    };
+    use handshake_core::swarm_orchestration::routing::{
+        ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph,
+    };
+
+    let policies = ModelLaneRoutingPolicy::all();
+    assert_eq!(
+        policies.iter().map(ModelLaneRoutingPolicy::as_str).collect::<Vec<_>>(),
+        [
+            "local_first",
+            "cloud_review",
+            "cloud_plan_local_execute",
+            "parallel_debate",
+            "validator_lane",
+            "operator_lane",
+        ]
+    );
+    let harness = cloud_support::Harness::create("routing-crdt-admission").await;
+    let inspector = harness.storage.test_inspector();
+    let authority = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("select the authority table");
+    let ledger = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("select the ledger table");
+    let stored = async |run_id: &str| {
+        let mut counts = Vec::new();
+        for (table, column) in [(&authority, "run_id"), (&ledger, "kernel_task_run_id")] {
+            let filter = RowFilter::FieldEquals {
+                field: table.field(column).expect("select the run column"),
+                value: run_id.into(),
+            };
+            counts.push(inspector.row_count(table, filter).await.expect("count the rows of the run"));
+        }
+        counts
+    };
+
+    let mut stages = 0;
+    for policy in policies {
+        let policy_name = policy.as_str();
+        let run_id = format!("run-routing-crdt-{policy_name}");
+        let lane_id = format!("lane-routing-crdt-{policy_name}");
+        harness
+            .as_create(harness.store.record_run(row7_run(&run_id, vec![lane_id.clone()], policy_name)))
+            .await
+            .expect("record the run of the policy");
+        let lane = row7_local_lane(&run_id, &lane_id);
+        harness
+            .as_create(harness.store.record_lane(lane.clone()))
+            .await
+            .expect("record the lane of the policy");
+
+        for stage in ModelLaneRoutingGraph::for_policy(*policy).stages {
+            let stage_id = stage.stage_id.as_str();
+            let payload = row7_routing_output_payload(
+                &run_id,
+                stage_id,
+                vec![],
+                json!({"schema_id": "hsk.model_lane_routing_proposal@1", "proposal": stage_id}),
+            );
+            let binding = row7_output_binding(&run_id, stage_id, &payload);
+            let mut output = row7_lane_output_message(&run_id, &lane, stage_id, &binding);
+            // The kinds of routing_execution.rs record_generated_output_source.
+            output.kind = if stage_id == "cloud-review" {
+                ModelLaneMessageKind::Critique
+            } else if stage.target == ModelLaneRoutingDispatchTarget::CoordinatorJoin {
+                ModelLaneMessageKind::Status
+            } else {
+                ModelLaneMessageKind::Proposal
+            };
+            let update_ref = format!("surreal://kernel_crdt_updates/{policy_name}-{stage_id}-unknown");
+            let mut claimed = output.clone();
+            claimed.proposal_ref = Some(format!("proposal://{policy_name}/{stage_id}"));
+            claimed.crdt_update_ref = Some(update_ref.clone());
+            claimed.crdt_base_snapshot_ref =
+                Some(format!("surreal://kernel_crdt_snapshots/{policy_name}-{stage_id}-unknown"));
+            claimed.crdt_state_vector = Some(format!("hsk-sv1:{policy_name}-{stage_id}"));
+            claimed.crdt_proposal_ref = Some(format!("crdt-proposal://{policy_name}/{stage_id}"));
+
+            let before = stored(&run_id).await;
+            let refused = harness
+                .as_create(harness.store.record_message_with_payload_binding(claimed, binding.clone()))
+                .await;
+            assert!(
+                matches!(&refused, Err(ModelLaneError::AuthorityDenied(reason))
+                    if reason.contains("CX-MM-006") && reason.contains(&format!(
+                        "crdt_update_ref {update_ref} does not resolve to scoped embedded SurrealDB authority"
+                    ))),
+                "{policy_name}/{stage_id}: {refused:?}"
+            );
+            assert_eq!(stored(&run_id).await, before, "{policy_name}/{stage_id}: nothing is written");
+
+            harness
+                .as_create(harness.store.record_message_with_payload_binding(output, binding))
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("{policy_name}/{stage_id}: the output without CRDT references: {error:?}")
+                });
+            assert_ne!(stored(&run_id).await, before, "{policy_name}/{stage_id}: the counts see a stored output");
+            stages += 1;
+        }
+    }
+    assert_eq!(stages, 13, "a changed set of stages needs a new look at this test");
+    harness.close().await;
+}

@@ -1114,8 +1114,10 @@ mod mt_080_spec_compatibility {
     use handshake_core::kernel::crdt::yjs_bridge::validate_yjs_update_envelope;
     use handshake_core::kernel::KernelEventType;
     use handshake_core::storage::knowledge_crdt::{
-        insert_denial_receipt, new_denial_receipt_id, NewKnowledgeCrdtDenialReceipt,
+        get_promoted_fact_by_proposal, insert_denial_receipt, new_denial_receipt_id,
+        NewKnowledgeCrdtDenialReceipt,
     };
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -1124,11 +1126,17 @@ mod mt_080_spec_compatibility {
     /// changes MUST flow through WriteBoxV1 and EventLedger promotion."
     /// Proven over the real implementation: draft rows exist without any
     /// authority fact; the only path that creates an authority fact appends
-    /// the EventLedger promotion pair first; the direct authority-insert
-    /// mutation branch is explicitly dispositioned below because no public
-    /// embedded mutation operation is exposed.
+    /// the EventLedger promotion pair first; and the database itself refuses a
+    /// directly written fact whose promotion receipt does not exist, also for
+    /// the store owner. The database does not ask whether an existing event is
+    /// a promotion receipt; the promotion transaction does that.
     #[tokio::test]
     async fn must_authority_changes_flow_through_event_ledger_promotion() {
+        use handshake_core::kernel::crdt::graph_proposal::{
+            decide_graph_proposal, record_graph_proposal, GraphMutationKind,
+            GraphMutationProposalRequestV1, RecordGraphProposalOutcomeV1,
+        };
+
         let backend = embedded_backend_or_blocked().await;
         let suffix = Uuid::now_v7().simple().to_string();
         let ws = format!("ws-mt080a-{suffix}");
@@ -1170,9 +1178,122 @@ mod mt_080_spec_compatibility {
             .expect("count facts");
         assert_eq!(fact_count, 0, "drafting must not create authority");
 
-        // The direct authority-write branch is explicitly dispositioned below
-        // because the public embedded surface currently exposes no mutation
-        // handle for schema-negative writes.
+        // A direct write needs an approved proposal and two existing events.
+        let session = format!("sr-{suffix}");
+        let (fact_ws, span_id) =
+            live_span_fixture(&backend, &format!("mt080a-{suffix}"), false).await;
+        let proposal = match record_graph_proposal(
+            backend.database.as_ref(),
+            &backend.storage,
+            GraphMutationProposalRequestV1 {
+                workspace_id: fact_ws.clone(),
+                mutation_kind: GraphMutationKind::AddClaim,
+                mutation_payload: json!({"claim_text": "written past the promotion"}),
+                source_span_refs: vec![span_id],
+                confidence: 0.7,
+                actor: operator.clone(),
+                session_id: session.clone(),
+                correlation_id: format!("corr-{suffix}"),
+                lease_id: None,
+            },
+        )
+        .await
+        .expect("record flow")
+        {
+            RecordGraphProposalOutcomeV1::Recorded(row) => *row,
+            other => panic!("expected recorded draft, got {other:?}"),
+        };
+        decide_graph_proposal(
+            backend.database.as_ref(),
+            &backend.storage,
+            &proposal.proposal_id,
+            true,
+            &operator,
+            &session,
+            "approved",
+        )
+        .await
+        .expect("decide flow")
+        .expect("approved");
+        let proposals = inspector
+            .table_selector("knowledge_crdt_graph_proposals")
+            .await
+            .expect("select proposals table");
+        let ledger = inspector
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("select ledger table");
+        let field = |name: &str| facts.field(name).expect("select fact field");
+        let fact_id = format!("fact-direct-{suffix}");
+        let write_fact = async |requested: &str, accepted: &str| {
+            let text = |value: &str| TestMutationValue::string(value);
+            backend
+                .storage
+                .test_mutator()
+                .create_row(
+                    &facts,
+                    fact_id.as_str(),
+                    &[
+                        TestFieldMutation::new(field("fact_id"), text(fact_id.as_str())),
+                        TestFieldMutation::new(
+                            field("proposal_id"),
+                            TestMutationValue::record(&proposals, proposal.proposal_id.as_str()),
+                        ),
+                        TestFieldMutation::new(field("workspace_id"), text(fact_ws.as_str())),
+                        TestFieldMutation::new(
+                            field("mutation_kind"),
+                            text(proposal.mutation_kind.as_str()),
+                        ),
+                        TestFieldMutation::new(
+                            field("fact_payload"),
+                            TestMutationValue::json(proposal.mutation_payload.clone()),
+                        ),
+                        TestFieldMutation::new(
+                            field("source_span_refs"),
+                            TestMutationValue::json(proposal.source_span_refs.clone()),
+                        ),
+                        TestFieldMutation::new(
+                            field("confidence"),
+                            TestMutationValue::f64(proposal.confidence),
+                        ),
+                        TestFieldMutation::new(
+                            field("proposed_by"),
+                            text(proposal.actor_id.as_str()),
+                        ),
+                        TestFieldMutation::new(field("promoted_by"), text("spec-op")),
+                        TestFieldMutation::new(
+                            field("promotion_requested_event_id"),
+                            TestMutationValue::record(&ledger, requested),
+                        ),
+                        TestFieldMutation::new(
+                            field("promotion_accepted_event_id"),
+                            TestMutationValue::record(&ledger, accepted),
+                        ),
+                    ],
+                )
+                .await
+        };
+        let existing = proposal.recorded_event_id.as_str();
+        for (requested, accepted, refused_field) in [
+            ("KE-forged", existing, "promotion_requested_event_id"),
+            (existing, "KE-forged", "promotion_accepted_event_id"),
+        ] {
+            let error = write_fact(requested, accepted)
+                .await
+                .expect_err("a fact without its promotion receipt is refused");
+            assert!(error.to_string().contains(refused_field), "{error}");
+            assert!(
+                get_promoted_fact_by_proposal(&backend.storage, &proposal.proposal_id)
+                    .await
+                    .expect("read the fact")
+                    .is_none(),
+                "{refused_field}: nothing is stored"
+            );
+        }
+        write_fact(existing, existing)
+            .await
+            .expect("the same row with existing events is accepted, so only the receipt was refused");
+
         // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
         // shutdown on a helper thread and the current-thread runtime that hosts the
         // embedded engine cannot answer it while `join()` blocks this thread.

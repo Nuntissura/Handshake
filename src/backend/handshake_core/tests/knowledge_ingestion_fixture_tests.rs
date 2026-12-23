@@ -20,7 +20,8 @@ use handshake_core::knowledge_ingestion::engine::IngestionPassSummary;
 use handshake_core::knowledge_ingestion::pdf::fixtures as pdf_fixtures;
 use handshake_core::knowledge_ingestion::receipts::ExtractionStatus;
 use handshake_core::knowledge_ingestion::repair::RepairState;
-use handshake_core::storage::knowledge::KnowledgeRootKind;
+use handshake_core::storage::knowledge::{KnowledgeRootKind, KnowledgeStore};
+use handshake_core::storage::Database;
 use knowledge_ingestion_support::{open_embedded_ingestion_fixture, register_root, test_ctx};
 
 fn committed_fixture_root() -> PathBuf {
@@ -195,16 +196,76 @@ async fn mt096_mixed_root_full_pass_yields_typed_evidence_for_every_file() {
     assert!(!queued_sources.contains(&secret.source.source_id.as_str()));
     assert!(!queued_sources.contains(&blob.source.source_id.as_str()));
 
-    // The typed outcome spans are the embedded proof that raw secret bytes
-    // were removed before persistence; no public row-mutation/scan API exists.
-    assert!(secret
-        .spans
-        .iter()
-        .all(|span| !span.content.contains("AKIAIOSFODNN7EXAMPLE")));
+    // The raw secret is in none of the stored texts of the pass. The link text
+    // of the overview file shows that the search sees the stored spans.
+    let mut stored = String::new();
+    let sources = env
+        .engine
+        .knowledge()
+        .list_knowledge_sources_for_root(&root.root_id)
+        .await
+        .expect("read stored sources");
+    assert_eq!(sources.len(), 10);
+    for source in &sources {
+        stored.push_str(&source.provenance.to_string());
+        let spans = env
+            .engine
+            .store()
+            .list_source_spans(&source.source_id)
+            .await
+            .expect("read stored spans");
+        for span in &spans {
+            stored.push_str(&span.content);
+        }
+        let receipts = env
+            .engine
+            .store()
+            .list_extraction_receipts(&source.source_id, 10)
+            .await
+            .expect("read stored receipts");
+        assert!(!receipts.is_empty(), "every source has a receipt");
+        stored.push_str(&serde_json::to_string(&receipts).expect("receipts as JSON"));
+        let events = env
+            .store
+            .db
+            .list_kernel_events_for_aggregate("knowledge_ingestion_receipt", &source.source_id)
+            .await
+            .expect("read stored receipt events");
+        assert!(!events.is_empty(), "every receipt has an event");
+        for event in &events {
+            stored.push_str(&event.payload.to_string());
+        }
+    }
+    assert!(stored.contains("Project Roadmap"));
+    for raw in ["AKIAIOSFODNN7EXAMPLE", "MIIfakefixturekeymaterial"] {
+        assert!(!stored.contains(raw), "{raw} is stored");
+    }
 
-    // MT-141 disposition: direct EventLedger payload lookup was a raw
-    // relational probe. The pass summary is the typed embedded replacement.
-    assert!(!summary.finish_event_id.is_empty());
+    // EventLedger run lifecycle: started, then finished with the counts.
+    let events = env
+        .store
+        .db
+        .list_kernel_events_for_aggregate("knowledge_ingestion_run", &summary.run_token)
+        .await
+        .expect("read the events of the run");
+    let [started, finished] = events.as_slice() else {
+        panic!("one start and one finish event: {events:?}");
+    };
+    assert_eq!(started.event_id, summary.start_event_id);
+    assert_eq!(started.payload["kind"], "ingestion_run_started");
+    assert_eq!(finished.event_id, summary.finish_event_id);
+    assert_eq!(finished.causation_id.as_ref(), Some(&started.event_id));
+    assert_eq!(finished.payload["kind"], "ingestion_run_finished");
+    for (status, count) in [
+        ("files_ingested", 10),
+        ("success", 5),
+        ("partial", 1),
+        ("failed", 2),
+        ("blocked", 1),
+        ("skipped", 1),
+    ] {
+        assert_eq!(finished.payload["counts"][status], count, "{status}");
+    }
 
     // Receipts per source are queryable evidence (MT-085 rollup intact).
     let receipts = env

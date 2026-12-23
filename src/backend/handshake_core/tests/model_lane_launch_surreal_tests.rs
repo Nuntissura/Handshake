@@ -2042,6 +2042,158 @@ async fn a_launch_names_its_cleanup_and_a_failed_subagent_start_is_stored_as_rec
     harness.cleanup().await;
 }
 
+/// Replaces the four cases of `model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass` that no
+/// test named any more. The coordinator refuses a launch without a work packet before the factory is called, a lane
+/// without a process whose owner is not the owner of the live session, a caller receipt that is used for another
+/// owner, adapter, run or lane, and a caller receipt whose session has ended. None of them stores a run.
+///
+/// Not proven here: an expired lease, and a lane without a process that the operator starts directly.
+#[tokio::test]
+async fn a_launch_without_work_packet_owner_binding_or_live_authority_is_refused_and_stores_nothing() {
+    let (harness, auth) = authenticated_launch_harness("launch-refusals").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let registry = DexterityLaunchAdapterRegistry::standard();
+    let local = DexterityLaunchAdapterKind::LocalModelRuntime;
+    let batcher = || {
+        LedgerBatcher::manual_for_tests(
+            LedgerBatcherConfig { capacity: 256, ..LedgerBatcherConfig::default() },
+            Arc::new(NoopOverflowSink),
+        )
+        .expect("manual process ledger")
+    };
+    let assert_not_stored = async |run_id: &str| {
+        let replay = read.run(harness.store.replay_run(run_id)).await;
+        assert!(matches!(&replay, Err(ModelLaneError::NotFound(_))), "{run_id}: {replay:?}");
+    };
+
+    let (ledger, _drain) = batcher();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let preflight = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(1)),
+        Arc::new(CountingFactory { calls: calls.clone() }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let launch = registry
+        .normalize(launch_request(local.clone(), 2, ModelLaneStatus::Ready))
+        .expect("normalize the launch without a work packet");
+    let mut spawn = spawn_request_for_adapter(local.clone(), 2, spawn_contract_from_normalized(&launch));
+    spawn.wp_id = None;
+    let refused = auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async { Ok(preflight.spawn_session(spawn).await) })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("a launch without a work packet is refused");
+    assert!(
+        matches!(&refused, SwarmError::LedgerFailed(reason)
+            if reason.contains("Dexterity launch requires SpawnRequest::wp_id")),
+        "{refused}"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "refused before the factory");
+    assert_not_stored(&launch.run_id).await;
+
+    let (ledger, drain) = batcher();
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let loads = Arc::new(AtomicUsize::new(0));
+    let unloads = Arc::new(AtomicUsize::new(0));
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory { ledger: ledger.clone(), loads: loads.clone(), unloads: unloads.clone() }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let launch = registry
+        .normalize(launch_request(local.clone(), 3, ModelLaneStatus::Ready))
+        .expect("normalize the local launch");
+    let spawn = spawn_request_for_adapter(local, 3, spawn_contract_from_normalized(&launch));
+    let authority = auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async { Ok(coordinator.spawn_session(spawn).await) })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("start the session that vouches for the subagent");
+
+    let subagent = launch_request(DexterityLaunchAdapterKind::Subagent, 4, ModelLaneStatus::Ready);
+    let mut forged = subagent.clone();
+    forged.owner_session = "FORGED-MT003".into();
+    let refused = coordinator
+        .authorize_no_os_model_lane(&forged, authority)
+        .expect_err("the session does not vouch for another owner");
+    assert!(
+        matches!(&refused, SwarmError::LedgerFailed(reason) if *reason
+            == format!("Dexterity no-OS authority owner {OWNER_SESSION} does not match lane owner FORGED-MT003")),
+        "{refused}"
+    );
+
+    let caller = coordinator
+        .authorize_no_os_model_lane(&subagent, authority)
+        .expect("the live session vouches for the subagent");
+    let validator = launch_request(DexterityLaunchAdapterKind::Validator, 4, ModelLaneStatus::Ready);
+    let mut other_run = subagent.clone();
+    other_run.run_id = "run-mt003-other".into();
+    let mut other_lane = subagent.clone();
+    other_lane.lane_id = "lane-mt003-other".into();
+    for (request, expected) in [
+        (forged, "caller_session"),
+        (validator, "caller adapter"),
+        (other_run, "caller receipt is bound to run_id"),
+        (other_lane, "caller receipt is bound to run_id"),
+    ] {
+        let run_id = request.run_id.clone();
+        let refused = auth.create
+            .run_with_configured_registry(auth.capabilities.clone(), async {
+                Ok(coordinator.launch_no_os_model_lane(request, caller.clone()).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect_err("the caller receipt holds for one owner, adapter, run and lane");
+        assert!(
+            matches!(&refused, SwarmError::LedgerFailed(reason)
+                if reason.starts_with(&format!("Dexterity no-OS {expected}"))),
+            "{expected}: {refused}"
+        );
+        assert_not_stored(&run_id).await;
+    }
+    let run_id = subagent.run_id.clone();
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.launch_no_os_model_lane(subagent, caller).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("the same receipt starts the lane that it names");
+    read.run(harness.store.replay_run(&run_id)).await.expect("the named lane is stored");
+
+    let late = launch_request(DexterityLaunchAdapterKind::Subagent, 5, ModelLaneStatus::Ready);
+    let late_run = late.run_id.clone();
+    let caller = coordinator
+        .authorize_no_os_model_lane(&late, authority)
+        .expect("the session is still live");
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.cancel_session(authority, "the session ends before its receipt is used").await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("end the session");
+    let refused = auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.launch_no_os_model_lane(late, caller).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("a receipt does not outlive its session");
+    assert!(matches!(&refused, SwarmError::UnknownInstance(id) if *id == authority), "{refused}");
+    assert_not_stored(&late_run).await;
+    assert_eq!((loads.load(Ordering::SeqCst), unloads.load(Ordering::SeqCst)), (1, 1));
+
+    coordinator.drain_all().await.expect("nothing is left to end");
+    drop(read);
+    drop(auth);
+    harness.cleanup().await;
+}
+
 /// A run of each product launch path is found by the bundle id that only the run itself stores: neither path
 /// records a handoff. The prompt of an operator chat is found as the payload of its plain message.
 #[test]

@@ -33,6 +33,7 @@ use handshake_core::flight_recorder::{
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
 };
+use handshake_core::storage::Database;
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::AppState;
 use knowledge_ingestion_support::{open_embedded_ingestion_fixture, EmbeddedKnowledgeStore};
@@ -361,8 +362,40 @@ async fn mt095_routes_cover_register_run_inspect_and_repair_with_ledger_receipts
 
     server.abort();
 
-    // MT-141 disposition: direct EventLedger-row inspection was a relational
-    // probe. The typed API response and receipt ids above are the embedded
-    // replacement proof; the raw-row probe is not exposed by the public store.
-    let _ = decision_event;
+    // 9. Every mutation left EventLedger receipts. The task run and the
+    //    correlation come from the headers, the actor and the session run from
+    //    the login (MT-154), never from the headers.
+    let run_token = summary["run_token"].as_str().expect("run token");
+    let events_of = async |label: &str, aggregate_type: &str, aggregate_id: &str| {
+        let events: Vec<_> = env
+            .store
+            .db
+            .list_kernel_events_for_aggregate(aggregate_type, aggregate_id)
+            .await
+            .expect("read the receipts of the request")
+            .into_iter()
+            .filter(|event| event.kernel_task_run_id == format!("KTR-API-{label}"))
+            .collect();
+        for event in &events {
+            assert_eq!(event.actor.actor_id(), account.owner.actor_id);
+            assert_eq!(event.session_run_id, account.owner.session_id);
+            assert_eq!(event.correlation_id, Some(format!("CORR-API-{label}")));
+        }
+        events
+    };
+    let registered = events_of("register", "knowledge_root_registration", ".").await;
+    let decision = registered
+        .iter()
+        .find(|event| event.event_id == decision_event)
+        .expect("the receipt of the decision");
+    assert_eq!(
+        decision.payload["kind"],
+        "root_registration_policy_decision"
+    );
+    let run = events_of("run", "knowledge_ingestion_run", run_token).await;
+    let kinds: Vec<_> = run.iter().map(|event| &event.payload["kind"]).collect();
+    assert_eq!(kinds, ["ingestion_run_started", "ingestion_run_finished"]);
+    let retry = events_of("retry", "knowledge_ingestion_receipt", &broken_source_id).await;
+    assert_eq!(retry.len(), 1, "the repair left its receipt");
+    assert_eq!(retry[0].payload["kind"], "extraction_receipt");
 }

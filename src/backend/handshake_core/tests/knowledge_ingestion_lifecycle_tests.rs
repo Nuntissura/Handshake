@@ -16,6 +16,7 @@ use handshake_core::knowledge_ingestion::backpressure::IngestionLimits;
 use handshake_core::knowledge_ingestion::receipts::{ExtractionStatus, IngestionErrorClass};
 use handshake_core::knowledge_ingestion::repair::RepairState;
 use handshake_core::storage::knowledge::{KnowledgeRootKind, KnowledgeStore};
+use handshake_core::storage::Database;
 use knowledge_ingestion_support::{open_embedded_ingestion_fixture, register_root, test_ctx};
 
 fn write(dir: &Path, rel: &str, content: &[u8]) {
@@ -224,10 +225,26 @@ async fn mt093_reindex_marks_deleted_and_moved_sources_stale_without_hard_delete
         .expect("old receipts");
     assert!(!receipts.is_empty(), "history stays citable");
 
-    // MT-141 disposition: direct EventLedger payload lookup was a raw
-    // relational probe; the typed stale marker carries the same proof data.
-    assert_eq!(moved_mark.disposition, "moved");
-    assert_eq!(moved_mark.moved_to.as_deref(), Some("new_name.md"));
+    // The stale markers are EventLedger-backed.
+    for (mark, moved_to) in [
+        (moved_mark, serde_json::json!("new_name.md")),
+        (deleted_mark, serde_json::Value::Null),
+    ] {
+        let events = env
+            .store
+            .db
+            .list_kernel_events_for_aggregate("knowledge_source_lifecycle", &mark.source_id)
+            .await
+            .expect("read the events of the stale source");
+        let [event] = events.as_slice() else {
+            panic!("one stale event for {}: {events:?}", mark.relative_path);
+        };
+        assert_eq!(event.event_id, mark.event_id);
+        assert_eq!(event.payload["kind"], "source_stale_marked");
+        assert_eq!(event.payload["disposition"], mark.disposition.as_str());
+        assert_eq!(event.payload["relative_path"], mark.relative_path.as_str());
+        assert_eq!(event.payload["moved_to"], moved_to);
+    }
 
     // Pass 3 with no changes: stale rows are not re-marked.
     let pass3 = env

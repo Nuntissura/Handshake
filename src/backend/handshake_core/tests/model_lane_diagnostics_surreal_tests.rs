@@ -3,7 +3,9 @@
 mod account_session_support;
 mod surreal_test_store_support;
 
-use handshake_core::storage::surreal::SurrealStorage;
+use handshake_core::storage::surreal::{
+    RowFilter, SurrealStorage, TestFieldMutation, TestMutationValue,
+};
 use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneAuthorityTestCorruption, ModelLaneDiagnosticTier, ModelLaneDiagnosticTierState,
     ModelLaneError, ModelLaneResult, ModelLaneStore, NewModelLaneDiagnosticTierStatus,
@@ -954,6 +956,69 @@ async fn check_tamper(harness: Harness, _isolated: &mut IsolatedSurrealTestStore
         )
         .await
         .expect("positive projection before corruption");
+
+    // Each ledger column of the row is changed alone, as the store owner. The table permission hides the row then, and
+    // the read refuses the run because the receipt of the tier is still there. Without that comparison the answer is
+    // that the tier is missing. This does not prove that a row whose content differs from its receipt is refused.
+    let inspector = harness.storage.test_inspector();
+    let table = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("select the authority table");
+    let columns = ["event_seq", "event_stream_version", "transaction_seq"];
+    let field = |name: &str| table.field(name).expect("select the ledger column");
+    let rows = inspector
+        .project(
+            &table,
+            &columns.map(field),
+            RowFilter::FieldEquals {
+                field: field("aggregate_id"),
+                value: records[1].diagnostic_status_id.as_str().into(),
+            },
+        )
+        .await
+        .expect("read the diagnostic tier row");
+    let [row] = rows.as_slice() else {
+        panic!("one diagnostic tier row: {rows:?}");
+    };
+    let record_id = row.record_id.key_string().expect("text key");
+    for column in columns {
+        let stored = row.values[column].as_i64().expect("ledger column");
+        let set = async |value: i64| {
+            harness
+                .storage
+                .test_mutator()
+                .update_row(
+                    &table,
+                    record_id,
+                    &[TestFieldMutation::new(field(column), TestMutationValue::i64(value))],
+                )
+                .await
+                .expect("write the ledger column as the store owner");
+        };
+        let read = async || {
+            harness
+                .diagnostics(harness.store.diagnostics_projection(&harness.posture.run_id))
+                .await
+        };
+        set(stored + 1).await;
+        let refused = read().await;
+        assert!(
+            matches!(
+                &refused,
+                Err(ModelLaneError::IntegrityViolation(reason)) if *reason == format!(
+                    "a recorded diagnostic tier of this run is not readable or damaged (run {})",
+                    harness.posture.run_id
+                )
+            ),
+            "{column}: {refused:?}"
+        );
+        set(stored).await;
+        read()
+            .await
+            .unwrap_or_else(|error| panic!("{column}: the restored row is read again: {error}"));
+    }
+
     harness
         .store
         .test_corrupt_scoped_authority(

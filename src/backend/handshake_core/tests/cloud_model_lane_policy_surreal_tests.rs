@@ -1399,10 +1399,12 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
         ],
     };
     let client = reqwest::Client::new();
-    let cross_account = client
-        .post(format!(
+    // With a valid login: without one the route answers 403 too, whatever the header says.
+    let cross_account = harness
+        .account
+        .apply(client.post(format!(
             "{base}/operator-chat/cloud/single-run/grant-launch"
-        ))
+        )))
         .header(
             "x-handshake-owner-account",
             OwnerAccountId::mint().to_string(),
@@ -1412,6 +1414,8 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
         .await
         .expect("send cross-account assertion");
     assert_eq!(cross_account.status().as_u16(), 403);
+    let refusal: serde_json::Value = cross_account.json().await.expect("scope refusal JSON");
+    assert_eq!(refusal["error"], "RESOURCE_SCOPE_MISMATCH", "{refusal}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let empty = harness
         .store
@@ -4590,6 +4594,26 @@ fn a_prepared_lane_whose_next_try_is_refused_does_not_block_the_checkpoint() {
             )
             .await
             .expect("read the rows of the prepared lane");
+        // Replaces `assert_denial_event`: the stored refusal and its event say that no provider was called.
+        let refusals = inspector
+            .project(
+                &table,
+                &[field("record_json"), field("event_payload_json")],
+                RowFilter::FieldEquals { field: field("kind"), value: "consent_denial".into() },
+            )
+            .await
+            .expect("read the stored refusal");
+        let [refusal] = refusals.as_slice() else {
+            panic!("one stored refusal: {refusals:?}");
+        };
+        for column in ["record_json", "event_payload_json"] {
+            let text = refusal.values[column].as_str().expect("refusal JSON");
+            let stored: serde_json::Value = serde_json::from_str(text).expect("stored refusal");
+            assert_eq!((&stored["run_id"], &stored["lane_id"]), (&json!(run), &json!(prepared)), "{column}");
+            assert_eq!(stored["reason_code"], "CX-MM-007", "{column}");
+            assert_eq!(stored["provider_call_attempted"], false, "{column}");
+            assert_eq!(stored["partial_authority_state_created"], false, "{column}");
+        }
         let row = rows.iter().find(|row| row.values["kind"] == "cloud_lane").expect("the cloud_lane row");
         let id = row.record_id.key_string().expect("text key");
         let original = row.values["record_json"].as_str().expect("record JSON");
