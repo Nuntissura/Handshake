@@ -52662,5 +52662,31 @@
     ],
     "required_run": "live WSL test: a start that comes late, after its root was removed, does not come up",
     "limit": "START rows written by the decorator carry no owner; production does not wrap the adapter"
+  },
+  "host_lead_20261223_patches_fortieth_round": {
+    "recorded_at_utc": "2026-12-23T06:41:46.134123+00:00",
+    "basis": "written, not compiled, not run; reviews open",
+    "received": {
+      "140a": "53b63df6fd64be357288b4de755bb5c336c85c74118b3b9e73fb3e2458bc953f",
+      "140b": "d8d08c9fcee071f68004180c4719fea91d81ab88b124f3fd8b464320a075a575",
+      "140h": "73aa3458eca5b8aba9ebe4daded5b23a23627247e396ecbc88f6960778886bae",
+      "137b-v2": "c5e15196503376904f67d29ef161a65605ceb735d71965e9451855c7e63ad181"
+    },
+    "replay": "all pending patches that are written apply together on a0c02f5362dc6d1804837baf9ea134f90aaf011b, result tree 6467a839f9ad1b2080b9a3f29a11aa43dd83549e (with 136-v2; 136-v3, 137b-v3 and 140h-v2 will replace theirs)",
+    "changes_ordered": {
+      "137b-v3": "more than 100 related jobs must not refuse the report",
+      "140h-v2": "a save against an older generation of another login of the same person is a conflict again"
+    },
+    "questions_ordered": [
+      "does the two-hour event window of a bundle without a job go through the owner condition (exporter.rs 724 and 747)",
+      "do three title edits A, B, A in one login fail in update_loom_block, and did they at 98efa4d0"
+    ],
+    "schema": "140h changes the select rule of TABLE workspace_settings_authority; 140a and 140b change none",
+    "limits": [
+      "without the right to create in the workspace nothing is indexed at activation",
+      "a document of which the last writer is not provable waits for a save",
+      "the header comment of workspace_settings_schema.surql still names five fields, a correction would break the restore to revision 171"
+    ],
+    "known_red_addition": "tests/kernel_crdt_snapshot_surreal_tests.rs document test needs the full production schema after 140b"
   }
 }
