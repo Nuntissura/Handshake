@@ -953,6 +953,8 @@ impl SurrealRestartResumeRunner {
                         access_space_id: scope.access_space_uuid.to_string(),
                         workspace_id: scope.workspace_id.clone(),
                     };
+                    // `>= ''` and not `!= NONE`: the session is not the last field of the index that this read uses,
+                    // and SurrealDB 3.2.0 would then name a row without a session too. See `OWNER_DESCRIPTORS_BEFORE`.
                     let other_sign_in = database
                         .query_values::<String, _>(
                             "SELECT VALUE session_run_id FROM kernel_session_queue \
@@ -961,7 +963,7 @@ impl SurrealRestartResumeRunner {
                              AND actor_principal_id = $actor_principal_id \
                              AND access_space_id = $access_space_id \
                              AND workspace_id = $workspace_id \
-                             AND authenticated_session_id != NONE \
+                             AND authenticated_session_id >= '' \
                              AND authenticated_session_id != $authenticated_session_id;",
                             OtherSignInBindings {
                                 states: resumable_states(),
@@ -3757,7 +3759,7 @@ mod tests {
             ("FROM kernel_event_ledger WHERE event_sequence > $after_seq", 1),
             ("FROM kernel_process_lifecycle WHERE parent_session_id = $session_run_id", 2),
             ("FROM role_mailbox_message WHERE message_type = 'decision_request'", 1),
-            ("FROM kernel_session_queue WHERE state IN $states AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND authenticated_session_id != NONE AND authenticated_session_id != $authenticated_session_id", 1),
+            ("FROM kernel_session_queue WHERE state IN $states AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND authenticated_session_id >= '' AND authenticated_session_id != $authenticated_session_id", 1),
             ("FROM kernel_session_queue WHERE state IN $states AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND owner_account_id IN [NONE, $owner_account_id] AND actor_principal_id IN [NONE, $actor_principal_id] AND access_space_id IN [NONE, $access_space_id] AND workspace_id IN [NONE, $workspace_id]", 1),
             ("FROM kernel_session_checkpoint WHERE session_id = $session_id AND state_kind != 'recovery_failed' AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND ($usable_since = NONE OR created_at_utc >= $usable_since)", 1),
             ("FROM kernel_event_ledger WHERE session_run_id = $session_run_id AND event_sequence > $after_seq AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE)", 1),

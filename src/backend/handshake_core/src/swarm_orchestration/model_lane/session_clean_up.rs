@@ -738,10 +738,10 @@ pub(crate) mod tests {
             Self { case, processes, lease: Some(lease), owner }
         }
 
-        /// Stores the START of a process of `instance`.
-        async fn start(&self, process: Uuid, instance: &str) -> ProcessStart {
+        /// The START of a process of `instance`.
+        fn start_of(&self, process: Uuid, instance: &str) -> ProcessStart {
             let exact = &self.case.fixture.identity.exact;
-            let start = ProcessStart::new(ProcessEngineKind::LlamaCpp, "clean-up-test", Some("WP-KERNEL-012".into()))
+            ProcessStart::new(ProcessEngineKind::LlamaCpp, "clean-up-test", Some("WP-KERNEL-012".into()))
                 .with_process_uuid(process)
                 .with_runtime_owner(self.owner.clone())
                 .with_metadata_jsonb(json!({
@@ -751,7 +751,12 @@ pub(crate) mod tests {
                     "authenticated_session_id": exact.authenticated_session_id.to_string(),
                     "access_space_id": exact.access_space_id.to_string(),
                     "workspace_id": exact.workspace_id.as_str(),
-                }));
+                }))
+        }
+
+        /// Stores the START of a process of `instance`.
+        async fn start(&self, process: Uuid, instance: &str) -> ProcessStart {
+            let start = self.start_of(process, instance);
             self.processes.write_batch(vec![LedgerEvent::Start(start.clone())]).await.expect("store the START");
             start
         }
@@ -905,6 +910,11 @@ pub(crate) mod tests {
         assert_eq!(early.pass(&Login::creates(&first, 99).await).await, PassEnd::Waiting);
         assert_eq!(words(&early), ["owner_alive_or_unknown"; 6]);
         assert_eq!(run.stored("lane-lost").await["status"], "ready");
+
+        // A process row that names no program does not end the walk over the programs.
+        let mut unowned = run.start_of(Uuid::now_v7(), "another-session");
+        unowned.runtime_owner = None;
+        run.processes.write_batch(vec![LedgerEvent::Start(unowned)]).await.expect("store a row without an owner");
 
         // The first login is signed out after the end of one lane. The next one goes on there.
         run.see_dead_programs().await;

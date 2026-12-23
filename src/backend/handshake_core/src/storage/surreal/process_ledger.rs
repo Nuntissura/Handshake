@@ -4250,11 +4250,15 @@ WHERE owner_runtime_instance_id = $runtime_instance_id
 
 /// Every descriptor of the runtime instances before `$before`, of all hosts, so that two descriptors of one instance are
 /// seen together.
+///
+/// The lower bound is the smallest id and not `!= NONE`. SurrealDB 3.2.0 turns `!= NONE` on the first field of an index
+/// into the start of the range and drops the condition, but in an index of several fields that start lies before the
+/// rows without an owner, so they are read. Every id sorts after NONE, so `>=` leaves them out.
 const OWNER_DESCRIPTORS_BEFORE: &str = r#"
 SELECT owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
     owner_lease_protocol, owner_lease_address, owner_lease_port
 FROM kernel_process_lifecycle
-WHERE owner_runtime_instance_id != NONE
+WHERE owner_runtime_instance_id >= u'00000000-0000-0000-0000-000000000000'
     AND owner_runtime_instance_id < $before
     AND owner_runtime_instance_id != $own_instance_id
 GROUP BY owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
