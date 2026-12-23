@@ -64196,5 +64196,39 @@
       "the answers whether any open patch still changes schema text"
     ],
     "state": "NOT released"
+  },
+  "host_lead_20261223_n8_and_g_code_go": {
+    "recorded_at_utc": "2026-12-23T13:45:41.513848+00:00",
+    "by": "a7712e22ec5e7484e, by reading; nothing compiled or run",
+    "GO": [
+      "N8 70657961 (rights already accepted by af19d44964f4edc04)",
+      "101-g 3d8a21d4 (rights open)"
+    ],
+    "goes_into_N12": [
+      "after an unusable answer a new start with another execution id leaves the old start in the register, and a later cancel of the old id would end the new route; small fix in claim"
+    ],
+    "goes_into_h1": "the registration builds the launch nonce from the same 16 bytes as the report, otherwise every import is refused",
+    "goes_into_81": "seed.rs near 7070 names the old folder of the reports",
+    "named_limits": [
+      "after a restart of the program nobody ends the stored lane of a validator; it stays open and is shown so",
+      "N8: an approval_ref that does not match can leave the Owner's own approval stored, because it gets its id only when it is stored"
+    ]
+  },
+  "host_lead_20261223_open_schema_text": {
+    "recorded_at_utc": "2026-12-23T13:45:41.513848+00:00",
+    "no_schema_text": [
+      "A3 and open_because (a3a61f433a76b1283)",
+      "N12 (a672583dc5aa3fd19)",
+      "the crash report line in B1 (aae5c5a0251ecda21)",
+      "265 by its order"
+    ],
+    "still_asked": [
+      "af7b957f013b5deab: 234k2 and the rest"
+    ],
+    "could_still_bring_some": [
+      "a finding of the reviews of 101-b-v2 and 101-e-schema",
+      "an index, if probe 21d shows that the search of the clean-up is slow"
+    ],
+    "tree_for_the_table_of_reads": "c8eb38983f1f24a274063ba2c3a9c77a6fb86b23, by a7712e22ec5e7484e"
   }
 }
