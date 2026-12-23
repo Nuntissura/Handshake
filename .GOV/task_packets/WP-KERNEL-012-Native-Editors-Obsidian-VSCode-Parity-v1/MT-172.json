@@ -62348,5 +62348,33 @@
     ],
     "answer_left_behind": "cannot let another approval pass: decision reference, attempt and login session are bound",
     "author": "a672583dc5aa3fd19, before N4"
+  },
+  "host_lead_20261223_review_af19_of_250b": {
+    "recorded_at_utc": "2026-12-23T12:35:26.297770+00:00",
+    "sha256": "02f34f7e579a481d9f43999686df38952945b4137805209f5e832f333ed77efd",
+    "verdict": "accepted, no blocking point; a7712e22ec5e7484e open",
+    "version_2": "after the second review: four texts and a test for an access that ends while the launch completes itself",
+    "for_the_cleanup_design": "the STOP of such a launch can also be exit code 0 with reason completed"
+  },
+  "host_lead_20261223_review_af19_of_validator_lane_2": {
+    "recorded_at_utc": "2026-12-23T12:35:26.297770+00:00",
+    "sha256": "9c640e0859505e2bf52efdb28665ff07fae0e8c91ecb1c453035b70a92e2ac5e",
+    "verdict": "accepted with conditions, by reading; N1, N2, N3 and N5 can be coded, N4 and N9 after the points",
+    "N4": [
+      "the stored dispatch_target chooses the branch; validator branch: all three receipts with role validator and an issuer that is not the login; until N9 every success of a validator stage is refused",
+      "covers executions and attempt rows created as succeeded, the stages inside record_json, and changes of dispatch_target, authority_ref and expected_lane_id",
+      "recovery stays possible",
+      "the execution is succeeded only with its authority stage"
+    ],
+    "N9": "waits for version 3: scope of the login and scope of the receipt separated in all functions named by the review",
+    "second_artifact_kind": "accepted with conditions; the text must not claim that the database protects it",
+    "order": "N5 version 2, N4 with table of writes and probe, design version 3"
+  },
+  "host_lead_20261223_core_check_6_tree": {
+    "recorded_at_utc": "2026-12-23T12:35:26.297770+00:00",
+    "supersedes_tree_of": "host_lead_20261223_core_check_6_scope",
+    "adds": "250b after 250n",
+    "tree": "9c2142a176410267d0f4808f04ffcf55f63cd51b",
+    "released": false
   }
 }
