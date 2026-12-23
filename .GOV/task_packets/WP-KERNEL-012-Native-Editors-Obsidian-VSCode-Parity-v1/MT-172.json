@@ -68006,5 +68006,13 @@
     "why": "Run 2 (commit f765947c) found 3 errors. The missing import in kernel_crdt_store.rs stopped handshake_core before type and borrow checks, so most of the backend is unchecked. A further error first seen in the final compile would cost a new head.",
     "when": "One run, after the repairs of the 3 errors are approved and merged, together with any other approved patch that is in by then.",
     "not_covered": "No test run, no build for use, no final compile."
+  },
+  "host_lead_20261223_menu_compile_check_release": {
+    "recorded_at": "2026-12-23 local",
+    "recorded_by": "host lead",
+    "check_3_result": "r52/early-compile-3/result.json sha256 6567dc21704eef765f0ac722329ed268a20764e851fbed0a8ccf2455978d20e5: commit 13faf3ed, 0 errors in handshake_core (library, programs, 487 test targets) and handshake_native (library, unit tests, program, 203 test files). Diagnosis only, no test run, no proof.",
+    "release": "One short compile check after merging menu-1 r2, fix-2-lane-replacement-receipt-test and menu-2 r2 (each GO) on r52/batch-work/s, expected tree 895b6655e377088aa815ab63b8df81015e065a59: cargo check of handshake_native all targets, and of the handshake_core library with its unit tests (fix-2 is test code there). Slot on D:, no other compile or store test on D: meanwhile. No test run, no build for use.",
+    "then": "If clean, this tree becomes the new head for the final compile and production build, each under its own release record.",
+    "store_tests": "a668e1b86ce6575e9 stays paused (62 of 310 done on the old programs); the rest run on the programs of the final head."
   }
 }
