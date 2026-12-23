@@ -43604,5 +43604,34 @@
     "origin": "34fb6f34 (2026-10-11) for the handlers, mounted in the present backend by aaadc906 (2026-10-14); dcc_projection from May 2026.",
     "suspected": "POST /jobs may name a foreign parent session and use up its child limit; not followed to the end.",
     "decision": "OPEN. Attribution and whether this blocks MT-172 are decided once, after the inventory of all routes without a session ordered from aae5c5a0251ecda21."
+  },
+  "host_lead_20261223_delete_cleanup_after_disconnect": {
+    "recorded_at_utc": "2026-12-23T00:56:23.212858+00:00",
+    "refines": "host_lead_20261223_outside_list_draft_4",
+    "second_reader": "a6b0cac3c7533c6be, source and git reading only",
+    "finding": "B9 is true by reading: the workspace delete runs in its own task, the Flight Recorder clean-up and the audit entry in the request handler. If the client disconnects or the process stops in between, the workspace is deleted and both are skipped without a log line.",
+    "consequence": "Leftover recorder events normally go after about 7 days; the audit entry is never written later.",
+    "origin": "Reachable since 57599788 (2026-10-14), recorded under MT-174; patch 35 only widens the time window slightly.",
+    "decision": "Does not block MT-172. Owner MT-174 proposed, MT-109 for the audit entry; final list.",
+    "ready_repair": "Run delete, clean-up and audit in one owned task in api/workspaces.rs, plus one test. A process stop would remain."
+  },
+  "host_lead_20261223_closeout_drafts_2_review": {
+    "recorded_at_utc": "2026-12-23T00:56:23.212858+00:00",
+    "refines": "host_lead_20261223_closeout_drafts_2",
+    "reviewer": "a6b0cac3c7533c6be, by sample",
+    "verdict": "NOT READY TO FILE; no invented result and nothing called shown that was only read",
+    "must_fix": [
+      "B1 row 18 lacks model_lane_navigation_routes_return_every_settled_observation; the listed original holds the four open Flight Recorder references",
+      "B1 row 7 local-only and mixed: name batch-12 mix-final, exit 0, instead of the batch-11 run that ended with 101",
+      "B1 row 7 disagreement: exit code, log and head; built from d1b7c73f with an uncommitted change, equality with 54eb7067 not proven",
+      "B1: log hashes exist in the validator receipts",
+      "B2 record 14: log and exit code exist in MT-107/val-core-01/logs",
+      "B6 names draft-3 of the outside list; draft-4 is filed"
+    ],
+    "also": [
+      "mark the r37 promotion and r44 ac9 receipts as diagnostic only",
+      "add a table from each AC1 protection to its tests"
+    ],
+    "ordered": "from af7b957f013b5deab after patch 41"
   }
 }
