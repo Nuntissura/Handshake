@@ -57479,5 +57479,29 @@
     "open": {
       "208-v2": "a37e1919321a7c901"
     }
+  },
+  "host_lead_20261223_search_receipt_key": {
+    "recorded_at_utc": "2026-12-23T08:38:11.201124+00:00",
+    "by": "ad1ca30f2ac10807d, source reading only",
+    "checked_by_host_lead": [
+      "storage/surreal/loom_search.rs passes result_set_fingerprint as the key of the search receipt, it names neither login nor workspace nor query",
+      "idx_kernel_event_ledger_idempotency is UNIQUE over the whole store",
+      "34fb6f34~1 wrote no such receipt, 34fb6f34 does"
+    ],
+    "effect": "a second search with the same hits, or a second search without a hit anywhere in the store, ends with an error instead of a result or an empty list",
+    "judgement": "BLOCKS: the search worked before the MT-172 commit and an ordinary user action reaches it",
+    "decision": "212: identity_hash as the key, one argument; it holds account, person, login, access space, workspace, query and result; the checks against tampered evidence stay",
+    "path_exception": {
+      "src/storage/surreal/loom_search.rs": "the one argument in persist_search"
+    },
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator",
+    "author": "ad1ca30f2ac10807d",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "limit": "a login that lives across the update and repeats an earlier search gets an error until it signs in again",
+    "to_check": "the two other callers of receipt_event for the same fault",
+    "answers_host_lead_20261223_repeated_search_after_a_deletion": "a deletion alone does not break the check of the stored result set"
   }
 }
