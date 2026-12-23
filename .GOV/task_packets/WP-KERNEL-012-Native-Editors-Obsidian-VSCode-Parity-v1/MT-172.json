@@ -63490,5 +63490,27 @@
     ],
     "checked_by_host_lead": "hash; applies on the combined chain 7ac45652 -> 9abf3d67fd00b9185a97adf53ec76c1693584f2c, restore check EQUAL, 2161 calls 0 wrong; the author's own base ad91fbf2 is not in the object store of c2, so that replay was not repeated",
     "state": "in review (af19d44964f4edc04, a6addd25ecae27ab8), not compiled, not run; the run with a real runner belongs to N12"
+  },
+  "host_lead_20261223_b0_and_text_3_rights_reviews": {
+    "recorded_at_utc": "2026-12-23T13:25:24.860196+00:00",
+    "reviewer": "af19d44964f4edc04, source only",
+    "b0": {
+      "sha256": "e8ef1b17244c122da77b7d4471c2c2357fba2f80ffa2b814648dd541f8a80777",
+      "trees": "919ea317 (with A1) -> 22b0d669, by the author's statement",
+      "rights": "ACCEPT",
+      "code_review": "a6addd25ecae27ab8 open",
+      "combination": "does not apply on the N chain without A1; af7b957f013b5deab combines it",
+      "named_limit": "the filling step also runs at each activation of a workspace, so a slow store can delay an activation by up to 120 seconds"
+    },
+    "text_package_3": {
+      "C1_to_C7": "in and accepted",
+      "A8": "accepted with condition D1: the cloud step also needs that the job allows cloud escalation and that governance is not LOCKED, otherwise the chain ends at HARD_GATE; module 07-6 line 1116 still describes the old chain",
+      "code_for_D1": "181d states that the existing checks for cloud escalation, governance mode, projection plan and consent are unchanged, so D1 changes only the text"
+    }
+  },
+  "host_lead_20261223_review_queue": {
+    "recorded_at_utc": "2026-12-23T13:25:24.860196+00:00",
+    "a2539380c15b9591e": "reviews 260 and 181d (code), author of neither, unless a6addd25ecae27ab8 has begun one",
+    "a6addd25ecae27ab8": "A1 and B0 first, then N6 v3, N10, N11, the watcher's schema parts, 261, 159c, 258, 259"
   }
 }
