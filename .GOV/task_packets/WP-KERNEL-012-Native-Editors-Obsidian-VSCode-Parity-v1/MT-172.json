@@ -50841,5 +50841,22 @@
     "recorded_at_utc": "2026-12-23T05:34:37.564401+00:00",
     "by": "ac958711ea80ac78b, by reading",
     "fact": "98efa4d0 could not end a gVisor sandbox by the reclaim after a restart either, kill refused the handle as stale; named limit, no loss"
+  },
+  "host_lead_20261223_reviews_eighteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:35:09.230644+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading, nothing compiled or run",
+    "patch_107": "GO; complete with a7712e22ec5e7484e",
+    "patch_121": "GO for the product part, as af19d44964f4edc04; 121-v2 open",
+    "patch_120": "GO; a7712e22ec5e7484e open",
+    "patch_124": "GO; af19d44964f4edc04 open. The WSL run must also look for surviving runsc sandbox processes by name, because the children probably do not carry the id",
+    "patch_113": "the repair is right; verdict after 113-v2. A later owner whose teardown failed and whose program the process reclaimer then ended is a loss by rule 1, not a limit: 113-v2 covers it or it becomes an exception requested by name"
+  },
+  "host_lead_20261223_exception_proposal_after_new_login": {
+    "recorded_at_utc": "2026-12-23T05:35:09.230644+00:00",
+    "status": "EXCEPTION REQUESTED for the final validator, by name",
+    "what": "the base update and the history of a CRDT edit proposal count only when they were written under the same login session, so a proposal on a document that was edited under an earlier login is refused; 98efa4d0 did not check the base at recording. The rule is older than patch 120.",
+    "reach": "the host lead searched the tree of the whole stack: outside tests, storage/surreal/model_lane.rs holds the functions and no file under api names a CRDT proposal; the author found no product caller",
+    "second_part": "two equal snapshots at one base pass at recording, and the proposal can then never be applied"
   }
 }
