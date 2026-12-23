@@ -3,9 +3,10 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use surrealdb::types::{RecordId, SurrealValue};
 use thiserror::Error;
 use uuid::Uuid;
@@ -146,7 +147,7 @@ struct ClaimBindings {
     event_seq: i64,
     applied_kind: String,
     pending_kind: String,
-    /// A pending claim whose holder no longer runs; it is taken over whatever its age.
+    /// A pending claim of an earlier program start; it is taken over whatever its age.
     ended_kind: Option<String>,
     stale_before: DateTime<Utc>,
 }
@@ -221,33 +222,36 @@ RETURN {
 };
 "#;
 
-/// The pending claims whose `try_apply` runs in this program now.
-static RUNNING_CLAIMS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// The pending claims of this program start, with the time at which their `try_apply` ended or was dropped.
+static CLAIMS_OF_THIS_START: Mutex<BTreeMap<String, Option<Instant>>> = Mutex::new(BTreeMap::new());
 
-/// Holds one pending claim for as long as its `try_apply` runs, also when that call is dropped. The engine locks the
-/// store for one program, so a stored claim that is not held here is left from an earlier start, of any version, or
-/// from a dropped call: nobody will finish it.
-struct RunningClaim(String);
+/// Marks one pending claim as made by this program start. The engine locks the store for one program, so a stored claim
+/// that is not listed is left from an earlier start, of any version: nobody will finish it. A claim stays listed for
+/// the lease after its call was dropped, because a write of that call may still be with the engine.
+struct ClaimOfThisStart(String);
 
-impl RunningClaim {
-    fn all() -> MutexGuard<'static, BTreeSet<String>> {
-        RUNNING_CLAIMS.lock().unwrap_or_else(PoisonError::into_inner)
+impl ClaimOfThisStart {
+    fn all() -> MutexGuard<'static, BTreeMap<String, Option<Instant>>> {
+        CLAIMS_OF_THIS_START.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Held before the claim is stored, so a stored claim that still runs is always found.
-    fn hold(pending_kind: String) -> Self {
-        Self::all().insert(pending_kind.clone());
+    /// Listed before the claim is stored, so a stored claim of this start is always found.
+    fn list(pending_kind: String) -> Self {
+        let lease = Duration::from_secs(PENDING_CLAIM_LEASE_SECONDS.unsigned_abs());
+        let mut all = Self::all();
+        all.retain(|_, ended| ended.map_or(true, |ended| ended.elapsed() <= lease));
+        all.insert(pending_kind.clone(), None);
         Self(pending_kind)
     }
 
-    fn is_held(pending_kind: &str) -> bool {
-        Self::all().contains(pending_kind)
+    fn is_listed(pending_kind: &str) -> bool {
+        Self::all().contains_key(pending_kind)
     }
 }
 
-impl Drop for RunningClaim {
+impl Drop for ClaimOfThisStart {
     fn drop(&mut self) {
-        Self::all().remove(&self.0);
+        Self::all().insert(std::mem::take(&mut self.0), Some(Instant::now()));
     }
 }
 
@@ -315,8 +319,8 @@ impl IdempotencyLedger {
     /// Rust side effect cannot be held inside an embedded-store transaction, so
     /// this implementation persists an explicit tokenized pending claim. Live
     /// claims fail as pending instead of pretending the effect was applied;
-    /// a claim whose holder no longer runs, left by a crash or a dropped call,
-    /// is taken over at once, and any claim after the bounded lease. Only a successful `op` transitions the row to the
+    /// a claim left by an earlier program start is taken over at once, and any
+    /// claim after the bounded lease. Only a successful `op` transitions the row to the
     /// canonical applied key. This restores crash/reopen at-least-once recovery
     /// without allowing two live appliers to run the same effect concurrently.
     async fn try_apply_surreal<F, Fut>(
@@ -335,7 +339,7 @@ impl IdempotencyLedger {
         let event_seq = key.event_seq;
         let claim_token = Uuid::now_v7();
         let pending_kind = pending_storage_kind(&side_effect_storage_key, claim_token);
-        let _running = RunningClaim::hold(pending_kind.clone());
+        let _claim = ClaimOfThisStart::list(pending_kind.clone());
         let mut ended_kind = None;
         let claim_outcome = loop {
             let bindings = ClaimBindings {
@@ -357,7 +361,7 @@ impl IdempotencyLedger {
             match outcome {
                 // The statement takes over exactly this claim. If another call was faster, it answers with the claim
                 // of that call.
-                Some(found) if found.starts_with(PENDING_KIND_PREFIX) && !RunningClaim::is_held(&found) => {
+                Some(found) if found.starts_with(PENDING_KIND_PREFIX) && !ClaimOfThisStart::is_listed(&found) => {
                     ended_kind = Some(found);
                 }
                 outcome => break outcome,
@@ -455,7 +459,7 @@ impl IdempotencyLedger {
             }
             Err(e) => {
                 // Release only this invocation's pending token. If release
-                // fails, the pending claim remains visible and the next call takes it over;
+                // fails, the pending lease remains visible and recoverable;
                 // it is never misreported as AlreadyApplied.
                 let applied_kind = key.side_effect_storage_key();
                 let release_pending_kind = pending_storage_kind(&applied_kind, claim_token);
@@ -480,7 +484,7 @@ impl IdempotencyLedger {
                     tracing::error!(
                         target: "session_checkpoint_idempotency",
                         error = %release_error,
-                        "failed to release pending idempotency claim after op failure; the next call takes the claim over"
+                        "failed to release pending idempotency claim after op failure; retry remains recoverable after the lease"
                     );
                     return Ok(ApplyOutcome::Failed {
                         error: format!("{e}; pending claim release failed: {release_error}"),
@@ -660,10 +664,10 @@ mod tests {
         );
     }
 
-    /// A second call does not act while the first one runs. When the first one is dropped, the next call takes its claim
-    /// at once. Red without the change: that call still answers `Pending`.
+    /// A second call does not act while the first one runs, nor right after the first one is dropped: a write of it may
+    /// still be with the engine. After the lease the claim is taken over. Red if a dropped call gives its claim back.
     #[tokio::test]
-    async fn running_surreal_claim_is_protected_and_a_dropped_one_is_taken_over_at_once() {
+    async fn surreal_claim_of_this_start_is_protected_until_its_lease_runs_out() {
         let directory = tempfile::tempdir().expect("temporary idempotency root");
         let storage = open(&directory.path().join("store")).await;
         let ledger = Arc::new(IdempotencyLedger::new(storage.clone()));
@@ -691,17 +695,43 @@ mod tests {
             runs.fetch_add(1, Ordering::SeqCst);
             Ok(())
         };
-        let refused = ledger.try_apply(key.clone(), act).await;
-        assert!(
-            matches!(&refused, Err(IdempotencyLedgerError::Pending { record_id }) if *record_id == key.ledger_record_id()),
-            "{refused:?}"
-        );
-        assert_eq!(runs.load(Ordering::SeqCst), 0);
+        let mut first = Some(first);
+        for case in ["the first call runs", "the first call is dropped"] {
+            let refused = ledger.try_apply(key.clone(), act).await;
+            assert!(
+                matches!(&refused, Err(IdempotencyLedgerError::Pending { record_id }) if *record_id == key.ledger_record_id()),
+                "{case}: {refused:?}"
+            );
+            assert_eq!(runs.load(Ordering::SeqCst), 0, "{case}");
+            if let Some(first) = first.take() {
+                first.abort();
+                assert!(first.await.expect_err("the first call is dropped").is_cancelled());
+            }
+        }
 
-        first.abort();
-        assert!(first.await.expect_err("the first call is dropped").is_cancelled());
+        // The lease runs from the stored time; the test sets it back instead of waiting.
+        #[derive(SurrealValue)]
+        struct LeaseBindings {
+            record: RecordId,
+            stored_at: DateTime<Utc>,
+        }
+        let lease = LeaseBindings {
+            record: RecordId::new(IDEMPOTENCY_LEDGER_TABLE, key.ledger_record_id()),
+            stored_at: Utc::now() - chrono::Duration::seconds(PENDING_CLAIM_LEASE_SECONDS + 1),
+        };
+        let changed = storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .execute_returning("UPDATE $record SET applied_at_utc = $stored_at RETURN AFTER;", lease)
+                        .await
+                })
+            })
+            .await
+            .expect("let the lease run out");
+        assert_eq!(changed, 1);
         assert_eq!(
-            ledger.try_apply(key.clone(), act).await.expect("the claim is free"),
+            ledger.try_apply(key.clone(), act).await.expect("the lease has run out"),
             ApplyOutcome::Applied
         );
         assert_eq!(ledger.try_apply(key, act).await.unwrap(), ApplyOutcome::AlreadyApplied);

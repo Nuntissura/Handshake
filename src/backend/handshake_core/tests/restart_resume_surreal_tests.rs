@@ -718,10 +718,10 @@ async fn startup_runner_takes_over_the_fresh_claim_of_an_earlier_start() {
     harness.close().await;
 }
 
-/// Two passes in one start do not both act: while the claim of one is held, the other stores no operator request. A
-/// dropped pass gives its claim back. Red without the change: the last pass fails as the one before.
+/// Two passes in one start do not both act: while the claim of one is held, and right after that pass is dropped, the
+/// other stores no operator request. After the lease the next pass acts once.
 #[tokio::test]
-async fn startup_runner_leaves_a_claim_of_this_start_until_its_holder_is_dropped() {
+async fn startup_runner_leaves_a_claim_of_this_start_until_its_lease_runs_out() {
     use handshake_core::{
         process_ledger::restart_resume::RestartResumeRuntimeError,
         session_checkpoint::{IdempotencyLedger, IdempotencyLedgerError},
@@ -759,15 +759,27 @@ async fn startup_runner_leaves_a_claim_of_this_start_until_its_holder_is_dropped
     entered_rx.await.expect("the first pass holds the claim");
 
     let runner = harness.restart_runner().await;
-    let refused = runner.run().await.expect_err("the claim is held by this start");
-    assert!(
-        matches!(refused, RestartResumeRuntimeError::Idempotency(IdempotencyLedgerError::Pending { .. })),
-        "{refused}"
-    );
-    assert_eq!((count(&storage, THREADS).await, count(&storage, MESSAGES).await), (vec![0], vec![0]));
+    let mut holder = Some(holder);
+    for case in ["the first pass runs", "the first pass is dropped"] {
+        let refused = runner.run().await.expect_err("the claim belongs to this start");
+        assert!(
+            matches!(refused, RestartResumeRuntimeError::Idempotency(IdempotencyLedgerError::Pending { .. })),
+            "{case}: {refused}"
+        );
+        assert_eq!((count(&storage, THREADS).await, count(&storage, MESSAGES).await), (vec![0], vec![0]), "{case}");
+        if let Some(holder) = holder.take() {
+            holder.abort();
+            assert!(holder.await.expect_err("the first pass is dropped").is_cancelled());
+        }
+    }
 
-    holder.abort();
-    assert!(holder.await.expect_err("the first pass is dropped").is_cancelled());
+    // The lease of 30 seconds runs from the stored time; the test sets it back instead of waiting.
+    execute(
+        &storage,
+        "UPDATE kernel_idempotency_ledger SET applied_at_utc = time::now() - 31s;",
+        NoBindings {},
+    )
+    .await;
     let report = runner.run().await.expect("the next pass takes the claim");
     assert_eq!(report.operator_decision_requests.len(), 1);
     assert_eq!((count(&storage, THREADS).await, count(&storage, MESSAGES).await), (vec![1], vec![1]));
