@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::ids::SpawnRequest;
+use super::ids::{ByokCloudProvider, SpawnRequest};
 use super::model_lane::{
     routing_expected_outbox_status,
     ModelLanePromotionDecisionRecord, ModelLanePromotionOutcome, ModelLaneRunRecord,
@@ -20,6 +20,7 @@ use super::routing::{
 use crate::kernel::{
     context_bundle::canonical_json_bytes, KernelActor, KernelEventType, NewKernelEvent,
 };
+use crate::model_runtime::{cloud::access_config::CliBridgeProvider, ProviderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -511,7 +512,9 @@ impl ModelLaneRoutingExecutionStore {
         }
         Ok(())
     }
-    pub(crate) async fn claim_ready(&self, id: &str, launches: &[ModelLaneRoutingStageLaunch]) -> Result<Vec<ModelLaneRoutingStageClaim>, String> {
+    /// Claims every ready stage. Also tells whether the selecting decision names the models of its plan. Then every
+    /// launch had to ask for the model that is named for it.
+    pub(crate) async fn claim_ready(&self, id: &str, launches: &[ModelLaneRoutingStageLaunch]) -> Result<(Vec<ModelLaneRoutingStageClaim>, bool), String> {
         let owner = self.clone(); let id = id.to_owned(); let launches = launches.to_vec();
         self.model_lane_store.with_routing_transition(id.clone(), false, move || async move {
             owner.claim_ready_source(&id, &launches).await.map_err(super::model_lane::ModelLaneError::InvalidInput)
@@ -522,16 +525,29 @@ impl ModelLaneRoutingExecutionStore {
         &self,
         id: &str,
         launches: &[ModelLaneRoutingStageLaunch],
-    ) -> Result<Vec<ModelLaneRoutingStageClaim>, String> {
+    ) -> Result<(Vec<ModelLaneRoutingStageClaim>, bool), String> {
         let mut x = self
             .snapshot(id)
             .await?
             .ok_or("unknown routing execution")?;
         check_launches(&x, launches)?;
+        let decision = self
+            .model_lane_store
+            .routing_selecting_decision(&x.run_id, &x.selecting_decision_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let models = planned_stage_models(
+            &ModelLaneRoutingGraph::for_policy(decision.routing_policy),
+            &decision.diagnostic_payload,
+        )?;
+        if let Some(models) = &models {
+            check_stage_models(models, launches)?;
+        }
+        let plan_names_models = models.is_some();
         let mut cs = Vec::new();
         // A stage that failed before the cancel would still make its successor ready.
         if has_ended_without_result(&x) {
-            return Ok(cs);
+            return Ok((cs, plan_names_models));
         }
         for v in stage_views(&x.canonical_graph)? {
             if !is_ready(&v, &x.stages) {
@@ -575,7 +591,7 @@ impl ModelLaneRoutingExecutionStore {
                 .map_err(|e| e.to_string())?;
             cs.push(c)
         }
-        Ok(cs)
+        Ok((cs, plan_names_models))
     }
     pub(crate) async fn record_transition(&self, c: &ModelLaneRoutingStageClaim, s: ModelLaneRoutingStageStateKind, i: Option<String>, d: Option<String>) -> Result<ModelLaneRoutingExecutionState, String> {
         let owner = self.clone(); let c = c.clone();
@@ -1603,6 +1619,144 @@ fn check_launches(
     }
     Ok(())
 }
+
+/// The key of the diagnostic payload of a selecting decision that names the model of every model stage, by stage id.
+const STAGE_MODELS: &str = "routing_stage_models";
+
+/// The model that a selecting decision names for a stage, or that a launch asks for. The model id of the launch
+/// plan does not tell: it is only the identity of the planned session. A local model is known by its artifact,
+/// because the catalog gives it a new id at every start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum RoutingStageModel {
+    Local {
+        artifact_sha256: String,
+    },
+    OfficialCli {
+        official_cli_provider: String,
+        model: String,
+    },
+    Byok {
+        byok_provider: ByokCloudProvider,
+        model: String,
+    },
+}
+
+impl RoutingStageModel {
+    /// The model that `request` starts. `None` when the request does not name it completely.
+    pub(crate) fn of_request(request: &SpawnRequest) -> Option<Self> {
+        match request.provider.unwrap_or(ProviderKind::Local) {
+            ProviderKind::Local => Some(Self::Local {
+                artifact_sha256: request.model_artifact_sha256.clone()?,
+            }),
+            ProviderKind::OfficialCli => Some(Self::OfficialCli {
+                official_cli_provider: request.official_cli_provider.clone()?,
+                model: request.cloud_model_name.clone()?,
+            }),
+            ProviderKind::ByokCloud => Some(Self::Byok {
+                byok_provider: request.byok_cloud_provider?,
+                model: request.cloud_model_name.clone()?,
+            }),
+            ProviderKind::ExternalCompat => None,
+        }
+    }
+
+    /// The form that a selecting decision stores, for an error or a stage detail.
+    pub(crate) fn describe(model: Option<&Self>) -> String {
+        model
+            .and_then(|model| serde_json::to_string(model).ok())
+            .unwrap_or_else(|| "an unknown model".into())
+    }
+
+    fn can_run(&self, target: ModelLaneRoutingDispatchTarget) -> bool {
+        let is_name = |name: &str| !name.is_empty() && name.trim() == name;
+        match (target, self) {
+            (ModelLaneRoutingDispatchTarget::LocalModel, Self::Local { artifact_sha256 }) => {
+                artifact_sha256.len() == 64
+                    && artifact_sha256
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            }
+            (
+                ModelLaneRoutingDispatchTarget::CloudModel,
+                Self::OfficialCli {
+                    official_cli_provider,
+                    model,
+                },
+            ) => CliBridgeProvider::from_id(official_cli_provider).is_some() && is_name(model),
+            (ModelLaneRoutingDispatchTarget::CloudModel, Self::Byok { model, .. }) => is_name(model),
+            _ => false,
+        }
+    }
+}
+
+/// The models that a selecting decision names for the model stages of `graph`. `None` when its payload has no such
+/// key. Otherwise the key must hold exactly one readable entry for each model stage and nothing else.
+pub(crate) fn planned_stage_models(
+    graph: &ModelLaneRoutingGraph,
+    diagnostic_payload: &Value,
+) -> Result<Option<BTreeMap<String, RoutingStageModel>>, String> {
+    let Some(named) = diagnostic_payload.get(STAGE_MODELS) else {
+        return Ok(None);
+    };
+    let named = named
+        .as_object()
+        .ok_or_else(|| format!("{STAGE_MODELS} is not an object"))?;
+    let mut models = BTreeMap::new();
+    for stage in &graph.stages {
+        if !matches!(
+            stage.target,
+            ModelLaneRoutingDispatchTarget::LocalModel | ModelLaneRoutingDispatchTarget::CloudModel
+        ) {
+            continue;
+        }
+        let model = named
+            .get(&stage.stage_id)
+            // Without this a list with the values in order would be read too.
+            .filter(|entry| entry.is_object())
+            .and_then(|entry| RoutingStageModel::deserialize(entry).ok())
+            .filter(|model| model.can_run(stage.target))
+            .ok_or_else(|| {
+                format!(
+                    "{STAGE_MODELS} has no readable entry for model stage {}",
+                    stage.stage_id
+                )
+            })?;
+        models.insert(stage.stage_id.clone(), model);
+    }
+    if let Some(other) = named.keys().find(|stage_id| !models.contains_key(*stage_id)) {
+        return Err(format!(
+            "{STAGE_MODELS} names {other}, which is no model stage of the plan"
+        ));
+    }
+    Ok(Some(models))
+}
+
+/// Compares every given launch of a model stage, also of one that has ended or is not ready yet.
+fn check_stage_models(
+    models: &BTreeMap<String, RoutingStageModel>,
+    launches: &[ModelLaneRoutingStageLaunch],
+) -> Result<(), String> {
+    for launch in launches {
+        let Some(planned) = models.get(&launch.stage_id) else {
+            continue;
+        };
+        let chosen = launch
+            .request
+            .as_ref()
+            .and_then(RoutingStageModel::of_request);
+        if chosen.as_ref() != Some(planned) {
+            return Err(format!(
+                "routing stage {} would launch {}, but its selecting decision names {}",
+                launch.stage_id,
+                RoutingStageModel::describe(chosen.as_ref()),
+                RoutingStageModel::describe(Some(planned)),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn stage(
     x: &ModelLaneRoutingExecutionState,
     v: &StageView,
@@ -2751,6 +2905,169 @@ mod cancel_step_tests {
             let before = ended.clone();
             assert!(next_cancel_step(&mut ended, "operator").is_none());
             assert_eq!(ended, before);
+        }
+    }
+}
+
+#[cfg(test)]
+mod stage_model_tests {
+    use super::super::ids::ModelInstanceId;
+    use super::super::routing::ModelLaneRoutingPolicy;
+    use super::*;
+    use crate::model_runtime::{registry::RuntimeBinding, ModelId};
+
+    const LOCAL: &str = "debate-local";
+    const CLOUD: &str = "debate-cloud";
+
+    fn planned(payload: &Value) -> Result<Option<BTreeMap<String, RoutingStageModel>>, String> {
+        planned_stage_models(
+            &ModelLaneRoutingGraph::for_policy(ModelLaneRoutingPolicy::ParallelDebate),
+            payload,
+        )
+    }
+
+    fn request() -> SpawnRequest {
+        SpawnRequest::new(
+            ModelInstanceId::new(ModelId::new_v7(), 1),
+            RuntimeBinding::Candle,
+            "owner",
+            "coordinator",
+        )
+    }
+
+    fn launch(stage_id: &str, request: SpawnRequest) -> ModelLaneRoutingStageLaunch {
+        ModelLaneRoutingStageLaunch {
+            stage_id: stage_id.into(),
+            expected_run_id: "run".into(),
+            expected_lane_id: format!("lane-{stage_id}"),
+            expected_model_id: request.instance_id.model_id.to_string(),
+            expected_provider: request.provider,
+            request: Some(request),
+            generate_request: None,
+            authority_lane_id: None,
+        }
+    }
+
+    #[test]
+    fn a_launch_must_ask_for_the_model_that_its_decision_names() {
+        let (hash, other_hash) = ("a1".repeat(32), "b2".repeat(32));
+        let local = |hash: &str| request().with_local_artifact("model.gguf", hash);
+        let cli = |provider: &str, model: &str| {
+            request()
+                .with_cloud_provider(ProviderKind::OfficialCli, model)
+                .with_official_cli_provider(provider)
+        };
+        let byok = |provider, model: &str| {
+            request()
+                .with_cloud_provider(ProviderKind::ByokCloud, model)
+                .with_byok_cloud_provider(provider)
+        };
+        let models = |cloud: Value| {
+            planned(&json!({ "routing_stage_models": {
+                "debate-local": { "artifact_sha256": hash }, "debate-cloud": cloud } }))
+            .expect("a readable plan")
+            .expect("a plan that names its models")
+        };
+        let by_cli = models(json!({ "official_cli_provider": "codex", "model": "model-a" }));
+        let by_key = models(json!({ "byok_provider": "openai", "model": "model-a" }));
+
+        // Every request has a new model id, so only the artifact, the provider and the name count.
+        for (name, plan, stage_id, request, same) in [
+            ("local", &by_cli, LOCAL, local(&hash), true),
+            ("another artifact", &by_cli, LOCAL, local(&other_hash), false),
+            ("no artifact", &by_cli, LOCAL, request(), false),
+            ("CLI", &by_cli, CLOUD, cli("codex", "model-a"), true),
+            ("another CLI model", &by_cli, CLOUD, cli("codex", "model-b"), false),
+            ("another CLI", &by_cli, CLOUD, cli("claude_code", "model-a"), false),
+            (
+                "an unnamed CLI",
+                &by_cli,
+                CLOUD,
+                request().with_cloud_provider(ProviderKind::OfficialCli, "model-a"),
+                false,
+            ),
+            ("BYOK for CLI", &by_cli, CLOUD, byok(ByokCloudProvider::OpenAi, "model-a"), false),
+            ("BYOK", &by_key, CLOUD, byok(ByokCloudProvider::OpenAi, "model-a"), true),
+            ("another BYOK model", &by_key, CLOUD, byok(ByokCloudProvider::OpenAi, "model-b"), false),
+            ("another key", &by_key, CLOUD, byok(ByokCloudProvider::Anthropic, "model-a"), false),
+            (
+                "an unnamed key",
+                &by_key,
+                CLOUD,
+                request().with_cloud_provider(ProviderKind::ByokCloud, "model-a"),
+                false,
+            ),
+            ("CLI for BYOK", &by_key, CLOUD, cli("codex", "model-a"), false),
+        ] {
+            let checked = check_stage_models(plan, &[launch(stage_id, request)]);
+            assert_eq!(checked.is_ok(), same, "{name}: {checked:?}");
+        }
+
+        // A wrong launch is found behind a right one, and the refusal names both models.
+        let refused = check_stage_models(
+            &by_cli,
+            &[launch(LOCAL, local(&hash)), launch(CLOUD, cli("codex", "model-b"))],
+        );
+        assert_eq!(
+            refused,
+            Err(concat!(
+                "routing stage debate-cloud would launch ",
+                r#"{"official_cli_provider":"codex","model":"model-b"}, but its selecting decision names "#,
+                r#"{"official_cli_provider":"codex","model":"model-a"}"#
+            )
+            .to_owned())
+        );
+    }
+
+    #[test]
+    fn a_decision_names_each_model_stage_once_or_has_no_key_at_all() {
+        assert_eq!(planned(&json!({})), Ok(None));
+        assert_eq!(planned(&json!({ "cloud_consent_receipt_ref": "consent" })), Ok(None));
+
+        let local = json!({ "artifact_sha256": "a1".repeat(32) });
+        let cloud = json!({ "official_cli_provider": "claude_code", "model": "model-a" });
+        let named = |models: Value| planned(&json!({ "routing_stage_models": models }));
+        let both = |local: &Value, cloud: &Value| named(json!({ "debate-local": local, "debate-cloud": cloud }));
+        assert_eq!(both(&local, &cloud).expect("readable").expect("named").len(), 2);
+        assert!(both(&local, &json!({ "byok_provider": "anthropic", "model": "model-a" })).is_ok());
+
+        for (name, models) in [
+            ("null", Value::Null),
+            ("text", json!("model-a")),
+            ("list", json!([local, cloud])),
+            ("empty", json!({})),
+            ("no cloud stage", json!({ "debate-local": local })),
+            ("no local stage", json!({ "debate-cloud": cloud })),
+            ("the join", json!({ "debate-local": local, "debate-cloud": cloud, "debate-join": cloud })),
+            ("an unknown stage", json!({ "debate-local": local, "debate-cloud": cloud, "other": local })),
+        ] {
+            assert!(named(models).is_err(), "{name}");
+        }
+        for (name, entry) in [
+            ("null", Value::Null),
+            ("a cloud model", cloud.clone()),
+            ("a list", json!(["a1".repeat(32)])),
+            ("a short hash", json!({ "artifact_sha256": "a1" })),
+            ("an upper-case hash", json!({ "artifact_sha256": "A1".repeat(32) })),
+            ("no hash", json!({ "artifact_sha256": null })),
+            ("another field", json!({ "artifact_sha256": "a1".repeat(32), "model": "model-a" })),
+        ] {
+            assert!(both(&entry, &cloud).is_err(), "local stage: {name}");
+        }
+        for (name, entry) in [
+            ("a local model", local.clone()),
+            ("an unknown CLI", json!({ "official_cli_provider": "gemini", "model": "model-a" })),
+            ("an unknown key", json!({ "byok_provider": "gemini", "model": "model-a" })),
+            ("no model", json!({ "official_cli_provider": "codex" })),
+            ("an empty model", json!({ "official_cli_provider": "codex", "model": "" })),
+            ("a padded model", json!({ "byok_provider": "openai", "model": " model-a" })),
+            ("no provider", json!({ "model": "model-a" })),
+            (
+                "two providers",
+                json!({ "official_cli_provider": "codex", "byok_provider": "openai", "model": "model-a" }),
+            ),
+        ] {
+            assert!(both(&local, &entry).is_err(), "cloud stage: {name}");
         }
     }
 }

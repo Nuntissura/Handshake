@@ -3019,6 +3019,19 @@ mod stage_launch {
             if let Some(consent) = &consent {
                 candidate.diagnostic_payload["cloud_consent_receipt_ref"] = consent.as_str().into();
             }
+            // One entry for each model stage, also for one that is never launched. `request` asks for the same models.
+            candidate.diagnostic_payload["routing_stage_models"] = graph.stages.iter().filter_map(|stage| {
+                let named = match stage.target {
+                    ModelLaneRoutingDispatchTarget::LocalModel =>
+                        json!({ "artifact_sha256": hex::encode(artifact_sha256(&model_id)) }),
+                    ModelLaneRoutingDispatchTarget::CloudModel if byok =>
+                        json!({ "byok_provider": "openai", "model": "never-called-model" }),
+                    ModelLaneRoutingDispatchTarget::CloudModel =>
+                        json!({ "official_cli_provider": "codex", "model": "in-process-model" }),
+                    _ => return None,
+                };
+                Some((stage.stage_id.clone(), named))
+            }).collect::<serde_json::Map<String, Value>>().into();
             if let Some(approver) = approver {
                 let receipt = operator_approval(authority, approver, &run, &artifact, &candidate).await;
                 candidate.diagnostic_payload["operator_authority_ref"] = receipt.as_str().into();
@@ -3153,7 +3166,7 @@ mod stage_launch {
             let (ledger, writer) = LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink),
                 LedgerBatcherConfig::default());
             let probe = Arc::new(Probe::default());
-            let catalog = local_catalog([model, second_model]);
+            let catalog = local_catalog([model, second_model].map(|model| (model, artifact_sha256(&model.to_string()))));
             let (coordinator, service, router) = Self::mount(&authority, bootstrap, &store, &catalog,
                 LocalFactory { ledger: ledger.clone(), scope: process_scope.clone(), end, probe: probe.clone() });
             let seeded = SeededRouting { isolated, authority, store, run: plan.run.clone(),
@@ -3400,6 +3413,49 @@ mod stage_launch {
             signed_in(&self.seeded.authority, ResourceAction::Update, async {
                 Ok(Box::pin(self.service.recover_routing_lifecycle(self.plan.request.clone())).await)
             }).await.expect("authorize the recovery").expect_err("the recovery fails").to_string()
+        }
+        /// The model selection of the requested stage.
+        fn selection_mut(&mut self, stage_id: &str) -> &mut OperatorChatSelection {
+            self.plan.request.stages.iter_mut().find(|stage| stage.stage_id == stage_id)
+                .and_then(|stage| stage.selection.as_mut()).expect("the model selection of the stage")
+        }
+        /// Selects the same plan by another decision, with `models` as its `routing_stage_models`.
+        async fn select_again(&mut self, models: Option<Value>) {
+            let mut changed = self.plan.selection.inner.clone();
+            changed.decision_id.push_str("-again");
+            changed.idempotency_key.push_str("-again");
+            let diagnostics = changed.diagnostic_payload.as_object_mut().expect("the diagnostics of the decision");
+            assert!(diagnostics.remove("routing_stage_models").is_some(), "the first decision names its models");
+            if let Some(models) = models { diagnostics.insert("routing_stage_models".into(), models); }
+            let selection = self.seeded.authority.seed_selecting_decision(changed).await;
+            self.plan.request.selecting_decision_id = selection.decision_id.clone();
+            self.plan.selection = selection.clone();
+            self.seeded.selection = selection;
+        }
+        /// A recovery that asks for one of `models` (stage, model and CLI provider) claims nothing, starts nothing and
+        /// leaves the stored execution with its revision as it is.
+        async fn assert_other_models_refused(&mut self, models: &[(&str, &str, Option<&str>)]) {
+            let (planned, before) = (self.plan.request.stages.clone(), self.seeded.snapshot().await);
+            assert!(before.is_some(), "the execution is stored");
+            let loads = self.probe.instances.lock().expect("instance probe").len();
+            for &(stage_id, model, cli) in models {
+                let selection = self.selection_mut(stage_id);
+                selection.model_id = model.into();
+                selection.cli_provider = cli.map(Into::into);
+                let error = self.recovery_error().await;
+                assert!(error.contains(&format!("routing stage {stage_id} would launch ")), "{model} {cli:?}: {error}");
+                assert_eq!(self.seeded.snapshot().await, before, "{stage_id}: {model} {cli:?}");
+                assert_eq!(self.probe.instances.lock().expect("instance probe").len(), loads, "no call of the factory");
+                assert_eq!(self.coordinator.live_session_count(), 0);
+                self.plan.request.stages = planned.clone();
+            }
+        }
+        /// What the launch intent of `stage_id`, stored as `revision`, says about the model.
+        async fn launched_model(&self, stage_id: &str, revision: u64) -> String {
+            let recorded = self.recorded_execution(revision).await;
+            let detail = recorded["stages"][stage_id]["detail"].as_str().expect("the detail of the launch");
+            assert!(detail.starts_with("launch_intent "), "{detail}");
+            detail.split_once(" uses=").expect("the launch names its model").1.to_owned()
         }
         /// Cancels the running execution `left`, whose stages have all ended. Only the execution changes. Nothing
         /// starts later. Returns what is stored.
@@ -3746,13 +3802,17 @@ mod stage_launch {
         lane
     }
 
-    fn local_catalog(models: [ModelId; 2]) -> Arc<ModelCatalog> {
+    /// The artifact of the model that a test registers as `model_id`.
+    fn artifact_sha256(model_id: &str) -> [u8; 32] { Sha256::digest(model_id.as_bytes()).into() }
+
+    /// Each model with the hash of its artifact.
+    fn local_catalog(models: [(ModelId, [u8; 32]); 2]) -> Arc<ModelCatalog> {
         let mut registry = ModelRegistry::default();
-        for model_id in models {
+        for (model_id, sha256) in models {
             registry.register(ModelRegistration {
                 model_id,
                 artifact_path: format!("routing-stage-launch-{model_id}.gguf").into(),
-                sha256: [42; 32],
+                sha256,
                 runtime_binding: EngineBinding::Candle,
                 declared_capabilities: ModelCapabilities::default(),
                 base_model_tag: BaseModelTag::new("Routing stage launch"),
@@ -4084,6 +4144,129 @@ mod stage_launch {
         launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Completed, 0),
             (launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Completed, 0)]).await;
         launch.assert_join_completes().await;
+        launch.finish().await;
+    }
+
+    fn local_model(model_id: &str) -> String {
+        format!(r#"{{"artifact_sha256":"{}"}}"#, hex::encode(artifact_sha256(model_id)))
+    }
+
+    /// Every launch carries the model identity of the plan, whatever model it uses. Only the artifact tells another
+    /// local model. A new start of the backend registers the same artifact under a new id.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_local_stage_starts_only_the_artifact_that_its_decision_names() {
+        let mut launch = StageLaunch::create("stage-model-local", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let (planned, other) = (launch.plan.model_id.clone(), launch.second_model.to_string());
+        launch.selection_mut(STAGE_ID).model_id = other.clone();
+        let error = launch.lifecycle_error().await;
+        assert!(error.contains(&format!("routing stage {STAGE_ID} would launch {}, but its selecting decision names {}",
+            local_model(&other), local_model(&planned))), "{error}");
+        launch.seeded.assert_revision(1, 1).await;
+        let stage = launch.stored_stage(STAGE_ID).await;
+        assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::Scheduled, 1));
+        assert!(stage.lease_owner.is_none() && stage.fencing_token.is_none(), "nothing was claimed: {stage:?}");
+        launch.assert_factory_not_called();
+
+        launch.coordinator.drain_all().await.expect("stop the first backend");
+        let (renamed, changed) = (ModelId::new_v7(), ModelId::new_v7());
+        launch.catalog = local_catalog([(renamed, artifact_sha256(&planned)), (changed, artifact_sha256(&other))]);
+        launch.start_again();
+        launch.assert_other_models_refused(&[(STAGE_ID, changed.to_string().as_str(), None)]).await;
+        launch.selection_mut(STAGE_ID).model_id = renamed.to_string();
+        let batch = launch.dispatch("recover").await;
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        // 2 claimed, 3 the launch intent.
+        assert_eq!(launch.launched_model(STAGE_ID, 3).await,
+            format!("{}; the plan names this model", local_model(&planned)));
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The first wave runs an official CLI, the second one the local model. All given launches are compared before
+    /// each wave, also that of a later stage and that of an ended one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn another_model_is_refused_before_each_wave() {
+        const PLAN: &str = "cloud-plan";
+        const EXECUTE: &str = "local-execute";
+        let policy = ModelLaneRoutingPolicy::CloudPlanLocalExecute;
+        let mut launch = StageLaunch::create("stage-model-waves", policy, End::AtOnce).await;
+        let (planned, other) = (launch.plan.model_id.clone(), launch.second_model.to_string());
+        let others = [(PLAN, "another-model", Some("codex")), (PLAN, "in-process-model", Some("claude_code")),
+            (EXECUTE, other.as_str(), None)];
+        launch.store_stage(PLAN, 1, 1, (ModelLaneRoutingStageStateKind::Scheduled, "initial", "pending", None)).await;
+        launch.assert_other_models_refused(&others).await;
+        launch.seeded.assert_revision(1, 1).await;
+
+        let first = launch.dispatch("recover").await;
+        assert_eq!(stages_of(&first), [(PLAN, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", first.dispatched);
+        assert_eq!(launch.launched_model(PLAN, 3).await,
+            r#"{"official_cli_provider":"codex","model":"in-process-model"}; the plan names this model"#);
+        launch.assert_other_models_refused(&others).await;
+        launch.seeded.assert_rows(&[("model_lane_routing_stage_attempt", 1)]).await;
+
+        let second = launch.dispatch("recover").await;
+        assert_eq!(stages_of(&second), [(EXECUTE, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", second.dispatched);
+        assert_eq!(second.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        // The claim and the launch intent follow the last revision of the first wave.
+        assert_eq!(launch.launched_model(EXECUTE, first.execution.revision + 2).await,
+            format!("{}; the plan names this model", local_model(&planned)));
+        launch.assert_lanes(2, &[(launch.plan.lane_of(PLAN), ModelLaneStatus::Completed, 0),
+            (launch.plan.lane_of(EXECUTE), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The recovery itself still ends the expired first attempt and schedules the second one. The claim is refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_retry_with_another_model_is_not_claimed() {
+        let mut launch = StageLaunch::create("stage-model-retry", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.store_revision(1).await;
+        launch.store_revision(2).await;
+        let (planned, other) = (launch.plan.model_id.clone(), launch.second_model.to_string());
+        launch.selection_mut(STAGE_ID).model_id = other.clone();
+        let error = launch.recovery_error().await;
+        assert!(error.contains(&format!("routing stage {STAGE_ID} would launch {}", local_model(&other))), "{error}");
+        // 3 compensated, 4 scheduled.
+        launch.seeded.assert_revision(4, 2).await;
+        let stage = launch.stored_stage(STAGE_ID).await;
+        assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::Scheduled, 2));
+        launch.selection_mut(STAGE_ID).model_id = planned.clone();
+        launch.assert_other_models_refused(&[(STAGE_ID, other.as_str(), None)]).await;
+
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.execution.stages[STAGE_ID].attempt, 2);
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        // 5 claimed, 6 the launch intent.
+        assert_eq!(launch.launched_model(STAGE_ID, 6).await,
+            format!("{}; the plan names this model", local_model(&planned)));
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// As every plan that was stored before `routing_stage_models`. Nothing is compared, and the launch says so.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_plan_that_names_no_model_starts_and_its_launch_says_so() {
+        let mut launch = StageLaunch::create("stage-model-unnamed", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.select_again(None).await;
+        let other = launch.second_model.to_string();
+        launch.selection_mut(STAGE_ID).model_id = other.clone();
+        let batch = launch.dispatch("lifecycle").await;
+        launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
+        assert_eq!(launch.launched_model(STAGE_ID, 3).await, format!("{}; the plan names no model", local_model(&other)));
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The decision is stored as root, so that only the claim can refuse it. The cloud stage is not ready and has no
+    /// launch, but it is a model stage.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_plan_that_leaves_out_one_model_stage_is_not_claimed() {
+        let mut launch = StageLaunch::create("stage-model-missing", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let named = launch.plan.selection.inner.diagnostic_payload["routing_stage_models"][STAGE_ID].clone();
+        launch.select_again(Some(json!({ STAGE_ID: named }))).await;
+        let error = launch.lifecycle_error().await;
+        assert!(error.contains("routing_stage_models has no readable entry for model stage cloud-escalation"), "{error}");
+        launch.seeded.assert_revision(1, 1).await;
+        launch.assert_factory_not_called();
         launch.finish().await;
     }
 

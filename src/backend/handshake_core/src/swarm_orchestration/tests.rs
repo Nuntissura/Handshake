@@ -6247,6 +6247,11 @@ mod stage_enrollment {
         /// Returns the decision, the authority and the context.
         async fn select_routing(&self, policy: ModelLaneRoutingPolicy, cloud: Option<&NewModelLane>)
             -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
+            self.select_routing_naming(policy, cloud, None).await
+        }
+        /// With `models` as the `routing_stage_models` of the decision.
+        async fn select_routing_naming(&self, policy: ModelLaneRoutingPolicy, cloud: Option<&NewModelLane>, models: Option<Value>)
+            -> (String, ModelLaneRoutingAuthority, ModelLaneRoutingExecutionContext) {
             let run = &self.run;
             let lane = self.records().1;
             let locus = run.locus_binding.clone().expect("run locus");
@@ -6309,10 +6314,11 @@ mod stage_enrollment {
             let consent = (policy == ModelLaneRoutingPolicy::ParallelDebate)
                 .then(|| cloud.and_then(|cloud| cloud.consent_receipt_ref.clone())
                     .unwrap_or_else(|| format!("cloud-consent-receipt://never-used/{}", run.run_id)));
-            let diagnostics = match &consent {
+            let mut diagnostics = match &consent {
                 Some(consent) => json!({ "cloud_consent_receipt_ref": consent }),
                 None => json!({}),
             };
+            if let Some(models) = models { diagnostics["routing_stage_models"] = models; }
             let decision: NewModelLanePromotionDecision = serde_json::from_value(json!({
                 "decision_id": format!("select-{}", run.run_id), "run_id": &run.run_id, "trace_id": &run.trace_id,
                 "decision_span_id": format!("span-select-{}", run.run_id), "linked_span_contexts": [&run.trace_id],
@@ -6430,7 +6436,7 @@ mod stage_enrollment {
         assert_eq!(enrollment.stored(RECEIPTS[1], &["state", "lease_owner"]).await, [[json!("scheduled"), Value::Null]]);
         assert_eq!(enrollment.stored(RECEIPTS[2], &["status", "lease_owner"]).await, [[json!("pending"), Value::Null]]);
 
-        let claims = signed_in(&enrollment.authority, ResourceAction::Update, async {
+        let (claims, _) = signed_in(&enrollment.authority, ResourceAction::Update, async {
             executor.claim_ready("routing-claim", &[]).await.map_err(ModelLaneError::InvalidInput)
         }).await.expect("claim the first stage under Update");
         assert_eq!(claims.len(), 1);
@@ -6450,6 +6456,52 @@ mod stage_enrollment {
             assert_eq!(enrollment.stored(table, &["event_ledger_seq"]).await, [[json!(receipts.iter().max())]], "{table}");
         }
         enrollment.cleanup().await;
+    }
+
+    /// A claim inside a routing transition takes the guarded sources of that transition, which carry the selecting
+    /// decision, and reads the named models with them.
+    #[tokio::test]
+    async fn a_claim_inside_a_transition_reads_the_named_models_with_its_guarded_sources() {
+        const EXECUTION: &str = "guarded-claim";
+        let local = json!({ "artifact_sha256": "a1".repeat(32) });
+        let cloud = json!({ "official_cli_provider": "codex", "model": "never-launched-model" });
+        for (label, models, named) in [
+            ("routing-guarded-none", None, Ok(false)),
+            ("routing-guarded-named", Some(json!({ "debate-local": &local, "debate-cloud": &cloud })), Ok(true)),
+            ("routing-guarded-missing", Some(json!({ "debate-local": &local })),
+                Err("routing_stage_models has no readable entry for model stage debate-cloud")),
+        ] {
+            let enrollment = Enrollment::create(label).await;
+            let (decision, authority, context) =
+                enrollment.select_routing_naming(ModelLaneRoutingPolicy::ParallelDebate, None, models).await;
+            let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "worker-a", 600_000);
+            signed_in(&enrollment.authority, ResourceAction::Create, async {
+                executor.begin_execution(EXECUTION, &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
+            }).await.expect("create the execution under Create");
+            let claimed = signed_in(&enrollment.authority, ResourceAction::Update,
+                Box::pin(enrollment.store.with_routing_transition(EXECUTION.into(), false, move || async move {
+                    let sources = crate::storage::surreal::resource_authority::current_routing_original_sources()
+                        .expect("the sources of the transition");
+                    assert_eq!(sources.selecting_decision_id(), Some(decision.as_str()));
+                    executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)
+                }))).await;
+            let revision = match named {
+                Ok(named) => {
+                    let (claims, plan_names_models) = claimed.unwrap_or_else(|error| panic!("{label}: {error}"));
+                    assert_eq!((claims.len(), plan_names_models), (2, named), "{label}");
+                    3
+                }
+                Err(refusal) => {
+                    let error = claimed.expect_err(label).to_string();
+                    assert!(error.contains(refusal), "{label}: {error}");
+                    assert_eq!(enrollment.stored("model_lane_routing_stage_attempt", &["state", "lease_owner"]).await,
+                        [[json!("scheduled"), Value::Null]], "{label}");
+                    1
+                }
+            };
+            assert_eq!(enrollment.stored("model_lane_routing_execution", &["revision"]).await, [[json!(revision)]], "{label}");
+            enrollment.cleanup().await;
+        }
     }
 
     /// The launch of a recovery stores its lane under the Create of the login itself. No other authority
@@ -6495,7 +6547,7 @@ mod stage_enrollment {
         signed_in(&enrollment.authority, ResourceAction::Create, async {
             executor.begin_execution("two-claims", &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
         }).await.expect("create the execution under Create");
-        let claims = signed_in(&enrollment.authority, ResourceAction::Update, async {
+        let (claims, _) = signed_in(&enrollment.authority, ResourceAction::Update, async {
             executor.claim_ready("two-claims", &[]).await.map_err(ModelLaneError::InvalidInput)
         }).await.expect("claim both root stages");
         let mut stages = claims.iter().map(|claim| claim.stage_id.clone()).collect::<Vec<_>>();
@@ -6545,7 +6597,7 @@ mod stage_enrollment {
         signed_in(&enrollment.authority, ResourceAction::Create, async {
             executor.begin_execution(EXECUTION, &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
         }).await.expect("create the execution under Create");
-        let claims = signed_in(&enrollment.authority, ResourceAction::Update, async {
+        let (claims, _) = signed_in(&enrollment.authority, ResourceAction::Update, async {
             executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)
         }).await.expect("claim both root stages");
         assert_eq!(claims.len(), 2);
@@ -6573,7 +6625,7 @@ mod stage_enrollment {
         }
 
         let execution = signed_in(&enrollment.authority, ResourceAction::Update, async {
-            let claims = executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)?;
+            let (claims, _) = executor.claim_ready(EXECUTION, &[]).await.map_err(ModelLaneError::InvalidInput)?;
             assert_eq!(claims.iter().map(|claim| claim.stage_id.as_str()).collect::<Vec<_>>(), ["debate-join"]);
             executor.record_transition(&claims[0], ModelLaneRoutingStageStateKind::InFlight, None, None).await
                 .map_err(ModelLaneError::InvalidInput)?;

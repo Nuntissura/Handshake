@@ -6281,7 +6281,7 @@ impl SwarmCoordinator {
                 )));
             }
         }
-        let claims = execution_store
+        let (claims, plan_names_models) = execution_store
             .claim_ready(execution_id, &launches)
             .await
             .map_err(|err| SwarmError::LedgerFailed(format!("routing claim failed: {err}")))?;
@@ -6867,9 +6867,20 @@ impl SwarmCoordinator {
                     &claim,
                     ModelLaneRoutingStageStateKind::InFlight,
                     Some(request.instance_id.to_string()),
+                    // `model` is the identity of the planned session, `uses` the model that this launch starts.
                     Some(format!(
-                        "launch_intent provider={:?} model={} run={}",
-                        request.provider, request.instance_id.model_id, contract_run_id
+                        "launch_intent provider={:?} model={} run={} uses={}; {}",
+                        request.provider,
+                        request.instance_id.model_id,
+                        contract_run_id,
+                        super::routing_execution::RoutingStageModel::describe(
+                            super::routing_execution::RoutingStageModel::of_request(&request).as_ref()
+                        ),
+                        if plan_names_models {
+                            "the plan names this model"
+                        } else {
+                            "the plan names no model"
+                        }
                     )),
                 )
                 .await;

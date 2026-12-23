@@ -11343,6 +11343,18 @@ fn validate_stored_event_link(
             }
         }
     }
+    if kind == ModelLaneRecordKind::PromotionDecision {
+        let parse = |json: &str| serde_json::from_str::<Value>(json).map_err(|_|
+            SurrealStorageError::InvalidModelLaneRecord { reason: "promotion decision JSON is malformed" });
+        let payload = parse(&event.event_payload_json)?;
+        if payload.get("schema_id").and_then(Value::as_str) != Some("hsk.model_lane_promotion_decision@1")
+            || payload.get("dexterity_kernel").and_then(Value::as_str) != Some("Dexterity")
+            || payload.get("record") != Some(&parse(&record.record_json)?) {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "promotion decision receipt does not contain its exact record",
+            });
+        }
+    }
     Ok(())
 }
 
@@ -12773,6 +12785,47 @@ mod routing_provider_contract_tests {
             authenticated_session_id: "session-a".into(),
             access_space_id: "space-a".into(),
             workspace_id: "workspace-a".into(),
+        }
+    }
+
+    /// The receipt keeps its valid hash in every case, so only the comparison of the two records can tell.
+    #[test]
+    fn a_promotion_decision_must_be_the_record_of_its_receipt() {
+        let link = |stored: &Value, payload: Value| {
+            let (record_json, event_payload_json) = (stored.to_string(), payload.to_string());
+            let record = SurrealModelLaneRecord {
+                aggregate_id: "decision-a".into(), run_id: "run-a".into(), idempotency_key: "key-a".into(),
+                record_json, event_id: "event-a".into(), event_seq: 7, event_stream_version: 1, transaction_seq: 7,
+            };
+            let event = StoredEventLink {
+                event_id: "event-a".into(), event_seq: 7, event_stream_version: 1, transaction_seq: 7,
+                aggregate_id: "decision-a".into(), run_id: "run-a".into(), session_run_id: "stream-a".into(),
+                kernel_task_run_id: "run-a".into(), payload_hash: sha256_hex(event_payload_json.as_bytes()),
+                event_payload_json,
+            };
+            validate_stored_event_link(ModelLaneRecordKind::PromotionDecision, &record, &scope(), &[event])
+        };
+        let receipt = |record: &Value| json!({ "schema_id": "hsk.model_lane_promotion_decision@1",
+            "dexterity_kernel": "Dexterity", "record": record, "promotion_consumption_event_id": "event-b" });
+        let decision = |diagnostics: Value| json!({ "decision_id": "decision-a", "event_ledger_stream_id": "stream-a",
+            "diagnostic_payload": diagnostics });
+        let unnamed = decision(json!({}));
+        let named = |hash: &str| decision(json!({ "routing_stage_models": { "stage": { "artifact_sha256": hash } } }));
+
+        // A decision from before `routing_stage_models` has no such key in either record.
+        link(&unnamed, receipt(&unnamed)).expect("a decision that names no model");
+        link(&named("a"), receipt(&named("a"))).expect("a decision that names its model");
+        for (name, stored, payload) in [
+            ("another model", named("b"), receipt(&named("a"))),
+            ("the models removed", unnamed.clone(), receipt(&named("a"))),
+            ("the models added", named("a"), receipt(&unnamed)),
+            ("no record", unnamed.clone(), json!({ "schema_id": "hsk.model_lane_promotion_decision@1",
+                "dexterity_kernel": "Dexterity" })),
+            ("another schema", unnamed.clone(), json!({ "schema_id": "hsk.model_lane_message@1",
+                "dexterity_kernel": "Dexterity", "record": &unnamed })),
+        ] {
+            assert!(matches!(link(&stored, payload), Err(SurrealStorageError::InvalidModelLaneRecord { reason })
+                if reason == "promotion decision receipt does not contain its exact record"), "{name}");
         }
     }
 

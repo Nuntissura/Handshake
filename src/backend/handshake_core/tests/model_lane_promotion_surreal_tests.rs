@@ -1270,6 +1270,54 @@ async fn promotion_covers_every_routing_policy_and_denies_version_and_idempotenc
     }
 }
 
+/// The forms that count as unreadable are in `routing_execution::stage_model_tests`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promotion_stores_the_named_stage_models_and_refuses_an_incomplete_list() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let mut harness = Harness::create("stage-models").await;
+    let result = std::panic::AssertUnwindSafe(async {
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), seed_authority(&harness.store, "stage-models", true)).await;
+        let naming = |name: &str, models: serde_json::Value| {
+            let mut decision = sample_decision("stage-models", &format!("decision-{name}"), &format!("idem-{name}"),
+                seeded.proposal_version);
+            decision.routing_policy = ModelLaneRoutingPolicy::LocalFirst;
+            decision.diagnostic_payload["cloud_consent_receipt_ref"] = "consent://mt004/stage-models".into();
+            decision.diagnostic_payload["routing_stage_models"] = models;
+            decision
+        };
+        let local = json!({ "artifact_sha256": "a1".repeat(32) });
+        let models = json!({ "local-attempt": &local,
+            "cloud-escalation": { "official_cli_provider": "codex", "model": "model-a" } });
+        let stored = harness.store.record_promotion_decision(naming("complete", models.clone())).await
+            .expect("a decision that names both models");
+        assert_eq!(stored.outcome, ModelLanePromotionOutcome::Approved);
+        let replayed = harness.store.replay_promotion_decisions("run-mt004-stage-models").await.expect("replay the decision");
+        assert_eq!(replayed, vec![stored.clone()]);
+        assert_eq!(replayed[0].inner.diagnostic_payload["routing_stage_models"], models);
+
+        let inspector = harness.storage.test_inspector();
+        let events = promotion_event_count(&inspector).await;
+        let refused = harness.store.record_promotion_decision(naming("incomplete", json!({ "local-attempt": &local }))).await
+            .expect_err("a decision that leaves out the cloud stage");
+        assert!(refused.to_string().contains("routing_stage_models has no readable entry for model stage cloud-escalation"),
+            "{refused}");
+        assert_eq!(promotion_event_count(&inspector).await, events);
+        assert_eq!(harness.store.replay_promotion_decisions("run-mt004-stage-models").await.expect("replay again"),
+            vec![stored]);
+    }).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
+    if result.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: cleanup.err(),
+        }));
+    }
+}
+
 /// Ports the fenced `model_lane_promotion_pg_tests` advisory-input authority matrix
 /// (`model_lane_promotion_durably_denies_tampered_advisory_eventledger_input` and the advisory
 /// scope arm of `model_lane_exact_scope_authority_rejects_message_run_lane_and_navigation_tamper`)

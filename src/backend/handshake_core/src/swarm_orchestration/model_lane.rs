@@ -19309,9 +19309,12 @@ fn validate_promotion_decision(input: &NewModelLanePromotionDecision) -> ModelLa
         validator_authority_ref: input.validator_authority_ref.clone(),
         operator_authority_ref: input.operator_authority_ref.clone(),
     };
-    super::routing::ModelLaneRoutingGraph::for_policy(input.routing_policy)
+    let routing_graph = super::routing::ModelLaneRoutingGraph::for_policy(input.routing_policy);
+    routing_graph
         .require_authority_contract(&routing_authority)
         .map_err(|error| ModelLaneError::InvalidInput(error.to_string()))?;
+    super::routing_execution::planned_stage_models(&routing_graph, &input.diagnostic_payload)
+        .map_err(ModelLaneError::InvalidInput)?;
     let parent_span_id = require_optional_token("parent_span_id", input.parent_span_id.as_deref())?;
     if parent_span_id == input.decision_span_id {
         return Err(ModelLaneError::InvalidInput(
