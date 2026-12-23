@@ -65142,5 +65142,41 @@
       "part H and time of each step": "ad1ca30f2ac10807d in the new version of probe 25"
     },
     "no_second_run": true
+  },
+  "host_lead_20261223_core_check_7_release": {
+    "recorded_at_utc": "2026-12-23T14:22:59.749287+00:00",
+    "release": "one run of core check 7 by a668e1b86ce6575e9 on r52/app-clone; a type check, no test runs",
+    "head": "d81cc9cb052c636effbe8a29a13c3c58f18cce01",
+    "tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "scripts": {
+      "core-check.py": "92f27689aaf20b66b1900003bf033383d7be87b6923b345758e5e0408c543be6",
+      "start.sh": "469f29b56923a920f843b3ba8f8f6449b5d3d74deb3f18541084f2f41f699d5f"
+    },
+    "checked_by_the_host_lead": "head, tree, clean clone, script hashes and list hash 5c8f759a",
+    "known_and_not_seen_by_it": [
+      "the call depth of the N4 text",
+      "the read of owners without an id in A2a"
+    ]
+  },
+  "host_lead_20261223_probe_21d_result": {
+    "recorded_at_utc": "2026-12-23T14:22:59.749287+00:00",
+    "run_by": "a668e1b86ce6575e9",
+    "log": "r52/engine-probe/run-21d/run.log a5dd275ef3f5059bcd309616ec429ce80fcfc351d3a4145f138b05a7a2e18dca",
+    "receipt": "364b5895bceb31318b433d40f76a1c669986294da2098642ace8fc4af9194e34",
+    "last_line": "SAME 53 DIFFERENT 2 PROVES NOTHING 1 parts without a result 0, expected SAME 56",
+    "finding": "OWNER_DESCRIPTORS_BEFORE of A2a returns a group with owner NONE although it says owner_runtime_instance_id != NONE; the row is read into a Uuid, so by reading, one process row without an owner would end the walk over earlier programs, and with it that part of the clean-up after a crash, with an error",
+    "read_by_the_host_lead": "process_ledger.rs 4253 to 4264 and the field type option<uuid>; the failure in the product is not shown by a run",
+    "on_the_finish_line": "yes, clean-up after a crash",
+    "repair": {
+      "by": "a3a61f433a76b1283",
+      "test": "one, a process row without an owner, red without the repair",
+      "reviewers": [
+        "ac958711ea80ac78b",
+        "af19d44964f4edc04"
+      ]
+    },
+    "same_pattern_elsewhere": "aae5c5a0251ecda21 reads the statements that MT-172 changed",
+    "all_other_parts": "SAME: event, filling step, sibling read and the rest"
   }
 }
