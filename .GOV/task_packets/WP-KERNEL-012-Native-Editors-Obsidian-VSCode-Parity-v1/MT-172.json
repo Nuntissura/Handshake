@@ -44764,5 +44764,21 @@
     "by": "af7b957f013b5deab in M/r52/c2",
     "order": "43b-v3 goes before 50, which touches other files; 50 then gives tree 8f50b357b471d96bb4e25fd0ada8d9b86b251956 and 50b 6329fb1e828c8510e665274eb9d9d1d2e004be13, if both get GO.",
     "patch_44": "Written on tree a096c29ea4bc76d894da0ba38e260698212af0b7 and committed last. Takes in the reviewer's two optional points: 503 workspace_activation_required in refused_caller of the concurrency section and in the operator-chat recovery steps."
+  },
+  "host_lead_20261223_patch_50_authority_review": {
+    "recorded_at_utc": "2026-12-23T01:46:39.049397+00:00",
+    "refines": "host_lead_20261223_patch_50_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": {
+      "50": "GO",
+      "50b": "GO"
+    },
+    "correction": "error_change concerns a repeated START and STOP only; a lone STOP with another stored event stays a store error that is retried.",
+    "open_point_authority_side": "A true conflict that clears waiting rows of other sessions predates 50 and no way was found for a caller to trigger it on purpose; from the authority side it does not block 50. It stays a real loss.",
+    "low": [
+      "50b removes the entry by process id and not by scope, like the ordinary queue path",
+      "If reclaim ends a session the coordinator still holds, the later cleanup reports a missing authoritative START; it cancels and tears down first"
+    ],
+    "state": "Behaviour review by a6b0cac3c7533c6be still open; not released."
   }
 }
