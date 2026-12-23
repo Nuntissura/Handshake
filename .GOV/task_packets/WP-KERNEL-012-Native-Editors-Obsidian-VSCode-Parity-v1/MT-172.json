@@ -48568,5 +48568,46 @@
     ],
     "advice_of_the_reviewer": "C with the rule of B, as one slice after MT-172",
     "for_the_operator": "part of the one combined question at the end of MT-172; not asked now, because nothing in MT-172 waits for it"
+  },
+  "host_lead_20261223_boundary_applied_strictly": {
+    "recorded_at_utc": "2026-12-23T04:19:11.579038+00:00",
+    "refines": "host_lead_20261222_r52_scope_boundary",
+    "raised_by": "a6b0cac3c7533c6be: several findings from MT-172's own commits were called open because no product path reaches them; the boundary does not name that reason, and other findings of the same kind were called blocking",
+    "rule": [
+      "1. A finding blocks if behaviour that existed at 98efa4d0, or on this branch before the MT-172 commit, is lost or worse, however little it is reached today.",
+      "2. A fault in code that MT-172 wrote new blocks if a product path reaches it or if a protection named in AC1 is broken.",
+      "3. A fault in code that MT-172 wrote new, which no product path reaches and which breaks no such protection, is by the letter of the boundary also a blocker. It is not repaired now but listed one by one as an EXCEPTION REQUESTED. The final validator must accept each by name; silence is no acceptance, and a refused one becomes work.",
+      "4. 34fb6f34 (2026-10-11) counts as MT-172's own commit. Only behaviour that git shows to be the same at 98efa4d0 is older."
+    ],
+    "applies_to": "every host_lead record; a6b0cac3c7533c6be applies it one by one and names the changes, the host lead then corrects the records",
+    "already_changed": [
+      "validator_lane_unfinishable: BLOCKING by rule 1. 98efa4d0 completed both roles; f8259650 and 9044e6fc took it away, and other records treat 9044e6fc as MT-172. Design first, resource_authority.rs needs a recorded scope exception.",
+      "refused_launch_checkpoint_judged: BLOCKING by rule 1, subject to the check that a checkpoint after a refused launch could be stored at 98efa4d0"
+    ]
+  },
+  "host_lead_20261223_cloud_hypervisor_after_restart": {
+    "recorded_at_utc": "2026-12-23T04:19:11.579038+00:00",
+    "found_by": "a6b0cac3c7533c6be; both versions of the file read by the host lead",
+    "replaces": "the open condition stored-vm-new-adapter",
+    "finding": "After a restart Handshake can neither stop nor check a virtual machine that an earlier backend process started: reclaim_detached and detached_status of the Cloud Hypervisor adapter are missing, and the default refuses every handle it does not know. The row stays open and the machine can keep running. kill also no longer proves that the machine has ended and reports success either way.",
+    "origin": "present at 98efa4d0 and on this branch until d46b90cd (2026-11-25), whose message promises that contract-required parts return; this part did not",
+    "ownership": "sandbox/cloud_hypervisor/adapter.rs is in both path lists of MT-172",
+    "decision": "BLOCKING. Patch 90 brings both functions, the proof in kill, the cleaning of pending snapshot folders if it was lost as well, and the two source tests back.",
+    "author": "a new coder, own file, no overlap",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "diagnosis": "does not hold up the early diagnosis"
+  },
+  "host_lead_20261223_boot_recovery_judged": {
+    "recorded_at_utc": "2026-12-23T04:19:11.579038+00:00",
+    "refines": "host_lead_20261223_boot_recovery_caller",
+    "judged_by": "a6b0cac3c7533c6be, source and git",
+    "decision": "Not blocking for MT-172. main.rs belongs to MT-174 by the source reconciliation (entry 216), and MT-174 names it among its blockers. At 98efa4d0 the call could find nothing, because no product code stored checkpoints. No call is added that finds nothing.",
+    "owners": {
+      "boot call in main.rs": "MT-174",
+      "cleanup call of the desktop app": "entry 87 EXCLUDED_REFERENCE_ONLY without owner; needs a native equivalent or a decision of the Operator; joins the final question"
+    }
   }
 }
