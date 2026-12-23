@@ -2036,6 +2036,130 @@ mod validator_designation_route {
     }
 
     #[test]
+    fn mt172_transcript_route_returns_every_row_of_a_command_line_chat() {
+        large_stack_support::run_on_large_stack(
+            "mt172-transcript-route",
+            large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+            transcript_route_body,
+        );
+    }
+
+    /// `LoopbackCliSpawner` stands in for the Codex process; the bridge, the capture, the store and the
+    /// route are the product's. The chat starts at the service, because `POST /operator-chat/launch`
+    /// refuses command-line chats until MT-224.
+    async fn transcript_route_body() {
+        let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+            .lock()
+            .await;
+        let binding = account_session_support::NativeBindingEnv::install();
+        let channel = binding.token().to_owned();
+        let backend = embedded_test_backend()
+            .await
+            .expect("open the composed SurrealDB schema");
+        let storage = backend.storage.clone();
+        let owner = AuthenticatedModelLaneFixture::create_with_channel_binding(
+            &storage,
+            "transcript-route",
+            &[],
+            Some(&hex::encode(Sha256::digest(channel.as_bytes()))),
+        )
+        .await
+        .expect("an Owner with a workspace");
+        let database = SurrealDatabase::new(storage.clone());
+        let app = user_manual_support::app_state_for(&database).await;
+        let process_store = Arc::new(
+            SurrealProcessLedgerStore::open(storage.clone())
+                .await
+                .expect("open ProcessLedger on the composed store"),
+        );
+        let (ledger, ledger_writer) = LedgerBatcher::spawn(
+            process_store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let recorder = Arc::new(CapturingRecorder::default());
+        let cloud = CloudLaneFactoryConfig::unconfigured()
+            .with_official_cli_provider_replay_captured(
+                "codex",
+                Arc::new(LoopbackCliSpawner::from_lines(&codex_stream_lines())),
+                AllowlistedCliBridgeConfig::new(
+                    loopback_cli_config(),
+                    CliModelAllowlist::new(vec!["gpt-5-codex".to_string()])
+                        .expect("loopback allowlist"),
+                ),
+                Some(Arc::new(CloudLaneObservability {
+                    flight_recorder: recorder.clone(),
+                    consent: None,
+                })),
+            );
+        let store = owner.store();
+        let service = Arc::new(OperatorChatLaunchService::new(
+            Arc::new(SwarmCoordinator::new_with_model_lane_store(
+                SwarmConfig::new(RunBudget::defaulted(8)),
+                Arc::new(
+                    ProductionModelSessionFactory::new(ledger.clone(), cloud, None)
+                        .with_durable_worktree_vm_store(&store),
+                ),
+                Arc::new(RecordingSwarmSink::new()),
+                ledger.clone(),
+                store.clone(),
+            )),
+            None::<Arc<ModelCatalog>>,
+            recorder,
+        ));
+        let create = owner
+            .workspace_create()
+            .await
+            .expect("authorize Workspace Create");
+        let selection = codex_cli_selection(existing_working_dir(), "audit the repo", "operator-1");
+        let launched = create
+            .run_with_configured_registry(owner.capabilities.clone(), async {
+                Ok(service.launch_scoped(&selection, &owner.identity.exact).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect("the command-line chat starts and is captured");
+        assert_eq!(launched.captured_message_count, 3);
+
+        let router = mounted(&app, &owner, service.clone());
+        let path = format!("/operator-chat/transcript/{}", launched.run_id);
+        let transcript = read(&router, &owner, &channel, &path).await;
+        assert_eq!(transcript["run_id"], json!(launched.run_id));
+        let rows = transcript["rows"]
+            .as_array()
+            .expect("rows array")
+            .iter()
+            .map(|row| {
+                json!([row["ordered_index"], row["role"], row["kind"], row["text"]])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            vec![
+                json!([0, "operator", "status", "audit the repo"]),
+                json!([1, "thinking", "status", "let me think about the repo layout"]),
+                json!([2, "tool_call", "tool_request", "tool_call:command_execution"]),
+                json!([3, "text", "status", "the answer is 42"]),
+            ],
+            "the prompt and one row for each completed block: {transcript}"
+        );
+
+        let ledger_outcome =
+            drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;
+        assert!(
+            matches!(ledger_outcome, LedgerDrainJoinOutcome::Flushed),
+            "got {ledger_outcome:?}"
+        );
+        drop(router);
+        drop((service, store, process_store, ledger, create, app, database));
+        drop((owner, storage));
+        backend
+            .close_and_remove()
+            .await
+            .expect("retire the isolated composed store");
+    }
+
+    #[test]
     fn mt172_routing_authority_route_refuses_a_caller_without_one_of_its_rights() {
         large_stack_support::run_on_large_stack(
             "mt172-routing-authority-route",

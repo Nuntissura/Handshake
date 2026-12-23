@@ -6697,6 +6697,32 @@ async fn register_work_profile(
     }
 }
 
+/// The chat routes as the product mounts them for the login of `fixture`.
+fn mounted_chat(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+    catalog: Arc<ModelCatalog>,
+    registry: Arc<SessionRegistry>,
+    service: Arc<OperatorChatLaunchService>,
+) -> axum::Router {
+    handshake_core::api::operator_chat::scoped_routes(
+        handshake_core::api::operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(handshake_core::AccountBootstrapState::from(
+                &profile_app_state(storage, fixture),
+            ))
+            .with_catalog(catalog)
+            .with_session_registry(registry)
+            .with_launch_service(service),
+    )
+    .layer(axum::Extension(
+        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
+            fixture.identity.exact.clone(),
+        )
+        .expect("mount the owner's scope"),
+    ))
+    .layer(axum::Extension(fixture.lifecycle.clone()))
+}
+
 /// The parent of a chat can be active while the signed-in user may not read its row. The launch
 /// route then refuses a chat with an engine profile before it stores or loads anything. With a
 /// parent of the user's own workspace the same request completes.
@@ -6741,22 +6767,7 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
         catalog.clone(),
         process_store.clone(),
     );
-    let router = handshake_core::api::operator_chat::scoped_routes(
-        handshake_core::api::operator_chat::OperatorChatState::production()
-            .with_account_bootstrap(handshake_core::AccountBootstrapState::from(
-                &profile_app_state(&storage, &fixture),
-            ))
-            .with_catalog(catalog)
-            .with_session_registry(registry)
-            .with_launch_service(harness.service.clone()),
-    )
-    .layer(axum::Extension(
-        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
-            fixture.identity.exact.clone(),
-        )
-        .expect("mount the owner's scope"),
-    ))
-    .layer(axum::Extension(fixture.lifecycle.clone()));
+    let router = mounted_chat(&storage, &fixture, catalog, registry, harness.service.clone());
     let launch = |owner: &'static str| {
         send_as_owner(
             &router,
@@ -6815,6 +6826,127 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
     drop(store);
     drop(process_store);
     drop(foreign);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// With a launch service `POST /operator-chat/launch` starts a real chat for the signed-in owner, never
+/// `503 launch_not_wired`, and `GET /operator-chat/transcript/:run_id` returns its stored rows.
+///
+/// The route starts only a local model with an engine profile today; it refuses command-line chats until
+/// MT-224. `operator_chat_capture_tests` proves the transcript route for the rows of a command-line chat.
+/// The proof runtime stands in for the native worker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_launch_route_performs_real_launch_when_wired() {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound("route-launch", Some(&channel_binding_hash)).await;
+    let snapshot = proof_engine_profile();
+    register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
+    register_work_profile(&storage, &fixture, binding.token(), &snapshot).await;
+    let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
+    for (session_id, parent) in [
+        ("parent-route", None),
+        ("operator-route", Some("parent-route")),
+    ] {
+        registry
+            .upsert_session(create_job_session(&storage, &fixture, session_id, parent).await)
+            .await;
+    }
+
+    let store = fixture.store();
+    let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        catalog.clone(),
+        process_store.clone(),
+    );
+    let router = mounted_chat(&storage, &fixture, catalog, registry, harness.service.clone());
+
+    let (status, launched) = send_as_owner(
+        &router,
+        &fixture,
+        binding.token(),
+        "POST",
+        "/operator-chat/launch",
+        json!({
+            "lane_kind": "local",
+            "model_id": &snapshot.profile.model.id,
+            "engine_profile": &snapshot,
+            "working_dir": env!("CARGO_MANIFEST_DIR"),
+            "prompt": "audit the repo",
+            "owner_session_id": "operator-route",
+            "work_packet_id": WP_ID,
+            "micro_task_id": MT_ID,
+        }),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{launched}");
+    let run_id = launched["run_id"].as_str().expect("run_id").to_owned();
+    assert_eq!(harness.probe.run_id(), Some(run_id.clone()));
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        launched["captured_message_count"],
+        json!(1),
+        "a turn with an engine profile stores its whole answer as one message: {launched}"
+    );
+
+    let (status, transcript) = send_as_owner(
+        &router,
+        &fixture,
+        binding.token(),
+        "GET",
+        &format!("/operator-chat/transcript/{run_id}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{transcript}");
+    assert_eq!(transcript["run_id"], json!(run_id));
+    let rows = transcript["rows"].as_array().expect("rows array");
+    let [prompt, answer] = rows.as_slice() else {
+        panic!("the prompt and the answer expected: {transcript}");
+    };
+    assert_eq!(prompt["role"], json!("operator"));
+    assert_eq!(prompt["text"], json!("audit the repo"));
+    assert_eq!(prompt["kind"], json!("status"));
+    assert_eq!(prompt["ordered_index"], json!(0));
+    assert_eq!(answer["role"], json!("text"));
+    assert_eq!(answer["kind"], json!("status"));
+    assert_eq!(answer["ordered_index"], json!(1));
+    // The proof runtime answers with its own envelope around the prompt.
+    let answered = answer["text"].as_str().expect("answer text");
+    assert!(
+        answered.contains("operator-chat-proof-output") && answered.contains("audit the repo"),
+        "the row holds what the launched runtime answered: {answered}"
+    );
+
+    // The rows are the stored messages of this run, not a copy in the answer of the launch.
+    let stored = authority_rows(&storage, "message")
+        .await
+        .iter()
+        .filter(|row| text(row, "run_id") == run_id)
+        .map(|row| text(row, "aggregate_id").to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
+    let returned = rows
+        .iter()
+        .map(|row| row["message_id"].as_str().expect("message id").to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(returned, stored);
+
+    flush_durable(&mut harness, "route launch process lifecycle").await;
+    drop(router);
+    drop(harness);
+    drop(store);
+    drop(process_store);
     drop(fixture);
     cleanup_scope(isolated, storage).await;
 }

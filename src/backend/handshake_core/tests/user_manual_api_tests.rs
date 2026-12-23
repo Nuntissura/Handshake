@@ -2225,6 +2225,70 @@ fn mtdoc_every_loom_router_route_is_in_surface_registry() {
     );
 }
 
+/// MT-022 negative fixture for the scraper itself. A scraper that finds too much is as dangerous as one
+/// that finds too little: it asks for manual entries of methods that the router does not serve.
+///
+/// The last route of `api::loom::routes` has only POST. All handlers follow it in the file, so a scraper that
+/// reads past the end of a route finds their `get(`, `patch(` and `delete(` calls and reports them here.
+#[test]
+fn mtdoc_loom_router_scraper_does_not_invent_methods_past_the_router_body() {
+    let source = include_str!("../src/api/loom.rs");
+    let scraped = loom_router_surfaces_from_source();
+    const LAST_ROUTE: &str = "/workspaces/:workspace_id/loom/views/definitions/:block_id/results";
+
+    let start = source
+        .find("pub fn routes(")
+        .expect("api/loom.rs must declare `pub fn routes(`");
+    let body = &source[start..];
+    let end = body
+        .find(".with_state(")
+        .expect("api::loom::routes must end with `.with_state(`");
+    let (body, handlers) = body.split_at(end);
+    assert!(
+        body.rfind(".route(").map(|at| &body[at..]).is_some_and(|route| {
+            route.contains(&format!("\"{LAST_ROUTE}\"")) && route.contains("post(")
+        }),
+        "{LAST_ROUTE} must be the last route, or this test proves nothing"
+    );
+    assert!(
+        handlers.contains("get("),
+        "the handlers must hold a call that a scraper without an end would report"
+    );
+
+    assert!(
+        scraped.contains(&("POST".to_string(), LAST_ROUTE.to_string())),
+        "the router's final route must still be scraped; got {scraped:?}"
+    );
+    for phantom in ["GET", "PATCH", "PUT", "DELETE"] {
+        assert!(
+            !scraped.contains(&(phantom.to_string(), LAST_ROUTE.to_string())),
+            "{phantom} {LAST_ROUTE} is not mounted: the scraper read past the end of the last route"
+        );
+    }
+
+    // The scraper reads the whole file, so every route it finds must stand in the router itself.
+    assert!(
+        body.len() < source.len() / 4,
+        "the router must be a small part of the file, got {} bytes",
+        body.len()
+    );
+    assert!(
+        !body.contains("async fn "),
+        "the router must end before the handlers"
+    );
+    for (method, path) in &scraped {
+        assert!(
+            body.contains(&format!("\"{path}\"")),
+            "{method} {path} was scraped from outside the router"
+        );
+    }
+    assert!(
+        scraped.len() >= 60,
+        "expected the Loom router to mount a substantial route set, scraped {}",
+        scraped.len()
+    );
+}
+
 #[test]
 fn mt027_results_manual_matches_required_json_extractor_contract() {
     let surface = wp009_surface_registry()
