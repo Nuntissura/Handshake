@@ -52772,5 +52772,41 @@
     "138b": "two corrections, 138b-v2 ordered",
     "136-v3_open": "af19d44964f4edc04",
     "limit": "a store fault in the login step or in get_document still answers as a denial"
+  },
+  "host_lead_20261223_reviews_forty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T06:47:03.071705+00:00",
+    "reviewer": "a7712e22ec5e7484e",
+    "basis": "source reading only",
+    "GO": [
+      "147",
+      "147b",
+      "149",
+      "124h-v2 (004e9136)",
+      "140c-v2",
+      "138 with 138b (138b-v2 follows)",
+      "140d",
+      "140i-1 (only after 140d)",
+      "140a",
+      "140b",
+      "140h-v2"
+    ],
+    "second_reviewer_open": "af19d44964f4edc04 for all except 138 and 138b; a37e1919321a7c901 for 138b-v2",
+    "order": [
+      "138b only after 136-v3, its texts about 500 are true only then",
+      "140i-1 only after 140d",
+      "140h-v2 instead of 140h"
+    ],
+    "a_run_must_show": [
+      "140h-v2: two overlapping saves",
+      "140b: two_activations_at_once_index_every_document_once",
+      "149: the engine's error text"
+    ],
+    "limits": [
+      "140b: a document that a member saved last is not found by its owner until the owner saves it (open condition, recorded before)",
+      "140b: every document create, save or rename with new text writes one more ledger row; look first at tests that count rows",
+      "149: development stores of an earlier state of revision 172 have no stored back reference",
+      "147: its test sets an environment variable, run it in its own process"
+    ],
+    "question": "140d: does the proof limit of 60 s under the registry lock hold up other worktrees"
   }
 }
