@@ -1746,6 +1746,9 @@ impl SurrealDatabase {
         // tombstone after cleaning the contributing rows. That durable
         // outcome, linked to the EventLedger receipt, makes an exact replay
         // return byte-for-byte-equivalent semantics after the first commit.
+        // The receipt is read before the UPDATE: inside a write the engine
+        // refuses a login the index on `idempotency_key`, whose read
+        // permission is conditional, and reads the whole ledger.
         let statement = "BEGIN TRANSACTION; \
             LET $delete_receipt_key = $event.idempotency_key; \
             IF (SELECT VALUE id FROM kernel_event_ledger \
@@ -1844,9 +1847,10 @@ impl SurrealDatabase {
                             AND edge_type IN ['mention', 'tag'])) \
                     WHERE workspace_id = $workspace AND id = $affected RETURN NONE; \
             }; \
+            LET $delete_receipt_id = (SELECT VALUE id FROM kernel_event_ledger \
+                WHERE idempotency_key = $delete_receipt_key LIMIT 1)[0]; \
             IF array::len((UPDATE $document SET deleted_at = time::now(), \
-                deleted_receipt_event_id = (SELECT VALUE id FROM kernel_event_ledger \
-                    WHERE idempotency_key = $event.idempotency_key LIMIT 1)[0], \
+                deleted_receipt_event_id = $delete_receipt_id, \
                 projection_refs = array::append(projection_refs, { \
                     kind: 'rich_document_delete_outcome_v1', \
                     receipt_event_id: $event.event_id, \

@@ -36,9 +36,13 @@ pub(crate) use artifact_publications::RegisteredArtifactWitness;
 // private publication fence; the latter uses a canonical located resource ID.
 // Resource table permission already enforces its creator; ordinary queries never
 // re-read the hidden external locator through mt109_has_grant.
+// The engine uses resource_grants_exact_idx only for values with a name of their own, not for `$auth.x`. The names
+// are inside one RETURN block, so the statement keeps result index 0. The rows get no name: a LET inside a block turns
+// every error of its value into a thrown text, and the callers read a thrown error as a refusal. Do not put this
+// statement into a text with BEGIN ... COMMIT: the engine skips what follows a RETURN there.
 macro_rules! canonical_grant_query {
     ($projection:literal, $extra:literal, $limit:literal) => {
-        concat!($projection, " FROM (SELECT * FROM resource_grants WHERE account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND resource_id = $resource) WHERE status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND actions CONTAINS $action AND capability_ids CONTAINS $capability AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS $capability) AND delegation_chain = $auth.delegation_chain AND ($kind != 'artifact' OR (resource_id.resource_kind = 'artifact' AND resource_id.parent_resource_id != NONE AND resource_id.parent_resource_id.resource_kind = 'workspace' AND resource_id.parent_resource_id.lifecycle_state = 'active' AND resource_id.parent_resource_id.owner_account_id = $auth.account_id AND resource_id.parent_resource_id.access_space_id = $auth.access_space_id AND resource_id.parent_resource_id.policy_version <= policy_version AND resource_id.policy_version <= policy_version AND policy_version <= $auth.policy_version)) AND ($kind != 'reconciliation_queue' OR (principal_id.principal_kind = 'service_identity' AND principal_id.capability_profile_id = 'MT109Reconciler'))", $extra, " LIMIT ", $limit, ";")
+        concat!("RETURN { LET $login_account_id = $auth.account_id; LET $login_principal_id = $auth.principal_id; LET $login_access_space_id = $auth.access_space_id; RETURN ", $projection, " FROM (SELECT * FROM resource_grants WHERE account_id = $login_account_id AND principal_id = $login_principal_id AND access_space_id = $login_access_space_id AND resource_id = $resource) WHERE status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND actions CONTAINS $action AND capability_ids CONTAINS $capability AND ($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS $capability) AND delegation_chain = $auth.delegation_chain AND ($kind != 'artifact' OR (resource_id.resource_kind = 'artifact' AND resource_id.parent_resource_id != NONE AND resource_id.parent_resource_id.resource_kind = 'workspace' AND resource_id.parent_resource_id.lifecycle_state = 'active' AND resource_id.parent_resource_id.owner_account_id = $auth.account_id AND resource_id.parent_resource_id.access_space_id = $auth.access_space_id AND resource_id.parent_resource_id.policy_version <= policy_version AND resource_id.policy_version <= policy_version AND policy_version <= $auth.policy_version)) AND ($kind != 'reconciliation_queue' OR (principal_id.principal_kind = 'service_identity' AND principal_id.capability_profile_id = 'MT109Reconciler'))", $extra, " LIMIT ", $limit, " };")
     };
 }
 
@@ -279,6 +283,9 @@ struct RegistryPublicationBindings {
     action: String,
     capability: String,
 }
+
+// The session of the login, in the form of `canonical_grant_query` and for the same reasons.
+const SESSION_AUTHORITY: &str = "RETURN { LET $login_session_id = $auth.id; RETURN SELECT account_id, principal_id, id AS session_id, access_space_id, delegation_chain, policy_version FROM authenticated_sessions WHERE id = $login_session_id LIMIT 1 };";
 
 const REGISTRY_PUBLICATION_AUTHORITY: &str = canonical_grant_query!(
     "SELECT id AS grant_id, resource_id, account_id, principal_id, principal_id.actor_kind AS actor_kind, principal_id.actor_id AS actor_id, $auth.id AS session_id, access_space_id, grant_version, [policy_version, resource_id.policy_version, account_id.policy_version, principal_id.policy_version, access_space_id.policy_version, $auth.id.policy_version] AS policy_versions, [account_id.revocation_epoch, principal_id.revocation_epoch, access_space_id.revocation_epoch, $auth.id.account_revocation_epoch, $auth.id.principal_revocation_epoch, $auth.id.space_revocation_epoch] AS revocation_epochs, actions, capability_ids, delegation_chain, $auth.id.delegated_capabilities AS session_capabilities, principal_id.delegated_capabilities AS principal_capabilities, principal_id.capability_profile_id AS capability_profile_id, [status, resource_id.lifecycle_state, account_id.status, principal_id.status, access_space_id.status] AS statuses, resource_id.resource_kind AS resource_kind, expires_at AS grant_expires_at, $auth.id.expires_at AS session_expires_at, resource_id.account_administration_lifetime AS administration_lifetime",
@@ -6837,7 +6844,7 @@ impl SurrealStorage {
                     }
                     let mut session_response = handshake_storage_support::diagnostics::observe_result("authority_session_query", authority
                         .query(
-                            "SELECT account_id, principal_id, id AS session_id, access_space_id, delegation_chain, policy_version FROM authenticated_sessions WHERE id = $auth.id LIMIT 1;",
+                            SESSION_AUTHORITY,
                         ))
                         .await?
                         .check()?;
@@ -14378,6 +14385,64 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
             std::panic::resume_unwind(panic.into_panic());
         }
         removed.expect("remove the Member login store");
+    }
+
+    /// The names of a statement that is one RETURN block as statements of their own, then the plan of its SELECT. The
+    /// plan of the block itself shows only the number of its statements.
+    fn explained(statement: &str) -> String {
+        let (names, rows) = statement
+            .strip_prefix("RETURN { ")
+            .and_then(|text| text.strip_suffix(" };"))
+            .and_then(|text| text.split_once(" RETURN SELECT "))
+            .expect("one RETURN block that ends with RETURN SELECT");
+        format!("{names} EXPLAIN SELECT {rows};")
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_login_reads_its_session_and_its_grant_without_a_table_scan() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let outcome = tokio::spawn(async move {
+            let member = redeemed_member(&storage).await;
+            let credential = storage.login_local_account_target(&member.name, member.password.clone(),
+                crate::storage::surreal::local_accounts::LocalAccountLoginTarget::Default,
+            ).await.expect("the Member logs in");
+            let channel = sha256_hex(b"login-read-plan-channel");
+            let issued = storage.exchange_session_credential(&credential.account_id, &credential.principal_id,
+                &credential.access_space_id, &credential.token, &channel, Duration::from_secs(60 * 60),
+            ).await.expect("the credential becomes a session");
+            let namespace = storage.config().namespace().to_owned();
+            let database = storage.config().database().to_owned();
+            let token_hash = sha256_hex(issued.token.as_bytes());
+            storage.with_lease(move |client| Box::pin(async move {
+                let authority = client.clone();
+                authority.use_ns(namespace.clone()).use_db(database.clone()).await?;
+                authority.signin(RecordSignin {
+                    namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
+                    params: SigninParams { token_hash, channel_binding_hash: Some(channel) },
+                }).await?;
+                let mut response = authority.query(explained(SESSION_AUTHORITY)).await?.check()?;
+                let session: Option<String> = response.take(1)?;
+                let mut response = authority.query(explained(REGISTRY_PUBLICATION_AUTHORITY))
+                    .bind(RegistryPublicationBindings {
+                        resource: RecordId::new("protected_resources", Uuid::now_v7().to_string()),
+                        original_grant: RecordId::new("resource_grants", Uuid::now_v7().to_string()),
+                        kind: "workspace".to_owned(), action: "read".to_owned(), capability: "fs.read".to_owned(),
+                    }).await?.check()?;
+                let grant: Option<String> = response.take(3)?;
+                Ok((session, grant))
+            })).await.expect("explain both reads as the login")
+        }).await;
+        let removed = backend.close_and_remove().await;
+        let (session, grant) = match outcome {
+            Ok(plans) => plans,
+            Err(panic) => std::panic::resume_unwind(panic.into_panic()),
+        };
+        removed.expect("remove the login read store");
+        let session = session.expect("the plan of the session read");
+        assert!(session.contains("RecordIdScan") && !session.contains("TableScan"), "{session}");
+        let grant = grant.expect("the plan of the grant read");
+        assert!(grant.contains("resource_grants_exact_idx") && !grant.contains("TableScan"), "{grant}");
     }
 
     fn is_pending<T>(result: Result<T, ResourceAuthorityError>) -> bool {
