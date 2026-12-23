@@ -46758,5 +46758,19 @@
       "a run without a CRDT-bound message and with a damaged lane receipt is not covered",
       "the active-selection read runs without a signed-in request and proves the filter, not the permissions"
     ]
+  },
+  "host_lead_20261223_commit_release_61b": {
+    "recorded_at_utc": "2026-12-23T03:13:54.399215+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "cd36eb1deb205f019e39606690a334e6a75dadda (59b, 65b, 74, 61c-1 and 73 committed; order, trees and clean state verified by the host lead)",
+    "patch": "61b e219198c5bbfec55ba9b46373fc88adc016b45baf9aa32c5fdfcaf9022d13b78",
+    "expected_tree": "09a4d013d2d05c498167c1b288e4d5a62639b8a0",
+    "review": "a7712e22ec5e7484e GO for the whole patch, source reading only; author a672583dc5aa3fd19",
+    "limits": [
+      "the repeated lifecycle request uses one coordinator, not two",
+      "in the at-once case the text of the later refusal is not checked",
+      "the held case needs the second request within the 30 s lease; a slow machine fails with a message that says so"
+    ],
+    "mapping": "part 2 rows 7, 8 and 15 and the gap of row 35 are covered once these tests have passed"
   }
 }
