@@ -51480,5 +51480,72 @@
       "115b-v2": "GO; af19d44964f4edc04 open"
     },
     "limit": "an unknown actor kind was a 400 at 98efa4d0 and is accepted; decided in host_lead_20261223_decisions_115"
+  },
+  "host_lead_20261223_patches_received_twenty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T06:00:39.809753+00:00",
+    "patches": {
+      "112a-v3": "c7a4b5e8e8b624d9f5a82e9f59eb3a649b45ea333e199448c3a9d01510f609f0, replaces 112a-v2",
+      "112b-v2": "a563bd44fdac5a34c6ab3f0dd01458084d1fdb28e4ca7c165e71526982425819, replaces 112b",
+      "112c": "7057ea96f5c3d95ee05418f496099c9adfc899431ec90dcca7c646dd6558f0f0",
+      "119b": "795b75befb36be9e258a006d949d4d3f1972d03fb3bad2d3e44d6a42f4507615",
+      "124c-v2 delta": "593bb456729a532c82405d6734468b83d9bdee6fd7377d7bc332fd1a3a815da2",
+      "124d-v2 delta": "1e0bcb60ff2bbeb17e689280246bcb356c97e5fdffaf934c8dae0323f7714ed0",
+      "124e": "b3cc27573a0c39c1c07c76f34505a4cba3269785de528534717145cb6c585977",
+      "127-v2": "38f6b5873daaaecc79f3b01fd49a2e31aa9f82e90193892a8ff369f38ddc1a98, replaces 127",
+      "128-v2": "044729233c7939ec910eebff71017e8751e726bcfcf65178b8586ef665e7d09d, replaces 128, one test and one sentence; not in the tree below",
+      "130": "0f27dddc53d74c76d638b0a2aa5f5bc7ec2dec5c2cca47fe2d49c645b11a0e55",
+      "132": "997829c8871a93ed4eb4667561db2dd37eeb0b5695fef8aa395566c5b740a09a, read in the folder, its report is open",
+      "133": "4615a93c3a24a4575583db69d4d0652460e26e9323d92e016a065f973f994c82"
+    },
+    "checked_by_host_lead": "hashes; the whole stack applies with these, tree 97d2108493aaaa9e6ae93132c27d4ea70a67b5ed, restore script EQUAL",
+    "accepted": [
+      "130: an event that the recorder refuses for good stays stored, is set aside and tried once more after the next start",
+      "112c: GEMINI_CLI_HOME passes as the folder variable of the third provider, although it did not before"
+    ],
+    "limits": [
+      "127-v2: a repeated launch of a watcher is refused already by the spelling of its adapter id (open condition with 101); the mark for a watcher that never became ready does not survive a restart",
+      "130: an event set aside still uses a place of 1024",
+      "124d-v2: the test covers the shared function, not its three call sites; a start can take longer while memory is short",
+      "119b: no test of a hanging worker",
+      "133: Docker gets canonical paths in the form of 98efa4d0, its behaviour is not verified",
+      "112c: a lock without a proven end stays until the backend ends"
+    ]
+  },
+  "host_lead_20261223_reviews_twenty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T06:00:39.809753+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "126 with 126-v2": "GO, complete",
+      "121-v2": "GO, complete"
+    },
+    "af19d44964f4edc04": {
+      "115b-v2": "ACCEPT, complete",
+      "116-v2": "ACCEPT, complete",
+      "119": "ACCEPT, complete"
+    },
+    "a2539380c15b9591e": {
+      "128": "not yet, one test would be red; 128-v2 answers it"
+    },
+    "ordered": "only a kill that succeeded confirms a pending STOP; today every answer except InProgress does, and Podman reports a container that is still stopping as Failed. Small patch 126b by abdb3223ddf00424f. The manual sentence that this phase is never taken over is wrong and goes into 138.",
+    "corrects": "the limit of 126 that a crash during a kill leaves the row open until the container is removed: after the lease the row is taken again and the kill repeated"
+  },
+  "host_lead_20261223_correction_restart_recovery_scope": {
+    "recorded_at_utc": "2026-12-23T06:00:39.809753+00:00",
+    "corrects": "host_lead_20261223_loss_own_data_after_new_login, the sentence on restart recovery",
+    "by": "a7712e22ec5e7484e",
+    "fact": "the only writer of kernel_session_queue never sets the five scope fields, at 98efa4d0 nor today, so the filter finds nothing even in the same login. It is a loss against the branch before 34fb6f34, not against 98efa4d0, and the only caller of the writer outside tests is KernelProofRunner, which only a test creates. Not reached by the product."
+  },
+  "host_lead_20261223_probe_13_release": {
+    "recorded_at_utc": "2026-12-23T06:00:39.809753+00:00",
+    "decision": "RELEASED, one compile and one run, after a written GO of the reader ac958711ea80ac78b for the expected values, once slots c and d are free and no other probe or build runs",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-derived-input-and-base/main-13.rs, copied unchanged to r52/engine-probe/released/main-13.rs",
+    "sha256": "316e4427e445308ff564108fda2b51dcfb75f53eab818542c9debbb2b30dc97f",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "author": "a668e1b86ce6575e9",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-13.rs 316e4427e445308ff564108fda2b51dcfb75f53eab818542c9debbb2b30dc97f <scratchpad>/engine-probe/out-13, with full paths",
+    "expected": "88 lines SAME, none DIFFERENT, none PROVES NOTHING",
+    "rule": "No retry. A DIFFERENT, PROVES NOTHING or NO_RESULT line goes to the host lead before anyone changes an expected value.",
+    "limits": "in-memory engine, no product proof; eight unchanged functions are replaced by true in the parts R and O; 132 is not in it and follows as 13b"
   }
 }
