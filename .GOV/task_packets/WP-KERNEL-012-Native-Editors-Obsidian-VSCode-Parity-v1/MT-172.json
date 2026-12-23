@@ -57379,5 +57379,33 @@
     ],
     "judgement": "nothing is lost for sending; reading an old run by its id worked at 98efa4d0 after a restart and is refused now by design 140: EXCEPTION REQUESTED by name, tied to the open question about showing old runs",
     "manual": "two sentences with 81: each send is a new run without memory of the earlier turns; old chats are not shown after a new login"
+  },
+  "host_lead_20261223_commits_without_a_named_task": {
+    "recorded_at_utc": "2026-12-23T08:34:31.066880+00:00",
+    "commits": [
+      "fb5624af",
+      "9044e6fc"
+    ],
+    "conflict": "some records count them to MT-172, host_lead_20261223_path_exception_resource_authority lists them under other tasks",
+    "fact": "both messages name only the work packet or no task; both change files of several tasks",
+    "decision": "judged by file and behaviour: in files that the source map or both path lists give to MT-172 they count as its own and block; elsewhere the owner by file is named; for the changed files outside the area both go to the Operator by name as commits without a found order",
+    "corrects": "their place under other_tasks in host_lead_20261223_path_exception_resource_authority"
+  },
+  "host_lead_20261223_operator_list_draft_12_updated": {
+    "recorded_at_utc": "2026-12-23T08:34:31.066880+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-12.txt",
+    "sha256": "62845bba2f32653488edd98dffad1274e58d1b8d99ea59b85f96a65e333d2034",
+    "result": "102 commits judged: 11 ordered or published by a record, 68 work of another task, 23 without an order for the Operator by name",
+    "limit": "judged from titles, sizes and records, not line by line; deletions not judged"
+  },
+  "host_lead_20261223_mounts_6_reviewed": {
+    "recorded_at_utc": "2026-12-23T08:34:31.066880+00:00",
+    "sha256": "a9b509ce5233bb150abf923acaaa16210cf8e6e4b2da5a259bf3466207964f2c",
+    "af19d44964f4edc04": "ACCEPT, source reading only; ten tests",
+    "second_review": "not needed for a mount that changes no test, the compile check has to show that the file still compiles"
+  },
+  "host_lead_20261223_consent_gap_of_cli_stages": {
+    "recorded_at_utc": "2026-12-23T08:34:31.066880+00:00",
+    "decision": "the hold on further work by af7b957f013b5deab is closed: 93-v2 and 153 refuse a withdrawn, expired or earlier-login consent; an unknown consent name still starts such a step, the same at 98efa4d0, and stays a question to the Operator in the final list"
   }
 }
