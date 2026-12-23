@@ -936,6 +936,54 @@ mod tests {
         );
         storage.shutdown().await.unwrap();
     }
+
+    /// Red at the state before this change: the drain failed on the refused setup. Closing the store goes red if the
+    /// settled refusal keeps the client of its rollback. The unsettled kinds held before as well.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_second_setup_does_not_block_the_shutdown() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let verifier = password_verifier("correct horse battery staple").unwrap();
+        let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned()];
+        storage.setup_local_owner("Owner", verifier.clone(), capabilities.clone()).await.expect("the first setup");
+        // Both setups passed the check of the route; this one reaches its transaction after the other's commit.
+        assert!(storage.setup_local_owner("Second", verifier, capabilities).await.is_err());
+        let refused = storage.inner.transaction_settlements.lock().unwrap().values().find_map(|entry| match entry {
+            Some(super::super::AuthenticatedTransactionRetention::FirstOwnerSetup(owner))
+                if owner.original.expected.name == "Second" => Some(owner.clone()),
+            _ => None,
+        }).expect("the refused setup is retained");
+        assert!(matches!(refused.wait().await, FirstOwnerSetupObservation::Complete(result) if matches!(
+            result.as_ref(), Err(FirstOwnerSetupFailure::Cancel { cancellation: Ok(_), .. })
+        )), "the database refused it and confirmed the rollback");
+        storage.drain_member_password_login_operations().await.expect("a refused setup is settled");
+
+        let engine = || surrealdb::Error::internal("injected".to_owned());
+        let timeout = super::super::SurrealStorageError::StatementTimeout { waited_ms: 1 };
+        for (settled, failure) in [
+            (true, FirstOwnerSetupFailure::Operation(ResourceAuthorityError::InvalidInput("injected"))),
+            (true, FirstOwnerSetupFailure::CanonicalRead(timeout)),
+            (false, FirstOwnerSetupFailure::CanonicalRead(super::super::SurrealStorageError::Database(engine()))),
+            (false, FirstOwnerSetupFailure::CanonicalMismatch),
+            (false, FirstOwnerSetupFailure::Commit(engine())),
+            (false, FirstOwnerSetupFailure::Cancel {
+                operation: ResourceAuthorityError::InvalidInput("injected"), cancellation: Err(engine()),
+            }),
+        ] {
+            *refused.state.lock().await = FirstOwnerSetupWorkerState::Observed(
+                FirstOwnerSetupObservation::Complete(std::sync::Arc::new(Err(failure))),
+            );
+            assert_eq!(refused.drain().await.is_ok(), settled);
+        }
+        let lost = tokio::spawn(std::future::pending::<()>());
+        lost.abort();
+        *refused.state.lock().await = FirstOwnerSetupWorkerState::Observed(FirstOwnerSetupObservation::Join(
+            std::sync::Arc::new(lost.await.expect_err("the worker was aborted")),
+        ));
+        assert!(refused.drain().await.is_err(), "a lost worker");
+        drop((refused, storage));
+        backend.close_and_remove().await.expect("the store releases its files");
+    }
 }
 
 // RAM ONLY local_accounts.rs additions. Credential authentication boundary ONLY.
@@ -1674,13 +1722,29 @@ impl FirstOwnerSetupOperation {
             _ => unreachable!("a setup owner is published with its worker before observation"),
         }
     }
+    /// Settled for the shutdown: a success, a failure before the transaction (`Operation`), a confirmed rollback, and
+    /// a read that got no answer, before the transaction or after the commit. A failed commit or cancel, a read-back
+    /// that does not match and a lost worker stay unsettled.
     pub(super) async fn drain(&self) -> Result<(), ResourceAuthorityError> {
-        match self.wait().await {
-            FirstOwnerSetupObservation::Complete(result) if result.is_ok() => Ok(()),
-            _ => Err(super::SurrealStorageError::TransactionSettlementPending {
-                operation_id: self.original.operation_id,
-            }.into()),
+        let operation_id = self.original.operation_id;
+        let settled = match self.wait().await {
+            FirstOwnerSetupObservation::Complete(result) => match result.as_ref() {
+                Ok(_) => return Ok(()),
+                Err(FirstOwnerSetupFailure::Operation(_)) => true,
+                Err(FirstOwnerSetupFailure::Cancel { cancellation, .. }) => cancellation.is_ok(),
+                Err(FirstOwnerSetupFailure::CanonicalRead(error)) =>
+                    super::resource_authority::read_got_no_answer(error),
+                Err(FirstOwnerSetupFailure::Commit(_) | FirstOwnerSetupFailure::CanonicalMismatch) => false,
+            },
+            FirstOwnerSetupObservation::Join(_) => false,
+        };
+        if !settled {
+            return Err(super::SurrealStorageError::TransactionSettlementPending { operation_id }.into());
         }
+        // It holds the client that its rollback returned; the store releases its files only after the last one is gone.
+        self.original.storage.inner.transaction_settlements.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&operation_id);
+        Ok(())
     }
 }
 const FIRST_OWNER_SETUP_CREATE: &str = r#"

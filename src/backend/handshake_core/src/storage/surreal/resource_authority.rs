@@ -12386,10 +12386,53 @@ impl SurrealStorage {
 }
 // Parent enum insertion is a typed retention owner only. Do not send this variant
 // through transaction_worker: this private normal-login worker owns its SDK transaction.
-// Storage shutdown must await retained MemberPasswordLoginOperation::observe before close.
+// Storage shutdown must await retained MemberPasswordLoginOperation::drain before close.
 // Schema: DEFINE FIELD OVERWRITE member_login_binding ON session_exchange_credentials
 // FLEXIBLE TYPE option<object> PERMISSIONS NONE;
 // No password verifier or raw password is persisted in member_login_binding.
+
+/// The drain of an operation for the shutdown; the answer to its caller comes from `observe` and stays as it is.
+/// A finished failure is settled when the engine confirmed the rollback, or when a read got no answer: the worker
+/// reads only before the transaction, where nothing was written, and after the commit. A failed commit or cancel, a
+/// read-back that does not match and a lost worker stay unsettled.
+///
+/// A settled failure leaves the registry, because it holds the client that its rollback returned, and the store
+/// releases its files only after the last client is gone.
+macro_rules! drain_settled_failures {
+    ($operation:ty, $state:ident, $observation:ident, $failure:ident, $read:ident) => {
+        impl $operation {
+            async fn drain(&self) -> Result<(), ResourceAuthorityError> {
+                let Err(pending) = self.observe().await else { return Ok(()); };
+                let settled = match &*self.state.lock().await {
+                    $state::Observed($observation::Complete(result)) => match result.as_ref() {
+                        Err($failure::Cancel { cancellation, .. }) => cancellation.is_ok(),
+                        Err($failure::$read(error)) => read_got_no_answer(error),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                match pending {
+                    ResourceAuthorityError::Storage(
+                        SurrealStorageError::TransactionSettlementPending { operation_id },
+                    ) if settled => {
+                        self.original.storage.inner.transaction_settlements.lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&operation_id);
+                        Ok(())
+                    }
+                    pending => Err(pending),
+                }
+            }
+        }
+    };
+}
+drain_settled_failures!(MemberPasswordLoginOperation, MemberPasswordLoginWorkerState,
+    MemberPasswordLoginObservation, MemberPasswordLoginFailure, CanonicalRead);
+drain_settled_failures!(AdministratorPasswordLoginOperation, AdministratorPasswordLoginWorkerState,
+    AdministratorPasswordLoginObservation, AdministratorPasswordLoginFailure, CanonicalRead);
+drain_settled_failures!(MemberSessionExchangeOperation, MemberSessionExchangeState,
+    MemberSessionExchangeObserved, MemberSessionExchangeFailure, Storage);
+drain_settled_failures!(AdministratorSessionExchangeOperation, AdministratorSessionExchangeState,
+    AdministratorSessionExchangeObserved, AdministratorSessionExchangeFailure, Storage);
 
 impl SurrealStorage {
     pub(crate) async fn drain_member_password_login_operations(&self)
@@ -12418,12 +12461,12 @@ impl SurrealStorage {
         );
         let mut first_error = setup.err().or(workspace.err()).or(confirmation.err());
         for owner in administrator_owners {
-            if let Err(error) = owner.observe().await {
+            if let Err(error) = owner.drain().await {
                 if first_error.is_none() { first_error = Some(error); }
             }
         }
         for owner in owners {
-            if let Err(error) = owner.observe().await {
+            if let Err(error) = owner.drain().await {
                 if first_error.is_none() { first_error = Some(error); }
             }
         }
@@ -12770,12 +12813,12 @@ impl SurrealStorage {
         };
         let mut first_error = None;
         for owner in administrator_owners {
-            if let Err(error) = owner.observe().await {
+            if let Err(error) = owner.drain().await {
                 if first_error.is_none() { first_error = Some(error); }
             }
         }
         for owner in owners {
-            if let Err(error) = owner.observe().await {
+            if let Err(error) = owner.drain().await {
                 if first_error.is_none() { first_error = Some(error); }
             }
         }
@@ -13891,7 +13934,9 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
         })).await.expect("read authorization_touch_nonce on the Member account, principal and space")
     }
 
-    async fn body(storage: &SurrealStorage) {
+    struct RedeemedMember { name: String, password: String, keys: [String; 3], rows: MemberIdentityRows }
+
+    async fn redeemed_member(storage: &SurrealStorage) -> RedeemedMember {
         let password = "member login nonce proof password".to_owned();
         let verifier = crate::storage::surreal::local_accounts::new_password_verifier(password.clone())
             .await
@@ -13949,6 +13994,12 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
             issued_at: Datetime::from(issued_at),
             expires_at: Datetime::from(expires_at),
         }).await;
+        RedeemedMember { name, password, keys: [account_key, principal_key, space_key], rows }
+    }
+
+    async fn body(storage: &SurrealStorage) {
+        let RedeemedMember { name, password, keys: [account_key, principal_key, space_key], rows } =
+            redeemed_member(storage).await;
         assert_eq!(nonces(storage, &rows).await, vec![1, 1, 1], "seeded redeemed nonces");
 
         let credential = storage
@@ -13994,5 +14045,106 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
             std::panic::resume_unwind(panic.into_panic());
         }
         removed.expect("remove the Member login store");
+    }
+
+    fn is_pending<T>(result: Result<T, ResourceAuthorityError>) -> bool {
+        matches!(result, Err(ResourceAuthorityError::Storage(
+            SurrealStorageError::TransactionSettlementPending { .. },
+        )))
+    }
+
+    /// A Member logs in, uses the exchange credential, and presents it again. The names stay with the caller.
+    macro_rules! replayed_credential {
+        ($storage:ident, $member:ident, $credential:ident, $channel:ident, $ttl:ident) => {
+            let $member = redeemed_member(&$storage).await;
+            let $credential = $storage.login_local_account_target(&$member.name, $member.password.clone(),
+                crate::storage::surreal::local_accounts::LocalAccountLoginTarget::Default,
+            ).await.expect("the Member logs in");
+            let $channel = sha256_hex(b"refused-login-drain-channel");
+            let $ttl = Duration::from_secs(60 * 60);
+            $storage.exchange_session_credential(&$credential.account_id, &$credential.principal_id,
+                &$credential.access_space_id, &$credential.token, &$channel, $ttl,
+            ).await.expect("the credential becomes a session");
+            assert!(is_pending($storage.exchange_session_credential(&$credential.account_id, &$credential.principal_id,
+                &$credential.access_space_id, &$credential.token, &$channel, $ttl,
+            ).await), "a used credential is refused, and the caller's answer is unchanged");
+        };
+    }
+
+    /// Red at the state before this change: both drains failed on the refused operations. Closing the store goes red if
+    /// a settled refusal keeps the client of its rollback.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refused_logins_and_exchanges_do_not_block_the_shutdown() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        replayed_credential!(storage, member, credential, channel, ttl);
+        assert!(is_pending(storage.exchange_administrator_session_credential(&credential.account_id,
+            &credential.principal_id, &credential.access_space_id, &credential.token, &channel, ttl,
+        ).await), "a Member credential is no Administrator credential");
+
+        // The password check reads only the account, so the login is refused inside its transaction.
+        let namespace = storage.config().namespace().to_owned();
+        let database = storage.config().database().to_owned();
+        let principal = member.rows.principal.clone();
+        storage.with_lease(move |client| Box::pin(async move {
+            let authority = client.clone();
+            authority.use_ns(namespace).use_db(database).await?;
+            authority.query("UPDATE $principal SET status = 'disabled' RETURN NONE;")
+                .bind(("principal", principal)).await?.check()?;
+            Ok(())
+        })).await.expect("disable the Member principal");
+        assert!(is_pending(storage.login_local_account_target(&member.name, member.password.clone(),
+            crate::storage::surreal::local_accounts::LocalAccountLoginTarget::Default,
+        ).await), "the login of a disabled principal is refused");
+
+        storage.drain_member_password_login_operations().await.expect("a refused login is settled");
+        storage.drain_member_session_exchange_operations().await.expect("refused exchanges are settled");
+        drop(storage);
+        backend.close_and_remove().await.expect("the store releases its files");
+    }
+
+    /// The outcome of a refused exchange is replaced by each kind of failure. All four drains share this rule. The
+    /// settled ones are red at the state before this change; the others go red if the drain accepts too much.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_exchange_with_an_unknown_outcome_fails_the_shutdown() {
+        type Failure = MemberSessionExchangeFailure;
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        replayed_credential!(storage, member, credential, channel, ttl);
+        let _ = (member, credential, channel, ttl);
+        let operation = storage.inner.transaction_settlements.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values().find_map(|entry| match entry {
+                Some(crate::storage::surreal::AuthenticatedTransactionRetention::MemberSessionExchange(owner)) => Some(owner.clone()),
+                _ => None,
+            }).expect("the refused exchange is retained");
+        let engine = || surrealdb::Error::internal("injected".to_owned());
+        let denied = || ResourceAuthorityError::InvalidInput("injected");
+        for (settled, failure) in [
+            (false, Failure::Cancel { operation: denied(), cancellation: Err(engine()) }),
+            (false, Failure::Commit(engine())),
+            (false, Failure::CanonicalMismatch),
+            (false, Failure::Operation(denied())),
+            (false, Failure::Storage(SurrealStorageError::Database(engine()))),
+            (true, Failure::Storage(SurrealStorageError::Database(surrealdb::Error::query(
+                "injected".to_owned(), surrealdb::types::QueryError::Cancelled,
+            )))),
+            (true, Failure::Storage(SurrealStorageError::Closed)),
+        ] {
+            *operation.state.lock().await = MemberSessionExchangeState::Observed(
+                MemberSessionExchangeObserved::Complete(std::sync::Arc::new(Err(failure))),
+            );
+            assert!(is_pending(operation.observe().await), "the caller's answer is unchanged");
+            let drained = operation.drain().await;
+            assert_eq!(drained.is_ok(), settled);
+            assert!(settled || is_pending(drained));
+        }
+        let lost = tokio::spawn(std::future::pending::<()>());
+        lost.abort();
+        *operation.state.lock().await = MemberSessionExchangeState::Observed(MemberSessionExchangeObserved::Join(
+            std::sync::Arc::new(lost.await.expect_err("the worker was aborted")),
+        ));
+        assert!(is_pending(operation.drain().await), "a lost worker");
+        drop((operation, storage));
+        backend.close_and_remove().await.expect("remove the store");
     }
 }
