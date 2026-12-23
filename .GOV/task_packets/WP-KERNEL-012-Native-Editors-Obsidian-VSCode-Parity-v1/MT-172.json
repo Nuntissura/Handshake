@@ -45458,5 +45458,13 @@
       "detached_status and reclaim_detached of cloud_hypervisor were in MT-172's own line, 3f8391ef and 562048e5, and are absent since the revert d46b90cd.",
       "The writer guard of the redaction marker is tested only in knowledge_ingestion_hardening_tests, which is neither planned nor listed."
     ]
+  },
+  "host_lead_20261223_patch_60_received": {
+    "recorded_at_utc": "2026-12-23T02:16:34.245346+00:00",
+    "refines": "host_lead_20261223_room_for_tests",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/60-mount-cloud-consent-scope.patch",
+    "sha256": "bdb5fb04339fb68ae5b326d2af86bd327ce689244b048364203d9abc6532bc36",
+    "decision": "Not taken. In cloud_model_lane_policy_surreal_tests two copies of NATIVE_BINDING_ENV_LOCK would guard one process-wide variable, so the command the user manual gives for the whole target could fail wrongly with parallel threads. v2 mounts the file in knowledge_crdt_proposal_surreal_tests, same stage, if no other user of the binding is in that executable."
   }
 }
