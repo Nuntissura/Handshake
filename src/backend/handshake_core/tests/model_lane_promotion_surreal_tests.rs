@@ -1793,11 +1793,50 @@ async fn record_crdt_message(context: &AuthenticatedModelLaneFixture, label: &st
     (posture, message)
 }
 
+/// The decision `id` that promotes `message` on the base and state vector of its own binding.
+fn crdt_decision(label: &str, posture: &SurrealAdmissibleCrdtPosture, message: &ModelLaneMessageRecord, id: &str)
+    -> NewModelLanePromotionDecision {
+    let own_ref = format!("model-lane-message://{}", message.message_id);
+    let mut input = sample_decision(label, id, &format!("idem-{id}"), message.event_stream_version);
+    input.run_id = posture.run_id.clone();
+    input.trace_id = posture.trace_id.clone();
+    input.coordinator_session_id = message.coordinator_session_id.clone();
+    input.event_ledger_stream_id = message.event_ledger_stream_id.clone();
+    input.micro_task_id = Some("MT-018".into());
+    input.owner_session = message.owner_session.clone();
+    input.input_refs = vec![own_ref.clone()];
+    input.selected_input_refs = vec![own_ref];
+    input.rejected_input_refs = Vec::new();
+    input.expected_event_ledger_aggregate_id = message.message_id.clone();
+    input.base_snapshot_ref = posture.snapshot.snapshot_bytes_ref.clone();
+    input.state_vector = posture.update.state_vector_after.clone();
+    input
+}
+
+/// Stores the promoted artifact of the CRDT run and produces the two roles for its decisions.
+async fn hold_crdt_roles(store: &AuthenticatedPromotionStore, label: &str, posture: &SurrealAdmissibleCrdtPosture,
+    message: &ModelLaneMessageRecord) -> ModelLaneReplay {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let mut artifact = sample_artifact_binding(label);
+    artifact.run_id = posture.run_id.clone();
+    artifact.trace_id = posture.trace_id.clone();
+    artifact.event_ledger_stream_id = message.event_ledger_stream_id.clone();
+    artifact.micro_task_id = "MT-018".into();
+    artifact.owner_session = message.owner_session.clone();
+    let create = store.operation(ResourceAction::Create).await.expect("current Create authority");
+    let artifact = create.run(store.store.record_context_bundle_artifact_binding(artifact))
+        .await.expect("store the promoted artifact");
+    let replay = store.replay_run(&posture.run_id).await.expect("read the run");
+    AC9_DESIGNATION_PROBE.scope((), Box::pin(hold_roles(store, Some(create), label, &replay.run, &replay.lanes[0],
+        &artifact, &crdt_decision(label, posture, message, "role-production-crdt")))).await;
+    replay
+}
+
 /// A promotion reads the document sources of the message it names, up to the stored approval.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_readable_base() {
     use handshake_core::storage::surreal::resource_authority::ResourceKind;
-    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
 
     let label = "crdt-promotion";
     let mut harness = Harness::create(label).await;
@@ -1809,36 +1848,8 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
         let foreign_context = crdt_context(&foreign_store).await;
         let (_, foreign) = Box::pin(record_crdt_message(&foreign_context, "crdt-promotion-foreign")).await;
 
-        let mut artifact = sample_artifact_binding(label);
-        artifact.run_id = posture.run_id.clone();
-        artifact.trace_id = posture.trace_id.clone();
-        artifact.event_ledger_stream_id = message.event_ledger_stream_id.clone();
-        artifact.micro_task_id = "MT-018".into();
-        artifact.owner_session = message.owner_session.clone();
-        let create = store.operation(ResourceAction::Create).await.expect("current Create authority");
-        let artifact = create.run(store.store.record_context_bundle_artifact_binding(artifact))
-            .await.expect("store the promoted artifact");
-        let replay = store.replay_run(&posture.run_id).await.expect("read the run");
-
-        let own_ref = format!("model-lane-message://{}", message.message_id);
-        let decision = |id: &str| {
-            let mut input = sample_decision(label, id, &format!("idem-{id}"), message.event_stream_version);
-            input.run_id = posture.run_id.clone();
-            input.trace_id = posture.trace_id.clone();
-            input.coordinator_session_id = message.coordinator_session_id.clone();
-            input.event_ledger_stream_id = message.event_ledger_stream_id.clone();
-            input.micro_task_id = Some("MT-018".into());
-            input.owner_session = message.owner_session.clone();
-            input.input_refs = vec![own_ref.clone()];
-            input.selected_input_refs = vec![own_ref.clone()];
-            input.rejected_input_refs = Vec::new();
-            input.expected_event_ledger_aggregate_id = message.message_id.clone();
-            input.base_snapshot_ref = posture.snapshot.snapshot_bytes_ref.clone();
-            input.state_vector = posture.update.state_vector_after.clone();
-            input
-        };
-        AC9_DESIGNATION_PROBE.scope((), Box::pin(hold_roles(store, Some(create), label, &replay.run, &replay.lanes[0],
-            &artifact, &decision("role-production-crdt")))).await;
+        let replay = Box::pin(hold_crdt_roles(store, label, &posture, &message)).await;
+        let decision = |id: &str| crdt_decision(label, &posture, &message, id);
 
         let mut stale_base = decision("decision-stale-base");
         stale_base.base_snapshot_ref = "snapshot://stale".into();
@@ -1909,6 +1920,215 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
             primary: result.err(), cleanup: drained.err().or(cleanup.err()),
         }));
     }
+}
+
+/// The state vector after one more step of `actor_id` on the update that the message is bound to, and the actor's site.
+fn next_crdt_step(context: &AuthenticatedModelLaneFixture, posture: &SurrealAdmissibleCrdtPosture, actor_id: &str)
+    -> (handshake_core::kernel::crdt::actor_site::KnowledgeSiteIdV1, String) {
+    use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+
+    let actor = KnowledgeActorIdV1::parse(actor_id).expect("canonical CRDT actor");
+    let site = derive_knowledge_site_id(&context.identity.workspace_id, &posture.crdt_document_id, &actor);
+    let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+    vector.increment(&site.site_id);
+    let after = vector.encode();
+    (site, after)
+}
+
+/// Stores the denial of `input` and checks that it carries the state vector of the document head.
+async fn deny_as_moved_on(store: &AuthenticatedPromotionStore, input: NewModelLanePromotionDecision, head_vector: &str)
+    -> ModelLanePromotionDecisionRecord {
+    let (id, base) = (input.decision_id.clone(), input.base_snapshot_ref.clone());
+    let denied = store.record_promotion_decision(input).await
+        .unwrap_or_else(|error| panic!("{id} is a stored denial: {error}"));
+    assert_eq!(denied.outcome, ModelLanePromotionOutcome::Denied, "{id}");
+    assert_eq!(denied.denial_reason, Some(ModelLanePromotionDenialReason::StaleStateVector), "{id}");
+    assert_eq!(denied.inner.current_state_vector, head_vector, "{id} names the document head");
+    assert_eq!(denied.inner.current_base_snapshot_ref, base, "{id}");
+    denied
+}
+
+/// Ends a CRDT promotion test: the roles drain, the store closes, and the first failure is reported.
+async fn finish_crdt_promotion(mut harness: Harness, result: std::thread::Result<()>) {
+    let drained = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(harness.cleanup()).catch_unwind().await;
+    if result.is_err() || drained.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: drained.err().or(cleanup.err()),
+        }));
+    }
+}
+
+/// A newer snapshot without a new update keeps a message promotable. A later update of the document does not, and
+/// an answer from before that update stays the answer to its request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_document_update_makes_a_promotion_stale_and_a_repeat_keeps_the_first_answer() {
+    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
+    };
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+
+    let label = "crdt-moved";
+    let harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let context = crdt_context(store).await;
+        let (posture, message) = Box::pin(record_crdt_message(&context, label)).await;
+        Box::pin(hold_crdt_roles(store, label, &posture, &message)).await;
+        let decision = |id: &str| crdt_decision(label, &posture, &message, id);
+        let on_document = context.document_update(&posture.document_id).await.expect("document Update");
+        let (site, later_vector) = next_crdt_step(&context, &posture, &posture.actor_id);
+
+        // The base text of the posture and its one change, as a snapshot of the same head.
+        let state = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let text = state.get_or_insert_text("mt018-shared-document");
+        text.insert(&mut state.transact_mut(), 0, &format!("[{label}-base]"));
+        let change = Update::decode_v1(&posture.yjs_update_bytes).expect("stored Yjs update");
+        state.transact_mut().apply_update(change).expect("apply the stored Yjs update");
+        let snapshot_bytes = state.transact().encode_state_as_update_v1(&StateVector::default());
+        on_document.run(context.store().append_crdt_snapshot(NewModelLaneCrdtSnapshot {
+            schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
+            snapshot_id: format!("snapshot-{label}-head"),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            covered_update_seq: posture.update.update_seq,
+            state_vector: posture.update.state_vector_after.clone(),
+            snapshot_bytes,
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            promotion_evidence_update_ids: vec![posture.update.update_id.clone()],
+            session_id: posture.session_id.clone(),
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("snapshot-{label}-head"),
+        })).await.expect("snapshot of the unchanged head");
+        let approved = store.record_promotion_decision(decision("decision-before")).await
+            .expect("promote the message on the document head");
+        assert_eq!(approved.denial_reason, None);
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+        assert_eq!(approved.inner.current_state_vector, posture.update.state_vector_after);
+
+        let later = on_document.run(context.store().append_crdt_update(NewModelLaneCrdtUpdate {
+            schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            update_id: format!("update-{label}-later"),
+            update_seq: posture.update.update_seq + 1,
+            update_bytes: posture.next_yjs_update_bytes("[later]").expect("the next Yjs update"),
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            session_id: posture.session_id.clone(),
+            trace_id: posture.trace_id.clone(),
+            state_vector_before: posture.update.state_vector_after.clone(),
+            state_vector_after: later_vector.clone(),
+            replay_order_key: format!("0003-{label}"),
+            dependency_update_ids: vec![posture.update.update_id.clone()],
+            site_id: site.site_id.clone(),
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("update-{label}-later"),
+        })).await.expect("a later update of the document");
+        assert!(matches!(later, ModelLaneCrdtUpdateAppendOutcome::Stored(_)), "{later:?}");
+
+        let denied = deny_as_moved_on(store, decision("decision-after"), &later_vector).await;
+        // The request knows the new state vector. Its message is still bound to the older update.
+        let mut informed = decision("decision-informed");
+        informed.state_vector = later_vector.clone();
+        let informed = deny_as_moved_on(store, informed, &later_vector).await;
+
+        let inspector = harness.storage.test_inspector();
+        let before = stored_rows(&inspector).await;
+        for first in [&approved, &denied] {
+            let repeated = store.record_promotion_decision(decision(&first.decision_id)).await
+                .unwrap_or_else(|error| panic!("repeat of {}: {error}", first.decision_id));
+            assert_eq!(&repeated, first, "a repeat returns the first stored answer");
+        }
+        // Another request under the key of the approval is no repeat of it.
+        let mut other = decision("decision-other");
+        other.idempotency_key = approved.inner.idempotency_key.clone();
+        other.state_vector = later_vector.clone();
+        assert!(store.record_promotion_decision(other).await.is_err(), "the key belongs to another request");
+        assert_eq!(stored_rows(&inspector).await, before, "neither a repeat nor the refused request stores a row");
+
+        let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
+        assert_eq!(decisions.len(), 3);
+        for stored in [&approved, &denied, &informed] {
+            assert!(decisions.contains(stored), "{} is stored as it was returned", stored.decision_id);
+        }
+    })).catch_unwind().await;
+    finish_crdt_promotion(harness, result).await;
+}
+
+/// The document head counts whoever wrote it. The store owner writes the later update here, through the kernel log
+/// that the editor uses, so the row carries no session of the promoting user.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_update_outside_the_promoting_session_also_makes_a_promotion_stale() {
+    use base64::Engine;
+    use handshake_core::kernel::crdt::yjs_bridge::{
+        envelope_to_update_record, validate_yjs_update_envelope, YjsUpdateEnvelopeV1, YJS_UPDATE_ENCODING_V1,
+        YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+    };
+    use handshake_core::kernel::{KernelActor, KernelEventType, NewKernelEvent};
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact};
+
+    let label = "crdt-moved-outside";
+    let harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let context = crdt_context(store).await;
+        let (posture, message) = Box::pin(record_crdt_message(&context, label)).await;
+        Box::pin(hold_crdt_roles(store, label, &posture, &message)).await;
+        let decision = |id: &str| crdt_decision(label, &posture, &message, id);
+        let approved = store.record_promotion_decision(decision("decision-before")).await
+            .expect("promote the message on the document head");
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+
+        let actor_id = "operator:editor-outside";
+        let (site, later_vector) = next_crdt_step(&context, &posture, actor_id);
+        let edit = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let text = edit.get_or_insert_text("mt018-shared-document");
+        text.insert(&mut edit.transact_mut(), 0, "[outside]");
+        let update_bytes = edit.transact().encode_state_as_update_v1(&StateVector::default());
+        let envelope = YjsUpdateEnvelopeV1 {
+            schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.into(),
+            workspace_id: context.identity.workspace_id.clone(),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            update_id: format!("update-{label}"),
+            actor_id: actor_id.into(),
+            site_id: site.site_id.clone(),
+            session_id: format!("session-{label}"),
+            trace_id: format!("trace-{label}"),
+            document_schema_id: "hsk.test_document@1".into(),
+            update_b64: base64::engine::general_purpose::STANDARD.encode(&update_bytes),
+            update_sha256: hex::encode(Sha256::digest(&update_bytes)),
+            state_vector_before: posture.update.state_vector_after.clone(),
+            state_vector_after: later_vector.clone(),
+            encoding: YJS_UPDATE_ENCODING_V1.into(),
+        };
+        let validated = validate_yjs_update_envelope(&envelope).expect("a valid editor update");
+        let update_seq = u64::try_from(posture.update.update_seq + 1).expect("the next sequence");
+        let event = NewKernelEvent::builder(format!("task-{label}"), envelope.session_id.clone(),
+                KernelEventType::KnowledgeCrdtUpdateRecorded, KernelActor::Operator("editor-outside".into()))
+            .aggregate("knowledge_crdt_document", envelope.crdt_document_id.clone())
+            .idempotency_key(format!("update-{label}"))
+            .source_component("knowledge_crdt_yjs_bridge")
+            .payload(json!({"workspace_id": envelope.workspace_id, "update_id": envelope.update_id}))
+            .build().expect("the receipt of the update");
+        SurrealDatabase::new((*harness.storage).clone()).append_kernel_crdt_update_with_event(
+            envelope_to_update_record(&envelope, &validated, update_seq, ""), validated.update_bytes.clone(), event)
+            .await.expect("store the update of the editor");
+
+        let denied = deny_as_moved_on(store, decision("decision-after"), &later_vector).await;
+        let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
+        assert_eq!(decisions.len(), 2);
+        assert!(decisions.contains(&approved) && decisions.contains(&denied));
+    })).catch_unwind().await;
+    finish_crdt_promotion(harness, result).await;
 }
 
 /// `source_read` returns a decision only when it is approved, in the reader's scope and named by a promoted message.

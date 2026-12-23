@@ -5863,6 +5863,24 @@ impl ModelLaneStore {
             current_base_snapshot_ref.get_or_insert(binding.base_snapshot_ref.clone());
             current_state_vector.get_or_insert(binding.state_vector.clone());
         }
+        // A message stays bound to the update it was admitted with. A later update makes its promotion
+        // stale, also when the request already names the new state vector.
+        let mut document_moved_on = false;
+        for record in &selected_records {
+            let Some(binding) = record.crdt_authority_binding.as_ref() else {
+                continue;
+            };
+            let head = promotion_query!(transaction, provider, crdt_document_head, crdt_document_head_in_transaction,
+                    &binding.document_id, &binding.crdt_document_id, scope)
+                .await?
+                .ok_or_else(|| ModelLaneError::IntegrityViolation(
+                    "the document of a promotion input has no update".into()))?;
+            if head.update_id != binding.update_id {
+                document_moved_on = true;
+                current_state_vector = Some(head.state_vector_after);
+                break;
+            }
+        }
         selected_records.sort_by(|left, right| {
             left.event_ledger_seq
                 .cmp(&right.event_ledger_seq)
@@ -5907,7 +5925,7 @@ impl ModelLaneStore {
             Some(ModelLanePromotionDenialReason::SchemaMismatch)
         } else if input.base_snapshot_ref != input.current_base_snapshot_ref {
             Some(ModelLanePromotionDenialReason::StaleBase)
-        } else if input.state_vector != input.current_state_vector {
+        } else if document_moved_on || input.state_vector != input.current_state_vector {
             Some(ModelLanePromotionDenialReason::StaleStateVector)
         } else if input.direct_authority_mutation_attempt_ref.is_some() {
             Some(ModelLanePromotionDenialReason::DirectAuthorityMutation)
@@ -6226,8 +6244,10 @@ impl ModelLaneStore {
             .prepare_promotion_decision_surreal(provider, &scope, exact_scope, input, transaction,
                 &selectors.operator.expectation.subject)
             .await?;
-        let positive_bindings_match = prepared.outcome != ModelLanePromotionOutcome::Approved
-            || final_promotion_positive_binding_matches(selectors, &prepared.inner);
+        let positive_bindings_match = |outcome: ModelLanePromotionOutcome| {
+            outcome != ModelLanePromotionOutcome::Approved
+                || final_promotion_positive_binding_matches(selectors, &prepared.inner)
+        };
         let idempotency_term = format!("idempotency_key={}", prepared.idempotency_key);
         let existing = promotion_query!(transaction, provider, find_by_term, find_by_term_in_transaction,
                 SurrealRecordKind::PromotionDecision,
@@ -6244,8 +6264,8 @@ impl ModelLaneStore {
         if let Some(existing) = existing.into_iter().next() {
             let existing = surreal_promotion_record(existing)?;
             validate_surreal_promotion_record_authority(&existing, exact_scope)?;
-            if existing.canonical_decision_hash == prepared.canonical_decision_hash {
-                if !positive_bindings_match {
+            if promotion_repeats_stored_decision(&existing, &prepared, exact_scope) {
+                if !positive_bindings_match(existing.outcome) {
                     return Err(ModelLaneError::AuthorityDenied("approved final promotion differs from its canonical role bindings".into()));
                 }
                 return Ok(existing);
@@ -6264,8 +6284,8 @@ impl ModelLaneStore {
         {
             let existing = surreal_promotion_record(existing)?;
             validate_surreal_promotion_record_authority(&existing, exact_scope)?;
-            if existing.canonical_decision_hash == prepared.canonical_decision_hash {
-                if !positive_bindings_match {
+            if promotion_repeats_stored_decision(&existing, &prepared, exact_scope) {
+                if !positive_bindings_match(existing.outcome) {
                     return Err(ModelLaneError::AuthorityDenied("approved final promotion differs from its canonical role bindings".into()));
                 }
                 return Ok(existing);
@@ -6275,7 +6295,7 @@ impl ModelLaneStore {
                 prepared.decision_id, existing.idempotency_key
             )));
         }
-        if !positive_bindings_match {
+        if !positive_bindings_match(prepared.outcome) {
             return Err(ModelLaneError::AuthorityDenied("approved final promotion differs from its canonical role bindings".into()));
         }
         let mut event_payload: Value = serde_json::from_str(&scoped_surreal_event_payload(
@@ -12876,6 +12896,27 @@ fn validate_surreal_promotion_record_authority(
         ));
     }
     Ok(())
+}
+
+/// Whether `prepared` is the request that `stored` already answers. What the store derived for the first answer
+/// may have changed since, for example because the document moved on. The first answer stays.
+fn promotion_repeats_stored_decision(
+    stored: &ModelLanePromotionDecisionRecord,
+    prepared: &ModelLanePromotionDecisionRecord,
+    exact_scope: &ExactResourceScopeAttribution,
+) -> bool {
+    let mut request = prepared.inner.clone();
+    request.current_base_snapshot_ref = stored.inner.current_base_snapshot_ref.clone();
+    request.current_state_vector = stored.inner.current_state_vector.clone();
+    promotion_canonical_hash_basis(
+        &request,
+        stored.outcome,
+        stored.final_state,
+        stored.denial_reason,
+        stored.current_event_ledger_version,
+        stored.current_schema_id.as_deref(),
+        exact_scope,
+    ) == stored.canonical_hash_basis
 }
 
 fn promotion_search_terms(input: &ModelLanePromotionDecisionRecord) -> Vec<String> {

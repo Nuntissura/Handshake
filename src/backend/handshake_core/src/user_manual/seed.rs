@@ -5802,7 +5802,10 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  `promotion_receipt_ref`, promoted artifact `ref`/`sha256`/`version`, \
                  trace/span links, idempotency key, Locus WP/MT/task-board ownership, \
                  `final_state`, and a canonical decision hash that is stable across input-ref \
-                 ordering. New `ModelLaneMessage` writes also carry typed routing metadata: \
+                 ordering. When the document has a later update than the selected message, the decision \
+                 is a stored `stale_state_vector` denial that carries the state vector of the document \
+                 head, and a repeated request returns its first stored answer. \
+                 New `ModelLaneMessage` writes also carry typed routing metadata: \
                  `target_role`, `target_session`, `correlation_id`, `requires_ack`, and \
                  optional `ack_for`.",
                 json!({

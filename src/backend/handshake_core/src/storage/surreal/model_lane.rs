@@ -3902,6 +3902,20 @@ struct CrdtUpdateIdRow {
     update_id: String,
 }
 
+#[derive(Debug, SurrealValue)]
+struct CrdtDocumentBindings {
+    workspace_id: String,
+    document_id: String,
+    crdt_document_id: String,
+}
+
+/// The last update of a CRDT document.
+#[derive(Debug, SurrealValue)]
+pub(crate) struct CrdtDocumentHead {
+    pub(crate) update_id: String,
+    pub(crate) state_vector_after: String,
+}
+
 #[derive(Clone, Debug, SurrealValue)]
 struct StoredRow {
     aggregate_id: String,
@@ -10456,6 +10470,46 @@ COMMIT TRANSACTION;
                 bindings,
             ).await?;
         Ok(rows.into_iter().map(|row| row.update_id).collect())
+    }
+
+    /// The last update of the document, whoever wrote it. `update_seq` is unique in a document, and the
+    /// table permission decides whether the reader may see it.
+    pub(crate) async fn crdt_document_head(
+        &self,
+        document_id: &str,
+        crdt_document_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
+        self.crdt_document_head_with_query(&ModelLaneQuery::Storage(&self.storage), document_id, crdt_document_id, scope).await
+    }
+
+    pub(crate) async fn crdt_document_head_in_transaction(
+        &self,
+        transaction: &super::SurrealTransactionContext<'_>,
+        document_id: &str,
+        crdt_document_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
+        self.crdt_document_head_with_query(&ModelLaneQuery::Transaction(transaction), document_id, crdt_document_id, scope).await
+    }
+
+    async fn crdt_document_head_with_query(
+        &self,
+        query: &ModelLaneQuery<'_, '_>,
+        document_id: &str,
+        crdt_document_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<CrdtDocumentHead>, SurrealStorageError> {
+        validate_scope(scope)?;
+        // update_seq is projected only so ORDER BY parses; CrdtDocumentHead does not decode it.
+        query.query_first::<CrdtDocumentHead, _>(
+            "SELECT update_id, state_vector_after, update_seq FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id ORDER BY update_seq DESC LIMIT 1;",
+            CrdtDocumentBindings {
+                workspace_id: scope.workspace_id.clone(),
+                document_id: document_id.to_owned(),
+                crdt_document_id: crdt_document_id.to_owned(),
+            },
+        ).await
     }
 
     #[cfg(feature = "test-utils")]
