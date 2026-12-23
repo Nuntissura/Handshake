@@ -29,6 +29,8 @@ use handshake_core::kernel::crdt::yjs_bridge::{
 use handshake_core::storage::surreal::SurrealDatabase;
 use handshake_core::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
 use handshake_core::storage::StorageError;
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, ReadTxn, Text, Transact, Update};
 
 async fn embedded_backend_or_blocked() -> EmbeddedTestBackend {
     match embedded_test_backend().await {
@@ -100,6 +102,19 @@ async fn owned_document(
         .to_owned()
 }
 
+/// The first content of the Yjs client `client_id`, as an editor sends it.
+fn yjs_text_update(client_id: u32, payload: &[u8]) -> Vec<u8> {
+    let document = Doc::with_client_id(u64::from(client_id));
+    let body = document.get_or_insert_text("body");
+    let before = document.transact().state_vector();
+    body.push(
+        &mut document.transact_mut(),
+        String::from_utf8_lossy(payload).as_ref(),
+    );
+    let encoded = document.transact().encode_diff_v1(&before);
+    encoded
+}
+
 #[allow(clippy::too_many_arguments)]
 fn envelope(
     workspace_id: &str,
@@ -113,6 +128,7 @@ fn envelope(
     after: &KnowledgeStateVectorV1,
 ) -> YjsUpdateEnvelopeV1 {
     let site = derive_knowledge_site_id(workspace_id, crdt_document_id, actor);
+    let update = yjs_text_update(site.yjs_client_id, bytes);
     YjsUpdateEnvelopeV1 {
         schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_string(),
         workspace_id: workspace_id.to_string(),
@@ -124,8 +140,8 @@ fn envelope(
         session_id: session_id.to_string(),
         trace_id: format!("trace-{update_id}"),
         document_schema_id: "hsk.doc.rich_document@1".to_string(),
-        update_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
-        update_sha256: sha256_hex(bytes),
+        update_b64: base64::engine::general_purpose::STANDARD.encode(&update),
+        update_sha256: sha256_hex(&update),
         state_vector_before: before.encode(),
         state_vector_after: after.encode(),
         encoding: YJS_UPDATE_ENCODING_V1.to_string(),
@@ -135,7 +151,8 @@ fn envelope(
 mod mt_067_yjs_bridge {
     use super::*;
     use handshake_core::kernel::crdt::yjs_bridge::{
-        envelope_to_update_record, validate_yjs_update_envelope, YjsEnvelopeValidationError,
+        envelope_to_update_record, push_yjs_update, validate_yjs_update_envelope,
+        YjsEnvelopeValidationError, YjsPushDenialReasonV1, YjsPushOutcomeV1, MAX_YJS_UPDATE_BYTES,
     };
     use serde_json::json;
     use uuid::Uuid;
@@ -165,7 +182,10 @@ mod mt_067_yjs_bridge {
 
         // Validation accepts and exposes typed parts.
         let validated = validate_yjs_update_envelope(&env).expect("valid envelope");
-        assert_eq!(validated.update_bytes, b"yjs-update-bytes");
+        assert_eq!(
+            validated.update_bytes,
+            yjs_text_update(site.yjs_client_id, b"yjs-update-bytes")
+        );
         assert_eq!(validated.actor, actor);
         assert_eq!(validated.before, before);
         assert_eq!(validated.after, after);
@@ -231,6 +251,301 @@ mod mt_067_yjs_bridge {
                 error,
                 YjsEnvelopeValidationError::AfterDoesNotDominateBefore { .. }
             )));
+    }
+
+    const WS: &str = "ws-184";
+    const DOC: &str = "doc-184";
+    const CRDT: &str = "crdt-184";
+
+    fn editor() -> KnowledgeActorIdV1 {
+        KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-184").expect("actor")
+    }
+
+    fn editor_client() -> u32 {
+        derive_knowledge_site_id(WS, CRDT, &editor()).yjs_client_id
+    }
+
+    /// The first push of [`editor`] with exactly these update bytes.
+    fn with_bytes(bytes: &[u8]) -> YjsUpdateEnvelopeV1 {
+        let before = KnowledgeStateVectorV1::new();
+        let mut after = before.clone();
+        after.increment(&derive_knowledge_site_id(WS, CRDT, &editor()).site_id);
+        YjsUpdateEnvelopeV1 {
+            update_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+            update_sha256: sha256_hex(bytes),
+            ..envelope(
+                WS,
+                DOC,
+                CRDT,
+                "u-184",
+                &editor(),
+                "sr-184",
+                b"replaced",
+                &before,
+                &after,
+            )
+        }
+    }
+
+    fn refusals(bytes: &[u8]) -> Vec<YjsEnvelopeValidationError> {
+        validate_yjs_update_envelope(&with_bytes(bytes)).expect_err("the update is refused")
+    }
+
+    /// An update of `client_id` that only deletes text of client 7.
+    fn deleting_update(client_id: u32) -> Vec<u8> {
+        let document = Doc::with_client_id(u64::from(client_id));
+        let body = document.get_or_insert_text("body");
+        let foreign = Update::decode_v1(&yjs_text_update(7, b"foreign text")).expect("update");
+        document
+            .transact_mut()
+            .apply_update(foreign)
+            .expect("apply the foreign text");
+        let before = document.transact().state_vector();
+        body.remove_range(&mut document.transact_mut(), 0, 7);
+        let encoded = document.transact().encode_diff_v1(&before);
+        encoded
+    }
+
+    /// Unsigned number as Yjs writes it.
+    fn number(mut value: u64) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while value >= 0x80 {
+            bytes.push(value as u8 | 0x80);
+            value >>= 7;
+        }
+        bytes.push(value as u8);
+        bytes
+    }
+
+    fn join(parts: &[&[u8]]) -> Vec<u8> {
+        parts.concat()
+    }
+
+    #[test]
+    fn an_update_must_be_yjs_content_of_the_own_client() {
+        let own = yjs_text_update(editor_client(), b"own text");
+        validate_yjs_update_envelope(&with_bytes(&own)).expect("own text is valid");
+
+        for (what, bytes) in [
+            ("invented bytes", b"yjs-update-bytes".to_vec()),
+            ("a cut update", own[..own.len() - 1].to_vec()),
+            ("bytes after the end", join(&[&own, &[0]])),
+        ] {
+            let errors = refusals(&bytes);
+            assert!(
+                matches!(
+                    errors.as_slice(),
+                    [YjsEnvelopeValidationError::UpdateBytesNotYjsV1 { .. }]
+                ),
+                "{what}: {errors:?}"
+            );
+        }
+
+        let foreign = editor_client() ^ 1;
+        assert_eq!(
+            refusals(&yjs_text_update(foreign, b"foreign text")),
+            [YjsEnvelopeValidationError::UpdateForeignClientId {
+                expected: u64::from(editor_client()),
+                found: u64::from(foreign),
+            }]
+        );
+        assert_eq!(
+            refusals(Update::EMPTY_V1),
+            [YjsEnvelopeValidationError::UpdateChangesNothing]
+        );
+    }
+
+    #[test]
+    fn an_update_that_only_deletes_is_valid() {
+        let bytes = deleting_update(editor_client());
+        assert_eq!(bytes[0], 0, "no client inserts anything: {bytes:?}");
+        let validated = validate_yjs_update_envelope(&with_bytes(&bytes)).expect("valid envelope");
+        assert_eq!(validated.update_bytes, bytes);
+    }
+
+    /// The content that the Tiptap collaboration extension writes: XML elements with attributes,
+    /// formatted text, nested values, and text outside ASCII.
+    #[test]
+    fn rich_document_content_is_valid() {
+        use yrs::types::Attrs;
+        use yrs::{Any, Xml, XmlElementPrelim, XmlFragment, XmlTextPrelim};
+
+        let document = Doc::with_client_id(u64::from(editor_client()));
+        let fragment = document.get_or_insert_xml_fragment("default");
+        {
+            let mut txn = document.transact_mut();
+            let heading = fragment.push_back(&mut txn, XmlElementPrelim::empty("heading"));
+            heading.insert_attribute(&mut txn, "level", 2i64);
+            heading.push_back(&mut txn, XmlTextPrelim::new("Grüße 👋"));
+            let cell = fragment.push_back(&mut txn, XmlElementPrelim::empty("tableCell"));
+            let nested = Any::from_json(r#"{"colwidth":[120,null],"more":{"on":true,"f":0.1}}"#)
+                .expect("nested value");
+            cell.insert_attribute(&mut txn, "attrs", nested);
+            let text = cell.push_back(&mut txn, XmlTextPrelim::new("bold and linked"));
+            let link = Any::from_json(r#"{"href":"https://example.com"}"#).expect("link");
+            text.format(
+                &mut txn,
+                0,
+                4,
+                Attrs::from([("bold".into(), Any::Bool(true)), ("link".into(), link)]),
+            );
+            text.remove_range(&mut txn, 5, 3);
+        }
+        let bytes = document
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default());
+        validate_yjs_update_envelope(&with_bytes(&bytes)).expect("rich content is valid");
+    }
+
+    /// Bytes that make the plain decoder reserve huge memory, nest without an end, overflow or
+    /// read invalid text. Each is refused as an ordinary validation error.
+    #[test]
+    fn hostile_update_bytes_are_refused_without_a_panic() {
+        let huge = number(u64::from(u32::MAX));
+        let client = number(u64::from(editor_client()));
+        // One client with `count` blocks from clock 0, then an empty delete set.
+        let blocks =
+            |count: u64, blocks: &[u8]| join(&[&[1], &number(count), &client, &[0], blocks, &[0]]);
+        // One item under the root type "a": info byte, named parent, content.
+        let item = |kind: u8, content: &[u8]| join(&[&[kind, 1, 1, b'a'], content]);
+        let one_item = |kind: u8, content: &[u8]| blocks(1, &item(kind, content));
+        let delete_set = |clients: u64, entries: &[u8]| join(&[&[0], &number(clients), entries]);
+        let many_clients: Vec<u8> = (0..5000u64)
+            .flat_map(|client| join(&[&number(client << 20), &[1, 0, 1]]))
+            .collect();
+
+        for (what, bytes) in [
+            ("client count", huge.clone()),
+            ("block count", join(&[&[1], &huge, &client, &[0]])),
+            (
+                "clock overflow",
+                join(&[&[1, 1], &client, &huge, &[0, 1, 0]]),
+            ),
+            ("value count", one_item(8, &huge)),
+            ("array length", one_item(8, &join(&[&[1, 117], &huge]))),
+            ("map length", one_item(8, &join(&[&[1, 118], &huge]))),
+            (
+                "nesting",
+                one_item(8, &join(&[&[1], &[117u8, 1].repeat(100_000), &[127]])),
+            ),
+            (
+                "JSON nesting",
+                one_item(5, &join(&[&number(100_000), &[b'['; 100_000]])),
+            ),
+            (
+                "signed overflow",
+                one_item(8, &join(&[&[1, 125], &[0xff; 10], &[1]])),
+            ),
+            ("invalid text", one_item(4, &[2, 0xff, 0xfe])),
+            ("text length", one_item(4, &huge)),
+            ("old JSON content", one_item(2, &[1, 1, b'1'])),
+            ("move", one_item(11, &[1, 1, 0])),
+            ("unknown content", one_item(15, &[1])),
+            ("unknown shared type", one_item(7, &[15])),
+            (
+                "subdocuments",
+                blocks(1025, &item(9, &[0, 126]).repeat(1025)),
+            ),
+            ("endless number", vec![0xff; 32]),
+            ("delete set clients", delete_set(5000, &many_clients)),
+            ("delete set ranges", delete_set(1, &join(&[&[7], &huge]))),
+            (
+                "delete set overflow",
+                delete_set(1, &join(&[&[7, 1], &huge, &[1]])),
+            ),
+            (
+                "client id above 53 bits",
+                delete_set(1, &join(&[&number(1 << 53), &[1, 0, 1]])),
+            ),
+        ] {
+            let errors = refusals(&bytes);
+            assert!(
+                matches!(
+                    errors.as_slice(),
+                    [YjsEnvelopeValidationError::UpdateBytesNotYjsV1 { .. }]
+                ),
+                "{what}: {errors:?}"
+            );
+        }
+
+        // The same builder makes a valid update, so the cases above fail for their own reason.
+        validate_yjs_update_envelope(&with_bytes(&one_item(4, &[2, b'o', b'k'])))
+            .expect("a well-formed item is valid");
+        assert_eq!(
+            refusals(&vec![0; MAX_YJS_UPDATE_BYTES + 1]),
+            [YjsEnvelopeValidationError::UpdateBytesTooLarge]
+        );
+    }
+
+    /// The next vector is the stored head with one step of the own site, also when the update
+    /// only deletes. A refused push stores nothing.
+    #[tokio::test]
+    async fn a_push_advances_the_head_by_one_step_of_its_own_site() {
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let own_site = derive_knowledge_site_id(WS, CRDT, &editor()).site_id;
+        let empty = KnowledgeStateVectorV1::new();
+        let mut head = empty.clone();
+        head.increment(&own_site);
+        let mut jump = head.clone();
+        jump.increment(&own_site);
+        let mut foreign = head.clone();
+        foreign.increment("site-of-another");
+
+        for after in [jump, foreign] {
+            let push = envelope(
+                WS,
+                DOC,
+                CRDT,
+                "u-refused",
+                &editor(),
+                "sr-184",
+                b"text",
+                &empty,
+                &after,
+            );
+            match push_yjs_update(db.as_ref(), &push).await.expect("push") {
+                YjsPushOutcomeV1::Denied { denial } => match denial.reason {
+                    YjsPushDenialReasonV1::EnvelopeInvalid { messages } => assert!(
+                        messages
+                            .iter()
+                            .any(|message| message.contains(&head.encode())),
+                        "{messages:?}"
+                    ),
+                    other => panic!("an invalid vector is refused as such, got {other:?}"),
+                },
+                other => panic!("{} is refused, got {other:?}", after.encode()),
+            }
+        }
+        let updates = db
+            .list_kernel_crdt_updates(WS, DOC, CRDT)
+            .await
+            .expect("updates");
+        assert!(updates.is_empty(), "{updates:?}");
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", CRDT)
+            .await
+            .expect("events");
+        assert!(events.is_empty(), "{events:?}");
+
+        let deletion = with_bytes(&deleting_update(editor_client()));
+        match push_yjs_update(db.as_ref(), &deletion).await.expect("push") {
+            YjsPushOutcomeV1::Stored {
+                update_seq,
+                head_state_vector,
+                ..
+            } => {
+                assert_eq!(update_seq, 1);
+                assert_eq!(head_state_vector, head.encode());
+            }
+            other => panic!("the deletion is stored, got {other:?}"),
+        }
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
     }
 
     /// A signed-in push that the store refuses for a technical reason: no event stays behind, and
@@ -459,7 +774,8 @@ mod mt_067_yjs_bridge {
         assert_eq!(updates[1]["update_id"], "http-u2");
         assert_eq!(
             updates[0]["update_b64"],
-            base64::engine::general_purpose::STANDARD.encode(b"op-bytes-1")
+            base64::engine::general_purpose::STANDARD
+                .encode(yjs_text_update(op_site.yjs_client_id, b"op-bytes-1"))
         );
         assert_eq!(updates[1]["actor_id"], model.canonical());
         assert_eq!(body["result"]["head_update_seq"], 2);

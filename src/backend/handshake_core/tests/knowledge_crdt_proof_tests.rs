@@ -28,6 +28,7 @@ use handshake_core::storage::surreal::{
 use handshake_core::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
 use handshake_core::storage::{Database, NewWorkspace, WriteContext};
 use serde_json::json;
+use yrs::{Doc, ReadTxn, Text, Transact};
 
 async fn embedded_backend_or_blocked() -> EmbeddedTestBackend {
     match embedded_test_backend().await {
@@ -134,6 +135,19 @@ async fn live_span_fixture(
     (workspace_id, span.span_id)
 }
 
+/// The first content of the Yjs client `client_id`, as an editor sends it.
+fn yjs_text_update(client_id: u32, payload: &[u8]) -> Vec<u8> {
+    let document = Doc::with_client_id(u64::from(client_id));
+    let body = document.get_or_insert_text("body");
+    let before = document.transact().state_vector();
+    body.push(
+        &mut document.transact_mut(),
+        String::from_utf8_lossy(payload).as_ref(),
+    );
+    let encoded = document.transact().encode_diff_v1(&before);
+    encoded
+}
+
 #[allow(clippy::too_many_arguments)]
 fn envelope(
     workspace_id: &str,
@@ -147,6 +161,7 @@ fn envelope(
     after: &KnowledgeStateVectorV1,
 ) -> YjsUpdateEnvelopeV1 {
     let site = derive_knowledge_site_id(workspace_id, crdt_document_id, actor);
+    let update = yjs_text_update(site.yjs_client_id, bytes);
     YjsUpdateEnvelopeV1 {
         schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_string(),
         workspace_id: workspace_id.to_string(),
@@ -158,8 +173,8 @@ fn envelope(
         session_id: session_id.to_string(),
         trace_id: format!("trace-{update_id}"),
         document_schema_id: "hsk.doc.rich_document@1".to_string(),
-        update_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
-        update_sha256: sha256_hex(bytes),
+        update_b64: base64::engine::general_purpose::STANDARD.encode(&update),
+        update_sha256: sha256_hex(&update),
         state_vector_before: before.encode(),
         state_vector_after: after.encode(),
         encoding: YJS_UPDATE_ENCODING_V1.to_string(),

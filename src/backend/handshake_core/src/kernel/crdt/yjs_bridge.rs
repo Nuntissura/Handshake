@@ -19,9 +19,10 @@
 //!     envelopes (bytes re-encoded from Postgres) strictly ordered by
 //!     `update_seq`, plus the head sequence and head state vector.
 //!
-//! The update bytes are opaque to the backend (no `yrs` dependency): the
-//! backend orders, attributes, hashes, persists, and replays them; merging
-//! is the Yjs client's job. That keeps the backend free of any external
+//! The backend decodes every pushed update once to refuse bytes that are no
+//! Yjs update and content of another client; it then orders, attributes,
+//! hashes, persists, and replays the unchanged bytes. Merging is the Yjs
+//! client's job. That keeps the backend free of any external
 //! CRDT service while staying byte-compatible with the bundled frontend
 //! stack (MT-078 proves the no-external-relay posture).
 
@@ -33,6 +34,7 @@ use std::{
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+use yrs::{updates::decoder::Decode, Update};
 
 use crate::kernel::{KernelEventType, NewKernelEvent};
 use crate::storage::Database;
@@ -51,6 +53,18 @@ use super::state_vector::{
 pub const YJS_UPDATE_ENVELOPE_SCHEMA_ID: &str = "hsk.kernel.knowledge_yjs_update_envelope@1";
 pub const YJS_UPDATE_ENCODING_V1: &str = "yjs-update-v1";
 pub const YJS_PUSH_DENIAL_SCHEMA_ID: &str = "hsk.kernel.knowledge_yjs_push_denial@1";
+
+/// Largest accepted update, a multiple of 3 so that its base64 length is exact. The HTTP routes
+/// stop earlier, at the default body limit of axum (2 MB).
+pub const MAX_YJS_UPDATE_BYTES: usize = 3 * 1024 * 1024;
+/// Yjs client ids are integers of at most 53 bits.
+const MAX_YJS_CLIENT_ID: u64 = (1 << 53) - 1;
+/// Nesting of a value inside an update, the same limit that serde_json has for JSON text.
+const MAX_YJS_VALUE_DEPTH: usize = 128;
+/// The decoder builds a whole document for each subdocument.
+const MAX_YJS_SUBDOCUMENTS: usize = 1024;
+/// The decoder keeps clients in a map without a hash, where chosen ids can collide.
+const MAX_YJS_DELETE_SET_CLIENTS: usize = 4096;
 
 fn b64() -> base64::engine::general_purpose::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
@@ -129,10 +143,19 @@ pub enum YjsEnvelopeValidationError {
         message: String,
     },
     UpdateBytesEmpty,
+    UpdateBytesTooLarge,
     UpdateHashMismatch {
         expected: String,
         found: String,
     },
+    UpdateBytesNotYjsV1 {
+        message: String,
+    },
+    UpdateForeignClientId {
+        expected: u64,
+        found: u64,
+    },
+    UpdateChangesNothing,
     StateVectorInvalid {
         field: &'static str,
         error: KnowledgeStateVectorParseError,
@@ -168,10 +191,24 @@ impl std::fmt::Display for YjsEnvelopeValidationError {
                 write!(f, "update_b64 does not decode: {message}")
             }
             Self::UpdateBytesEmpty => write!(f, "update bytes must not be empty"),
+            Self::UpdateBytesTooLarge => write!(
+                f,
+                "update bytes must not exceed {MAX_YJS_UPDATE_BYTES} bytes"
+            ),
             Self::UpdateHashMismatch { expected, found } => write!(
                 f,
                 "update bytes hash to {found} but envelope claims {expected}"
             ),
+            Self::UpdateBytesNotYjsV1 { message } => {
+                write!(f, "update bytes are not a Yjs v1 update: {message}")
+            }
+            Self::UpdateForeignClientId { expected, found } => write!(
+                f,
+                "update carries content of Yjs client {found}, but this actor must send as client {expected}"
+            ),
+            Self::UpdateChangesNothing => {
+                write!(f, "update neither inserts nor deletes anything")
+            }
             Self::StateVectorInvalid { field, error } => {
                 write!(f, "{field} is not a typed state vector: {error}")
             }
@@ -188,6 +225,262 @@ impl std::fmt::Display for YjsEnvelopeValidationError {
 }
 
 impl std::error::Error for YjsEnvelopeValidationError {}
+
+type UpdateCheck<T> = Result<T, YjsEnvelopeValidationError>;
+
+fn not_yjs_v1(message: impl Into<String>) -> YjsEnvelopeValidationError {
+    YjsEnvelopeValidationError::UpdateBytesNotYjsV1 {
+        message: message.into(),
+    }
+}
+
+/// Refuse bytes that the Yjs decoder does not read, content of another client, and an update
+/// without any change. An update that only deletes has no content of its own and may name any
+/// client in its delete set.
+fn check_update_bytes(bytes: &[u8], client_id: u32) -> UpdateCheck<()> {
+    let mut reader = YjsUpdateReader {
+        rest: bytes,
+        subdocuments: 0,
+    };
+    if !reader.update(u64::from(client_id))? {
+        return Err(YjsEnvelopeValidationError::UpdateChangesNothing);
+    }
+    Update::decode_v1(bytes).map_err(|error| not_yjs_v1(error.to_string()))?;
+    Ok(())
+}
+
+/// Walks an update before [`Update::decode_v1`] reads it, because that decoder trusts its input:
+/// it reserves memory for every count it reads, nests without a limit, takes strings as UTF-8
+/// unchecked and adds clocks without an overflow check. After this walk every count is backed by
+/// bytes that are present, so time and memory of the decoder follow the size of the update.
+struct YjsUpdateReader<'a> {
+    rest: &'a [u8],
+    subdocuments: usize,
+}
+
+impl<'a> YjsUpdateReader<'a> {
+    fn take(&mut self, len: usize) -> UpdateCheck<&'a [u8]> {
+        if len > self.rest.len() {
+            return Err(not_yjs_v1("the bytes end inside the update"));
+        }
+        let (taken, rest) = self.rest.split_at(len);
+        self.rest = rest;
+        Ok(taken)
+    }
+
+    fn byte(&mut self) -> UpdateCheck<u8> {
+        Ok(self.take(1)?[0])
+    }
+
+    /// A variable-length number up to `max`, which is one less than a power of two.
+    fn number(&mut self, max: u64) -> UpdateCheck<u64> {
+        let mut value = 0;
+        for shift in (0..u64::BITS).step_by(7) {
+            let byte = self.byte()?;
+            let bits = u64::from(byte & 0x7f);
+            if bits > max >> shift {
+                return Err(not_yjs_v1("a number is out of range"));
+            }
+            value |= bits << shift;
+            if byte < 0x80 {
+                return Ok(value);
+            }
+        }
+        Err(not_yjs_v1("a number does not end"))
+    }
+
+    fn number_u32(&mut self) -> UpdateCheck<u64> {
+        self.number(u64::from(u32::MAX))
+    }
+
+    /// The count of entries that take at least `entry_bytes` each.
+    fn count(&mut self, entry_bytes: usize) -> UpdateCheck<usize> {
+        let count = self.number_u32()? as usize;
+        if count > self.rest.len() / entry_bytes {
+            return Err(not_yjs_v1("a count exceeds the bytes that follow"));
+        }
+        Ok(count)
+    }
+
+    /// A signed number of at most 62 bits; the decoder overflows on longer ones.
+    fn signed_number(&mut self) -> UpdateCheck<()> {
+        for _ in 0..9 {
+            if self.byte()? < 0x80 {
+                return Ok(());
+            }
+        }
+        Err(not_yjs_v1("a signed number is out of range"))
+    }
+
+    fn buffer(&mut self) -> UpdateCheck<&'a [u8]> {
+        let len = self.number_u32()? as usize;
+        self.take(len)
+    }
+
+    fn text(&mut self) -> UpdateCheck<&'a str> {
+        std::str::from_utf8(self.buffer()?).map_err(|_| not_yjs_v1("a text is not UTF-8"))
+    }
+
+    fn block_id(&mut self) -> UpdateCheck<()> {
+        self.number(MAX_YJS_CLIENT_ID)?;
+        self.number_u32()?;
+        Ok(())
+    }
+
+    fn value(&mut self, depth: usize) -> UpdateCheck<()> {
+        if depth > MAX_YJS_VALUE_DEPTH {
+            return Err(not_yjs_v1("a value is nested too deeply"));
+        }
+        match self.byte()? {
+            // undefined, null, false, true
+            127 | 126 | 121 | 120 => {}
+            125 => self.signed_number()?,
+            124 => {
+                self.take(4)?;
+            }
+            123 | 122 => {
+                self.take(8)?;
+            }
+            119 => {
+                self.text()?;
+            }
+            118 => {
+                for _ in 0..self.count(2)? {
+                    self.text()?;
+                    self.value(depth + 1)?;
+                }
+            }
+            117 => {
+                for _ in 0..self.count(1)? {
+                    self.value(depth + 1)?;
+                }
+            }
+            116 => {
+                self.buffer()?;
+            }
+            _ => return Err(not_yjs_v1("a value has an unknown type")),
+        }
+        Ok(())
+    }
+
+    /// One item after its info byte; returns its length in clock steps.
+    fn item(&mut self, info: u8) -> UpdateCheck<u64> {
+        let has_origin = info & 0x80 != 0;
+        let has_right_origin = info & 0x40 != 0;
+        if has_origin {
+            self.block_id()?;
+        }
+        if has_right_origin {
+            self.block_id()?;
+        }
+        if !has_origin && !has_right_origin {
+            if self.number_u32()? == 1 {
+                self.text()?;
+            } else {
+                self.block_id()?;
+            }
+            if info & 0x20 != 0 {
+                self.text()?;
+            }
+        }
+        match info & 0x0f {
+            // deleted content
+            1 => return self.number_u32(),
+            // binary
+            3 => {
+                self.buffer()?;
+            }
+            4 => return Ok(self.text()?.encode_utf16().count() as u64),
+            // embed: JSON text
+            5 => {
+                self.text()?;
+            }
+            // format: key and JSON text
+            6 => {
+                self.text()?;
+                self.text()?;
+            }
+            7 => match self.byte()? {
+                // array, map, text, XML fragment, XML text
+                0 | 1 | 2 | 4 | 6 => {}
+                // XML element with its name
+                3 => {
+                    self.text()?;
+                }
+                // The decoder does not read the name of an XML hook (5); Yjs 13 has no others.
+                _ => return Err(not_yjs_v1("a shared type is not supported")),
+            },
+            8 => {
+                let values = self.count(1)?;
+                for _ in 0..values {
+                    self.value(0)?;
+                }
+                return Ok(values as u64);
+            }
+            // subdocument: id and options
+            9 => {
+                self.subdocuments += 1;
+                if self.subdocuments > MAX_YJS_SUBDOCUMENTS {
+                    return Err(not_yjs_v1("the update has too many subdocuments"));
+                }
+                self.text()?;
+                self.value(0)?;
+            }
+            // The decoder misreads the old JSON content (2); Yjs 13 clients cannot read a move (11).
+            _ => return Err(not_yjs_v1("a content type is not supported")),
+        }
+        Ok(1)
+    }
+
+    /// The whole update; returns whether it inserts or deletes anything.
+    fn update(&mut self, client_id: u64) -> UpdateCheck<bool> {
+        let clock_end = u64::from(u32::MAX);
+        let mut changes = false;
+        for _ in 0..self.count(3)? {
+            let blocks = self.count(2)?;
+            let found = self.number(MAX_YJS_CLIENT_ID)?;
+            if found != client_id {
+                return Err(YjsEnvelopeValidationError::UpdateForeignClientId {
+                    expected: client_id,
+                    found,
+                });
+            }
+            let mut clock = self.number_u32()?;
+            for _ in 0..blocks {
+                let info = self.byte()?;
+                let len = match info {
+                    // removed content, or a gap
+                    0 | 10 => self.number_u32()?,
+                    _ => self.item(info)?,
+                };
+                changes |= info != 10 && len > 0;
+                clock += len;
+                if clock > clock_end {
+                    return Err(not_yjs_v1("a clock is out of range"));
+                }
+            }
+        }
+        let clients = self.count(2)?;
+        if clients > MAX_YJS_DELETE_SET_CLIENTS {
+            return Err(not_yjs_v1("the delete set names too many clients"));
+        }
+        for _ in 0..clients {
+            self.number(MAX_YJS_CLIENT_ID)?;
+            for _ in 0..self.count(2)? {
+                let start = self.number_u32()?;
+                let len = self.number_u32()?;
+                if start + len > clock_end {
+                    return Err(not_yjs_v1("a deleted range is out of range"));
+                }
+                changes |= len > 0;
+            }
+        }
+        if !self.rest.is_empty() {
+            return Err(not_yjs_v1("bytes follow the end of the update"));
+        }
+        Ok(changes)
+    }
+}
 
 /// Validated view of an envelope: decoded bytes + typed vectors + actor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,9 +533,11 @@ pub fn validate_yjs_update_envelope(
             None
         }
     };
+    let mut yjs_client_id = None;
     if let Some(actor) = &actor {
         let derived =
             derive_knowledge_site_id(&envelope.workspace_id, &envelope.crdt_document_id, actor);
+        yjs_client_id = Some(derived.yjs_client_id);
         if derived.site_id != envelope.site_id {
             errors.push(YjsEnvelopeValidationError::SiteIdMismatch {
                 expected: derived.site_id,
@@ -251,29 +546,38 @@ pub fn validate_yjs_update_envelope(
         }
     }
 
-    let update_bytes = match b64().decode(envelope.update_b64.as_bytes()) {
-        Ok(bytes) => {
-            if bytes.is_empty() {
-                errors.push(YjsEnvelopeValidationError::UpdateBytesEmpty);
-                None
-            } else {
-                let found = sha256_hex(&bytes);
-                if found != envelope.update_sha256 {
-                    errors.push(YjsEnvelopeValidationError::UpdateHashMismatch {
-                        expected: envelope.update_sha256.clone(),
-                        found,
-                    });
+    let update_bytes = if envelope.update_b64.len() > MAX_YJS_UPDATE_BYTES / 3 * 4 {
+        errors.push(YjsEnvelopeValidationError::UpdateBytesTooLarge);
+        None
+    } else {
+        match b64().decode(envelope.update_b64.as_bytes()) {
+            Ok(bytes) => {
+                if bytes.is_empty() {
+                    errors.push(YjsEnvelopeValidationError::UpdateBytesEmpty);
                     None
                 } else {
-                    Some(bytes)
+                    let found = sha256_hex(&bytes);
+                    if found != envelope.update_sha256 {
+                        errors.push(YjsEnvelopeValidationError::UpdateHashMismatch {
+                            expected: envelope.update_sha256.clone(),
+                            found,
+                        });
+                        None
+                    } else {
+                        // Without a valid actor the envelope is refused already.
+                        if let Some(client_id) = yjs_client_id {
+                            errors.extend(check_update_bytes(&bytes, client_id).err());
+                        }
+                        Some(bytes)
+                    }
                 }
             }
-        }
-        Err(error) => {
-            errors.push(YjsEnvelopeValidationError::UpdateBytesNotBase64 {
-                message: error.to_string(),
-            });
-            None
+            Err(error) => {
+                errors.push(YjsEnvelopeValidationError::UpdateBytesNotBase64 {
+                    message: error.to_string(),
+                });
+                None
+            }
         }
     };
 
@@ -509,6 +813,7 @@ fn head_of(records: &[CrdtUpdateRecordV1]) -> KnowledgeDraftHeadV1 {
 /// [`YjsPushDenialReasonV1::StaleBase`] — the Yjs client pulls, merges
 /// locally, and resubmits a rebased envelope. Identical resubmission of an
 /// already-stored update returns `AlreadyStored` (idempotent replay).
+/// `state_vector_after` must be the head advanced by this one update.
 pub async fn push_yjs_update(
     db: &(dyn Database + '_),
     envelope: &YjsUpdateEnvelopeV1,
@@ -577,6 +882,24 @@ pub async fn push_yjs_update(
                     head_update_seq: head.head_update_seq,
                     head_state_vector: head.head_state_vector,
                     ordering: format!("{ordering:?}"),
+                },
+            ),
+        });
+    }
+
+    // One push is one step of its own site. The clock cannot overflow: `before` is the head, and
+    // the validated `after` is already past the own clock in it.
+    let mut next_vector = head_vector;
+    next_vector.increment(&envelope.site_id);
+    if validated.after != next_vector {
+        return Ok(YjsPushOutcomeV1::Denied {
+            denial: denial(
+                envelope,
+                YjsPushDenialReasonV1::EnvelopeInvalid {
+                    messages: vec![format!(
+                        "state_vector_after must equal the server-derived next vector '{}'",
+                        next_vector.encode()
+                    )],
                 },
             ),
         });
