@@ -85,8 +85,8 @@ pub const SCHEMA_REVISION: i64 = 172;
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
     "13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030",
-    4633,
-    940,
+    4650,
+    943,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
