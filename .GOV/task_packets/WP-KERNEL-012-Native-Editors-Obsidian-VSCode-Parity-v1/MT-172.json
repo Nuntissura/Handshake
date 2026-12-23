@@ -65577,5 +65577,18 @@
     ],
     "test": "promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts makes exactly this write; no new test",
     "follows": "main-25.rs of probe 25 and the trial list are made again; c6018ccf must not be run"
+  },
+  "host_lead_20261223_code_review_watcher_c_d2_and_probe_25": {
+    "recorded_at_utc": "2026-12-23T14:40:11.161632+00:00",
+    "by": "a6addd25ecae27ab8, by reading; nothing compiled or run",
+    "101_c_c1_v2": "ACCEPTED; with the rights review both are complete",
+    "101_d2_c1": "ACCEPTED; both complete",
+    "101_d2": "ACCEPTED only together with 101-d2-c2",
+    "probe_25": "GO for c6018ccf with its parts, top and generator; the main file is made once more after call-depth-b, then only the difference is read",
+    "to_read_in_the_log_of_probe_25": [
+      "B4 'a text that is not JSON' and D '10: free text as answer' accept any error: the printed text must be the Invalid JSON error, not a timeout or a depth error",
+      "1f and 'asks for changes' prove something only if the 1e lines are SAME"
+    ],
+    "contradiction_being_settled": "whether a watcher that is registered but not adopted counts as an open row at the end of a backend run; abdb3223ddf00424f answers with file and line in d2-c2"
   }
 }
