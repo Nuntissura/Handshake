@@ -49526,5 +49526,23 @@
         "a delegation engine with an unreadable parent gets 400 instead of a denial"
       ]
     }
+  },
+  "host_lead_20261223_lost_behaviour_second_results": {
+    "recorded_at_utc": "2026-12-23T04:52:31.747688+00:00",
+    "refines": "host_lead_20261223_lost_behaviour_first_results",
+    "found_by": "af19d44964f4edc04, source reading; places read again by the host lead",
+    "swarm_dashboard": {
+      "finding": "api/kernel.rs parallel_swarm_dashboard_projection has no login check; at 98efa4d0 it demanded RequestAccountScope and answered 403 parallel_swarm_dashboard_scope_denied. A caller without a session who knows a workspace id can read its claims, handoffs, checkpoints, recovery receipts and leases.",
+      "decision": "Not blocking for MT-172, against the proposal of the reviewer: the execution scope of MT-154 names this exact function, and MT-154.json#/host_lead_decision_20261217_kernel_route_authentication and #/host_lead_decision_20261217_swarm_dashboard_read fix the repair. MT-154 is FAIL_V4. The final validator may overrule. New fact for MT-154: it is a loss against 98efa4d0.",
+      "also": "dcc_projection has no session check at 98efa4d0 either and belongs to MT-154 by the same decision"
+    },
+    "detached_jail_grants": {
+      "finding": "sandbox/windows_native_jail/adapter.rs, detached start: access entries on bound host files are granted without transaction or journal (472, 1427) and never withdrawn; at 98efa4d0 they were withdrawn at the end (1398, 1406) and an earlier interrupted run was recovered when the adapter was made (110). The attached path is as it should be. By reading, no other process gains access, because the identity is new for each process.",
+      "decision": "BLOCKING under rule 1. Patch 106, author abdb3223ddf00424f after 104; both path lists contain the files."
+    },
+    "cloud_hypervisor_defaults": {
+      "finding": "default paths point into the Linux home folder of one person; fixed wait of 30 seconds; no wait for /dev/kvm after a cold start; the reason of a failed start is lost",
+      "decision": "BLOCKING; all four belong to patch 90b, author ac958711ea80ac78b. The old use of USERPROFILE is not copied, because it is a Windows path."
+    }
   }
 }
