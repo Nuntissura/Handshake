@@ -2298,11 +2298,15 @@ fn sample_artifact_binding(label: &str) -> NewModelLaneContextBundleArtifactBind
     }
 }
 
+/// The promoted artifact of a run with this label has colour codes in its text.
+const COLOURED_ARTIFACT: &str = "stage-acknowledged-coloured";
+
 fn promoted_artifact_payload(label: &str) -> serde_json::Value {
+    let colour = if label == COLOURED_ARTIFACT { "\u{1b}[32m" } else { "" };
     json!({
         "schema_id": "hsk.model_lane_promoted_artifact@1",
         "artifact_version": "1",
-        "body": format!("deterministic promoted artifact {label}")
+        "body": format!("{colour}deterministic promoted artifact {label}")
     })
 }
 
@@ -4951,6 +4955,47 @@ mod stage_launch {
         assert_eq!((key.execution_id.as_str(), key.stage_id.as_str(), Some(key.prior_receipt_ref.as_str())),
             (seeded.execution_id.as_str(), DECISION, launch.plan.selection.operator_authority_ref.as_deref()));
         drop(other);
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The database computes the hash of the approved artifact itself, from a text with escaped control characters.
+    /// Red when an artifact with that hash is refused, or when a stage stores its output with another hash.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_approved_artifact_with_colour_codes_is_acknowledged_and_its_receipt_can_be_read() {
+        const DECISION: &str = "operator-decision";
+        const COLOURED: &str = "\u{1b}[32mdone\u{1b}[0m";
+        let launch = StageLaunch::open(COLOURED_ARTIFACT, ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        *launch.probe.local_output.lock().expect("local output") = Some(COLOURED);
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        let seeded = &launch.seeded;
+
+        let candidate = batch.execution.stages.values().find(|stage| stage.stage_id != DECISION).expect("the candidate");
+        let inspector = seeded.authority.storage.test_inspector();
+        let table = inspector.table_selector("model_lane_authority").await.expect("select the ModelLane authority");
+        let field = |name: &str| table.field(name).expect("cataloged field");
+        let stored: Vec<Value> = inspector.project(&table, &[field("record_json")], RowFilter::FieldEquals {
+            field: field("aggregate_id"),
+            value: format!("routing-output-binding:{}:{}:{}", seeded.execution_id, candidate.stage_id, candidate.attempt).as_str().into(),
+        }).await.expect("read the output of the candidate as root").into_iter()
+            .map(|row| serde_json::from_str(row.values["record_json"].as_str().expect("record text")).expect("record JSON"))
+            .collect();
+        let [output] = stored.as_slice() else { panic!("one output of the candidate: {stored:?}") };
+        assert_eq!(output["payload_json"]["typed_output"]["proposal"], COLOURED);
+        let escaped = serde_json::to_vec(&output["payload_json"]).expect("the text of the output");
+        assert_eq!(output["artifact_sha256"], hex::encode(Sha256::digest(escaped)));
+        assert_eq!(output["artifact_sha256"], json!(candidate.output_sha256));
+
+        let (response, payload) = launch.record_operator_answer(COLOURED_ARTIFACT, &batch.execution).await;
+        let completed = dispatched(launch.post("authority", payload).await);
+        assert_eq!(completed.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(completed.execution.stages[DECISION].output_sha256.as_ref(), Some(&response.payload_sha256));
+        let (receipt, _) = signed_in(&seeded.authority, ResourceAction::Read,
+            seeded.store.test_routing_authority_ack_receipt(&seeded.execution_id, DECISION)).await
+            .expect("the acknowledgement receipt can be read");
+        assert_eq!(receipt.body.subject.sha256.to_hex(), promoted_artifact_hash(COLOURED_ARTIFACT));
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
     }

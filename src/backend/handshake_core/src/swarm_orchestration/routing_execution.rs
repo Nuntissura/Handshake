@@ -506,7 +506,7 @@ impl ModelLaneRoutingExecutionStore {
         if m.run_id != c.run_id
             || m.payload_sha256 != c.initial_input_sha256
             || a.artifact_sha256 != c.initial_input_sha256
-            || canonical_sha256(&a.payload_json)? != c.initial_input_sha256
+            || !super::model_lane::artifact_payload_has_hash(&a.payload_json, &c.initial_input_sha256)
         {
             return Err("initial input authority mismatch".into());
         }
@@ -895,7 +895,7 @@ impl ModelLaneRoutingExecutionStore {
                 .map_err(|err| err.to_string())?
                 .ok_or_else(|| format!("predecessor artifact {output_ref} is missing"))?;
             if stage.output_sha256.as_deref() != Some(artifact.artifact_sha256.as_str())
-                || canonical_sha256(&artifact.payload_json)? != artifact.artifact_sha256
+                || !super::model_lane::artifact_payload_has_hash(&artifact.payload_json, &artifact.artifact_sha256)
             {
                 return Err(format!(
                     "predecessor artifact {output_ref} hash binding mismatch"
@@ -936,7 +936,7 @@ impl ModelLaneRoutingExecutionStore {
         if execution.initial_input_sha256.as_deref()
             != Some(initial_message.payload_sha256.as_str())
             || initial_artifact.artifact_sha256 != initial_message.payload_sha256
-            || canonical_sha256(&initial_artifact.payload_json)? != initial_message.payload_sha256
+            || !super::model_lane::artifact_payload_has_hash(&initial_artifact.payload_json, &initial_message.payload_sha256)
         {
             return Err("initial input payload differs from selecting-decision binding".into());
         }
@@ -1031,7 +1031,8 @@ impl ModelLaneRoutingExecutionStore {
             "input_refs": stage.input_refs,
             "typed_output": typed_output,
         });
-        let output_sha256 = canonical_sha256(&output_payload)?;
+        // The rules for an acknowledgement compute this hash themselves.
+        let output_sha256 = crate::storage::surreal::database_json_sha256(&output_payload);
         let output_ref = format!(
             "artifact://model-lane-routing/{execution_id}/{stage_id}/{}/{output_sha256}",
             stage.attempt
@@ -1315,11 +1316,11 @@ impl ModelLaneRoutingExecutionStore {
             return Err(ModelLaneError::AuthorityDenied("message does not satisfy stage authority".into()));
         }
         let payload = artifact.payload_json.clone();
-        let hash = canonical_sha256(&payload).map_err(ModelLaneError::IntegrityViolation)?;
+        let hash = message.payload_sha256.clone();
         if artifact.run_id != execution.run_id
             || artifact.trace_id != execution.trace_id
             || artifact.artifact_ref != message.payload_ref
-            || hash != message.payload_sha256
+            || !super::model_lane::artifact_payload_has_hash(&payload, &hash)
             || artifact.artifact_sha256 != hash
             || artifact.content_hash != hash
         {

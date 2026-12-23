@@ -20073,14 +20073,23 @@ fn validate_context_artifact_content(
         "artifact_payload_ref",
         artifact_payload_ref,
     )?;
-    let payload_hash = dexterity_sha256_hex(canonical_json_bytes(payload_json));
-    require_equal(
-        "payload_json sha256",
-        &payload_hash,
-        "content_hash",
-        content_hash,
-    )?;
+    if !artifact_payload_has_hash(payload_json, content_hash) {
+        require_equal(
+            "payload_json sha256",
+            &crate::storage::surreal::database_json_sha256(payload_json),
+            "content_hash",
+            content_hash,
+        )?;
+    }
     Ok(())
+}
+
+/// Whether `hash` is the hash of the artifact `payload`: the one that the database computes, or the one from
+/// [`canonical_json_bytes`]. They differ only for a text with a control character other than line feed, carriage
+/// return and tab. Stored artifacts and the payloads of messages can have the second one.
+pub(crate) fn artifact_payload_has_hash(payload: &Value, hash: &str) -> bool {
+    crate::storage::surreal::database_json_sha256(payload) == hash
+        || dexterity_sha256_hex(canonical_json_bytes(payload)) == hash
 }
 
 fn validate_context_bundle_artifact_binding(
@@ -21658,6 +21667,32 @@ pub(crate) struct ValidatedModelLaneEnvelope {
     pub(crate) kernel_task_run_id: String,
     pub(crate) session_run_id: String,
     pub(crate) payload_hash: String,
+}
+
+#[cfg(test)]
+mod artifact_hash_tests {
+    use super::*;
+
+    /// Red when the hash of the database or the older one of a stored artifact is refused.
+    #[test]
+    fn an_artifact_is_accepted_with_either_hash_of_its_text_and_refused_with_another_text() {
+        let check = |payload: &Value, hash: &str| {
+            validate_context_artifact_content("artifact://a", hash, hash, "manifest://a", "artifact://a", payload)
+        };
+        let coloured = json!({ "artifact_version": "1", "body": "\u{1b}[32mdone\u{1b}[0m" });
+        let database = crate::storage::surreal::database_json_sha256(&coloured);
+        let older = dexterity_sha256_hex(canonical_json_bytes(&coloured));
+        assert_ne!(database, older);
+        let changed = json!({ "artifact_version": "1", "body": "\u{1b}[31mdone\u{1b}[0m" });
+        for hash in [&database, &older] {
+            check(&coloured, hash).expect("the hash belongs to the text");
+            let error = check(&changed, hash).expect_err("the text was changed").to_string();
+            assert!(error.contains("payload_json sha256"), "{error}");
+        }
+        let plain = json!({ "artifact_version": "1", "body": "line one\n\tline \"two\" \\ \u{e9}\r" });
+        assert_eq!(crate::storage::surreal::database_json_sha256(&plain),
+            dexterity_sha256_hex(canonical_json_bytes(&plain)), "an ordinary text keeps its hash");
+    }
 }
 
 #[cfg(test)]
