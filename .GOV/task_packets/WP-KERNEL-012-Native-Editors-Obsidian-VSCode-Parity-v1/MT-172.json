@@ -43038,5 +43038,20 @@
       "session identity across sign-in"
     ],
     "correction": "By source an official CLI child ends with the host on Windows (job object with kill on close); only a run proves it."
+  },
+  "host_lead_20261223_patch_34a_received": {
+    "recorded_at_utc": "2026-12-23T00:27:51.882003+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_6_completed",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/34a-child-stderr-in-panic.patch",
+      "sha256": "0943ae12b27392ae88eda3a38ace771925217435897b1e033943dea8f3d4b48b",
+      "base": "995b45d0199ec388e7a76790491924a8a7957101",
+      "tree": "5b0db4bebbcf8ed9b689b30da4794a78273b6c1b"
+    },
+    "tree_with_33_29_29b": "202bbca69ba34835acd6c3958ae09d4ef76752fe",
+    "content": "The two panics of the crash tests show the elapsed time and the end of the child's stderr. Diff read by the host.",
+    "found_beside": "The parent reads child-ready.json as soon as it exists, while the child may still be writing it: a possible false red. Ordered from a672583d with patch 36: write under a second name, then rename; and show the child's stdout when it ends early.",
+    "file_owner": "runtime_child.rs and runtime_chaos.rs are written only by a672583d from here on.",
+    "state": "To be reviewed together with patch 36, not committed, not compiled, not run."
   }
 }
