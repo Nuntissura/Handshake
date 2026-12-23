@@ -36,6 +36,9 @@ pub enum SurrealPalmistryError {
     StopRequired,
     #[error("authenticated Palmistry receipt permission denied; no canonical receipt was produced")]
     PermissionDenied,
+    /// Refused before anything was sent or stored for the operation itself.
+    #[error("another admission of this Palmistry watcher is under way or has committed")]
+    AnotherWatcherAdmission,
     #[error("native watcher recheck failed: {0}")]
     NativeRecheck(String),
     #[error(transparent)]
@@ -260,6 +263,7 @@ struct CanonicalWatcherLookupBindings {
     registration: Option<String>, process_uuid: Uuid, session_id: Uuid, launch_nonce: Uuid,
     parent_pid: i64, watcher_pid: i64, parent_birth: i64, watcher_birth: i64,
     executable_sha256: String, verifying_key_hex: String, resource: String, parent: surrealdb::types::RecordId,
+    authenticated_session_id: String,
 }
 
 #[derive(SurrealValue)]
@@ -981,6 +985,12 @@ impl SurrealPalmistryStore {
             adoptions: i64,
             verifiers: i64,
             events: i64,
+            /// Rows under the operation id itself.
+            own: i64,
+            /// Permits of the watcher whose end nobody knows.
+            endless: i64,
+            /// The latest end of the permits that were installed and never used.
+            last_end: Option<chrono::DateTime<chrono::Utc>>,
         }
         let bindings = SummaryBindings { operation_id, watcher: authority.watcher_id(), purpose: purpose.as_str().into() };
         // A finished registration of the watcher comes before every adoption, so it does not stand in the way of one.
@@ -993,7 +1003,13 @@ impl SurrealPalmistryStore {
                 custodians: array::len(SELECT VALUE id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id OR ($purpose = 'register' AND process_uuid = $watcher) LIMIT 2),
                 adoptions: array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id OR process_uuid = $watcher LIMIT 2),
                 verifiers: array::len(SELECT VALUE id FROM palmistry_durable_verifier WHERE process_uuid = $watcher LIMIT 2),
-                events: array::len(SELECT VALUE id FROM kernel_event_ledger WHERE id = type::record('kernel_event_ledger', 'evt-palmistry-adopt-' + <string>$operation_id) OR (source_component = 'palmistry' AND (payload.operation_id = <string>$operation_id OR payload.process_uuid = <string>$watcher)) LIMIT 2)
+                events: array::len(SELECT VALUE id FROM kernel_event_ledger WHERE id = type::record('kernel_event_ledger', 'evt-palmistry-adopt-' + <string>$operation_id) OR (source_component = 'palmistry' AND (payload.operation_id = <string>$operation_id OR payload.process_uuid = <string>$watcher)) LIMIT 2),
+                own: array::len(SELECT VALUE id FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id LIMIT 1)
+                    + array::len(SELECT VALUE id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id LIMIT 1)
+                    + array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id LIMIT 1)
+                    + array::len(SELECT VALUE id FROM kernel_event_ledger WHERE id = type::record('kernel_event_ledger', 'evt-palmistry-adopt-' + <string>$operation_id) OR (source_component = 'palmistry' AND payload.operation_id = <string>$operation_id) LIMIT 1),
+                endless: array::len(SELECT VALUE id FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND !(purpose = 'register' AND state = 'finalized') AND !(purpose = 'adopt' AND state = 'issued') LIMIT 1),
+                last_end: array::max((SELECT VALUE expires_at FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND purpose = 'adopt' AND state = 'issued'))
             }];"#, bindings).await
         })).await?;
         let mut rows = rows.into_iter();
@@ -1003,6 +1019,14 @@ impl SurrealPalmistryStore {
         // 'palmistry' for the watcher. `register` writes both today: a watcher of the ordinary launch still blocks.
         if summary.permits.is_empty() && summary.custodians == 0 && summary.adoptions == 0 && summary.verifiers == 0 && summary.events == 0 {
             return Ok(super::WatcherAdmissionInspection::NoPriorRelevantAdmission);
+        }
+        // Nothing is stored for this operation, so it lost no answer: it has none, because another one was first.
+        if summary.own == 0 {
+            let only_unused_permits = purpose == WatcherAdmissionPurpose::Adopt && summary.endless == 0
+                && summary.adoptions == 0 && summary.verifiers == 0 && summary.events == 0;
+            return Ok(super::WatcherAdmissionInspection::BlockedByAnother {
+                until: summary.last_end.filter(|_| only_unused_permits),
+            });
         }
         let uncertain = |diagnostic: &str| super::WatcherAdmissionInspection::ExistingReadOnly(
             PalmistryWatcherAdoptionResult::Uncertain {
@@ -1090,12 +1114,14 @@ impl SurrealPalmistryStore {
         let verifying_key_hex = verifier.verifying_key_hex.clone();
         let resource = authority.record_user_scope().resource_id;
         let parent = authority.workspace_parent().id.clone();
+        // As in the adoption itself, which would refuse a custodian of another login only after the permit is written.
+        let authenticated_session_id = self.scope.authenticated_session_id.to_string();
         let read = async { self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<CanonicalWatcherOriginalStart, _>(
-                "SELECT record::id(id) AS registration_id, original_start FROM palmistry_watcher_custodian WHERE ($registration = NONE OR id = type::record('palmistry_watcher_custodian', $registration)) AND process_uuid = $process_uuid AND diagnostic_session_id = $session_id AND launch_nonce = $launch_nonce AND parent_pid = $parent_pid AND watcher_pid = $watcher_pid AND parent_creation_time_100ns = $parent_birth AND watcher_creation_time_100ns = $watcher_birth AND executable_sha256 = $executable_sha256 AND verifying_key_hex = $verifying_key_hex AND authority_resource_id = type::record('protected_resources', $resource) AND authority_parent_resource_id = $parent LIMIT 2;",
+                "SELECT record::id(id) AS registration_id, original_start FROM palmistry_watcher_custodian WHERE ($registration = NONE OR id = type::record('palmistry_watcher_custodian', $registration)) AND process_uuid = $process_uuid AND diagnostic_session_id = $session_id AND launch_nonce = $launch_nonce AND parent_pid = $parent_pid AND watcher_pid = $watcher_pid AND parent_creation_time_100ns = $parent_birth AND watcher_creation_time_100ns = $watcher_birth AND executable_sha256 = $executable_sha256 AND verifying_key_hex = $verifying_key_hex AND authenticated_session_id = $authenticated_session_id AND authority_resource_id = type::record('protected_resources', $resource) AND authority_parent_resource_id = $parent LIMIT 2;",
                 CanonicalWatcherLookupBindings { registration, process_uuid, session_id, launch_nonce, parent_pid,
                     watcher_pid, parent_birth: parent_creation_time_100ns, watcher_birth,
-                    executable_sha256, verifying_key_hex, resource, parent },
+                    executable_sha256, verifying_key_hex, resource, parent, authenticated_session_id },
             ).await
         })).await.map_err(SurrealPalmistryError::from) };
         self.storage.with_palmistry_watcher_adoption_readback(authority, read, |rows| {
@@ -1131,7 +1157,8 @@ impl SurrealPalmistryStore {
         let operation_id = authority.operation_id();
         let rows = match self.storage.execute_watcher_admission(Arc::clone(&prepared)).await {
             Ok(rows) => rows,
-            Err(error @ SurrealPalmistryError::OriginalCallback { .. }) => return Err(error),
+            Err(error @ (SurrealPalmistryError::OriginalCallback { .. } | SurrealPalmistryError::AnotherWatcherAdmission)) =>
+                return Err(error),
             Err(_) => return Ok(PalmistryWatcherAdoptionResult::Uncertain {
                 operation_id, canonical_receipt: None, diagnostic: "watcher admission controller outcome uncertain".into(),
             }),

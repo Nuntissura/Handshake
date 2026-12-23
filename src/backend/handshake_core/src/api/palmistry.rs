@@ -381,6 +381,8 @@ struct AdoptionLockHolders {
 enum AdoptionPreparation {
     Running,
     Unknown,
+    /// The work ended before it sent anything: another operation uses or has used the watcher.
+    Blocked { until: Option<chrono::DateTime<chrono::Utc>> },
     Verified {
         _observed: Arc<CurrentWatcherOsObservation>,
         _evidence: Arc<VerifiedWatcherChallenge>,
@@ -997,9 +999,20 @@ async fn adoption_credentials(
     let token = headers.get("x-hsk-session-token").and_then(|value| value.to_str().ok())
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(PalmistryLaunchError::receipt_authentication_required)?;
-    let context = state.receipt_storage.authenticate_local_session(token, &channel.binding_hash)
-        .await.map_err(|_| PalmistryLaunchError::receipt_authentication_required())?;
-    Ok(AdoptionCallerAuthentication::new(token, &channel.binding_hash, context))
+    adoption_login(state, token, &channel.binding_hash).await
+}
+/// Only a login that the store refused is a missing one. Without an answer of the store nobody knows.
+async fn adoption_login(
+    state: &PalmistryLaunchState, token: &str, channel: &str,
+) -> Result<AdoptionCallerAuthentication, PalmistryLaunchError> {
+    let context = state.receipt_storage.authenticate_local_session(token, channel).await.map_err(|error| {
+        if crate::api::authority::login_refused(&error) {
+            return PalmistryLaunchError::receipt_authentication_required();
+        }
+        crate::api::authority::store_refusal_or_fault("watcher_adoption.login", &error);
+        PalmistryLaunchError::unavailable("the login cannot be checked now; try again")
+    })?;
+    Ok(AdoptionCallerAuthentication::new(token, channel, context))
 }
 /// Without an answer of the store nobody knows whether the right exists: a busy lock is not a missing right.
 fn adoption_authority_error(
@@ -1115,6 +1128,17 @@ fn uncertain_adoption_value(request: &PalmistryLaunchRequest) -> serde_json::Val
 fn uncertain_adoption_response(request: &PalmistryLaunchRequest) -> Response {
     (StatusCode::ACCEPTED, Json(uncertain_adoption_value(request))).into_response()
 }
+/// For an operation that did nothing because another one was first. Only for a caller whose right to this watcher is
+/// proven: everybody else gets the answer for an unknown watcher.
+fn blocked_adoption_response(until: Option<chrono::DateTime<chrono::Utc>>) -> Response {
+    (StatusCode::CONFLICT, Json(json!({
+        "error": "HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION",
+        "reason": "watcher_blocked_by_other_operation",
+        "detail": "another operation uses this watcher or has already connected it; \
+                   nothing was stored for this one, and a new attempt needs a new operation id",
+        "blocked_until": until,
+    }))).into_response()
+}
 async fn read_owned_watcher_adoption(
     state: &PalmistryLaunchState, request: &PalmistryLaunchRequest,
     authentication: &AdoptionCallerAuthentication, owner: Arc<OwnedWatcherAdoption>,
@@ -1131,12 +1155,39 @@ async fn read_owned_watcher_adoption(
     {
         return Err(PalmistryLaunchError::receipt_permission_denied());
     }
+    // Final for this operation id, also when the other operation has ended since.
+    let blocked = match &*owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) {
+        AdoptionPreparation::Blocked { until } => Some(*until),
+        _ => None,
+    };
+    if let Some(until) = blocked {
+        return Ok(blocked_adoption_response(until));
+    }
     let inspection = inspect_adoption_for_reader(state, &authority, operation_id).await?;
     *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(inspection);
     let response = owned_adoption_response(&owner);
     // The answer can carry the sealed secret: no logout finishes before it is built.
     drop(authority);
     response
+}
+/// A read of an operation that this process does not know, for example after a restart.
+async fn read_stored_watcher_adoption(
+    state: &PalmistryLaunchState, request: &PalmistryLaunchRequest, authentication: &AdoptionCallerAuthentication,
+) -> Result<Response, PalmistryLaunchError> {
+    let operation_id = request.adoption_operation_id.expect("validated operation");
+    let watcher_id = validate_adopt_existing_shape(request)?.process_uuid;
+    let authority = capture_adoption_authority(state, authentication, operation_id, watcher_id).await?;
+    let mut response = uncertain_adoption_value(request);
+    match inspect_adoption_for_reader(state, &authority, operation_id).await? {
+        WatcherAdmissionInspection::BlockedByAnother { until } => return Ok(blocked_adoption_response(until)),
+        WatcherAdmissionInspection::ExistingReadOnly(result) => {
+            if let Some(receipt) = adoption_outcome_receipt(&result) {
+                response["canonical_receipt"] = adoption_receipt_json(receipt);
+            }
+        }
+        WatcherAdmissionInspection::NoPriorRelevantAdmission => {}
+    }
+    Ok((StatusCode::ACCEPTED, Json(response)).into_response())
 }
 async fn prepare_owned_watcher_adoption(
     state: &PalmistryLaunchState, headers: &HeaderMap, request: PalmistryLaunchRequest,
@@ -1166,17 +1217,10 @@ async fn prepare_owned_watcher_adoption(
     if let Some(owner) = existing {
         return read_owned_watcher_adoption(state, &request, &authentication, owner).await;
     }
-    let authority = capture_adoption_authority(state, &authentication, operation_id, watcher_id).await?;
     if intent == AdoptionIntent::Read {
-        let inspection = inspect_adoption_for_reader(state, &authority, operation_id).await?;
-        let mut response = uncertain_adoption_value(&request);
-        if let WatcherAdmissionInspection::ExistingReadOnly(result) = inspection {
-            if let Some(receipt) = adoption_outcome_receipt(&result) {
-                response["canonical_receipt"] = adoption_receipt_json(receipt);
-            }
-        }
-        return Ok((StatusCode::ACCEPTED, Json(response)).into_response());
+        return read_stored_watcher_adoption(state, &request, &authentication).await;
     }
+    let authority = capture_adoption_authority(state, &authentication, operation_id, watcher_id).await?;
     let budget = state.receipt_storage.watcher_admission_operation_budget()
         .map_err(|_| PalmistryLaunchError::unavailable("native admission configuration unavailable"))?;
     let owner = Arc::new(OwnedWatcherAdoption::begin(
@@ -1265,10 +1309,17 @@ async fn admit_owned_watcher(
     let inspection = state.receipt_storage.inspect_watcher_admission(
         &authority, operation_id, WatcherAdmissionPurpose::Adopt,
     ).await.map_err(|_| PalmistryLaunchError::unavailable("canonical admission inspection unavailable"))?;
-    if !matches!(&inspection, WatcherAdmissionInspection::NoPriorRelevantAdmission) {
-        *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(inspection);
-        *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Unknown;
-        return Ok(());
+    match inspection {
+        WatcherAdmissionInspection::NoPriorRelevantAdmission => {}
+        WatcherAdmissionInspection::BlockedByAnother { until } => {
+            *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Blocked { until };
+            return Ok(());
+        }
+        existing @ WatcherAdmissionInspection::ExistingReadOnly(_) => {
+            *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(existing);
+            *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Unknown;
+            return Ok(());
+        }
     }
     let budget = owner.budget.lock().unwrap_or_else(|e| e.into_inner()).take()
         .ok_or_else(|| PalmistryLaunchError::unavailable("original admission budget already consumed"))?;
@@ -1395,7 +1446,15 @@ async fn publish_owned_watcher_admission(
             *publish_owner.publication.lock().unwrap_or_else(|e| e.into_inner()) = Some((receipt, signing_secret));
             Ok(())
         },
-    ).await.map_err(|_| PalmistryLaunchError::unavailable("native admission outcome unavailable"))?;
+    ).await;
+    let result = match result {
+        // Another operation came in after the look. This one has no entry, no permit and no transaction.
+        Err(crate::storage::surreal::SurrealPalmistryError::AnotherWatcherAdmission) => {
+            *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Blocked { until: None };
+            return Ok(());
+        }
+        result => result.map_err(|_| PalmistryLaunchError::unavailable("native admission outcome unavailable"))?,
+    };
     if matches!(&result, crate::storage::surreal::PalmistryWatcherAdoptionResult::Uncertain { .. }) {
         *owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) = AdoptionPreparation::Unknown;
     }
@@ -5973,37 +6032,9 @@ mod adoption_lock_tests {
                 _observed: observed, _evidence: Arc::clone(&evidence),
             };
 
-            let created = i64::try_from(adopt.os_creation_time_100ns).expect("creation time");
-            let mut start =
-                ProcessStart::new(ProcessEngineKind::HelperSubprocess, "handshake-native", Some(OWNER_WP.to_owned()))
-                    .with_process_uuid(adopt.process_uuid)
-                    .with_os_pid(adopt.watcher_pid)
-                    .with_parent_session_id(request.session_id.to_string())
-                    .with_sandbox_adapter_id(PALMISTRY_WATCHER_ADAPTER_ID)
-                    .with_sandbox_internal_id(adopt.process_uuid.to_string())
-                    .with_work_profile_id("adoption-lock-test")
-                    .with_runtime_owner(ProcessRuntimeOwner {
-                        runtime_instance_id: adopt.runtime_instance_id,
-                        host_scope_id: adopt.runtime_host_scope_id.clone(),
-                        lease_schema_id: adopt.runtime_instance_schema_id.clone(),
-                        lease_protocol: adopt.runtime_lease_protocol.clone(),
-                        lease_address: adopt.runtime_lease_address.to_string(),
-                        lease_port: adopt.runtime_lease_port,
-                    })
-                    .with_sandbox_capabilities_snapshot(json!({}))
-                    .with_metadata_jsonb(json!({
-                        "executable_sha256": adopt.watcher_executable_sha256, "os_creation_time_100ns": created,
-                    }));
-            start.started_at = chrono::DateTime::from_timestamp(WATCHER_STARTED, 0).expect("start time");
+            let (verifier, start) = original_watcher(request, verifier);
             let input = PalmistryWatcherAdoptionInput {
-                verifier: SurrealPalmistryVerifier {
-                    session_id: request.session_id, launch_nonce: request.launch_nonce,
-                    parent_pid: i64::from(request.parent_pid), watcher_pid: i64::from(adopt.watcher_pid),
-                    watcher_creation_time_100ns: created, process_uuid: adopt.process_uuid,
-                    executable_sha256: adopt.watcher_executable_sha256.clone(),
-                    verifying_key_hex: hex::encode(verifier),
-                },
-                original_start: start,
+                verifier, original_start: start,
                 parent_creation_time_100ns:
                     i64::try_from(adopt.parent_os_creation_time_100ns).expect("creation time of the parent"),
                 custodian_registration_id: "adoption-lock-test".to_owned(),
@@ -6040,6 +6071,43 @@ mod adoption_lock_tests {
             )).await.expect("a read never waits for its own lock");
             answer.map(|response| response.status()).map_err(|error| (error.status, error.code))
         }
+    }
+
+    /// The watcher of a request as its registration would have stored it.
+    fn original_watcher(
+        request: &PalmistryLaunchRequest, verifying_key: [u8; 32],
+    ) -> (SurrealPalmistryVerifier, ProcessStart) {
+        let adopt = request.adopt_existing.as_ref().expect("the watcher of the request");
+        let created = i64::try_from(adopt.os_creation_time_100ns).expect("creation time");
+        let mut start =
+            ProcessStart::new(ProcessEngineKind::HelperSubprocess, "handshake-native", Some(OWNER_WP.to_owned()))
+                .with_process_uuid(adopt.process_uuid)
+                .with_os_pid(adopt.watcher_pid)
+                .with_parent_session_id(request.session_id.to_string())
+                .with_sandbox_adapter_id(PALMISTRY_WATCHER_ADAPTER_ID)
+                .with_sandbox_internal_id(adopt.process_uuid.to_string())
+                .with_work_profile_id("adoption-lock-test")
+                .with_runtime_owner(ProcessRuntimeOwner {
+                    runtime_instance_id: adopt.runtime_instance_id,
+                    host_scope_id: adopt.runtime_host_scope_id.clone(),
+                    lease_schema_id: adopt.runtime_instance_schema_id.clone(),
+                    lease_protocol: adopt.runtime_lease_protocol.clone(),
+                    lease_address: adopt.runtime_lease_address.to_string(),
+                    lease_port: adopt.runtime_lease_port,
+                })
+                .with_sandbox_capabilities_snapshot(json!({}))
+                .with_metadata_jsonb(json!({
+                    "executable_sha256": adopt.watcher_executable_sha256, "os_creation_time_100ns": created,
+                }));
+        start.started_at = chrono::DateTime::from_timestamp(WATCHER_STARTED, 0).expect("start time");
+        let verifier = SurrealPalmistryVerifier {
+            session_id: request.session_id, launch_nonce: request.launch_nonce,
+            parent_pid: i64::from(request.parent_pid), watcher_pid: i64::from(adopt.watcher_pid),
+            watcher_creation_time_100ns: created, process_uuid: adopt.process_uuid,
+            executable_sha256: adopt.watcher_executable_sha256.clone(),
+            verifying_key_hex: hex::encode(verifying_key),
+        };
+        (verifier, start)
     }
 
     /// Waits for the end of the worker. True: it ran to its end.
@@ -6298,12 +6366,14 @@ mod adoption_lock_tests {
             ).await.expect("send the permit").check().expect("the permit is stored");
         }
 
-        /// `None`: nothing stands in the way of the operation. Otherwise the reason why it is uncertain.
+        /// `None`: nothing stands in the way of the operation. [`ANOTHER`]: another operation does. Otherwise the reason
+        /// why the operation itself is uncertain.
         async fn obstacle(&self, operation: &Operation) -> Option<String> {
             match self.storage.inspect_watcher_admission(
                 &self.authority(operation), operation.id, WatcherAdmissionPurpose::Adopt,
             ).await.expect("the look at the admission") {
                 WatcherAdmissionInspection::NoPriorRelevantAdmission => None,
+                WatcherAdmissionInspection::BlockedByAnother { .. } => Some(ANOTHER.to_owned()),
                 WatcherAdmissionInspection::ExistingReadOnly(
                     crate::storage::surreal::PalmistryWatcherAdoptionResult::Uncertain { diagnostic, .. },
                 ) => Some(diagnostic),
@@ -6349,10 +6419,11 @@ mod adoption_lock_tests {
             (operation.id, "adopt", "issued", -5),
         ] {
             case.only_permit(&operation, permit_operation, purpose, state, valid_minutes).await;
+            let own = permit_operation == operation.id;
             assert_eq!(
                 case.obstacle(&operation).await.as_deref(),
-                Some("canonical admission graph is incomplete or conflicts with this operation"),
-                "{purpose} {state}, {valid_minutes} minutes, own operation: {}", permit_operation == operation.id,
+                Some(if own { "canonical admission graph is incomplete or conflicts with this operation" } else { ANOTHER }),
+                "{purpose} {state}, {valid_minutes} minutes, own operation: {own}",
             );
         }
 
@@ -6400,7 +6471,7 @@ mod adoption_lock_tests {
         }
     }
 
-    const ANOTHER: &str = "another admission of this watcher is under way or has committed";
+    const ANOTHER: &str = "another operation uses or has used this watcher";
 
     /// Red when a permit that was installed and never used blocks its watcher for every later operation. For its own
     /// operation it still stands: nothing is issued a second time under one id.
@@ -6529,6 +6600,27 @@ mod adoption_lock_tests {
         workspace_id: String,
         authority_resource_id: String,
         authority_parent_resource_id: surrealdb::types::RecordId,
+        original_start: serde_json::Value,
+    }
+
+    async fn store_custodian(storage: &SurrealStorage, custodian: StoredCustodian) {
+        storage.test_admin_query_bound(
+            "CREATE type::record('palmistry_watcher_custodian', $custodian_registration_id) CONTENT { \
+                registration_operation_id: rand::uuid::v7(), process_uuid: $process_uuid, \
+                diagnostic_session_id: $session_id, launch_nonce: $launch_nonce, \
+                parent_pid: $parent_pid, watcher_pid: $watcher_pid, \
+                parent_creation_time_100ns: $parent_creation_time_100ns, \
+                watcher_creation_time_100ns: $watcher_creation_time_100ns, \
+                executable_sha256: $executable_sha256, verifying_key_hex: $verifying_key_hex, \
+                original_started_at: type::datetime($original_started_at), original_start_hash: $original_start_hash, \
+                verifier_record_id: 'verifier', owner_account_id: $owner_account_id, \
+                actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, \
+                access_space_id: $access_space_id, workspace_id: $workspace_id, \
+                authority_resource_id: type::record('protected_resources', $authority_resource_id), \
+                authority_parent_resource_id: $authority_parent_resource_id, \
+                original_start: $original_start, signed_native_registration_evidence: {} };".to_owned(),
+            custodian,
+        ).await.expect("send the custodian").check().expect("the custodian is stored");
     }
 
     /// Red when the adoption takes a custodian of an earlier login of the same person. A whole adoption needs a real
@@ -6557,24 +6649,9 @@ mod adoption_lock_tests {
             authenticated_session_id: "first login".to_owned(), access_space_id: "space".to_owned(),
             workspace_id: "workspace".to_owned(), authority_resource_id: "watcher".to_owned(),
             authority_parent_resource_id: surrealdb::types::RecordId::new("protected_resources", "workspace"),
+            original_start: json!({}),
         };
-        storage.test_admin_query_bound(
-            "CREATE type::record('palmistry_watcher_custodian', $custodian_registration_id) CONTENT { \
-                registration_operation_id: rand::uuid::v7(), process_uuid: $process_uuid, \
-                diagnostic_session_id: $session_id, launch_nonce: $launch_nonce, \
-                parent_pid: $parent_pid, watcher_pid: $watcher_pid, \
-                parent_creation_time_100ns: $parent_creation_time_100ns, \
-                watcher_creation_time_100ns: $watcher_creation_time_100ns, \
-                executable_sha256: $executable_sha256, verifying_key_hex: $verifying_key_hex, \
-                original_started_at: type::datetime($original_started_at), original_start_hash: $original_start_hash, \
-                verifier_record_id: 'verifier', owner_account_id: $owner_account_id, \
-                actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, \
-                access_space_id: $access_space_id, workspace_id: $workspace_id, \
-                authority_resource_id: type::record('protected_resources', $authority_resource_id), \
-                authority_parent_resource_id: $authority_parent_resource_id, \
-                original_start: {}, signed_native_registration_evidence: {} };".to_owned(),
-            custodian.clone(),
-        ).await.expect("send the custodian").check().expect("the custodian is stored");
+        store_custodian(&storage, custodian.clone()).await;
 
         for (login, found) in [("first login", 1_i64), ("second login", 0)] {
             let mut asked = custodian.clone();
@@ -6701,5 +6778,215 @@ mod adoption_lock_tests {
             let answer = adoption_inspection_error(error);
             assert_eq!((answer.status, answer.code), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
         }
+    }
+
+    /// Status and body of an answer, also of a refusal.
+    async fn opened(answer: Result<Response, PalmistryLaunchError>) -> (StatusCode, serde_json::Value) {
+        let response = answer.into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024).await.expect("the body of the answer");
+        (status, serde_json::from_slice(&body).expect("the answer is JSON"))
+    }
+
+    impl Case {
+        /// Runs the real work of the operation to its end.
+        async fn work(&self, operation: &Operation) {
+            let (state, owner) = (self.state.clone(), Arc::clone(&operation.owner));
+            spawn_adoption_worker(&operation.owner, async move { run_owned_watcher_admission(&state, &owner).await });
+            assert!(worker_ended(operation).await, "the work ends without a panic");
+        }
+
+        async fn answer(&self, operation: &Operation) -> (StatusCode, serde_json::Value) {
+            opened(tokio::time::timeout(LIMIT, read_owned_watcher_adoption(
+                &self.state, &operation.request, &operation.authentication, Arc::clone(&operation.owner),
+            )).await.expect("a read never waits for its own lock")).await
+        }
+
+        /// As after a restart: the backend has no entry of the operation.
+        async fn answer_after_restart(
+            &self, request: &PalmistryLaunchRequest, authentication: &AdoptionCallerAuthentication,
+        ) -> (StatusCode, serde_json::Value) {
+            opened(tokio::time::timeout(LIMIT, read_stored_watcher_adoption(&self.state, request, authentication))
+                .await.expect("a read never waits for its own lock")).await
+        }
+    }
+
+    /// The end that a "blocked" answer names. Everything else of the answer is checked here.
+    fn blocked_until(answer: &(StatusCode, serde_json::Value), label: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+        let (status, body) = answer;
+        assert_eq!(*status, StatusCode::CONFLICT, "{label}: {body}");
+        assert_eq!(body["error"], "HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION", "{label}");
+        assert_eq!(body["reason"], "watcher_blocked_by_other_operation", "{label}");
+        assert!(body["detail"].as_str().is_some_and(|detail| !detail.is_empty()), "{label}");
+        let until = body.get("blocked_until").unwrap_or_else(|| panic!("{label}: the field is always there"));
+        until.as_str().map(|until| until.parse().expect("a time"))
+    }
+
+    /// Red when an operation that did nothing, because another one was first, is answered as uncertain, and when an
+    /// operation that did lose its answer is not.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_blocked_adoption_is_told_so_and_a_lost_one_stays_uncertain() {
+        let case = Case::open("adoption-blocked-answer").await;
+        let first = case.begin().await;
+        let timed = case.begin_again(&first).await;
+        let consuming = case.begin_again(&first).await;
+        let finished = case.begin_again(&first).await;
+        let open = case.begin_again(&first).await;
+        let own_permit = case.begin_again(&first).await;
+        let own_entry = case.begin_again(&first).await;
+
+        // Two permits that can still be used: the later end counts.
+        case.only_permit(&first, first.id, "adopt", "issued", 5).await;
+        case.add_permit(&first, Uuid::now_v7(), "adopt", "issued", 3).await;
+        case.work(&timed).await;
+        let told = case.answer(&timed).await;
+        let until = blocked_until(&told, "unused permits").expect("their end is known");
+        let ahead = until - chrono::Utc::now();
+        assert!(ahead > chrono::Duration::minutes(3) && ahead <= chrono::Duration::minutes(5), "{ahead}");
+        assert_eq!(case.answer_after_restart(&timed.request, &timed.authentication).await, told, "after a restart");
+
+        // One that is in use or was used has no end, also beside one that has.
+        for (operation, state) in [(&consuming, "consuming"), (&finished, "finalized")] {
+            case.only_permit(&first, first.id, "adopt", state, 5).await;
+            case.add_permit(&first, Uuid::now_v7(), "adopt", "issued", 5).await;
+            case.work(operation).await;
+            assert_eq!(blocked_until(&case.answer(operation).await, state), None, "{state}");
+        }
+
+        // Neither has an admission that is open, although its permit ends.
+        case.only_permit(&first, first.id, "adopt", "issued", 5).await;
+        case.storage.open_watcher_admission(case.prepare(&first).await);
+        case.work(&open).await;
+        assert_eq!(blocked_until(&case.answer(&open).await, "open entry"), None, "open entry");
+        case.storage.report_watcher_admission_end(first.id, Some(false)).await;
+
+        // The answer to an operation id does not change when the way is free again.
+        case.admin("DELETE palmistry_watcher_operation_permit;".to_owned()).await;
+        assert_eq!(case.answer(&timed).await, told, "the other operations are gone");
+
+        // An operation with a permit of its own has lost its answer, whatever else stands in the way.
+        case.only_permit(&first, own_permit.id, "adopt", "issued", 5).await;
+        case.add_permit(&first, Uuid::now_v7(), "adopt", "issued", 5).await;
+        case.work(&own_permit).await;
+        for (status, body) in [
+            case.answer(&own_permit).await,
+            case.answer_after_restart(&own_permit.request, &own_permit.authentication).await,
+        ] {
+            assert_eq!((status, &body["adoption_status"]), (StatusCode::ACCEPTED, &json!("UNCERTAIN")));
+        }
+        // So has one with an entry of its own, before its permit can be seen.
+        case.only_permit(&first, Uuid::now_v7(), "adopt", "issued", 5).await;
+        case.storage.open_watcher_admission(case.prepare(&own_entry).await);
+        assert_eq!(
+            case.obstacle(&own_entry).await.as_deref(),
+            Some("same-operation admission controller exists; canonical receipt unavailable"),
+        );
+        case.storage.report_watcher_admission_end(own_entry.id, Some(false)).await;
+
+        // Without the right to the watcher there is no such answer.
+        for operation in [&first, &own_entry] {
+            spawn_adoption_worker(&operation.owner, async { Ok(()) });
+            assert!(worker_ended(operation).await, "the worker ends");
+        }
+        tokio::time::timeout(LIMIT, case.storage.revoke_grant(&first.grant)).await
+            .expect("the revocation does not wait").expect("the revocation");
+        let (status, body) = case.answer(&timed).await;
+        assert_eq!((status, &body["error"]), (StatusCode::FORBIDDEN, &json!("HSK-403-PROTECTED-RESOURCE")));
+        drop((first, timed, consuming, finished, open, own_permit, own_entry));
+        case.close().await;
+    }
+
+    /// Red when the answer "blocked" is given before the right to the watcher is proven: it would tell a stranger that
+    /// the watcher exists.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_blocked_foreign_watcher_is_answered_like_an_unknown_one() {
+        let case = Case::open("adoption-blocked-foreign").await;
+        let stranger = case.fixture.colleague("stranger").await.expect("another person of the same account");
+        let stranger = case.authentication(&stranger).await;
+        let operation = case.begin().await;
+        case.only_permit(&operation, Uuid::now_v7(), "adopt", "issued", 5).await;
+        let blocked = operation.request.clone();
+        let mut unknown = operation.request.clone();
+        unknown.adopt_existing.as_mut().expect("the watcher of the request").process_uuid = Uuid::now_v7();
+
+        let own = case.answer_after_restart(&blocked, &operation.authentication).await;
+        assert!(blocked_until(&own, "the own watcher").is_some(), "the watcher is blocked");
+        let foreign = case.answer_after_restart(&blocked, &stranger).await;
+        assert_eq!((foreign.0, &foreign.1["error"]), (StatusCode::FORBIDDEN, &json!("HSK-403-PROTECTED-RESOURCE")));
+        assert_eq!(foreign, case.answer_after_restart(&unknown, &stranger).await, "word for word");
+        assert_eq!(foreign, case.answer_after_restart(&unknown, &operation.authentication).await, "word for word");
+        drop(operation);
+        case.close().await;
+    }
+
+    /// Red when the look for the custodian, which comes before the permit is written, takes one of another login of the
+    /// same person. The rules of the database show it to that login too.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_custodian_of_another_login_is_refused_before_a_permit_is_written() {
+        let case = Case::open("adoption-custodian-login").await;
+        let other = case.fixture.another_login().await.expect("another login of the same person");
+        let other = case.authentication(&other).await;
+        let operation = case.begin().await;
+        let first = case.authority(&operation);
+        let second = capture_adoption_authority(&case.state, &other, Uuid::now_v7(), first.watcher_id()).await
+            .expect("the other login has the same right");
+        case.prepare(&operation).await;
+        let evidence = match &*operation.owner.preparation.lock().unwrap() {
+            AdoptionPreparation::Verified { _evidence, .. } =>
+                _evidence.canonical_evidence(&operation.request).expect("the evidence"),
+            _ => panic!("the watcher has answered"),
+        };
+        let adopt = operation.request.adopt_existing.as_ref().expect("the watcher of the request");
+        let parent_created = i64::try_from(adopt.parent_os_creation_time_100ns).expect("creation time of the parent");
+        let key = SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes();
+        let (verifier, start) = original_watcher(&operation.request, key);
+        let exact = first.exact_scope();
+        store_custodian(&case.storage, StoredCustodian {
+            custodian_registration_id: "custodian-of-the-first-login".to_owned(),
+            process_uuid: verifier.process_uuid, session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
+            parent_pid: verifier.parent_pid, watcher_pid: verifier.watcher_pid,
+            parent_creation_time_100ns: parent_created,
+            watcher_creation_time_100ns: verifier.watcher_creation_time_100ns,
+            executable_sha256: verifier.executable_sha256.clone(), verifying_key_hex: verifier.verifying_key_hex.clone(),
+            original_started_at: start.started_at.to_rfc3339(), original_start_hash: "33".repeat(32),
+            owner_account_id: exact.owner_account_id.to_string(), actor_principal_id: exact.actor_principal_id.to_string(),
+            authenticated_session_id: exact.authenticated_session_id.to_string(),
+            access_space_id: exact.access_space_id.to_string(), workspace_id: exact.workspace_id.as_str().to_owned(),
+            authority_resource_id: first.record_user_scope().resource_id,
+            authority_parent_resource_id: first.workspace_parent().id.clone(),
+            original_start: serde_json::to_value(&start).expect("the START as JSON"),
+        }).await;
+
+        for (authority, found, label) in [(&first, true, "the same login"), (&second, false, "another login")] {
+            let store = crate::storage::surreal::SurrealPalmistryStore::new_exact(
+                case.storage.clone(), authority.exact_scope().clone(),
+            );
+            let input = store.resolve_canonical_watcher_adoption_input(
+                authority, None, verifier.clone(), parent_created, evidence.clone(),
+            ).await.unwrap_or_else(|error| panic!("{label}: {error}"));
+            assert_eq!(input.is_some(), found, "{label}");
+        }
+        drop((first, second, operation));
+        case.close().await;
+    }
+
+    /// Red when every failure of the sign-in is answered as a missing one: the app then signs the person out.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_login_that_the_store_cannot_check_is_not_a_missing_one() {
+        let case = Case::open("adoption-login-answer").await;
+        let (token, channel) =
+            (case.fixture.identity.session_token.clone(), case.fixture.identity.channel_binding_hash.clone());
+        let missing = Some((StatusCode::UNAUTHORIZED, "HSK-401-FR-SESSION"));
+        for (token, expected, label) in [(token.clone(), None, "signed in"), ("0".repeat(64), missing, "unknown")] {
+            let answer = adoption_login(&case.state, &token, &channel).await;
+            assert_eq!(answer.err().map(|error| (error.status, error.code)), expected, "{label}");
+        }
+        case.storage.shutdown().await.expect("close the store");
+        let answer = adoption_login(&case.state, &token, &channel).await;
+        assert_eq!(
+            answer.err().map(|error| (error.status, error.code)),
+            Some((StatusCode::SERVICE_UNAVAILABLE, "PALMISTRY_LAUNCH_UNAVAILABLE")),
+        );
+        case.close().await;
     }
 }

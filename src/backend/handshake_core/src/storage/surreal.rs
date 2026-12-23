@@ -601,6 +601,8 @@ pub(crate) struct WatcherAdmissionBudget {
 
 pub(crate) enum WatcherAdmissionInspection {
     NoPriorRelevantAdmission,
+    /// Nothing exists for this operation. Another one uses or has used the watcher; `until` is empty if no end is known.
+    BlockedByAnother { until: Option<chrono::DateTime<chrono::Utc>> },
     ExistingReadOnly(PalmistryWatcherAdoptionResult),
 }
 
@@ -3164,11 +3166,10 @@ impl SurrealStorage {
             // tells what that look could not see.
             let another = registry.values().any(|entry| entry.excludes_another(authority.watcher_id(), purpose));
             return Ok(match inspection {
-                WatcherAdmissionInspection::NoPriorRelevantAdmission if another =>
-                    WatcherAdmissionInspection::ExistingReadOnly(PalmistryWatcherAdoptionResult::Uncertain {
-                        operation_id, canonical_receipt: None,
-                        diagnostic: "another admission of this watcher is under way or has committed".into(),
-                    }),
+                // An open or committed admission has no end, whatever its permit says.
+                WatcherAdmissionInspection::NoPriorRelevantAdmission
+                | WatcherAdmissionInspection::BlockedByAnother { .. } if another =>
+                    WatcherAdmissionInspection::BlockedByAnother { until: None },
                 inspection => inspection,
             });
         };
@@ -3190,7 +3191,8 @@ impl SurrealStorage {
             return Err(SurrealPalmistryError::PermissionDenied);
         }
         Ok(match inspection {
-            WatcherAdmissionInspection::NoPriorRelevantAdmission =>
+            WatcherAdmissionInspection::NoPriorRelevantAdmission
+            | WatcherAdmissionInspection::BlockedByAnother { .. } =>
                 WatcherAdmissionInspection::ExistingReadOnly(PalmistryWatcherAdoptionResult::Uncertain {
                     operation_id, canonical_receipt: None, diagnostic: diagnostic.into(),
                 }),
@@ -3320,10 +3322,14 @@ impl SurrealStorage {
         assert!(is_new, "the operation is new");
     }
 
-    /// True when a new admission gets no entry. Otherwise it is open afterwards.
+    /// True when a new admission gets no entry because of another one. Otherwise it is open afterwards.
     #[cfg(test)]
     pub(crate) fn refuses_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) -> bool {
-        self.watcher_admission_controller(prepared).is_err()
+        match self.watcher_admission_controller(prepared) {
+            Ok(_) => false,
+            Err(SurrealPalmistryError::AnotherWatcherAdmission) => true,
+            Err(error) => panic!("refused for another reason: {error}"),
+        }
     }
 
     /// The request of a new admission ends before its transaction has a worker.
@@ -3533,7 +3539,8 @@ impl SurrealStorage {
             prepared.authorization().authority().watcher_id(), prepared.manifest().purpose(),
         ));
         match registry.entry(prepared.operation_id()) {
-            std::collections::btree_map::Entry::Vacant(_) if another => Err(SurrealPalmistryError::PermissionDenied),
+            std::collections::btree_map::Entry::Vacant(_) if another =>
+                Err(SurrealPalmistryError::AnotherWatcherAdmission),
             std::collections::btree_map::Entry::Vacant(entry) => {
                 let controller = WatcherAdmissionController::new(prepared)?;
                 entry.insert(WatcherAdmissionEntry::Open(controller.clone()));
