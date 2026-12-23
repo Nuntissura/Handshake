@@ -48334,5 +48334,27 @@
       "af19d44964f4edc04",
       "a7712e22ec5e7484e"
     ]
+  },
+  "host_lead_20261223_failed_lane_expectation": {
+    "recorded_at_utc": "2026-12-23T04:10:05.317286+00:00",
+    "found_by": "af7b957f013b5deab, passed on by a668e1b86ce6575e9; the product path read by the host lead",
+    "finding": "Two routing tests expect the lane of a failed local generation as Cancelled. By reading, the product ends such a session with fail_session_generation (coordinator.rs finish_failure), which stores Failed.",
+    "tests": [
+      "an_http_recovery_ends_the_lane_of_a_failed_generation (line from 181d2bed)",
+      "a_recovery_starts_no_cloud_stage_after_a_failed_local_attempt_was_cancelled (line from 330003b5)"
+    ],
+    "product": "the calls are from 34fb6f34 and exist in the same form at 98efa4d0; the product is not changed",
+    "decision": "The expected value of these two lines is corrected to exactly Failed, after the author has followed the path of the routing driver to the stored lane. The assertion stays exact and is not weakened. No recorded run of either test exists. All other lane expectations of the file are checked for the same mistake. Patch 87, own reviewer.",
+    "author": "af7b957f013b5deab",
+    "reviewer": "af19d44964f4edc04",
+    "diagnosis": "both tests join the early diagnosis, 50 cases"
+  },
+  "host_lead_20261223_simulation_stages": {
+    "recorded_at_utc": "2026-12-23T04:10:05.317286+00:00",
+    "by": "a668e1b86ce6575e9",
+    "result": "stages a to f of draft-11 were built, frozen and bound in the offline simulation, and three wrong forms of the stage-b judgement were refused. The closing checks have not run, because the loop still named stage g; corrected in simulate.py f111e7e2, second simulation running.",
+    "limits": [
+      "offline simulation, no build and no test"
+    ]
   }
 }
