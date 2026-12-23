@@ -55219,5 +55219,57 @@
       ]
     },
     "state": "not reviewed, not compiled, not run, not in c2"
+  },
+  "host_lead_20261223_patches_177_and_177b": {
+    "recorded_at_utc": "2026-12-23T07:46:08.500526+00:00",
+    "author": "aae5c5a0251ecda21",
+    "177": "9246b1363f26be7d634f2188f8d92a975caf6fe4c2aa4ee3b0f6a4d240d3803e",
+    "177b": "bafd461c92f047696aa6a96e5b25922ca9d09cb7799f3cb715fcb87177da79de",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "af19d44964f4edc04"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "stay_exceptions": [
+      "a Docker client on another context answers that the container is missing",
+      "gVisor after a restart ends through the clean-up, not through kill",
+      "four tests with real runtimes can report Skipped",
+      "a pending row of an older build whose adapter never answers stays open"
+    ]
+  },
+  "host_lead_20261223_genie_worker_and_173": {
+    "recorded_at_utc": "2026-12-23T07:46:08.500526+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "answer": "the worker is in a kill-on-close job whose handle only the app holds, so 173 stays unchanged",
+    "not_proven": [
+      "Windows ends a job asynchronously",
+      "no test crashes the app and looks at the worker"
+    ],
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v2.tsv",
+    "table_sha256": "1904f097c928f8dcc8e8720cc3fa1417fd921b88255dda8387494e7ec8d42851",
+    "table_change": "two limit rows appended: record_spawn and distillation/peft_pipeline.rs 504 and 521"
+  },
+  "host_lead_20261223_operator_list_draft_11": {
+    "recorded_at_utc": "2026-12-23T07:46:08.500526+00:00",
+    "by": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-11.txt",
+    "sha256": "a39736faa026dcc702f263ddaff80432f8b1a1025c095c2896649256ffc3e862",
+    "files": "30 and 6 of the old desktop app",
+    "state": "DRAFT, no yes of the Operator yet"
+  },
+  "host_lead_20261223_commit_release_9b_prepared": {
+    "recorded_at_utc": "2026-12-23T07:46:08.500526+00:00",
+    "by": "af7b957f013b5deab",
+    "patches": [
+      "170",
+      "166-v2",
+      "mounts-3",
+      "mounts-4"
+    ],
+    "head": "2f368984aa681fda262f07d74f648515b8e366f9",
+    "end_tree": "949ff4f9ad63d81c5fbd9d950b5239a52f27c296",
+    "script_sha256": "2850c1f1a4657b777150a4dbccce6d02998817bbe4fd05cf715678d9345f8202",
+    "input_sha256": "983acb6cb68f7eb1d50170ae5636f1040e2280c20ce2493e64f6c92af2ff90ba",
+    "state": "NOT RELEASED, waits for the end of compile check 5"
   }
 }
