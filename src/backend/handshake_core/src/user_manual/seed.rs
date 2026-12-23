@@ -2813,10 +2813,14 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  s budget lasts. `HSK-STORAGE-NO-RETRY-WINDOW` appears there only when the lock wait and the \
                  first attempt together used up nearly the whole `statement_timeout`; an attempt that runs past \
                  it is a `StatementTimeout` instead. Mutations at `SurrealStorage` level without a keyed lock \
-                 (`retry_transaction_conflicts`: block, document and workspace deletes, process-ledger and \
+                 (`retry_transaction_conflicts`: block and document deletes, process-ledger and \
                  state-recovery writes, among others) set no caller deadline, so one slow attempt can spend the \
-                 whole 2000 ms and leave no replay. They return the last engine conflict unchanged, without \
-                 either code; look for `bound` in the `surreal retry exhausted` warning. A \
+                 whole 2000 ms and leave no replay. The owner's workspace delete also takes no keyed lock, but it \
+                 sets one `statement_timeout` as the deadline for all its attempts together, so a slow first \
+                 attempt that conflicts is replayed. All of these return the last engine conflict unchanged, \
+                 without either code; look for `bound` in the `surreal retry exhausted` warning. The workspace \
+                 delete route answers `403` for every failure, also for such a conflict and for a \
+                 `StatementTimeout`, so check whether the workspace still exists before you repeat the delete. A \
                  conflict outcome is bounded and wrote nothing; only a `StatementTimeout` leaves the outcome \
                  unknown.",
                 json!({
@@ -2840,8 +2844,8 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                     },
                     "saturation_trade_off": {
                         "effective_deadline": "the caller deadline when one is set, else start + maximum_elapsed (2000 ms); never the earlier of the two",
-                        "with_caller_deadline": "guarded_mutation: a slow first attempt still gets replays while statement_timeout lasts",
-                        "without_caller_deadline": "retry_transaction_conflicts: one slow attempt can spend the whole 2000 ms and leave no replay; the last engine conflict is returned without a retry code",
+                        "with_caller_deadline": "guarded_mutation and the owner's workspace delete: a slow first attempt still gets replays while statement_timeout lasts; the workspace delete returns the last engine conflict without a retry code and its route answers 403",
+                        "without_caller_deadline": "retry_transaction_conflicts (block and document deletes, among others): one slow attempt can spend the whole 2000 ms and leave no replay; the last engine conflict is returned without a retry code",
                         "no_replay_signal": "HSK-STORAGE-NO-RETRY-WINDOW; attempts=1 bound=no_retry_window",
                         "outcome": "bounded and typed; a conflict to the caller, never a silent write or a transparent recovery"
                     },
