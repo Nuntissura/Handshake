@@ -58609,5 +58609,41 @@
       "207-v3"
     ],
     "replaces": "207-v2"
+  },
+  "host_lead_20261223_patch_220_v3": {
+    "recorded_at_utc": "2026-12-23T09:17:48.014614+00:00",
+    "author": "a6addd25ecae27ab8",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/220-v3-manual-in-graph-search-and-old-spans-replaced-under-a-login.patch",
+    "sha256": "07ac7e6e0027084cb13637bd791ae12a6a8a3bba245c4ecf9fa059e6a26bc1ec",
+    "replaces": "220-v2",
+    "checked_by_host_lead": "in place of 220-v2 below 221, then 222a, 222b and 222c: tree cf89d9cc6d69110d9f4cf2684f9216eef31ee665",
+    "a37e1919321a7c901": "GO by reading",
+    "abdb3223ddf00424f": "open"
+  },
+  "host_lead_20261223_code_index_keeps_old_spans": {
+    "recorded_at_utc": "2026-12-23T09:17:48.014614+00:00",
+    "basis": "source reading only",
+    "finding": "a second run of the code index stores new text pieces beside the old ones and never removes the old ones (PERSIST_CLEAN_INGESTION_BATCH, knowledge_ingestion/engine.rs)",
+    "checked_by_host_lead": "98efa4d0 has no code index route and no such statement; it came with 1f3d0b82 (2026-08-28, MT-140), before 34fb6f34",
+    "judgement": "neither a loss against 98efa4d0 nor code of MT-172: does not block; open whole-WP condition, MT-140 proposed; engine.rs is in no path list"
+  },
+  "host_lead_20261223_reviews_hundred_sixteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:17:48.014614+00:00",
+    "basis": "source reading only",
+    "221": {
+      "a7712e22ec5e7484e": "GO",
+      "a2539380c15b9591e": "open"
+    },
+    "222a_222b_222c": {
+      "a672583dc5aa3fd19": "GO",
+      "abdb3223ddf00424f": "accepted"
+    },
+    "both_reviewers_have_accepted": [
+      "222b",
+      "222c"
+    ],
+    "222a": "accepted by both; 222a-v2 (same assertions, fewer catalog reads) replaces it and needs one short look by each",
+    "221_and_the_shutdown_rule": "intended: a cancel that failed counts as unsettled for the shutdown, and as without effect for the release of the authority lock, because the engine was never asked to commit",
+    "221_not_tested": "a real client that leaves during a validator designation, followed by a role operation; named limit"
   }
 }
