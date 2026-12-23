@@ -855,6 +855,37 @@ impl ModelLaneRoutingExecutionStore {
         }).await.map_err(|error| error.to_string())
     }
 
+    /// The execution and the artifact that its stage `stage_id` asks about, read in one guarded routing transition.
+    /// No artifact when that stage has sent no request, or when its request and the artifact differ.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn stage_with_candidate(
+        &self,
+        execution_id: &str,
+        stage_id: &str,
+    ) -> Result<
+        Option<(ModelLaneRoutingExecutionState, Option<super::model_lane::ModelLaneContextBundleArtifactBindingRecord>)>,
+        String,
+    > {
+        let owner = self.clone(); let execution_id = execution_id.to_owned(); let stage_id = stage_id.to_owned();
+        self.model_lane_store.with_routing_transition(execution_id.clone(), false, move || async move {
+            let Some(execution) = owner.snapshot(&execution_id).await.map_err(super::model_lane::ModelLaneError::InvalidInput)? else {
+                return Ok(None);
+            };
+            let request_id = execution.stages.get(&stage_id)
+                .and_then(|stage| stage.authority_request_message_ref.clone());
+            let replay = owner.model_lane_store.routing_source_replay(&execution.run_id).await?;
+            let request = replay.messages.iter().find(|message| Some(&message.message_id) == request_id.as_ref());
+            let candidate = match request {
+                Some(request) => owner.model_lane_store
+                    .routing_artifact_by_ref(&execution.run_id, &request.payload_ref).await?
+                    .filter(|artifact| artifact.artifact_sha256 == request.payload_sha256
+                        && super::model_lane::artifact_payload_has_hash(&artifact.payload_json, &request.payload_sha256)),
+                None => None,
+            };
+            Ok(Some((execution, candidate)))
+        }).await.map_err(|error| error.to_string())
+    }
+
     async fn stage_input_envelope_source(
         &self,
         execution_id: &str,

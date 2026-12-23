@@ -1069,6 +1069,20 @@ pub struct OperatorChatRoutingLifecycleRequest {
     pub stages: Vec<OperatorChatRoutingStageRequest>,
 }
 
+/// The designated validator reviews the candidate that the validator stage of a route waits for, and its report ends
+/// that stage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+pub(crate) struct ValidatorStageReviewRequest {
+    pub(crate) execution_id: String,
+    pub(crate) stage_id: String,
+    pub(crate) designation_ref: String,
+    /// As in [`ValidatorRouteDecision`]: new for each review, and the same request again never reviews twice.
+    pub(crate) operation_id: Uuid,
+    pub(crate) criteria: Vec<String>,
+}
+
 /// With this part a routing request needs no selecting decision and no authority: the designated validator reviews the
 /// approved artifact, and the product stores the decision.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2723,8 +2737,48 @@ impl CapturedOperatorChatLaunch {
     }
 }
 
-/// The answer of a designated Validator to its review of an artifact.
+/// A waiting stage whose candidate the runner reviews: the first receipt of the runner, which the selecting decision
+/// names, the key of the stage, and the artifact that the stage asks about.
 #[cfg(feature = "runtime-full")]
+pub(super) struct StageUnderReview {
+    pub(super) prior: handshake_role_authority::domain::RoleReceipt,
+    pub(super) key: handshake_role_authority::domain::StageAckKey,
+    pub(super) candidate: handshake_role_authority::domain::ArtifactSubject,
+}
+
+/// What a designated Validator answered, and the verdict that it signed. Without a signature only the answer is stored.
+#[cfg(feature = "runtime-full")]
+pub(super) struct RunnerReview {
+    pub(super) report: Result<
+        handshake_validator_review::domain::AdvisoryReport,
+        handshake_validator_review::domain::ReviewError,
+    >,
+    pub(super) signed: Option<(
+        handshake_role_authority::domain::RoleReceipt,
+        Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>,
+    )>,
+}
+
+/// Selects the first receipt of the designated runner.
+#[cfg(feature = "runtime-full")]
+pub(super) fn validator_prior_selector(
+    designation: &super::model_lane::WorkspaceValidatorRunnerDesignationRecord,
+    receipt: &handshake_role_authority::domain::RoleReceipt,
+) -> super::model_lane::ModelLaneResult<super::model_lane::RoleEvidenceConsumeSelector> {
+    use handshake_role_authority::domain as role;
+    let body = &receipt.body;
+    Ok(super::model_lane::RoleEvidenceConsumeSelector {
+        evidence_ref: role::RoleEvidenceRef::parse(&format!("eventledger://role-authority/{}", receipt.event.event_id))
+            .map_err(|error| ModelLaneError::AuthorityDenied(error.to_string()))?,
+        expectation: role::ResolutionExpectation { receipt_scope: body.scope.clone(), role: role::Role::Validator,
+            run: body.run.clone(), subject: body.subject.clone(), purpose: body.purpose.clone(),
+            expected: body.expected.clone() },
+        designation_ref: body.designation.clone(), producer: Some(designation.request().runner.clone()),
+    })
+}
+
+/// The answer of a designated Validator to its review of an artifact.
+#[cfg(all(feature = "surreal-test-support", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
 pub(crate) enum DesignatedValidatorReview {
     /// `recommend_accept`: the Validator signed its verdict.
     Accepted(
@@ -4385,9 +4439,9 @@ impl OperatorChatLaunchService {
         Err(denied())
     }
 
-    /// The designated Validator reviews `artifact`, the content of the designated subject, against `criteria`.
-    /// Only a `recommend_accept` on exactly this subject and task is signed.
-    #[cfg(feature = "runtime-full")]
+    /// The first review of the designated Validator, as the test harness needs it. See
+    /// [`Self::review_with_designated_runner`].
+    #[cfg(all(feature = "surreal-test-support", feature = "runtime-full", feature = "duckdb-flight-recorder"))]
     pub(crate) async fn review_designated_validator_with_custody(
         &self,
         bootstrap: &crate::AccountBootstrapState,
@@ -4398,6 +4452,33 @@ impl OperatorChatLaunchService {
         artifact: &Value,
         criteria: Vec<String>,
     ) -> super::model_lane::ModelLaneResult<DesignatedValidatorReview> {
+        let review = self.review_with_designated_runner(
+            bootstrap, auth, designation_record, operator_selector, operation_id, artifact, criteria, None,
+        ).await?;
+        Ok(match review.signed {
+            Some((receipt, issuance)) => DesignatedValidatorReview::Accepted(
+                validator_prior_selector(designation_record, &receipt)?, issuance,
+            ),
+            None => DesignatedValidatorReview::NotAccepted(review.report),
+        })
+    }
+
+    /// The designated Validator reviews `artifact` against `criteria`: the content of the designated subject, or that
+    /// of the candidate of `stage`. Only a report on exactly this subject and task is signed. For the designated subject
+    /// it must recommend to accept; the stage ends with either recommendation.
+    #[cfg(feature = "runtime-full")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn review_with_designated_runner(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        auth: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        designation_record: &super::model_lane::WorkspaceValidatorRunnerDesignationRecord,
+        operator_selector: super::model_lane::RoleEvidenceConsumeSelector,
+        operation_id: Uuid,
+        artifact: &Value,
+        criteria: Vec<String>,
+        stage: Option<StageUnderReview>,
+    ) -> super::model_lane::ModelLaneResult<RunnerReview> {
         use futures::StreamExt;
         use handshake_role_authority::domain as role;
         use handshake_storage_support::canonical_json;
@@ -4415,8 +4496,9 @@ impl OperatorChatLaunchService {
             || store.access().exact_read_scope() != Some(&designation.scope)
             || operator_selector.expectation.receipt_scope != designation.scope
         { return Err(denied("validator review does not bind the canonical Operator prior".into())); }
-        if !super::model_lane::artifact_payload_has_hash(artifact, &designation.subject.sha256.to_hex()) {
-            return Err(ModelLaneError::InvalidInput("the artifact to review is not the designated subject".into()));
+        let subject = stage.as_ref().map_or(&designation.subject, |stage| &stage.candidate).clone();
+        if !super::model_lane::artifact_payload_has_hash(artifact, &subject.sha256.to_hex()) {
+            return Err(ModelLaneError::InvalidInput("the artifact to review is not the subject of the review".into()));
         }
         let authorization = auth.workspace_creation_request(designation.scope.workspace_id.as_str());
         let session_token = authorization.session_token.clone();
@@ -4469,9 +4551,9 @@ impl OperatorChatLaunchService {
             &canonical_json::canonical_json_bytes(&context_bundle))).map_err(|error| invalid(error.to_string()))?;
         let prepared = prepare_review(&review::ValidatorArtifactReviewRequest {
             operation_id, expected_action: action.clone(), designation_ref: designation_ref.clone(),
-            registration_ref: producer.registration_ref().to_owned(), subject_ref: designation.subject.artifact_ref.clone(),
-            expected_subject_sha256: designation.subject.sha256,
-            expected_artifact_version: designation.subject.version.clone(),
+            registration_ref: producer.registration_ref().to_owned(), subject_ref: subject.artifact_ref.clone(),
+            expected_subject_sha256: subject.sha256,
+            expected_artifact_version: subject.version.clone(),
             context_bundle_ref, context_bundle_sha256, task,
         }, &context_bundle).map_err(|error| invalid(error.to_string()))?;
         let prompt = validator_review_prompt(&prepared, artifact);
@@ -4538,40 +4620,55 @@ impl OperatorChatLaunchService {
             idempotency_key: format!("validator-review-output::{operation_id}"), created_at_utc: Utc::now().to_rfc3339(),
             diagnostic_payload: json!({"invocation_trace_id": observed.terminal().trace_id().to_string()}),
         }).await?;
-        if !matches!(&report, Ok(report) if report.recommendation == review::AdvisoryRecommendation::RecommendAccept) {
-            return Ok(DesignatedValidatorReview::NotAccepted(report));
+        let signs = report.as_ref().is_ok_and(|report| match report.recommendation {
+            review::AdvisoryRecommendation::RecommendAccept => true,
+            review::AdvisoryRecommendation::RecommendChanges => stage.is_some(),
+            review::AdvisoryRecommendation::UnableToReview => false,
+        });
+        if !signs {
+            return Ok(RunnerReview { report, signed: None });
         }
         let key_number = |number: i64| u64::try_from(number)
             .map_err(|_| denied("canonical review artifact event has invalid sequence".into()));
+        let execution = role::ValidatorExecutionEvidence {
+            runner_principal: producer.registered_principal().clone(), runner_lane_id,
+            invocation_ref: observed.terminal().trace_id().to_string(), request_message_ref: message.message_id.clone(),
+            execution_event: role::CanonicalEventKey { event_id: binding.event_ledger_event_id.clone(),
+                stream_id: binding.event_ledger_stream_id.clone(), event_seq: key_number(binding.event_ledger_seq)?,
+                transaction_seq: key_number(binding.transaction_seq)? },
+            verdict_artifact: role::ArtifactSubject { artifact_ref, manifest_ref, version: binding.event_stream_version.to_string(),
+                sha256: role::ContentSha256::from_hex(&artifact_sha).map_err(|error| denied(error.to_string()))? },
+        };
+        if let Some(StageUnderReview { prior, key, candidate }) = stage {
+            let issuance = bootstrap.surreal.capture_validator_stage_issuance(
+                bootstrap, auth, self.coordinator.clone(), producer.clone(), observed, operator_selector.clone(), prior,
+                key, candidate, execution, operation_id,
+            ).await.map_err(|error| denied(error.to_string()))?;
+            let consumed = bootstrap.surreal
+                .consume_validator_stage_issuance(bootstrap, issuance.clone(), store.clone()).await;
+            // The waiting stage renews its lease all the time, and a write at the same moment is a conflict. The same
+            // review signs the same receipts again.
+            let (receipt, _) = match consumed {
+                Ok(receipts) => receipts,
+                Err(error) => bootstrap.surreal.consume_validator_stage_issuance(bootstrap, issuance.clone(), store)
+                    .await.map_err(|_| error)?,
+            };
+            return Ok(RunnerReview { report, signed: Some((receipt, issuance)) });
+        }
         let verdict = role::RecordValidatorVerdict {
             action,
             scope: producer.exact_scope().clone(),
             designation_ref: role::DesignationRef::parse(&designation_ref)
                 .map_err(|error| denied(error.to_string()))?,
-            execution: role::ValidatorExecutionEvidence {
-                runner_principal: producer.registered_principal().clone(), runner_lane_id,
-                invocation_ref: observed.terminal().trace_id().to_string(), request_message_ref: message.message_id.clone(),
-                execution_event: role::CanonicalEventKey { event_id: binding.event_ledger_event_id.clone(),
-                    stream_id: binding.event_ledger_stream_id.clone(), event_seq: key_number(binding.event_ledger_seq)?,
-                    transaction_seq: key_number(binding.transaction_seq)? },
-                verdict_artifact: role::ArtifactSubject { artifact_ref, manifest_ref, version: binding.event_stream_version.to_string(),
-                    sha256: role::ContentSha256::from_hex(&artifact_sha).map_err(|error| denied(error.to_string()))? },
-            },
-            run: designation.run.clone(), subject: designation.subject.clone(), purpose: role::Purpose::PriorSelection,
+            execution,
+            run: designation.run.clone(), subject, purpose: role::Purpose::PriorSelection,
             expected: designation.expected.clone(), retention: designation.retention.clone(),
         };
         let issuance = bootstrap.surreal.capture_initial_validator_issuance(
             bootstrap, auth, self.coordinator.clone(), producer.clone(), observed, operator_selector.clone(), verdict, operation_id,
         ).await.map_err(|error| denied(error.to_string()))?;
         let receipt = bootstrap.surreal.consume_initial_validator_issuance(bootstrap, issuance.clone(), store).await?;
-        Ok(DesignatedValidatorReview::Accepted(super::model_lane::RoleEvidenceConsumeSelector {
-            evidence_ref: role::RoleEvidenceRef::parse(&format!("eventledger://role-authority/{}", receipt.event.event_id))
-                .map_err(|error| denied(error.to_string()))?,
-            expectation: role::ResolutionExpectation { receipt_scope: receipt.body.scope.clone(), role: role::Role::Validator,
-                run: receipt.body.run.clone(), subject: receipt.body.subject.clone(), purpose: receipt.body.purpose.clone(),
-                expected: receipt.body.expected.clone() },
-            designation_ref: receipt.body.designation.clone(), producer: Some(designation.runner.clone()),
-        }, issuance))
+        Ok(RunnerReview { report, signed: Some((receipt, issuance)) })
         })).await
     }
 

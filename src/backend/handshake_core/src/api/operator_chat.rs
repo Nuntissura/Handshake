@@ -45,6 +45,7 @@ use crate::swarm_orchestration::operator_chat::{
     OperatorChatRoutingLifecycleRequest, OperatorChatSessionRow,
     OperatorChatSingleRunCloudLaunchRequest, OperatorChatSingleRunCloudRevokeRequest,
     OperatorChatSubagentRow, RoutingApprovalCandidate, ValidatorRouteDecision,
+    ValidatorStageReviewRequest,
 };
 #[cfg(feature = "runtime-full")]
 use crate::swarm_orchestration::operator_chat::OperatorRoutingAnswer;
@@ -361,6 +362,13 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
                     guard("fs.write", ResourceAction::Update, post(scoped_complete_routing_authority)))),
         )
         .route(
+            "/operator-chat/routing/validator-review",
+            // The same three rights: the review ends the stage as the login of the request.
+            guard("fs.read", ResourceAction::Read,
+                guard("fs.write", ResourceAction::Create,
+                    guard("fs.write", ResourceAction::Update, post(scoped_review_validator_stage)))),
+        )
+        .route(
             "/operator-chat/routing/cancel",
             post(scoped_cancel_routing_lifecycle),
         )
@@ -550,7 +558,33 @@ async fn scoped_execute_routing_lifecycle(
     }
 }
 
-/// Runs in a task of its own: a caller who goes away must not stop a review that is already paid for.
+/// The login of the request, and the service that has the validator routes.
+#[cfg(feature = "runtime-full")]
+async fn validator_route_login(state: &OperatorChatState, headers: &HeaderMap) -> Result<(
+    crate::AccountBootstrapState,
+    crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+    Arc<OperatorChatLaunchService>,
+), ApiError> {
+    let bootstrap = state.account_bootstrap.clone().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "role_authority_authentication_unavailable"})),
+    ))?;
+    let session = crate::api::authority::authenticated_session_credentials_bootstrap(&bootstrap, headers).await?;
+    let authentication = crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
+        session.session_token, session.channel_binding_hash,
+    );
+    Ok((bootstrap, authentication, routing_service(state)?))
+}
+
+/// Runs `review` in a task of its own: a caller who goes away must not stop a review that is already paid for.
+#[cfg(feature = "runtime-full")]
+async fn in_own_task(review: RoutingFuture<'static, Value, ApiError>) -> Result<Json<Value>, ApiError> {
+    tokio::spawn(review).await.unwrap_or_else(|error| {
+        tracing::error!(target: "handshake_core::operator_chat", %error, "the review of a validator route stopped");
+        Err((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "launch_failed_closed"}))))
+    }).map(Json)
+}
+
 #[cfg(feature = "runtime-full")]
 async fn start_validator_route(
     state: OperatorChatState,
@@ -559,27 +593,101 @@ async fn start_validator_route(
     request: OperatorChatRoutingLifecycleRequest,
     decision: ValidatorRouteDecision,
 ) -> Result<Json<Value>, ApiError> {
-    use crate::storage::surreal::resource_authority::{ResourceAction, RoleAuthorityAuthInput};
-    let bootstrap = state.account_bootstrap.clone().ok_or_else(|| (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"error": "role_authority_authentication_unavailable"})),
-    ))?;
-    let session = crate::api::authority::authenticated_session_credentials_bootstrap(&bootstrap, &headers).await?;
-    let authentication = RoleAuthorityAuthInput::new(session.session_token, session.channel_binding_hash);
-    let service = routing_service(&state)?;
-    let started = tokio::spawn(async move {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    let (bootstrap, authentication, service) = validator_route_login(&state, &headers).await?;
+    in_own_task(Box::pin(async move {
         let start: RoutingFuture<'_, Result<Value, OperatorChatError>, OperatorChatError> = Box::pin(async {
             Ok(service.start_validator_route(&bootstrap, authentication, &scope, request, decision).await)
         });
         with_routing_request_authority(&state, &headers, ResourceAction::Create, start)
             .await?
-            .map(Json)
             .map_err(designation_api_error)
-    });
-    started.await.unwrap_or_else(|error| {
-        tracing::error!(target: "handshake_core::operator_chat", %error, "the start of a validator route stopped");
-        Err((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "launch_failed_closed"}))))
-    })
+    })).await
+}
+
+async fn scoped_review_validator_stage(
+    state: State<OperatorChatState>,
+    scope: RequestAccountScope,
+    headers: HeaderMap,
+    Json(request): Json<ValidatorStageReviewRequest>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    #[cfg(feature = "runtime-full")]
+    {
+        review_validator_stage(state.0, scope.exact().clone(), headers, request).await
+    }
+    #[cfg(not(feature = "runtime-full"))]
+    {
+        let _ = (headers, request);
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "role_authority_authentication_unavailable"})),
+        ))
+    }
+}
+
+/// The designated runner reviews the candidate, and the stage ends with its report. The same request again reviews
+/// nothing: it ends the stage when that is still open, and gets the same answer when it is done.
+#[cfg(feature = "runtime-full")]
+async fn review_validator_stage(
+    state: OperatorChatState,
+    scope: ExactResourceScopeAttribution,
+    headers: HeaderMap,
+    request: ValidatorStageReviewRequest,
+) -> Result<Json<Value>, ApiError> {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+    let (bootstrap, authentication, service) = validator_route_login(&state, &headers).await?;
+    in_own_task(Box::pin(async move {
+        let begin: RoutingFuture<'_, Result<_, OperatorChatError>, OperatorChatError> = Box::pin(async {
+            Ok(service.begin_stage_review(&bootstrap, authentication.clone(), &scope, &request).await)
+        });
+        let mut turn = with_routing_request_authority(&state, &headers, ResourceAction::Update, begin)
+            .await?
+            .map_err(designation_api_error)?;
+        if turn.reviews() {
+            let review: RoutingFuture<'_, (), OperatorChatError> = Box::pin(
+                service.review_stage(&bootstrap, authentication.clone(), &mut turn, request.criteria.clone()),
+            );
+            with_routing_request_authority(&state, &headers, ResourceAction::Create, review).await?;
+        }
+        if let Some((review, routing_request)) = turn.signed() {
+            let body = RoutingAuthorityBody {
+                execution_id: request.execution_id.clone(),
+                stage_id: request.stage_id.clone(),
+                message_id: None,
+                candidate: None,
+                routing_request,
+            };
+            let approval = RoutingApproval {
+                state: &state,
+                headers: &headers,
+                bootstrap: &bootstrap,
+                service: &service,
+                authentication,
+                body: &body,
+            };
+            let approved: RoutingFuture<'_, RoutingBatch, ApiError> =
+                Box::pin(approval.approve(StageAnswer::Validator(&review)));
+            let execution = match approved.await {
+                Ok(batch) => batch.execution,
+                // The stage can have ended with this review although the answer was lost.
+                Err(error) => {
+                    let ended: RoutingFuture<'_, Option<_>, OperatorChatError> =
+                        Box::pin(service.execution_ended_by(&request.execution_id, &request.stage_id, &review));
+                    match with_routing_request_authority(&state, &headers, ResourceAction::Update, ended).await {
+                        Ok(Some(execution)) => execution,
+                        _ if error.0 == StatusCode::BAD_REQUEST => return Err(approval_conflict(
+                            "routing_stage_does_not_wait", "the stage does not wait for this review, or its lease has ended")),
+                        _ => return Err(error),
+                    }
+                }
+            };
+            let answer = turn.ended(&execution);
+            let answer = with_validator_runner(&state, &headers, &service, &execution, answer).await;
+            turn.keep(answer);
+        }
+        turn.answer().map_err(launch_api_error)
+    })).await
 }
 
 /// Adds the state of the validator runner of `execution`, which ends together with the execution. The result of the
@@ -1127,7 +1235,15 @@ type RoutingBatch = crate::swarm_orchestration::routing_execution::ModelLaneRout
 #[cfg(feature = "runtime-full")]
 type RoutingFuture<'a, T, E> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, E>> + Send + 'a>>;
 
-/// One request of the operator to approve a waiting stage, with the login that sent it.
+/// Whose answer ends a waiting stage: that of the operator to the candidate that he saw, or the signed review.
+#[cfg(feature = "runtime-full")]
+#[derive(Clone, Copy)]
+enum StageAnswer<'a> {
+    Operator(&'a RoutingApprovalCandidate),
+    Validator(&'a Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>),
+}
+
+/// One request to end a waiting stage, with the login that sent it.
 #[cfg(feature = "runtime-full")]
 struct RoutingApproval<'a> {
     state: &'a OperatorChatState,
@@ -1141,31 +1257,41 @@ struct RoutingApproval<'a> {
 #[cfg(feature = "runtime-full")]
 impl RoutingApproval<'_> {
     /// Captures the waiting stage again at each call, under the login of the request.
-    fn complete_with(&self, message_id: &str) -> RoutingFuture<'_, RoutingBatch, OperatorChatError> {
+    fn complete_with(&self, message_id: &str, answer: Option<StageAnswer<'_>>)
+        -> RoutingFuture<'_, RoutingBatch, OperatorChatError> {
         let request = crate::swarm_orchestration::operator_chat::OperatorChatRoutingAuthorityRequest {
             execution_id: self.body.execution_id.clone(),
             stage_id: self.body.stage_id.clone(),
             message_id: message_id.to_owned(),
             routing_request: self.body.routing_request.clone(),
         };
+        if let Some(StageAnswer::Validator(review)) = answer {
+            return Box::pin(self.service.complete_validator_routing(self.bootstrap, self.authentication.clone(), request,
+                review.clone()));
+        }
         Box::pin(self.service.complete_routing_authority(self.bootstrap, self.authentication.clone(), request))
     }
 
-    fn answer<'b>(&'b self, candidate: &'b RoutingApprovalCandidate) -> RoutingFuture<'b, OperatorRoutingAnswer, ApiError> {
+    fn answer<'b>(&'b self, answer: StageAnswer<'b>) -> RoutingFuture<'b, OperatorRoutingAnswer, ApiError> {
+        let (execution_id, stage_id) = (self.body.execution_id.as_str(), self.body.stage_id.as_str());
+        let stored: RoutingFuture<'b, OperatorRoutingAnswer, OperatorChatError> = match answer {
+            StageAnswer::Operator(candidate) => Box::pin(self.service.operator_routing_answer(execution_id, stage_id,
+                &self.body.routing_request, candidate)),
+            StageAnswer::Validator(review) =>
+                Box::pin(self.service.validator_routing_answer(execution_id, stage_id, review)),
+        };
         Box::pin(with_routing_request_authority(self.state, self.headers,
-            crate::storage::surreal::resource_authority::ResourceAction::Update,
-            Box::pin(self.service.operator_routing_answer(&self.body.execution_id, &self.body.stage_id,
-                &self.body.routing_request, candidate))))
+            crate::storage::surreal::resource_authority::ResourceAction::Update, stored))
     }
 
-    /// Stores the answer of the operator to `candidate` and completes the stage with it. The answer is stored first, so an
+    /// Stores `answer` as the answer to the stage and completes the stage with it. The answer is stored first, so an
     /// approval that fails later finds it again when it is repeated.
-    async fn approve(&self, candidate: &RoutingApprovalCandidate) -> Result<RoutingBatch, ApiError> {
+    async fn approve(&self, answer: StageAnswer<'_>) -> Result<RoutingBatch, ApiError> {
         use crate::storage::surreal::retry::{classify_surreal_storage_error, RetryClass};
         use crate::swarm_orchestration::model_lane::ModelLaneError;
         let already_used = || approval_conflict("routing_approval_already_used",
             "the stage has already succeeded with this approval");
-        let (message_id, mut revision) = match self.answer(candidate).await? {
+        let (message_id, mut revision) = match self.answer(answer).await? {
             OperatorRoutingAnswer::Stored(message_id, revision) => (message_id, revision),
             OperatorRoutingAnswer::Missing(message, revision) => {
                 let message_id = message.message_id.clone();
@@ -1175,7 +1301,7 @@ impl RoutingApproval<'_> {
                 match stored {
                     Ok(_) => (message_id, revision),
                     // An equal request can have stored the answer first.
-                    Err(error) => match self.answer(candidate).await {
+                    Err(error) => match self.answer(answer).await {
                         Ok(OperatorRoutingAnswer::Stored(message_id, revision)) => (message_id, revision),
                         Ok(OperatorRoutingAnswer::Used) => return Err(already_used()),
                         _ => return Err(error),
@@ -1188,7 +1314,7 @@ impl RoutingApproval<'_> {
         };
         let mut repeated = false;
         loop {
-            let error = match self.complete_with(&message_id).await {
+            let error = match self.complete_with(&message_id, Some(answer)).await {
                 Ok(batch) => return Ok(batch),
                 Err(error) => error,
             };
@@ -1201,7 +1327,7 @@ impl RoutingApproval<'_> {
             // A renewal of the lease raises the revision, and then the captured execution is refused. Another write at the
             // same moment is a conflict. The stage still waits for the same candidate, so it is captured once more, with
             // every check.
-            match self.answer(candidate).await {
+            match self.answer(answer).await {
                 Ok(OperatorRoutingAnswer::Used) => return Err(already_used()),
                 Ok(OperatorRoutingAnswer::Stored(_, now)) if conflicted || now != revision => {
                     if repeated {
@@ -1248,9 +1374,10 @@ async fn complete_routing_authority(
             body: &request,
         };
         let batch = match (&request.message_id, &request.candidate) {
-            (Some(message_id), None) => approval.complete_with(message_id).await.map_err(launch_api_error)?,
+            (Some(message_id), None) => approval.complete_with(message_id, None).await.map_err(launch_api_error)?,
             (None, Some(candidate)) => {
-                let approved: RoutingFuture<'_, RoutingBatch, ApiError> = Box::pin(approval.approve(candidate));
+                let approved: RoutingFuture<'_, RoutingBatch, ApiError> =
+                    Box::pin(approval.approve(StageAnswer::Operator(candidate)));
                 approved.await?
             }
             _ => return Err(launch_api_error(OperatorChatError::Invalid(

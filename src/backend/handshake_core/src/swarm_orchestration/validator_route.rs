@@ -1,11 +1,13 @@
 //! The start of a `validator_lane` route from the approval and the designation of the workspace Owner: the designated
-//! runner reviews the approved artifact, its lane and the selecting decision are stored, and the execution starts.
+//! runner reviews the approved artifact, its lane and the selecting decision are stored, and the execution starts. The
+//! same runner then reviews the candidate, and its report ends the execution.
 //!
 //! What a start has reached is kept in this process only, like the runner. After a restart the runner is gone, and the
 //! person begins again with a new one.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use chrono::Utc;
 use handshake_role_authority::domain as role;
@@ -20,8 +22,9 @@ use super::model_lane::{
     WorkspaceValidatorRunnerDesignationRecord,
 };
 use super::operator_chat::{
-    ApprovedArtifact, DesignatedValidatorReview, OperatorChatError, OperatorChatLaunchService,
-    OperatorChatRoutingLifecycleRequest, OperatorChatRoutingStageRequest, ValidatorRouteDecision,
+    validator_prior_selector, ApprovedArtifact, OperatorChatError, OperatorChatLaunchService,
+    OperatorChatRoutingLifecycleRequest, OperatorChatRoutingStageRequest, OperatorRoutingAnswer, StageUnderReview,
+    ValidatorRouteDecision, ValidatorStageReviewRequest,
 };
 use super::resource_scope::ExactResourceScopeAttribution;
 use super::routing::{
@@ -30,7 +33,7 @@ use super::routing::{
 };
 use super::routing_execution::{
     check_stage_models, planned_stage_models, ModelLaneRoutingExecutionState, ModelLaneRoutingExecutionStatus,
-    STAGE_MODELS,
+    ModelLaneRoutingStageStateKind, STAGE_MODELS,
 };
 use super::{ModelInstanceId, ModelSessionState};
 use crate::storage::surreal::resource_authority::{
@@ -42,6 +45,28 @@ fn refused(code: &'static str) -> OperatorChatError {
     OperatorChatError::RoutingDecisionRefused { code, needed: None, available: None }
 }
 
+fn review_can_be_asked(operation_id: Uuid, criteria: &[String]) -> bool {
+    operation_id.get_version_num() == 7 && (1..=128).contains(&criteria.len())
+        && criteria.iter().all(|criterion| !criterion.trim().is_empty())
+}
+
+/// What a person is told about one review.
+fn told_review(
+    operation_id: Uuid,
+    report: Result<handshake_validator_review::domain::AdvisoryReport, handshake_validator_review::domain::ReviewError>,
+) -> Value {
+    let (report, unusable) = match report {
+        Ok(report) => (Some(report), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    json!({
+        "operation_id": operation_id,
+        "report": report,
+        "unusable_answer": unusable,
+        "answer_ref": format!("artifact-store://validator-review/{operation_id}/output"),
+    })
+}
+
 /// The designations and the starts of this process.
 #[derive(Default)]
 pub(super) struct ValidatorRoutes(Mutex<Routes>);
@@ -50,8 +75,8 @@ pub(super) struct ValidatorRoutes(Mutex<Routes>);
 struct Routes {
     designations: HashMap<String, WorkspaceValidatorRunnerDesignationRecord>,
     by_execution: HashMap<String, Arc<ValidatorRoute>>,
-    /// The operations of the starts that a later one replaced.
-    replaced: HashSet<Uuid>,
+    /// The operations of second reviews, and of the starts that a later one replaced.
+    spent: HashSet<Uuid>,
 }
 
 impl Routes {
@@ -67,7 +92,7 @@ impl Routes {
             Some((execution, route)) if execution == execution_id && route.request_sha256 == request_sha256 => {
                 Ok(Some(route.clone()))
             }
-            None if !self.replaced.contains(&operation_id) => Ok(None),
+            None if !self.spent.contains(&operation_id) => Ok(None),
             _ => Err(refused("operation_id_used")),
         }
     }
@@ -100,10 +125,29 @@ impl ValidatorRoutes {
             return Err(refused("execution_or_runner_in_use"));
         }
         let route = Arc::new(route);
-        if let Some(replaced) = routes.by_execution.insert(execution_id.to_owned(), route.clone()) {
-            routes.replaced.insert(replaced.operation_id);
+        // Also a start of the same runner under another execution id: its cancel would end the runner of this one.
+        let replaced: Vec<String> = routes.by_execution.iter()
+            .filter(|(other_id, other)| *other_id == execution_id || other.runner == route.runner)
+            .map(|(other_id, _)| other_id.clone())
+            .collect();
+        for other_id in replaced {
+            if let Some(other) = routes.by_execution.remove(&other_id) {
+                routes.spent.insert(other.operation_id);
+            }
         }
+        routes.by_execution.insert(execution_id.to_owned(), route.clone());
         Ok(route)
+    }
+
+    /// Takes `operation_id` for one second review. No start and no other review has or gets it.
+    fn spend(&self, operation_id: Uuid) -> Result<(), OperatorChatError> {
+        let mut routes = self.lock();
+        if routes.by_execution.values().any(|route| route.operation_id == operation_id)
+            || !routes.spent.insert(operation_id)
+        {
+            return Err(refused("operation_id_used"));
+        }
+        Ok(())
     }
 }
 
@@ -119,6 +163,98 @@ struct ValidatorRoute {
     phase: Mutex<RoutePhase>,
     /// Held while a request works on the start, so a repeat waits for its result.
     progress: tokio::sync::Mutex<RouteProgress>,
+    /// Set when the execution is about to be stored.
+    started: OnceLock<StartedRoute>,
+    /// The last review of the candidate. Held while a request works on it, so a repeat waits for its result.
+    stage_review: Arc<tokio::sync::Mutex<Option<StageReview>>>,
+    /// The verdict of the runner has ended the execution.
+    reviewed: AtomicBool,
+}
+
+/// What the second review needs of the start.
+struct StartedRoute {
+    /// The request of the stored execution.
+    request: OperatorChatRoutingLifecycleRequest,
+    reviewer: Reviewer,
+}
+
+#[derive(Clone)]
+struct Reviewer {
+    designation: WorkspaceValidatorRunnerDesignationRecord,
+    operator: RoleEvidenceConsumeSelector,
+    /// The first receipt of the runner.
+    receipt: role::RoleReceipt,
+}
+
+struct StageReview {
+    operation_id: Uuid,
+    request_sha256: String,
+    /// The request of the stage that this review answers. Every attempt of the stage has its own.
+    stage_request: String,
+    state: StageReviewState,
+}
+
+enum StageReviewState {
+    /// The review began and gave no result.
+    Spent,
+    /// The stage still waits; the answer to the person.
+    NotSigned(Value),
+    /// The runner signed. The stage ends with exactly this review, also when a repeat has to do it.
+    Signed { review: Arc<InitialValidatorIssuance>, told: Value },
+    /// The stage has ended; the answer to the person.
+    Ended(Value),
+}
+
+/// One request for the second review, while it has the review of its route.
+pub(crate) struct StageReviewTurn {
+    route: Arc<ValidatorRoute>,
+    kept: tokio::sync::OwnedMutexGuard<Option<StageReview>>,
+    /// Only for a request that has not reviewed yet.
+    todo: Option<(StageUnderReview, Value)>,
+}
+
+impl StageReviewTurn {
+    pub(crate) fn reviews(&self) -> bool {
+        self.todo.is_some()
+    }
+
+    /// The review that the stage must still end with, and the request of its execution.
+    pub(crate) fn signed(&self) -> Option<(Arc<InitialValidatorIssuance>, OperatorChatRoutingLifecycleRequest)> {
+        match (&*self.kept, self.route.started.get()) {
+            (Some(StageReview { state: StageReviewState::Signed { review, .. }, .. }), Some(started)) => {
+                Some((review.clone(), started.request.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The stage of `execution` has ended with the signed review. Returns the answer without the state of the runner.
+    pub(crate) fn ended(&self, execution: &ModelLaneRoutingExecutionState) -> Value {
+        self.route.reviewed.store(true, Ordering::SeqCst);
+        let told = match &*self.kept {
+            Some(StageReview { state: StageReviewState::Signed { told, .. }, .. }) => told.clone(),
+            _ => Value::Null,
+        };
+        json!({ "execution": execution, "review": told })
+    }
+
+    /// Keeps the whole answer for a repeat. The signed review is not needed any more.
+    pub(crate) fn keep(&mut self, answer: Value) {
+        self.set(StageReviewState::Ended(answer));
+    }
+
+    fn set(&mut self, state: StageReviewState) {
+        if let Some(review) = self.kept.as_mut() {
+            review.state = state;
+        }
+    }
+
+    pub(crate) fn answer(&self) -> Result<Value, OperatorChatError> {
+        match self.kept.as_ref().map(|review| &review.state) {
+            Some(StageReviewState::NotSigned(answer) | StageReviewState::Ended(answer)) => Ok(answer.clone()),
+            _ => Err(refused("review_without_result")),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -138,7 +274,7 @@ enum RouteProgress {
     /// The route does not start; the answer to the person.
     NotStarted(Value),
     Accepted(Box<AcceptedRoute>),
-    Decided { decision_id: String, authority: ModelLaneRoutingAuthority },
+    Decided { decision_id: String, authority: ModelLaneRoutingAuthority, reviewer: Box<Reviewer> },
 }
 
 /// Everything that can be refused before the review has been checked.
@@ -154,6 +290,7 @@ struct CheckedRoute {
 struct AcceptedRoute {
     designation: WorkspaceValidatorRunnerDesignationRecord,
     selectors: FinalPromotionAuthoritySelectors,
+    receipt: role::RoleReceipt,
     custody: Arc<InitialValidatorIssuance>,
     decision_operation_id: Uuid,
     decision: NewModelLanePromotionDecision,
@@ -193,6 +330,7 @@ impl AcceptedRoute {
     fn new(
         checked: CheckedRoute,
         validator: RoleEvidenceConsumeSelector,
+        receipt: role::RoleReceipt,
         custody: Arc<InitialValidatorIssuance>,
         operation_id: Uuid,
     ) -> Self {
@@ -245,6 +383,7 @@ impl AcceptedRoute {
         Self {
             designation,
             selectors: FinalPromotionAuthoritySelectors { operator, validator },
+            receipt,
             custody,
             decision_operation_id: Uuid::now_v7(),
             decision,
@@ -308,7 +447,9 @@ impl OperatorChatLaunchService {
             return Ok(answer.clone());
         }
         let decided = match &*progress {
-            RouteProgress::Decided { decision_id, authority } => Some((decision_id.clone(), authority.clone())),
+            RouteProgress::Decided { decision_id, authority, reviewer } => {
+                Some((decision_id.clone(), authority.clone(), reviewer.clone()))
+            }
             _ => None,
         };
         let next = if decided.is_some() { RoutePhase::Started } else { RoutePhase::Open };
@@ -317,10 +458,12 @@ impl OperatorChatLaunchService {
             self.end_validator_route(&route, ModelLaneStatus::Cancelled).await;
             return Err(refused("execution_cancelled"));
         }
-        let (decision_id, authority) = decided.ok_or_else(|| refused("review_without_result"))?;
+        let (decision_id, authority, reviewer) = decided.ok_or_else(|| refused("review_without_result"))?;
         request.selecting_decision_id = decision_id.clone();
         request.authority = authority.clone();
         request.stages = route.stages.clone();
+        // A repeat has the same values.
+        let _ = route.started.set(StartedRoute { request: request.clone(), reviewer: *reviewer });
         let batch = Box::pin(self.execute_routing_lifecycle(request)).await?;
         let mut answer = serde_json::to_value(&batch).map_err(ModelLaneError::from)?;
         answer["decision"] = json!({
@@ -346,10 +489,7 @@ impl OperatorChatLaunchService {
         let invalid = |reason: &str| OperatorChatError::Invalid(reason.to_owned());
         let store = self.coordinator().model_lane_store()
             .ok_or_else(|| invalid("a validator route requires canonical storage"))?;
-        if request.execution_id.trim().is_empty() || decision.operation_id.get_version_num() != 7
-            || decision.criteria.is_empty() || decision.criteria.len() > 128
-            || decision.criteria.iter().any(|criterion| criterion.trim().is_empty())
-        {
+        if request.execution_id.trim().is_empty() || !review_can_be_asked(decision.operation_id, &decision.criteria) {
             return Err(invalid("a validator route needs an execution id, a new operation id and 1 to 128 criteria"));
         }
         let given = &request.authority;
@@ -503,6 +643,9 @@ impl OperatorChatLaunchService {
             progress: tokio::sync::Mutex::new(RouteProgress::Checked(Box::new(
                 CheckedRoute { designation, operator, run, message, plan },
             ))),
+            started: OnceLock::new(),
+            stage_review: Arc::default(),
+            reviewed: AtomicBool::new(false),
         })
     }
 
@@ -559,19 +702,19 @@ impl OperatorChatLaunchService {
         criteria: Vec<String>,
     ) -> Result<RouteProgress, OperatorChatError> {
         use handshake_validator_review::domain::AdvisoryRecommendation;
-        let review = Box::pin(self.review_designated_validator_with_custody(
+        let review = Box::pin(self.review_with_designated_runner(
             bootstrap, authentication, &checked.designation, checked.operator.clone(), route.operation_id,
-            &checked.message.diagnostic_payload["capture"], criteria,
+            &checked.message.diagnostic_payload["capture"], criteria, None,
         )).await;
         // A cancel ends the runner, and the review then fails.
         route.require_not_cancelled()?;
-        let report = match review? {
-            DesignatedValidatorReview::Accepted(validator, custody) => {
-                let accepted = AcceptedRoute::new(checked, validator, custody, route.operation_id);
-                return Ok(RouteProgress::Accepted(Box::new(accepted)));
-            }
-            DesignatedValidatorReview::NotAccepted(report) => report,
-        };
+        let review = review?;
+        if let Some((receipt, custody)) = review.signed {
+            let validator = validator_prior_selector(&checked.designation, &receipt)?;
+            let accepted = AcceptedRoute::new(checked, validator, receipt, custody, route.operation_id);
+            return Ok(RouteProgress::Accepted(Box::new(accepted)));
+        }
+        let report = review.report;
         let changes = report.as_ref()
             .is_ok_and(|report| report.recommendation == AdvisoryRecommendation::RecommendChanges);
         // This verdict is final for the artifact. After any other answer the same runner can be asked again.
@@ -580,20 +723,9 @@ impl OperatorChatLaunchService {
         } else {
             self.validator_runner_state(route)
         };
-        let (report, unusable) = match report {
-            Ok(report) => (Some(report), None),
-            Err(error) => (None, Some(error.to_string())),
-        };
-        Ok(RouteProgress::NotStarted(json!({
-            "decision": {
-                "operation_id": route.operation_id,
-                "started": false,
-                "report": report,
-                "unusable_answer": unusable,
-                "answer_ref": format!("artifact-store://validator-review/{}/output", route.operation_id),
-            },
-            "validator_runner": runner,
-        })))
+        let mut told = told_review(route.operation_id, report);
+        told["started"] = false.into();
+        Ok(RouteProgress::NotStarted(json!({ "decision": told, "validator_runner": runner })))
     }
 
     async fn decide_validator_route(
@@ -646,7 +778,204 @@ impl OperatorChatLaunchService {
                 validator_authority_ref: input.validator_authority_ref.clone(),
                 operator_authority_ref: input.operator_authority_ref.clone(),
             },
+            reviewer: Box::new(Reviewer {
+                designation: accepted.designation.clone(),
+                operator: accepted.selectors.operator.clone(),
+                receipt: accepted.receipt.clone(),
+            }),
         })
+    }
+
+    /// Prepares the review of the candidate that the validator stage waits for. A repeat gets what its first request
+    /// has reached. Only the workspace Owner may do that; needs the Update right of that login in the current scope.
+    ///
+    /// Everything that can be known before is checked here, because the review costs a generation.
+    pub(crate) async fn begin_stage_review(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: RoleAuthorityAuthInput,
+        scope: &ExactResourceScopeAttribution,
+        request: &ValidatorStageReviewRequest,
+    ) -> Result<StageReviewTurn, OperatorChatError> {
+        bootstrap.surreal.authorize_validator_delegation_parent(&bootstrap.capability_registry, authentication, scope)
+            .await.map_err(OperatorChatError::ValidatorAssociationReadback)?;
+        if !review_can_be_asked(request.operation_id, &request.criteria) {
+            return Err(OperatorChatError::Invalid("a review needs a new operation id and 1 to 128 criteria".into()));
+        }
+        let route = self.validator_routes().of_execution(&request.execution_id)
+            .ok_or_else(|| refused("no_validator_route"))?;
+        let StartedRoute { request: started, reviewer } =
+            route.started.get().ok_or_else(|| refused("stage_does_not_wait_yet"))?;
+        let designation_event = &reviewer.designation.event().event_id;
+        if reviewer.designation.request().scope != *scope
+            || request.designation_ref != format!("eventledger://validator-designation/{designation_event}")
+        {
+            return Err(refused("designation_of_another_artifact"));
+        }
+        if !started.stages.iter()
+            .any(|stage| stage.stage_id == request.stage_id && stage.lane_id.as_ref() == Some(&route.lane_id))
+        {
+            return Err(refused("not_the_validator_stage"));
+        }
+        let request_sha256 = super::operator_chat::sha256_hex(
+            &serde_json::to_vec(request).map_err(ModelLaneError::from)?,
+        );
+
+        let mut kept = route.stage_review.clone().lock_owned().await;
+        if let Some(review) = kept.as_ref().filter(|review| review.operation_id == request.operation_id) {
+            if review.request_sha256 != request_sha256 {
+                return Err(refused("operation_id_used"));
+            }
+            return Ok(StageReviewTurn { route: route.clone(), kept, todo: None });
+        }
+        let (stage, stage_request) = self.stage_to_review(&route, &reviewer.receipt, request).await?;
+        if kept.as_ref().is_some_and(|review| matches!(review.state, StageReviewState::Signed { .. })
+            && review.stage_request == stage_request)
+        {
+            return Err(refused("signed_review_waits"));
+        }
+        let runner = self.designated_runner(&reviewer.designation)?;
+        let coordinator = self.coordinator();
+        if coordinator.session_state(runner) != Some(ModelSessionState::Ready) {
+            return Err(refused("runner_is_busy"));
+        }
+        // One call, and time to sign.
+        let needed = coordinator.provider_invocation_timeout() + std::time::Duration::from_secs(30);
+        let left = coordinator.session_lease_end(runner)
+            .and_then(|end| (end - Utc::now()).to_std().ok())
+            .unwrap_or_default();
+        if left < needed {
+            return Err(OperatorChatError::RoutingDecisionRefused {
+                code: "runner_ends_too_early", needed: Some(needed.as_secs()), available: Some(left.as_secs()),
+            });
+        }
+        self.validator_routes().spend(request.operation_id)?;
+        *kept = Some(StageReview {
+            operation_id: request.operation_id,
+            request_sha256,
+            stage_request,
+            state: StageReviewState::Spent,
+        });
+        Ok(StageReviewTurn { route: route.clone(), kept, todo: Some(stage) })
+    }
+
+    /// The candidate of the stage of `request` with its content, and the message with which the stage asks for it.
+    async fn stage_to_review(
+        &self,
+        route: &ValidatorRoute,
+        receipt: &role::RoleReceipt,
+        request: &ValidatorStageReviewRequest,
+    ) -> Result<((StageUnderReview, Value), String), OperatorChatError> {
+        use ModelLaneRoutingStageStateKind as State;
+        let store = self.coordinator().routing_execution_store()
+            .ok_or_else(|| OperatorChatError::Invalid("a review requires a scoped ModelLaneStore".into()))?;
+        let (execution, candidate) = Box::pin(store.stage_with_candidate(&request.execution_id, &request.stage_id)).await
+            .map_err(SwarmError::LedgerFailed)?
+            .ok_or_else(|| refused("stage_does_not_wait_yet"))?;
+        let stage = execution.stages.get(&request.stage_id).ok_or_else(|| refused("not_the_validator_stage"))?;
+        let over = !matches!(execution.status,
+            ModelLaneRoutingExecutionStatus::Running | ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        match stage.state {
+            State::AwaitingAuthority if !over => {}
+            State::Scheduled | State::Claimed | State::InFlight if !over => {
+                return Err(refused("stage_does_not_wait_yet"));
+            }
+            _ => return Err(refused("stage_has_ended")),
+        }
+        let now = u64::try_from(Utc::now().timestamp_millis()).unwrap_or_default();
+        if stage.lease_expires_at_unix_ms.is_none_or(|ends| ends <= now) {
+            return Err(refused("stage_lease_has_ended"));
+        }
+        let prior_ref = format!("eventledger://role-authority/{}", receipt.event.event_id);
+        if stage.authority_ref.as_ref() != Some(&prior_ref) || stage.lane_id.as_ref() != Some(&route.lane_id) {
+            return Err(refused("validator_lane_of_another_runner"));
+        }
+        // The runner may not judge its own work.
+        let runner = route.runner.to_string();
+        if execution.stages.values().any(|stage| stage.instance_id.as_ref() == Some(&runner)) {
+            return Err(refused("runner_wrote_the_candidate"));
+        }
+        let (Some(candidate), Some(asked)) = (candidate, stage.authority_request_message_ref.clone()) else {
+            return Err(refused("candidate_is_missing"));
+        };
+        let under_review = StageUnderReview {
+            prior: receipt.clone(),
+            key: role::StageAckKey {
+                execution_id: execution.execution_id.clone(),
+                stage_id: stage.stage_id.clone(),
+                lane_id: route.lane_id.clone(),
+                authority_request_message_ref: asked.clone(),
+                prior_receipt_ref: role::RoleEvidenceRef::parse(&prior_ref)
+                    .map_err(|error| OperatorChatError::Invalid(error.to_string()))?,
+                selecting_decision_id: Some(execution.selecting_decision_id.clone()),
+            },
+            candidate: role::ArtifactSubject {
+                artifact_ref: candidate.artifact_ref.clone(),
+                manifest_ref: candidate.artifact_manifest_ref.clone(),
+                version: candidate.event_stream_version.to_string(),
+                sha256: role::ContentSha256::from_hex(&candidate.artifact_sha256)
+                    .map_err(|error| OperatorChatError::Invalid(error.to_string()))?,
+            },
+        };
+        Ok(((under_review, candidate.payload_json.clone()), asked))
+    }
+
+    /// The runner reviews the candidate of `turn` and signs its report. Needs the Create right of the login in the
+    /// current scope.
+    pub(crate) async fn review_stage(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: RoleAuthorityAuthInput,
+        turn: &mut StageReviewTurn,
+        criteria: Vec<String>,
+    ) -> Result<(), OperatorChatError> {
+        let route = turn.route.clone();
+        let (Some((stage, candidate)), Some(started), Some(operation_id)) =
+            (turn.todo.take(), route.started.get(), turn.kept.as_ref().map(|review| review.operation_id))
+        else {
+            return Err(refused("review_without_result"));
+        };
+        let reviewer = &started.reviewer;
+        let review = Box::pin(self.review_with_designated_runner(
+            bootstrap, authentication, &reviewer.designation, reviewer.operator.clone(), operation_id, &candidate,
+            criteria, Some(stage),
+        )).await;
+        let review = match review {
+            Ok(review) => review,
+            // A cancel of the execution ends the runner, and the review then fails.
+            Err(error) => {
+                self.designated_runner(&reviewer.designation)?;
+                return Err(error.into());
+            }
+        };
+        let mut told = told_review(operation_id, review.report);
+        told["signed"] = review.signed.is_some().into();
+        turn.set(match review.signed {
+            Some((receipt, review)) => {
+                told["verdict_ref"] = format!("eventledger://role-authority/{}", receipt.event.event_id).into();
+                StageReviewState::Signed { review, told }
+            }
+            None => StageReviewState::NotSigned(json!({
+                "review": told, "validator_runner": self.validator_runner_state(&route),
+            })),
+        });
+        Ok(())
+    }
+
+    /// The execution, when its stage has ended with `review`. Needs the Update right of the login in the current scope.
+    pub(crate) async fn execution_ended_by(
+        &self,
+        execution_id: &str,
+        stage_id: &str,
+        review: &InitialValidatorIssuance,
+    ) -> Result<Option<ModelLaneRoutingExecutionState>, OperatorChatError> {
+        if !matches!(self.validator_routing_answer(execution_id, stage_id, review).await?, OperatorRoutingAnswer::Used) {
+            return Ok(None);
+        }
+        let Some(store) = self.coordinator().routing_execution_store() else { return Ok(None) };
+        Ok(Box::pin(store.transition_snapshot_with_replay(execution_id)).await
+            .map_err(SwarmError::LedgerFailed)?
+            .map(|(execution, _)| execution))
     }
 
     /// Cancels the start of `execution_id` when no execution is stored for it yet. `false` when there is no such start.
@@ -674,6 +1003,8 @@ impl OperatorChatLaunchService {
                 return Some(self.validator_runner_state(&route));
             }
             ModelLaneRoutingExecutionStatus::Succeeded => ModelLaneStatus::Completed,
+            // The runner did its work: its report asked for changes.
+            ModelLaneRoutingExecutionStatus::Failed if route.reviewed.load(Ordering::SeqCst) => ModelLaneStatus::Completed,
             ModelLaneRoutingExecutionStatus::Failed | ModelLaneRoutingExecutionStatus::Cancelled => {
                 ModelLaneStatus::Cancelled
             }

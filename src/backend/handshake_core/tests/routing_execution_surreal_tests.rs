@@ -2656,7 +2656,8 @@ mod stage_launch {
     use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
     use handshake_core::model_runtime::catalog::ModelCatalog;
     use handshake_core::model_runtime::cloud::{
-        AllowlistedCliBridgeConfig, CliBridgeConfig, CliBridgeModelRuntime, CliInvocationContext, CliInvocationReceipt,
+        AllowlistedCliBridgeConfig, CliBridgeAuthStatus, CliBridgeAuthStatusProbe, CliBridgeConfig,
+        CliBridgeModelRuntime, CliBridgeProvider, CliInvocationContext, CliInvocationReceipt,
         CliKind, CliModelAllowlist, CliOutputFormat, CliSubprocessSpawner, OfficialCliBridgeError,
     };
     use handshake_core::model_runtime::registry::RuntimeBinding as EngineBinding;
@@ -4144,13 +4145,21 @@ mod stage_launch {
         registry
     }
 
-    /// The mounted routes of `login` with the models of `launch` and with `registry`.
+    struct LoggedInCli;
+
+    impl CliBridgeAuthStatusProbe for LoggedInCli {
+        fn auth_status(&self, _provider: CliBridgeProvider) -> CliBridgeAuthStatus { CliBridgeAuthStatus::LoggedIn }
+    }
+
+    /// The mounted routes of `login` with the models of `launch`, a signed-in Codex tool and `registry`.
     fn routes_with_sessions(launch: &StageLaunch, login: &AuthenticatedModelLaneFixture,
         service: &Arc<OperatorChatLaunchService>, registry: &Arc<handshake_core::workflows::SessionRegistry>) -> Router {
         let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(login.storage.clone()));
         operator_chat::scoped_routes(operator_chat::OperatorChatState::production()
             .with_account_bootstrap(AccountBootstrapState::new(database, login.storage.clone(), login.capabilities.clone()))
             .with_catalog(launch.catalog.clone()).with_session_registry(registry.clone())
+            .with_cli_bridge_auth_probe(Arc::new(LoggedInCli))
+            .with_cli_bridge_launchable_providers(["codex".to_owned()])
             .with_launch_service(service.clone()))
             .layer(Extension(ProductLocalResourceScope::from_exact(login.identity.exact.clone())
                 .expect("mount the exact scope of the login")))
@@ -4320,19 +4329,26 @@ mod stage_launch {
     }
 
     /// The Owner has approved an artifact, started a runner in its own folder and designated it. Returns the request
-    /// that starts the route, and the folder of the runner.
-    async fn designated_validator_route(launch: &StageLaunch, router: &Router, label: &str) -> (Value, std::path::PathBuf) {
+    /// that starts the route, and the folder of the runner. With `cli`, the runner is a session of the official CLI.
+    async fn designated_validator_route(launch: &StageLaunch, router: &Router, label: &str, cli: bool)
+        -> (Value, std::path::PathBuf) {
         let owner = &launch.seeded.authority;
         let (approval, _) = approval_request(launch, label).await;
         let (status, approved) = post_as(launch, router, owner, "artifact-approval", &approval).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         let folder = launch.checkout.path().join("review");
         std::fs::create_dir(&folder).expect("own folder of the runner");
-        let (status, started) = post_as(launch, router, owner, "launch", &json!({
+        let mut runner = json!({
             "lane_kind": "local", "model_id": launch.plan.model_id, "working_dir": folder,
             "prompt": "Wait for the review.", "owner_session_id": launch.plan.run.owner_session,
             "validator_runner": { "run_id": approved["context"]["run_id"] },
-        })).await;
+        });
+        if cli {
+            runner["lane_kind"] = "cli".into();
+            runner["cli_provider"] = "codex".into();
+            runner["model_id"] = "gpt-5-codex".into();
+        }
+        let (status, started) = post_as(launch, router, owner, "launch", &runner).await;
         assert_eq!(status, StatusCode::OK, "{started}");
 
         let operation_id = Uuid::now_v7().to_string();
@@ -4377,7 +4393,7 @@ mod stage_launch {
         launch.probe.review_accepts.store(true, Ordering::SeqCst);
         let owner = &launch.seeded.authority;
         let app = routes_with_sessions(&launch, owner, &launch.service, &sessions_of(&launch.plan.run).await);
-        let (request, folder) = designated_validator_route(&launch, &app, "validator-route").await;
+        let (request, folder) = designated_validator_route(&launch, &app, "validator-route", false).await;
         let runner = launch.probe.instances.lock().expect("instance probe")[0];
         let generations = || launch.probe.prompts.lock().expect("prompt probe").len();
 
@@ -4432,7 +4448,7 @@ mod stage_launch {
         let launch = StageLaunch::create("validator-changes", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         let owner = &launch.seeded.authority;
         let app = routes_with_sessions(&launch, owner, &launch.service, &sessions_of(&launch.plan.run).await);
-        let (request, _) = designated_validator_route(&launch, &app, "validator-changes").await;
+        let (request, _) = designated_validator_route(&launch, &app, "validator-changes", false).await;
         let executions = launch.seeded.rows("model_lane_routing_execution").await;
 
         let (status, answer) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
@@ -4444,6 +4460,66 @@ mod stage_launch {
         assert_eq!(launch.seeded.rows("model_lane_routing_execution").await, executions);
         drop(app);
         launch.finish().await;
+    }
+
+    /// The runner reviews the candidate, and its report ends the execution, the runner and its lane. The same request
+    /// again reviews nothing, and only the Owner may ask for a review.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_second_review_of_the_runner_ends_the_validator_route() {
+        for (label, accepts) in [("validator-accepts", true), ("validator-rejects", false)] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+            launch.probe.review_accepts.store(true, Ordering::SeqCst);
+            let owner = &launch.seeded.authority;
+            let app = routes_with_sessions(&launch, owner, &launch.service, &sessions_of(&launch.plan.run).await);
+            let (request, _) = designated_validator_route(&launch, &app, label, true).await;
+            let runner = launch.probe.instances.lock().expect("instance probe")[0];
+            let generations = || launch.probe.prompts.lock().expect("prompt probe").len();
+            let (status, started) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
+            assert_eq!((status, &started["execution"]["status"]), (StatusCode::OK, &json!("awaiting_authority")), "{started}");
+            assert_eq!(generations(), 2, "the first review and the candidate");
+            let review = json!({
+                "execution_id": request["execution_id"], "stage_id": "validator-verdict",
+                "designation_ref": request["decision"]["designation_ref"],
+                "operation_id": Uuid::now_v7(), "criteria": ["The candidate can be used."],
+            });
+
+            if accepts {
+                let agent = owner.agent("review-agent").await.expect("a spawned agent");
+                owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
+                    &[ResourceAction::Create, ResourceAction::Read, ResourceAction::Update]).await
+                    .expect("let the agent read, create and update");
+                let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(agent.storage.clone()));
+                let agent_app = StageLaunch::mount(&agent,
+                    AccountBootstrapState::new(database, agent.storage.clone(), agent.capabilities.clone()), &agent.store(),
+                    &launch.catalog, LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(),
+                        end: End::AtOnce, probe: launch.probe.clone() });
+                assert_eq!(post_as(&launch, &agent_app.2, &agent, "routing/validator-review", &review).await,
+                    (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
+                assert_eq!(generations(), 2, "refused before the review");
+            }
+
+            launch.probe.review_accepts.store(accepts, Ordering::SeqCst);
+            let (status, ended) = post_as(&launch, &app, owner, "routing/validator-review", &review).await;
+            assert_eq!(status, StatusCode::OK, "{ended}");
+            let (recommendation, execution) =
+                if accepts { ("recommend_accept", "succeeded") } else { ("recommend_changes", "failed") };
+            assert_eq!((&ended["review"]["signed"], &ended["review"]["report"]["recommendation"],
+                &ended["execution"]["status"], &ended["validator_runner"]["ended"]),
+                (&json!(true), &json!(recommendation), &json!(execution), &json!(true)), "{ended}");
+            let prompt = launch.probe.prompts.lock().expect("prompt probe").last().cloned().expect("the second review");
+            assert!(prompt.contains(OUTPUT), "it reviews the candidate: {prompt}");
+            assert_eq!(post_as(&launch, &app, owner, "routing/validator-review", &review).await, (StatusCode::OK, ended));
+            assert_eq!(generations(), 3, "a repeat reviews nothing");
+
+            let run_id = request["context"]["run_id"].as_str().expect("the run");
+            let stored = signed_in(owner, ResourceAction::Read, launch.seeded.store.replay_run(run_id)).await
+                .expect("read the run");
+            let lane = stored.lanes.iter().find(|lane| json!(lane.lane_id) == started["decision"]["validator_lane_id"])
+                .expect("the lane of the validator");
+            assert_eq!((&lane.status, launch.coordinator.session_state(runner)), (&ModelLaneStatus::Completed, None));
+            drop(app);
+            launch.finish().await;
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
