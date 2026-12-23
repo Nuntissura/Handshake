@@ -623,6 +623,10 @@ impl OwnedPalmistryAdoption {
                     "HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND" | "HSK-409-WATCHER-NOT-ADOPTED" =>
                         (WatcherStep::ReadAdoption, WatcherLine::TryingAgain, Some(later)),
                     // The backend did nothing for this id and never will.
+                    "HSK-409-WATCHER-REGISTRATION-ENDED" => {
+                        self.registration_id = Uuid::now_v7();
+                        (WatcherStep::Register, WatcherLine::TryingAgain, Some(later))
+                    }
                     "HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION" | "HSK-409-WATCHER-ADOPTION-NOT-SENT" => {
                         self.operation_id = Uuid::now_v7();
                         (WatcherStep::Adopt, WatcherLine::TryingAgain, Some(later))
@@ -2896,6 +2900,7 @@ mod tests {
             "process_uuid": WATCHER_ID, "adoption_status": "UNCERTAIN", "receipt": null, "canonical_receipt": null,
         });
         let (base, served) = watcher_backend(vec![
+            (409, refusal("HSK-409-WATCHER-REGISTRATION-ENDED")),
             (200, serde_json::json!({"process_uuid": WATCHER_ID, "registration_status": "REGISTERED"})),
             (409, refusal("HSK-409-WATCHER-ADOPTION-NOT-SENT")),
             (202, open),
@@ -2908,6 +2913,9 @@ mod tests {
         let account = crate::local_account::mock_account_context(&base);
         let mut connection = watcher_connection(&base, &provenance, &account);
         let mut now = Instant::now();
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::TryingAgain, "the registration stored nothing");
+        now += WATCHER_CHECK_INTERVAL;
         work_off(&mut connection, &runtime, now);
         assert_eq!(provenance.state.line(), WatcherLine::TryingAgain, "nothing was sent to the watcher");
         now += WATCHER_CHECK_INTERVAL;
@@ -2935,16 +2943,17 @@ mod tests {
 
         let requests = served.join().unwrap();
         let operation = |number: usize| requests[number].1["adoption_operation_id"].clone();
-        assert_ne!(operation(1), operation(2), "the backend knows nothing of the first adoption and never will");
-        assert_eq!(operation(2), operation(3), "an open adoption is read, not begun again");
+        assert_ne!(operation(0), operation(1), "the id of a registration that has ended is used up");
+        assert_ne!(operation(2), operation(3), "the backend knows nothing of the first adoption and never will");
+        assert_eq!(operation(3), operation(4), "an open adoption is read, not begun again");
         let steps: Vec<_> = requests.into_iter().map(|(first, request)| {
             assert_eq!(first, "POST /internal-diagnostics/palmistry/start");
             (request["mode"].as_str().unwrap().to_owned(), request["adoption_intent"].as_str().unwrap().to_owned())
         }).collect();
         let expected = [
-            ("REGISTER_WATCHER", "BEGIN"), ("ADOPT_EXISTING", "BEGIN"), ("ADOPT_EXISTING", "BEGIN"),
-            ("ADOPT_EXISTING", "READ"), ("ADOPT_EXISTING", "REATTACH"), ("ADOPT_EXISTING", "REATTACH"),
-            ("ADOPT_EXISTING", "REATTACH"),
+            ("REGISTER_WATCHER", "BEGIN"), ("REGISTER_WATCHER", "BEGIN"), ("ADOPT_EXISTING", "BEGIN"),
+            ("ADOPT_EXISTING", "BEGIN"), ("ADOPT_EXISTING", "READ"), ("ADOPT_EXISTING", "REATTACH"),
+            ("ADOPT_EXISTING", "REATTACH"), ("ADOPT_EXISTING", "REATTACH"),
         ].map(|(mode, intent)| (mode.to_owned(), intent.to_owned()));
         assert_eq!(steps, expected);
     }
