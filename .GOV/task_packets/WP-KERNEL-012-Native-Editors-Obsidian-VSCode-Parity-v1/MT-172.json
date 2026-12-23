@@ -63082,5 +63082,18 @@
       "basis": "operator_delegation_20261221"
     },
     "n3": "n3-the-lane-of-a-validator-runner-is-stored-and-ended.patch, 3df2ef8fbf81e4058a3d0b7030625c3b8f6905d03b1fd9f2cae42000fe9b444c, author a672583dc5aa3fd19, in review, not compiled; combined tree 26024a8391f2960df47536fdaa7b6de36f048c27"
+  },
+  "host_lead_20261223_release_20_prepared": {
+    "recorded_at_utc": "2026-12-23T13:04:54.776084+00:00",
+    "state": "PREPARED, NOT RELEASED: waits for the end of core-check-6",
+    "list": "p56v2/r20-v13-accepted.json, 13cf6017d86d12e6f279ca19e0773ddbfb334f36c722d92583391231701fee82",
+    "script": "p56v2/r20commit-v7.py, ab69a5ef392757d47b06fad9f765642a9de9012924b994599b674951ab37a7c4",
+    "base": "200aa4d7bf59012d873a4c7bddb1c262d12d808a",
+    "patches": 14,
+    "end_tree": "a8cc2c9b4eab4f7891cb88a19648a50396ffeb21",
+    "checked_by_host_lead": "hashes, messages and trees; 252d adds lines ending in CR to a file with mixed line endings and is allowed as it is",
+    "behind_it": "234i1-v2, 234i2, 234k1 after probe 20b",
+    "manual_draft": "81-manual-texts-DRAFT-14.patch, 1cede2d0da36500c8238a9d68bf311bd48b76ba5cd81a4cdfd640b6aa8055a2f, second reader only for the final text",
+    "operator_list": "files-outside-allowed-paths-draft-20.txt, 169e5e27a07f10809f91669ac36bf55fd0cd712037bcf0e23e042c8077d174a7; final only on the final head"
   }
 }
