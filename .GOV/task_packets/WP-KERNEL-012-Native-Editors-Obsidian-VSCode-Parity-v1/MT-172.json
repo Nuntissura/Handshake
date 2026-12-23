@@ -65392,5 +65392,14 @@
     "A2a_c2_3111af8c": "ACCEPT",
     "open_question": "the design names the lease of the native app as runtime_owner of the START, the patch takes the run of the backend; no effect on rights; abdb3223ddf00424f answers what the clean-up after a crash makes of it",
     "new_id_after_REGISTRATION_ENDED": "done in 101-h1-c2"
+  },
+  "host_lead_20261223_table_of_reads_f8d6572c": {
+    "recorded_at_utc": "2026-12-23T14:31:36.721352+00:00",
+    "file": "r52/projection/texts-read-f8d6572c.tsv 7044b723a080ead48fa85baf16573b34764ebc95f9f499e2e9e1733b581c2fb4, 198 rows",
+    "takes_the_place_of": "texts-read-4bef4802.tsv d0b3606a, 192 rows",
+    "by": "a7712e22ec5e7484e, by reading and text comparison",
+    "finding": "none; 13 definitions changed since 4bef4802, all from the call depth repair, and each still asks the same things; restore check EQUAL",
+    "watcher_import_and_clean_up_patches": "change no schema definition",
+    "still_to_add": "rows for watcher part d2, if it brings schema text"
   }
 }
