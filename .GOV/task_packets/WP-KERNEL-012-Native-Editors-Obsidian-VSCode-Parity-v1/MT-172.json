@@ -57041,5 +57041,17 @@
     ],
     "to_run_192": "causation_id is readable under the recovery purpose",
     "not_recounted": "89 and 206"
+  },
+  "host_lead_20261223_patch_197a_v3": {
+    "recorded_at_utc": "2026-12-23T08:27:55.276620+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "patch": "0b43002e7b5d54a36713140552b2a8585b19e8af7061257b4ba37a9bb433c5dd",
+    "entry": "58c755800bd30a06d8aae748b142d7b1f8535461231da8b2ef31b490a5df316f",
+    "replaces": "197a-v2, its entry and the separate count patch",
+    "tree_after_release_10": "18a24d7f8580584def3ea71cd938485b814c2acd",
+    "checked_by_host_lead": "replay, restore EQUAL, only schema.rs and the test differ from v2",
+    "af19d44964f4edc04": "ACCEPT, source reading only",
+    "open": "a7712e22ec5e7484e for the difference",
+    "limit": "a block that is removed and made again with the same id and text in one login makes a repeated search fail; for views not reachable today because the old knowledge entity stays; whoever lifts that, also 209, must solve this too"
   }
 }
