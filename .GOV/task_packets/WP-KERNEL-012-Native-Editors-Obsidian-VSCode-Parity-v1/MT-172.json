@@ -46515,5 +46515,58 @@
     ],
     "verified_by": "host lead: hashes and trees",
     "live_worktree_test": "Stays outdated beyond the import: it installs no process ledger schema and has no authenticated Create. It is ignored, in no step, and stays in the open whole-WP condition; no further change here."
+  },
+  "host_lead_20261223_precheck_small_899e1736": {
+    "recorded_at_utc": "2026-12-23T03:01:47.945516+00:00",
+    "decision": "RELEASED, one run",
+    "head": "899e1736d016e0bd98996ade22f9a374966fd7a3",
+    "tree": "4de9d5f6f020852068b84aaabaaefcebc94ff327",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --profile test --lib --test cloud_model_lane_policy_surreal_tests --test crash_recovery_e2e --test knowledge_crdt_proposal_surreal_tests --test model_lane_promotion_surreal_tests --test model_lane_recovery_surreal_tests --test operator_chat_surreal_tests --test routing_execution_surreal_tests --test user_manual_knowledge_surreal_tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "run_by": "a668e1b86ce6575e9 with r51/precheck-small-3/start.sh",
+    "clone": "r52/check-f2cb32af, moved by a668e1b86ce6575e9 to the head as a detached commit fetched from r52/c2; no branch, no push",
+    "script_sha256": {
+      "fill.py": "8250846608e012f1504e75c06be67ab71e436545c348b7d784f8a6154b8fad12",
+      "precheck.py.template": "47cdc3ce905aabde5a3c2e8fe7acec7a99019873243c1b81bdef025bb6293559",
+      "start.sh.template": "3a33d5e47a1ab16162bca8c42abd8c935090c15c10be1a01d9ee44ad0052cfe2"
+    },
+    "conditions": [
+      "fill.py must yield exactly the command above; otherwise nothing starts and the difference goes to the host lead",
+      "six D: queue readings of at most 2 over at least 300 s, taken by start.sh",
+      "no unchanged retry",
+      "a compile failure is a result: all errors go to the host lead"
+    ],
+    "limit": "Covers patches up to 70. Not a B7 and no proof for the final head; no test runs."
+  },
+  "host_lead_20261223_checkout_lease_conditions": {
+    "recorded_at_utc": "2026-12-23T03:01:47.945516+00:00",
+    "refines": "host_lead_20261223_single_run_consent_design_decided/checkout_decision",
+    "reviewer": "af19d44964f4edc04: no objection under these conditions",
+    "conditions": [
+      "share the guard itself, never a right to it by run id or consent id",
+      "a positive list decides that a lane starts no local program: ByokCloud with a known cloud provider and no warm VM; checked again at the handover",
+      "share only when both keys are equal, canonical checkout and worktree id; any other overlap is refused before the grant",
+      "the lease is taken before the grant is written",
+      "it is released only when the last lane is through teardown, STOP and clean-up receipt; the batch drops its own share after the last handover",
+      "each lane gets a true lease reference, and a restarted lane keeps or retakes the share"
+    ],
+    "tests": "cases k to p of the reviewer, added to 69b"
+  },
+  "host_lead_20261223_patch_61b_received": {
+    "recorded_at_utc": "2026-12-23T03:01:47.945516+00:00",
+    "author": "a672583dc5aa3fd19",
+    "sha256": "e219198c5bbfec55ba9b46373fc88adc016b45baf9aa32c5fdfcaf9022d13b78",
+    "tests_only": true,
+    "tree_on_899e1736": "1bc15044c23d5c6a77e4fc9b8ebadb6edd91b2a2",
+    "mapping_part_2_v2_sha256": "97ec777cf5050f91931f3cf20479ded4e8190bdbba260f4d8988c4205d598e2f",
+    "reviewers": [
+      "a6b0cac3c7533c6be: coordinator and recovery rows 12, 5, 16, 10, 23 and the operator cancel",
+      "af19d44964f4edc04: refusal rows 14 and 19 and foreign model selections"
+    ],
+    "findings_owner_UNASSIGNED": [
+      "recovery compares only lane id, run id and model id of an attachment",
+      "navigation of a run extended by a second launch seems never readable, even when intact; to be examined",
+      "recovery does not compare lane receipts with lane rows; a run with a damaged lane receipt can recover silently without that lane"
+    ],
+    "state": "in review"
   }
 }
