@@ -2083,17 +2083,19 @@ const PROPOSAL_INSERT_TRANSACTION: &str = "BEGIN TRANSACTION; \
     IF !record::exists($proposal.workspace_id) { \
     THROW 'HSK-MEM-WORKSPACE-MISSING'; \
     }; \
+    LET $source_document_id = $proposal.document_id; \
     LET $readable_rich_source = SELECT VALUE id FROM knowledge_rich_documents \
-    WHERE rich_document_id = $proposal.document_id AND workspace_id = $proposal.workspace_id \
+    WHERE rich_document_id = $source_document_id AND workspace_id = $proposal.workspace_id \
     AND deleted_at = NONE LIMIT 2; \
     LET $readable_code_source = SELECT VALUE id FROM knowledge_sources \
-    WHERE source_id = $proposal.document_id AND workspace_id = $proposal.workspace_id \
+    WHERE source_id = $source_document_id AND workspace_id = $proposal.workspace_id \
     AND source_kind = 'file' LIMIT 2; \
+    LET $source_file_record = $readable_code_source[0]; \
     LET $readable_code_file = SELECT VALUE id FROM knowledge_code_files \
-    WHERE record::id(source_id) = $proposal.document_id AND workspace_id = $proposal.workspace_id \
+    WHERE source_id = $source_file_record AND workspace_id = $proposal.workspace_id \
     LIMIT 2; \
     LET $readable_loom_source = SELECT VALUE id FROM loom_blocks \
-    WHERE block_id = $proposal.document_id AND workspace_id = $proposal.workspace_id LIMIT 2; \
+    WHERE block_id = $source_document_id AND workspace_id = $proposal.workspace_id LIMIT 2; \
     IF array::len($readable_rich_source) + array::len($readable_code_source) + array::len($readable_loom_source) != 1 \
     OR (array::len($readable_code_source) = 1 AND array::len($readable_code_file) != 1) { \
     THROW 'HSK-MEM-SOURCE-AUTHORITY'; \
@@ -2164,15 +2166,17 @@ const PROPOSAL_REVIEW_TRANSACTION: &str = "BEGIN TRANSACTION; \
 
 const LIFECYCLE_OUTBOX_HEAL_TRANSACTION: &str = "BEGIN TRANSACTION; \
     UPSERT type::record('fems_workspace_write_anchors', $anchor.key) SET anchor_key = $anchor.key, workspace_key = $anchor.key, claim_nonce = $anchor.nonce, updated_at = time::now() RETURN NONE; \
+    LET $healed_proposal_id = $write.proposal_id; \
+    LET $healed_event_code = $write.event_code; \
     IF (SELECT VALUE id FROM fems_memory_lifecycle_fr_outbox \
-    WHERE proposal_id = $write.proposal_id \
-    AND event_code = $write.event_code LIMIT 1)[0] != NONE { \
+    WHERE proposal_id = $healed_proposal_id \
+    AND event_code = $healed_event_code LIMIT 1)[0] != NONE { \
     RETURN SELECT event_id, workspace_id, proposal_id, event_code, \
     event, event_hash, created_at, published_at, attempt_count, \
     last_error, last_error_at, quarantined_at \
     FROM fems_memory_lifecycle_fr_outbox \
-    WHERE proposal_id = $write.proposal_id \
-    AND event_code = $write.event_code LIMIT 1; \
+    WHERE proposal_id = $healed_proposal_id \
+    AND event_code = $healed_event_code LIMIT 1; \
     } ELSE { \
     RETURN CREATE $write.record CONTENT { \
     event_id: $write.event_id, workspace_id: $write.workspace_id, \
@@ -2240,10 +2244,10 @@ async fn run_proposal_insert_transaction(
                         PROPOSAL_INSERT_TRANSACTION,
                         bindings,
                         // `take(index)` counts BEGIN TRANSACTION as statement 0; the
-                        // workspace-existence guard (1), four source reads (2..=5),
-                        // source-authority guard (6), and MT-152 write anchor (7)
-                        // precede the proposal CREATE at index 8.
-                        8,
+                        // workspace-existence guard (1), four source reads with their two
+                        // own names (2..=7), source-authority guard (8), and MT-152 write
+                        // anchor (9) precede the proposal CREATE at index 10.
+                        10,
                     )
                     .await
             })
@@ -3159,8 +3163,8 @@ async fn ensure_lifecycle_outbox(
                             .query_values_at(
                                 LIFECYCLE_OUTBOX_HEAL_TRANSACTION,
                                 bindings,
-                                // BEGIN(0) anchor(1) IF(2).
-                                2,
+                                // BEGIN(0) anchor(1) two own names(2, 3) IF(4).
+                                4,
                             )
                             .await
                     })

@@ -431,8 +431,10 @@ struct UnindexedBlocksBinding {
     limit: i64,
 }
 
+// `$row_block_id` lets the engine find the resource by index. `external_resource_id != NONE` keeps the read permission
+// of that field in force: a condition that the index answers is not tested again on the row as the login sees it.
 const UNINDEXED_BLOCKS: &str = "SELECT block_id, (content_type = 'view_def') AS is_view, created_in_session_id, \
-    (array::len((SELECT VALUE id FROM protected_resources WHERE resource_kind = 'loom_block' AND external_resource_id = $parent.block_id AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active')) = 1) AS own_resource \
+    { LET $row_block_id = block_id; LET $own_rows = (SELECT VALUE id FROM protected_resources WHERE resource_kind = 'loom_block' AND external_resource_id = $row_block_id AND external_resource_id != NONE AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active'); array::len($own_rows) = 1 } AS own_resource \
     FROM loom_blocks WHERE workspace_id = $workspace AND source_rich_document_id = NONE \
     AND content_type IN ['note', 'file', 'annotated_file', 'tag_hub', 'journal', 'canvas', 'view_def'] \
     AND block_id > $after AND (owner_account_id = NONE OR type::record('loom_block_search_index', block_id).index_event_id = NONE) \

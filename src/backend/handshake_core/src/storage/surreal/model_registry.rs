@@ -163,8 +163,8 @@ mod tests {
             .expect("run the production read query")
             .check()
             .expect("the production read query succeeds when a row exists");
-        // Statement 5 is the query's `RETURN $rows` (see `load_by_artifact_sha256`).
-        let rows: Value = response.take(5).expect("decode the returned rows");
+        // Statement 7 is the query's `RETURN $rows` (see `load_by_artifact_sha256`).
+        let rows: Value = response.take(7).expect("decode the returned rows");
         let Value::Array(rows) = rows else {
             panic!("the read query must return an array, got {rows:?}");
         };
@@ -441,6 +441,9 @@ struct TestOrphanReceiptBindings {
     event: KernelReceiptWrite,
 }
 
+/// The receipt reads of this file name their key by a LET. The engine uses an index for a literal, a parameter
+/// or such a name, not for `$rows[0].x` or `$event.x`; without it a login pays the ledger's select rule for
+/// every scanned receipt.
 const READ_REGISTRATION_QUERY: &str = r#"
 BEGIN TRANSACTION;
 LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
@@ -460,9 +463,11 @@ WHERE owner_account_id = $scope.owner_account_id
   AND workspace_id = $scope.workspace_id
   AND artifact_sha256 = $artifact_sha256
 LIMIT 2);
+LET $latest_event_id = $rows[0].selection_updated_event_id;
+LET $created_event_id = $rows[0].selection_created_event_id;
 LET $receipts = IF array::len($rows) = 1 {
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $rows[0].selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $rows[0].registry_row_id
        AND payload.mutation_fingerprint = $rows[0].latest_mutation_fingerprint
@@ -477,7 +482,7 @@ LET $receipts = IF array::len($rows) = 1 {
 } ELSE { [] };
 LET $created_receipts = IF array::len($rows) = 1 {
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $rows[0].selection_created_event_id
+     WHERE event_id = $created_event_id
        AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $rows[0].registry_row_id
@@ -526,8 +531,9 @@ IF array::len($rows) > 4096 {
     THROW 'model registry exact-scope enumeration exceeds bounded row cap';
 };
 FOR $row IN $rows {
+    LET $latest_event_id = $row.selection_updated_event_id;
     LET $receipts = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $row.registry_row_id
        AND payload.mutation_fingerprint = $row.latest_mutation_fingerprint
@@ -538,8 +544,9 @@ FOR $row IN $rows {
        AND access_space_id = $scope.access_space_id
        AND workspace_id = record::id($scope.workspace_id)
      LIMIT 2);
+    LET $created_event_id = $row.selection_created_event_id;
     LET $created_receipts = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_created_event_id
+     WHERE event_id = $created_event_id
        AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $row.registry_row_id
@@ -576,8 +583,9 @@ FOR $item IN $rows {
       AND artifact_sha256 = $item.content.artifact_sha256
     LIMIT 2);
     LET $latest_receipt = IF array::len($existing) = 1 {
+        LET $latest_event_id = $existing[0].selection_updated_event_id;
         LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-         WHERE event_id = $existing[0].selection_updated_event_id
+         WHERE event_id = $latest_event_id
            AND aggregate_type = 'model_runtime_registry'
            AND aggregate_id = $existing[0].registry_row_id
            AND payload.mutation_fingerprint = $existing[0].latest_mutation_fingerprint
@@ -591,8 +599,9 @@ FOR $item IN $rows {
         $hsk_rows
     } ELSE { [] };
     LET $created_receipt = IF array::len($existing) = 1 {
+        LET $created_event_id = $existing[0].selection_created_event_id;
         LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-         WHERE event_id = $existing[0].selection_created_event_id
+         WHERE event_id = $created_event_id
            AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
            AND aggregate_type = 'model_runtime_registry'
            AND aggregate_id = $existing[0].registry_row_id
@@ -606,8 +615,9 @@ FOR $item IN $rows {
          LIMIT 2);
         $hsk_rows
     } ELSE { [] };
+    LET $receipt_key = $item.event.idempotency_key;
     LET $event_existing = (SELECT event_id FROM kernel_event_ledger
-     WHERE idempotency_key = $item.event.idempotency_key LIMIT 2);
+     WHERE idempotency_key = $receipt_key LIMIT 2);
     IF array::len($existing) > 1 OR array::len($latest_receipt) > 1
        OR array::len($created_receipt) > 1
        OR array::len($event_existing) > 1 {
@@ -679,8 +689,9 @@ WHERE owner_account_id = $scope.owner_account_id
   AND artifact_sha256 = $artifact_sha256
 LIMIT 2);
 LET $latest_receipt = IF array::len($rows) = 1 {
+    LET $latest_event_id = $rows[0].selection_updated_event_id;
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $rows[0].selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $rows[0].registry_row_id
        AND payload.mutation_fingerprint = $rows[0].latest_mutation_fingerprint
@@ -693,8 +704,12 @@ LET $latest_receipt = IF array::len($rows) = 1 {
      LIMIT 2);
     $hsk_rows
 } ELSE { [] };
-LET $request_receipt = (SELECT event_id FROM kernel_event_ledger
- WHERE idempotency_key = $event.idempotency_key LIMIT 2);
+LET $request_receipt = {
+    LET $receipt_key = $event.idempotency_key;
+    LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
+     WHERE idempotency_key = $receipt_key LIMIT 2);
+    $hsk_rows
+};
 IF array::len($rows) > 1 OR array::len($latest_receipt) > 1
    OR array::len($request_receipt) > 1 {
     THROW 'model registry rebind identity or receipt is ambiguous';
@@ -776,8 +791,9 @@ IF array::len($rows) > 2 {
     THROW 'model registry active selection authority has too many purposes';
 };
 FOR $row IN $rows {
+    LET $latest_event_id = $row.selection_updated_event_id;
     LET $receipt = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_active_selection'
        AND aggregate_id = $row.purpose
        AND payload.mutation_fingerprint = $row.latest_mutation_fingerprint
@@ -788,8 +804,9 @@ FOR $row IN $rows {
        AND access_space_id = $scope.access_space_id
        AND workspace_id = record::id($scope.workspace_id)
      LIMIT 2);
+    LET $created_event_id = $row.selection_created_event_id;
     LET $created_receipt = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_created_event_id
+     WHERE event_id = $created_event_id
        AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
        AND aggregate_type = 'model_runtime_active_selection'
        AND aggregate_id = $row.purpose
@@ -901,8 +918,9 @@ FOR $item IN $rows {
         $hsk_rows
     } ELSE { [] };
     LET $existing_receipt = IF array::len($existing) = 1 {
+        LET $latest_event_id = $existing[0].selection_updated_event_id;
         LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-         WHERE event_id = $existing[0].selection_updated_event_id
+         WHERE event_id = $latest_event_id
            AND aggregate_type = 'model_runtime_active_selection'
            AND aggregate_id = $existing[0].purpose
            AND payload.mutation_fingerprint = $existing[0].latest_mutation_fingerprint
@@ -916,8 +934,9 @@ FOR $item IN $rows {
         $hsk_rows
     } ELSE { [] };
     LET $created_receipt = IF array::len($existing) = 1 {
+        LET $created_event_id = $existing[0].selection_created_event_id;
         LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-         WHERE event_id = $existing[0].selection_created_event_id
+         WHERE event_id = $created_event_id
            AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
            AND aggregate_type = 'model_runtime_active_selection'
            AND aggregate_id = $existing[0].purpose
@@ -932,8 +951,9 @@ FOR $item IN $rows {
          LIMIT 2);
         $hsk_rows
     } ELSE { [] };
+    LET $receipt_key = $item.event.idempotency_key;
     LET $event_existing = (SELECT event_id FROM kernel_event_ledger
-     WHERE idempotency_key = $item.event.idempotency_key LIMIT 2);
+     WHERE idempotency_key = $receipt_key LIMIT 2);
     IF array::len($candidate) != 1 OR $candidate[0].lifecycle_state != 'active'
        OR $candidate[0].runtime_role != $item.content.runtime_role {
         THROW 'model registry active default candidate is absent, inactive, or role-incompatible';
@@ -1001,8 +1021,9 @@ LET $rows = (SELECT id, purpose, runtime_role, artifact_sha256,
    AND purpose = $purpose
  LIMIT 2);
 LET $latest_receipt = IF array::len($rows) = 1 {
+    LET $latest_event_id = $rows[0].selection_updated_event_id;
     LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $rows[0].selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_active_selection'
        AND aggregate_id = $rows[0].purpose
        AND payload.mutation_fingerprint = $rows[0].latest_mutation_fingerprint
@@ -1015,8 +1036,12 @@ LET $latest_receipt = IF array::len($rows) = 1 {
      LIMIT 2);
     $hsk_rows
 } ELSE { [] };
-LET $request_receipt = (SELECT event_id FROM kernel_event_ledger
- WHERE idempotency_key = $event.idempotency_key LIMIT 2);
+LET $request_receipt = {
+    LET $receipt_key = $event.idempotency_key;
+    LET $hsk_rows = (SELECT event_id FROM kernel_event_ledger
+     WHERE idempotency_key = $receipt_key LIMIT 2);
+    $hsk_rows
+};
 IF array::len($target) != 1 OR $target[0].lifecycle_state != 'active'
    OR $target[0].runtime_role != $runtime_role {
     THROW 'model registry active selection target is absent, inactive, or role-incompatible';
@@ -1102,8 +1127,9 @@ IF array::len($rows) > 4096 {
     THROW 'model registry exact-scope enumeration exceeds bounded row cap';
 };
 FOR $row IN $rows {
+    LET $latest_event_id = $row.selection_updated_event_id;
     LET $receipt = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_updated_event_id
+     WHERE event_id = $latest_event_id
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $row.registry_row_id
        AND payload.mutation_fingerprint = $row.latest_mutation_fingerprint
@@ -1114,8 +1140,9 @@ FOR $row IN $rows {
        AND access_space_id = $access_space_id
        AND workspace_id = record::id($workspace_id)
      LIMIT 2);
+    LET $created_event_id = $row.selection_created_event_id;
     LET $created_receipt = (SELECT event_id FROM kernel_event_ledger
-     WHERE event_id = $row.selection_created_event_id
+     WHERE event_id = $created_event_id
        AND event_type = 'MODEL_RUNTIME_SELECTION_RECORDED'
        AND aggregate_type = 'model_runtime_registry'
        AND aggregate_id = $row.registry_row_id
@@ -2093,7 +2120,7 @@ impl SurrealModelRegistryStore {
                                 scope: scope_bindings,
                                 artifact_sha256: artifact_sha256_hex,
                             },
-                            5,
+                            7,
                         )
                         .await
                 })
