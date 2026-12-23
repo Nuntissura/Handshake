@@ -14,8 +14,8 @@ use super::podman_cli::{
 };
 use super::wsl_detection::{default_wsl_exe, verify_wsl2_distro};
 use crate::sandbox::{
-    AdapterCapabilities, AdapterId, BindMode, Command, ExecResult, GpuPassthrough,
-    IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
+    AdapterCapabilities, AdapterId, BindMode, Command, DetachedProcessIdentity, ExecResult,
+    GpuPassthrough, IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
     RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError, Signal, ThroughputClass,
 };
 
@@ -318,6 +318,9 @@ impl SandboxAdapter for Wsl2PodmanAdapter {
         }
     }
 
+    /// `Ok` proves the end. The accepted signal alone does not, but `rm --force` then ends a
+    /// container that still runs, and fails when that is not possible (podman v5.4.0,
+    /// libpod/runtime_ctr.go, libpod/oci_conmon_common.go).
     async fn kill(
         &self,
         handle: &ProcessHandle,
@@ -360,6 +363,18 @@ impl SandboxAdapter for Wsl2PodmanAdapter {
                 output.stderr_text()
             )))
         }
+    }
+
+    /// A container that Podman no longer knows has ended, so there is nothing to kill.
+    async fn reclaim_detached(
+        &self,
+        identity: &DetachedProcessIdentity,
+        signal: Signal,
+    ) -> Result<(), SandboxAdapterError> {
+        if self.status(&identity.handle).await? == ProcessStatus::Ended {
+            return Ok(());
+        }
+        self.kill(&identity.handle, signal).await
     }
 
     async fn cleanup_after_restart(
@@ -437,7 +452,7 @@ impl SandboxAdapter for Wsl2PodmanAdapter {
         )
         .await?;
         if status.exit_code != 0 {
-            return Ok(ProcessStatus::Orphaned);
+            return status_of_failed_inspect(&handle.sandbox_internal_id, &status.stderr_text());
         }
         let exit_code = self.exit_code(handle).await?;
         Ok(parse_podman_status(
@@ -570,6 +585,20 @@ fn restart_cleanup_target_absent(detail: &str) -> bool {
     detail.contains("no such container") || detail.contains("no such object")
 }
 
+/// A failed inspect proves an end only when the runtime answers that exactly this
+/// container is missing. Every other failure is an error with its text.
+fn status_of_failed_inspect(
+    container_id: &str,
+    detail: &str,
+) -> Result<ProcessStatus, SandboxAdapterError> {
+    if is_valid_durable_container_id(container_id) && restart_cleanup_target_absent(detail) {
+        return Ok(ProcessStatus::Ended);
+    }
+    Err(spawn_failed(format!(
+        "podman status inspection failed for container {container_id}: {detail}"
+    )))
+}
+
 fn durable_container_owner(process_id: Uuid) -> String {
     format!("hsk-{}", process_id.simple())
 }
@@ -616,6 +645,32 @@ mod restart_cleanup_tests {
             "Error: no such container podman-container-1"
         ));
         assert!(!restart_cleanup_target_absent("connection refused"));
+    }
+
+    #[test]
+    fn mt172_failed_inspect_is_an_end_only_when_this_container_is_missing() {
+        let durable_id = "a".repeat(64);
+        for missing in [
+            "Error: no such container podman-container-1",
+            "Error: no such object: \"podman-container-1\"",
+        ] {
+            assert_eq!(
+                status_of_failed_inspect(&durable_id, missing).expect("the container is gone"),
+                ProcessStatus::Ended
+            );
+            // A ledger row without a container id names no container that could be missing.
+            assert!(status_of_failed_inspect("not-a-container-id", missing).is_err());
+        }
+        for failure in [
+            "Cannot connect to Podman",
+            "exec: podman: no such file or directory",
+            "",
+        ] {
+            let error = status_of_failed_inspect(&durable_id, failure)
+                .expect_err("any other failure proves nothing")
+                .to_string();
+            assert!(error.contains(failure), "{error}");
+        }
     }
 
     #[test]

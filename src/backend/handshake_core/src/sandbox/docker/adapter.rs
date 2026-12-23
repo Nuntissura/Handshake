@@ -13,8 +13,8 @@ use super::kernel_003_bridge::{
     run_docker_command,
 };
 use crate::sandbox::{
-    AdapterCapabilities, AdapterId, BindMode, Command, ExecResult, GpuPassthrough,
-    IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
+    AdapterCapabilities, AdapterId, BindMode, Command, DetachedProcessIdentity, ExecResult,
+    GpuPassthrough, IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
     RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError, Signal, ThroughputClass,
     DOCKER_ADAPTER_ID,
 };
@@ -301,6 +301,9 @@ impl SandboxAdapter for DockerAdapter {
         }
     }
 
+    /// `Ok` proves the end. The accepted signal alone does not, but `rm --force` then ends a
+    /// container that still runs, and fails when that is not possible (moby v28.0.0,
+    /// daemon/delete.go, daemon/kill.go).
     async fn kill(
         &self,
         handle: &ProcessHandle,
@@ -342,6 +345,18 @@ impl SandboxAdapter for DockerAdapter {
                 cleanup.stderr_text()
             )))
         }
+    }
+
+    /// A container that is missing or dead has ended, so there is nothing to kill.
+    async fn reclaim_detached(
+        &self,
+        identity: &DetachedProcessIdentity,
+        signal: Signal,
+    ) -> Result<(), SandboxAdapterError> {
+        if self.status(&identity.handle).await? == ProcessStatus::Ended {
+            return Ok(());
+        }
+        self.kill(&identity.handle, signal).await
     }
 
     async fn cleanup_after_restart(
@@ -418,13 +433,14 @@ impl SandboxAdapter for DockerAdapter {
         )
         .await?;
         if status.exit_code != 0 {
-            return Ok(ProcessStatus::Orphaned);
+            return status_of_failed_inspect(&handle.sandbox_internal_id, &status.stderr_text());
+        }
+        let state = String::from_utf8_lossy(&status.stdout);
+        if inspected_state_proves_the_end(&state) {
+            return Ok(ProcessStatus::Ended);
         }
         let exit_code = self.exit_code(handle).await?;
-        Ok(parse_docker_status(
-            &String::from_utf8_lossy(&status.stdout),
-            exit_code,
-        ))
+        Ok(parse_docker_status(&state, exit_code))
     }
 
     async fn exit_code(&self, handle: &ProcessHandle) -> Result<Option<i32>, SandboxAdapterError> {
@@ -533,6 +549,28 @@ fn restart_cleanup_target_absent(detail: &str) -> bool {
     detail.contains("no such container") || detail.contains("no such object")
 }
 
+/// A failed inspect proves an end only when the runtime answers that exactly this
+/// container is missing. Every other failure is an error with its text.
+fn status_of_failed_inspect(
+    container_id: &str,
+    detail: &str,
+) -> Result<ProcessStatus, SandboxAdapterError> {
+    if is_valid_durable_container_id(container_id) && restart_cleanup_target_absent(detail) {
+        return Ok(ProcessStatus::Ended);
+    }
+    Err(spawn_failed(format!(
+        "docker status inspection failed for container {container_id}: {detail}"
+    )))
+}
+
+/// Docker answers "dead" only when the container is not running, and marks it so only after
+/// its kill succeeded (moby v28.0.0, container/state.go and daemon/delete.go). The state can
+/// last, so it counts as an end. "removing" is short and proves nothing here: the next
+/// query finds the container missing or dead.
+fn inspected_state_proves_the_end(state: &str) -> bool {
+    state.trim() == "dead"
+}
+
 fn durable_container_owner(process_id: Uuid) -> String {
     format!("hsk-{}", process_id.simple())
 }
@@ -604,6 +642,41 @@ mod restart_cleanup_tests {
         assert!(!restart_cleanup_target_absent(
             "Cannot connect to the Docker daemon"
         ));
+    }
+
+    #[test]
+    fn mt172_failed_inspect_is_an_end_only_when_this_container_is_missing() {
+        let durable_id = "a".repeat(64);
+        for missing in [
+            "Error response from daemon: No such container: hsk-container-1",
+            "Error: No such object: hsk-container-1",
+        ] {
+            assert_eq!(
+                status_of_failed_inspect(&durable_id, missing).expect("the container is gone"),
+                ProcessStatus::Ended
+            );
+            // A ledger row without a container id names no container that could be missing.
+            assert!(status_of_failed_inspect("not-a-container-id", missing).is_err());
+        }
+        for failure in [
+            "Cannot connect to the Docker daemon",
+            "permission denied while trying to connect to the Docker daemon socket",
+            "",
+        ] {
+            let error = status_of_failed_inspect(&durable_id, failure)
+                .expect_err("any other failure proves nothing")
+                .to_string();
+            assert!(error.contains(failure), "{error}");
+        }
+    }
+
+    #[test]
+    fn mt172_of_the_inspected_states_only_dead_proves_the_end() {
+        assert!(inspected_state_proves_the_end("dead\n"));
+        for state in ["removing\n", "mt172-unknown\n", "not dead\n", "running\n", ""] {
+            assert!(!inspected_state_proves_the_end(state), "{state:?}");
+            assert_ne!(parse_docker_status(state, None), ProcessStatus::Ended, "{state:?}");
+        }
     }
 
     #[test]

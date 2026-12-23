@@ -16,7 +16,8 @@ use handshake_core::{
         NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessLedgerOverflowSink,
         ProcessLedgerStore, ProcessLedgerWriter, StopRecordOutcome,
         ProcessRuntimeOwner, ProcessStart, ProcessStop, ReclaimKillOperationCandidate,
-        ReclaimKillOperationStatus, ScopedReclaimProcessStore, ReclaimResourceScope,
+        KillError, ReclaimKillOperationStatus, ReclaimResourceScope, ScopedKillOutcome,
+        ScopedReclaim, ScopedReclaimProcessStore, ScopedReclaimTrigger, ScopedSandboxKill,
         WriterConfig, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
         EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL, PROCESS_LEDGER_DEFAULT_CHANNEL_CAPACITY,
         PROCESS_LEDGER_RING_CAPACITY, PROCESS_LEDGER_TABLE_NAME,
@@ -1369,6 +1370,146 @@ allocator
     assert!(diagnostics.database_absent);
     assert!(diagnostics.namespace_absent_after_reopen);
     assert!(diagnostics.error.is_none());
+}
+
+/// Answers for a process that runs until a kill succeeds. `status` is `None` when the
+/// adapter cannot tell.
+struct AskedAgainKill {
+    status: Mutex<Option<ReclaimKillOperationStatus>>,
+    kill_succeeds: Mutex<bool>,
+    kills: Mutex<Vec<Uuid>>,
+}
+
+#[async_trait::async_trait]
+impl ScopedSandboxKill for AskedAgainKill {
+    async fn kill(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        kill_operation_uuid: Uuid,
+    ) -> Result<(), KillError> {
+        self.kills.lock().unwrap().push(kill_operation_uuid);
+        if !*self.kill_succeeds.lock().unwrap() {
+            return Err(KillError::new("injected kill failure"));
+        }
+        *self.status.lock().unwrap() = Some(ReclaimKillOperationStatus::Succeeded);
+        Ok(())
+    }
+
+    async fn kill_operation_status(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        _kill_operation_uuid: Uuid,
+    ) -> Result<ReclaimKillOperationStatus, KillError> {
+        self.status
+            .lock()
+            .unwrap()
+            .ok_or_else(|| KillError::new("the adapter cannot tell"))
+    }
+}
+
+/// An older build recorded a kill as succeeded although the adapter had proven nothing. Such a
+/// row gets no STOP while its process runs: it is killed first, under the same kill operation.
+/// Without a new answer the recorded kill stands.
+#[tokio::test]
+async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_first() {
+    let fixture = SurrealFixture::open().await;
+    let session_id = "SR-PROCESS-LEDGER-TEST";
+    for (status, expected_kills) in [
+        (Some(ReclaimKillOperationStatus::InProgress), 2),
+        (Some(ReclaimKillOperationStatus::Succeeded), 0),
+        (None, 0),
+    ] {
+        let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004")
+            .with_sandbox_adapter_id("sandbox-adapter-pending")
+            .with_runtime_owner(test_runtime_owner());
+        let process_uuid = start.process_uuid;
+        let start = start.with_sandbox_internal_id(process_uuid.to_string());
+        fixture
+            .store
+            .write_batch(vec![LedgerEvent::Start(start)])
+            .await
+            .expect("persist the process row");
+        let claimed = fixture
+            .store
+            .active_process_for_session(&fixture.scope, session_id, process_uuid)
+            .await
+            .expect("claim the row")
+            .expect("the row is claimable");
+        let claim = claimed.reclaim_claim.clone();
+        fixture
+            .store
+            .mark_reclaim_kill_started(&claimed, &claim)
+            .await
+            .expect("mark kill started");
+        fixture
+            .store
+            .mark_reclaim_kill_succeeded(&claimed, &claimed.reclaim_stop(-1), &claim)
+            .await
+            .expect("record the kill as succeeded");
+
+        let (ledger, writer) = LedgerBatcher::spawn(
+            fixture.store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let killer = Arc::new(AskedAgainKill {
+            status: Mutex::new(status),
+            kill_succeeds: Mutex::new(false),
+            kills: Mutex::new(Vec::new()),
+        });
+        let reclaim = ScopedReclaim::new(
+            fixture.store.clone(),
+            killer.clone(),
+            Arc::new(ledger.clone()),
+        );
+        if expected_kills > 0 {
+            let report = reclaim
+                .run_process(&fixture.scope, session_id, process_uuid, ScopedReclaimTrigger::Restart)
+                .await
+                .expect("the pass with the failed kill completes");
+            assert_eq!(report.processes_reclaimed.len(), 1);
+            assert!(matches!(
+                &report.processes_reclaimed[0].kill_result,
+                ScopedKillOutcome::Failed { error } if error.contains("injected kill failure")
+            ));
+            assert_eq!(report.processes_reclaimed[0].stop_event_kind, None);
+            let row = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+                .await
+                .expect("the row is stored");
+            assert!(row.stopped_at.is_none(), "a running process has no STOP");
+            assert_eq!(row.stop_reason.as_deref(), Some("kill_succeeded_pending_stop"));
+        }
+        *killer.kill_succeeds.lock().unwrap() = true;
+
+        let report = reclaim
+            .run_process(&fixture.scope, session_id, process_uuid, ScopedReclaimTrigger::Restart)
+            .await
+            .expect("the last pass completes");
+        assert_eq!(report.processes_reclaimed.len(), 1);
+        assert_eq!(report.processes_reclaimed[0].kill_result, ScopedKillOutcome::Killed);
+        assert_eq!(
+            report.processes_reclaimed[0].stop_event_kind,
+            Some(LedgerEventKind::Stop)
+        );
+        assert_eq!(
+            *killer.kills.lock().unwrap(),
+            vec![claim.kill_operation_uuid; expected_kills],
+            "every kill keeps the recorded operation: {status:?}"
+        );
+        let row = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+            .await
+            .expect("the row is stored");
+        assert!(row.stopped_at.is_some(), "the end is recorded: {status:?}");
+
+        drop(reclaim);
+        assert!(matches!(
+            drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await,
+            LedgerDrainJoinOutcome::Flushed
+        ));
+    }
+    fixture.close().await;
 }
 
 /// Stores the first batch and then reports a failure, like a store whose answer is lost.

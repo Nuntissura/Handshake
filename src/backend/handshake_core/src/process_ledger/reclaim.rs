@@ -282,8 +282,9 @@ pub struct ScopedReclaimableProcess {
     pub sandbox_capabilities_snapshot: serde_json::Value,
     pub metadata_jsonb: serde_json::Value,
     pub reclaim_claim: ReclaimClaim,
-    /// A prior claimant already proved the kill. Recovery must persist STOP
-    /// from the durable row and must never invoke the sandbox kill again.
+    /// A prior claimant recorded the kill as proven. Recovery persists STOP from
+    /// the durable row and kills again only when the owning adapter answers that
+    /// the process still runs (`confirm_pending_stop`).
     pub kill_succeeded_pending_stop: bool,
 }
 
@@ -979,16 +980,27 @@ impl ScopedSandboxKill for ProductionSandboxKill {
             ))
         })?
         .map_err(|error| KillError::new(error.to_string()))?;
-        Ok(match status {
-            crate::sandbox::ProcessStatus::Running => ReclaimKillOperationStatus::InProgress,
-            crate::sandbox::ProcessStatus::Exited { .. }
-            | crate::sandbox::ProcessStatus::Killed { .. }
-            | crate::sandbox::ProcessStatus::Ended
-            | crate::sandbox::ProcessStatus::Orphaned => ReclaimKillOperationStatus::Succeeded,
-            crate::sandbox::ProcessStatus::FailedToStart { .. } => {
-                ReclaimKillOperationStatus::Failed
-            }
-        })
+        kill_operation_status_from(process_uuid, status)
+    }
+}
+
+/// Only a proven end counts as a kill that succeeded. `Orphaned` proves nothing,
+/// so it is an error of the query and the operation stays open.
+fn kill_operation_status_from(
+    process_uuid: Uuid,
+    status: crate::sandbox::ProcessStatus,
+) -> Result<ReclaimKillOperationStatus, KillError> {
+    match status {
+        crate::sandbox::ProcessStatus::Running => Ok(ReclaimKillOperationStatus::InProgress),
+        crate::sandbox::ProcessStatus::Exited { .. }
+        | crate::sandbox::ProcessStatus::Killed { .. }
+        | crate::sandbox::ProcessStatus::Ended => Ok(ReclaimKillOperationStatus::Succeeded),
+        crate::sandbox::ProcessStatus::FailedToStart { .. } => {
+            Ok(ReclaimKillOperationStatus::Failed)
+        }
+        crate::sandbox::ProcessStatus::Orphaned => Err(KillError::new(format!(
+            "owning adapter proved neither that process {process_uuid} runs nor that it ended"
+        ))),
     }
 }
 
@@ -1396,18 +1408,29 @@ impl ScopedReclaim {
             };
 
             let (kill_result, stop_event_kind) = if process.kill_succeeded_pending_stop {
-                let stop = process.reclaim_stop(-1);
-                match reservation.persist(stop, self.stop_ack_timeout).await {
-                    Ok(()) => {
-                        clear_completed_process_kill_fence(process.process_uuid);
-                        (ScopedKillOutcome::Killed, Some(LedgerEventKind::Stop))
-                    }
-                    Err(error) => (
-                        ScopedKillOutcome::KilledPendingStop {
-                            error: error.to_string(),
+                if let Err(error) = self.confirm_pending_stop(&mut process).await? {
+                    // The row stays pending; the next pass asks the adapter again.
+                    drop(reservation);
+                    (
+                        ScopedKillOutcome::Failed {
+                            error: error.message().to_string(),
                         },
                         None,
-                    ),
+                    )
+                } else {
+                    let stop = process.reclaim_stop(-1);
+                    match reservation.persist(stop, self.stop_ack_timeout).await {
+                        Ok(()) => {
+                            clear_completed_process_kill_fence(process.process_uuid);
+                            (ScopedKillOutcome::Killed, Some(LedgerEventKind::Stop))
+                        }
+                        Err(error) => (
+                            ScopedKillOutcome::KilledPendingStop {
+                                error: error.to_string(),
+                            },
+                            None,
+                        ),
+                    }
                 }
             } else {
                 if let Err(error) = self
@@ -1894,6 +1917,55 @@ impl ScopedReclaim {
                 );
             }
         }
+    }
+
+    /// Asks the owning adapter once more before the STOP of a row that is recorded
+    /// as killed. Older builds recorded that also for an `Orphaned` answer, which
+    /// proves nothing. A process that still runs is killed now, under the same kill
+    /// operation; when that fails there is no STOP. Without an answer the recorded
+    /// kill stands: an adapter may have forgotten a process that it really killed.
+    async fn confirm_pending_stop(
+        &self,
+        process: &mut ScopedReclaimableProcess,
+    ) -> Result<Result<(), KillError>, ProcessLedgerError> {
+        let process_uuid = process.process_uuid;
+        let answer = tokio::time::timeout(
+            Duration::from_secs(10),
+            self.sandbox_kill.kill_operation_status(
+                &process.resource_scope,
+                process_uuid,
+                process.reclaim_claim.kill_operation_uuid,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            Err(KillError::new(
+                "owning adapter status deadline exceeded before the pending STOP",
+            ))
+        });
+        match answer {
+            Ok(ReclaimKillOperationStatus::InProgress) => {}
+            Ok(_) => return Ok(Ok(())),
+            Err(error) => {
+                tracing::warn!(
+                    process_uuid = %process_uuid,
+                    error = %error,
+                    "the end of a process recorded as killed was not confirmed again; its recorded STOP is written"
+                );
+                return Ok(Ok(()));
+            }
+        }
+        // A completed fence would answer with the old result instead of killing.
+        clear_completed_process_kill_fence(process_uuid);
+        let (kill, renewal_error, renewed_claim, kill_fence) =
+            self.kill_with_claim_renewal(process).await?;
+        clear_process_kill_fence(process_uuid, &kill_fence);
+        process.reclaim_claim = renewed_claim;
+        process.sync_reclaim_claim_metadata()?;
+        Ok(kill.and_then(|()| match renewal_error {
+            Some(error) => Err(KillError::new(format!("claim renewal failed: {error}"))),
+            None => Ok(()),
+        }))
     }
 
     async fn kill_with_claim_renewal(
@@ -3697,6 +3769,31 @@ impl ReclaimResourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// WP-1 contract slice S5: an unknown state is an error of the query, never a kill that succeeded.
+    #[test]
+    fn mt172_only_a_proven_end_counts_as_a_kill_that_succeeded() {
+        use crate::sandbox::{ProcessStatus, Signal};
+
+        let process_uuid = Uuid::now_v7();
+        for ended in [
+            ProcessStatus::Exited { code: 1 },
+            ProcessStatus::Killed { by_signal: Signal::Kill },
+            ProcessStatus::Ended,
+        ] {
+            assert_eq!(
+                kill_operation_status_from(process_uuid, ended).expect("a proven end"),
+                ReclaimKillOperationStatus::Succeeded
+            );
+        }
+        assert_eq!(
+            kill_operation_status_from(process_uuid, ProcessStatus::Running).expect("a running process"),
+            ReclaimKillOperationStatus::InProgress
+        );
+        let error = kill_operation_status_from(process_uuid, ProcessStatus::Orphaned)
+            .expect_err("an unknown state is an error of the query");
+        assert!(error.message().contains(&process_uuid.to_string()), "{error}");
+    }
 
     #[test]
     fn production_kill_identity_is_bound_to_all_five_scope_fields() {
