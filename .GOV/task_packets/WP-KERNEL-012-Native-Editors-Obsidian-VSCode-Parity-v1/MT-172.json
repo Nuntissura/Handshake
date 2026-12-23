@@ -51040,5 +51040,30 @@
     "recorded_at_utc": "2026-12-23T05:39:39.949400+00:00",
     "author": "af7b957f013b5deab",
     "decision": "before activation the field bootstrap_receipt_event_id is left out of the page answer, and receipt is null with receipt_reason; an explicit null would make the whole page unreadable in the native app, whose file is outside the paths of MT-172"
+  },
+  "host_lead_20261223_yjs_push_event_without_row": {
+    "recorded_at_utc": "2026-12-23T05:41:19.397347+00:00",
+    "found_by": "a2539380c15b9591e, by reading",
+    "status": "open condition, not of MT-172; owner proposed WP-1 MT-009, with the three lost refusals of the public push",
+    "what": "push_yjs_update writes the ledger event and the update row in two steps. If the row fails, the event says that an update is recorded which is not stored; a repeat of the same envelope heals it, but if another update takes the place first, that update id can no longer be stored.",
+    "why_not_blocking": "the host lead compared the two calls at 98efa4d0, at the parent of 34fb6f34 and at the test head: the same two separate calls in the same order. Older than MT-172 and no loss."
+  },
+  "host_lead_20261223_test_4027_expects_too_much": {
+    "recorded_at_utc": "2026-12-23T05:41:19.397347+00:00",
+    "test": "tests/routing_execution_surreal_tests.rs a_refused_run_read_stores_the_stage_as_failed_and_starts_nothing",
+    "basis": "reading by a2539380c15b9591e and by the host lead, never run",
+    "why": "it damages the selecting decision; every reading of the execution checks that decision, so the transition to Failed is refused too and the dispatch answers with an error",
+    "decision": "the refusal of the product is right. Patch 125 damages the receipt of the run for the stored Failed, all assertions stay, and a second case with the damaged decision expects the refusal, no runtime and no stored end."
+  },
+  "host_lead_20261223_review_of_112a": {
+    "recorded_at_utc": "2026-12-23T05:41:19.397347+00:00",
+    "verdict": "NO GO a6b0cac3c7533c6be; 112a-v2 ordered",
+    "blocking": [
+      "a finished command-line run can lose its answer when the withdrawal of the file rights waits longer than the rest of 5 seconds for the lock",
+      "the temporary folder of a detached start is not removed while the withdrawal fails; 98efa4d0 tried both"
+    ],
+    "confirmed": "the junction question is settled as the author says",
+    "exception_requested": "the lock between two Handshake processes delays starts on other folders; 98efa4d0 had no such wait. It protects the shared logon entry.",
+    "order": "112a never without 112b"
   }
 }
