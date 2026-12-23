@@ -61986,5 +61986,44 @@
       "pane_words": "need the Operator's approval, asked once the design is settled",
       "native_paths": "decided with the pane patch"
     }
+  },
+  "host_lead_20261223_patch_256_go": {
+    "recorded_at_utc": "2026-12-23T12:20:02.690291+00:00",
+    "sha256": "ed55117b72df4804f29b24d4d629b7b864cc1712d379d59330c42a0bc1919790",
+    "reviewer": "a6addd25ecae27ab8, by reading",
+    "read_by_host_lead": "two added lines",
+    "tree_on_release_19": "6ab55a1ff090ad2dab897539bc52cc864e8e5c8c"
+  },
+  "host_lead_20261223_validator_lane_design_2": {
+    "recorded_at_utc": "2026-12-23T12:20:02.690291+00:00",
+    "file": "r52/closeout-drafts/design-validator-lane-2.md",
+    "sha256": "9c640e0859505e2bf52efdb28665ff07fae0e8c91ecb1c453035b70a92e2ac5e",
+    "author": "a672583dc5aa3fd19",
+    "answers": {
+      "1_second_artifact_kind": "yes, for unusable answers, so that one of them cannot block a later success",
+      "2_way_8": "yes, a patch of its own after probe 19 has measured it; until then a finding by reading",
+      "3_refuse_before_generation": "yes, when the remaining lease is shorter than the limit of the call; with a clear reason",
+      "4_N4": "alone and first of the database parts; the gap exists today: by reading the run's login can mark a waiting operator or validator stage as succeeded without a receipt. It goes into the first schema round if probe 19 and its review are done before the pins, otherwise into the second"
+    },
+    "order": [
+      "N5 operator_lane response message",
+      "N4",
+      "N1",
+      "N2",
+      "N3"
+    ],
+    "reviewers": {
+      "aae5c5a0251ecda21": "start chain and code",
+      "af19d44964f4edc04": "rights, receipts and contract form, after its present order"
+    },
+    "files_outside": "decided per patch after the reviews"
+  },
+  "host_lead_20261223_probe_19_review": {
+    "recorded_at_utc": "2026-12-23T12:20:02.690291+00:00",
+    "main_sha256": "4bb798e6126a18de97f8c52e2f07f21b8cb2550ad27dcdf8c641af4b722c0077",
+    "parts_sha256": "beca789ad6df776cf97f6275053467402b893058e4e56202c24bc55c863bad22",
+    "gen_sha256": "89bccaa08a7456e4d350ea7cb02c2b5e908f0df12e36876ac2edb81dfda1c14d",
+    "reviewer": "ac958711ea80ac78b",
+    "released": false
   }
 }
