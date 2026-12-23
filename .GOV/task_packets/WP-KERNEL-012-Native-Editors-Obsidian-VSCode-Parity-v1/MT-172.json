@@ -43074,5 +43074,24 @@
       "the expected field error depends on the engine version: an update can turn it red, not falsely green",
       "the ledger rule for settings receipts does not compare the stamped account, person and access space; the final check of the save does"
     ]
+  },
+  "host_lead_20261223_patch_33_release": {
+    "recorded_at_utc": "2026-12-23T00:29:45.031118+00:00",
+    "refines": "host_lead_20261223_patches_29b_33_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": "GO, no change needed",
+    "weight": "By reading, the native client admits a workspace only after this GET returns the applied and current state, so no workspace can be admitted in the native app while the route answers 404. Not confirmed by a run.",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "after": "29b, tree c5058b434a2f0149d1ad03d04ca5f2db25a4f7e2",
+      "expected_tree": "d680a82ced4c9c9e00450c608675e7d7e89f9926"
+    },
+    "proof_needed": "workspace_activation_observation_http_preserves_original_uuid_prepared_unknown_applied_and_scope_nonmutation; everything after its first request has never run.",
+    "for_the_final_validator": [
+      "a malformed operation id gets a plain 400 before authentication",
+      "an unknown operation gives 200 Unresolved, another session's gives 404, known only to a holder of the random id",
+      "the client treats 403 as a rejected session, so a changed grant after activation drops the login",
+      "the client polls again without delay while the result is not ready; each poll now costs a sign-in and a transaction. Client code is outside MT-172, owner not assigned"
+    ]
   }
 }
