@@ -64747,5 +64747,21 @@
     "core_check_7": "exit code 0 only for COMPILED",
     "native_check_2": "what is not reached is listed as NOT_CHECKED; ui_heartbeat and handshake_shell are added as commands when their lock files allow it",
     "state": "NOT released"
+  },
+  "host_lead_20261223_code_reviews_234j_234k2_b1b": {
+    "recorded_at_utc": "2026-12-23T13:58:08.092295+00:00",
+    "by": "ac958711ea80ac78b, by reading and text scripts",
+    "ACCEPT": [
+      "234j-c2 f4c553fe: 16 functions, 26 reads, the same rows by a longer index key",
+      "234k2 1f400fad",
+      "B1b-c1 baeaba9f"
+    ],
+    "one_line_ordered": "the list of cut-off runs asks the process table only when a watcher is known, because an empty list makes the engine read the whole table; a3a61f433a76b1283 takes it into the open_because patch",
+    "named_limit": "a page of more than 32 cut-off runs reads the whole run summary table; the default is 20",
+    "rights_open": [
+      "234j-c2 and 234k2",
+      "B1b-c1, with the question under R2-013 (c)"
+    ],
+    "reviewer": "af19d44964f4edc04"
   }
 }
