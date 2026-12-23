@@ -65865,5 +65865,22 @@
     "ui_4a": "one change, F1: after a second login no workspace can be opened, also after the end of the 12-hour session; confirms second_suspicion of host_lead_20261223_activation_after_a_backend_restart by reading",
     "repair": "ui-4c by aae5c5a0251ecda21, together with F2 and F3 and the sentence 'If this stays, close Handshake and open it again.'",
     "manual": "seed.rs line 507 names an old button, sent to af7b957f013b5deab"
+  },
+  "host_lead_20261223_ui_4c": {
+    "recorded_at_utc": "2026-12-23T14:54:02.227944+00:00",
+    "patch": "ui-4c-a-new-login-can-open-a-workspace.patch ffa38e0cc2b5b9acb0010ec2c9d8f655168258fcf93151d5bc426502230a977b",
+    "by": "aae5c5a0251ecda21",
+    "replayed_by_the_host_lead": "behind ui-4a-c1: 23ea05a13a873e619a41146796bdd297c5fc256f; read whole",
+    "does": "drops the activation requests of an ended account at reset_account_workspace and keeps only the generation; three texts of ui-4a (F2, F3, If this stays)",
+    "test": "a_login_after_a_log_out_can_open_a_workspace",
+    "review_open": "a7712e22ec5e7484e",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_watcher_in_another_workspace": {
+    "recorded_at_utc": "2026-12-23T14:54:02.227944+00:00",
+    "question": "whether REATTACH succeeds while another workspace than that of the watcher is open; the author of 101-d2-c2 says yes, the manual draft 13b and the header of 101-h1-c3 say no",
+    "read_by_the_host_lead": "capture_adoption_authority takes the workspace from the stored record of the watcher; the checks of the rights behind it not followed",
+    "to_settle": "abdb3223ddf00424f with file and line",
+    "until_then": "the sentence is out of the manual text"
   }
 }
