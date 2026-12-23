@@ -1629,13 +1629,10 @@ fn spawn_attached_blocking(
                     .store(true, std::sync::atomic::Ordering::Release);
             }
             let result = runtime.block_on(adapter.spawn_attached_with_stdio(spec, stdio));
-            // `spawn_handshake_native_attached` uses a cancellation-aware
-            // `spawn_blocking` worker for Win32/AppContainer creation. After its
-            // async startup deadline fires, dropping a Tokio runtime would normally
-            // wait indefinitely for that blocking worker and erase the bound. A
-            // bounded runtime shutdown lets the caller return immediately; the
-            // worker retains its cancellation flag and reclaims any late child
-            // before it exits.
+            // `spawn_handshake_native_attached` creates the process on a thread of its
+            // own, which ends and reclaims a late child after the startup deadline. The
+            // bounded shutdown keeps any other blocking task of this runtime from
+            // holding the caller.
             runtime.shutdown_timeout(CLI_ATTACHED_RUNTIME_SHUTDOWN_TIMEOUT);
             result
         })

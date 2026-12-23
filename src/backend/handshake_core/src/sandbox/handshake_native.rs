@@ -155,9 +155,9 @@ impl SandboxAdapter for HandshakeNativeSandboxAdapter {
         &self, mut spec: AttachedProcessSpec, stdio: AttachedStdioContract,
         cancel: crate::model_runtime::CancellationToken, deadline: std::time::Instant,
     ) -> Result<Box<dyn AttachedSandboxProcess>, crate::sandbox::adapter::OwnedAttachedSpawnError> {
-        let mut cleanup = AttachedEphemeralPathGuard::take_from(&mut spec);
+        let cleanup = AttachedEphemeralPathGuard::take_from(&mut spec);
         if let Err(error) = stdio.validate(Self::adapter_id()) {
-            while cleanup.cleanup().is_err() { tokio::time::sleep(std::time::Duration::from_millis(25)).await; }
+            cleanup.settle_before(deadline).await;
             return Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(error));
         }
         #[cfg(target_os = "windows")]
@@ -169,8 +169,8 @@ impl SandboxAdapter for HandshakeNativeSandboxAdapter {
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = (spec, cancel, deadline);
-            while cleanup.cleanup().is_err() { tokio::time::sleep(std::time::Duration::from_millis(25)).await; }
+            let _ = (spec, cancel);
+            cleanup.settle_before(deadline).await;
             Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(
                 Self::unavailable("owning attached native execution requires Windows"),
             ))

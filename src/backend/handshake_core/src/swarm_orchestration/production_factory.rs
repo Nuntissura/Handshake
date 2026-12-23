@@ -8353,7 +8353,7 @@ fn genie_x_sandbox_spawn(
         if cancel.check().is_err() { host_cancel.cancel(); }
         let spec = binding.launch_spec(launch).map_err(|_| hsk_studio_worker::OneShotLaunchError::BeforeSpawn)?;
         // The already-owned invocation blocking task waits through startup cancellation. The
-        // adapter must join its native startup task and preserve any created child in AfterSpawn.
+        // adapter preserves any created child in AfterSpawn, or says that its start is still open.
         let (mut process, failed) = match runtime.block_on(binding.adapter.spawn_attached_owned_with_stdio(
             spec, crate::sandbox::adapter::AttachedStdioContract::null_stdin_piped_output(),
             host_cancel.clone(), deadline,
@@ -8362,6 +8362,21 @@ fn genie_x_sandbox_spawn(
             Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(_)) =>
                 return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn),
             Err(crate::sandbox::adapter::OwnedAttachedSpawnError::AfterSpawn { process, .. }) => (process, true),
+            // An open start is never "no child": the slot of the model stays taken until its true end.
+            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::Unsettled { error, settlement, .. }) => {
+                tracing::error!(%error, "GenieX start is not proven ended; its model slot stays taken");
+                match runtime.block_on(settlement) {
+                    Some(crate::sandbox::adapter::SettledAttachedStart::NoChild) =>
+                        return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn),
+                    Some(crate::sandbox::adapter::SettledAttachedStart::Ended(process)) => (process, true),
+                    None => {
+                        tracing::error!(
+                            "GenieX start lost its owner; its model slot stays taken until Handshake restarts"
+                        );
+                        loop { std::thread::park(); }
+                    }
+                }
+            }
         };
         let receipt = process.receipt();
         let receipt_valid = receipt.as_ref().is_some_and(|receipt| binding.validate_receipt(receipt));

@@ -48,7 +48,6 @@ use super::job_object_wrap::{WindowsNativeJobGuard, WindowsNativeJobLimits};
 
 const SE_GROUP_ENABLED: u32 = 0x0000_0004;
 const SE_GROUP_LOGON_ID: u32 = 0xC000_0000;
-const JOB_TERMINATED_EXIT_CODE: u32 = 1;
 const PROCESS_TERMINATION_WAIT_MS: u32 = 5_000;
 
 /// This is the crate's single raw `bInheritHandles=TRUE` process-creation
@@ -118,6 +117,11 @@ impl StartupCancellation {
             .is_ok()
     }
 
+    /// Whether the child was, or may have been, resumed.
+    pub(crate) fn resume_claimed(&self) -> bool {
+        self.resume_state.load(Ordering::Acquire) == STARTUP_RESUME_CLAIMED
+    }
+
     #[cfg(test)]
     fn resume_state(&self) -> u8 {
         self.resume_state.load(Ordering::Acquire)
@@ -167,6 +171,15 @@ impl WindowsNativeLaunchedIo {
     /// Root-process observation only. Detached callers must separately prove
     /// their retained shared Job Object empty before releasing any ownership.
     pub(crate) fn wait_root_borrowed(&mut self, timeout: Option<Duration>) -> Result<u32, String> {
+        self.wait_root_within(timeout)?
+            .ok_or_else(|| "WaitForSingleObject timed out".to_string())
+    }
+
+    /// `None` means that the root process still runs after `timeout`, which is no failure.
+    pub(crate) fn wait_root_within(
+        &mut self,
+        timeout: Option<Duration>,
+    ) -> Result<Option<u32>, String> {
         let millis = timeout
             .map(|duration| duration.as_millis().min(u128::from(u32::MAX - 1)) as u32)
             .unwrap_or(INFINITE);
@@ -175,7 +188,7 @@ impl WindowsNativeLaunchedIo {
             return Err(last_error("WaitForSingleObject"));
         }
         if wait == WAIT_TIMEOUT {
-            return Err("WaitForSingleObject timed out".to_string());
+            return Ok(None);
         }
         if wait != 0 { return Err(format!("unexpected process wait result {wait}")); }
 
@@ -184,7 +197,7 @@ impl WindowsNativeLaunchedIo {
         if ok == 0 {
             return Err(last_error("GetExitCodeProcess"));
         }
-        Ok(exit_code)
+        Ok(Some(exit_code))
     }
 
     pub(crate) fn wait_borrowed(&mut self, timeout: Option<Duration>) -> Result<u32, String> {
@@ -215,29 +228,6 @@ impl WindowsNativeLaunchedIo {
             return Err(last_error("GetExitCodeProcess"));
         }
         Ok(Some(exit_code))
-    }
-}
-
-pub(super) fn launch_restricted_appcontainer_with_io(
-    security: &rappct::SecurityCapabilities,
-    options: WindowsNativeLaunchOptions,
-) -> Result<WindowsNativeLaunchedIo, String> {
-    let mut child = None;
-    let result = launch_restricted_appcontainer_into(security, options, &mut child);
-    match result {
-        Ok(()) => child.ok_or_else(|| "native launch returned no owned child".to_string()),
-        Err(error) => {
-            // Legacy caller has no error-side custody channel. Retain the same
-            // native owner here until its tree is reaped before returning.
-            if let Some(mut child) = child {
-                loop {
-                    if let Some(job) = child.job_guard.as_ref() { let _ = job.terminate(JOB_TERMINATED_EXIT_CODE); }
-                    if child.wait_borrowed(Some(Duration::from_secs(5))).is_ok() { break; }
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-            }
-            Err(error)
-        }
     }
 }
 

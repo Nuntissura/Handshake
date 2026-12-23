@@ -191,25 +191,35 @@ fn sandbox_adapter_trait_source_has_exact_public_method_shape() {
     // lifecycle methods added after v02.187: `cleanup_after_restart` (§5.7
     // ProcessOwnershipLedger restart reconciliation), `delete_snapshot` (§3.5.7
     // #7 snapshot lifecycle cleanup) and `warm_agent_transport` (§4.6 warm-agent
-    // streaming over a persistent handle) = 15. The shape stays exact: every
-    // method is named below and nothing adapter-specific may be added.
+    // streaming over a persistent handle) + the attached starts
+    // (`spawn_attached`, `spawn_attached_with_stdio`,
+    // `spawn_attached_owned_with_stdio`, `validate_attached_network_mode`) + the
+    // detached processes of an earlier run (`reclaim_detached`,
+    // `detached_status`) + the query for file rights that are not withdrawn yet
+    // (`open_rights_withdrawal`) = 22. The shape stays exact: every method is
+    // named below and nothing adapter-specific may be added.
     assert_eq!(
         declarations.len(),
-        15,
-        "SandboxAdapter must expose exactly the core 8 methods, the §3.5.7 \
-         additive methods snapshot/restore/copy_in/copy_out and the defaulted \
-         cleanup_after_restart/delete_snapshot/warm_agent_transport: {declarations:?}"
+        22,
+        "SandboxAdapter must expose exactly the methods named below: {declarations:?}"
     );
 
     for method in [
         "spawn",
+        "spawn_attached",
+        "spawn_attached_with_stdio",
+        "spawn_attached_owned_with_stdio",
+        "validate_attached_network_mode",
         "exec",
         "fs_bind",
         "net_policy",
         "kill",
+        "reclaim_detached",
         "cleanup_after_restart",
         "status",
+        "detached_status",
         "exit_code",
+        "open_rights_withdrawal",
         "snapshot",
         "restore",
         "delete_snapshot",

@@ -10,6 +10,7 @@ use std::{
         atomic::{AtomicU8, Ordering},
         Arc, Mutex, OnceLock,
     },
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,7 +32,7 @@ use windows_sys::{
         },
         Storage::FileSystem::{
             FileIdInfo, FileAttributeTagInfo, FILE_ATTRIBUTE_TAG_INFO, FILE_ATTRIBUTE_REPARSE_POINT,
-            GetFileInformationByHandleEx, MoveFileExW, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetLongPathNameW, MoveFileExW, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
             FILE_ID_INFO, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING,
             MOVEFILE_WRITE_THROUGH,
         },
@@ -51,16 +52,38 @@ const ATTACHED_PROFILE_PREFIX: &str = "handshake.native.attached.";
 static APP_CONTAINER_PROFILE_API_LOCK: Mutex<()> = Mutex::new(());
 static APP_CONTAINER_ACL_API_LOCK: Mutex<()> = Mutex::new(());
 static ACL_GRANT_STAGE_DETAIL: Mutex<String> = Mutex::new(String::new());
-static DEFAULT_ACL_RECOVERY: OnceLock<Result<(), String>> = OnceLock::new();
+/// Remembers only a success: a recovery that ended at the limit of one start must not refuse the
+/// next start.
+static DEFAULT_ACL_RECOVERY: OnceLock<()> = OnceLock::new();
 static DEFAULT_ACL_RECOVERY_STAGE: AtomicU8 = AtomicU8::new(0);
 const PROFILE_API_MUTEX_NAME: &str = "Local\\Handshake.AppContainerProfileApi";
 const PROFILE_API_MUTEX_TIMEOUT_MS: u32 = 5_000;
-/// Longest wait for another Handshake process that changes access lists or journals.
-const ACL_CHANGE_MUTEX_TIMEOUT_MS: u32 = 30_000;
+/// A start with its own limit looks this often whether the limit came or the start was cancelled.
+const STARTUP_LOCK_WAIT_SLICE: Duration = Duration::from_millis(50);
+const LOCK_WAIT_REPORT_EVERY: Duration = Duration::from_secs(30);
 /// MUTEX_MODIFY_STATE | SYNCHRONIZE
 const ACL_CHANGE_MUTEX_ACCESS: u32 = 0x0010_0001;
 /// ACE_HEADER flag of an entry that comes from a parent folder.
 const INHERITED_ACE_FLAG: u8 = 0x10;
+
+/// How long one change of access lists or journals waits for the other changes of this user. The
+/// changes of all folders wait for each other, so a long change on one folder delays the others.
+#[derive(Clone, Debug)]
+pub(super) enum AclLockWait {
+    /// An attached start waits until its own limit or its cancellation.
+    Startup(Arc<StartupCancellation>),
+    Limit(Duration),
+    /// A long wait; `report` gets the time waited so far at regular intervals.
+    Reported {
+        limit: Duration,
+        report: fn(Duration),
+    },
+}
+
+impl AclLockWait {
+    /// One attempt of a clean-up that is repeated when it fails.
+    pub(super) const CLEANUP: Self = Self::Limit(Duration::from_secs(30));
+}
 
 struct NamedMutexGuard {
     handle: HANDLE,
@@ -85,7 +108,7 @@ impl NamedMutexGuard {
     /// Lock order: this mutex first, then `APP_CONTAINER_ACL_API_LOCK`. The owning thread may
     /// take it again. An abandoned mutex counts as acquired: each holder reads journals and
     /// access lists after it acquired.
-    fn acquire_acl_change(journal_root: &Path, timeout_ms: u32) -> Result<Self, String> {
+    fn acquire_acl_change(journal_root: &Path, wait: &AclLockWait) -> Result<Self, String> {
         let root = OpenOptions::new()
             .access_mode(0x80)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
@@ -136,7 +159,61 @@ impl NamedMutexGuard {
                 std::io::Error::last_os_error()
             ));
         }
-        Self::wait(handle, "AppContainer ACL change", timeout_ms)
+        Self::wait_for_change(handle, wait)
+    }
+
+    /// A free mutex is acquired also when the limit has already passed.
+    fn wait_for_change(handle: HANDLE, wait: &AclLockWait) -> Result<Self, String> {
+        let started = Instant::now();
+        let mut reports = 0u32;
+        let error = loop {
+            let left = match wait {
+                AclLockWait::Startup(start) if start.is_cancelled() => Duration::ZERO,
+                AclLockWait::Startup(_) => STARTUP_LOCK_WAIT_SLICE,
+                AclLockWait::Limit(limit) | AclLockWait::Reported { limit, .. } => {
+                    limit.saturating_sub(started.elapsed())
+                }
+            };
+            let slice = match wait {
+                AclLockWait::Reported { .. } => left.min(LOCK_WAIT_REPORT_EVERY),
+                _ => left,
+            };
+            let slice_ms = u32::try_from(slice.as_millis()).unwrap_or(u32::MAX - 1);
+            let result = unsafe { WaitForSingleObject(handle, slice_ms) };
+            if result == WAIT_OBJECT_0 || result == WAIT_ABANDONED {
+                return Ok(Self { handle });
+            }
+            if result != WAIT_TIMEOUT {
+                break format!(
+                    "WaitForSingleObject for AppContainer ACL change mutex failed: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+            if left.is_zero() {
+                break match wait {
+                    AclLockWait::Startup(_) => format!(
+                        "the start ended after {} ms of waiting for another Handshake change of \
+                         access lists",
+                        started.elapsed().as_millis()
+                    ),
+                    AclLockWait::Limit(limit) | AclLockWait::Reported { limit, .. } => format!(
+                        "cross-process AppContainer ACL change mutex exceeded {} ms",
+                        limit.as_millis()
+                    ),
+                };
+            }
+            if let AclLockWait::Reported { report, .. } = wait {
+                let waited = started.elapsed();
+                if waited >= LOCK_WAIT_REPORT_EVERY * (reports + 1) {
+                    reports += 1;
+                    report(waited);
+                }
+            }
+        };
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        Err(error)
     }
 
     fn wait(handle: HANDLE, label: &str, timeout_ms: u32) -> Result<Self, String> {
@@ -189,7 +266,13 @@ pub(super) fn acl_grant_stage_detail() -> String {
         .unwrap_or_else(|_| "ACL grant diagnostic lock poisoned".to_string())
 }
 
-fn set_acl_grant_stage_detail(operation: &str, path: &Path) {
+fn clear_acl_grant_stage_detail() {
+    if let Ok(mut detail) = ACL_GRANT_STAGE_DETAIL.lock() {
+        *detail = "before the first folder".to_string();
+    }
+}
+
+pub(super) fn set_acl_grant_stage_detail(operation: &str, path: &Path) {
     if let Ok(mut detail) = ACL_GRANT_STAGE_DETAIL.lock() {
         *detail = format!("{operation} for {}", path.display());
     }
@@ -275,11 +358,12 @@ enum LogonGrantUse {
 #[derive(Clone, Debug)]
 struct AclJournalStore {
     root: PathBuf,
+    lock_wait: AclLockWait,
 }
 
 impl AclJournalStore {
-    fn new(root: PathBuf) -> Self {
-        Self { root }
+    fn new(root: PathBuf, lock_wait: AclLockWait) -> Self {
+        Self { root, lock_wait }
     }
 
     fn lock_changes(&self) -> Result<NamedMutexGuard, String> {
@@ -289,7 +373,7 @@ impl AclJournalStore {
                 self.root.display()
             )
         })?;
-        NamedMutexGuard::acquire_acl_change(&self.root, ACL_CHANGE_MUTEX_TIMEOUT_MS)
+        NamedMutexGuard::acquire_acl_change(&self.root, &self.lock_wait)
     }
 
     /// Look for another user of the logon-SID grant on the same object: same logon SID and same
@@ -465,8 +549,9 @@ impl AppContainerAclTransaction {
     pub(super) fn begin(
         profile_name: String,
         targets: Vec<AclGrantTarget>,
+        lock_wait: AclLockWait,
     ) -> Result<Self, String> {
-        Self::begin_at(default_acl_journal_root()?, profile_name, targets)
+        Self::begin_at(default_acl_journal_root()?, profile_name, targets, lock_wait)
     }
 
     /// Recover what an interrupted run left in `journal_root`, then open a new journal there.
@@ -474,9 +559,15 @@ impl AppContainerAclTransaction {
         journal_root: PathBuf,
         profile_name: String,
         targets: Vec<AclGrantTarget>,
+        lock_wait: AclLockWait,
     ) -> Result<Self, String> {
-        recover_pending_acl_transactions(journal_root.clone())?;
-        Self::begin_in_store(journal_root, profile_name, targets)
+        recover_pending_acl_transactions(journal_root.clone(), lock_wait.clone())?;
+        Self::begin_in_store(journal_root, profile_name, targets, lock_wait)
+    }
+
+    /// The wait of every later change. A clean-up sets it before each attempt.
+    pub(super) fn set_lock_wait(&mut self, lock_wait: AclLockWait) {
+        self.store.lock_wait = lock_wait;
     }
 
     /// Leave the journal and the grants behind as an ended Handshake process does.
@@ -491,6 +582,7 @@ impl AppContainerAclTransaction {
         journal_root: PathBuf,
         profile_name: String,
         targets: Vec<AclGrantTarget>,
+        lock_wait: AclLockWait,
     ) -> Result<Self, String> {
         validate_profile_name(&profile_name)?;
         if let Some(target) = targets.iter().find(|target| !target.path.is_absolute()) {
@@ -499,7 +591,7 @@ impl AppContainerAclTransaction {
                 target.path.display()
             ));
         }
-        let store = AclJournalStore::new(journal_root);
+        let store = AclJournalStore::new(journal_root, lock_wait);
         let lock_file = store.acquire_lock(&profile_name).map_err(|error| {
             format!("acquire AppContainer ACL transaction lock for {profile_name}: {error}")
         })?;
@@ -580,6 +672,12 @@ impl AppContainerAclTransaction {
     ) -> Result<(), String> {
         let profile = self.profile()?;
         let sid = profile.sid.clone();
+        // Only a cancellable start shows the detail in its error, and only one of them runs at a
+        // time. So that error never names the folder of another start.
+        let shows_detail = cancellation.is_some();
+        if shows_detail {
+            clear_acl_grant_stage_detail();
+        }
         for index in 0..self.journal.targets.len() {
             if cancellation
                 .map(StartupCancellation::is_cancelled)
@@ -607,6 +705,12 @@ impl AppContainerAclTransaction {
                 return Err(self.rollback_grant_failure(error));
             }
             self.target_handles.push(handle);
+            if shows_detail {
+                set_acl_grant_stage_detail(
+                    "wait for the access-list lock",
+                    &self.journal.targets[index].path,
+                );
+            }
             let granted = self.store.lock_changes().and_then(|_change| {
                 grant_target_on_handle(
                     &self.journal.targets[index], self.target_handles[index].as_ref(), &sid,
@@ -748,6 +852,7 @@ impl AppContainerAclTransaction {
 
 impl Drop for AppContainerAclTransaction {
     fn drop(&mut self) {
+        self.set_lock_wait(AclLockWait::CLEANUP);
         if let Err(error) = self.cleanup() {
             eprintln!(
                 "windows_native_jail: AppContainer ACL cleanup incomplete for {}; recovery journal retained: {error}",
@@ -757,10 +862,12 @@ impl Drop for AppContainerAclTransaction {
     }
 }
 
-pub(super) fn ensure_default_acl_recovery() -> Result<(), String> {
-    DEFAULT_ACL_RECOVERY
-        .get_or_init(|| default_acl_journal_root().and_then(recover_pending_acl_transactions))
-        .clone()
+pub(super) fn ensure_default_acl_recovery(lock_wait: AclLockWait) -> Result<(), String> {
+    if DEFAULT_ACL_RECOVERY.get().is_none() {
+        recover_pending_acl_transactions(default_acl_journal_root()?, lock_wait)?;
+        let _ = DEFAULT_ACL_RECOVERY.set(());
+    }
+    Ok(())
 }
 
 pub(super) fn ensure_appcontainer_profile(
@@ -809,9 +916,9 @@ fn default_acl_journal_root() -> Result<PathBuf, String> {
         .join(ACL_JOURNAL_DIR))
 }
 
-fn recover_pending_acl_transactions(root: PathBuf) -> Result<(), String> {
+fn recover_pending_acl_transactions(root: PathBuf, lock_wait: AclLockWait) -> Result<(), String> {
     DEFAULT_ACL_RECOVERY_STAGE.store(1, Ordering::Release);
-    let store = AclJournalStore::new(root.clone());
+    let store = AclJournalStore::new(root.clone(), lock_wait);
     if !root.exists() {
         return Ok(());
     }
@@ -956,17 +1063,46 @@ fn baseline_path(path: &Path) -> Result<PathBuf, String> {
     Ok(super::adapter::windows_named_security_path(path.to_path_buf()))
 }
 
-fn checked_handle(path: &Path, acl_write: bool) -> Result<File, String> {
-    let access = if acl_write { 0x0002_0000 | 0x0004_0000 | 0x80 | 1 } else { 0x0002_0000 | 0x80 };
-    let file = OpenOptions::new().access_mode(access)
+/// READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES | FILE_READ_DATA
+const ACL_CHANGE_ACCESS: u32 = 0x0002_0000 | 0x0004_0000 | 0x80 | 1;
+
+fn open_object(path: &Path, access: u32, flags: u32) -> std::io::Result<File> {
+    OpenOptions::new().access_mode(access)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path).map_err(|error| format!("open no-reparse object {}: {error}", path.display()))?;
+        .custom_flags(flags)
+        .open(path)
+}
+
+fn checked_handle(path: &Path, acl_write: bool) -> Result<File, String> {
+    let access = if acl_write { ACL_CHANGE_ACCESS } else { 0x0002_0000 | 0x80 };
+    let file = open_object(path, access, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .map_err(|error| format!("open no-reparse object {}: {error}", path.display()))?;
     require_no_reparse(&file, path)?;
     Ok(file)
 }
 
 fn require_no_reparse(file: &File, path: &Path) -> Result<(), String> {
+    let info = reparse_info(file, path)?;
+    if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.ReparseTag != 0 {
+        return Err(format!("reparse object forbidden at baseline boundary: {}", path.display()));
+    }
+    Ok(())
+}
+
+/// Refuse to change the access list of a link. Files with another tag, for example of a cloud
+/// folder or of compression, are the object itself.
+fn require_no_link(file: &File, path: &Path) -> Result<(), String> {
+    const NAME_SURROGATE_TAG: u32 = 0x2000_0000;
+    let info = reparse_info(file, path)?;
+    if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        && info.ReparseTag & NAME_SURROGATE_TAG != 0
+    {
+        return Err(format!("refusing an ACL change on the link {}", path.display()));
+    }
+    Ok(())
+}
+
+fn reparse_info(file: &File, path: &Path) -> Result<FILE_ATTRIBUTE_TAG_INFO, String> {
     let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
     if unsafe { GetFileInformationByHandleEx(
         file.as_raw_handle() as _, FileAttributeTagInfo,
@@ -975,10 +1111,7 @@ fn require_no_reparse(file: &File, path: &Path) -> Result<(), String> {
     ) } == 0 {
         return Err(format!("query reparse attributes {}: {}", path.display(), std::io::Error::last_os_error()));
     }
-    if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.ReparseTag != 0 {
-        return Err(format!("reparse object forbidden at baseline boundary: {}", path.display()));
-    }
-    Ok(())
+    Ok(info)
 }
 
 fn baseline_identity(file: &File, path: &Path)
@@ -1146,7 +1279,7 @@ fn grant_sid_on_handle(
 ) -> Result<(), String> {
     let _guard = APP_CONTAINER_ACL_API_LOCK.lock()
         .map_err(|_| "AppContainer ACL API lock poisoned".to_string())?;
-    require_no_reparse(handle, &target.path)?;
+    require_no_link(handle, &target.path)?;
     require_non_null_dacl_on_handle(handle, &target.path)?;
     let sid_w = to_wide(std::ffi::OsStr::new(sid_sddl));
     let mut raw_sid: PSID = null_mut();
@@ -1211,14 +1344,68 @@ fn require_non_null_dacl_on_handle(handle: &File, path: &Path) -> Result<(), Str
     Ok(())
 }
 
+/// Lock the object of a grant. The path was resolved when the targets were collected and stands in
+/// the journal. The handle must still have that path, so a folder on the way that became a link in
+/// the meantime cannot lead the grant to another object. The handle has no delete sharing: the
+/// target cannot be renamed or replaced while it is open, and every change goes through it.
 fn lock_target_identity(target: &AclGrantTarget) -> Result<(File, AclObjectIdentity), String> {
-    let path = baseline_path(&target.path)?;
-    for ancestor in path.ancestors().skip(1) {
-        let _ancestor = checked_handle(ancestor, false)?;
+    let (handle, identity) = open_target(target)?;
+    let resolved = path_of_handle(&handle, &target.path)?;
+    if !same_path(&resolved, &long_path(&target.path)) {
+        return Err(format!(
+            "refusing AppContainer ACL grant on {} because the path now leads to {}",
+            target.path.display(),
+            resolved.display()
+        ));
     }
-    let handle = checked_handle(&path, true)?;
+    Ok((handle, identity))
+}
+
+/// Open a target as its path leads now. A withdrawal compares the identity with the journal, so it
+/// reaches the object of the grant or none.
+fn open_target(target: &AclGrantTarget) -> Result<(File, AclObjectIdentity), String> {
+    let path = baseline_path(&target.path)?;
+    let handle = open_object(&path, ACL_CHANGE_ACCESS, FILE_FLAG_BACKUP_SEMANTICS).map_err(|error| {
+        format!("open AppContainer ACL target {}: {error}", path.display())
+    })?;
     let identity = identity_from_handle(&handle, &target.path)?;
     Ok((handle, identity))
+}
+
+/// The path of an open object with every link resolved, as `std::fs::canonicalize` gives it.
+fn path_of_handle(handle: &File, path: &Path) -> Result<PathBuf, String> {
+    let resolved = wide_text(|buffer, length| unsafe {
+        GetFinalPathNameByHandleW(handle.as_raw_handle() as _, buffer, length, 0)
+    })
+    .map_err(|error| format!("resolve AppContainer ACL target {}: {error}", path.display()))?;
+    Ok(super::adapter::windows_named_security_path(resolved))
+}
+
+/// The path with its short 8.3 names written out. This follows no link.
+fn long_path(path: &Path) -> PathBuf {
+    let short = to_wide(path.as_os_str());
+    wide_text(|buffer, length| unsafe { GetLongPathNameW(short.as_ptr(), buffer, length) })
+        .map_or_else(|_| path.to_path_buf(), super::adapter::windows_named_security_path)
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
+}
+
+/// Calls a Windows function that returns the needed length when its buffer is too small.
+fn wide_text(read: impl Fn(PWSTR, u32) -> u32) -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = vec![0u16; 512];
+    loop {
+        let length = read(buffer.as_mut_ptr(), buffer.len() as u32) as usize;
+        if length == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if length < buffer.len() {
+            return Ok(std::ffi::OsString::from_wide(&buffer[..length]).into());
+        }
+        buffer.resize(length + 1, 0);
+    }
 }
 
 fn identity_from_handle(handle: &File, path: &Path) -> Result<AclObjectIdentity, String> {
@@ -1245,7 +1432,7 @@ fn identity_from_handle(handle: &File, path: &Path) -> Result<AclObjectIdentity,
 }
 
 fn revoke_package_sid(target: &AclGrantTarget, sid_sddl: &str) -> Result<(), String> {
-    let (handle, _) = lock_target_identity(target)?;
+    let (handle, _) = open_target(target)?;
     revoke_package_sid_on_handle(target, &handle, sid_sddl)
 }
 
@@ -1256,7 +1443,7 @@ fn revoke_package_sid_on_handle(target: &AclGrantTarget, handle: &File, sid_sddl
             target.path.display()
         )
     })?;
-    require_no_reparse(handle, &target.path)?;
+    require_no_link(handle, &target.path)?;
     let actual_identity = identity_from_handle(handle, &target.path)?;
     if &actual_identity != expected_identity {
         return Err(format!(
@@ -1516,6 +1703,50 @@ impl Drop for LocalAllocGuard {
     }
 }
 
+/// Runs `action` while another thread holds the lock for access-list changes of `journal_root`.
+#[cfg(test)]
+pub(super) fn while_acl_changes_are_locked(journal_root: &Path, action: impl FnOnce()) {
+    let (locked, is_locked) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let root = journal_root.to_path_buf();
+    let holder = std::thread::spawn(move || {
+        let guard = NamedMutexGuard::acquire_acl_change(&root, &AclLockWait::CLEANUP);
+        locked.send(guard.is_ok()).expect("report the lock");
+        let _ = released.recv();
+        drop(guard);
+    });
+    assert!(is_locked.recv().expect("lock holder"), "the lock is held");
+    action();
+    drop(release);
+    holder.join().expect("lock holder ends");
+}
+
+/// Runs a Windows tool without a window.
+#[cfg(test)]
+pub(super) fn run_tool(tool: &str, args: &[&std::ffi::OsStr]) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let system = PathBuf::from(std::env::var_os("SystemRoot").expect("Windows root")).join("System32");
+    let output = std::process::Command::new(system.join(tool))
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .expect("run Windows tool");
+    assert!(output.status.success(), "{tool}: {output:?}");
+}
+
+#[cfg(test)]
+pub(super) fn make_junction(link: &Path, folder: &Path) {
+    run_tool("cmd.exe", &[
+        "/D".as_ref(),
+        "/C".as_ref(),
+        "mklink".as_ref(),
+        "/J".as_ref(),
+        link.as_os_str(),
+        folder.as_os_str(),
+    ]);
+}
+
 /// The entries of an access list in their order, as SDDL text. Test comparison only.
 #[cfg(test)]
 pub(super) fn access_entries(path: &Path) -> Vec<String> {
@@ -1602,6 +1833,7 @@ mod tests {
                 self.journals.path().to_path_buf(),
                 test_profile_name(label),
                 vec![AclGrantTarget::directory(folder.to_path_buf(), READ_WRITE_MASK)],
+                AclLockWait::CLEANUP,
             )
             .expect("prepare folder transaction");
             transaction
@@ -1617,7 +1849,7 @@ mod tests {
         }
 
         fn recover(&self) -> Result<(), String> {
-            recover_pending_acl_transactions(self.journals.path().to_path_buf())
+            recover_pending_acl_transactions(self.journals.path().to_path_buf(), AclLockWait::CLEANUP)
         }
 
         fn has(&self, sid: &str) -> bool {
@@ -1863,28 +2095,128 @@ mod tests {
 
     #[test]
     fn change_mutex_wait_is_limited_and_an_abandoned_mutex_is_acquired() {
+        let limit = |milliseconds| AclLockWait::Limit(Duration::from_millis(milliseconds));
         let journals = tempfile::tempdir().expect("create journal root");
         let root = journals.path().to_path_buf();
         let (held, wait_held) = std::sync::mpsc::channel();
         let (end, wait_end) = std::sync::mpsc::channel::<()>();
         let owner = std::thread::spawn(move || {
-            let guard = NamedMutexGuard::acquire_acl_change(&root, 5_000).expect("own the mutex");
+            let guard = NamedMutexGuard::acquire_acl_change(&root, &limit(5_000)).expect("own the mutex");
             held.send(()).expect("report ownership");
             let _ = wait_end.recv();
             std::mem::forget(guard); // the thread ends without a release
         });
         wait_held.recv().expect("mutex is owned");
-        let error = NamedMutexGuard::acquire_acl_change(journals.path(), 50)
+        let error = NamedMutexGuard::acquire_acl_change(journals.path(), &limit(50))
             .err()
             .expect("the wait has a limit");
         assert!(error.contains("mutex exceeded 50 ms"), "{error}");
         let other = tempfile::tempdir().expect("create other journal root");
-        NamedMutexGuard::acquire_acl_change(other.path(), 50).expect("another folder never waits");
+        NamedMutexGuard::acquire_acl_change(other.path(), &limit(50))
+            .expect("another journal folder never waits");
+
+        // A start waits until its own limit or its cancellation, not for a fixed time.
+        let started = Instant::now();
+        let start = Arc::new(StartupCancellation::with_deadline(started + Duration::from_millis(200)));
+        let error = NamedMutexGuard::acquire_acl_change(journals.path(), &AclLockWait::Startup(start))
+            .err()
+            .expect("the start limit ends the wait");
+        assert!(error.contains("the start ended after"), "{error}");
+        assert!(started.elapsed() >= Duration::from_millis(200), "{:?}", started.elapsed());
+        let cancelled = Arc::new(StartupCancellation::default());
+        cancelled.cancel_before_resume();
+        NamedMutexGuard::acquire_acl_change(journals.path(), &AclLockWait::Startup(cancelled))
+            .err()
+            .expect("a cancelled start does not wait");
 
         end.send(()).expect("end the owner");
         owner.join().expect("owner thread");
-        NamedMutexGuard::acquire_acl_change(journals.path(), 5_000)
+        NamedMutexGuard::acquire_acl_change(journals.path(), &limit(5_000))
             .expect("an abandoned mutex is acquired");
+    }
+
+    #[test]
+    fn parent_without_read_control_does_not_refuse_the_target() {
+        let shared = SharedFolder::new();
+        let parent = shared.folder.parent().expect("parent folder").to_path_buf();
+        run_tool("icacls.exe", &[shared.folder.as_os_str(), "/inheritance:d".as_ref()]);
+        // Enough to use and delete the folder, but no READ_CONTROL, also not for its owner.
+        run_tool("icacls.exe", &[
+            parent.as_os_str(),
+            "/inheritance:r".as_ref(),
+            "/grant:r".as_ref(),
+            "*S-1-3-4:(RA,RD,X,S,WD,AD,DC,DE)".as_ref(),
+        ]);
+        checked_handle(&parent, false).expect_err("the parent refuses READ_CONTROL");
+
+        let before = access_entries(&shared.folder);
+        let mut transaction = shared.prepared(&shared.folder, "parent-without-read-control");
+        transaction.grant_all().expect("only the target needs READ_CONTROL");
+        assert_ne!(access_entries(&shared.folder), before);
+        transaction.cleanup().expect("withdraw");
+        assert_eq!(access_entries(&shared.folder), before);
+    }
+
+    #[test]
+    fn grant_refuses_a_path_that_became_a_link_and_withdrawal_reaches_only_its_object() {
+        let shared = SharedFolder::new();
+        let parent = shared.folder.parent().expect("parent folder").to_path_buf();
+        let other = parent.join("other");
+        fs::create_dir(&other).expect("create other folder");
+        fs::create_dir(other.join("inner")).expect("create other inner folder");
+        let other_before = access_entries(&other);
+
+        // The resolved path is a link now, and then a folder below that link.
+        let swapped = parent.join("swapped");
+        make_junction(&swapped, &other);
+        for path in [swapped.clone(), swapped.join("inner")] {
+            let error = lock_target_identity(&AclGrantTarget::directory(path, READ_WRITE_MASK))
+                .err()
+                .expect("a link can lead a grant to another folder");
+            assert!(error.contains("now leads to"), "{error}");
+        }
+
+        // The folder was moved after the grant and a link stands in its place.
+        let transaction = shared.granted("moved");
+        let sid = transaction.profile().expect("profile").sid.as_string().to_string();
+        transaction.abandon_as_after_crash();
+        let moved = parent.join("moved");
+        fs::rename(&shared.folder, &moved).expect("move the folder");
+        make_junction(&shared.folder, &other);
+        shared.recover().expect_err("the link leads to another folder");
+        assert_eq!(access_entries(&other), other_before, "the other folder is untouched");
+        assert!(acl_contains_sid(&moved, &sid).expect("read moved folder"));
+        fs::remove_dir(&shared.folder).expect("remove the link");
+        make_junction(&shared.folder, &moved);
+        shared.recover().expect("the link leads to the object of the grant");
+        assert!(!acl_contains_sid(&moved, &sid).expect("read moved folder"));
+        assert!(!access_entries(&moved).iter().any(|entry| entry.ends_with(&shared.logon)));
+    }
+
+    /// A volume can only be mounted in a folder with administrator rights, so this test needs a
+    /// prepared one. It works in a temporary folder on that volume.
+    #[test]
+    #[ignore = "needs HANDSHAKE_TEST_MOUNTED_VOLUME: a folder with a mounted NTFS volume that has no drive letter"]
+    fn folder_on_a_volume_without_a_drive_letter_is_granted_and_withdrawn() {
+        let mounted = PathBuf::from(
+            std::env::var_os("HANDSHAKE_TEST_MOUNTED_VOLUME").expect("folder with a mounted volume"),
+        );
+        let link = open_object(&mounted, 0x80, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .expect("open mount folder");
+        require_no_link(&link, &mounted).expect_err("a volume is mounted in this folder");
+        let files = tempfile::tempdir_in(&mounted).expect("create folder on the volume");
+        let folder = super::super::adapter::windows_named_security_path(
+            fs::canonicalize(files.path()).expect("resolve folder on the volume"),
+        );
+        assert!(same_path(&folder, &long_path(files.path())), "the volume has no drive letter");
+
+        let shared = SharedFolder::new();
+        let before = access_entries(&folder);
+        let mut transaction = shared.prepared(&folder, "mounted-volume");
+        transaction.grant_all().expect("grant a folder on a mounted volume");
+        assert_ne!(access_entries(&folder), before);
+        transaction.cleanup().expect("withdraw");
+        assert_eq!(access_entries(&folder), before);
     }
 
     fn test_profile_name(label: &str) -> String {
@@ -1942,6 +2274,7 @@ mod tests {
                 target.clone(),
                 rappct::acl::AccessMask::FILE_GENERIC_READ.0,
             )],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare transaction");
         transaction
@@ -1958,7 +2291,7 @@ mod tests {
         drop(transaction.lock_file.take());
         std::mem::forget(transaction);
 
-        recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect("recover pending transaction");
         assert!(!acl_contains_sid(&target, &sid).expect("inspect recovered SID"));
         assert!(!journal_root
@@ -1982,6 +2315,7 @@ mod tests {
                 target.clone(),
                 rappct::acl::AccessMask::FILE_GENERIC_READ.0,
             )],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare transaction");
         transaction
@@ -2009,6 +2343,7 @@ mod tests {
                 target.clone(),
                 rappct::acl::AccessMask::FILE_GENERIC_READ.0,
             )],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare transaction");
         transaction
@@ -2026,10 +2361,9 @@ mod tests {
         std::mem::forget(transaction);
         fs::rename(&target, &renamed).expect("simulate post-crash target rename");
 
-        let error = recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        let error = recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect_err("recovery must fail closed when the journaled path is missing");
-        // The journaled target is opened through checked_handle (no-reparse open).
-        assert!(error.contains("open no-reparse object"), "{error}");
+        assert!(error.contains("open AppContainer ACL target"), "{error}");
         assert!(error.contains(&format!("{profile_name}.json")), "the journal is named: {error}");
         assert!(
             error.contains(target.file_name().and_then(|name| name.to_str()).expect("target name")),
@@ -2042,7 +2376,7 @@ mod tests {
         assert!(acl_contains_sid(&renamed, &sid).expect("renamed object retains SID"));
 
         fs::rename(&renamed, &target).expect("restore original path for recovery");
-        recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect("recover after restoring original identity");
         assert!(!acl_contains_sid(&target, &sid).expect("SID revoked after identity restore"));
         assert!(!journal_root
@@ -2066,6 +2400,7 @@ mod tests {
                 target.clone(),
                 rappct::acl::AccessMask::FILE_GENERIC_READ.0,
             )],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare transaction");
         transaction
@@ -2084,7 +2419,7 @@ mod tests {
         fs::rename(&target, &granted_object).expect("move granted object after simulated crash");
         fs::write(&target, b"replacement").expect("place replacement at journaled path");
 
-        let error = recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        let error = recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect_err("recovery must reject a replacement object");
         assert!(error.contains("identity does not match"), "{error}");
         assert!(journal_root
@@ -2095,7 +2430,7 @@ mod tests {
 
         fs::remove_file(&target).expect("remove replacement");
         fs::rename(&granted_object, &target).expect("restore granted object identity");
-        recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect("recover after restoring granted object");
         assert!(!acl_contains_sid(&target, &sid).expect("SID revoked after identity restore"));
         assert!(!journal_root
@@ -2118,6 +2453,7 @@ mod tests {
                 target.clone(),
                 rappct::acl::AccessMask::FILE_GENERIC_READ.0,
             )],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare active transaction");
         transaction
@@ -2131,7 +2467,7 @@ mod tests {
             .to_string();
         transaction.grant_all().expect("apply active grant");
 
-        recover_pending_acl_transactions(journal_root.path().to_path_buf())
+        recover_pending_acl_transactions(journal_root.path().to_path_buf(), AclLockWait::CLEANUP)
             .expect("active transaction must be skipped");
         assert!(acl_contains_sid(&target, &sid).expect("inspect active SID"));
         assert!(journal_root
@@ -2161,6 +2497,7 @@ mod tests {
                 ),
                 AclGrantTarget::file(missing_target, rappct::acl::AccessMask::FILE_GENERIC_READ.0),
             ],
+            AclLockWait::CLEANUP,
         )
         .expect("prepare transaction");
         transaction

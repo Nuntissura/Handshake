@@ -263,6 +263,13 @@ impl SandboxAdapter for LedgerDecorator {
         self.inner.exit_code(handle).await
     }
 
+    async fn open_rights_withdrawal(
+        &self,
+        handle: &ProcessHandle,
+    ) -> Result<Option<String>, SandboxAdapterError> {
+        self.inner.open_rights_withdrawal(handle).await
+    }
+
     async fn snapshot(&self, handle: &ProcessHandle) -> Result<SnapshotRef, SandboxAdapterError> {
         // Delegate to the wrapped adapter so snapshot capability is preserved
         // through the ledger decorator (e.g. a wrapped CloudHypervisorAdapter).
