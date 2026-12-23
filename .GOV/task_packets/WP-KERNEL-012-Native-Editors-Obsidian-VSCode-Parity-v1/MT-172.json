@@ -44417,5 +44417,36 @@
       "41c",
       "44"
     ]
+  },
+  "host_lead_20261223_patches_43_48_authority_review": {
+    "recorded_at_utc": "2026-12-23T01:31:03.302293+00:00",
+    "refines": [
+      "host_lead_20261223_patches_43_46b_behaviour_review",
+      "host_lead_20261223_patch_48_behaviour_review"
+    ],
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": {
+      "43": "GO",
+      "48": "GO",
+      "43b": "text point on the expiry time, corrected in 43b-v2"
+    },
+    "accepted_limits": [
+      "an open console stream does not notice a workspace grant that merely expires; no such fs.read grant is written in the product today, and whoever introduces one must extend the watch",
+      "the cloud approval stays approved until it expires or is revoked; the stored failed lane blocks a second launch, but if storing that lane fails nothing stored blocks a retry",
+      "record_lane cannot tell a forged Failed status from a real one, unchanged by 48"
+    ],
+    "ordered": "43c, tests only: withdrawing the workspace grant ends an open stream. Author aae5c5a0251ecda21."
+  },
+  "host_lead_20261223_commit_release_43_48_46b_49": {
+    "recorded_at_utc": "2026-12-23T01:31:03.302293+00:00",
+    "on_head": "a94b1d5f1be30fc004ddb4e914da738baa2f628c",
+    "order_and_trees": {
+      "43": "970cc04539febb0e014a69e0a429cecbe3a08c22",
+      "48": "c08eb30ce855dd3f3c89905c89cab19abf5cb6d4",
+      "46b": "ab2d8ca17a44a74a16da50887bdd4d6e22909066",
+      "49": "cda676aab55b4ea7e960ff17794ae4f452e55178"
+    },
+    "by": "af7b957f013b5deab in M/r52/c2, one commit each",
+    "replaces": "the order that put 43b directly after 43; 43b-v2 and 43c follow after 49, then 41a to 41c, last 44"
   }
 }
