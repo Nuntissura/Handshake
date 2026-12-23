@@ -50179,5 +50179,20 @@
       "62a: fake adapters and the lease of the warm path not fully read"
     ],
     "author_of_62a_62b_63": "UNVERIFIED by the reader"
+  },
+  "host_lead_20261223_reviews_twelfth_round": {
+    "recorded_at_utc": "2026-12-23T05:14:47.352474+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading and an own simulation of the way back to revision 171",
+    "patch_92_v2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/92-v2-restarted-lane-writes.patch",
+      "sha256": "46d325c7de8667a8faa8607312d62b8970789b22479df1dfe148c682d0715024",
+      "verdict": "GO; 92 alone was NOT GO because of the comment above the function",
+      "other_reviewer": "af19d44964f4edc04 gave GO for 92; 92-v2 moves the comment and changes the count only",
+      "tree_of_the_whole_stack": "6f6208539987ea5deb07d1b0eaa28eea0f0b06e8"
+    },
+    "patches_110_86c": "GO, now from both reviewers; commit after probe 11c, which must show the cause",
+    "patch_91_v3": "keeps the restored text of the model lane and of the cloud schema",
+    "limit": "older cohorts than revision 171 followed only in part"
   }
 }
