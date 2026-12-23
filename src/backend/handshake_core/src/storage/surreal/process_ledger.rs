@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::process_ledger::reclaim::{
     default_dead_owner_confirmation_gap, ran_inside_its_runtime,
     runtime_owner_loopback_lease_is_free,
-    EndedInProcessRows, ReclaimResourceScope, ScopedReclaimProcessStore,
+    EndedInProcessRows, LastingFailures, ReclaimResourceScope, ScopedReclaimProcessStore,
     ScopedReclaimableProcess, StaleSessionProcessSet,
 };
 use crate::process_ledger::{
@@ -64,6 +64,8 @@ pub struct SurrealModelLaneStaleSessionSource {
     runtime_instance: EmbeddedRuntimeInstanceDescriptor,
     dead_owner_confirmation_gap: Duration,
     dead_owner_first_observed_free: Arc<Mutex<HashMap<ProcessRuntimeOwner, Instant>>>,
+    /// The vetoes of the restart scan that still last, so that not every scan logs them again.
+    lasting_vetoes: Arc<Mutex<LastingFailures>>,
 }
 
 impl SurrealModelLaneStaleSessionSource {
@@ -76,7 +78,22 @@ impl SurrealModelLaneStaleSessionSource {
             runtime_instance,
             dead_owner_confirmation_gap: default_dead_owner_confirmation_gap(),
             dead_owner_first_observed_free: Arc::new(Mutex::new(HashMap::new())),
+            lasting_vetoes: Arc::default(),
         }
+    }
+
+    /// Counts the veto `key` once per scan. `Some(count)` when it must be logged.
+    fn note_veto(&self, vetoed: &mut Vec<String>, key: String, cause: &str) -> Option<u64> {
+        if vetoed.contains(&key) {
+            return None;
+        }
+        let logged = self
+            .lasting_vetoes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .note(Some(&key), cause);
+        vetoed.push(key);
+        logged
     }
 
     pub fn with_dead_owner_confirmation_gap(mut self, gap: Duration) -> Self {
@@ -189,6 +206,7 @@ impl SurrealModelLaneStaleSessionSource {
         let mut parsed_rows = Vec::with_capacity(complete_rows.len() + incomplete_rows.len());
         let mut canonical_descriptors = HashMap::<Uuid, ProcessRuntimeOwner>::new();
         let mut conflicting_instance_ids = BTreeSet::<Uuid>::new();
+        let mut vetoed = Vec::new();
 
         for (row, complete_scope) in complete_rows
             .into_iter()
@@ -204,12 +222,16 @@ impl SurrealModelLaneStaleSessionSource {
             let scope = match restart_lifecycle_scope(&row) {
                 Ok(scope) => scope,
                 Err(error) if !complete_scope => {
-                    tracing::warn!(
-                        target: "handshake::process_ledger::reclaim",
-                        process_uuid = %row.process_uuid,
-                        error = %error,
-                        "restart-orphan row carries partial ResourceScope attribution; vetoing its session instead of aborting the scan"
-                    );
+                    let key = format!("partial scope {}", row.process_uuid);
+                    if let Some(failure_count) = self.note_veto(&mut vetoed, key, &error.to_string()) {
+                        tracing::warn!(
+                            target: "handshake::process_ledger::reclaim",
+                            process_uuid = %row.process_uuid,
+                            failure_count,
+                            error = %error,
+                            "restart-orphan row carries partial ResourceScope attribution; vetoing its session instead of aborting the scan"
+                        );
+                    }
                     None
                 }
                 Err(error) => return Err(error),
@@ -258,11 +280,15 @@ impl SurrealModelLaneStaleSessionSource {
                 .insert(scope.clone());
             let safely_dead = match owner {
                 Some(owner) if conflicting_instance_ids.contains(&owner.runtime_instance_id) => {
-                    tracing::error!(
-                        runtime_instance_id = %owner.runtime_instance_id,
-                        session_id,
-                        "conflicting typed runtime-owner descriptors veto Surreal restart reclaim"
-                    );
+                    let key = format!("conflicting owner {} {session_id}", owner.runtime_instance_id);
+                    if let Some(failure_count) = self.note_veto(&mut vetoed, key, "conflict") {
+                        tracing::error!(
+                            runtime_instance_id = %owner.runtime_instance_id,
+                            session_id,
+                            failure_count,
+                            "conflicting typed runtime-owner descriptors veto Surreal restart reclaim"
+                        );
+                    }
                     false
                 }
                 Some(owner)
@@ -289,6 +315,10 @@ impl SurrealModelLaneStaleSessionSource {
                 })
                 .or_insert_with(|| (safely_dead, BTreeSet::from([process_uuid])));
         }
+        self.lasting_vetoes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .scanned(&vetoed);
 
         let mut candidates = Vec::new();
         for ((scope, session_id), (safe, process_uuids)) in session_safe {
@@ -494,12 +524,9 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
             let (owner, stop) = match in_process_stop(row) {
                 Ok(parts) => parts,
                 Err(error) => {
-                    tracing::warn!(
-                        target: "handshake::process_ledger::reclaim",
-                        error = %error,
-                        "a malformed in-process row stays open"
-                    );
-                    outcome.row_errors.push(error.to_string());
+                    outcome
+                        .row_errors
+                        .push(format!("a malformed in-process row stays open: {error}"));
                     continue;
                 }
             };
@@ -519,12 +546,9 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
                 // A closed store refuses every later write as well.
                 Err(error) if !self.storage.is_accepting_operations() => return Err(error),
                 Err(error) => {
-                    tracing::error!(
-                        target: "handshake::process_ledger::reclaim",
-                        error = %error,
-                        "the STOP of an in-process row failed; the row stays open for the next pass"
-                    );
-                    outcome.row_errors.push(error.to_string());
+                    outcome
+                        .row_errors
+                        .push(format!("the STOP of an in-process row failed: {error}"));
                 }
             }
         }

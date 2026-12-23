@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -472,17 +472,32 @@ struct ReclaimPriorState {
 #[error("{message}")]
 pub struct KillError {
     message: String,
+    end_unproven: bool,
 }
 
 impl KillError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            end_unproven: false,
+        }
+    }
+
+    /// The adapter answered, but it proved neither that the process runs nor that it ended. That
+    /// is no failure of the query.
+    pub fn unproven_end(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            end_unproven: true,
         }
     }
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn is_unproven_end(&self) -> bool {
+        self.end_unproven
     }
 }
 
@@ -999,7 +1014,7 @@ fn kill_operation_status_from(
         crate::sandbox::ProcessStatus::FailedToStart { .. } => {
             Ok(ReclaimKillOperationStatus::Failed)
         }
-        crate::sandbox::ProcessStatus::Orphaned => Err(KillError::new(format!(
+        crate::sandbox::ProcessStatus::Orphaned => Err(KillError::unproven_end(format!(
             "owning adapter proved neither that process {process_uuid} runs nor that it ended"
         ))),
     }
@@ -1925,9 +1940,9 @@ impl ScopedReclaim {
     /// proves nothing. Only a proven end confirms the row. A process that still runs,
     /// or whose state is no end (Podman reports `stopping` that way), is killed now,
     /// under the same kill operation; when that fails there is no STOP. Any other
-    /// answer leaves the row pending for a later pass. When the query itself fails, the
-    /// recorded kill stands: an adapter may have forgotten a process that it really
-    /// killed.
+    /// answer, also a new `Orphaned`, leaves the row pending for a later pass; the report
+    /// of the run names the reason. When the query itself fails, the recorded kill stands:
+    /// an adapter may have forgotten a process that it really killed.
     async fn confirm_pending_stop(
         &self,
         process: &mut ScopedReclaimableProcess,
@@ -1954,15 +1969,11 @@ impl ScopedReclaim {
                 status @ (ReclaimKillOperationStatus::NotStarted
                 | ReclaimKillOperationStatus::Unknown),
             ) => {
-                tracing::warn!(
-                    process_uuid = %process_uuid,
-                    ?status,
-                    "the end of a process recorded as killed is not proven; its row stays pending"
-                );
                 return Ok(Err(KillError::new(format!(
                     "the owning adapter did not confirm the recorded kill: {status:?}"
                 ))));
             }
+            Err(error) if error.is_unproven_end() => return Ok(Err(error)),
             Err(error) => {
                 tracing::warn!(
                     process_uuid = %process_uuid,
@@ -3143,7 +3154,8 @@ pub(crate) fn ran_inside_its_runtime(os_pid: Option<i64>, metadata: &Value) -> b
 #[derive(Debug, Default)]
 pub struct EndedInProcessRows {
     pub closed: usize,
-    /// One text per row whose STOP failed. The row stays open for the next pass.
+    /// One text per malformed row and per row whose STOP failed. The row stays open for the next
+    /// pass. The caller logs the texts.
     pub row_errors: Vec<String>,
 }
 
@@ -3297,6 +3309,8 @@ pub struct RestartOrphanBootReconcileReport {
     /// `Ok` while carrying this field, so the boot call site used to drop it
     /// silently. It is recorded rather than escalated: escalating it would
     /// convert the recorded fail-open boot contract into a fail-closed one.
+    /// Also names each process that the sweep left open and that is in no report of
+    /// `reclaim_reports`.
     pub sweep_reclaim_errors: Vec<String>,
     /// Non-fatal per-session errors tolerated under
     /// [`RestartOrphanReconcileErrorPolicy::LogAndContinue`], and under either policy the
@@ -3319,6 +3333,73 @@ impl RestartOrphanBootReconcileReport {
         }
         self.reclaim_reports.push(reclaim_report);
     }
+}
+
+/// Why this process has no STOP yet, or `None` when it has one.
+fn unfinished_cause(reclaimed: &ScopedReclaimedProcess) -> Option<String> {
+    let process_uuid = reclaimed.process_uuid;
+    match &reclaimed.kill_result {
+        ScopedKillOutcome::Killed => None,
+        ScopedKillOutcome::KilledPendingStop { error } => Some(format!(
+            "process {process_uuid} was killed but has no proven STOP: {error}"
+        )),
+        ScopedKillOutcome::Failed { error } => {
+            Some(format!("process {process_uuid} stays open: {error}"))
+        }
+    }
+}
+
+fn unfinished_reclaims(report: &ScopedReclaimReport) -> Vec<String> {
+    report.processes_reclaimed.iter().filter_map(unfinished_cause).collect()
+}
+
+/// Why processes that the sweep left open are open still. `report` is of the run after the sweep and
+/// decides for every process it names. It can name none: a claim needs the whole authorized set, which
+/// a STOP of the sweep has changed, and a kill operation that did not advance keeps its lease.
+fn left_open_by_sweep(
+    sweep: &ScopedReclaimKillOperationSweep,
+    report: &ScopedReclaimReport,
+) -> Vec<String> {
+    let mut last: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for entry in &sweep.operations {
+        let process = match &entry.candidate {
+            ReclaimKillOperationCandidate::Operation { operation } => {
+                operation.process_uuid.to_string()
+            }
+            ReclaimKillOperationCandidate::Malformed {
+                process_identity, ..
+            } => process_identity.clone(),
+        };
+        let cause = match &entry.outcome {
+            ReclaimKillOperationSweepOutcome::StateAdvanced { status } => format!(
+                "its kill operation is recorded as {}, but no run claimed it",
+                status.as_str()
+            ),
+            ReclaimKillOperationSweepOutcome::StateOpen { status } => {
+                format!("its kill operation is {}", status.as_str())
+            }
+            ReclaimKillOperationSweepOutcome::StatusQueryFailed { error }
+            | ReclaimKillOperationSweepOutcome::StateTransitionFailed { error, .. }
+            | ReclaimKillOperationSweepOutcome::MalformedRecoveryRow { error } => error.clone(),
+        };
+        let cause = format!("process {process} stays open: {cause}");
+        last.insert(process, Some(cause));
+    }
+    if let Some(swept) = &sweep.reclaim_report {
+        for reclaimed in &swept.processes_reclaimed {
+            last.insert(reclaimed.process_uuid.to_string(), unfinished_cause(reclaimed));
+        }
+    }
+    for reclaimed in &report.processes_reclaimed {
+        last.remove(&reclaimed.process_uuid.to_string());
+    }
+    last.into_values().flatten().collect()
+}
+
+/// One text for the same causes, whatever their order. `None` without a cause.
+fn joined_causes(mut causes: Vec<String>) -> Option<String> {
+    causes.sort();
+    (!causes.is_empty()).then(|| causes.join("; "))
 }
 
 /// How one restart-reconcile pass treats a per-session error.
@@ -3361,13 +3442,34 @@ pub async fn reconcile_restart_orphans(
     policy: RestartOrphanReconcileErrorPolicy,
     cancelled: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<RestartOrphanBootReconcileReport, ProcessLedgerError> {
+    // A single pass logs each of its errors once.
+    let mut failures = LastingFailures::default();
+    reconcile_restart_orphans_again(reclaim, stale_source, policy, cancelled, &mut failures).await
+}
+
+/// One pass of [`reconcile_restart_orphans`] in a series. `failures` holds what still fails since
+/// the earlier passes, so that a lasting error is not logged by every pass. The report names it
+/// every time.
+async fn reconcile_restart_orphans_again(
+    reclaim: &ScopedReclaim,
+    stale_source: &dyn StaleSessionSource,
+    policy: RestartOrphanReconcileErrorPolicy,
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
+    failures: &mut LastingFailures,
+) -> Result<RestartOrphanBootReconcileReport, ProcessLedgerError> {
+    const IN_PROCESS_ROWS: &str = "in-process rows";
+    let sweep_key = |candidate: &StaleSessionProcessSet| format!("sweep {}", candidate_key(candidate));
+    let reclaim_key = |candidate: &StaleSessionProcessSet| format!("reclaim {}", candidate_key(candidate));
+
     let mut report = RestartOrphanBootReconcileReport::default();
     let surfaced = match stale_source.restart_session_process_sets().await {
         Ok(surfaced) => surfaced,
         Err(error) => match policy {
             RestartOrphanReconcileErrorPolicy::AbortOnFirstError => return Err(error),
             RestartOrphanReconcileErrorPolicy::LogAndContinue => {
-                tracing::error!(error = %error, "process-ledger restart-session scan failed");
+                if let Some(failure_count) = failures.note(None, &error.to_string()) {
+                    tracing::error!(failure_count, error = %error, "process-ledger restart-session scan failed");
+                }
                 report.session_errors.push(error.to_string());
                 return Ok(report);
             }
@@ -3378,6 +3480,11 @@ pub async fn reconcile_restart_orphans(
             "RESTART_RECLAIM_SELF_RUNTIME_INSTANCE_REQUIRED".to_owned(),
         )
     })?;
+    let mut known = vec![IN_PROCESS_ROWS.to_owned()];
+    for candidate in &surfaced {
+        known.extend([sweep_key(candidate), reclaim_key(candidate)]);
+    }
+    failures.scanned(&known);
     if !cancelled() {
         match stale_source.close_ended_in_process_rows(cancelled).await {
             Ok(rows) => {
@@ -3388,12 +3495,26 @@ pub async fn reconcile_restart_orphans(
                         "closed the rows of in-process sessions whose runtime is dead"
                     );
                 }
+                let mut causes = rows.row_errors.clone();
+                causes.sort();
+                if causes.is_empty() {
+                    failures.succeeded(IN_PROCESS_ROWS);
+                } else if let Some(failure_count) = failures.note(Some(IN_PROCESS_ROWS), &causes.join("; ")) {
+                    tracing::error!(
+                        target: "handshake::process_ledger::reclaim",
+                        failure_count,
+                        errors = ?causes,
+                        "in-process rows could not be closed; they stay open for a later pass"
+                    );
+                }
                 report.session_errors.extend(rows.row_errors);
             }
             Err(error) => match policy {
                 RestartOrphanReconcileErrorPolicy::AbortOnFirstError => return Err(error),
                 RestartOrphanReconcileErrorPolicy::LogAndContinue => {
-                    tracing::error!(error = %error, "process-ledger in-process row closing failed");
+                    if let Some(failure_count) = failures.note(Some(IN_PROCESS_ROWS), &error.to_string()) {
+                        tracing::error!(failure_count, error = %error, "process-ledger in-process row closing failed");
+                    }
                     report.session_errors.push(error.to_string());
                 }
             },
@@ -3405,11 +3526,12 @@ pub async fn reconcile_restart_orphans(
     }
     for candidate in surfaced {
         let session_id = &candidate.session_id;
+        let (sweep_key, reclaim_key) = (sweep_key(&candidate), reclaim_key(&candidate));
         if cancelled() {
             report.cancelled = true;
             return Ok(report);
         }
-        match reclaim
+        let sweep = match reclaim
             .reconcile_in_progress_for_session(
                 &candidate.resource_scope,
                 session_id,
@@ -3418,25 +3540,33 @@ pub async fn reconcile_restart_orphans(
             )
             .await
         {
-            Ok(sweep) => {
-                if let Some(sweep_error) = sweep.reclaim_error {
-                    tracing::warn!(
-                        session_id,
-                        error = %sweep_error,
-                        "in-progress kill-operation sweep advanced state but its follow-up reclaim failed; the row remains open for a later pass"
-                    );
+            Ok(mut sweep) => {
+                if let Some(sweep_error) = sweep.reclaim_error.take() {
+                    if let Some(failure_count) = failures.note(Some(&sweep_key), &sweep_error) {
+                        tracing::warn!(
+                            session_id,
+                            failure_count,
+                            error = %sweep_error,
+                            "in-progress kill-operation sweep advanced state but its follow-up reclaim failed; the row remains open for a later pass"
+                        );
+                    }
                     report.sweep_reclaim_errors.push(sweep_error);
+                } else {
+                    failures.succeeded(&sweep_key);
                 }
+                sweep
             }
             Err(error) => match policy {
                 RestartOrphanReconcileErrorPolicy::AbortOnFirstError => return Err(error),
                 RestartOrphanReconcileErrorPolicy::LogAndContinue => {
-                    tracing::error!(session_id, error = %error, "process-ledger restart kill reconciliation failed");
+                    if let Some(failure_count) = failures.note(Some(&sweep_key), &error.to_string()) {
+                        tracing::error!(session_id, failure_count, error = %error, "process-ledger restart kill reconciliation failed");
+                    }
                     report.session_errors.push(error.to_string());
                     continue;
                 }
             },
-        }
+        };
         let reclaim_result = reclaim
             .run_restart_orphan_session(
                 &candidate.resource_scope,
@@ -3446,11 +3576,30 @@ pub async fn reconcile_restart_orphans(
             )
             .await;
         match reclaim_result {
-            Ok(reclaim_report) => report.record(reclaim_report),
+            Ok(reclaim_report) => {
+                let mut causes = left_open_by_sweep(&sweep, &reclaim_report);
+                report.sweep_reclaim_errors.extend(causes.iter().cloned());
+                causes.extend(unfinished_reclaims(&reclaim_report));
+                if let Some(causes) = joined_causes(causes) {
+                    if let Some(failure_count) = failures.note(Some(&reclaim_key), &causes) {
+                        tracing::warn!(
+                            session_id,
+                            failure_count,
+                            error = %causes,
+                            "restart-orphan reclaim left processes open for a later pass"
+                        );
+                    }
+                } else {
+                    failures.succeeded(&reclaim_key);
+                }
+                report.record(reclaim_report);
+            }
             Err(error) => match policy {
                 RestartOrphanReconcileErrorPolicy::AbortOnFirstError => return Err(error),
                 RestartOrphanReconcileErrorPolicy::LogAndContinue => {
-                    tracing::error!(session_id, error = %error, "process-ledger restart reclaim failed");
+                    if let Some(failure_count) = failures.note(Some(&reclaim_key), &error.to_string()) {
+                        tracing::error!(session_id, failure_count, error = %error, "process-ledger restart reclaim failed");
+                    }
                     report.session_errors.push(error.to_string());
                 }
             },
@@ -3474,6 +3623,30 @@ pub async fn reconcile_restart_orphans_at_boot(
     .await
 }
 
+/// The periodic pass tolerates every error, because the long-running task must not end with it.
+async fn run_periodic_restart_pass(
+    reclaim: &ScopedReclaim,
+    stale_source: &dyn StaleSessionSource,
+    shutdown_rx: &watch::Receiver<bool>,
+    failures: &mut LastingFailures,
+) {
+    let cancelled = || *shutdown_rx.borrow();
+    let pass = reconcile_restart_orphans_again(
+        reclaim,
+        stale_source,
+        RestartOrphanReconcileErrorPolicy::LogAndContinue,
+        &cancelled,
+        failures,
+    )
+    .await;
+    if let Err(error) = pass {
+        if let Some(failure_count) = failures.note(None, &error.to_string()) {
+            tracing::error!(failure_count, error = %error, "periodic restart-orphan reclaim pass failed");
+        }
+    }
+}
+
+/// `Ok` only when every process that the sweep or the run after it took up has its STOP.
 async fn reconcile_and_reclaim_stale_session(
     reclaim: &ScopedReclaim,
     stale_source: &dyn StaleSessionSource,
@@ -3481,7 +3654,7 @@ async fn reconcile_and_reclaim_stale_session(
 ) -> Result<(), ProcessLedgerError> {
     let (owner_runtime_instance_id, owner_host_scope_id) =
         stale_source.require_runtime_owner_scope()?;
-    reclaim
+    let sweep = reclaim
         .reconcile_in_progress_for_stale_owner(
             &candidate.resource_scope,
             &candidate.session_id,
@@ -3490,7 +3663,7 @@ async fn reconcile_and_reclaim_stale_session(
             &candidate.authorized_process_uuids,
         )
         .await?;
-    reclaim
+    let report = reclaim
         .run_stale_owned_session(
             &candidate.resource_scope,
             &candidate.session_id,
@@ -3499,7 +3672,16 @@ async fn reconcile_and_reclaim_stale_session(
             &candidate.authorized_process_uuids,
         )
         .await?;
-    Ok(())
+    let mut causes = left_open_by_sweep(&sweep, &report);
+    causes.extend(unfinished_reclaims(&report));
+    if report.processes_reclaimed.is_empty() {
+        // Nothing took up again what the failed run of the sweep left.
+        causes.extend(sweep.reclaim_error);
+    }
+    match joined_causes(causes) {
+        Some(causes) => Err(ProcessLedgerError::Store(causes)),
+        None => Ok(()),
+    }
 }
 
 #[derive(Clone)]
@@ -3596,43 +3778,14 @@ fn spawn_managed_staleness_reclaim_task_internal(
         // MT-019 F6: one shared implementation for the boot pass and every
         // periodic pass. The task can only tolerate errors, never abort, so it
         // always uses LogAndContinue plus its shutdown watch as the hook.
-        let run_restart_reconcile = |shutdown_rx: &watch::Receiver<bool>| {
-            let cancelled = shutdown_rx.clone();
-            let reclaim = Arc::clone(&reclaim);
-            let stale_source = Arc::clone(&stale_source);
-            async move {
-                let report = reconcile_restart_orphans(
-                    reclaim.as_ref(),
-                    stale_source.as_ref(),
-                    RestartOrphanReconcileErrorPolicy::LogAndContinue,
-                    &move || *cancelled.borrow(),
-                )
-                .await;
-                match report {
-                    Ok(report) if report.processes_kill_failed > 0 => tracing::warn!(
-                        sessions_reconciled = report.sessions_reconciled,
-                        processes_reclaimed = report.processes_reclaimed,
-                        processes_kill_failed = report.processes_kill_failed,
-                        "periodic restart-orphan reclaim left un-reapable processes open for a later pass"
-                    ),
-                    Ok(_) => {}
-                    Err(error) => {
-                        tracing::error!(error = %error, "periodic restart-orphan reclaim pass failed")
-                    }
-                }
-            }
-        };
-
+        let mut restart_failures = LastingFailures::default();
         if run_restart_pass {
-            run_restart_reconcile(&shutdown_rx).await;
+            run_periodic_restart_pass(&reclaim, stale_source.as_ref(), &shutdown_rx, &mut restart_failures).await;
         }
 
         let mut interval = time::interval(config.scan_interval);
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut failures = LastingFailures::default();
-        let failure_key = |candidate: &StaleSessionProcessSet| {
-            format!("{} {:?}", candidate.session_id, candidate.resource_scope)
-        };
         loop {
             tokio::select! {
                 changed = shutdown_rx.changed() => {
@@ -3649,7 +3802,7 @@ fn spawn_managed_staleness_reclaim_task_internal(
                     // releases its loopback lease before process exit, a prior
                     // owner must be observed free twice at least one scan interval
                     // apart, and the claim itself excludes this instance's rows.
-                    run_restart_reconcile(&shutdown_rx).await;
+                    run_periodic_restart_pass(&reclaim, stale_source.as_ref(), &shutdown_rx, &mut restart_failures).await;
                     if *shutdown_rx.borrow() {
                         return;
                     }
@@ -3662,12 +3815,12 @@ fn spawn_managed_staleness_reclaim_task_internal(
                             continue;
                         }
                     };
-                    failures.scanned(&candidates.iter().map(failure_key).collect::<Vec<_>>());
+                    failures.scanned(&candidates.iter().map(candidate_key).collect::<Vec<_>>());
                     for candidate in candidates {
                         if *shutdown_rx.borrow() {
                             return;
                         }
-                        let key = failure_key(&candidate);
+                        let key = candidate_key(&candidate);
                         match reconcile_and_reclaim_stale_session(
                             reclaim.as_ref(),
                             stale_source.as_ref(),
@@ -3722,14 +3875,15 @@ impl Drop for ManagedStalenessReclaimTaskInner {
     }
 }
 
-/// The failures of the staleness passes that still last, by session; `None` is the scan itself.
+/// The failures of one kind of pass that still last, by session or by another key of the pass; `None`
+/// is the scan itself.
 #[derive(Default)]
-struct LastingFailures(HashMap<Option<String>, (String, u64)>);
+pub(crate) struct LastingFailures(HashMap<Option<String>, (String, u64)>);
 
 impl LastingFailures {
     /// Counts one failure. `Some(count)` when it must be logged: a new or changed error at once,
     /// the same error again only at every power-of-two repetition.
-    fn note(&mut self, session_id: Option<&str>, error: &str) -> Option<u64> {
+    pub(crate) fn note(&mut self, session_id: Option<&str>, error: &str) -> Option<u64> {
         let (known, count) = self.0.entry(session_id.map(str::to_owned)).or_default();
         if known != error {
             *known = error.to_owned();
@@ -3740,7 +3894,7 @@ impl LastingFailures {
     }
 
     /// The scan answered: its own failure is over, and so are those of sessions it no longer names.
-    fn scanned(&mut self, session_ids: &[String]) {
+    pub(crate) fn scanned(&mut self, session_ids: &[String]) {
         self.0.retain(|session_id, _| {
             session_id.as_ref().is_some_and(|session_id| session_ids.contains(session_id))
         });
@@ -3749,6 +3903,10 @@ impl LastingFailures {
     fn succeeded(&mut self, session_id: &str) {
         self.0.remove(&Some(session_id.to_owned()));
     }
+}
+
+fn candidate_key(candidate: &StaleSessionProcessSet) -> String {
+    format!("{} {:?}", candidate.session_id, candidate.resource_scope)
 }
 
 pub fn spawn_staleness_reclaim_task(
@@ -3843,6 +4001,11 @@ impl ReclaimResourceScope {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    };
+
     use super::*;
 
     #[test]
@@ -3886,6 +4049,501 @@ mod tests {
         let error = kill_operation_status_from(process_uuid, ProcessStatus::Orphaned)
             .expect_err("an unknown state is an error of the query");
         assert!(error.message().contains(&process_uuid.to_string()), "{error}");
+        assert!(error.is_unproven_end(), "an answer without a proof is no failed query");
+        assert!(!KillError::new("the adapter is unreachable").is_unproven_end());
+    }
+
+    /// One dead session with one process, and with a second one while `swept` holds it: its kill
+    /// operation is in progress. The flags decide whether the kill, the STOP, the in-process rows and
+    /// the scan fail.
+    struct OneSession {
+        candidate: StaleSessionProcessSet,
+        process: ScopedReclaimableProcess,
+        status: Result<ReclaimKillOperationStatus, KillError>,
+        swept: Mutex<Option<ScopedReclaimableProcess>>,
+        advanced: AtomicBool,
+        list_is_old: AtomicBool,
+        kill_fails: AtomicBool,
+        stop_fails: AtomicBool,
+        rows_fail: AtomicBool,
+        scan_fails: AtomicBool,
+    }
+
+    impl OneSession {
+        fn new(status: Result<ReclaimKillOperationStatus, KillError>, pending: bool) -> Arc<Self> {
+            let resource_scope = ReclaimResourceScope {
+                account_uuid: Uuid::now_v7(),
+                actor_uuid: Uuid::now_v7(),
+                session_uuid: Uuid::now_v7(),
+                workspace_id: "workspace-a".to_owned(),
+                access_space_uuid: Uuid::now_v7(),
+            };
+            let process_uuid = Uuid::now_v7();
+            Arc::new(Self {
+                candidate: StaleSessionProcessSet {
+                    resource_scope: resource_scope.clone(),
+                    session_id: "session-a".to_owned(),
+                    authorized_process_uuids: vec![process_uuid],
+                },
+                process: ScopedReclaimableProcess {
+                    resource_scope: resource_scope.clone(),
+                    process_uuid,
+                    os_pid: None,
+                    parent_session_id: Some("session-a".to_owned()),
+                    parent_process_id: None,
+                    sandbox_adapter_id: Some("sandbox-adapter-a".to_owned()),
+                    sandbox_internal_id: Some(process_uuid.to_string()),
+                    engine_kind: ProcessEngineKind::SandboxContainer,
+                    started_at: Utc::now(),
+                    model_artifact_sha256: None,
+                    work_profile_id: None,
+                    owner_role: "kernel_builder".to_owned(),
+                    owner_wp: None,
+                    role_id: None,
+                    wp_id: None,
+                    mt_id: None,
+                    runtime_owner: None,
+                    sandbox_capabilities_snapshot: serde_json::json!({}),
+                    metadata_jsonb: serde_json::json!({}),
+                    reclaim_claim: ReclaimClaim {
+                        resource_scope,
+                        claimant_uuid: Uuid::now_v7(),
+                        kill_operation_uuid: Uuid::now_v7(),
+                        generation: 1,
+                        claimed_at_unix_ms: 0,
+                        lease_expires_at_unix_ms: 0,
+                    },
+                    kill_succeeded_pending_stop: pending,
+                },
+                status,
+                swept: Mutex::new(None),
+                advanced: AtomicBool::new(false),
+                list_is_old: AtomicBool::new(false),
+                kill_fails: AtomicBool::new(false),
+                stop_fails: AtomicBool::new(false),
+                rows_fail: AtomicBool::new(false),
+                scan_fails: AtomicBool::new(false),
+            })
+        }
+
+        fn reclaim(self: &Arc<Self>) -> ScopedReclaim {
+            ScopedReclaim::new(Arc::clone(self), Arc::clone(self), Arc::clone(self))
+        }
+
+        /// Adds the second process, whose kill operation is in progress.
+        fn sweep_one(&self) -> Uuid {
+            let mut swept = self.process.clone();
+            swept.process_uuid = Uuid::now_v7();
+            swept.sandbox_internal_id = Some(swept.process_uuid.to_string());
+            swept.reclaim_claim.kill_operation_uuid = Uuid::now_v7();
+            swept.kill_succeeded_pending_stop = true;
+            let process_uuid = swept.process_uuid;
+            *self.swept.lock().unwrap() = Some(swept);
+            process_uuid
+        }
+
+        fn in_progress(&self) -> Vec<ReclaimKillOperationCandidate> {
+            self.swept
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|swept| ReclaimKillOperationCandidate::Operation {
+                    operation: ReclaimKillOperation {
+                        resource_scope: swept.resource_scope.clone(),
+                        process_uuid: swept.process_uuid,
+                        kill_operation_uuid: swept.reclaim_claim.kill_operation_uuid,
+                    },
+                })
+                .collect()
+        }
+
+        /// Like the store: a claim takes the whole authorized set or nothing. An operation in progress
+        /// keeps its lease, and after a STOP the authorized set of the same pass is too large.
+        fn claim(&self) -> Vec<ScopedReclaimableProcess> {
+            let mut swept = self.swept.lock().unwrap();
+            if swept.is_some() && !self.advanced.load(Ordering::SeqCst) {
+                return Vec::new();
+            }
+            if let Some(swept) = swept.take() {
+                self.list_is_old.store(true, Ordering::SeqCst);
+                return vec![swept, self.process.clone()];
+            }
+            if self.list_is_old.swap(false, Ordering::SeqCst) {
+                return Vec::new();
+            }
+            vec![self.process.clone()]
+        }
+    }
+
+    #[async_trait]
+    impl ScopedReclaimProcessStore for OneSession {
+        async fn active_processes_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+        ) -> Result<Vec<ScopedReclaimableProcess>, ProcessLedgerError> {
+            unreachable!("neither pass claims a whole session")
+        }
+
+        async fn active_process_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _process_uuid: Uuid,
+        ) -> Result<Option<ScopedReclaimableProcess>, ProcessLedgerError> {
+            unreachable!("neither pass claims a single process")
+        }
+
+        async fn active_owned_process(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _process_uuid: Uuid,
+            _owner_runtime_instance_id: Uuid,
+        ) -> Result<Option<ScopedReclaimableProcess>, ProcessLedgerError> {
+            unreachable!("neither pass claims a single process")
+        }
+
+        async fn active_foreign_owner_processes_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _excluded_owner_runtime_instance_id: Uuid,
+            _authorized_process_uuids: &[Uuid],
+        ) -> Result<Vec<ScopedReclaimableProcess>, ProcessLedgerError> {
+            Ok(self.claim())
+        }
+
+        async fn active_stale_owned_processes_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _owner_runtime_instance_id: Uuid,
+            _owner_host_scope_id: &str,
+            _authorized_process_uuids: &[Uuid],
+        ) -> Result<Vec<ScopedReclaimableProcess>, ProcessLedgerError> {
+            Ok(self.claim())
+        }
+
+        async fn renew_reclaim_claim(
+            &self,
+            _process: &ScopedReclaimableProcess,
+            claim: &ReclaimClaim,
+        ) -> Result<ReclaimClaim, ProcessLedgerError> {
+            Ok(claim.clone())
+        }
+
+        async fn mark_reclaim_kill_started(
+            &self,
+            _process: &ScopedReclaimableProcess,
+            _claim: &ReclaimClaim,
+        ) -> Result<(), ProcessLedgerError> {
+            Ok(())
+        }
+
+        async fn mark_reclaim_kill_succeeded(
+            &self,
+            _process: &ScopedReclaimableProcess,
+            _stop: &ProcessStop,
+            _claim: &ReclaimClaim,
+        ) -> Result<(), ProcessLedgerError> {
+            Ok(())
+        }
+
+        async fn release_reclaim_claim(
+            &self,
+            _process: &ScopedReclaimableProcess,
+            _claim: &ReclaimClaim,
+        ) -> Result<(), ProcessLedgerError> {
+            Ok(())
+        }
+
+        async fn resolve_reclaim_kill_operation(
+            &self,
+            _process: &ScopedReclaimableProcess,
+            _authorized_process_uuids: &[Uuid],
+            _excluded_owner_runtime_instance_id: Option<Uuid>,
+            _status: ReclaimKillOperationStatus,
+        ) -> Result<(), ProcessLedgerError> {
+            self.advanced.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn in_progress_kill_operations_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _excluded_owner_runtime_instance_id: Uuid,
+            _authorized_process_uuids: &[Uuid],
+            _limit: usize,
+        ) -> Result<Vec<ReclaimKillOperationCandidate>, ProcessLedgerError> {
+            Ok(self.in_progress())
+        }
+
+        async fn in_progress_kill_operations_for_stale_owner(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _owner_runtime_instance_id: Uuid,
+            _owner_host_scope_id: &str,
+            _authorized_process_uuids: &[Uuid],
+            _limit: usize,
+        ) -> Result<Vec<ReclaimKillOperationCandidate>, ProcessLedgerError> {
+            Ok(self.in_progress())
+        }
+
+        async fn claimed_recovery_process_for_session(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _excluded_owner_runtime_instance_id: Uuid,
+            _authorized_process_uuids: &[Uuid],
+            _process_uuid: Uuid,
+            _kill_operation_uuid: Uuid,
+        ) -> Result<Option<ScopedReclaimableProcess>, ProcessLedgerError> {
+            Ok(self.swept.lock().unwrap().clone())
+        }
+
+        async fn claimed_recovery_process_for_stale_owner(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _session_id: &str,
+            _owner_runtime_instance_id: Uuid,
+            _owner_host_scope_id: &str,
+            _authorized_process_uuids: &[Uuid],
+            _process_uuid: Uuid,
+            _kill_operation_uuid: Uuid,
+        ) -> Result<Option<ScopedReclaimableProcess>, ProcessLedgerError> {
+            Ok(self.swept.lock().unwrap().clone())
+        }
+    }
+
+    #[async_trait]
+    impl ScopedSandboxKill for OneSession {
+        async fn kill(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _process_uuid: Uuid,
+            _kill_operation_uuid: Uuid,
+        ) -> Result<(), KillError> {
+            if self.kill_fails.load(Ordering::SeqCst) {
+                return Err(KillError::new("kill refused"));
+            }
+            Ok(())
+        }
+
+        async fn kill_operation_status(
+            &self,
+            _resource_scope: &ReclaimResourceScope,
+            _process_uuid: Uuid,
+            _kill_operation_uuid: Uuid,
+        ) -> Result<ReclaimKillOperationStatus, KillError> {
+            self.status.clone()
+        }
+    }
+
+    struct OneStop {
+        fails: bool,
+    }
+
+    #[async_trait]
+    impl ScopedReclaimStopReservation for OneStop {
+        async fn persist(
+            self: Box<Self>,
+            _stop: ProcessStop,
+            _timeout: Duration,
+        ) -> Result<(), ProcessLedgerError> {
+            if self.fails {
+                return Err(ProcessLedgerError::Store("STOP refused".to_owned()));
+            }
+            Ok(())
+        }
+    }
+
+    impl ScopedReclaimStopWriter for OneSession {
+        fn reserve_reclaim_stop(
+            &self,
+        ) -> Result<Box<dyn ScopedReclaimStopReservation>, ProcessLedgerError> {
+            Ok(Box::new(OneStop {
+                fails: self.stop_fails.load(Ordering::SeqCst),
+            }))
+        }
+    }
+
+    #[async_trait]
+    impl StaleSessionSource for OneSession {
+        async fn stale_sessions(&self, _ttl: Duration) -> Result<Vec<String>, ProcessLedgerError> {
+            Ok(Vec::new())
+        }
+
+        async fn restart_session_process_sets(
+            &self,
+        ) -> Result<Vec<StaleSessionProcessSet>, ProcessLedgerError> {
+            if self.scan_fails.load(Ordering::SeqCst) {
+                return Err(ProcessLedgerError::Store("scan refused".to_owned()));
+            }
+            Ok(vec![self.candidate.clone()])
+        }
+
+        async fn close_ended_in_process_rows(
+            &self,
+            _cancelled: &(dyn Fn() -> bool + Send + Sync),
+        ) -> Result<EndedInProcessRows, ProcessLedgerError> {
+            let mut rows = EndedInProcessRows::default();
+            if self.rows_fail.load(Ordering::SeqCst) {
+                rows.row_errors.push("row refused".to_owned());
+            }
+            Ok(rows)
+        }
+
+        fn self_runtime_instance_id(&self) -> Option<Uuid> {
+            Some(self.process.reclaim_claim.claimant_uuid)
+        }
+
+        fn self_runtime_owner_scope(&self) -> Option<(Uuid, String)> {
+            Some((self.process.reclaim_claim.claimant_uuid, "host-a".to_owned()))
+        }
+    }
+
+    /// A stale session whose process is still open, or was killed without its STOP, is a failure.
+    #[tokio::test]
+    async fn mt172_a_stale_session_succeeds_only_when_every_process_has_its_stop() {
+        type Status = Result<ReclaimKillOperationStatus, KillError>;
+        let proven: Status = Ok(ReclaimKillOperationStatus::Succeeded);
+        let unproven: Status = Err(KillError::unproven_end("neither running nor ended"));
+        for (status, pending, kill_fails, stop_fails, expected) in [
+            (proven.clone(), false, false, false, None),
+            (proven.clone(), false, true, false, Some("kill refused")),
+            (proven.clone(), false, false, true, Some("STOP refused")),
+            (proven, true, false, true, Some("STOP refused")),
+            (unproven, true, false, false, Some("neither running nor ended")),
+        ] {
+            let session = OneSession::new(status, pending);
+            session.kill_fails.store(kill_fails, Ordering::SeqCst);
+            session.stop_fails.store(stop_fails, Ordering::SeqCst);
+            let result = reconcile_and_reclaim_stale_session(
+                &session.reclaim(),
+                session.as_ref(),
+                &session.candidate,
+            )
+            .await;
+            match expected {
+                None => assert!(result.is_ok(), "{result:?}"),
+                Some(cause) => {
+                    let error = result.expect_err(cause).to_string();
+                    assert!(error.contains(cause), "{error}");
+                    assert!(error.contains(&session.process.process_uuid.to_string()), "{error}");
+                }
+            }
+        }
+    }
+
+    /// The sweep writes the STOP of one process and the kill of the other fails, or the sweep cannot
+    /// advance. The run after it then claims nothing. Neither pass may call that a success.
+    #[tokio::test]
+    async fn mt172_a_process_left_open_by_the_sweep_is_a_failure_of_its_pass() {
+        type Status = Result<ReclaimKillOperationStatus, KillError>;
+        let succeeded: Status = Ok(ReclaimKillOperationStatus::Succeeded);
+        let open: Status = Ok(ReclaimKillOperationStatus::Unknown);
+        let refused: Status = Err(KillError::new("adapter unreachable"));
+        for (status, kill_fails, expected) in [
+            (succeeded.clone(), false, None),
+            (succeeded, true, Some("kill refused")),
+            (open, false, Some("its kill operation is unknown")),
+            (refused, false, Some("adapter unreachable")),
+        ] {
+            let new_session = || {
+                let session = OneSession::new(status.clone(), false);
+                session.kill_fails.store(kill_fails, Ordering::SeqCst);
+                let swept = session.sweep_one();
+                let left_open = if kill_fails { session.process.process_uuid } else { swept };
+                (session, left_open.to_string())
+            };
+
+            let (session, left_open) = new_session();
+            let stale = reconcile_and_reclaim_stale_session(
+                &session.reclaim(),
+                session.as_ref(),
+                &session.candidate,
+            )
+            .await;
+            match expected {
+                None => assert!(stale.is_ok(), "{stale:?}"),
+                Some(cause) => {
+                    let error = stale.expect_err(cause).to_string();
+                    assert!(error.contains(cause) && error.contains(&left_open), "{error}");
+                }
+            }
+
+            let (session, left_open) = new_session();
+            let mut failures = LastingFailures::default();
+            let report = reconcile_restart_orphans_again(
+                &session.reclaim(),
+                session.as_ref(),
+                RestartOrphanReconcileErrorPolicy::AbortOnFirstError,
+                &|| false,
+                &mut failures,
+            )
+            .await
+            .expect("an open process does not end the pass");
+            let key = Some(format!("reclaim {}", candidate_key(&session.candidate)));
+            match expected {
+                None => {
+                    assert!(report.sweep_reclaim_errors.is_empty(), "{report:?}");
+                    assert!(failures.0.is_empty());
+                }
+                Some(cause) => {
+                    assert_eq!(report.sweep_reclaim_errors.len(), 1, "{report:?}");
+                    let error = &report.sweep_reclaim_errors[0];
+                    assert!(error.contains(cause) && error.contains(&left_open), "{error}");
+                    assert_eq!(failures.0.get(&key).map(|(_, count)| *count), Some(1));
+                }
+            }
+            if kill_fails {
+                // The next pass has a new list and claims the open process. Its failure is the same.
+                let shutdown_rx = watch::channel(false).1;
+                run_periodic_restart_pass(&session.reclaim(), session.as_ref(), &shutdown_rx, &mut failures)
+                    .await;
+                assert_eq!(failures.0.get(&key).map(|(_, count)| *count), Some(2));
+            }
+        }
+    }
+
+    /// The passes of the periodic task share one count, so a lasting error is logged at powers of two.
+    #[tokio::test]
+    async fn mt172_the_restart_passes_count_a_lasting_failure_until_it_is_over() {
+        let session = OneSession::new(Ok(ReclaimKillOperationStatus::Succeeded), false);
+        let reclaim = session.reclaim();
+        let (_shutdown, shutdown_rx) = watch::channel(false);
+        let mut failures = LastingFailures::default();
+        let counts = |failures: &LastingFailures| {
+            let mut counts: Vec<(Option<String>, u64)> =
+                failures.0.iter().map(|(key, (_, count))| (key.clone(), *count)).collect();
+            counts.sort();
+            counts
+        };
+        let rows = Some("in-process rows".to_owned());
+        let process = Some(format!("reclaim {}", candidate_key(&session.candidate)));
+
+        session.kill_fails.store(true, Ordering::SeqCst);
+        session.rows_fail.store(true, Ordering::SeqCst);
+        for pass in 1..=3 {
+            run_periodic_restart_pass(&reclaim, session.as_ref(), &shutdown_rx, &mut failures).await;
+            assert_eq!(counts(&failures), [(rows.clone(), pass), (process.clone(), pass)]);
+        }
+        session.scan_fails.store(true, Ordering::SeqCst);
+        run_periodic_restart_pass(&reclaim, session.as_ref(), &shutdown_rx, &mut failures).await;
+        assert_eq!(
+            counts(&failures),
+            [(None, 1), (rows.clone(), 3), (process.clone(), 3)],
+            "a failed scan ends no other failure"
+        );
+        session.scan_fails.store(false, Ordering::SeqCst);
+        session.rows_fail.store(false, Ordering::SeqCst);
+        run_periodic_restart_pass(&reclaim, session.as_ref(), &shutdown_rx, &mut failures).await;
+        assert_eq!(counts(&failures), [(process, 4)]);
+        session.kill_fails.store(false, Ordering::SeqCst);
+        run_periodic_restart_pass(&reclaim, session.as_ref(), &shutdown_rx, &mut failures).await;
+        assert!(failures.0.is_empty(), "every failure is over");
     }
 
     #[test]

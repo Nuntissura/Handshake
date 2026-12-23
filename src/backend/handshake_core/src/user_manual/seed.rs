@@ -4638,8 +4638,9 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  confirms the end and lets the retry persist STOP. After `in_progress` or `failed` the \
                  retry kills again under the same `kill_operation_uuid`, and without a successful kill \
                  it writes no STOP. After `not_started` or `unknown` it writes no STOP either, and the \
-                 row waits for a later pass. When the question itself fails, the recorded kill stands \
-                 and STOP is persisted without killing again. Stale \
+                 row waits for a later pass, and so it does after an answer that proves neither that the \
+                 process runs nor that it ended. Only when the question itself fails, the recorded kill \
+                 stands and STOP is persisted without killing again. Stale \
                  claimant tokens cannot renew, release, or finalize a newer claim. Before kill, the \
                  claimant durably enters `reclaim_kill_in_progress` and renews its lease while the kill \
                  runs; no other backend takes the row during that lease. When the lease has run out, \

@@ -1375,7 +1375,7 @@ allocator
 /// Answers for a process that runs until a kill succeeds. `status` is `None` when the
 /// adapter cannot tell.
 struct AskedAgainKill {
-    status: Mutex<Option<ReclaimKillOperationStatus>>,
+    status: Mutex<Result<ReclaimKillOperationStatus, KillError>>,
     kill_succeeds: Mutex<bool>,
     kills: Mutex<Vec<Uuid>>,
 }
@@ -1392,7 +1392,7 @@ impl ScopedSandboxKill for AskedAgainKill {
         if !*self.kill_succeeds.lock().unwrap() {
             return Err(KillError::new("injected kill failure"));
         }
-        *self.status.lock().unwrap() = Some(ReclaimKillOperationStatus::Succeeded);
+        *self.status.lock().unwrap() = Ok(ReclaimKillOperationStatus::Succeeded);
         Ok(())
     }
 
@@ -1402,36 +1402,36 @@ impl ScopedSandboxKill for AskedAgainKill {
         _process_uuid: Uuid,
         _kill_operation_uuid: Uuid,
     ) -> Result<ReclaimKillOperationStatus, KillError> {
-        self.status
-            .lock()
-            .unwrap()
-            .ok_or_else(|| KillError::new("the adapter cannot tell"))
+        self.status.lock().unwrap().clone()
     }
 }
 
 /// An older build recorded a kill as succeeded although the adapter had proven nothing. Such a
 /// row gets no STOP until its end is proven. A process that runs, or whose state is no end, is killed
-/// first, under the same kill operation. Without a new answer the recorded kill stands.
+/// first, under the same kill operation. An answer that proves nothing again leaves the row pending.
+/// When the query fails, the recorded kill stands.
 #[tokio::test]
 async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_first() {
     let fixture = SurrealFixture::open().await;
     let session_id = "SR-PROCESS-LEDGER-TEST";
     for (status, expected_kills) in [
-        (Some(ReclaimKillOperationStatus::InProgress), 2),
-        (Some(ReclaimKillOperationStatus::Failed), 2),
-        (Some(ReclaimKillOperationStatus::NotStarted), 0),
-        (Some(ReclaimKillOperationStatus::Unknown), 0),
-        (Some(ReclaimKillOperationStatus::Succeeded), 0),
-        (None, 0),
+        (Ok(ReclaimKillOperationStatus::InProgress), 2),
+        (Ok(ReclaimKillOperationStatus::Failed), 2),
+        (Ok(ReclaimKillOperationStatus::NotStarted), 0),
+        (Ok(ReclaimKillOperationStatus::Unknown), 0),
+        (Ok(ReclaimKillOperationStatus::Succeeded), 0),
+        (Err(KillError::unproven_end("neither running nor ended")), 0),
+        (Err(KillError::new("the adapter cannot tell")), 0),
     ] {
-        let refusal = match status {
-            Some(ReclaimKillOperationStatus::InProgress | ReclaimKillOperationStatus::Failed) => {
+        let refusal = match &status {
+            Ok(ReclaimKillOperationStatus::InProgress | ReclaimKillOperationStatus::Failed) => {
                 Some("injected kill failure")
             }
-            Some(ReclaimKillOperationStatus::NotStarted | ReclaimKillOperationStatus::Unknown) => {
+            Ok(ReclaimKillOperationStatus::NotStarted | ReclaimKillOperationStatus::Unknown) => {
                 Some("did not confirm the recorded kill")
             }
-            Some(ReclaimKillOperationStatus::Succeeded) | None => None,
+            Err(error) if error.is_unproven_end() => Some("neither running nor ended"),
+            Ok(ReclaimKillOperationStatus::Succeeded) | Err(_) => None,
         };
         let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004")
             .with_sandbox_adapter_id("sandbox-adapter-pending")
@@ -1467,7 +1467,7 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
             LedgerBatcherConfig::default(),
         );
         let killer = Arc::new(AskedAgainKill {
-            status: Mutex::new(status),
+            status: Mutex::new(status.clone()),
             kill_succeeds: Mutex::new(false),
             kills: Mutex::new(Vec::new()),
         });
@@ -1494,7 +1494,7 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
             assert_eq!(row.stop_reason.as_deref(), Some("kill_succeeded_pending_stop"));
             if expected_kills == 0 {
                 // The process is gone meanwhile and the adapter proves it.
-                *killer.status.lock().unwrap() = Some(ReclaimKillOperationStatus::Succeeded);
+                *killer.status.lock().unwrap() = Ok(ReclaimKillOperationStatus::Succeeded);
             }
         }
         *killer.kill_succeeds.lock().unwrap() = true;
