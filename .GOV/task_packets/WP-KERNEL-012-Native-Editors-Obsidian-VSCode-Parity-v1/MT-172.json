@@ -65590,5 +65590,19 @@
       "1f and 'asks for changes' prove something only if the 1e lines are SAME"
     ],
     "contradiction_being_settled": "whether a watcher that is registered but not adopted counts as an open row at the end of a backend run; abdb3223ddf00424f answers with file and line in d2-c2"
+  },
+  "host_lead_20261223_limits_of_a_job": {
+    "recorded_at_utc": "2026-12-23T14:40:29.987748+00:00",
+    "corrects": "the second form in host_lead_20261223_resume_of_a_job and the wording of host_lead_20261223_path_exception_workflows: the pause IS counted, because the specification calls max_duration_ms the wall-clock time of the entire job",
+    "specification": "v02.231, 02-system-architecture.md 12184 and 12603 to 12613: at the limit of time or of rounds the job stops for a human decision, continue or abort",
+    "fault": "continue does nothing, every resume meets the same limit again",
+    "decision": "both limits: when a person resumes a paused job whose time or rounds are used up, that resume is the continue, and one new span of the same size begins at that moment; optional fields in the progress file, older files go on as before",
+    "limits": [
+      "only the resume of a signed-in person opens a new span, never an automatic one",
+      "a job that is not used up gets nothing new",
+      "abort has no route today; named, not built here"
+    ],
+    "specification_changed": false,
+    "file": "workflows.rs, within the purpose of the recorded exception"
   }
 }
