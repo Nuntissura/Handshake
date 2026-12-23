@@ -54445,5 +54445,52 @@
       "164: the expectation changes from IntegrityViolation to NotFound",
       "164: incomplete attribution of a stored run row is no longer tested in this harness; the refusal of the database to strip it is"
     ]
+  },
+  "host_lead_20261223_damaged_receipts_are_a_loss": {
+    "recorded_at_utc": "2026-12-23T07:29:28.055994+00:00",
+    "by": "a2539380c15b9591e",
+    "basis": "source reading only",
+    "proof": "98efa4d0 storage/surreal/model_lane.rs 3410-3460 validate_event_link, called for every listed row in swarm_orchestration/model_lane.rs 4210, 4219, 4229, 4302, 4312, 5811",
+    "finding": "98efa4d0 refused a damaged receipt of every kind and a missing receipt whose row remained; today row and receipt are hidden together",
+    "judgement": "loss, blocks; repaired by 165 and 166",
+    "166": {
+      "sha256": "3154fc2b3036ec876d4676b3bb76dd1e5932cd1510a9ae85e92e7f41f10da731",
+      "changed_definition": "TABLE model_lane_authority, first branch of the select rule only",
+      "pins": "new INFO hash of ROUTING_SUCCESSOR_PRODUCTION_INFO; the production start fails until the pin is set",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a7712e22ec5e7484e"
+      ],
+      "state": "not reviewed, not compiled, not run",
+      "probe": "14, being written, not released"
+    },
+    "limits": [
+      "a row and its receipt that both lost their scope or were both removed",
+      "one more authorization, audit row and query per read, cost not measured",
+      "a document right withdrawn between the two reads can refuse one read"
+    ]
+  },
+  "host_lead_20261223_reviews_sixty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T07:29:28.055994+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "161": "GO",
+      "162-v2": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "161"
+    ],
+    "open": {
+      "162-v3": "texts"
+    },
+    "169-v2": {
+      "sha256": "9b6c9a59ef0b687ec4e9ad672763f83ce1693a358ad9fd6974da31ac9343f144",
+      "place": "block_briefly in storage/mod.rs, no new file and no new exception",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "af19d44964f4edc04"
+      ],
+      "limit": "tasks that want the mutex of sessions or generations block their worker threads meanwhile, as at 98efa4d0"
+    }
   }
 }
