@@ -62811,5 +62811,22 @@
     "same_backend_reattach_after_failure": "refused",
     "link_report_and_run": "as decided for 4.10",
     "parts_e_and_h2": "wait for the Operator"
+  },
+  "operator_direction_20261223_finish_and_usable_app": {
+    "recorded_at_utc": "2026-12-23T12:52:30.910340+00:00",
+    "operator_verbatim": "dont show me the list i dont care i want wp kernel 012 to finish and i want my app working so i can use it and expand it wbhite planned work. you are single handedly holding everything back",
+    "effect": [
+      "speed to a finished MT-172 and to an app that can be used goes before completeness of tables and checks",
+      "the shortest way to a trial copy of the present native app is read by af19d44964f4edc04; nothing is built or started for it yet"
+    ],
+    "promise": "tell the Operator plainly what still stands between now and a usable app"
+  },
+  "host_lead_20261223_n5_v2_go_both_252c_rights": {
+    "recorded_at_utc": "2026-12-23T12:52:30.910340+00:00",
+    "n5_v2": "GO of a7712e22ec5e7484e and af19d44964f4edc04",
+    "252c": "GO of af19d44964f4edc04 for the rights side; code side with a7712e22ec5e7484e",
+    "low": [
+      "a busy authority lock gives 503 for a foreign watcher and 403 for an unknown one; needs the random id; not new"
+    ]
   }
 }
