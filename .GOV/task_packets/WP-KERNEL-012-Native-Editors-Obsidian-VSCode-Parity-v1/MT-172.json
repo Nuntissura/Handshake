@@ -44247,5 +44247,26 @@
       "after 43 the console tests that connect need a real store, so they leave the merged step without a store",
       "41 must watch surreal_concurrent_reclaim_claims_each_row_once, which writes four STARTs without a scope"
     ]
+  },
+  "host_lead_20261223_two_record_corrections": {
+    "recorded_at_utc": "2026-12-23T01:28:09.223979+00:00",
+    "corrects": [
+      "host_lead_20261223_log_route_open_to_web_pages",
+      "host_lead_20261222_authority_stage_retry_limit"
+    ],
+    "found_by": "aae5c5a0251ecda21 while preparing draft 5 of the Operator list",
+    "C1": "The CORS setting stands in backend_runtime/mod.rs, which IS in both path lists of MT-172; the statement that it is outside its paths is withdrawn. By git the setting dates from 5ee3e14b, 2025-12-07, so it is not MT-172's change. It stays an open whole-WP condition: a repair depends on whether the old desktop app must keep working, which is the Operator's decision.",
+    "C2": "34fb6f34 was called 'before MT-172' for the authority stage retry limit and MT-172's own work for the startup, local start and open route findings. One measure applies: it counts as MT-172's own work where MT-172's record describes the change or an AC1 protection is broken; otherwise the final validator settles it.",
+    "consequence": "Three points set aside are judged again: a validator or operator stage that cannot be requested again after its source lane ended (10c), single-run cloud consent (9b), and the refused replay of start and stop reports (26). Until then none of them counts as decided.",
+    "procedure": "Facts by aae5c5a0251ecda21, judgement by a6b0cac3c7533c6be, who wrote none of them; the host decides afterwards."
+  },
+  "host_lead_20261223_operator_list_draft_5": {
+    "recorded_at_utc": "2026-12-23T01:28:09.223979+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-5.txt",
+    "sha256": "8d115378f4aaf1d75f922c7d5d29748d0f0e67813a35e364eb8636571e2750f9",
+    "author": "aae5c5a0251ecda21",
+    "state": "Prepared, not final; final version after the last commit under a new name.",
+    "result": "88 files outside the first path list in the source and one more in patch 45; 55 with at least one change without an approval on record. 29 points without a repair, plus known reds, comments and two questions.",
+    "native_selection": "By reading, choosing a model in the native operator chat is always refused, because the request lacks run_id and the pane accepts a choice only after the server's answer. Owner MT-212 proposed."
   }
 }
