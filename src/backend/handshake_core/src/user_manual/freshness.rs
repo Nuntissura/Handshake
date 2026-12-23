@@ -103,13 +103,24 @@ pub async fn check_freshness(db: &SurrealDatabase) -> StorageResult<FreshnessRep
 
     // 1) Version metadata.
     match store.get_version(USER_MANUAL_VERSION).await? {
-        Some(row) if row.seed_content_hash == seed_hash => {}
+        Some(row)
+            if row.seed_content_hash == seed_hash
+                && row.page_count == corpus.pages.len() as i32
+                && row.tool_count == corpus.tools.len() as i32
+                && row.feature_count == corpus.features.len() as i32 => {}
         Some(row) => verdicts.push(FreshnessVerdict {
             kind: FreshnessVerdictKind::UnseededVersion,
             subject: USER_MANUAL_VERSION.to_string(),
             detail: format!(
-                "stored seed hash {} != compiled-in corpus hash {} — run POST /usermanual/resync",
-                row.seed_content_hash, seed_hash
+                "stored version metadata differs from the compiled-in corpus: hash {}/{}, pages {}/{}, tools {}/{}, features {}/{} — run POST /usermanual/resync",
+                row.seed_content_hash,
+                seed_hash,
+                row.page_count,
+                corpus.pages.len(),
+                row.tool_count,
+                corpus.tools.len(),
+                row.feature_count,
+                corpus.features.len(),
             ),
         }),
         None => verdicts.push(FreshnessVerdict {

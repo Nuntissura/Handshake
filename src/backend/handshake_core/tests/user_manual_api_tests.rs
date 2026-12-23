@@ -1896,6 +1896,175 @@ async fn mt205_projection_renders_readable_navigable_html_proof(backend: &Manual
     assert!(orphans.is_empty(), "orphan manual pages: {orphans:?}");
 }
 
+/// Metadata-only drift in the same manual version must not hide behind clean
+/// page/tool/feature rows. Governed resync rewrites the version authority row.
+#[tokio::test]
+async fn metadata_only_same_version_drift_is_stale_and_resync_heals_it() {
+    with_manual_store(|backend| {
+        Box::pin(metadata_only_same_version_drift_is_stale_and_resync_heals_it_proof(backend))
+    })
+    .await;
+}
+
+async fn metadata_only_same_version_drift_is_stale_and_resync_heals_it_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
+    let store = UserManualStore::new(&fx.backend.db);
+    let original_row = store
+        .get_version(USER_MANUAL_VERSION)
+        .await
+        .expect("read original UserManual version metadata")
+        .expect("active UserManual version exists");
+    let original = (
+        original_row.seed_content_hash.clone(),
+        original_row.page_count,
+        original_row.tool_count,
+        original_row.feature_count,
+    );
+
+    store
+        .record_version(
+            USER_MANUAL_VERSION,
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            original_row.page_count,
+            original_row.tool_count,
+            original_row.feature_count,
+            original_row.ledger_event_id.as_deref(),
+            &original_row.note,
+        )
+        .await
+        .expect("tamper only UserManual version hash metadata");
+
+    let stale: Value = fx
+        .http
+        .get(format!("{}/usermanual/freshness", fx.base))
+        .send()
+        .await
+        .expect("metadata freshness request")
+        .json()
+        .await
+        .expect("metadata freshness json");
+    assert_eq!(stale["report"]["fresh"], false);
+    assert!(
+        stale["report"]["verdicts"]
+            .as_array()
+            .expect("freshness verdicts")
+            .iter()
+            .any(|verdict| verdict["subject"] == USER_MANUAL_VERSION),
+        "hash-only metadata drift must identify the active UserManual version"
+    );
+
+    let resync = fx
+        .http
+        .post(format!("{}/usermanual/resync", fx.base))
+        .header("x-hsk-actor-kind", "local_model")
+        .send()
+        .await
+        .expect("governed metadata resync");
+    assert_eq!(resync.status(), 200);
+
+    let healed: Value = fx
+        .http
+        .get(format!("{}/usermanual/freshness", fx.base))
+        .send()
+        .await
+        .expect("healed metadata freshness request")
+        .json()
+        .await
+        .expect("healed metadata freshness json");
+    assert_eq!(healed["report"]["fresh"], true);
+
+    let healed_row = store
+        .get_version(USER_MANUAL_VERSION)
+        .await
+        .expect("read healed UserManual version metadata")
+        .expect("healed UserManual version exists");
+    store
+        .record_version(
+            USER_MANUAL_VERSION,
+            &healed_row.seed_content_hash,
+            healed_row.page_count + 1,
+            healed_row.tool_count + 1,
+            healed_row.feature_count + 1,
+            healed_row.ledger_event_id.as_deref(),
+            &healed_row.note,
+        )
+        .await
+        .expect("tamper only UserManual version count metadata");
+
+    let count_stale: Value = fx
+        .http
+        .get(format!("{}/usermanual/freshness", fx.base))
+        .send()
+        .await
+        .expect("count metadata freshness request")
+        .json()
+        .await
+        .expect("count metadata freshness json");
+    assert_eq!(count_stale["report"]["fresh"], false);
+    assert!(
+        count_stale["report"]["verdicts"]
+            .as_array()
+            .expect("count freshness verdicts")
+            .iter()
+            .any(|verdict| verdict["subject"] == USER_MANUAL_VERSION),
+        "count-only metadata drift must identify the active UserManual version"
+    );
+    let expected_counts = format!(
+        "pages {}/{}, tools {}/{}, features {}/{}",
+        original.1 + 1,
+        original.1,
+        original.2 + 1,
+        original.2,
+        original.3 + 1,
+        original.3
+    );
+    assert!(
+        count_stale["report"]["verdicts"]
+            .as_array()
+            .expect("count freshness verdicts")
+            .iter()
+            .any(|verdict| verdict["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains(&expected_counts))),
+        "the verdict must name the stored and the expected counts: {expected_counts}"
+    );
+
+    let count_resync = fx
+        .http
+        .post(format!("{}/usermanual/resync", fx.base))
+        .header("x-hsk-actor-kind", "local_model")
+        .send()
+        .await
+        .expect("governed count metadata resync");
+    assert_eq!(count_resync.status(), 200);
+
+    let count_healed: Value = fx
+        .http
+        .get(format!("{}/usermanual/freshness", fx.base))
+        .send()
+        .await
+        .expect("healed count metadata freshness request")
+        .json()
+        .await
+        .expect("healed count metadata freshness json");
+    assert_eq!(count_healed["report"]["fresh"], true);
+
+    let repaired_row = store
+        .get_version(USER_MANUAL_VERSION)
+        .await
+        .expect("read repaired UserManual version metadata")
+        .expect("repaired UserManual version exists");
+    let repaired = (
+        repaired_row.seed_content_hash,
+        repaired_row.page_count,
+        repaired_row.tool_count,
+        repaired_row.feature_count,
+    );
+    assert_eq!(repaired, original);
+}
+
 /// Resync permission gate: unauthenticated/cloud_model/validator are DENIED
 /// with stable reasons; unknown tokens are 400; local_model succeeds.
 #[tokio::test]

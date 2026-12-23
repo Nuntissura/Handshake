@@ -9891,8 +9891,8 @@ pub async fn seeded_page_content_hash(
 
 /// Seed (or re-sync) the UserManual corpus into embedded SurrealDB. Idempotent: rows
 /// short-circuit on content hash; receipts are appended only for changed
-/// pages plus one summary receipt when anything changed. Always records the
-/// `user_manual_versions` row.
+/// pages plus one summary receipt when anything changed. Also rewrites a
+/// `user_manual_versions` row whose hash or counts differ from the corpus.
 pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     let store = UserManualStore::new(db);
     let corpus = seed_corpus();
@@ -9935,7 +9935,16 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     }
 
     let anything_changed = pages_changed + tools_changed + features_changed + aliases_changed > 0;
-    let version_receipt = if anything_changed || existing_version.is_none() {
+    let version_metadata_changed = existing_version.as_ref().is_some_and(|row| {
+        row.seed_content_hash != seed_hash
+            || row.page_count != corpus.pages.len() as i32
+            || row.tool_count != corpus.tools.len() as i32
+            || row.feature_count != corpus.features.len() as i32
+    });
+    let version_receipt = if anything_changed
+        || existing_version.is_none()
+        || version_metadata_changed
+    {
         Some(
             store
                 .record_version_with_receipt(
