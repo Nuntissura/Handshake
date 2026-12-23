@@ -61675,5 +61675,36 @@
     "not_to_use": "234i-login-reads-by-index.patch",
     "before_acceptance": "probe 20 measures the old and new texts",
     "path_exceptions": "resource_authority.rs, knowledge.rs, wiki_store.rs, fems_memory.rs are outside both lists; decided per file after the reviews"
+  },
+  "host_lead_20261223_design_101_v3": {
+    "recorded_at_utc": "2026-12-23T12:07:31.527451+00:00",
+    "file": "r52/closeout-drafts/design-101-v3.md",
+    "sha256": "5902ab77a6ac539f02f8c82484ec8d53272b6dd3c62a74b24170abb7b89e6c4f",
+    "difference": "design-101-v2-to-v3.diff eba5d0771d88e1f62e9526c1348f06eb7a1aa974692b75ea8ba13d6b947562d5",
+    "author": "abdb3223ddf00424f",
+    "reviewers": {
+      "a6b0cac3c7533c6be": "contract",
+      "a7712e22ec5e7484e": "code",
+      "af19d44964f4edc04": "4.7, 4.8 and 1.2 against spec 2.3.13.12.4 and the rules"
+    },
+    "decisions": {
+      "X4b": "yes, an adoption takes only a custodian of the same sign-in",
+      "secret": "30 days for a generated version and no revocation of an operator version, subject to the reading of ADOPT-025 and 026 by the reviewers",
+      "import_limit": "a watcher registered but never adopted cannot have its report imported; the file stays and is shown as cannot be checked; named limit",
+      "clauses": "041 to 043 are recorded after the reviews, together with R2-013",
+      "path_exceptions": "per file after the reviews; only for the first patch now, see order_252"
+    },
+    "order_252": "part d0 without defect 13: defects 2, 7, 10 and 14, no schema; author abdb3223ddf00424f; storage/surreal/palmistry.rs is outside the lists, exception only for the inspection count 978-989, the custodian condition 1301 ff. and the read-back of register and retire_exact, on the delegation of 2026-12-21, goes to the Operator by name. Defect 13 follows after the word of the reviewers on 4.1",
+    "open": "which MT owns the work-profile selector of spec 4.3.7.2; without it no normal user gets a connected watcher, so the part could not be proven for a normal user; af7b957f013b5deab searches the contracts"
+  },
+  "host_lead_20261223_patch_248": {
+    "recorded_at_utc": "2026-12-23T12:07:31.527451+00:00",
+    "author": "a37e1919321a7c901",
+    "sha256": "9f4bb76dec935e427735f4cda7e160104b17cc1c0b8d55875d3ae9c48194471a",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "path_exception": "tests/atelier_facial_api_tests.rs, only the tests of the two classification routes, beside atelier/intake.rs; goes to the Operator by name"
   }
 }
