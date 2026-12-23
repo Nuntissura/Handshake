@@ -83,6 +83,12 @@ mod crdt_proposal;
 mod mt_exec;
 #[path = "knowledge_ingestion_hardening_tests.rs"]
 mod ingestion_hardening;
+#[path = "kernel_session_run_ledger_tests.rs"]
+mod session_run_ledger;
+#[path = "sandbox_adapter_trait_tests.rs"]
+mod sandbox_adapter_trait;
+#[path = "windows_native_jail_adapter_tests.rs"]
+mod windows_native_jail_adapter;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
