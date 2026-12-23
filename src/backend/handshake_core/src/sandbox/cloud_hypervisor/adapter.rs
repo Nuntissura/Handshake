@@ -1891,6 +1891,21 @@ impl CloudHypervisorAdapter {
             state.killed
         })?;
         if killed {
+            match &result {
+                Err(error) if is_exec_killed(error) => {
+                    tracing::info!(sandbox = %handle.id, "a kill ended an exec");
+                }
+                Err(error) => {
+                    tracing::warn!(sandbox = %handle.id, %error, "an exec failed before its sandbox was killed");
+                }
+                Ok(result) => {
+                    tracing::warn!(
+                        sandbox = %handle.id,
+                        exit_code = result.exit_code,
+                        "an exec ended before its sandbox was killed; its result is dropped"
+                    );
+                }
+            }
             Err(exec_killed())
         } else {
             result
@@ -2626,13 +2641,8 @@ impl SandboxAdapter for CloudHypervisorAdapter {
                 .as_ref()
                 .map(|bytes| String::from_utf8_lossy(bytes).to_string())
                 .unwrap_or_default();
-            let parsed = parse_serial_markers(&serial_text).ok_or_else(|| {
-                spawn_failed(format!(
-                    "microVM serial output did not contain HSK markers (host ch exit {}): stderr={}",
-                    boot.exit_code,
-                    boot.stderr_text()
-                ))
-            })?;
+            let parsed =
+                parse_serial_markers(&serial_text).ok_or_else(|| missing_serial_markers(&boot))?;
 
             // Write-back: for every ReadWrite bind, extract the serial-tar emitted
             // between the FILES markers and copy each guest path's contents back to
@@ -3966,6 +3976,20 @@ async fn until_stopped<T>(
 
 fn exec_killed() -> SandboxAdapterError {
     spawn_failed("the exec was ended by a kill of its sandbox")
+}
+
+/// Whether an exec ended only because its sandbox was killed.
+pub(crate) fn is_exec_killed(error: &SandboxAdapterError) -> bool {
+    *error == exec_killed()
+}
+
+/// The VM program ended without a framed result. Its own text stays out of the
+/// error: the program's arguments hold the command, and with it the prompt.
+fn missing_serial_markers(boot: &CliOutput) -> SandboxAdapterError {
+    spawn_failed(format!(
+        "microVM serial output did not contain HSK markers (host ch exit {})",
+        boot.exit_code
+    ))
 }
 
 /// Recursively remove a WSL-side path. Best-effort.
@@ -8091,6 +8115,83 @@ done
             }
         );
         assert_eq!(adapter.exit_code(&handle).await.expect("held"), None);
+    }
+
+    /// What `run` writes to the log.
+    fn log_of(run: impl FnOnce()) -> String {
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log lock").extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = log.0.lock().expect("log lock").clone();
+        String::from_utf8(bytes).expect("log is text")
+    }
+
+    #[test]
+    fn a_failed_exec_keeps_its_cause_without_the_text_of_the_vm_program() {
+        const PROMPT: &str = "a private prompt";
+        let prompt_b64 = BASE64.encode(PROMPT);
+        let boot = CliOutput {
+            exit_code: 7,
+            stdout: Bytes::new(),
+            stderr: Bytes::from(format!(
+                "error: bad argument --cmdline hsk.cmd={prompt_b64} ({PROMPT})"
+            )),
+            duration_ms: 1,
+        };
+        let assert_clean = |text: &str| {
+            assert!(!text.contains(PROMPT), "{text}");
+            assert!(!text.contains(&prompt_b64), "{text}");
+            assert!(!text.contains("bad argument"), "{text}");
+        };
+
+        // Without a kill the caller gets the cause.
+        let (adapter, handle) = ephemeral_adapter();
+        let error = adapter
+            .finish_exec(&handle, Err(missing_serial_markers(&boot)))
+            .expect_err("no result")
+            .to_string();
+        assert!(error.contains("host ch exit 7"), "{error}");
+        assert_clean(&error);
+
+        // After a kill the caller gets the kill, and the log gets the cause.
+        adapter
+            .with_state(&handle, |state| state.killed = true)
+            .expect("held");
+        let log = log_of(|| {
+            let error = adapter
+                .finish_exec(&handle, Err(missing_serial_markers(&boot)))
+                .expect_err("killed");
+            assert!(is_exec_killed(&error), "{error}");
+        });
+        assert!(
+            log.contains("WARN") && log.contains("host ch exit 7"),
+            "{log}"
+        );
+        assert_clean(&log);
+
+        // An exec that only the kill ended is no warning.
+        let log = log_of(|| {
+            let error = adapter
+                .finish_exec(&handle, Err(exec_killed()))
+                .expect_err("killed");
+            assert!(is_exec_killed(&error), "{error}");
+        });
+        assert!(log.contains("INFO") && !log.contains("WARN"), "{log}");
     }
 
     #[tokio::test]

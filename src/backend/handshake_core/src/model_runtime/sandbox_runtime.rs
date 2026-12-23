@@ -49,6 +49,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::stream;
 
+use crate::sandbox::cloud_hypervisor::adapter::is_exec_killed;
 use crate::sandbox::{
     AdapterId, BindMode, BindSpec, Command, ImageRef, NetPolicy, ProcessHandle, ProcessSpec,
     ResourceLimits, SandboxAdapter, Signal, TrustClass,
@@ -497,14 +498,15 @@ impl SandboxModelRuntime {
                     // A cancel kills the VM, so the failed exec is the asked-for end. As an
                     // error it could make a caller send the prompt to another model.
                     if req_cancel.is_cancelled() || runtime_cancel.is_cancelled() {
-                        // The text after `stderr=` comes from the VM program, whose arguments hold the prompt.
-                        let reason = err.to_string();
-                        let reason = reason.split("stderr=").next().unwrap_or_default();
-                        tracing::warn!(
-                            sandbox = %handle.id,
-                            reason,
-                            "a cancelled sandbox exec ended with an error"
-                        );
+                        if is_exec_killed(&err) {
+                            tracing::info!(sandbox = %handle.id, "a cancel ended a sandbox exec");
+                        } else {
+                            tracing::warn!(
+                                sandbox = %handle.id,
+                                error = %err,
+                                "a cancelled sandbox exec ended with an error"
+                            );
+                        }
                         let _ = tx.send(Ok(terminal_token(FinishReason::Cancelled)));
                         return;
                     }
