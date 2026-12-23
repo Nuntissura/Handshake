@@ -533,6 +533,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
         -- A document claim, the change of a lease and a proposal carry the document, not the workspace. Only for them the receipt is bound
         -- through the workspace that holds its own resource; the document itself is checked by the operation below.
         LET $of_document = $operation.subject_kind = 'rich_document' AND $operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry', 'proposal_record'];
+        -- An end that the clean-up wrote names no right. The right of the launch that it ends decides who may read it.
+        LET $closed = IF $row.authority_session_id = NONE { fn::wp012_model_lane_cleanup_end($row) } ELSE { NONE };
+        IF $row.authority_session_id = NONE AND ($write OR $closed = NONE) { RETURN false; };
+        LET $bound = IF $closed = NONE { $row } ELSE { $closed };
         IF (!$of_document AND ($operation.subject_kind != 'workspace' OR $operation.subject_id != $row.workspace_id))
             OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
             OR $row.source_component != 'model_lane' OR $row.aggregate_type != 'lane' OR $row.payload.record_kind != 'lane'
@@ -540,16 +544,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
             OR $row.event_version != 'kernel_event_v1' OR $row.event_id != record::id($row.id)
             OR !string::starts_with($row.event_id, 'evt-model-lane-') OR $row.idempotency_key != $row.event_id
             OR $row.actor_kind != 'principal' OR $row.actor_id != $row.actor_principal_id
-            OR $row.authority_session_id != $auth.id OR $row.wsids != [$row.workspace_id]
-            OR $row.authority_action != 'create' OR $row.authority_capability_id != 'fs.write'
-            OR (!$of_document AND $row.authority_resource_id != type::record('protected_resources', $operation.resource_id))
-            OR ($of_document AND ($row.authority_resource_id = NONE
-                OR fn::wp012_model_lane_resource_domain($row.authority_resource_id, $row.workspace_id, 'workspace', $row.workspace_id) = NONE))
+            OR $bound.authority_session_id != $auth.id OR $row.wsids != [$row.workspace_id]
+            OR $bound.authority_action != 'create' OR $bound.authority_capability_id != 'fs.write'
+            OR (!$of_document AND $bound.authority_resource_id != type::record('protected_resources', $operation.resource_id))
+            OR ($of_document AND ($bound.authority_resource_id = NONE
+                OR fn::wp012_model_lane_resource_domain($bound.authority_resource_id, $row.workspace_id, 'workspace', $row.workspace_id) = NONE))
             OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash
             OR !type::is_string($row.causation_id) OR $row.causation_id = $row.event_id { RETURN false; };
         IF $operation.purpose = 'lane_create' {
             IF $operation.capability != 'fs.write' OR !fn::wp012_model_lane_lane_create_access($row, $operation)
-                OR $row.authority_grant_id != type::record('resource_grants', $operation.grant_id) { RETURN false; };
+                OR $bound.authority_grant_id != type::record('resource_grants', $operation.grant_id) { RETURN false; };
         } ELSE IF $operation.purpose = 'cloud_consent_revocation' {
             IF $write OR $operation.action != 'update' OR $operation.capability != 'fs.write'
                 OR $operation.completed_target != $row.aggregate_id OR $row.payload.event_stream_version != 2
@@ -575,14 +579,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                     AND fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
             OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id) { RETURN false; };
         LET $prior = type::record('kernel_event_ledger', $row.causation_id);
-        IF $prior.event_id != $row.causation_id OR $prior.source_component != 'model_lane' OR $prior.aggregate_type != 'lane'
+        LET $held = IF $prior.authority_session_id = NONE { fn::wp012_model_lane_cleanup_end((SELECT * FROM ONLY $prior)) } ELSE { $prior };
+        IF $held = NONE OR $prior.event_id != $row.causation_id OR $prior.source_component != 'model_lane' OR $prior.aggregate_type != 'lane'
             OR $prior.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
             OR $prior.event_version != 'kernel_event_v1' OR $prior.idempotency_key != $prior.event_id
             OR $prior.event_sequence >= $row.event_sequence OR $prior.payload.event_stream_version + 1 != $row.payload.event_stream_version
             OR $prior.actor_kind != $row.actor_kind OR $prior.actor_id != $row.actor_id
-            OR $prior.authority_resource_id != $row.authority_resource_id OR $prior.authority_grant_id != $row.authority_grant_id
-            OR $prior.authority_action != 'create' OR $prior.authority_capability_id != 'fs.write'
-            OR $prior.authority_session_id != $auth.id OR $prior.aggregate_id != $row.aggregate_id
+            OR $held.authority_resource_id != $bound.authority_resource_id OR $held.authority_grant_id != $bound.authority_grant_id
+            OR $held.authority_action != 'create' OR $held.authority_capability_id != 'fs.write'
+            OR $held.authority_session_id != $auth.id OR $prior.aggregate_id != $row.aggregate_id
             OR $prior.owner_account_id != $row.owner_account_id OR $prior.actor_principal_id != $row.actor_principal_id
             OR $prior.access_space_id != $row.access_space_id OR $prior.authenticated_session_id != $row.authenticated_session_id
             OR $prior.workspace_id != $row.workspace_id OR $prior.wsids != $row.wsids
@@ -660,7 +665,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                         AND $ledger.owner_account_id = $source.owner_account_id AND $ledger.actor_principal_id = $source.actor_principal_id
                         AND $ledger.authenticated_session_id = $source.authenticated_session_id AND $ledger.access_space_id = $source.access_space_id
                         AND $ledger.workspace_id = $source.workspace_id AND $source.authority_session_id = $auth.id
-                        AND $source.authority_resource_id = $row.authority_resource_id AND $source.authority_grant_id = $row.authority_grant_id
+                        AND $source.authority_resource_id = $bound.authority_resource_id AND $source.authority_grant_id = $bound.authority_grant_id
                         AND $source.authority_action = 'create' AND $source.authority_capability_id = 'fs.write'
                         AND $source.authority_purpose = (IF $source.kind = 'projection_plan' { 'cloud_projection_plan' }
                             ELSE IF $source.kind = 'consent_receipt' { 'cloud_consent_receipt' } ELSE { 'cloud_lane' })
@@ -692,6 +697,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                 };
             };
         };
+        IF $closed != NONE { RETURN true; };
         IF $payload.schema_id = 'hsk.model_lane_terminal@1' {
             LET $status = $next.status;
             IF $old.schema_id != 'hsk.model_lane@1' OR $previous.status IN ['failed', 'completed', 'cancelled']
@@ -848,11 +854,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event($lane: object) {
     IF $lane.event_stream_version = 1 { RETURN $lane.event_id; };
     IF $lane.event_stream_version != 2 { RETURN NONE; };
     LET $ending = (SELECT * FROM ONLY $lane.event_ledger_event_id);
+    -- An end that the clean-up wrote names no right. The right of its launch stands for it.
+    LET $bound = IF $ending != NONE AND $ending.authority_session_id = NONE { fn::wp012_model_lane_cleanup_end($ending) } ELSE { $ending };
     IF $ending = NONE OR $ending.id != $lane.event_ledger_event_id OR $ending.event_id != $lane.event_id
         OR $ending.event_id != record::id($ending.id) OR $ending.event_version != 'kernel_event_v1'
         OR $ending.event_type != 'MODEL_LANE_AUTHORITY_REPLACED' OR $ending.source_component != 'model_lane'
         OR $ending.aggregate_type != 'lane' OR $ending.aggregate_id != $lane.aggregate_id
-        OR $ending.kernel_task_run_id != $lane.run_id OR $ending.authority_session_id != $auth.id
+        OR $ending.kernel_task_run_id != $lane.run_id OR $bound.authority_session_id != $auth.id
         OR $ending.event_sequence != $lane.event_seq OR $lane.transaction_seq != $lane.event_seq
         OR $ending.owner_account_id != $lane.owner_account_id OR $ending.actor_principal_id != $lane.actor_principal_id
         OR $ending.authenticated_session_id != $lane.authenticated_session_id
@@ -2197,11 +2205,11 @@ DEFINE FIELD OVERWRITE grant_version ON TABLE resource_grants TYPE int ASSERT $v
 -- Field restrictions run on the original row before output reduction. No raw
 -- child bytes or hash evidence are projected under the workspace navigation grant.
 DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
 DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
 DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
 DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND (($wp012_original_purpose != 'navigation_read' OR ($this.source_component = 'model_lane_crdt' AND fn::wp012_model_lane_crdt_own_ledger_read($this, 'navigation_read', $wp012_original_workspace))) AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint', 'launch_admission_transition'])));
 DEFINE FIELD OVERWRITE payload ON kernel_event_ledger TYPE object FLEXIBLE
@@ -3207,8 +3215,387 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_projection($row: ob
         AND fn::wp012_cloud_revocation_cleanup_transition($receipt, encoding::json::decode($record_json));
 };
 
+DEFINE TABLE OVERWRITE wp012_runtime_instance_seen_dead SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE runtime_instance_id ON wp012_runtime_instance_seen_dead TYPE uuid READONLY ASSERT <string>$value = record::id($this.id);
+
+DEFINE FIELD OVERWRITE host_scope_sha256 ON wp012_runtime_instance_seen_dead TYPE string READONLY ASSERT string::len($value) = 64;
+
+DEFINE FIELD OVERWRITE seen_dead_at ON wp012_runtime_instance_seen_dead TYPE datetime READONLY DEFAULT time::now();
+
+DEFINE FIELD OVERWRITE proof ON wp012_runtime_instance_seen_dead TYPE 'loopback_lease_free_twice' READONLY;
+
+DEFINE FUNCTION OVERWRITE fn::wp012_process_end_proven($row: object) {
+    -- The twin of stop_proves_process_end in process_ledger.rs. A source test compares the words of both.
+    IF !type::is_datetime($row.started_at) OR !type::is_datetime($row.stopped_at) OR $row.stopped_at < $row.started_at
+        OR !type::is_string($row.stop_reason) OR string::trim($row.stop_reason) = ''
+        OR string::starts_with($row.stop_reason, 'reclaim_')
+        OR $row.stop_reason IN ['kill_succeeded_pending_stop', 'reserved-lifecycle-holder-dropped'] { RETURN false; };
+    RETURN type::is_int($row.exit_code) OR string::starts_with($row.stop_reason, 'official_cli_bridge_')
+        OR $row.stop_reason IN ['in_process_runtime_ended', 'status:ended', 'status:killed:kill', 'status:killed:term', 'status:killed:int', 'kill:kill', 'pidless-session-start-durability-timeout-aborted', 'genie_x_child_reaped', 'genie-x-session-closed', 'observed_ended'];
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_stop($stop: object) {
+    -- The STOP of a process that did the work of a lane. A crash watcher does none.
+    RETURN $stop.sandbox_adapter_id NOT IN ['palmistry-watcher', 'palmistry_watcher'] AND fn::wp012_process_end_proven($stop);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_stop_word($reason: any) {
+    -- A STOP can hold free text of a provider. Everybody who may read the lane reads the mark, so it holds only known words.
+    RETURN IF type::is_string($reason) AND ($reason IN ['in_process_runtime_ended', 'status:ended', 'status:killed:kill', 'status:killed:term',
+        'status:killed:int', 'kill:kill', 'pidless-session-start-durability-timeout-aborted', 'genie_x_child_reaped', 'genie-x-session-closed',
+        'observed_ended', 'reclaim', 'completed'] OR string::matches($reason, '^official_cli_bridge_[a-z_]{1,64}$')) { $reason } ELSE { 'other' };
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_access($row: object, $operation: object) {
+    -- The clean-up after a crash ends open lanes that an earlier login of the same person left behind, as the login that acts now.
+    -- Here: the same person, the same workspace, another login. fn::wp012_model_lane_original_grant checks the live session.
+    IF $auth = NONE OR $operation.purpose != 'lane_cleanup' OR $operation.action != 'create' OR $operation.capability != 'fs.write'
+        OR ($operation.subject_kind ?? 'workspace') != 'workspace' OR ($operation.subject_id ?? $row.workspace_id) != $row.workspace_id
+        OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
+        OR !type::is_string($operation.resource_id) OR !type::is_string($operation.grant_id)
+        OR $auth.authentication_strength = 'local_delegated_opaque' OR $auth.parent_session_id != NONE
+        OR $row.owner_account_id != record::id($auth.account_id) OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.access_space_id != record::id($auth.access_space_id) OR !type::is_string($row.authenticated_session_id)
+        OR $row.authenticated_session_id = record::id($auth.id) { RETURN false; };
+    LET $resource = type::record('protected_resources', $operation.resource_id);
+    LET $grant = type::record('resource_grants', $operation.grant_id);
+    RETURN fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, 'workspace', $row.workspace_id) != NONE
+        AND fn::wp012_model_lane_original_grant($resource, $grant, 'fs.write', 'create')
+        AND fn::mt109_has_workspace_access($row.workspace_id, 'create', 'fs.write');
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_owner($stop: object, $instance: any) {
+    -- The program that owned the process was seen dead, and no other process of the same model session is open.
+    -- wp012_runtime_instance_seen_dead has a row for each program of this host whose lease was free twice. No login can write it.
+    IF $stop.owner_runtime_instance_id = NONE OR !type::is_string($stop.owner_host_scope_id)
+        OR !type::is_string($instance) OR string::len($instance) = 0 { RETURN false; };
+    LET $dead = (SELECT * FROM ONLY type::record('wp012_runtime_instance_seen_dead', <string>$stop.owner_runtime_instance_id));
+    IF $dead = NONE OR $dead.host_scope_sha256 != crypto::sha256($stop.owner_host_scope_id) { RETURN false; };
+    LET $owner = $stop.owner_runtime_instance_id;
+    LET $host = $stop.owner_host_scope_id;
+    LET $process = $stop.process_uuid;
+    LET $siblings = SELECT * FROM kernel_process_lifecycle WHERE owner_runtime_instance_id = $owner AND owner_host_scope_id = $host
+        AND process_uuid != $process AND sandbox_adapter_id NOT IN ['palmistry-watcher', 'palmistry_watcher']
+        AND (metadata.instance_id = $instance OR metadata.session_id = $instance OR parent_process_id = $process);
+    FOR $sibling IN $siblings {
+        IF !fn::wp012_cleanup_stop($sibling) { RETURN false; };
+    };
+    RETURN true;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_fenced($row: object, $lane: any) {
+    -- Whether an operation of the earlier login still holds the run, the lane or the workspace. Each is one read by key.
+    FOR $domain IN [['run', $row.run_id], ['lane', $lane], ['workspace', $row.workspace_id]] {
+        IF type::is_string($domain[1]) {
+            LET $held = (SELECT * FROM ONLY type::record('model_lane_context_coordination', fn::wp012_context_coordination_key({
+                owner_account_id: $row.owner_account_id, actor_principal_id: $row.actor_principal_id,
+                authenticated_session_id: $row.authenticated_session_id, access_space_id: $row.access_space_id,
+                workspace_id: $row.workspace_id, domain_kind: $domain[0], domain_id: $domain[1] })));
+            IF $held != NONE AND $held.state = 'held' AND $held.deadline > time::now() { RETURN true; };
+        };
+    };
+    RETURN false;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_receipt_key($row: object, $name: string) {
+    -- The record key of the clean-up receipt $name with the five ids of $row, as stable_record_id in model_lane.rs builds it.
+    RETURN crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'session_cleanup_receipt', $name,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_same_stop($mark: object, $stop: object) {
+    -- The mark names exactly the stored STOP.
+    RETURN type::is_string($mark.process_uuid) AND type::is_string($mark.stopped_at)
+        AND type::uuid($mark.process_uuid) = $stop.process_uuid AND type::datetime($mark.stopped_at) = $stop.stopped_at
+        AND $mark.stop_reason = fn::wp012_cleanup_stop_word($stop.stop_reason)
+        AND ($mark.exit_code ?? NONE) = ($stop.exit_code ?? NONE);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_proof($lane: object) {
+    -- The end that the clean-up must write for this open lane, from stored facts alone. NONE when one of them is missing.
+    -- A recorded end wins. Without one only the end of the process is known, so the lane failed.
+    IF $lane.record_kind != 'lane' OR !type::is_string($lane.record_json) { RETURN NONE; };
+    LET $body = encoding::json::decode($lane.record_json);
+    IF !type::is_object($body) OR $body.status NOT IN ['planned', 'ready', 'running', 'waiting', 'reclaimable']
+        OR !type::is_string($body.process_ownership_ref)
+        OR !string::matches($body.process_ownership_ref, '^process-ledger://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+        OR !type::is_string($body.model_session_id) OR !string::starts_with($body.model_session_id, 'swarm-session:')
+        OR string::len($body.model_session_id) < 15 { RETURN NONE; };
+    LET $process = string::slice($body.process_ownership_ref, 17);
+    LET $instance = string::slice($body.model_session_id, 14);
+    LET $stops = SELECT * FROM kernel_process_lifecycle WHERE process_uuid = type::uuid($process)
+        AND owner_account_id = $lane.owner_account_id AND actor_principal_id = $lane.actor_principal_id
+        AND authenticated_session_id = $lane.authenticated_session_id
+        AND access_space_id = $lane.access_space_id AND workspace_id = $lane.workspace_id LIMIT 2;
+    IF array::len($stops) != 1 { RETURN NONE; };
+    LET $stop = $stops[0];
+    IF !fn::wp012_cleanup_stop($stop) OR !fn::wp012_cleanup_owner($stop, $instance)
+        OR fn::wp012_cleanup_fenced($lane, $lane.aggregate_id) { RETURN NONE; };
+    LET $cloud = $body.runtime_binding = 'cloud';
+    IF $cloud AND ($body.status != 'ready' OR $lane.event_stream_version != 1) { RETURN NONE; };
+    -- An older form of the receipt has the instance as its name.
+    LET $name = string::concat('session-cleanup:', $instance, ':', $process);
+    LET $named = (SELECT * FROM ONLY type::record('model_lane_authority', fn::wp012_cleanup_receipt_key($lane, $name)));
+    LET $older = (SELECT * FROM ONLY type::record('model_lane_authority', fn::wp012_cleanup_receipt_key($lane, $instance)));
+    IF $named != NONE AND $older != NONE { RETURN NONE; };
+    LET $receipt = $named ?? $older;
+    -- The terminal payload of a cloud lane carries the word of its status as the reason.
+    IF $receipt = NONE {
+        RETURN { cause: 'end_not_recorded', status: 'failed', receipt_id: $name, stop: $stop,
+            reason: IF $cloud { 'failed' } ELSE { 'process ended before the end of the session was stored' } };
+    };
+    LET $stored = encoding::json::decode($receipt.record_json);
+    LET $event = (SELECT * FROM ONLY $receipt.event_ledger_event_id);
+    IF !type::is_object($stored) OR $event = NONE OR $event.authority_session_id != NONE OR $event.authority_grant_id != NONE
+        OR $event.authority_resource_id != NONE OR $event.authority_action != NONE OR $event.authority_capability_id != NONE
+        OR ($stored.closed_by ?? NONE) != NONE OR $stored.process_uuid != $process OR $stored.instance_id != $instance
+        OR ($stored.lane_id ?? $lane.aggregate_id) != $lane.aggregate_id
+        OR $stored.terminal_state NOT IN ['Completed', 'Failed', 'Cancelled'] OR ($cloud AND $stored.terminal_state = 'Completed')
+        OR !type::is_string($stored.reason) OR string::trim($stored.reason) = ''
+        OR $stored.status NOT IN ['cleanup_pending', 'teardown_succeeded', 'exact_process_reclaim_succeeded'] { RETURN NONE; };
+    LET $status = string::lowercase($stored.terminal_state);
+    RETURN { cause: 'stored_end', status: $status, receipt_id: $receipt.aggregate_id, stop: $stop,
+        reason: IF $cloud { $status } ELSE { $stored.reason } };
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_cleanup_end($row: object) {
+    -- The event that ended a lane for the clean-up. It names no right, because the earlier login allowed nothing. Returns the
+    -- event of the launch that it ends: the right of that launch decides who may read the end. NONE for every other event.
+    -- It reads neither the process row nor the receipt: a later purge of them must not hide the lane.
+    IF $row.source_component != 'model_lane' OR $row.event_type != 'MODEL_LANE_AUTHORITY_REPLACED' OR $row.aggregate_type != 'lane'
+        OR $row.authority_session_id != NONE OR $row.authority_resource_id != NONE OR $row.authority_grant_id != NONE
+        OR $row.authority_action != NONE OR $row.authority_capability_id != NONE
+        OR !type::is_object($row.payload) OR !type::is_string($row.payload.event_payload_json)
+        OR !type::is_string($row.authenticated_session_id) OR !type::is_string($row.causation_id) OR $row.causation_id = $row.event_id
+        OR $row.event_id != record::id($row.id) OR !string::starts_with($row.event_id, 'evt-model-lane-')
+        OR $row.idempotency_key != $row.event_id OR $row.event_version != 'kernel_event_v1'
+        OR $row.actor_kind != 'principal' OR $row.actor_id != $row.actor_principal_id OR $row.wsids != [$row.workspace_id]
+        OR $row.payload.record_kind != 'lane' OR $row.payload.run_id != $row.kernel_task_run_id
+        OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash { RETURN NONE; };
+    LET $payload = encoding::json::decode($row.payload.event_payload_json);
+    LET $mark = $payload.closed_by;
+    IF !type::is_object($mark) OR $mark.by != 'session_clean_up' OR $mark.cause NOT IN ['stored_end', 'end_not_recorded']
+        OR array::sort(object::keys($mark)) != ['by', 'cause', 'cleanup_receipt_id', 'exit_code', 'grant_id', 'process_uuid',
+            'resource_id', 'session_id', 'stop_reason', 'stopped_at']
+        OR array::len(array::filter(object::entries($mark), |$entry| {
+            $entry[0] != 'exit_code' AND (!type::is_string($entry[1]) OR $entry[1] = '') })) > 0 { RETURN NONE; };
+    LET $launch = (SELECT * FROM ONLY type::record('kernel_event_ledger', $row.causation_id));
+    IF $launch = NONE OR $launch.source_component != 'model_lane' OR $launch.aggregate_type != 'lane'
+        OR $launch.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
+        OR $launch.event_version != 'kernel_event_v1' OR $launch.event_id != $row.causation_id OR $launch.idempotency_key != $launch.event_id
+        OR $launch.authority_session_id != type::record('authenticated_sessions', $row.authenticated_session_id)
+        OR $launch.authority_resource_id = NONE OR $launch.authority_grant_id = NONE
+        OR $launch.authority_action != 'create' OR $launch.authority_capability_id != 'fs.write'
+        OR $launch.event_sequence >= $row.event_sequence
+        OR $launch.payload.event_stream_version + 1 != $row.payload.event_stream_version
+        OR $launch.actor_kind != $row.actor_kind OR $launch.actor_id != $row.actor_id OR $launch.aggregate_id != $row.aggregate_id
+        OR $launch.owner_account_id != $row.owner_account_id OR $launch.actor_principal_id != $row.actor_principal_id
+        OR $launch.authenticated_session_id != $row.authenticated_session_id
+        OR $launch.access_space_id != $row.access_space_id OR $launch.workspace_id != $row.workspace_id OR $launch.wsids != $row.wsids
+        OR $launch.kernel_task_run_id != $row.kernel_task_run_id OR $launch.session_run_id != $row.session_run_id
+        OR crypto::sha256($launch.payload.event_payload_json) != $launch.payload_hash { RETURN NONE; };
+    LET $old = encoding::json::decode($launch.payload.event_payload_json);
+    LET $previous = $old.record;
+    LET $status = $payload.record.status;
+    LET $lane = $row.aggregate_id;
+    LET $lost = $mark.cause = 'end_not_recorded';
+    LET $cloud = $previous.runtime_binding = 'cloud';
+    IF $old.schema_id != 'hsk.model_lane@1' OR $previous.lane_id != $lane OR $previous.run_id != $row.kernel_task_run_id
+        OR $previous.event_ledger_stream_id != $row.session_run_id OR $previous.status IN ['failed', 'completed', 'cancelled']
+        OR $status NOT IN ['failed', 'completed', 'cancelled'] OR ($lost AND $status != 'failed')
+        OR ($cloud AND ($status = 'completed' OR $previous.status != 'ready' OR $launch.payload.event_stream_version != 1))
+        OR $previous.process_ownership_ref != 'process-ledger://' + $mark.process_uuid
+        OR !type::is_string($payload.reason) OR string::trim($payload.reason) = '' OR ($cloud AND $payload.reason != $status)
+        OR ($lost AND !$cloud AND $payload.reason != 'process ended before the end of the session was stored') { RETURN NONE; };
+    LET $next = object::extend($previous, {
+        status: $status, recovery_state: IF $status = 'failed' { 'reclaimable' } ELSE { 'terminal' },
+        failstate_code: IF $lost { 'CX-MM-013' } ELSE IF $status = 'completed' { NULL } ELSE { $status },
+        startup_failure_ref: IF $status = 'failed' AND $previous.startup_failure_ref = NULL {
+            'terminal-failure://dexterity/' + $lane } ELSE { $previous.startup_failure_ref },
+        reason_ref: 'terminal-reason://dexterity/' + $lane + '/' + (IF $lost { 'end_not_recorded' } ELSE { $status }),
+        recovery_hint_ref: 'usermanual://model-lane-launch-adapters#recovery',
+        last_runtime_status_ref: 'runtime-status://dexterity/' + $lane + '/' + $status,
+        last_recovery_event_ref: $row.event_id });
+    IF $payload != { schema_id: 'hsk.model_lane_terminal@1', dexterity_kernel: 'Dexterity',
+        owner_account_id: $row.owner_account_id, actor_principal_id: $row.actor_principal_id,
+        authenticated_session_id: $row.authenticated_session_id, access_space_id: $row.access_space_id, workspace_id: $row.workspace_id,
+        record: $next, lane_id: $lane, run_id: $previous.run_id, status: $status, reason: $payload.reason,
+        previous_event_ledger_event_id: $launch.event_id, previous_event_ledger_seq: $launch.event_sequence,
+        closed_by: $mark } { RETURN NONE; };
+    RETURN $launch;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_events_stored($row: object, $receipt: object) {
+    -- Both terminal events of the receipt stand in the ledger under the earlier login.
+    LET $ended = IF $receipt.terminal_state = 'Completed' { 'FR-EVT-SWARM-SESSION-COMPLETED' }
+        ELSE IF $receipt.terminal_state = 'Failed' { 'FR-EVT-SWARM-SESSION-FAILED' }
+        ELSE IF $receipt.terminal_state = 'Cancelled' { 'FR-EVT-SWARM-SESSION-CANCELLED' } ELSE { NONE };
+    IF $ended = NONE OR !type::is_string($receipt.terminal_event_id) OR !type::is_string($receipt.resource_evicted_event_id) { RETURN false; };
+    FOR $wanted IN [[$receipt.terminal_event_id, $ended], [$receipt.resource_evicted_event_id, 'FR-EVT-SWARM-RESOURCE-EVICTED']] {
+        LET $event = (SELECT * FROM ONLY type::record('kernel_event_ledger', string::concat('evt-swarm-terminal-',
+            crypto::sha256(array::join([$row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+                $row.access_space_id, $row.workspace_id, $wanted[0]], '\u001F')))));
+        IF $event = NONE OR $event.source_component != 'swarm_terminal_outbox' OR $event.aggregate_id != $wanted[0]
+            OR !type::is_string($event.payload.event_json) { RETURN false; };
+        LET $body = encoding::json::decode($event.payload.event_json).payload;
+        IF $body.fr_event_id != $wanted[1] OR $body.instance_id != $receipt.instance_id { RETURN false; };
+    };
+    RETURN true;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_events_only($stored: object, $receipt: object, $mark: object) {
+    -- A receipt that ends no lane any more: the lane ended by itself, runs under a newer process, or was never stored. It may be
+    -- completed when its process ended with its program and no lane of this process is open.
+    LET $stops = SELECT * FROM kernel_process_lifecycle WHERE process_uuid = type::uuid($receipt.process_uuid)
+        AND owner_account_id = $stored.owner_account_id AND actor_principal_id = $stored.actor_principal_id
+        AND authenticated_session_id = $stored.authenticated_session_id
+        AND access_space_id = $stored.access_space_id AND workspace_id = $stored.workspace_id LIMIT 2;
+    IF array::len($stops) != 1 OR !fn::wp012_cleanup_stop($stops[0]) OR !fn::wp012_cleanup_same_stop($mark, $stops[0])
+        OR !fn::wp012_cleanup_owner($stops[0], $receipt.instance_id) OR fn::wp012_cleanup_fenced($stored, $receipt.lane_id) { RETURN false; };
+    LET $term = string::concat('model_session_id=swarm-session:', $receipt.instance_id);
+    LET $lanes = SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'lane' AND search_terms CONTAINS $term
+        AND owner_account_id = $stored.owner_account_id AND actor_principal_id = $stored.actor_principal_id
+        AND authenticated_session_id = $stored.authenticated_session_id
+        AND access_space_id = $stored.access_space_id AND workspace_id = $stored.workspace_id;
+    FOR $text IN $lanes {
+        LET $lane = encoding::json::decode($text);
+        IF $lane.status NOT IN ['failed', 'completed', 'cancelled']
+            AND $lane.process_ownership_ref = string::concat('process-ledger://', $receipt.process_uuid) { RETURN false; };
+    };
+    RETURN true;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_receipt_step($row: object, $body: object, $operation: object, $target: object) {
+    -- The two steps of a receipt. cleanup_pending: it takes the mark of the end that this login just stored for its lane.
+    -- completed: its terminal events are stored. Every other value stays what it was.
+    LET $mark = $body.closed_by;
+    LET $first = $row.event_type = 'MODEL_LANE_AUTHORITY_RECORDED';
+    LET $key = fn::wp012_cleanup_receipt_key($row, $row.aggregate_id);
+    LET $stored = (SELECT * FROM ONLY type::record('model_lane_authority', $key));
+    IF $row.payload.event_payload_json != $target.record_json OR $row.session_run_id != $row.kernel_task_run_id
+        OR $target.record_id != $key OR $first != ($stored = NONE) { RETURN false; };
+    LET $before = IF $first { NONE } ELSE { encoding::json::decode($stored.record_json) };
+    IF $first {
+        IF $row.payload.event_stream_version != 1 OR $row.causation_id != NONE OR $body.status != 'cleanup_pending' { RETURN false; };
+    } ELSE {
+        LET $last = (SELECT * FROM ONLY $stored.event_ledger_event_id);
+        IF $row.causation_id != $stored.event_id OR $stored.event_stream_version != $target.expected
+            OR $row.payload.event_stream_version != $target.expected + 1 OR $row.kernel_task_run_id != $stored.run_id
+            OR $last = NONE OR $last.authority_session_id != NONE OR !type::is_object($before)
+            OR $before.status NOT IN ['cleanup_pending', 'teardown_succeeded', 'exact_process_reclaim_succeeded']
+            OR $body != object::extend($before, { status: $body.status, last_error: NULL, closed_by: $mark }) { RETURN false; };
+    };
+    IF $body.status = 'completed' {
+        IF !fn::wp012_cleanup_events_stored($stored, $body) { RETURN false; };
+        IF type::is_object($before.closed_by) { RETURN $before.closed_by = $mark; };
+        RETURN $mark.cause = 'events_only' AND $mark.session_id = $operation.session_id AND $mark.resource_id = $operation.resource_id
+            AND $mark.grant_id = $operation.grant_id AND $mark.cleanup_receipt_id = $row.aggregate_id
+            AND array::sort(object::keys($mark)) = ['by', 'cause', 'cleanup_receipt_id', 'exit_code', 'grant_id', 'process_uuid',
+                'resource_id', 'session_id', 'stop_reason', 'stopped_at']
+            AND fn::wp012_cleanup_events_only($stored, $before, $mark);
+    };
+    IF $body.status != 'cleanup_pending' OR !type::is_string($target.lane) OR ($before.closed_by ?? NONE) != NONE { RETURN false; };
+    LET $lane = (SELECT * FROM ONLY type::record('model_lane_authority', $target.lane));
+    IF $lane = NONE OR $lane.record_kind != 'lane' OR $lane.owner_account_id != $row.owner_account_id
+        OR $lane.actor_principal_id != $row.actor_principal_id OR $lane.authenticated_session_id != $row.authenticated_session_id
+        OR $lane.access_space_id != $row.access_space_id OR $lane.workspace_id != $row.workspace_id { RETURN false; };
+    LET $ended = (SELECT * FROM ONLY $lane.event_ledger_event_id);
+    IF $ended = NONE OR fn::wp012_model_lane_cleanup_end($ended) = NONE { RETURN false; };
+    LET $end = encoding::json::decode($ended.payload.event_payload_json);
+    IF $end.closed_by != $mark OR $mark.session_id != $operation.session_id OR $mark.cleanup_receipt_id != $row.aggregate_id
+        OR ($mark.cause = 'end_not_recorded') != $first { RETURN false; };
+    IF !$first { RETURN true; };
+    RETURN $row.kernel_task_run_id = $lane.run_id AND type::is_string($body.terminal_event_id) AND string::is_uuid($body.terminal_event_id)
+        AND type::is_string($body.resource_evicted_event_id) AND string::is_uuid($body.resource_evicted_event_id)
+        AND $body.terminal_event_id != $body.resource_evicted_event_id
+        AND $body = { schema_id: 'hsk.swarm_session_cleanup_receipt@1', instance_id: string::slice($end.record.model_session_id, 14),
+            lane_id: $lane.aggregate_id, process_uuid: $mark.process_uuid, terminal_event_id: $body.terminal_event_id,
+            resource_evicted_event_id: $body.resource_evicted_event_id, status: 'cleanup_pending', terminal_state: 'Failed',
+            reason: 'process ended before the end of the session was stored', exit_code: ($mark.exit_code ?? -1),
+            last_error: NULL, closed_by: $mark };
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_event($row: object, $write: bool, $operation: object, $target: object) {
+    -- The ledger rows of the clean-up: the end of a lane with full proof, and the two steps of its receipt.
+    IF $row.source_component != 'model_lane' OR $row.aggregate_type NOT IN ['lane', 'session_cleanup_receipt']
+        OR $row.authority_session_id != NONE OR $row.authority_resource_id != NONE OR $row.authority_grant_id != NONE
+        OR $row.authority_action != NONE OR $row.authority_capability_id != NONE
+        OR !type::is_object($row.payload) OR !type::is_string($row.payload.event_payload_json)
+        OR !fn::wp012_cleanup_access($row, $operation) { RETURN false; };
+    LET $body = encoding::json::decode($row.payload.event_payload_json);
+    IF !type::is_object($body) OR !type::is_object($body.closed_by) OR $body.closed_by.by != 'session_clean_up' { RETURN false; };
+    LET $mark = $body.closed_by;
+    IF !$write { RETURN $row.aggregate_type = 'session_cleanup_receipt' OR $mark.session_id = $operation.session_id; };
+    IF $row.event_id != record::id($row.id) OR $row.event_id != $target.event_id OR $row.idempotency_key != $row.event_id
+        OR $row.event_version != 'kernel_event_v1' OR $row.actor_kind != 'principal' OR $row.actor_id != $row.actor_principal_id
+        OR $row.wsids != [$row.workspace_id] OR $row.correlation_id != NONE OR $row.event_sequence <= 0
+        OR $row.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
+        OR array::sort(object::keys($row.payload)) != ['event_payload_json', 'event_stream_version', 'record_kind', 'run_id']
+        OR $row.payload.record_kind != $row.aggregate_type OR $row.payload.run_id != $row.kernel_task_run_id
+        OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash { RETURN false; };
+    IF $row.aggregate_type = 'session_cleanup_receipt' { RETURN fn::wp012_cleanup_receipt_step($row, $body, $operation, $target); };
+    LET $stored = (SELECT * FROM ONLY type::record('model_lane_authority', $target.record_id));
+    IF $stored = NONE OR $stored.aggregate_id != $row.aggregate_id OR $stored.event_id != $row.causation_id
+        OR $stored.event_stream_version != $target.expected OR $row.payload.event_stream_version != $target.expected + 1
+        OR fn::wp012_model_lane_cleanup_end($row) = NONE OR $mark.session_id != $operation.session_id
+        OR $mark.resource_id != $operation.resource_id OR $mark.grant_id != $operation.grant_id { RETURN false; };
+    LET $proof = fn::wp012_cleanup_proof($stored);
+    RETURN $proof != NONE AND $mark.cause = $proof.cause AND $mark.cleanup_receipt_id = $proof.receipt_id
+        AND $body.status = $proof.status AND $body.reason = $proof.reason AND fn::wp012_cleanup_same_stop($mark, $proof.stop);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_content($row: object) {
+    -- An open lane without proof is named in the log, but its content stays closed. The row rule limits the receipts already.
+    IF $row.record_kind != 'lane' OR fn::wp012_cleanup_proof($row) != NONE { RETURN true; };
+    LET $event = (SELECT * FROM ONLY $row.event_ledger_event_id);
+    RETURN $event != NONE AND fn::wp012_model_lane_cleanup_end($event) != NONE
+        AND encoding::json::decode($event.payload.event_payload_json).closed_by.session_id = record::id($auth.id);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_row($row: object, $mode: string, $operation: object, $target: object) {
+    -- The lanes and receipts that the clean-up may read and change. An update is asked twice: for the stored row and for the written one.
+    IF $row.record_kind NOT IN ['lane', 'session_cleanup_receipt'] OR !fn::wp012_cleanup_access($row, $operation) { RETURN false; };
+    LET $lane = $row.record_kind = 'lane';
+    LET $body = encoding::json::decode($row.record_json);
+    LET $last = (SELECT * FROM ONLY $row.event_ledger_event_id);
+    IF !type::is_object($body) OR $last = NONE { RETURN false; };
+    IF $lane AND $mode = 'read' {
+        RETURN $body.status IN ['planned', 'ready', 'running', 'waiting', 'reclaimable'] OR fn::wp012_cleanup_content($row);
+    };
+    -- A receipt that a consent revocation wrote carries its right and stays closed here.
+    IF !$lane AND ($last.authority_session_id != NONE OR ($body.status = 'completed' AND !type::is_object($body.closed_by))) { RETURN false; };
+    IF $mode = 'read' { RETURN true; };
+    IF !type::is_string($target.event_id) OR record::id($row.id) != $target.record_id { RETURN false; };
+    LET $written = (SELECT * FROM ONLY type::record('kernel_event_ledger', $target.event_id));
+    IF $written = NONE { RETURN false; };
+    IF $mode = 'update' AND $row.event_stream_version = $target.expected {
+        RETURN $written.causation_id = $row.event_id AND (!$lane OR fn::wp012_cleanup_proof($row) != NONE);
+    };
+    IF ($lane AND $mode = 'create') OR $row.event_stream_version != (IF $mode = 'create' { 1 } ELSE { $target.expected + 1 })
+        OR $row.event_id != $target.event_id OR $row.event_ledger_event_id != $written.id OR $row.record_json != $target.record_json
+        OR $row.event_seq != $written.event_sequence OR $row.transaction_seq != $written.event_sequence
+        OR $written.payload.event_stream_version != $row.event_stream_version OR $written.aggregate_type != $row.record_kind
+        OR $written.aggregate_id != $row.aggregate_id OR $written.kernel_task_run_id != $row.run_id
+        OR $written.owner_account_id != $row.owner_account_id OR $written.actor_principal_id != $row.actor_principal_id
+        OR $written.authenticated_session_id != $row.authenticated_session_id
+        OR $written.access_space_id != $row.access_space_id OR $written.workspace_id != $row.workspace_id
+        OR !fn::wp012_cleanup_event($written, false, $operation, $target) { RETURN false; };
+    IF $lane {
+        RETURN fn::wp012_model_lane_cleanup_end($written) != NONE
+            AND encoding::json::decode($written.payload.event_payload_json).record = $body;
+    };
+    RETURN $written.payload.event_payload_json = $row.record_json
+        AND record::id($row.id) = fn::wp012_cleanup_receipt_key($row, $row.aggregate_id)
+        AND $row.idempotency_key = string::concat('session-cleanup:', $row.aggregate_id)
+        AND $row.search_terms = [string::concat('instance_id=', $body.instance_id), string::concat('process_uuid=', $body.process_uuid),
+            string::concat('status=', $body.status)];
+};
+
 DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
-    PERMISSIONS FOR select WHERE IF $wp012_recovery_discovery_only = true AND $wp012_original_purpose IN ['routing_diagnostics_read', 'source_read'] {
+    PERMISSIONS FOR select WHERE IF $wp012_original_purpose = 'lane_cleanup' {
+        fn::wp012_cleanup_row($this, 'read', { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane })
+    } ELSE IF $wp012_recovery_discovery_only = true AND $wp012_original_purpose IN ['routing_diagnostics_read', 'source_read'] {
         IF record_kind NOT IN (IF $wp012_original_purpose = 'source_read' { ['lane', 'message'] } ELSE { ['run', 'lane', 'message', 'lease', 'diagnostic_tier', 'mt_runtime_status'] })
             OR $wp012_original_subject_kind != 'workspace'
             OR $wp012_original_subject_id != workspace_id OR $wp012_original_action != 'read'
@@ -3252,7 +3639,9 @@ DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
     } ELSE {
         fn::wp012_model_lane_source_access($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND (IF $wp012_original_purpose = 'navigation_read' { fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) } ELSE { fn::wp012_model_lane_source_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) })
     }
-    FOR create WHERE IF $wp012_original_purpose = 'final_promotion_record' {
+    FOR create WHERE IF $wp012_original_purpose = 'lane_cleanup' {
+        fn::wp012_cleanup_row($this, 'create', { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane })
+    } ELSE IF $wp012_original_purpose = 'final_promotion_record' {
         fn::wp012_promotion_source_access($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_promotion_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
     } ELSE IF record_kind = 'run' AND $wp012_original_purpose = 'run_create' {
         fn::wp012_model_lane_run_create_projection($this, true, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
@@ -3270,7 +3659,10 @@ DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
             OR ($wp012_original_purpose = 'routing_transition' AND $wp012_original_action = 'update' AND record_kind IN ['message', 'context_artifact']))
         AND fn::wp012_model_lane_source_access($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_model_lane_source_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
     }
-    FOR update WHERE record_kind = 'run' AND fn::wp012_run_attachment_authority($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $run_attachment)
+    FOR update WHERE IF $wp012_original_purpose = 'lane_cleanup' {
+        fn::wp012_cleanup_row($this, 'update', { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane })
+    } ELSE {
+        record_kind = 'run' AND fn::wp012_run_attachment_authority($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $run_attachment)
         OR (record_kind = 'lane' AND $wp012_original_purpose = 'lane_create'
             AND $wp012_original_subject_kind = 'workspace' AND $wp012_original_subject_id = workspace_id
             AND $wp012_original_action = 'create' AND $wp012_original_capability = 'fs.write'
@@ -3280,6 +3672,7 @@ DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
             AND fn::wp012_context_coordination_fence($this, 'lane', aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences))
         OR (record_kind = 'session_cleanup_receipt' AND $wp012_original_purpose = 'cloud_consent_revocation'
             AND fn::wp012_cloud_revocation_cleanup_projection($this, 'update', $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $record_kind, $aggregate_id, $record_json, $event_id, $expected_event_stream_version, $expected_last_event_seq))
+    }
     FOR delete NONE;
 
 -- This producer branch preserves the original Document Update grant; it is not general content Read.
@@ -5001,9 +5394,31 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
         AND fn::wp012_run_attachment_merge($before, $payload.run_attachment_run, $payload.run_attachment_lane, $after);
 };
 DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
-    WHEN $event = 'UPDATE' AND ($before.record_kind IN ['run', 'lane'] OR $after.record_kind IN ['run', 'lane']) THEN {
+    WHEN $event = 'UPDATE' AND ($before.record_kind IN ['run', 'lane'] OR $after.record_kind IN ['run', 'lane']
+        OR ($auth != NONE AND $wp012_original_purpose = 'lane_cleanup')) THEN {
         LET $mutable = ['record_json', 'search_terms', 'event_id', 'event_ledger_event_id', 'event_seq', 'event_stream_version', 'transaction_seq', 'navigation_source_input'];
-        IF $before.record_kind = 'lane' OR $after.record_kind = 'lane' {
+        IF $auth != NONE AND $wp012_original_purpose = 'lane_cleanup' {
+            -- The clean-up ends a lane of an earlier login, or moves its receipt one step. The event that it wrote is checked by the rule
+            -- of the ledger; here nothing but that event may enter the row.
+            LET $operation = { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant };
+            LET $written = (SELECT * FROM ONLY $after.event_ledger_event_id);
+            IF $before.record_kind NOT IN ['lane', 'session_cleanup_receipt'] OR !fn::wp012_cleanup_access($before, $operation)
+                OR $before.event_stream_version != $expected_event_stream_version
+                OR $after.event_stream_version != $before.event_stream_version + 1
+                OR $after.event_id != $event_id OR $after.record_json != $record_json
+                OR $after.navigation_source_input != fn::wp012_model_lane_navigation_source_input($after, false)
+                OR $written = NONE OR $written.event_id != $event_id OR $written.causation_id != $before.event_id
+                OR $written.aggregate_type != $before.record_kind OR $written.aggregate_id != $before.aggregate_id
+                OR $after.event_seq != $written.event_sequence OR $after.transaction_seq != $written.event_sequence
+                OR object::from_entries(array::filter(object::entries($before), |$entry| { $entry[0] NOT IN $mutable }))
+                    != object::from_entries(array::filter(object::entries($after), |$entry| { $entry[0] NOT IN $mutable }))
+                OR ($before.record_kind = 'lane' AND ($after.search_terms != $before.search_terms
+                    OR fn::wp012_cleanup_proof($before) = NONE OR fn::wp012_model_lane_cleanup_end($written) = NONE
+                    OR encoding::json::decode($written.payload.event_payload_json).record != encoding::json::decode($after.record_json)))
+                OR ($before.record_kind != 'lane' AND $written.payload.event_payload_json != $after.record_json) {
+                THROW 'HSK-403-LANE-TRANSITION';
+            };
+        } ELSE IF $before.record_kind = 'lane' OR $after.record_kind = 'lane' {
             LET $operation = { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant };
             IF $operation.purpose != 'lane_create' OR $operation.action != 'create' OR $operation.capability != 'fs.write'
                 OR $before.event_stream_version != $expected_event_stream_version

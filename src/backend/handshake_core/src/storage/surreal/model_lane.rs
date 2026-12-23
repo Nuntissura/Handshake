@@ -2059,6 +2059,8 @@ pub(crate) enum ContextCoordinationPurpose {
     DocumentClaim, WorkspaceClaim, SourceRootClaim, IndexRunClaim, LeaseRenew, LeaseRelease, LeaseExpiry,
     ProposalRecord, ProposalDecide, ProposalApply,
     CloudProjectionPlan, CloudConsentReceipt, CloudRun, CloudLane, CloudConsentDenial, CloudConsentRevocation,
+    #[allow(dead_code)] // MT-172 part A1: the clean-up after a crash, which uses this, comes with part A2b.
+    LaneCleanup,
 }
 
 impl ContextCoordinationPurpose {
@@ -2084,6 +2086,7 @@ impl ContextCoordinationPurpose {
             Self::CloudProjectionPlan => "cloud_projection_plan", Self::CloudConsentReceipt => "cloud_consent_receipt",
             Self::CloudRun => "cloud_run", Self::CloudLane => "cloud_lane", Self::CloudConsentDenial => "cloud_consent_denial",
             Self::CloudConsentRevocation => "cloud_consent_revocation",
+            Self::LaneCleanup => "lane_cleanup",
             Self::DocumentClaim => "document_claim", Self::WorkspaceClaim => "workspace_claim",
             Self::SourceRootClaim => "source_root_claim", Self::IndexRunClaim => "index_run_claim",
             Self::LeaseRenew => "lease_renew", Self::LeaseRelease => "lease_release", Self::LeaseExpiry => "lease_expiry",
@@ -2106,7 +2109,7 @@ impl ContextCoordinationPurpose {
                 | Self::LaneLeaseRecord | Self::MtRuntimeStatusRecord
                 | Self::CloudProjectionPlan | Self::CloudConsentReceipt | Self::CloudRun | Self::CloudLane | Self::CloudConsentDenial =>
                 kind == ResourceKind::Workspace && action == ResourceAction::Create,
-            Self::FinalPromotionRecord | Self::RoutingCreate | Self::RunAttachment => kind == ResourceKind::Workspace && action == ResourceAction::Create,
+            Self::FinalPromotionRecord | Self::RoutingCreate | Self::RunAttachment | Self::LaneCleanup => kind == ResourceKind::Workspace && action == ResourceAction::Create,
             Self::RoutingTransition | Self::RecoveryExecute | Self::CloudConsentRevocation =>
                 kind == ResourceKind::Workspace && action == ResourceAction::Update,
             Self::SourceRootClaim => false,
@@ -11249,8 +11252,8 @@ COMMIT TRANSACTION;
         }
     }
 
-    /// The Create grant that the stored event of this lane row is bound to. The caller validates the event
-    /// link first.
+    /// The Create grant that the stored event of this lane row is bound to. An end that the clean-up after a crash
+    /// wrote names no grant; then it is the grant of the launch that it ended. The caller validates the event link first.
     pub(crate) async fn lane_event_grant(
         &self,
         lane: &SurrealModelLaneRecord,
@@ -11263,7 +11266,11 @@ COMMIT TRANSACTION;
                 Box::pin(async move {
                     database
                         .query_values::<String, _>(
-                            "SELECT VALUE record::id(authority_grant_id) FROM type::record('kernel_event_ledger', $event_id) WHERE source_component = 'model_lane' AND aggregate_type = 'lane' AND aggregate_id = $lane_id AND type::is_record(authority_grant_id);",
+                            "SELECT VALUE record::id((IF authority_session_id = NONE { fn::wp012_model_lane_cleanup_end($this).authority_grant_id } ELSE { authority_grant_id }))
+                             FROM type::record('kernel_event_ledger', $event_id)
+                             WHERE source_component = 'model_lane' AND aggregate_type = 'lane' AND aggregate_id = $lane_id
+                               AND (type::is_record(authority_grant_id)
+                                   OR (authority_session_id = NONE AND fn::wp012_model_lane_cleanup_end($this) != NONE));",
                             bindings,
                         )
                         .await

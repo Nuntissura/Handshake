@@ -7917,6 +7917,28 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_registry_prior_selection",
     // MT-172 round 52: the hit that a search receipt names for a stored hit.
     "function:fn::wp012_search_hit",
+    // MT-172 part A1: the clean-up after a crash.
+    "table:wp012_runtime_instance_seen_dead",
+    "field:wp012_runtime_instance_seen_dead:runtime_instance_id",
+    "field:wp012_runtime_instance_seen_dead:host_scope_sha256",
+    "field:wp012_runtime_instance_seen_dead:seen_dead_at",
+    "field:wp012_runtime_instance_seen_dead:proof",
+    "function:fn::wp012_process_end_proven",
+    "function:fn::wp012_cleanup_stop",
+    "function:fn::wp012_cleanup_stop_word",
+    "function:fn::wp012_cleanup_access",
+    "function:fn::wp012_cleanup_owner",
+    "function:fn::wp012_cleanup_fenced",
+    "function:fn::wp012_cleanup_receipt_key",
+    "function:fn::wp012_cleanup_same_stop",
+    "function:fn::wp012_cleanup_proof",
+    "function:fn::wp012_model_lane_cleanup_end",
+    "function:fn::wp012_cleanup_events_stored",
+    "function:fn::wp012_cleanup_events_only",
+    "function:fn::wp012_cleanup_receipt_step",
+    "function:fn::wp012_cleanup_event",
+    "function:fn::wp012_cleanup_content",
+    "function:fn::wp012_cleanup_row",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15456,7 +15478,9 @@ mod tests {
         // MT-172 round 52: +2 shared declarations (the tables loom_canvas_placements and stage_capture_artifacts).
         // MT-172 round 52: +1 production declaration (fn::wp012_search_hit).
         // MT-172 round 52: +3 shared declarations (watcher_read_grant, watcher_start and admission_row of palmistry).
-        assert_eq!(changed.len(), if production { 385 } else { 177 });
+        // MT-172 part A1: +24 production declarations (the clean-up after a crash: a table, its four fields, 16 functions
+        // and the rules of record_json, search_terms and idempotency_key).
+        assert_eq!(changed.len(), if production { 409 } else { 177 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

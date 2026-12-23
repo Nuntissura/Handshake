@@ -1780,6 +1780,43 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_access(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_receipt(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_projection(", Inverse::Added),
+    // MT-172 part A1: the clean-up after a crash.
+    ("DEFINE TABLE OVERWRITE wp012_runtime_instance_seen_dead ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE runtime_instance_id ON wp012_runtime_instance_seen_dead ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE host_scope_sha256 ON wp012_runtime_instance_seen_dead ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE seen_dead_at ON wp012_runtime_instance_seen_dead ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE proof ON wp012_runtime_instance_seen_dead ", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_process_end_proven(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_stop(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_stop_word(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_access(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_owner(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_fenced(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_receipt_key(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_same_stop(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_proof(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_cleanup_end(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_events_stored(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_events_only(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_receipt_step(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_event(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_content(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_row(", Inverse::Added),
+    (
+        "DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string\n",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []\n",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string\n",
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+    ),
     (
         "DEFINE TABLE OVERWRITE model_lane_authority ",
         Inverse::Previous(r#"DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL

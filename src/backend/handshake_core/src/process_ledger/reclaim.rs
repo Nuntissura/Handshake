@@ -3217,6 +3217,12 @@ pub trait StaleSessionSource: Send + Sync + 'static {
         Ok(EndedInProcessRows::default())
     }
 
+    /// Records which other programs of this host are gone, for the clean-up of the lanes that they left open. One call
+    /// looks at a part of them; the restart pass repeats it.
+    async fn record_dead_owners(&self) -> Result<(), ProcessLedgerError> {
+        Ok(())
+    }
+
     /// The runtime instance whose open rows a restart pass must never claim.
     ///
     /// MT-019 P-4(c): when a source knows its own instance identity, the restart
@@ -3480,6 +3486,7 @@ async fn reconcile_restart_orphans_again(
     failures: &mut LastingFailures,
 ) -> Result<RestartOrphanBootReconcileReport, ProcessLedgerError> {
     const IN_PROCESS_ROWS: &str = "in-process rows";
+    const DEAD_OWNERS: &str = "dead owners";
     let sweep_key = |candidate: &StaleSessionProcessSet| format!("sweep {}", candidate_key(candidate));
     let reclaim_key = |candidate: &StaleSessionProcessSet| format!("reclaim {}", candidate_key(candidate));
 
@@ -3502,11 +3509,27 @@ async fn reconcile_restart_orphans_again(
             "RESTART_RECLAIM_SELF_RUNTIME_INSTANCE_REQUIRED".to_owned(),
         )
     })?;
-    let mut known = vec![IN_PROCESS_ROWS.to_owned()];
+    let mut known = vec![IN_PROCESS_ROWS.to_owned(), DEAD_OWNERS.to_owned()];
     for candidate in &surfaced {
         known.extend([sweep_key(candidate), reclaim_key(candidate)]);
     }
     failures.scanned(&known);
+    if !cancelled() {
+        // This closes nothing. Its failure delays the clean-up of lanes, so it is logged, but it makes no pass fail.
+        match stale_source.record_dead_owners().await {
+            Ok(()) => failures.succeeded(DEAD_OWNERS),
+            Err(error) => {
+                if let Some(failure_count) = failures.note(Some(DEAD_OWNERS), &error.to_string()) {
+                    tracing::error!(
+                        target: "handshake::process_ledger::reclaim",
+                        failure_count,
+                        error = %error,
+                        "the programs that are gone could not be recorded; their open lanes wait for a later pass"
+                    );
+                }
+            }
+        }
+    }
     if !cancelled() {
         match stale_source.close_ended_in_process_rows(cancelled).await {
             Ok(rows) => {

@@ -66,6 +66,16 @@ pub struct SurrealModelLaneStaleSessionSource {
     dead_owner_first_observed_free: Arc<Mutex<HashMap<ProcessRuntimeOwner, Instant>>>,
     /// The vetoes of the restart scan that still last, so that not every scan logs them again.
     lasting_vetoes: Arc<Mutex<LastingFailures>>,
+    dead_owner_walk: Arc<Mutex<DeadOwnerWalk>>,
+}
+
+/// Where the walk of `record_dead_owners` over the other programs of this host stands.
+#[derive(Debug, Clone, Default)]
+struct DeadOwnerWalk {
+    /// The owners of the last page whose lease was free once. They need a second look.
+    waiting: Vec<ProcessRuntimeOwner>,
+    /// Where the next page starts. `None` is the newest owner.
+    next: Option<Uuid>,
 }
 
 impl SurrealModelLaneStaleSessionSource {
@@ -79,6 +89,7 @@ impl SurrealModelLaneStaleSessionSource {
             dead_owner_confirmation_gap: default_dead_owner_confirmation_gap(),
             dead_owner_first_observed_free: Arc::new(Mutex::new(HashMap::new())),
             lasting_vetoes: Arc::default(),
+            dead_owner_walk: Arc::default(),
         }
     }
 
@@ -343,7 +354,6 @@ impl SurrealModelLaneStaleSessionSource {
     /// An instance that is named by more than one descriptor is left out, because its lease proves nothing. This
     /// only reads: it looks at no lease and says nothing about an end. The same `before` gives the same group again,
     /// which a caller needs, because an owner counts as dead only after two looks.
-    #[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which calls this, comes with part A2b.
     pub(crate) async fn other_owners_of_this_host(
         &self,
         before: Option<Uuid>,
@@ -400,6 +410,62 @@ impl SurrealModelLaneStaleSessionSource {
             owners.extend(descriptor.lease_on(&self.runtime_instance.host_scope_id));
         }
         Ok(RuntimeOwnerPage { owners, next })
+    }
+
+    /// Looks at the lease of each owner. Records those that were free twice and returns those that need a second look.
+    async fn record_dead_among(
+        &self,
+        owners: Vec<ProcessRuntimeOwner>,
+    ) -> Result<Vec<ProcessRuntimeOwner>, ProcessLedgerError> {
+        let (dead, mut others): (Vec<_>, Vec<_>) =
+            owners.into_iter().partition(|owner| self.owner_is_confirmed_dead(owner));
+        if !dead.is_empty() {
+            let bindings = SeenDeadBindings {
+                owners: dead
+                    .iter()
+                    .map(|owner| SeenDeadOwner {
+                        runtime_instance_id: owner.runtime_instance_id.to_string(),
+                        host_scope_id: owner.host_scope_id.clone(),
+                    })
+                    .collect(),
+            };
+            self.storage
+                .with_data_operation(|database| {
+                    Box::pin(async move { database.query_bound(RECORD_SEEN_DEAD_OWNERS, bindings).await })
+                })
+                .await
+                .map_err(surreal_store_error)?;
+        }
+        let observed = self
+            .dead_owner_first_observed_free
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // An owner whose lease is taken lives, or another program has its port. The next walk asks again.
+        others.retain(|owner| observed.contains_key(owner));
+        Ok(others)
+    }
+
+    /// The owners of the page that are not recorded as dead yet.
+    async fn not_recorded_as_dead(
+        &self,
+        mut owners: Vec<ProcessRuntimeOwner>,
+    ) -> Result<Vec<ProcessRuntimeOwner>, ProcessLedgerError> {
+        let ids = || owners.iter().map(|owner| owner.runtime_instance_id);
+        let (Some(oldest), Some(newest)) = (ids().min(), ids().max()) else {
+            return Ok(owners);
+        };
+        let bindings = SeenDeadRangeBindings { oldest: oldest.to_string(), newest: newest.to_string() };
+        let recorded = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move { database.query_values::<Uuid, _>(SEEN_DEAD_BETWEEN, bindings).await })
+            })
+            .await
+            .map_err(surreal_store_error)?
+            .into_iter()
+            .collect::<HashSet<_>>();
+        owners.retain(|owner| !recorded.contains(&owner.runtime_instance_id));
+        Ok(owners)
     }
 
     /// The descriptors of all open rows by runtime instance. An instance that is named
@@ -619,6 +685,23 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
             }
         }
         Ok(outcome)
+    }
+
+    /// The newest owner comes first, so a program that crashed just now is recorded by the second pass after the start.
+    async fn record_dead_owners(&self) -> Result<(), ProcessLedgerError> {
+        refuse_signed_in_reader("the record of dead runtime owners")?;
+        let walk = || self.dead_owner_walk.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = walk().clone();
+        state.waiting = self.record_dead_among(std::mem::take(&mut state.waiting)).await?;
+        if state.waiting.is_empty() {
+            // This read also refuses a store without the table, before anything is written.
+            let page = self.other_owners_of_this_host(state.next).await?;
+            let owners = self.not_recorded_as_dead(page.owners).await?;
+            state = DeadOwnerWalk { waiting: self.record_dead_among(owners).await?, next: page.next };
+        }
+        // An error above leaves the walk where it was.
+        *walk() = state;
+        Ok(())
     }
 
     async fn restart_session_process_sets(
@@ -1679,7 +1762,6 @@ pub(crate) struct LaneProcessState {
 }
 
 /// One page of runtime owners.
-#[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which reads this, comes with part A2b.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RuntimeOwnerPage {
     pub(crate) owners: Vec<ProcessRuntimeOwner>,
@@ -2042,6 +2124,23 @@ struct OwnerPageBindings {
     before: Uuid,
     own_instance_id: Uuid,
     row_limit: i64,
+}
+
+#[derive(Debug, SurrealValue)]
+struct SeenDeadRangeBindings {
+    oldest: String,
+    newest: String,
+}
+
+#[derive(Debug, SurrealValue)]
+struct SeenDeadBindings {
+    owners: Vec<SeenDeadOwner>,
+}
+
+#[derive(Debug, SurrealValue)]
+struct SeenDeadOwner {
+    runtime_instance_id: String,
+    host_scope_id: String,
 }
 
 #[derive(Debug, SurrealValue)]
@@ -4110,6 +4209,26 @@ ORDER BY owner_runtime_instance_id DESC
 LIMIT $row_limit;
 "#;
 
+/// The table and what reads it are in `model_lane_schema.surql`.
+const SEEN_DEAD_BETWEEN: &str = r#"
+SELECT VALUE runtime_instance_id FROM wp012_runtime_instance_seen_dead
+WHERE id >= type::record('wp012_runtime_instance_seen_dead', $oldest)
+    AND id <= type::record('wp012_runtime_instance_seen_dead', $newest);
+"#;
+
+const RECORD_SEEN_DEAD_OWNERS: &str = r#"
+FOR $owner IN $owners {
+    LET $seen = type::record('wp012_runtime_instance_seen_dead', $owner.runtime_instance_id);
+    IF !record::exists($seen) {
+        CREATE $seen CONTENT {
+            runtime_instance_id: type::uuid($owner.runtime_instance_id),
+            host_scope_sha256: crypto::sha256($owner.host_scope_id),
+            proof: 'loopback_lease_free_twice'
+        };
+    };
+};
+"#;
+
 const STALE_LIFECYCLE_ROWS: &str = r#"
 SELECT process_uuid, parent_session_id, owner_runtime_instance_id,
     owner_host_scope_id, owner_account_id, actor_principal_id,
@@ -5548,14 +5667,96 @@ mod tests {
         assert_eq!(found, expected, "check that a new place writes its STOP after a proven end, then list it here");
     }
 
-    /// Both reads see rows of every person. Whoever calls one must check first who may know the answer.
+    /// Both reads see rows of every person. Whoever calls one must check first who may know the answer. The one caller
+    /// of the walk is the restart pass, which gives the answer to nobody.
     #[test]
-    fn the_supervision_reads_have_no_caller_yet() {
+    fn the_supervision_reads_have_only_the_known_callers() {
         for (file, source) in product_source() {
-            for read in ["lane_process_state(", "other_owners_of_this_host("] {
-                assert_eq!(calls(&source, read), 0, "{file} calls {read}");
+            let walk = usize::from(file == "storage/surreal/process_ledger.rs");
+            for (read, known) in [("lane_process_state(", 0), ("other_owners_of_this_host(", walk)] {
+                assert_eq!(calls(&source, read), known, "{file} calls {read}");
             }
         }
+    }
+
+    /// The rules of the clean-up ask fn::wp012_process_end_proven, the program asks `stop_proves_process_end`.
+    #[test]
+    fn the_schema_and_the_program_know_the_same_proofs_of_an_end() {
+        let schema = include_str!("model_lane_schema.surql");
+        let body = |name: &str| {
+            let (_, rest) = schema.split_once(&format!("DEFINE FUNCTION OVERWRITE fn::{name}(")).expect(name);
+            rest.split_once("\n};").expect("the end of the function").0
+        };
+        let words = |text: &str| {
+            let (_, list) = text.split_once("reason IN [").expect("a list of reasons");
+            let (list, _) = list.split_once(']').expect("the end of the list");
+            list.split(',').map(|word| word.trim().trim_matches('\'').to_owned()).collect::<BTreeSet<_>>()
+        };
+        let (without_an_end, proven) = body("wp012_process_end_proven").split_once("RETURN false; };").expect("two lists");
+        // observed_ended is the word of the crash watcher. The program learns it with the part that writes it.
+        let mut expected = BTreeSet::from(STOP_REASONS_OF_A_PROVEN_END.map(str::to_owned));
+        expected.insert("observed_ended".to_owned());
+        assert_eq!(words(proven), expected);
+        assert!(proven.contains(&format!("'{STOP_REASON_PREFIX_OF_A_PROVEN_END}'")));
+        assert_eq!(words(without_an_end), BTreeSet::from(STOP_REASONS_WITHOUT_AN_END.map(str::to_owned)));
+        assert!(expected.is_subset(&words(body("wp012_cleanup_stop_word"))));
+    }
+
+    /// The rules of the clean-up trust these rows, so none may stand there for a program that runs.
+    #[tokio::test]
+    async fn a_program_is_recorded_as_dead_only_after_its_lease_was_free_twice() {
+        let directory = tempfile::tempdir().expect("create a test directory");
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::with_path(directory.path().join("store")).expect("configure the store"),
+        )
+        .await
+        .expect("open the store");
+        crate::storage::surreal::bootstrap_production_schemas(&storage).await.expect("production schemas");
+        let store = SurrealProcessLedgerStore::new(storage.clone());
+        let lease = || std::net::UdpSocket::bind(("127.0.0.1", 0)).expect("bind a lease");
+        let (running, ended) = (lease(), lease());
+        let owner = |number: u128, socket: &std::net::UdpSocket| ProcessRuntimeOwner {
+            runtime_instance_id: Uuid::from_u128(number),
+            host_scope_id: "this-host".to_owned(),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+            lease_address: "127.0.0.1".to_owned(),
+            lease_port: socket.local_addr().expect("the address of a lease").port(),
+        };
+        let starts = [owner(1, &ended), owner(2, &running)]
+            .map(|owner| LedgerEvent::Start(scoped_start(Uuid::now_v7()).with_runtime_owner(owner)));
+        store.write_batch(starts.into()).await.expect("store the process rows");
+        let gap = Duration::from_millis(200);
+        let source = SurrealModelLaneStaleSessionSource::new(
+            storage.clone(),
+            EmbeddedRuntimeInstanceDescriptor {
+                instance_id: Uuid::from_u128(8),
+                host_scope_id: "this-host".to_owned(),
+                lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+                loopback_address: "127.0.0.1".parse().expect("a loopback address"),
+                loopback_port: 1,
+            },
+        )
+        .with_dead_owner_confirmation_gap(gap);
+        let recorded = || async {
+            let all = SeenDeadRangeBindings { oldest: Uuid::nil().to_string(), newest: Uuid::max().to_string() };
+            storage
+                .with_data_operation(|database| {
+                    Box::pin(async move { database.query_values::<Uuid, _>(SEEN_DEAD_BETWEEN, all).await })
+                })
+                .await
+                .expect("read the recorded programs")
+        };
+        drop(ended);
+        source.record_dead_owners().await.expect("the first look");
+        assert!(recorded().await.is_empty(), "one look proves nothing");
+        for pass in ["the second look", "a later walk"] {
+            tokio::time::sleep(gap).await;
+            source.record_dead_owners().await.expect(pass);
+            assert_eq!(recorded().await, [Uuid::from_u128(1)], "{pass}");
+        }
+        drop(running);
+        storage.shutdown().await.expect("shutdown the store");
     }
 
     #[test]
