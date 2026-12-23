@@ -57579,5 +57579,21 @@
     "recorded_at_utc": "2026-12-23T08:40:53.610203+00:00",
     "by": "a7712e22ec5e7484e",
     "result": "40 of 40 sampled judgements of parts 1 and 2 stand, evidence of rows 113, 155 and 276 to be corrected; part 3 not sampled"
+  },
+  "host_lead_20261223_patch_212": {
+    "recorded_at_utc": "2026-12-23T08:41:07.325975+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "sha256": "9347f4e9f9485f8e8c341cb3cae6ad580d4ea37c374895f1f499d40f1e7ea0dc",
+    "trees": [
+      "445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+      "3401e79daf3109868fd39374006a7f23f567f851"
+    ],
+    "checked_by_host_lead": "replay, one file",
+    "other_callers": "reindex_block and keyword_index do not have the fault, their key names person, login, workspace, block and text",
+    "to_run": "the new test, five of its seven searches fail without the repair",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ]
   }
 }
