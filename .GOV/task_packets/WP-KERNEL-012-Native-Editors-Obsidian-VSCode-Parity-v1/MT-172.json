@@ -47137,5 +47137,18 @@
       "76": "a7712e22ec5e7484e GO"
     },
     "proof": "source reading only; the repair counts as proven only after the promotion tests have run"
+  },
+  "host_lead_20261223_early_diagnosis_review": {
+    "recorded_at_utc": "2026-12-23T03:27:28.710790+00:00",
+    "refines": "host_lead_20261223_early_diagnosis_scripts",
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "build script sound; run script NO GO, three corrections",
+    "corrections_ordered": [
+      "run.py must not end while a test it started still runs",
+      "a changed credential count or a left-over process makes the case NO_RESULT, never GREEN",
+      "a test that ran is always recorded as run, also when the credential count itself fails"
+    ],
+    "clone_path_decision": "r52/f1 is used again for the final head only if a library source of handshake_core differs between the diagnostic head and the final head, shown by git diff before the final build. Patch 64 (seed.rs) is expected to do that. Otherwise the final head gets another clone path, because Cargo would reuse the core library and stage a would refuse itself.",
+    "state": "NOT RELEASED"
   }
 }
