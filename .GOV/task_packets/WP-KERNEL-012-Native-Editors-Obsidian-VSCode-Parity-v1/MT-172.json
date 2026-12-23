@@ -59167,5 +59167,31 @@
       "the session token of a login that has ended stays in memory until its handle goes; the database refuses it at every use",
       "the test with an expiring session or grant needs its launch within 20 s"
     ]
+  },
+  "host_lead_20261223_order_230_with_one_schema_line": {
+    "recorded_at_utc": "2026-12-23T09:30:52.925713+00:00",
+    "asked_by": "aae5c5a0251ecda21",
+    "finding": "the receipt of the first workspace of the first owner demands last_actor_kind HUMAN (fn::wp012_first_owner_workspace_receipt), so a true author kind would refuse that creation",
+    "decision": "the function accepts the kinds that the server itself stores; the schema round is still open, so no revision is made for it alone; no gap stays",
+    "replaces": "the words no schema change in host_lead_20261223_workspace_author_kind_lost",
+    "unknown_mark": "a mark that is no known kind stays accepted and is stored as HUMAN, as the present test demands",
+    "expected_schema_change": "fn::wp012_first_owner_workspace_receipt"
+  },
+  "host_lead_20261223_workspace_delete_guards_read": {
+    "recorded_at_utc": "2026-12-23T09:30:52.925713+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "result": "no guard of fn::mt120_workspace_delete refuses the owner because of a row that a product route or background step writes today; no patch 228; row 4 of rules-that-are-never-true.tsv is settled",
+    "context_bundles": "no product path makes a first bundle, now and at 98efa4d0",
+    "row_5": "no product writer of the semantic catalogue at 98efa4d0 either",
+    "unverified": "whether every REFERENCE ON DELETE REJECT inside the cascade is settled in the same transaction"
+  },
+  "host_lead_20261223_code_index_with_imports": {
+    "recorded_at_utc": "2026-12-23T09:30:52.925713+00:00",
+    "found_by": "abdb3223ddf00424f",
+    "basis": "source reading only, UNVERIFIED by a run",
+    "finding": "POST /workspaces/:id/code-nav/index most likely fails with 500 for a folder in which one file has an import: the target of the import is stored as an entity without a source, and the create rule fn::mt120_entity_write refuses that for every login",
+    "since": "route, writer and rule stand together at 34fb6f34~1; the route is absent at 98efa4d0",
+    "judgement": "older than MT-172 and in no clause of its contract: open condition of the whole WP, MT-140 proposed, together with host_lead_20261223_code_index_keeps_old_spans",
+    "order": "a database probe is proposed by the same author; nothing is released"
   }
 }
