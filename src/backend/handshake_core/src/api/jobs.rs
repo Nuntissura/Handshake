@@ -10,12 +10,13 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::str::FromStr;
+use tracing::Instrument;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 
@@ -365,11 +366,60 @@ impl From<WorkflowError> for ApiJobError {
     }
 }
 
+/// Runs a request that starts or continues a job in a task of its own and waits for its answer. Most
+/// kinds of jobs run inside this request, and the server drops a request whose caller goes away: a time
+/// limit of the caller would end the job in the middle and leave it as running.
+///
+/// The whole request moves into the task: the proof of the login, the workspace right and the scope of the
+/// user are made and kept there, as before. From outside it takes along the capability registry and the
+/// tracing span, all that surrounds these routes. Every access to the store signs in again with the session
+/// of the request, so a sign-out in the meantime is refused in the task too.
+///
+/// While the caller waits, nothing ends the run that did not end it before. A run without a caller ends when
+/// its mount ends: at a change of workspace and at the end of the backend.
+async fn in_own_task(
+    mount: Option<Extension<super::MountedStreamsEnd>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    // Dropped together with this function when the caller goes away.
+    let (_caller, caller_gone) = tokio::sync::oneshot::channel::<()>();
+    let run = crate::storage::surreal::with_captured_capability_registry(
+        crate::storage::surreal::configured_capability_registry(),
+        next.run(request),
+    );
+    let nobody_waits_at_the_end = async move {
+        let _ = caller_gone.await;
+        match mount {
+            Some(Extension(mount)) => mount.reached().await,
+            None => std::future::pending().await,
+        }
+    };
+    let task = tokio::spawn(
+        async move {
+            tokio::select! {
+                answer = run => Some(answer),
+                () = nobody_waits_at_the_end => None,
+            }
+        }
+        .in_current_span(),
+    );
+    match task.await {
+        Ok(Some(answer)) => answer,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // No caller reads this one: the run ended without a caller, or the runtime itself ends.
+        Ok(None) | Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
-        .route("/jobs", get(list_jobs).post(create_new_job))
-        .route("/jobs/:id", get(get_job))
+        .route("/jobs", post(create_new_job))
         .route("/jobs/:id/resume", post(resume_job))
+        // Only the two routes above.
+        .route_layer(axum::middleware::from_fn(in_own_task))
+        .route("/jobs", get(list_jobs))
+        .route("/jobs/:id", get(get_job))
         .route(
             "/jobs/:id/cloud_escalation/consent",
             post(record_cloud_escalation_consent),
@@ -1029,6 +1079,33 @@ mod tests {
         }
     }
 
+    /// A request that starts an ordinary job of about three seconds.
+    fn slow_job(workspace_id: &str) -> Value {
+        let (program, args) = if cfg!(target_os = "windows") {
+            ("cmd", json!(["/C", "ping", "-n", "4", "127.0.0.1"]))
+        } else {
+            ("sleep", json!(["3"]))
+        };
+        json!({
+            "job_kind": "terminal_exec",
+            "protocol_id": "protocol-default",
+            "workspace_id": workspace_id,
+            "job_inputs": { "program": program, "args": args },
+        })
+    }
+
+    /// The only job of the store, as soon as it runs.
+    async fn running_job(state: &AppState) -> Result<String, Box<dyn std::error::Error>> {
+        for _ in 0..600 {
+            let jobs = state.storage.list_ai_jobs(Default::default()).await?;
+            if let Some(job) = jobs.iter().find(|job| matches!(job.state, JobState::Running)) {
+                return Ok(job.job_id.to_string());
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+        Err("no job began to run".into())
+    }
+
     async fn wait_for_job_terminal(
         state: &AppState,
         job_id: &str,
@@ -1116,6 +1193,54 @@ mod tests {
             stdout
         );
 
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_job_reaches_its_end_when_its_caller_goes_away(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::owned_route_json;
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let body = slow_job(&workspace_id);
+
+        // The first branch that is ready wins and the other one is dropped, as the server drops the
+        // request of a lost caller.
+        let job_id = tokio::select! {
+            answer = owned_route_json(routes(state.clone()), "POST", "/jobs", &headers, Some(body)) => {
+                return Err(format!("the job ended too early: {answer:?}").into());
+            }
+            job_id = running_job(&state) => job_id?,
+        };
+        let job = wait_for_job_terminal(&state, &job_id).await?;
+        assert!(matches!(job.state, JobState::Completed), "{:?}", job.error_message);
+        Ok(())
+    }
+
+    /// The task of a run works as the signed-in user and as nobody else: after a sign-out it can no longer
+    /// store how the job ended.
+    #[tokio::test]
+    async fn a_run_in_its_own_task_has_no_right_after_the_sign_out(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::owned_route_json;
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let session_id = job_session_scope(&state, &headers).await?.session_id;
+        let body = slow_job(&workspace_id);
+
+        let (answer, job_id) = tokio::join!(
+            owned_route_json(routes(state.clone()), "POST", "/jobs", &headers, Some(body)),
+            async {
+                let job_id = running_job(&state).await?;
+                state.surreal.revoke_session(&session_id).await?;
+                Ok::<_, Box<dyn std::error::Error>>(job_id)
+            }
+        );
+        // The answer comes when the run is over.
+        let (_, answer) = answer?;
+        assert_eq!(answer, Value::Null, "no workflow run is reported");
+        let job = state.storage.get_ai_job(&job_id?).await?;
+        assert!(matches!(job.state, JobState::Running), "{:?}", job.state);
         Ok(())
     }
 
