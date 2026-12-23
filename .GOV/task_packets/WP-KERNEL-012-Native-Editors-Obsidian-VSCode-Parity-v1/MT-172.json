@@ -49090,5 +49090,57 @@
     "decision": "BLOCKING; patch 99 brings back the three comparisons and the test metadata_only_same_version_drift_is_stale_and_resync_heals_it",
     "author": "ad1ca30f2ac10807d",
     "reviewer": "a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_patch_95_received": {
+    "recorded_at_utc": "2026-12-23T04:38:55.277702+00:00",
+    "refines": "host_lead_20261223_strict_rule_third_results",
+    "author": "ad1ca30f2ac10807d",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/95-failed-backend-process-ends.patch",
+      "sha256": "044a40a9c0c0e1e87e592a0cf89f594015eb74e83698b57ecde93e79ab721e90"
+    },
+    "tree_on_daa3a902": "4df5624849c0932ecc74e257063d851e20d1764a",
+    "replayed_by": "host lead",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "limits": [
+      "a failure of the retirement or the drain itself is not produced by a test; both statements are reached through a failed start",
+      "the second test depends on the moment of the signal and may be red on a loaded machine, never falsely green"
+    ]
+  },
+  "host_lead_20261223_patch_97_approach": {
+    "recorded_at_utc": "2026-12-23T04:38:55.277702+00:00",
+    "refines": [
+      "host_lead_20261223_strict_rule_third_results",
+      "host_lead_20261223_requested_model_judged"
+    ],
+    "author": "ad1ca30f2ac10807d",
+    "decision": [
+      "the selecting decision names the model of each stage in diagnostic_payload.routing_stage_models: artifact hash for a local model, provider and model name for a command-line or key-based cloud model",
+      "claim_ready compares it with the model really chosen before anything is claimed; a difference is refused and nothing is claimed",
+      "launch_intent stores the model that is really used",
+      "a plan that names no model stays startable; the launch stores that the plan named none"
+    ],
+    "why_not_refuse_old_plans": "By the author's search no product code creates such decisions, only tests; the tests of MT-225 and of the lane diagnostics create plans without the map and lie outside the allowed paths. Refusing them would break behaviour that works today without closing a path of the product.",
+    "exception_requested": "a plan without the map is not compared; the final validator must accept this by name. Whoever adds the first product path that creates such a decision (MT-224 or MT-225) must write the map and may then make it mandatory.",
+    "to_settle_first": "whether a later change of diagnostic_payload in the stored decision is noticed when it is read",
+    "base": "patch 88-v6",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_patch_88_v6_ordered": {
+    "recorded_at_utc": "2026-12-23T04:38:55.277702+00:00",
+    "refines": "host_lead_20261223_patch_88_v4_ordered",
+    "v5": {
+      "sha256": "9f62991bba1f109f7c659ec4867e6503999c42f690c81fd079c01b723cbc4875",
+      "tree_on_86_draft_3": "1abf4adcf300dd41938d0f124c24618211ab186d"
+    },
+    "found_by": "af7b957f013b5deab",
+    "finding": "Most real runtimes end a cancelled generation with a last token Cancelled and a normal end of the stream, so cut-off text could be stored as a finished output; already so before 88.",
+    "decision": "a generation that ended as cancelled takes the branch of a stream error, whoever cancelled; the last change to 88"
   }
 }
