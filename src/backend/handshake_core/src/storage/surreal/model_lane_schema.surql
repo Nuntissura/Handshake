@@ -813,11 +813,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection($row: obje
     RETURN $payload.record = encoding::json::decode($row.record_json);
 };
 
--- The event of the first receipt of a lane, or NONE. The binding of a model session and the attachment of a profile launch name
--- it, also after the lane has ended. The receipt of the ending names it: fn::wp012_model_lane_receipt stores that receipt only
--- when its causation_id is the event that the lane has at that moment. A restarted lane is a new launch, so it has no answer here.
--- The caller checks the identity of a lane that has not ended.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event($lane: object) {
+    -- The event of the first receipt of a lane, or NONE. The binding of a model session and the attachment of a profile launch name
+    -- it, also after the lane has ended. The receipt of the ending names it: fn::wp012_model_lane_receipt stores that receipt only
+    -- when its causation_id is the event that the lane has at that moment. A restarted lane is a new launch, so it has no answer here.
+    -- The caller checks the identity of a lane that has not ended.
     IF $lane.record_kind != 'lane' OR $lane.event_ledger_event_id = NONE { RETURN NONE; };
     IF $lane.event_stream_version = 1 { RETURN $lane.event_id; };
     IF $lane.event_stream_version != 2 { RETURN NONE; };
