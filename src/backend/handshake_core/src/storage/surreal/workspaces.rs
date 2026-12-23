@@ -112,6 +112,10 @@ fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
         "loom_edges",
         "loom_block_search_index",
         "loom_block_view_fr_outbox",
+        // MT-172: an own bridge row goes with its block. A row of another workspace refuses the delete: each of its three
+        // cascade references (block_id, workspace_id, entity_id) has its own line below, and the lines run inside a table
+        // rule, where the engine reads every row and not only the rows that the select rule shows.
+        "loom_block_knowledge_bridge",
         "knowledge_sources",
         "knowledge_source_roots",
         "knowledge_index_runs",
@@ -157,7 +161,8 @@ fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
         let child_scope = &scopes[child];
         sql.push_str(&format!("IF array::len(SELECT id FROM {child} WHERE {field} IN (SELECT VALUE id FROM {parent} WHERE {parent_scope}) AND ({child_scope}) != true) > 0 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }};\n"));
     }
-    for (table, kind, external) in [
+    // MT-172: the schema binds the rows of each loop first; $workspace_delete_rows_1 and _2 belong to other loops.
+    for ((table, kind, external), number) in [
         (
             "knowledge_sources",
             "knowledge_source",
@@ -176,8 +181,11 @@ fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
             "memory_commit_report",
             "$external",
         ),
-    ] {
-        sql.push_str(&format!("FOR $source IN (SELECT id FROM {table} WHERE workspace_id = $workspace) {{ IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = '{kind}' AND external_resource_id = {external} AND lifecycle_state = 'active') != 1 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }}; }};\n"));
+    ]
+    .into_iter()
+    .zip(3..)
+    {
+        sql.push_str(&format!("LET $workspace_delete_rows_{number} = SELECT id FROM {table} WHERE workspace_id = $workspace;\nFOR $source IN $workspace_delete_rows_{number} {{ IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = '{kind}' AND external_resource_id = {external} AND lifecycle_state = 'active') != 1 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }}; }};\n"));
     }
     Ok(sql)
 }

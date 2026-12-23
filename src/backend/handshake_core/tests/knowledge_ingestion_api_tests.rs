@@ -622,6 +622,137 @@ async fn mt172_owner_deletes_a_workspace_with_repair_entries() {
     server.abort();
 }
 
+/// A repair entry of another workspace that names a receipt of this one refuses the delete and stays. No product path writes
+/// such an entry; the test writes it as the store owner, once for each of the two receipt links.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt172_a_foreign_repair_entry_refuses_the_workspace_delete() {
+    use handshake_core::knowledge_ingestion::repair::{NewRepairEntry, RepairAttemptOutcome, RepairEntry};
+
+    let env = open_embedded_ingestion_fixture()
+        .await
+        .expect("embedded store");
+    let account = AccountFixture::install(&env.store.storage).await;
+    let state = app_state_for(&env.store).await;
+    let target = account.create_workspace(&state).await;
+    let other = account.create_workspace(&state).await;
+    let (base_url, server) = start_server(state.clone()).await;
+    let http = account.client();
+    let store = env.engine.store();
+
+    // Each workspace gets one entry of its own, over the normal route.
+    let mut own = Vec::new();
+    for workspace_id in [&target, &other] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        write(temp.path(), "media/broken.srt", b"garbage\nno cues\n");
+        let response = mutation_headers(
+            http.post(format!("{base_url}/knowledge/ingestion/roots")),
+            "foreign-register",
+        )
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "display_name": "repair root",
+            "root_kind": "project_repo",
+            "repo_relative_path": "",
+            "operator_approved": false,
+        }))
+        .send()
+        .await
+        .expect("register root");
+        assert_eq!(response.status(), reqwest::StatusCode::CREATED);
+        let created: Value = response.json().await.expect("json");
+        let response = mutation_headers(
+            http.post(format!("{base_url}/knowledge/ingestion/runs")),
+            "foreign-run",
+        )
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "root_id": created["root"]["root_id"],
+            "fs_anchor": temp.path().to_string_lossy(),
+        }))
+        .send()
+        .await
+        .expect("trigger run");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let mut entries = store
+            .list_repair_entries(workspace_id, None, 10)
+            .await
+            .expect("read the entries as the store owner");
+        assert_eq!(entries.len(), 1);
+        own.push(entries.remove(0));
+    }
+    let foreign_receipt = own[0].receipt_id.clone().expect("receipt of the target");
+    let own_receipt = own[1].receipt_id.clone().expect("receipt of the other workspace");
+    assert_ne!(foreign_receipt, own_receipt);
+    let with_receipt = |receipt_id: &str| NewRepairEntry {
+        workspace_id: other.clone(),
+        source_id: own[1].source_id.clone(),
+        receipt_id: Some(receipt_id.to_owned()),
+        reason_class: own[1].reason_class,
+        reason_detail: own[1].reason_detail.clone(),
+        max_attempts: own[1].max_attempts,
+        enqueue_event_id: own[1].enqueue_event_id.clone(),
+    };
+    let refused = |entry: RepairEntry| {
+        let (http, state, target, other) = (&http, &state, &target, &other);
+        async move {
+            assert_eq!(
+                delete_workspace(http, state, target).await,
+                reqwest::StatusCode::FORBIDDEN
+            );
+            let kept = store
+                .list_repair_entries(other, None, 10)
+                .await
+                .expect("read the foreign entry after the refusal");
+            assert_eq!(kept, vec![entry]);
+            let kept = store
+                .list_repair_entries(target, None, 10)
+                .await
+                .expect("read the own entry after the refusal");
+            assert_eq!(kept.len(), 1);
+        }
+    };
+
+    // receipt_id: the store owner writes the open entry of the other workspace again, with the receipt of the target.
+    let entry = store
+        .enqueue_repair(with_receipt(&foreign_receipt))
+        .await
+        .expect("name the foreign receipt");
+    assert_eq!(entry.repair_id, own[1].repair_id);
+    assert_eq!(entry.receipt_id.as_ref(), Some(&foreign_receipt));
+    refused(entry).await;
+
+    // resolved_receipt_id: receipt_id is the own receipt again, and the attempt ends with the receipt of the target.
+    store
+        .enqueue_repair(with_receipt(&own_receipt))
+        .await
+        .expect("name the own receipt again");
+    store
+        .begin_repair_attempt(&own[1].repair_id)
+        .await
+        .expect("begin the attempt");
+    let entry = store
+        .settle_repair_attempt(
+            &own[1].repair_id,
+            RepairAttemptOutcome::Resolved {
+                resolved_receipt_id: foreign_receipt.clone(),
+            },
+        )
+        .await
+        .expect("resolve with the foreign receipt");
+    assert_eq!(entry.receipt_id.as_ref(), Some(&own_receipt));
+    assert_eq!(entry.resolved_receipt_id.as_ref(), Some(&foreign_receipt));
+    refused(entry).await;
+
+    // Only that entry stood in the way: it goes with its own workspace, and then the target can be deleted.
+    for workspace_id in [&other, &target] {
+        assert_eq!(
+            delete_workspace(&http, &state, workspace_id).await,
+            reqwest::StatusCode::NO_CONTENT
+        );
+    }
+    server.abort();
+}
+
 /// The same picture in two different files.
 fn same_picture_twice() -> [Vec<u8>; 2] {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
