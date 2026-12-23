@@ -64019,5 +64019,27 @@
     "path_exception": "src/backend/handshake_core/src/storage/surreal/palmistry.rs also for the Rust part of e: the import statement and its reads",
     "widens": "host_lead_20261223_watcher_part_d1",
     "author": "a2539380c15b9591e, on the result of 101-f1-c1"
+  },
+  "host_lead_20261223_probe_25_prepared": {
+    "recorded_at_utc": "2026-12-23T13:38:47.282064+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "takes_the_place_of": [
+      "main-24.rs",
+      "main-23-n9.rs"
+    ],
+    "files": {
+      "gen25.py": "250a1741ff6dc1d0d7b29309e8c13522f3076442ddb14de23607eecf39a44c2c",
+      "top-25.rs": "0d06fac780f8e94cb7738bdc73cccda4618a0362282f82ac0534460e30db18a4",
+      "DRY-RUN-b510f394-main-25.rs (never released)": "5b39d15f30118c03d832bbdf2913efa1313d5cda53755b0b1683682df5504635"
+    },
+    "asks": "does the engine accept the whole new schema text in an empty database; the questions of probes 23 and 24; 105 compared lines",
+    "does_not_show": [
+      "the upgrade of an existing store",
+      "that every function works",
+      "a validator stage that ends by the signed report"
+    ],
+    "made_when": "the watcher's b and the schema part of e are in the chain; the host lead checks that they are in the tree, because the script does not",
+    "review": "a6addd25ecae27ab8, open",
+    "state": "NOT released"
   }
 }
