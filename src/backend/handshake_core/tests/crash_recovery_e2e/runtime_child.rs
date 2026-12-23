@@ -661,23 +661,9 @@ pub fn run_real_handshake_core_startup_recovery(
         .expect("create real handshake_core stdout");
     let stderr = File::create(root.join("handshake-core-stderr.log"))
         .expect("create real handshake_core stderr");
-    validate_original_scope(&seed.original_scope);
-    let handoff =
-        serde_json::to_string(&serde_json::json!({"schema_version":1,"scope":seed.original_scope}))
-            .expect("validated original product handoff");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_handshake_core"));
-    command
-        .env(PRODUCT_LOCAL_RESOURCE_SCOPE_ENV, handoff)
-        .env(HANDSHAKE_HOST_SCOPE_ID_ENV, "mt195-startup-recovery-host")
-        .env("HS_LOG_LEVEL", "info")
-        .env("HANDSHAKE_DATA_DIR", data_dir)
-        .env("HANDSHAKE_STARTUP_RECOVERY_ONLY", "1")
-        .env("HANDSHAKE_STARTUP_RECOVERY_REPORT_FILE", &report_file)
-        .stdin(Stdio::null())
+    let status = startup_recovery_command(data_dir, &seed.original_scope, &report_file)
         .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr));
-    apply_quiet_process_flags(&mut command);
-    let status = command
+        .stderr(Stdio::from(stderr))
         .status()
         .expect("run real handshake_core startup recovery");
     ProductStartupRecoveryEvidence {
@@ -685,6 +671,28 @@ pub fn run_real_handshake_core_startup_recovery(
         report_file,
         stderr_tail: log_tail(root, "handshake-core-stderr.log"),
     }
+}
+
+/// The real program in recovery-only mode: no listener, no window, no input.
+fn startup_recovery_command(
+    data_dir: &Path,
+    scope: &ExactResourceScopeAttribution,
+    report_file: &Path,
+) -> Command {
+    validate_original_scope(scope);
+    let handoff = serde_json::to_string(&serde_json::json!({"schema_version":1,"scope":scope}))
+        .expect("validated original product handoff");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_handshake_core"));
+    command
+        .env(PRODUCT_LOCAL_RESOURCE_SCOPE_ENV, handoff)
+        .env(HANDSHAKE_HOST_SCOPE_ID_ENV, "mt195-startup-recovery-host")
+        .env("HS_LOG_LEVEL", "info")
+        .env("HANDSHAKE_DATA_DIR", data_dir)
+        .env("HANDSHAKE_STARTUP_RECOVERY_ONLY", "1")
+        .env("HANDSHAKE_STARTUP_RECOVERY_REPORT_FILE", report_file)
+        .stdin(Stdio::null());
+    apply_quiet_process_flags(&mut command);
+    command
 }
 
 async fn run_child_entrypoint_from_env() {
@@ -816,6 +824,236 @@ fn apply_quiet_process_flags(_command: &mut Command) {}
 #[ignore = "internal MT-195 child entrypoint; the parent test hard-kills this process"]
 async fn mt195_runtime_child_entrypoint() {
     run_child_entrypoint_from_env().await;
+}
+
+/// A failed start of the real program must end its process with exit code 1. The fault is stored
+/// data: a running session whose id is no UUID, which the startup recovery refuses after the store
+/// is open. From there on the runtime owner stays pending for ever.
+mod failed_start {
+    use super::*;
+    use std::process::{Child, ExitStatus};
+
+    const UNREADABLE_SESSION: &str = "SR-mt172-not-a-uuid";
+    const STORE_OPENS: &str = "control-plane storage mode resolved";
+    const FAILURE_REPORTED: &str = "handshake_core runtime failed";
+    #[cfg(windows)]
+    const SIGNAL_TAKEN: &str = "shutdown signal received; beginning graceful shutdown";
+    /// Time to reach a step of the start; a debug build applies the whole schema here.
+    const STEP_LIMIT: Duration = Duration::from_secs(120);
+    /// Time from the reported failure to the end of the process.
+    const END_LIMIT: Duration = Duration::from_secs(20);
+    #[cfg(windows)]
+    const INTERRUPT_DIR_ENV: &str = "HS_MT172_INTERRUPT_DIR";
+
+    /// Ends the child also when an assertion fails.
+    struct OwnedChild(Child);
+
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    impl OwnedChild {
+        fn end_within(&mut self, limit: Duration) -> Option<ExitStatus> {
+            let started = Instant::now();
+            loop {
+                if let Some(status) = self.0.try_wait().expect("poll owned child") {
+                    return Some(status);
+                }
+                if started.elapsed() >= limit {
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    /// The program writes its diagnostics to stdout or stderr, depending on the features.
+    fn program_log(root: &Path) -> String {
+        ["program-stdout.log", "program-stderr.log"]
+            .map(|name| {
+                String::from_utf8_lossy(&std::fs::read(root.join(name)).unwrap_or_default())
+                    .into_owned()
+            })
+            .concat()
+    }
+
+    fn wait_until(limit: Duration, mut reached: impl FnMut() -> bool) -> bool {
+        let started = Instant::now();
+        while !reached() {
+            if started.elapsed() >= limit {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
+    async fn seed_unreadable_session(data_dir: &Path) -> ExactResourceScopeAttribution {
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::for_data_dir(data_dir)
+                .expect("configure failed-start store")
+                .with_test_datastore_sync_durable(),
+        )
+        .await
+        .expect("open failed-start store");
+        bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap failed-start store");
+        let scope = mint_original_scope();
+        let now = Utc::now();
+        seed_original_queue(
+            &storage,
+            &scope,
+            SessionRun {
+                session_run_id: UNREADABLE_SESSION.to_owned(),
+                kernel_task_run_id: "KTR-MT172-FAILED-START".to_owned(),
+                adapter_id: "mt172-failed-start".to_owned(),
+                state: SessionRunState::Running,
+                created_at: now,
+                updated_at: now,
+            },
+        )
+        .await;
+        storage.shutdown().await.expect("close failed-start store");
+        scope
+    }
+
+    fn spawn_program(
+        root: &Path,
+        data_dir: &Path,
+        scope: &ExactResourceScopeAttribution,
+    ) -> OwnedChild {
+        let stdout = File::create(root.join("program-stdout.log")).expect("create program stdout");
+        let stderr = File::create(root.join("program-stderr.log")).expect("create program stderr");
+        OwnedChild(
+            startup_recovery_command(data_dir, scope, &root.join("startup-recovery-report.json"))
+                .stdout(Stdio::from(stdout))
+                .stderr(Stdio::from(stderr))
+                .spawn()
+                .expect("start the real program"),
+        )
+    }
+
+    /// Returns the diagnostics of the ended program.
+    fn assert_reports_failure_and_ends(root: &Path, program: &mut OwnedChild) -> String {
+        let mut ended = None;
+        let reported = wait_until(STEP_LIMIT, || {
+            ended = program.0.try_wait().expect("poll the real program");
+            ended.is_some() || program_log(root).contains(FAILURE_REPORTED)
+        });
+        assert!(
+            reported,
+            "the program neither reported a failure nor ended within {STEP_LIMIT:?}:\n{}",
+            program_log(root)
+        );
+        let status = ended.or_else(|| program.end_within(END_LIMIT));
+        let log = program_log(root);
+        let status = status.unwrap_or_else(|| {
+            panic!("the program still ran {END_LIMIT:?} after it reported its failure:\n{log}")
+        });
+        assert_eq!(status.code(), Some(1), "{log}");
+        assert!(log.contains(FAILURE_REPORTED), "{log}");
+        assert!(
+            log.contains(UNREADABLE_SESSION),
+            "the program failed for another reason than the seeded one:\n{log}"
+        );
+        log
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_real_program_ends_with_code_1_after_a_failed_start() {
+        let root = tempfile::tempdir().expect("create failed-start root");
+        let data_dir = root.path().join("store");
+        let scope = seed_unreadable_session(&data_dir).await;
+        let mut program = spawn_program(root.path(), &data_dir, &scope);
+        assert_reports_failure_and_ends(root.path(), &mut program);
+    }
+
+    /// The same fault after the program took a shutdown signal, so that the failure is found by the
+    /// wait for the shutdown. The signal is a real Ctrl-C in the program's own windowless console.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_real_program_ends_with_code_1_when_it_fails_after_a_shutdown_signal() {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        let root = tempfile::tempdir().expect("create shutdown-signal root");
+        let data_dir = root.path().join("store");
+        let scope = seed_unreadable_session(&data_dir).await;
+
+        // The sender starts first: the time between the signal and the fault is short.
+        let mut sender = Command::new(std::env::current_exe().expect("resolve this test binary"));
+        sender
+            .args(["--exact", "runtime_child::failed_start::mt172_interrupt_entrypoint"])
+            .args(["--ignored", "--nocapture", "--test-threads=1"])
+            .env(INTERRUPT_DIR_ENV, root.path())
+            .stdin(Stdio::null())
+            .stdout(File::create(root.path().join("sender-stdout.log")).expect("create sender log"))
+            .stderr(File::create(root.path().join("sender-stderr.log")).expect("create sender log"));
+        apply_quiet_process_flags(&mut sender);
+        let mut sender = OwnedChild(sender.spawn().expect("start the signal sender"));
+        assert!(
+            wait_until(STEP_LIMIT, || root.path().join("sender-ready").exists()),
+            "the signal sender did not start:\n{}",
+            log_tail(root.path(), "sender-stderr.log")
+        );
+
+        // A runner in its own process group ignores Ctrl-C, and a child inherits that.
+        assert_ne!(unsafe { SetConsoleCtrlHandler(None, 0) }, 0, "take Ctrl-C again");
+        let mut program = spawn_program(root.path(), &data_dir, &scope);
+        let partial = root.path().join("program-pid.partial");
+        std::fs::write(&partial, program.0.id().to_string()).expect("write program id");
+        std::fs::rename(&partial, root.path().join("program-pid")).expect("publish program id");
+
+        let log = assert_reports_failure_and_ends(root.path(), &mut program);
+        let sent = sender.end_within(STEP_LIMIT);
+        assert!(
+            sent.is_some_and(|status| status.success()),
+            "the signal was not sent ({sent:?}):\n{}",
+            log_tail(root.path(), "sender-stderr.log")
+        );
+        assert!(
+            log.contains(SIGNAL_TAKEN),
+            "the program failed before it took the signal, so this run proves nothing about the \
+             shutdown:\n{log}"
+        );
+    }
+
+    /// Ctrl-C reaches every process of one console. This process therefore leaves its own console,
+    /// joins the windowless one of the program and ignores the signal itself.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "internal MT-172 signal sender; the parent test starts this process"]
+    fn mt172_interrupt_entrypoint() {
+        use windows_sys::Win32::System::Console::{
+            AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+            CTRL_C_EVENT,
+        };
+        let Some(root) = std::env::var_os(INTERRUPT_DIR_ENV).map(PathBuf::from) else {
+            return;
+        };
+        std::fs::write(root.join("sender-ready"), b"ready").expect("publish sender readiness");
+        let pid_file = root.join("program-pid");
+        assert!(wait_until(STEP_LIMIT, || pid_file.exists()), "no program id");
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .expect("read program id")
+            .parse()
+            .expect("decode program id");
+        // The program listens for Ctrl-C before its runtime writes this line.
+        assert!(
+            wait_until(STEP_LIMIT, || program_log(&root).contains(STORE_OPENS)),
+            "the program did not open its store"
+        );
+        let last_error = std::io::Error::last_os_error;
+        unsafe {
+            FreeConsole();
+            assert_ne!(AttachConsole(pid), 0, "join the program's console: {}", last_error());
+            assert_ne!(SetConsoleCtrlHandler(None, 1), 0, "ignore Ctrl-C: {}", last_error());
+            assert_ne!(GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0), 0, "send: {}", last_error());
+        }
+    }
 }
 
 // SC-2 (MT-172), schema repair spec `parse_errors`: the replay scope reread ordered by event_sequence

@@ -19,7 +19,9 @@ fn main() {
                 result = runtime.wait() => {
                     if let Err(error) = result {
                         tracing::error!(error = %error, "handshake_core runtime failed");
-                        let _ = runtime.join_retained_owner().await;
+                        // After a failure the runtime owner stays pending with its live workers
+                        // and never returns. The end of the process ends the workers and
+                        // releases the socket.
                         std::process::exit(1);
                     }
                     return;
@@ -28,7 +30,7 @@ fn main() {
             }
             if let Err(error) = runtime.wait().await {
                 tracing::error!(error = %error, "handshake_core runtime failed");
-                let _ = runtime.join_retained_owner().await;
+                // As above: the end of the process ends the retained owner.
                 std::process::exit(1);
             }
         }));
