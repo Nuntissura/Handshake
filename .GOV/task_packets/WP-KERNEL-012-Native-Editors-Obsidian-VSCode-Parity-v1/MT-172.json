@@ -66341,5 +66341,66 @@
     "manual_81": "draft 4 0ca42311d831a4c3eaebe300e8a2fb59a46fc8d1762a5b2b58e524a066e4b941, GO of a7712e22ec5e7484e, on 62e3039e gives 5bc2241b38f0bac1210a670b42a8f1f96070eb7e; placed as patch 81 after the native check",
     "native_check_3": "scripts -d read by ad1ca30f2ac10807d without a fault; handshake_core may be left out only with a COMPILED result of check 2 and no change in what it reads; not released",
     "native_check_2": "running; palmistry and palmistry_launch ended with 0 errors"
+  },
+  "host_lead_20261223_native_check_2_interim": {
+    "recorded_at_utc": "2026-12-23T15:51:14.579517+00:00",
+    "head": "2e197309194cbee2ca68d0ecd01a3e0d5bc4104d",
+    "tree": "62e3039e5256093d7e0cfc4daea02c8e202db3cb",
+    "ended_without_errors": [
+      "palmistry",
+      "palmistry_launch",
+      "handshake_shell",
+      "handshake_native (library, program, all tests; 334 s)"
+    ],
+    "still_running": [
+      "handshake_core",
+      "composition",
+      "composition_cancel"
+    ],
+    "warnings": "none in the new screens; the files with the larger unused code are unchanged since ec118fb33258cb31e44659615b338c10c17c583c",
+    "limit": "type check only; nothing linked, no test run"
+  },
+  "host_lead_20261223_patch_81_and_pt010": {
+    "recorded_at_utc": "2026-12-23T15:51:14.579517+00:00",
+    "chain_after_62e3039e": [
+      [
+        "ui-5-pictures",
+        "dfc23f28e5c4df04a390147ae4d239cb4b1d09c35eb2e7b7f737d41a27039ae1",
+        "9ff728d07d908f5e36a5c1a507fb4c223a2dd875",
+        "GO a7712e22ec5e7484e"
+      ],
+      [
+        "pt010-1-the-cross-account-test-removes-its-credential-entries",
+        "c0ebe5370a6b98ec86be62098dbd65a20f6feb1a5dd7597b4ceb7fb600cf6839",
+        "030e53db1f254cc0b98babe9f2695b862cdb0020",
+        "ACCEPT a6addd25ecae27ab8"
+      ],
+      [
+        "81-the-built-in-manual-says-what-mt-172-changed",
+        "d6f46263e48d9302eadfc3f7712ba4bc8c7647fe6764467f5e88df50ad1c822b",
+        "b65df4971e4920d573944f1e912012d3e9a00b3e",
+        "GO a7712e22ec5e7484e on draft 4, same content"
+      ]
+    ],
+    "replayed_by_host_lead": "yes, restore check EQUAL on the end tree"
+  },
+  "host_lead_20261223_declarative_catalog_moves": {
+    "recorded_at_utc": "2026-12-23T15:51:14.579517+00:00",
+    "corrects": "not_to_change of the rehearsal record of 2026-12-23T10:06: DECLARATIVE_SCHEMA_CATALOG_SHA256 must move, because it covers the names of all definitions and MT-172 adds 13 functions (168 to 181)",
+    "found_by": "af7b957f013b5deab",
+    "old": "1341a1fa9c14b19799b2988e5659ad9d38c6882261636fd66192ca03d5e9b482",
+    "new": "723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267",
+    "GENERATED_SURREALQL_SHA256": "993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54",
+    "verified": "computed by the host lead with an own script on b65df497; the script gives the stored values on ec118fb3 and e2a733c5",
+    "effect_without_it": "schema.rs refuses every store with HANDSHAKE_SURREAL_SCHEMA_COMPILED_MANIFEST_DRIFT",
+    "schema_text": "unchanged since a58ac09c, 199 changes, all with a rule"
+  },
+  "host_lead_20261223_draft_13_decisions": {
+    "recorded_at_utc": "2026-12-23T15:51:14.579517+00:00",
+    "plan": "r51/proposed/next-plan/draft-13, plan.json 3f2d726facb4ddb34de9a7d4d3fc917912282de20f91268caa32ed3209d588b9, 164 steps, 2319 tests",
+    "added": "live_real_binary_freeze_detected_by_signed_palmistry and live_real_binary_crash_captured_by_signed_palmistry before the privacy scan, because PT012 asks for the actual watcher survival",
+    "runners": "a672583dc5aa3fd19",
+    "next": "draft-14 by abdb3223ddf00424f",
+    "production_build": "supplies handshake_core and palmistry where a test accepts them, no second build for it"
   }
 }
