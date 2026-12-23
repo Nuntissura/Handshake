@@ -57687,5 +57687,27 @@
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-1-v2.tsv",
     "sha256": "89306a2ba6acd7569cd6594886e8bf66f2be77a8b34738d39ac94b9d5c3bf994",
     "change": "evidence of rows 113 and 155, no judgement"
+  },
+  "host_lead_20261223_navigation_registry_never_filled": {
+    "recorded_at_utc": "2026-12-23T08:45:27.403560+00:00",
+    "found_by": "aae5c5a0251ecda21",
+    "basis": "source reading only, no run; tree 2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e",
+    "checked_by_host_lead": [
+      "every navigation read selects its authority snapshot FROM model_lane_schema_registry with the exact account, person, login, access space and workspace, without a row it answers NavigationScopeAbsent, which becomes 404",
+      "outside test support prepare_model_lane_schema_registry has one caller, the installation of the module schema",
+      "bootstrap_production_schemas returns before that installation when the store is current",
+      "a new store is installed before the first login exists, and a restart of the app needs a new login"
+    ],
+    "effect": "in ordinary use the navigation of runs answers 404 to everybody",
+    "why_no_test_showed_it": "the fixtures fill the table through reconcile_model_lane_schema_registry_for_test",
+    "judgement": "BLOCKS: at 98efa4d0 the runtime wrote these rows itself; the routes are MT-172's own",
+    "decision": "216, author ad1ca30f2ac10807d, reviewers aae5c5a0251ecda21 and a7712e22ec5e7484e; design first: (A) the snapshot no longer depends on these rows and compares the scope with the signed-in session and the original grant, or (B) the system writes the rows of one login and workspace at activation. CS003-003 stays: a read never writes. A foreign scope keeps its 404 and learns nothing",
+    "tests": "the seeding is taken out of the shared harness and of the navigation tests in the same patch, so that they show the product; 215 does not add it to nav-http"
+  },
+  "host_lead_20261223_reviews_ninety_ninth_round": {
+    "recorded_at_utc": "2026-12-23T08:45:27.403560+00:00",
+    "211b-v2": "sha256 290c6967a012772a9a867942145de324c8890f29297b6dc09d49d35b6327de23, code identical to 211b, result tree 77ee45be9bdab724112a6efa629905e56d212ca8",
+    "a7712e22ec5e7484e": "GO",
+    "open": "a37e1919321a7c901"
   }
 }
