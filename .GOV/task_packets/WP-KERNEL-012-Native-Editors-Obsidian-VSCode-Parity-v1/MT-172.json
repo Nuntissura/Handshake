@@ -54412,5 +54412,38 @@
       "a listing cut short that still contains the script itself"
     ],
     "row_113_v2": "a lane with a cloud consent has no operating system program in production; the live test proves an official CLI session that names the consent, the repair of 113-v2 itself only with the stand-in provider: named to the final validator"
+  },
+  "host_lead_20261223_validator_exceptions_table": {
+    "recorded_at_utc": "2026-12-23T07:28:54.691711+00:00",
+    "by": "a37e1919321a7c901, by reading the records",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions.tsv",
+    "sha256": "32a3576cdbe99b096ec9e5714dba4228e418d2b0fb5622dbd794061232e26690",
+    "rows": 173,
+    "doubtful": 61,
+    "blockers": 7,
+    "limits": [
+      "records after host_lead_20261223_review_151_v3_first are missing",
+      "records were chosen by keyword"
+    ],
+    "decision": "no exception is requested where MT-172 can repair the fault itself; a672583dc5aa3fd19 checks rows 8 to 62 against the source",
+    "state": "DRAFT, not accepted by anyone"
+  },
+  "host_lead_20261223_reviews_sixty_third_round": {
+    "recorded_at_utc": "2026-12-23T07:28:54.691711+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "163": "GO",
+      "164-v2 (169e072f)": "GO, one comment says too much"
+    },
+    "both_reviewers_have_accepted": [
+      "163"
+    ],
+    "open": {
+      "164-v2 and 165": "a6b0cac3c7533c6be"
+    },
+    "for_the_final_validator": [
+      "164: the expectation changes from IntegrityViolation to NotFound",
+      "164: incomplete attribution of a stored run row is no longer tested in this harness; the refusal of the database to strip it is"
+    ]
   }
 }
