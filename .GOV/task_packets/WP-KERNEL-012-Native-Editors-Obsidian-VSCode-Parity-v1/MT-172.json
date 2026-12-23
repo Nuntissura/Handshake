@@ -47419,5 +47419,13 @@
       "run.sh": "2c79d4d3"
     },
     "state": "NOT RELEASED: input.json changes with the routing cases; a changed script needs a new look"
+  },
+  "host_lead_20261223_commits_77_59c_73b_done": {
+    "recorded_at_utc": "2026-12-23T03:37:14.598744+00:00",
+    "refines": "host_lead_20261223_commit_release_77_59c_73b",
+    "head": "813036d586ae9a1584c640a5d6dcfaf4cb966103",
+    "tree": "9ebed5eedb90931e7d49238d73b737c532d08540",
+    "verified_by": "host lead: order, trees and clean work tree",
+    "proof": "not compiled, not run"
   }
 }
