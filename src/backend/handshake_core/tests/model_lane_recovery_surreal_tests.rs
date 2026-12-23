@@ -1590,6 +1590,171 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     with_diagnostics_owner("five-child-scopes", check_child_scopes).await;
 }
 
+/// The diagnostics read refuses a run with a stored record that differs from its receipt and names the kind and the run
+/// to the owner, but not the content. The table permission hides such a row, so without the comparison with the receipts
+/// in `require_readable_diagnostics` a changed tier answers that it is missing, and a changed lane, message, lease or MT
+/// status is left out of a projection that looks complete.
+///
+/// The run itself differs: a run whose row is not readable answers exactly like a run that does not exist, because the
+/// answer must not tell a caller that there is a run which it cannot read. That holds with another damaged record of the
+/// run too. Only a log line tells the two apart, which this test does not read.
+///
+/// Every row is changed by the store owner without the table events, which no product path does. Not proven here: the
+/// comparison of a row that is returned (the lib test `a_stored_record_must_be_the_record_of_its_receipt` does that),
+/// a changed receipt, a row that is hidden for a lost document right, and the kinds that this read does not return.
+#[tokio::test]
+async fn diagnostics_name_the_run_and_kind_of_a_record_that_differs_from_its_receipt() {
+    with_diagnostics_owner("changed-records", check_changed_records).await;
+}
+
+/// A lane that has ended, a lane that was started again and a run that a later launch extended are no false alarm: each
+/// keeps its first receipt and has one readable row. With the record of its previous event each is refused, the run
+/// like an absent run.
+#[tokio::test]
+async fn ended_and_restarted_lanes_and_an_extended_run_are_compared_with_their_latest_receipt() {
+    with_diagnostics_owner("latest-receipts", check_latest_receipts).await;
+}
+
+const TIERS: [ModelLaneDiagnosticTier; 3] = [ModelLaneDiagnosticTier::FlightRecorder,
+    ModelLaneDiagnosticTier::InternalDiagnostics, ModelLaneDiagnosticTier::Palmistry];
+
+impl Harness<&mut IsolatedSurrealTestStore> {
+    async fn record_tiers(&self, posture: &SurrealAdmissibleCrdtPosture) {
+        for tier in TIERS {
+            self.create_record(self.store.record_diagnostic_tier_status(diagnostic(posture, tier)))
+                .await.expect("record diagnostic tier");
+        }
+    }
+
+    /// Stores another record in one row, but not in its receipt, and returns the former one.
+    async fn swap_record(&self, kind: &str, id: &str, record: &str) -> String {
+        self.storage.test_swap_model_lane_field(handshake_core::storage::surreal::TestModelLaneField::RecordJson,
+            kind, id, record).await.unwrap_or_else(|error| panic!("change the {kind} {id}: {error}"))
+    }
+
+    async fn stored_record(&self, kind: &str, id: &str) -> String {
+        let stored = self.swap_record(kind, id, "{}").await;
+        self.swap_record(kind, id, &stored).await;
+        stored
+    }
+
+    /// Both diagnostics reads refuse the run while the row holds `record`, and answer again when it is restored.
+    /// A changed run is not named: its answer equals the one for an absent run except for the requested id.
+    async fn assert_record_refused(&self, run_id: &str, kind: &str, id: &str, record: &str, name: &str) {
+        let stored = self.swap_record(kind, id, record).await;
+        assert_ne!(stored, record, "{kind} {id}: the record is changed");
+        let named = self.diagnostics(self.store.diagnostics_projection(run_id)).await.map(|_| ());
+        let latest = self.diagnostics(self.store.latest_diagnostics_projection()).await.map(|_| ());
+        self.swap_record(kind, id, &stored).await;
+        use handshake_core::swarm_orchestration::model_lane::ModelLaneError::{IntegrityViolation, NotFound};
+        let expected = format!("a recorded {name} of this run is not readable or damaged (run {run_id})");
+        let absent_id = format!("absent-{run_id}");
+        let absent = match self.diagnostics(self.store.diagnostics_projection(&absent_id)).await.map(|_| ()) {
+            Err(NotFound(detail)) => detail.replace(&absent_id, run_id),
+            other => panic!("an absent run is not found: {other:?}"),
+        };
+        for (read, answer) in [("by run", named), ("latest", latest)] {
+            assert!(match &answer {
+                Err(NotFound(detail)) => kind == "run" && *detail == absent,
+                Err(IntegrityViolation(reason)) => kind != "run" && *reason == expected,
+                _ => false,
+            }, "{kind} {id}, {read}: {answer:?}");
+        }
+        self.diagnostics(self.store.diagnostics_projection(run_id)).await
+            .unwrap_or_else(|error| panic!("{kind} {id}: the restored run is read again: {error}"));
+    }
+}
+
+async fn check_changed_records(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    let posture = harness.posture("changed-records").await;
+    let run_id = posture.run_id.as_str();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let held = harness.create_record(harness.store.record_lane_lease(
+        lease(&posture, "lease-changed-records", "2099-01-01T00:00:00Z"))).await.expect("lease");
+    harness.record_tiers(&posture).await;
+    let status = harness.create_record(harness.store.record_mt_runtime_status(mt_status(&posture))).await.expect("MT status");
+    harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.expect("the unchanged run");
+
+    let tier = diagnostic(&posture, ModelLaneDiagnosticTier::Palmistry).diagnostic_status_id;
+    for (kind, id, field, name) in [
+        ("run", run_id, "artifact_namespace", "run"),
+        ("lane", posture.lane_id.as_str(), "role", "lane"),
+        ("message", message.message_id.as_str(), "summary", "message"),
+        ("lease", held.lease_id.as_str(), "takeover_policy_ref", "lease"),
+        ("diagnostic_tier", tier.as_str(), "reason", "diagnostic tier"),
+        ("mt_runtime_status", status.mt_status_id.as_str(), "proof_status_ref", "MT runtime status"),
+    ] {
+        let mut record: serde_json::Value = serde_json::from_str(&harness.stored_record(kind, id).await).expect("record");
+        let body = if record["inner"].is_object() { &mut record["inner"] } else { &mut record };
+        assert!(body[field].is_string(), "{kind}: {field} is stored");
+        body[field] = json!("changed-after-the-receipt");
+        harness.assert_record_refused(run_id, kind, id, &record.to_string(), name).await;
+    }
+
+    // With a changed lane the changed run still answers like an absent one.
+    let lane = harness.swap_record("lane", &posture.lane_id, "{}").await;
+    let run = harness.swap_record("run", run_id, "{}").await;
+    let answer = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.map(|_| ());
+    harness.swap_record("run", run_id, &run).await;
+    harness.swap_record("lane", &posture.lane_id, &lane).await;
+    assert!(matches!(&answer, Err(handshake_core::swarm_orchestration::model_lane::ModelLaneError::NotFound(_))),
+        "a changed run with a changed lane: {answer:?}");
+}
+
+async fn check_latest_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    let posture = harness.posture("latest-receipts").await;
+    let run_id = posture.run_id.as_str();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    harness.record_tiers(&posture).await;
+    let (run, source) = harness.posture_run(&posture).await;
+
+    let live = harness.launch(&run, &source, "lane-ended", &ModelId::new_v7()).await;
+    let before_ending = harness.stored_record("lane", "lane-ended").await;
+    let ended = harness.end_lane("lane-ended", ModelLaneStatus::Failed).await;
+    assert_ne!(ended.event_ledger_event_id, live.event_ledger_event_id);
+
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-restarted", &planned).await;
+    let stopped = harness.end_lane("lane-restarted", ModelLaneStatus::Failed).await;
+    let before_restart = harness.stored_record("lane", "lane-restarted").await;
+    let restarted = harness.restart(&first, &planned).await;
+    assert_ne!(restarted.event_ledger_event_id, stopped.event_ledger_event_id);
+
+    let before_extension = harness.stored_record("run", run_id).await;
+    let mut joining_run = run.clone();
+    joining_run.lane_ids = vec!["lane-joined".into()];
+    let mut joining = source.clone();
+    joining.lane_id = "lane-joined".into();
+    joining.lane_span_id = "span-lane-joined".into();
+    start_worker(&mut joining, &ModelId::new_v7(), 1);
+    let (extended, joined) = harness.create_record(harness.store.record_prepared_launch((joining_run, joining)))
+        .await.expect("a later launch extends the run");
+    assert!(extended.lane_ids.contains(&"lane-joined".to_owned()) && extended.lane_ids.contains(&posture.lane_id));
+
+    let replay = harness.read(harness.store.replay_run(run_id)).await.expect("read the run");
+    assert_eq!(replay.run, extended);
+    let lane = |id: &str| replay.lanes.iter().find(|lane| lane.lane_id == id).expect("a lane of the run");
+    assert_eq!((lane("lane-ended"), lane("lane-restarted"), lane("lane-joined")), (&ended, &restarted, &joined));
+    let shown = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.expect("diagnose the run");
+    assert_eq!(shown.run.event_ledger_event_id, extended.event_ledger_event_id);
+    for stored in [&ended, &restarted, &joined] {
+        assert!(shown.lanes.iter().any(|lane| lane.lane_id == stored.lane_id
+            && lane.event_ledger_event_id == stored.event_ledger_event_id && lane.status == stored.status.as_str()),
+            "{}: {:?}", stored.lane_id, shown.lanes);
+    }
+
+    harness.assert_record_refused(run_id, "lane", "lane-ended", &before_ending, "lane").await;
+    harness.assert_record_refused(run_id, "lane", "lane-restarted", &before_restart, "lane").await;
+    harness.assert_record_refused(run_id, "run", run_id, &before_extension, "run").await;
+
+    let mut input = checkpoint(&posture, &message, "checkpoint-latest-receipts");
+    input.last_event_ledger_seq = harness.head(run_id).await;
+    harness.create_record(harness.store.record_recovery_checkpoint(input)).await.expect("checkpoint");
+    let recovered = harness.recover(harness.store.recover_run_after_restart(run_id)).await.expect("recover the run");
+    assert_eq!(recovered.replay.run, replay.run);
+    assert_eq!(in_lane_order(recovered.replay.lanes), in_lane_order(replay.lanes));
+}
+
 /// `error_codes` lists the error code of a recovery event and the code of its failure kind; `error_code` finds only the
 /// first. An empty behavior id, tier or microtask id on the diagnostics route leaves the rows out that it narrows, and
 /// the run answers. Red without the change: only `recovery-code` is listed, and each empty value is invalid input.
@@ -3801,7 +3966,7 @@ fn start_worker(lane: &mut NewModelLane, planned_model: &ModelId, instance: u32)
     lane.reclaim_after_utc = Some((now + chrono::Duration::minutes(6)).to_rfc3339());
 }
 
-impl Harness {
+impl<I> Harness<I> {
     /// The run and the one live lane that the posture stored.
     async fn posture_run(&self, posture: &SurrealAdmissibleCrdtPosture) -> (NewModelLaneRun, NewModelLane) {
         let replay = self.read(self.store.replay_run(&posture.run_id)).await.expect("read the run of the posture");
@@ -4065,7 +4230,7 @@ async fn the_receipt_of_an_ended_lane_opens_only_under_the_fence_of_its_own_run(
 }
 
 /// What one lane of the run of a posture writes: messages, a lease on itself and claims.
-impl Harness {
+impl<I> Harness<I> {
     /// Starts the ended lane again: a new worker, the same launch, the next generation.
     async fn restart(&self, first: &ModelLaneRecord, planned_model: &ModelId) -> ModelLaneRecord {
         let mut lane = first.inner.clone();

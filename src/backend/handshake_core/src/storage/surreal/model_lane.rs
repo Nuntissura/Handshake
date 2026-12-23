@@ -16,6 +16,20 @@ impl SurrealStorageError {
     pub(crate) fn is_unwritten_authority_row(&self) -> bool {
         matches!(self, Self::InvalidModelLaneRecord { reason } if *reason == AUTHORITY_WRITE_RETURNED_NO_ROW)
     }
+
+    /// The reason, if a row was refused because its content is not the record of its receipt.
+    pub(crate) fn receipt_content_refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::InvalidModelLaneRecord { reason } if reason.ends_with(" record differs from its receipt")
+                || [DECISION_DIFFERS_FROM_RECEIPT, CONTEXT_DIFFERS_FROM_RECEIPT].contains(reason) => Some(*reason),
+            _ => None,
+        }
+    }
+
+    /// The row that was refused for its content is the run itself.
+    pub(crate) fn is_run_content_refusal(&self) -> bool {
+        self.receipt_content_refusal() == Some(RUN_DIFFERS_FROM_RECEIPT)
+    }
 }
 
 const SCHEMA: &str = include_str!("model_lane_schema.surql");
@@ -9695,6 +9709,60 @@ COMMIT TRANSACTION;
         })).await
     }
 
+    /// Whether this run has a receipt of `kind` without a readable row.
+    ///
+    /// The table permission hides a row that differs from its receipt, but the first receipt of a record is read by its
+    /// own content. So a row is missing here when it was changed, or when only its current record names a document that
+    /// this reader may not read. Rows are compared by id: a lane that ended or was started again, and a run that was
+    /// extended, keep their first receipt and have one row. Receipts of another owner, login or workspace are not
+    /// selected, and a receipt whose own document this reader may not read is hidden together with its row.
+    /// Not noticed: a receipt that was changed itself, and a row that was put back to one of its earlier receipts.
+    pub(crate) async fn has_unreadable_record(
+        &self,
+        kind: ModelLaneRecordKind,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<bool, SurrealStorageError> {
+        validate_scope(scope)?;
+        // Receipts first: a record that is stored between the two reads is then extra, never missing.
+        let recorded = self.run_aggregate_ids(
+            "SELECT VALUE aggregate_id FROM kernel_event_ledger
+             WHERE source_component = 'model_lane'
+               AND event_type IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_MESSAGE_RECORDED']
+               AND aggregate_type = $record_kind AND kernel_task_run_id = $run_id
+               AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+               AND authenticated_session_id = $authenticated_session_id
+               AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
+            kind, run_id, scope,
+        ).await?;
+        if recorded.is_empty() {
+            return Ok(false);
+        }
+        let readable = self.run_aggregate_ids(
+            "SELECT VALUE aggregate_id FROM model_lane_authority
+             WHERE record_kind = $record_kind AND run_id = $run_id
+               AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+               AND authenticated_session_id = $authenticated_session_id
+               AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
+            kind, run_id, scope,
+        ).await?;
+        Ok(!recorded.is_subset(&readable))
+    }
+
+    async fn run_aggregate_ids(
+        &self,
+        statement: &'static str,
+        kind: ModelLaneRecordKind,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<BTreeSet<String>, SurrealStorageError> {
+        let bindings = scoped_bindings(kind, "", run_id, "", scope);
+        let ids = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<String, _>(statement, bindings).await
+        })).await?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// The lane receipts of one run for the comparison with its readable lanes, see [`RECORDED_LANES_QUERY`].
     pub(crate) async fn recorded_lanes(
         &self,
@@ -11349,6 +11417,36 @@ fn reconstruct_recovery_checkpoint(
     Ok(record)
 }
 
+const RUN_DIFFERS_FROM_RECEIPT: &str = "the stored run record differs from its receipt";
+const DECISION_DIFFERS_FROM_RECEIPT: &str = "promotion decision receipt does not contain its exact record";
+const CONTEXT_DIFFERS_FROM_RECEIPT: &str = "canonical context receipt does not contain its exact finalized record";
+
+/// The refusal of a row whose content is not the `record` of the event that the row names, for every kind whose
+/// writers all store the same record in both. It names the kind and never the content.
+///
+/// Without an own reason here: context records and promotion decisions, which are compared below; the recovery
+/// checkpoint, whose record is taken from its receipt; and cleanup receipts and the role kinds, whose event payload is
+/// the record itself, without a `record` key. The routing and cloud kinds are rows of other tables.
+const fn differs_from_receipt(kind: ModelLaneRecordKind) -> Option<&'static str> {
+    use ModelLaneRecordKind as Kind;
+    match kind {
+        Kind::Run => Some(RUN_DIFFERS_FROM_RECEIPT),
+        Kind::Lane => Some("the stored lane record differs from its receipt"),
+        Kind::Message => Some("the stored message record differs from its receipt"),
+        Kind::RecoveryEvent => Some("the stored recovery event record differs from its receipt"),
+        Kind::Lease => Some("the stored lease record differs from its receipt"),
+        Kind::DiagnosticTier => Some("the stored diagnostic tier record differs from its receipt"),
+        Kind::MtRuntimeStatus => Some("the stored MT runtime status record differs from its receipt"),
+        Kind::SelectionAudit => Some("the stored selection audit record differs from its receipt"),
+        Kind::LaunchAdmission => Some("the stored launch admission record differs from its receipt"),
+        Kind::LaunchAdmissionTransition => Some("the stored launch admission transition record differs from its receipt"),
+        Kind::PromotionDecision | Kind::ContextArtifact | Kind::ContextHandoff | Kind::RecoveryCheckpoint
+        | Kind::SessionCleanupReceipt | Kind::RoleEvidence | Kind::ValidatorDesignation | Kind::RoleEvidenceConsumption
+        | Kind::RoutingExecution | Kind::CloudProjectionPlan | Kind::CloudConsentReceipt | Kind::CloudConsentDenial
+        | Kind::CloudConsentRevocation | Kind::CloudLaneTerminal => None,
+    }
+}
+
 fn validate_stored_event_link(
     kind: ModelLaneRecordKind,
     record: &SurrealModelLaneRecord,
@@ -11375,6 +11473,14 @@ fn validate_stored_event_link(
             reason: "model-lane authority/EventLedger envelope mismatch",
         });
     }
+    // The hash above covers the receipt only. The two texts may differ in form, so the values are compared.
+    if let Some(reason) = differs_from_receipt(kind) {
+        let parsed = |json: &str| serde_json::from_str::<Value>(json)
+            .map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason });
+        if parsed(&event.event_payload_json)?.get("record") != Some(&parsed(&record.record_json)?) {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason });
+        }
+    }
     if matches!(kind, ModelLaneRecordKind::Run | ModelLaneRecordKind::Lane | ModelLaneRecordKind::Message
         | ModelLaneRecordKind::ContextArtifact | ModelLaneRecordKind::ContextHandoff) {
         let payload: Value = serde_json::from_str(&event.event_payload_json).map_err(|_|
@@ -11393,11 +11499,8 @@ fn validate_stored_event_link(
             }
         }
         if kind == ModelLaneRecordKind::Run && record.event_stream_version > 1 {
-            let canonical: Value = serde_json::from_str(&record.record_json).map_err(|_|
-                SurrealStorageError::InvalidModelLaneRecord { reason: "run extension record JSON is malformed" })?;
             if payload.get("schema_id").and_then(Value::as_str) != Some("hsk.model_lane_run_extension@1")
                 || payload.get("dexterity_kernel").and_then(Value::as_str) != Some("Dexterity")
-                || payload.get("record") != Some(&canonical)
                 || !payload.get("run_attachment_lane").is_some_and(Value::is_object)
                 || !payload.get("run_attachment_run").is_some_and(Value::is_object)
                 || payload.get("predecessor_event_stream_version").and_then(Value::as_i64) != Some(record.event_stream_version - 1) {
@@ -11420,9 +11523,7 @@ fn validate_stored_event_link(
             if payload.get("schema_id").and_then(Value::as_str) != Some(schema)
                 || payload.get("dexterity_kernel").and_then(Value::as_str) != Some("Dexterity")
                 || payload.get("record") != Some(&canonical) {
-                return Err(SurrealStorageError::InvalidModelLaneRecord {
-                    reason: "canonical context receipt does not contain its exact finalized record",
-                });
+                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: CONTEXT_DIFFERS_FROM_RECEIPT });
             }
         }
     }
@@ -11433,9 +11534,7 @@ fn validate_stored_event_link(
         if payload.get("schema_id").and_then(Value::as_str) != Some("hsk.model_lane_promotion_decision@1")
             || payload.get("dexterity_kernel").and_then(Value::as_str) != Some("Dexterity")
             || payload.get("record") != Some(&parse(&record.record_json)?) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord {
-                reason: "promotion decision receipt does not contain its exact record",
-            });
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: DECISION_DIFFERS_FROM_RECEIPT });
         }
     }
     Ok(())
@@ -12910,6 +13009,73 @@ mod routing_provider_contract_tests {
             assert!(matches!(link(&stored, payload), Err(SurrealStorageError::InvalidModelLaneRecord { reason })
                 if reason == "promotion decision receipt does not contain its exact record"), "{name}");
         }
+    }
+
+    /// Every kind that `differs_from_receipt` names is accepted with the record of its receipt, however the two texts are
+    /// written, and refused with its own reason when the record is another one or absent. The kinds without a reason
+    /// are listed, so a new kind needs a decision here too. The receipt keeps its valid hash in every case.
+    ///
+    /// Not proven here: that each writer stores the same record in both, and which event the database selects.
+    #[test]
+    fn a_stored_record_must_be_the_record_of_its_receipt() {
+        use ModelLaneRecordKind as Kind;
+        let link = |kind: Kind, record_json: String, event_payload_json: String| {
+            let record = SurrealModelLaneRecord {
+                aggregate_id: "row-a".into(), run_id: "run-a".into(), idempotency_key: "key-a".into(),
+                record_json, event_id: "event-a".into(), event_seq: 7, event_stream_version: 1, transaction_seq: 7,
+            };
+            let event = StoredEventLink {
+                event_id: "event-a".into(), event_seq: 7, event_stream_version: 1, transaction_seq: 7,
+                aggregate_id: "row-a".into(), run_id: "run-a".into(), session_run_id: "stream-a".into(),
+                kernel_task_run_id: "run-a".into(), payload_hash: sha256_hex(event_payload_json.as_bytes()),
+                event_payload_json,
+            };
+            validate_stored_event_link(kind, &record, &scope(), &[event])
+        };
+        let record = |kind: Kind, note: &str| {
+            let body = json!({ "event_ledger_stream_id": "stream-a", "note": note, "temperature": 0.7 });
+            if kind == Kind::Message { json!({ "inner": body }) } else { body }
+        };
+        let receipt = |record: Option<Value>| {
+            let mut payload = json!({ "owner_account_id": "account-a", "actor_principal_id": "actor-a",
+                "authenticated_session_id": "session-a", "access_space_id": "space-a", "workspace_id": "workspace-a" });
+            if let Some(record) = record { payload["record"] = record; }
+            payload.to_string()
+        };
+        for (kind, name) in [
+            (Kind::Run, "run"), (Kind::Lane, "lane"), (Kind::Message, "message"),
+            (Kind::RecoveryEvent, "recovery event"), (Kind::Lease, "lease"), (Kind::DiagnosticTier, "diagnostic tier"),
+            (Kind::MtRuntimeStatus, "MT runtime status"), (Kind::SelectionAudit, "selection audit"),
+            (Kind::LaunchAdmission, "launch admission"),
+            (Kind::LaunchAdmissionTransition, "launch admission transition"),
+        ] {
+            let same = record(kind, "same");
+            link(kind, same.to_string(), receipt(Some(same.clone()))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let written_otherwise = serde_json::to_string_pretty(&same).expect("record").replace("same", "\\u0073ame");
+            assert_ne!(written_otherwise, same.to_string());
+            link(kind, written_otherwise, receipt(Some(same.clone())))
+                .unwrap_or_else(|error| panic!("{name}, another form of the same value: {error}"));
+            for (case, payload) in [
+                ("another record", receipt(Some(record(kind, "another")))),
+                ("no record", receipt(None)),
+            ] {
+                let error = link(kind, same.to_string(), payload).expect_err(case);
+                let reason = format!("the stored {name} record differs from its receipt");
+                assert_eq!(error.receipt_content_refusal(), Some(reason.as_str()), "{name}, {case}: {error}");
+                assert_eq!(error.is_run_content_refusal(), kind == Kind::Run, "{name}, {case}");
+            }
+        }
+        for kind in [
+            Kind::PromotionDecision, Kind::ContextArtifact, Kind::ContextHandoff, Kind::RecoveryCheckpoint,
+            Kind::SessionCleanupReceipt, Kind::RoleEvidence, Kind::ValidatorDesignation, Kind::RoleEvidenceConsumption,
+            Kind::RoutingExecution, Kind::CloudProjectionPlan, Kind::CloudConsentReceipt, Kind::CloudConsentDenial,
+            Kind::CloudConsentRevocation, Kind::CloudLaneTerminal,
+        ] {
+            assert_eq!(differs_from_receipt(kind), None, "{}", kind.as_str());
+        }
+        let envelope = SurrealStorageError::InvalidModelLaneRecord {
+            reason: "model-lane authority/EventLedger envelope mismatch" };
+        assert_eq!(envelope.receipt_content_refusal(), None, "another refusal of the same type");
     }
 
     fn event() -> SurrealModelLaneRoutingEventWrite {

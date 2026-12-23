@@ -7845,8 +7845,8 @@ impl ModelLaneStore {
     /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
     /// lanes, which is intended: a run with damaged evidence is not used.
     /// Not covered: a message or lane whose receipt lost its scope or identity, `replay_run` under Create, and
-    /// the routing and diagnostics reads, which call `replay_run_source` directly. Recovery does so too, but
-    /// compares its lanes itself, and its run proof counts the messages.
+    /// the routing reads, which call `replay_run_source` directly. The diagnostics read does so too, but compares
+    /// its rows with their receipts itself. So does recovery with its lanes, and its run proof counts the messages.
     async fn replay_complete_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         require_token("run_id", run_id)?;
         let scope = self.surreal_read_scope("ModelLane replay")?;
@@ -8009,6 +8009,75 @@ impl ModelLaneStore {
         }
     }
 
+    /// The table permission hides a stored record that differs from its receipt. Refuse the projection instead of
+    /// answering with lists that lack the record, or that a tier was never recorded. The reader cannot see why a row is
+    /// hidden, so the answer claims no more than that. It names the kind and the run.
+    ///
+    /// The run is decided first and differs: without a readable run row the answer is the one of a run that does not
+    /// exist, whatever the reason, and no other record of the run is looked at. Only the log names a damaged run.
+    async fn require_readable_diagnostics(
+        provider: &SurrealModelLaneStore, run_id: &str, scope: &SurrealModelLaneScope,
+    ) -> ModelLaneResult<()> {
+        if provider.get(SurrealRecordKind::Run, run_id, scope).await?.is_none() {
+            if provider.has_unreadable_record(SurrealRecordKind::Run, run_id, scope).await? {
+                Self::warn_unreadable_run(run_id);
+            }
+            return Err(Self::diagnostics_run_not_found(run_id));
+        }
+        for (kind, name) in [
+            (SurrealRecordKind::Lane, "lane"),
+            (SurrealRecordKind::Message, "message"),
+            (SurrealRecordKind::Lease, "lease"),
+            (SurrealRecordKind::DiagnosticTier, "diagnostic tier"),
+            (SurrealRecordKind::MtRuntimeStatus, "MT runtime status"),
+        ] {
+            if provider.has_unreadable_record(kind, run_id, scope).await? {
+                tracing::error!(
+                    target: "handshake_core::model_lane_diagnostics",
+                    run_id = %run_id,
+                    kind = %name,
+                    "model_lane_diagnostics_record_unreadable"
+                );
+                return Err(ModelLaneError::IntegrityViolation(format!(
+                    "a recorded {name} of this run is not readable or damaged (run {run_id})"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The same error as `replay_run_source` for a run that does not exist.
+    fn diagnostics_run_not_found(run_id: &str) -> ModelLaneError {
+        ModelLaneError::NotFound(format!("run_id {run_id}"))
+    }
+
+    fn warn_unreadable_run(run_id: &str) {
+        tracing::warn!(
+            target: "handshake_core::model_lane_diagnostics",
+            run_id = %run_id,
+            kind = "run",
+            "model_lane_diagnostics_run_unreadable"
+        );
+    }
+
+    /// Second check, for a row that the table permission returned although it differs from its receipt. It answers like
+    /// `require_readable_diagnostics`: a run is not found, another record is named by its kind and the run.
+    fn diagnostics_content_error(error: ModelLaneError, run_id: &str) -> ModelLaneError {
+        let ModelLaneError::Surreal(cause) = &error else { return error };
+        let Some(reason) = cause.receipt_content_refusal() else { return error };
+        if cause.is_run_content_refusal() {
+            Self::warn_unreadable_run(run_id);
+            return Self::diagnostics_run_not_found(run_id);
+        }
+        tracing::error!(
+            target: "handshake_core::model_lane_diagnostics",
+            run_id = %run_id,
+            error = %error,
+            "model_lane_diagnostics_read_failed"
+        );
+        ModelLaneError::IntegrityViolation(format!("{reason} (run {run_id})"))
+    }
+
     async fn read_diagnostics_projection(
         &self, requested_run: Option<&str>,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
@@ -8025,10 +8094,11 @@ impl ModelLaneStore {
             }
         };
         let store = self.clone();
+        let requested = run_id.clone();
         self.with_routing_read_operation("diagnostics.read", RoutingDiagnosticsRead,
             run_id.clone(), String::new(), move || async move {
                 store.diagnostics_projection_source(&run_id, expected_seq).await
-            }).await
+            }).await.map_err(|error| Self::diagnostics_content_error(error, &requested))
     }
 
     async fn diagnostics_projection_source(
@@ -8042,12 +8112,13 @@ impl ModelLaneStore {
                 result
             }};
         }
+        let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
+        let provider = self.provider().await?;
+        step!("projection_receipts", Self::require_readable_diagnostics(provider, run_id, &scope).await)?;
         let replay = step!("projection_replay", self.replay_run_source(run_id).await)?;
         if replay.run.run_id != run_id || expected_seq.is_some_and(|seq| replay.run.event_ledger_seq != seq) {
             return Err(ModelLaneError::IntegrityViolation("diagnostics run identity changed".into()));
         }
-        let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
-        let provider = self.provider().await?;
         // This projection already owns the revalidated RoutingDiagnosticsRead transaction.
         let tier_posture = Self::validate_diagnostic_tiers(
             step!("projection_tiers", self.diagnostic_tier_posture_source(run_id, "HBR-INT-009").await)?,
