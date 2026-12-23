@@ -43475,5 +43475,29 @@
     },
     "dead_test_file": "substrate_smoke.rs: the author found no mod declaration, so its test never runs; it has the same binding fault and an old function name. Not touched, owner UNASSIGNED, final list.",
     "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patches_36_37_authority_review": {
+    "recorded_at_utc": "2026-12-23T00:49:14.424860+00:00",
+    "refines": "host_lead_20261223_patches_36_37_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": {
+      "36_v2": "GO",
+      "37": "GO, improvements ordered as 37-v2"
+    },
+    "ordered_in_37_v2": [
+      "one row that cannot be written no longer keeps later rows open; errors are reported, not hidden",
+      "test cases for one instance with two owner descriptors and for a row of another host scope",
+      "label of a session with rows in two scopes, only if small"
+    ],
+    "commit_release": "none yet; the behaviour review by a6b0cac3c7533c6be is open",
+    "limits": [
+      "a forged descriptor that is the only one of its instance could make a living owner look dead; needs product-level write access to the store",
+      "two hosts with the same configured host scope on one store mislead the check, as in the existing reclaim",
+      "count and reason can show that a row in another scope names the caller's own session"
+    ],
+    "being_verified": [
+      "operator chat lineage looks up a session without comparing the account, suspected and older",
+      "whether a GenieX child ends with the runtime"
+    ]
   }
 }
