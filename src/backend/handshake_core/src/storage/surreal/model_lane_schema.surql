@@ -1121,7 +1121,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows($scope: ob
             OR (string::contains($flat($item.record_json), $needle) AND !string::contains($flat($text), $needle))
             OR string::matches($item.record_json, '(^|[^\\\\])(\\\\\\\\)*\\\\u([^0]|0[^0]|00[^01])');
     };
-    RETURN SELECT * FROM model_lane_authority WHERE record_kind = $kind AND run_id = $scope.run_id
+    LET $scope_run_id = $scope.run_id;
+    RETURN SELECT * FROM model_lane_authority WHERE record_kind = $kind AND run_id = $scope_run_id
         AND owner_account_id = $scope.owner_account_id AND workspace_id = $scope.workspace_id AND $names($this);
 };
 
@@ -1130,10 +1131,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_naming_rows($scope: ob
 -- acquire authority through a matching string. The owning Rust validator must
 -- still realize canonical bytes/site/history/Yjs before response publication.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
+    LET $scope_run_id = $scope.run_id;
     LET $handoffs = SELECT * FROM model_lane_authority WHERE record_kind = 'context_handoff'
         AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
         AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
-        AND workspace_id = $scope.workspace_id AND run_id = $scope.run_id
+        AND workspace_id = $scope.workspace_id AND run_id = $scope_run_id
         AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     -- array::map and array::filter read as the signed-in user, without the operation parameters. A closure
     -- that reads tables or links is therefore called from a SELECT.
@@ -1155,8 +1157,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
         IF $message = NONE OR ($context.crdt_payload != NONE AND $context.crdt_payload != NULL) { RETURN false; };
         IF $plain($message) != true { RETURN false; };
         LET $source = encoding::json::decode($message.record_json).inner;
+        LET $source_from_lane_id = $source.from_lane_id;
         LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
-            AND aggregate_id = $source.from_lane_id AND run_id = $handoff.run_id
+            AND aggregate_id = $source_from_lane_id AND run_id = $handoff.run_id
             AND owner_account_id = $handoff.owner_account_id AND actor_principal_id = $handoff.actor_principal_id
             AND authenticated_session_id = $handoff.authenticated_session_id AND access_space_id = $handoff.access_space_id
             AND workspace_id = $handoff.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1175,8 +1178,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
                 OR array::len((SELECT VALUE id FROM $handed WHERE $advisory($this) != true)) > 0
                 OR array::len((SELECT VALUE id FROM $named WHERE $plain($this) != true)) > 0 { RETURN false; };
         } ELSE {
+            LET $context_source_message_id = $context.source_message_id;
             LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
-                AND aggregate_id = $context.source_message_id AND run_id = $handoff.run_id
+                AND aggregate_id = $context_source_message_id AND run_id = $handoff.run_id
                 AND owner_account_id = $handoff.owner_account_id AND actor_principal_id = $handoff.actor_principal_id
                 AND authenticated_session_id = $handoff.authenticated_session_id AND access_space_id = $handoff.access_space_id
                 AND workspace_id = $handoff.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1212,8 +1216,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
                 OR $updates[0].update_seq != $crdt.update_seq
                 OR record::id($updates[0].event_ledger_event_id) != $binding.update_event_ledger_event_id { RETURN false; };
         };
+        LET $handoff_run_id = $handoff.run_id;
         LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
-            AND run_id = $handoff.run_id AND owner_account_id = $handoff.owner_account_id
+            AND run_id = $handoff_run_id AND owner_account_id = $handoff.owner_account_id
             AND actor_principal_id = $handoff.actor_principal_id AND authenticated_session_id = $handoff.authenticated_session_id
             AND access_space_id = $handoff.access_space_id AND workspace_id = $handoff.workspace_id
             AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1232,7 +1237,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
     LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
         AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
         AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
-        AND workspace_id = $scope.workspace_id AND run_id = $scope.run_id
+        AND workspace_id = $scope.workspace_id AND run_id = $scope_run_id
         AND ($scope.record_kind != 'context_artifact' OR id = $scope.id)
         AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     LET $alone = |$artifact| {
@@ -1243,7 +1248,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
         IF array::len($handed) > 0 { RETURN false; };
         LET $named = fn::wp012_model_lane_navigation_naming_rows($artifact, 'message', 'payload_ref', $body.artifact_ref);
         IF array::len($named) = 0 {
-            LET $damaged = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $artifact.run_id
+            LET $artifact_run_id = $artifact.run_id;
+            LET $damaged = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $artifact_run_id
                 AND owner_account_id = $artifact.owner_account_id AND actor_principal_id = $artifact.actor_principal_id
                 AND authenticated_session_id = $artifact.authenticated_session_id AND access_space_id = $artifact.access_space_id
                 AND workspace_id = $artifact.workspace_id AND $sound($this) != true;
@@ -1260,8 +1266,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
     RETURN array::concat($sources, (SELECT * FROM $artifacts WHERE $alone($this)));
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_artifact_alias($row: object, $context: object, $value: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
+    LET $row_run_id = $row.run_id;
     LET $artifacts = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact'
-        AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+        AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
         AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
         AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
         AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1277,8 +1284,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_artifact_alias($row: o
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF $selection.lookup_kind = 'document_id' AND $row.record_kind NOT IN ['context_artifact', 'context_handoff'] {
+        LET $row_run_id = $row.run_id;
         LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
-            AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+            AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
             AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1295,8 +1303,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_child_match($row: obje
     };
     LET $contexts = fn::wp012_model_lane_navigation_context_sources($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     -- The run's own bundle id stands in for that of a handoff only while no handoff of the run carries it.
+    LET $row_run_id = $row.run_id;
     LET $own_bundle = IF $selection.artifact_ref = NONE OR $selection.context_bundle_id = NONE { false } ELSE {
-        array::len((SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'run' AND run_id = $row.run_id
+        array::len((SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'run' AND run_id = $row_run_id
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
             AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
@@ -1453,8 +1462,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
     };
     IF $selection.lookup_kind = 'message_id' {
         IF $row.record_kind = 'lane' {
+            LET $message_lookup_ref = $selection.lookup_ref;
             LET $messages = SELECT VALUE record_json FROM model_lane_authority
-                WHERE record_kind = 'message' AND aggregate_id = $selection.lookup_ref
+                WHERE record_kind = 'message' AND aggregate_id = $message_lookup_ref
                 AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
                 AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
                 AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1466,8 +1476,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
         IF $row.record_kind = 'message' { RETURN $row.aggregate_id = $selection.lookup_ref; };
         IF $row.record_kind = 'context_handoff' { RETURN $body.source_message_id = $selection.lookup_ref; };
         IF $row.record_kind = 'context_artifact' {
+            LET $message_lookup_ref = $selection.lookup_ref;
             LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
-                AND aggregate_id = $selection.lookup_ref AND run_id = $row.run_id
+                AND aggregate_id = $message_lookup_ref AND run_id = $row.run_id
                 AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
                 AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
                 AND workspace_id = $row.workspace_id AND fn::wp012_model_lane_navigation_identity($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -1491,8 +1502,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_sender_lane($row: obje
     IF $row.record_kind != 'message' { RETURN NONE; };
     LET $message = encoding::json::decode($row.record_json);
     IF $message.crdt_authority_binding = NONE OR $message.crdt_authority_binding = NULL { RETURN NONE; };
+    LET $message_from_lane_id = $message.inner.from_lane_id;
     LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
-        AND aggregate_id = $message.inner.from_lane_id AND run_id = $row.run_id
+        AND aggregate_id = $message_from_lane_id AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
@@ -1530,8 +1542,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_message_lane_input($ro
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_candidates($row: object) {
     IF $row.record_kind NOT IN ['context_handoff', 'context_artifact'] { RETURN []; };
     LET $body = encoding::json::decode($row.record_json);
+    LET $row_run_id = $row.run_id;
     LET $handoffs = SELECT * FROM model_lane_authority WHERE record_kind = 'context_handoff'
-        AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+        AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
         AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
         AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id ORDER BY event_id ASC;
     RETURN array::filter($handoffs, |$handoff| {
@@ -1544,8 +1557,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_candidates($ro
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_message($row: object, $context: object) {
     LET $body = encoding::json::decode($context.record_json);
+    LET $body_source_message_id = $body.source_message_id;
     LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
-        AND aggregate_id = $body.source_message_id AND run_id = $row.run_id
+        AND aggregate_id = $body_source_message_id AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
@@ -2811,7 +2825,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
         IF fn::wp012_model_lane_message_payload_pair($row) { RETURN true; };
         -- The artifact of an approved decision was recorded earlier, on its own. A promoted message must match it.
         LET $artifact = encoding::json::decode($row.record_json);
-        LET $decisions = SELECT * FROM model_lane_authority WHERE record_kind = 'promotion_decision' AND run_id = $row.run_id
+        LET $row_run_id = $row.run_id;
+        LET $decisions = SELECT * FROM model_lane_authority WHERE record_kind = 'promotion_decision' AND run_id = $row_run_id
                 AND owner_account_id = $row.owner_account_id
                 AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
                 AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
@@ -3838,7 +3853,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
         IF !fn::wp012_promotion_frame($row.workspace_id, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_promotion_original)
             OR !fn::mt120_document_access($row.document_id, $row.workspace_id, 'read', 'fs.read') { RETURN false; };
         LET $input = encoding::json::decode($wp012_promotion_original.input_json);
-        LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $input.run_id
+        LET $input_run_id = $input.run_id;
+        LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $input_run_id
             AND ('model-lane-message://' + aggregate_id) IN $input.input_refs AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id LIMIT 4097;
@@ -3856,7 +3872,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
         IF $origin.run_id = '' OR !fn::wp012_routing_original(object::extend($row, {
                 run_id: $origin.run_id, execution_id: $origin.execution_id }), $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior)
             OR !fn::mt120_document_access($row.document_id, $row.workspace_id, 'read', 'fs.read') { RETURN false; };
-        LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $origin.run_id
+        LET $origin_run_id = $origin.run_id;
+        LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $origin_run_id
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
             AND workspace_id = $row.workspace_id LIMIT 4097;
@@ -4584,7 +4601,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_state_access($row: object,
     IF $wp012_original_purpose = 'recovery_execute' {
         IF $wp012_original_action != 'update' OR $wp012_original_capability != 'model_lane.recovery.execute'
             OR !fn::wp012_context_coordination_fence($origin, 'run', $origin.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
-        LET $rows = SELECT * FROM model_lane_authority WHERE record_kind = 'launch_admission_transition' AND run_id = $origin.run_id
+        LET $origin_run_id = $origin.run_id;
+        LET $rows = SELECT * FROM model_lane_authority WHERE record_kind = 'launch_admission_transition' AND run_id = $origin_run_id
             AND owner_account_id = $origin.owner_account_id AND actor_principal_id = $origin.actor_principal_id
             AND authenticated_session_id = $origin.authenticated_session_id
             AND access_space_id = $origin.access_space_id AND workspace_id = $origin.workspace_id;
@@ -5026,8 +5044,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_access($row: object, $write: 
     IF array::len(array::filter($stages, |$stage| {
         $body.artifact_ref = $stage.output_ref AND $body.artifact_sha256 = $stage.output_sha256
     })) > 0 { RETURN true; };
+    LET $row_run_id = $row.run_id;
     LET $inputs = SELECT record_json FROM model_lane_authority
-        WHERE record_kind = 'message' AND run_id = $row.run_id
+        WHERE record_kind = 'message' AND run_id = $row_run_id
         AND encoding::json::decode(record_json).inner.payload_ref = $body.artifact_ref
         AND encoding::json::decode(record_json).inner.payload_sha256 = $body.artifact_sha256
         AND fn::wp012_routing_artifact_message(encoding::json::decode(record_json).inner, $origin.input_ref,
@@ -5276,16 +5295,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
         AND workspace_id = $row.workspace_id LIMIT 2;
     IF array::len($current) != 1 OR !($current[0].record_json = fn::wp012_routing_execution_projection($old)
         OR $current[0].record_json = $execution.record_json) { RETURN false; };
+    LET $ack_message_id = $ack.message_id;
     LET $messages = SELECT record_json FROM model_lane_authority WHERE record_kind = 'message'
-        AND aggregate_id = $ack.message_id AND run_id = $row.run_id
+        AND aggregate_id = $ack_message_id AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
     IF array::len($messages) != 1 { RETURN false; };
     LET $message = encoding::json::decode($messages[0].record_json).inner;
     IF !fn::wp012_routing_response_message($message, $stage, $old) { RETURN false; };
+    LET $row_run_id = $row.run_id;
     LET $artifacts = SELECT record_json FROM model_lane_authority WHERE record_kind = 'context_artifact'
-        AND run_id = $row.run_id AND encoding::json::decode(record_json).artifact_ref = $message.payload_ref
+        AND run_id = $row_run_id AND encoding::json::decode(record_json).artifact_ref = $message.payload_ref
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
@@ -5513,7 +5534,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write:
         OR $payload.run_attachment_run != encoding::json::decode($selection.input_run_record_json)
         OR $payload.run_attachment_lane != encoding::json::decode($selection.lane_record_json)
         OR $payload.run_attachment_lane.lane_id != $selection.lane_id { RETURN false; };
-    LET $current = SELECT * FROM model_lane_authority WHERE record_kind = 'run' AND aggregate_id = $row.kernel_task_run_id
+    LET $row_kernel_task_run_id = $row.kernel_task_run_id;
+    LET $current = SELECT * FROM model_lane_authority WHERE record_kind = 'run' AND aggregate_id = $row_kernel_task_run_id
         AND run_id = $row.kernel_task_run_id AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
@@ -6046,7 +6068,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_public_record($row: object, $wp012
         LET $decision = encoding::json::decode($row.record_json);
         IF $decision.outcome != 'approved' OR $decision.final_state != 'executed' { RETURN false; };
         IF $wp012_original_purpose != 'guarded_message' {
-            LET $named = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $row.run_id
+            LET $row_run_id = $row.run_id;
+            LET $named = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'message' AND run_id = $row_run_id
                 AND owner_account_id = $row.owner_account_id
                 AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
                 AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
@@ -6114,8 +6137,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_read_source($row: object, $selec
         OR $key.prior_receipt_ref != $stage.authority_ref OR $key.lane_id != $stage.expected_lane_id
         OR $key.authority_request_message_ref != $stage.authority_request_message_ref
         OR $key.selecting_decision_id != $execution.selecting_decision_id { RETURN false; };
+    LET $stage_output_message_ref = $stage.output_message_ref;
     LET $messages = SELECT record_json FROM model_lane_authority WHERE record_kind = 'message'
-        AND aggregate_id = $stage.output_message_ref AND run_id = $row.run_id
+        AND aggregate_id = $stage_output_message_ref AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
@@ -6123,7 +6147,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_read_source($row: object, $selec
     LET $message = encoding::json::decode($messages[0].record_json).inner;
     IF !fn::wp012_routing_response_message($message, $stage, $execution)
         OR $message.payload_ref != $stage.output_ref OR $message.payload_sha256 != $stage.output_sha256 { RETURN false; };
-    LET $artifacts = SELECT record_json FROM model_lane_authority WHERE record_kind = 'context_artifact' AND run_id = $row.run_id
+    LET $row_run_id = $row.run_id;
+    LET $artifacts = SELECT record_json FROM model_lane_authority WHERE record_kind = 'context_artifact' AND run_id = $row_run_id
         AND encoding::json::decode(record_json).artifact_ref = $message.payload_ref
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id

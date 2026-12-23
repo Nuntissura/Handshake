@@ -2833,6 +2833,49 @@ THEN {
     RETURN false;
 };"#),
     ),
+    // MT-172 round 52: the values of a read stand in a LET of their own, so that its index serves.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_sender_lane(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $message_from_lane_id = $message.inner.from_lane_id;
+    LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
+        AND aggregate_id = $message_from_lane_id AND run_id = $row.run_id
+"#,
+                r#"    LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
+        AND aggregate_id = $message.inner.from_lane_id AND run_id = $row.run_id
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_candidates(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $row_run_id = $row.run_id;
+    LET $handoffs = SELECT * FROM model_lane_authority WHERE record_kind = 'context_handoff'
+        AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
+"#,
+                r#"    LET $handoffs = SELECT * FROM model_lane_authority WHERE record_kind = 'context_handoff'
+        AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_message(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $body_source_message_id = $body.source_message_id;
+    LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
+        AND aggregate_id = $body_source_message_id AND run_id = $row.run_id
+"#,
+                r#"    LET $messages = SELECT * FROM model_lane_authority WHERE record_kind = 'message'
+        AND aggregate_id = $body.source_message_id AND run_id = $row.run_id
+"#,
+            ),
+        ]),
+    ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object, $selection: object) {
