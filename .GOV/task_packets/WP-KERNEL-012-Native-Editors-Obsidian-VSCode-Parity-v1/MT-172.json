@@ -56254,5 +56254,40 @@
       "nothing in 193 ends a hold"
     ],
     "ordered": "193b, sentences in src/user_manual/seed.rs near 4764"
+  },
+  "host_lead_20261223_patch_197b": {
+    "recorded_at_utc": "2026-12-23T08:09:20.333655+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "feeae87120a4ca34b13e724bb7ff3166473b4b69f67edd28f2f3fa92270bf4d1",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "a6addd25ecae27ab8"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "limits": [
+      "cards made earlier wait for the next activation or a save",
+      "one more KNOWLEDGE_LOOM_BLOCK_INDEXED receipt per card, stays after a compensation"
+    ]
+  },
+  "host_lead_20261223_changed_expectations": {
+    "recorded_at_utc": "2026-12-23T08:09:20.333655+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/changed-expectations.tsv",
+    "sha256": "b488235f2741836aa6cb90493c22261378339ead0a88ba1d3827bfb589a79231",
+    "judged": {
+      "equal": 263,
+      "stricter": 80,
+      "weaker": 2,
+      "unclear": 9,
+      "not_judged": 234
+    },
+    "weaker": "both restored by 195",
+    "unclear_required": {
+      "B58": "200",
+      "B91": "a click on a local model no longer writes the selection audit, since 3fca9514, abdb3223ddf00424f reads it",
+      "C162": "changed before 34fb6f34"
+    },
+    "open_gap": "548 tests exist nowhere by their name, 372 of them are named in no table; without a judgement the proof about lost tests is not complete",
+    "ordered": "a7712e22ec5e7484e writes the list of the 372, abdb3223ddf00424f judges them, a7712e22ec5e7484e checks a sample"
   }
 }
