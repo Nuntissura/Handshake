@@ -50194,5 +50194,19 @@
     "patches_110_86c": "GO, now from both reviewers; commit after probe 11c, which must show the cause",
     "patch_91_v3": "keeps the restored text of the model lane and of the cloud schema",
     "limit": "older cohorts than revision 171 followed only in part"
+  },
+  "host_lead_20261223_design_112_genie_x_approved": {
+    "recorded_at_utc": "2026-12-23T05:15:29.666493+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "finding": "The worker interface hsk-studio-worker (pin ec3ba13f, one_shot_api.rs 119-124) knows only no child or a real process. A start that is still open must not be reported as no child, because that frees the model slot while a child may live. Reported by the author from reading; not read again by the host lead.",
+    "decision": "Approved in production_factory.rs only, no change of the crate and no new pin: the caller gets its error within the limits, the blocking thread keeps permit, reservation and keepalive until the background owner sends the proven end.",
+    "conditions": [
+      "one answer to the caller, also with a cancel, drain or revocation in between",
+      "an owner that disappears counts as not proven ended",
+      "drain and retry keep the limits of 85-v2; a shutdown can still end",
+      "START and STOP of a late child with real pid and birth time, otherwise needs reconciliation",
+      "the next start on that model names the open start"
+    ],
+    "limit": "a worker that hangs in a Windows call for ever keeps the model slot until Handshake restarts"
   }
 }
