@@ -265,7 +265,7 @@ pub struct AuthenticatedModelLaneFixture {
 /// The persisted authenticated tuple of an [`AuthenticatedModelLaneFixture`], without a storage
 /// handle, so a test can close and reopen its store and re-attach the same tuple.
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AuthenticatedModelLaneIdentity {
     pub scope: crate::swarm_orchestration::resource_scope::ResourceScope,
     pub exact: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
@@ -278,6 +278,27 @@ pub struct AuthenticatedModelLaneIdentity {
     pub actor_kind: String,
     pub actor_id: String,
     pub workspace_id: String,
+}
+
+/// Without the session token and the channel binding: a failed test prints this into its log.
+#[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+impl std::fmt::Debug for AuthenticatedModelLaneIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AuthenticatedModelLaneIdentity")
+            .field("scope", &self.scope)
+            .field("exact", &self.exact)
+            .field("session_token", &"<redacted>")
+            .field("channel_binding_hash", &"<redacted>")
+            .field("account_id", &self.account_id)
+            .field("principal_id", &self.principal_id)
+            .field("access_space_id", &self.access_space_id)
+            .field("session_id", &self.session_id)
+            .field("actor_kind", &self.actor_kind)
+            .field("actor_id", &self.actor_id)
+            .field("workspace_id", &self.workspace_id)
+            .finish()
+    }
 }
 
 #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]

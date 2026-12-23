@@ -661,11 +661,33 @@ pub fn run_real_handshake_core_startup_recovery(
         .expect("create real handshake_core stdout");
     let stderr = File::create(root.join("handshake-core-stderr.log"))
         .expect("create real handshake_core stderr");
-    let status = startup_recovery_command(data_dir, &seed.original_scope, &report_file)
+    let mut child = startup_recovery_command(data_dir, &seed.original_scope, &report_file)
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
-        .status()
-        .expect("run real handshake_core startup recovery");
+        .spawn()
+        .expect("spawn real handshake_core startup recovery");
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .expect("poll real handshake_core startup recovery")
+        {
+            break status;
+        }
+        if started.elapsed() >= Duration::from_secs(120) {
+            let waited = started.elapsed();
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "handshake_core startup recovery did not end within 120 seconds, waited {:.1} seconds\n\
+                 end of handshake-core-stderr.log:\n{}\nend of handshake-core-stdout.log:\n{}",
+                waited.as_secs_f64(),
+                log_tail(root, "handshake-core-stderr.log"),
+                log_tail(root, "handshake-core-stdout.log")
+            );
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
     ProductStartupRecoveryEvidence {
         status,
         report_file,
