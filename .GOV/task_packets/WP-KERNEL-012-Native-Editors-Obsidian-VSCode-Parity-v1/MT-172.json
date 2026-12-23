@@ -61109,5 +61109,30 @@
       "question 5a",
       "question 5b"
     ]
+  },
+  "host_lead_20261223_validator_lane_decisions_D1_to_D10": {
+    "recorded_at_utc": "2026-12-23T11:45:29.495182+00:00",
+    "basis": "reviews of af19d44964f4edc04 (security) and a6b0cac3c7533c6be (contracts) of design-validator-lane-1; delegation of 2026-12-21; every point is named to the final validator",
+    "D1": "the runner signs, the login of the run writes the transition; two transactions with a fresh read of the receipts, a named departure from SAME provided transaction in MT-017",
+    "D2": "two receipts: one judges the candidate, one is the acknowledgement of the contract. The verdict must be told apart by more than its subject; first choice is the unused contract form ReviewInvocation and RecordReviewCompletion; if that does not fit, version 2 says why and names the departure",
+    "D3": "recommend_accept passes, recommend_changes fails, everything else changes nothing; findings are shown and have no effect of their own, because MT-017 forbids invented finding semantics; the first review uses the same strict report, and its check in product and database ships together with the decision, never later",
+    "D4": "always a launch of its own, never a session of the same execution in any attempt; the same account is allowed",
+    "D5": "one explicit act for exactly one stage by the signed-in login of the run with the current grants needed, not Owner-only; Owner-only stays right for approval and designation; the task belongs into the context bundle, prepare_review and check_report are used",
+    "D6": "counted per execution, stage and hash of the candidate; a stored recommend_changes blocks further reviews and any success; a new review only after a complete but unusable answer",
+    "D7": "the existing time_box, stated at the launch, never beyond the login; default stays; the idle limit of 30 s before the first token is judged separately",
+    "D8": "strict: the runner lives and is current when it signs and at the completion; after a restart a waiting run can only be cancelled, named limit and said in the manual",
+    "D9": "the start chain belongs to MT-172: Operator decision, picotask PT034 and MT-017 AC-9",
+    "D10": "runner launch as an optional field of /launch, the decision inside /routing/lifecycle, new routes only for the approval and for the review; the sentence in MT-004 binds only the final promotion request"
+  },
+  "host_lead_20261223_validator_lane_corrections": {
+    "recorded_at_utc": "2026-12-23T11:45:29.495182+00:00",
+    "by": "a6b0cac3c7533c6be",
+    "lost_since_98efa4d0": "only the completion of a validator stage; the five start steps never had a product way",
+    "operator_lane": "its response message has no product way either and gets a part in version 2",
+    "native_window": "the native chat pane already has a JSON field for lifecycle, recover, cancel and authority, so the design was wrong there; there is no window for designation, approval and review; a window is not part of the order, named openly, MT-212 proposed",
+    "replaced": [
+      "promotion_not_reachable_from_product with MT-225 as owner",
+      "validator_lane_unfinishable as not blocking"
+    ]
   }
 }
