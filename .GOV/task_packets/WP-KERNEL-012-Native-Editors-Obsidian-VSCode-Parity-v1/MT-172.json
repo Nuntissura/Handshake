@@ -43252,5 +43252,22 @@
     "origin": "57599788, 2026-10-14, recorded under MT-174 (swarm_p1_source_checkpoint_20261014), not an MT-172 change.",
     "decision": "NOT repaired in MT-172: not caused by its work and local_accounts.rs is outside its paths, so no waiver is taken for it. Owner MT-174 proposed. Goes to the Operator's final list marked as important.",
     "ready_repair": "In logout_local_account_unfenced replace .check() by the existing check_query_response, which selects the first unmasked error; with patch 38 the fence is then released and logout can be repeated."
+  },
+  "host_lead_20261223_commits_34_35_and_manual_version": {
+    "recorded_at_utc": "2026-12-23T00:38:33.233845+00:00",
+    "head": "89624a6a55bba91e04034672e8049ba54c8376ea",
+    "tree": "652cfc2def1c2eee9febbdb7cf0a75cb91484bdb",
+    "commits": {
+      "34": "92bcf820eb2bdddf62e7995c9735914a0d91eef4",
+      "35": "89624a6a55bba91e04034672e8049ba54c8376ea"
+    },
+    "verified": "head and tree read by the host",
+    "manual_version": {
+      "decision": "USER_MANUAL_VERSION goes from 2.0.46 to 2.0.47 in one patch after the last manual change of the round",
+      "place": "src/backend/handshake_core/src/user_manual/mod.rs:89, allowed path, the only occurrence",
+      "reason": "By the author's reading 7405448d, 5d8ca4da, f2cb32af and f5b860ca changed manual text without a raise; 35b follows.",
+      "tests": "The version is part of the corpus hash: manual tests count only when run after the raise, including cloud_model_access_manual_coverage_tests and loom_graph_search_filters_tests."
+    },
+    "state": "Not pushed, not compiled, not run."
   }
 }
