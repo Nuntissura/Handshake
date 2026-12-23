@@ -3181,6 +3181,18 @@ pub struct EndedInProcessRows {
     pub row_errors: Vec<String>,
 }
 
+/// What one [`StaleSessionSource::stop_ended_watchers`] call saw.
+#[derive(Debug, Default)]
+pub struct EndedWatchers {
+    /// Watchers that are gone and got their STOP.
+    pub stopped: usize,
+    pub running: usize,
+    /// Watchers of which the look said nothing certain. Their rows stay open.
+    pub unknown: usize,
+    /// One text per malformed row and per row whose STOP failed. The row stays open for the next pass.
+    pub row_errors: Vec<String>,
+}
+
 #[async_trait]
 pub trait StaleSessionSource: Send + Sync + 'static {
     async fn stale_sessions(&self, ttl: Duration) -> Result<Vec<String>, ProcessLedgerError>;
@@ -3221,6 +3233,16 @@ pub trait StaleSessionSource: Send + Sync + 'static {
     /// looks at a part of them; the restart pass repeats it.
     async fn record_dead_owners(&self) -> Result<(), ProcessLedgerError> {
         Ok(())
+    }
+
+    /// Writes the STOP of the adopted crash watchers of this host that are gone. It looks and ends nothing: such a
+    /// watcher outlives the backend on purpose, so no reclaim claim takes its row. `cancelled` is asked before every
+    /// row.
+    async fn stop_ended_watchers(
+        &self,
+        _cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<EndedWatchers, ProcessLedgerError> {
+        Ok(EndedWatchers::default())
     }
 
     /// The runtime instance whose open rows a restart pass must never claim.
@@ -3487,6 +3509,7 @@ async fn reconcile_restart_orphans_again(
 ) -> Result<RestartOrphanBootReconcileReport, ProcessLedgerError> {
     const IN_PROCESS_ROWS: &str = "in-process rows";
     const DEAD_OWNERS: &str = "dead owners";
+    const CRASH_WATCHERS: &str = "crash watchers";
     let sweep_key = |candidate: &StaleSessionProcessSet| format!("sweep {}", candidate_key(candidate));
     let reclaim_key = |candidate: &StaleSessionProcessSet| format!("reclaim {}", candidate_key(candidate));
 
@@ -3509,7 +3532,7 @@ async fn reconcile_restart_orphans_again(
             "RESTART_RECLAIM_SELF_RUNTIME_INSTANCE_REQUIRED".to_owned(),
         )
     })?;
-    let mut known = vec![IN_PROCESS_ROWS.to_owned(), DEAD_OWNERS.to_owned()];
+    let mut known = vec![IN_PROCESS_ROWS.to_owned(), DEAD_OWNERS.to_owned(), CRASH_WATCHERS.to_owned()];
     for candidate in &surfaced {
         known.extend([sweep_key(candidate), reclaim_key(candidate)]);
     }
@@ -3563,6 +3586,39 @@ async fn reconcile_restart_orphans_again(
                     report.session_errors.push(error.to_string());
                 }
             },
+        }
+    }
+    if !cancelled() {
+        // An open watcher row holds back no other row. So a failure here is logged, but it makes no pass fail.
+        let watchers = stale_source.stop_ended_watchers(cancelled).await.unwrap_or_else(|error| {
+            EndedWatchers { row_errors: vec![error.to_string()], ..EndedWatchers::default() }
+        });
+        let EndedWatchers { stopped, running, unknown, row_errors: mut causes } = watchers;
+        if stopped > 0 {
+            tracing::info!(
+                target: "handshake::process_ledger::reclaim",
+                stopped,
+                running,
+                unknown,
+                "wrote the STOP of the crash watchers that have ended"
+            );
+        }
+        causes.sort();
+        if unknown > 0 {
+            causes.push(format!("{unknown} with an unknown state"));
+        }
+        if causes.is_empty() {
+            failures.succeeded(CRASH_WATCHERS);
+        } else if let Some(failure_count) = failures.note(Some(CRASH_WATCHERS), &causes.join("; ")) {
+            tracing::warn!(
+                target: "handshake::process_ledger::reclaim",
+                failure_count,
+                stopped,
+                running,
+                unknown,
+                errors = ?causes,
+                "the rows of some crash watchers stay open for a later pass"
+            );
         }
     }
     if cancelled() {

@@ -450,13 +450,12 @@ fn verify_spawned_image(child: &Child, expected: &Path, expected_sha256: &str) -
 }
 
 #[cfg(target_os = "windows")]
-fn launched_image_path(child: &Child) -> io::Result<PathBuf> {
-    use std::os::windows::io::AsRawHandle;
+fn launched_image_path(process: &impl std::os::windows::io::AsRawHandle) -> io::Result<PathBuf> {
     use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
     let mut buffer = vec![0u16; 32_768];
     let mut len = buffer.len() as u32;
     if unsafe {
-        QueryFullProcessImageNameW(child.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut len)
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut len)
     } == 0
     {
         return Err(io::Error::last_os_error());
@@ -477,6 +476,93 @@ fn launched_image_path(_child: &Child) -> io::Result<PathBuf> {
         io::ErrorKind::Unsupported,
         "post-spawn image identity is unsupported on this platform",
     ))
+}
+
+/// What a look at one exact process says.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProcessLook {
+    /// The process has ended: no process has its PID, another one has it, or the system reports the end.
+    Gone,
+    Running,
+    /// Everything else, for example a refused look. It proves nothing.
+    Unknown,
+}
+
+/// Looks at the process with this PID and this birth time. It asks only for query and wait rights and ends nothing.
+/// With a hash, only a process of exactly that program counts as running.
+pub(crate) async fn look_at_process(
+    pid: u32,
+    creation_time_100ns: u64,
+    executable_sha256: Option<String>,
+) -> ProcessLook {
+    tokio::task::spawn_blocking(move || {
+        look_at_process_now(pid, creation_time_100ns, executable_sha256.as_deref())
+    })
+    .await
+    .unwrap_or(ProcessLook::Unknown)
+}
+
+#[cfg(target_os = "windows")]
+fn look_at_process_now(
+    pid: u32,
+    creation_time_100ns: u64,
+    executable_sha256: Option<&str>,
+) -> ProcessLook {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{
+            OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        },
+    };
+
+    // Windows gives the same error for PID 0 as for a PID that no process has.
+    if pid == 0 {
+        return ProcessLook::Unknown;
+    }
+    match crate::sandbox::handshake_native::process_creation_time_100ns(pid) {
+        Ok(created) if created != creation_time_100ns => return ProcessLook::Gone,
+        Ok(_) => {}
+        Err(error) => return look_without_an_answer(&error),
+    }
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) };
+    if raw.is_null() {
+        return look_without_an_answer(&io::Error::last_os_error());
+    }
+    // SAFETY: the open succeeded and nothing else owns this handle; it closes on drop.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    match unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } {
+        WAIT_OBJECT_0 => return ProcessLook::Gone,
+        WAIT_TIMEOUT => {}
+        _ => return ProcessLook::Unknown,
+    }
+    let is_the_program = executable_sha256.is_none_or(|expected| {
+        launched_image_path(&process)
+            .and_then(|image| sha256_file(&image))
+            .is_ok_and(|actual| actual.eq_ignore_ascii_case(expected))
+    });
+    if is_the_program {
+        ProcessLook::Running
+    } else {
+        ProcessLook::Unknown
+    }
+}
+
+/// ERROR_INVALID_PARAMETER is the answer when no process has the PID. Any other error proves nothing.
+#[cfg(target_os = "windows")]
+fn look_without_an_answer(error: &io::Error) -> ProcessLook {
+    if error.raw_os_error() == Some(87) {
+        ProcessLook::Gone
+    } else {
+        ProcessLook::Unknown
+    }
+}
+
+/// The exact birth time of a process is known only on Windows.
+#[cfg(not(target_os = "windows"))]
+fn look_at_process_now(_: u32, _: u64, _: Option<&str>) -> ProcessLook {
+    ProcessLook::Unknown
 }
 
 fn sha256_file(path: &Path) -> io::Result<String> {
@@ -576,8 +662,7 @@ mod tests {
         assert_eq!(ended.expect("the exit status proves the end"), 7);
     }
 
-    #[test]
-    fn mt172_a_killed_child_is_reaped() {
+    fn child_that_outlives_the_test() -> Child {
         #[cfg(target_os = "windows")]
         let mut command = {
             use std::os::windows::process::CommandExt;
@@ -591,17 +676,46 @@ mod tests {
             command.arg("60");
             command
         };
-        let mut child = command
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .expect("start a child that outlives this test");
+            .expect("start a child that outlives this test")
+    }
+
+    #[test]
+    fn mt172_a_killed_child_is_reaped() {
+        let mut child = child_that_outlives_the_test();
         assert!(child.try_wait().expect("read the child").is_none(), "the child runs");
 
         let status = kill_and_prove_end(&mut child).expect("the end is proven");
         assert!(!status.success());
         assert_eq!(child.try_wait().expect("read the child again"), Some(status));
+    }
+
+    /// MT-172 watcher part f1: only the exact process that has ended is gone, and a look ends nothing.
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn mt172_only_an_ended_process_is_gone() {
+        let mut child = child_that_outlives_the_test();
+        let pid = child.id();
+        let birth = crate::sandbox::handshake_native::process_creation_time_100ns(pid)
+            .expect("the birth time of the child");
+        let image = launched_image_path(&child).expect("the program of the child");
+        let hash = sha256_file(&image).expect("its hash");
+        assert_eq!(look_at_process(pid, birth, None).await, ProcessLook::Running);
+        assert_eq!(look_at_process(pid, birth, Some(hash)).await, ProcessLook::Running);
+        assert_eq!(look_at_process(pid, birth, Some("00".repeat(32))).await, ProcessLook::Unknown);
+        assert_eq!(look_at_process(pid, birth + 1, None).await, ProcessLook::Gone, "the PID is used again");
+        assert_eq!(look_at_process(0, birth, None).await, ProcessLook::Unknown);
+        // 5 is ERROR_ACCESS_DENIED.
+        assert_eq!(look_without_an_answer(&io::Error::from_raw_os_error(5)), ProcessLook::Unknown);
+        assert_eq!(look_without_an_answer(&io::Error::from_raw_os_error(87)), ProcessLook::Gone);
+        assert!(child.try_wait().expect("read the child").is_none(), "a look ends nothing");
+
+        kill_and_prove_end(&mut child).expect("the end is proven");
+        assert_eq!(look_at_process(pid, birth, None).await, ProcessLook::Gone);
     }
 
     #[test]

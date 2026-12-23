@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::process_ledger::reclaim::{
     default_dead_owner_confirmation_gap, ran_inside_its_runtime,
     runtime_owner_loopback_lease_is_free,
-    EndedInProcessRows, LastingFailures, ReclaimResourceScope, ScopedReclaimProcessStore,
+    EndedInProcessRows, EndedWatchers, LastingFailures, ReclaimResourceScope, ScopedReclaimProcessStore,
     ScopedReclaimableProcess, StaleSessionProcessSet,
 };
 use crate::process_ledger::{
@@ -24,6 +24,7 @@ use crate::process_ledger::{
     RowAdmissionCheck, StaleSessionSource, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
     EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL, PROCESS_LEDGER_TABLE_NAME,
 };
+use crate::sandbox::palmistry_watcher::{look_at_process, ProcessLook};
 
 use super::{retry::retry_transaction_conflicts, SurrealStorage, SurrealStorageError};
 
@@ -653,7 +654,7 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
             if cancelled() {
                 break;
             }
-            let (owner, stop) = match in_process_stop(row) {
+            let (owner, stop) = match stop_without_exit_code(row, "in_process_runtime_ended") {
                 Ok(parts) => parts,
                 Err(error) => {
                     outcome
@@ -704,6 +705,15 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
         Ok(())
     }
 
+    async fn stop_ended_watchers(
+        &self,
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<EndedWatchers, ProcessLedgerError> {
+        SurrealProcessLedgerStore::new(self.storage.clone())
+            .stop_ended_watchers(&self.runtime_instance.host_scope_id, cancelled)
+            .await
+    }
+
     async fn restart_session_process_sets(
         &self,
     ) -> Result<Vec<StaleSessionProcessSet>, ProcessLedgerError> {
@@ -740,6 +750,76 @@ impl SurrealProcessLedgerStore {
 
     pub fn storage(&self) -> &SurrealStorage {
         &self.storage
+    }
+
+    /// Looks once at every adopted crash watcher of the host and writes the STOP of those that are gone.
+    ///
+    /// This is an observation of the program for the watchers of every person, so it must not run inside a login. It
+    /// ends no process. One row that cannot be closed does not keep the later rows open.
+    pub(crate) async fn stop_ended_watchers(
+        &self,
+        host_scope_id: &str,
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<EndedWatchers, ProcessLedgerError> {
+        refuse_signed_in_reader("the look at the crash watchers")?;
+        let bindings = OpenWatcherBindings { host_scope_id: host_scope_id.to_owned() };
+        let rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<LifecycleRow, _>(OPEN_ADOPTED_WATCHERS, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        let mut outcome = EndedWatchers::default();
+        for row in rows {
+            if cancelled() {
+                break;
+            }
+            let process_uuid = row.process_uuid;
+            let pid = row.os_pid.and_then(|pid| u32::try_from(pid).ok());
+            let birth = row.metadata.get("os_creation_time_100ns").and_then(Value::as_u64);
+            let (Some(pid), Some(birth)) = (pid, birth) else {
+                outcome
+                    .row_errors
+                    .push(format!("the row of the watcher {process_uuid} names no exact process"));
+                continue;
+            };
+            let program = row.metadata.get("executable_sha256").and_then(Value::as_str).map(str::to_owned);
+            match look_at_process(pid, birth, program).await {
+                ProcessLook::Gone => {}
+                ProcessLook::Running => {
+                    outcome.running += 1;
+                    continue;
+                }
+                ProcessLook::Unknown => {
+                    outcome.unknown += 1;
+                    continue;
+                }
+            }
+            let written = match stop_without_exit_code(row, "observed_ended") {
+                Ok((_, stop)) => self.write_batch(vec![LedgerEvent::Stop(stop)]).await,
+                Err(error) => Err(error),
+            };
+            match written {
+                Ok(()) => outcome.stopped += 1,
+                // The row was changed since the read; it is not ours to change.
+                Err(ProcessLedgerError::StopIdentityConflict { .. }) => tracing::warn!(
+                    target: "handshake::process_ledger::reclaim",
+                    %process_uuid,
+                    "the row of a crash watcher changed before its STOP; it is left as it is"
+                ),
+                // A closed store refuses every later write as well.
+                Err(error) if !self.storage.is_accepting_operations() => return Err(error),
+                Err(error) => outcome
+                    .row_errors
+                    .push(format!("the STOP of the watcher {process_uuid} failed: {error}")),
+            }
+        }
+        Ok(outcome)
     }
 
     /// What the process rows say about the lane `lane_id` of `scope`, for the clean-up after a crash. The inner `Err`
@@ -1685,8 +1765,9 @@ fn restart_lifecycle_scope(
 
 /// Reasons of a STOP without an exit code that still prove the end of the process. `kill:term` and `kill:int` are
 /// missing on purpose: they only say that the process was asked to end. The two reasons of GenieX are written after the
-/// child was reaped, and after the session, which has no process of its own, was unloaded.
-const STOP_REASONS_OF_A_PROVEN_END: [&str; 9] = [
+/// child was reaped, and after the session, which has no process of its own, was unloaded. `observed_ended` is written
+/// only by `stop_ended_watchers`, after the look at the exact process said that it is gone.
+const STOP_REASONS_OF_A_PROVEN_END: [&str; 10] = [
     "in_process_runtime_ended",
     "status:ended",
     "status:killed:kill",
@@ -1696,6 +1777,7 @@ const STOP_REASONS_OF_A_PROVEN_END: [&str; 9] = [
     "pidless-session-start-durability-timeout-aborted",
     "genie_x_child_reaped",
     "genie-x-session-closed",
+    "observed_ended",
 ];
 
 /// The CLI bridge writes a STOP only after its whole process tree ended.
@@ -1798,13 +1880,14 @@ fn lane_process_reference(record_json: &str) -> Result<(Uuid, String), &'static 
     Ok((process, instance.to_owned()))
 }
 
-/// The STOP of a row that ended together with its runtime: nothing is killed, no exit
+/// The STOP, at this moment, of a row that ended without the backend: nothing is killed, no exit
 /// code is known, and the identity and metadata stay those of the START.
-fn in_process_stop(
+fn stop_without_exit_code(
     row: LifecycleRow,
+    stop_reason: &str,
 ) -> Result<(ProcessRuntimeOwner, ProcessStop), ProcessLedgerError> {
     let missing =
-        |field: &str| ProcessLedgerError::Store(format!("in-process row has no valid {field}"));
+        |field: &str| ProcessLedgerError::Store(format!("process row has no valid {field}"));
     let owner = ProcessRuntimeOwner {
         runtime_instance_id: row
             .owner_runtime_instance_id
@@ -1842,7 +1925,7 @@ fn in_process_stop(
         started_at: row.started_at,
         stopped_at: Utc::now(),
         exit_code: None,
-        stop_reason: Some("in_process_runtime_ended".to_owned()),
+        stop_reason: Some(stop_reason.to_owned()),
         model_artifact_sha256: row.model_artifact_sha256,
         work_profile_id: row.work_profile_id,
         owner_role: row.owner_role,
@@ -2667,6 +2750,11 @@ struct OpenAdapterlessBindings {
     host_scope_id: String,
     lease_schema_id: String,
     lease_protocol: String,
+}
+
+#[derive(Debug, SurrealValue)]
+struct OpenWatcherBindings {
+    host_scope_id: String,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3680,6 +3768,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND $authorized_process_uuids = (
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND parent_session_id = $session_id
             AND owner_runtime_instance_id = $owner_runtime_instance_id
             AND owner_host_scope_id = $owner_host_scope_id
@@ -3928,6 +4017,7 @@ WHERE process_uuid = $process_uuid AND stopped_at = NONE
     AND $authorized_process_uuids = (
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $parent_session_id AND stopped_at = NONE AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
             AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
             AND workspace_id = $workspace_id
@@ -3978,6 +4068,7 @@ WHERE process_uuid = $process_uuid AND stopped_at = NONE
     AND $authorized_process_uuids = (
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $parent_session_id AND stopped_at = NONE AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
             AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
             AND workspace_id = $workspace_id
@@ -4007,6 +4098,7 @@ WHERE parent_session_id = $session_id AND stopped_at = NONE
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $session_id AND stopped_at = NONE
             AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_account_id = $owner_account_id
             AND actor_principal_id = $actor_principal_id
             AND authenticated_session_id = $authenticated_session_id
@@ -4038,6 +4130,7 @@ WHERE parent_session_id = $session_id AND stopped_at = NONE
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $session_id AND stopped_at = NONE
             AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_runtime_instance_id = $owner_runtime_instance_id
             AND owner_host_scope_id = $owner_host_scope_id
             AND owner_account_id = $owner_account_id
@@ -4066,6 +4159,7 @@ WHERE parent_session_id = $session_id AND stopped_at = NONE
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $session_id AND stopped_at = NONE
             AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_account_id = $owner_account_id
             AND actor_principal_id = $actor_principal_id
             AND authenticated_session_id = $authenticated_session_id
@@ -4100,6 +4194,7 @@ WHERE parent_session_id = $session_id AND stopped_at = NONE
         SELECT VALUE process_uuid FROM kernel_process_lifecycle
         WHERE parent_session_id = $session_id AND stopped_at = NONE
             AND sandbox_adapter_id != NONE
+            AND metadata.palmistry_original_start_hash = NONE
             AND owner_runtime_instance_id = $owner_runtime_instance_id
             AND owner_host_scope_id = $owner_host_scope_id
             AND owner_account_id = $owner_account_id
@@ -4170,6 +4265,25 @@ WHERE stopped_at = NONE AND stop_reason = NONE AND sandbox_adapter_id = NONE
 ORDER BY started_at, process_uuid;
 "#;
 
+/// Open rows of the adopted crash watchers of one host, whoever connected them. The mark is the one that
+/// [`RESTART_LIFECYCLE_ROWS`] leaves out.
+const OPEN_ADOPTED_WATCHERS: &str = r#"
+SELECT process_uuid, os_pid, parent_session_id, parent_process_id, sandbox_adapter_id,
+    sandbox_internal_id, engine_kind, started_at, stopped_at, exit_code, stop_reason,
+    model_artifact_sha256, work_profile_id, owner_role, owner_wp, role_id, wp_id, mt_id,
+    owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
+    owner_lease_protocol, owner_lease_address, owner_lease_port, owner_account_id,
+    actor_principal_id, authenticated_session_id, access_space_id, workspace_id,
+    sandbox_capabilities_snapshot, metadata, reclaim_claimant_uuid,
+    reclaim_kill_operation_uuid, reclaim_generation, reclaim_claimed_at_unix_ms,
+    reclaim_lease_expires_at_unix_ms
+FROM kernel_process_lifecycle
+WHERE stopped_at = NONE AND sandbox_adapter_id = 'palmistry_watcher'
+    AND metadata.palmistry_original_start_hash != NONE
+    AND owner_host_scope_id = $host_scope_id
+ORDER BY started_at, process_uuid;
+"#;
+
 /// The lane a supervision read asks for. The five ids and the kind belong to the key of the record.
 const LANE_RECORD_FOR_SUPERVISION: &str = r#"
 SELECT record_json FROM model_lane_authority
@@ -4229,6 +4343,7 @@ FOR $owner IN $owners {
 };
 "#;
 
+/// Without the rows of adopted watchers, as in [`RESTART_LIFECYCLE_ROWS`].
 const STALE_LIFECYCLE_ROWS: &str = r#"
 SELECT process_uuid, parent_session_id, owner_runtime_instance_id,
     owner_host_scope_id, owner_account_id, actor_principal_id,
@@ -4237,6 +4352,7 @@ FROM kernel_process_lifecycle
 WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND parent_session_id != NONE
     AND (($complete_scope = true
+            AND (sandbox_adapter_id != 'palmistry_watcher' OR metadata.palmistry_original_start_hash = NONE)
             AND owner_account_id != NONE
             AND actor_principal_id != NONE
             AND authenticated_session_id != NONE
@@ -5531,7 +5647,7 @@ mod tests {
         for reason in [
             "in_process_runtime_ended", "status:ended", "status:killed:kill", "status:killed:term",
             "status:killed:int", "kill:kill", "pidless-session-start-durability-timeout-aborted",
-            "genie_x_child_reaped", "genie-x-session-closed",
+            "genie_x_child_reaped", "genie-x-session-closed", "observed_ended",
             "official_cli_bridge_timeout_kill", "official_cli_bridge_unwind_guard_kill",
         ] {
             assert_eq!(proves(None, Some(reason)), Ok(()), "{reason}");
@@ -5643,7 +5759,7 @@ mod tests {
             ("sandbox/ledger_decorator.rs", &[("ProcessStop::from_start(", 1), ("record_stop_once(", 6)],
                 "a code only when the adapter says that the process exited"),
             ("storage/surreal/process_ledger.rs", &[("ProcessStop{process_uuid", 1), (".reclaim_stop(", 1)],
-                "no exit code after the end of the runtime; the other only prepares metadata"),
+                "no exit code after the end of the runtime or of the watcher; the other only prepares metadata"),
             ("swarm_orchestration/coordinator.rs",
                 &[("ProcessStop::from_start(", 4), (".stop_with_durable_ack(", 1),
                     (".stop_with_metadata_and_durable_ack(", 1), ("persist_session_stop(", 1)],
@@ -5693,9 +5809,7 @@ mod tests {
             list.split(',').map(|word| word.trim().trim_matches('\'').to_owned()).collect::<BTreeSet<_>>()
         };
         let (without_an_end, proven) = body("wp012_process_end_proven").split_once("RETURN false; };").expect("two lists");
-        // observed_ended is the word of the crash watcher. The program learns it with the part that writes it.
-        let mut expected = BTreeSet::from(STOP_REASONS_OF_A_PROVEN_END.map(str::to_owned));
-        expected.insert("observed_ended".to_owned());
+        let expected = BTreeSet::from(STOP_REASONS_OF_A_PROVEN_END.map(str::to_owned));
         assert_eq!(words(proven), expected);
         assert!(proven.contains(&format!("'{STOP_REASON_PREFIX_OF_A_PROVEN_END}'")));
         assert_eq!(words(without_an_end), BTreeSet::from(STOP_REASONS_WITHOUT_AN_END.map(str::to_owned)));
@@ -6308,6 +6422,46 @@ mod tests {
             .expect("claim the other row");
         assert_eq!(claimed.iter().map(|row| row.process_uuid).collect::<Vec<_>>(), [other]);
 
+        // The kill of the other row goes on by the same lists, after a restart and for a stale session.
+        let stale = source.stale_lifecycle_rows(true).await.expect("look for rows of a stale session");
+        assert_eq!(stale.iter().map(|row| row.process_uuid).collect::<Vec<_>>(), [other]);
+        let (backend, host) = (owner.runtime_instance_id, owner.host_scope_id.as_str());
+        let mut process = claimed.into_iter().next().expect("the claimed row");
+        for status in [ReclaimKillOperationStatus::Failed, ReclaimKillOperationStatus::Succeeded] {
+            let kill = process.reclaim_claim.kill_operation_uuid;
+            store.mark_reclaim_kill_started(&process, &process.reclaim_claim).await.expect("start the kill");
+            let after_restart = store
+                .in_progress_kill_operations_for_session(&scope, &session, this_backend, &[other], 2)
+                .await
+                .expect("look after a restart");
+            let of_stale = store
+                .in_progress_kill_operations_for_stale_owner(&scope, &session, backend, host, &[other], 2)
+                .await
+                .expect("look for a stale session");
+            assert_eq!((after_restart.len(), of_stale.len()), (1, 1));
+            assert!(store
+                .claimed_recovery_process_for_stale_owner(&scope, &session, backend, host, &[other], other, kill)
+                .await
+                .expect("read the claim of a stale session")
+                .is_some());
+            let recovered = store
+                .claimed_recovery_process_for_session(&scope, &session, this_backend, &[other], other, kill)
+                .await
+                .expect("read the claim after a restart")
+                .expect("the claim is found");
+            store
+                .resolve_reclaim_kill_operation(&recovered, &[other], Some(this_backend), status)
+                .await
+                .expect("record how the kill ended");
+            if status == ReclaimKillOperationStatus::Failed {
+                let bindings = SurrealProcessLedgerStore::claim_bindings(
+                    &scope, &session, other, backend, host, this_backend, vec![other],
+                );
+                let mut rows = store.claim_rows(CLAIM_STALE_OWNED_SESSION, bindings).await.expect("claim it again");
+                process = rows.pop().expect("the released row is claimed again");
+            }
+        }
+
         for (name, statement) in [
             ("session", CLAIM_SESSION),
             ("process", CLAIM_SESSION_PROCESS),
@@ -6321,6 +6475,72 @@ mod tests {
             );
             let rows = store.claim_rows(statement, bindings).await.expect(name);
             assert!(rows.iter().all(|row| row.process_uuid != watcher), "{name}");
+        }
+        storage.shutdown().await.expect("shutdown test store");
+    }
+
+    /// Only an adopted watcher of this host that is gone gets a STOP. The PID of this test stands for a PID that is
+    /// used again when the birth time differs, and PID 0 for a look without an answer.
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn mt172_only_an_adopted_watcher_that_is_gone_gets_its_stop() {
+        #[derive(Debug, SurrealValue)]
+        struct NoBindings {}
+
+        let (_directory, storage, store) = open_test_store().await;
+        let pid = std::process::id();
+        let birth = crate::sandbox::handshake_native::process_creation_time_100ns(pid).expect("the own birth time");
+        let gone = Uuid::now_v7();
+        let row = |process: Uuid, pid: u32, birth: u64, adopted: bool, host: &str| {
+            let mut metadata = exact_scope_metadata();
+            metadata["os_creation_time_100ns"] = serde_json::json!(birth);
+            if adopted {
+                metadata["palmistry_original_start_hash"] = serde_json::json!("33".repeat(32));
+            }
+            LedgerEvent::Start(
+                scoped_start(process)
+                    .with_os_pid(pid)
+                    .with_sandbox_adapter_id(CRASH_WATCHER_ADAPTERS[0])
+                    .with_runtime_owner(ProcessRuntimeOwner {
+                        runtime_instance_id: Uuid::from_u128(1),
+                        host_scope_id: host.to_owned(),
+                        lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+                        lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+                        lease_address: "127.0.0.1".to_owned(),
+                        lease_port: 1,
+                    })
+                    .with_metadata_jsonb(metadata),
+            )
+        };
+        store
+            .write_batch(vec![
+                row(gone, pid, birth + 1, true, "this-host"),
+                row(Uuid::now_v7(), pid, birth, true, "this-host"),
+                row(Uuid::now_v7(), 0, birth, true, "this-host"),
+                row(Uuid::now_v7(), pid, birth + 1, false, "this-host"),
+                row(Uuid::now_v7(), pid, birth + 1, true, "another-host"),
+            ])
+            .await
+            .expect("store the watcher rows");
+        for stopped in [1, 0] {
+            let seen = store.stop_ended_watchers("this-host", &|| false).await.expect("look at the watchers");
+            assert_eq!((seen.stopped, seen.running, seen.unknown), (stopped, 1, 1), "{seen:?}");
+            assert!(seen.row_errors.is_empty(), "{seen:?}");
+            let ended = storage
+                .with_data_operation(|database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<Uuid, _>(
+                                "SELECT VALUE process_uuid FROM kernel_process_lifecycle WHERE stopped_at != NONE \
+                                    AND stop_reason = 'observed_ended' AND exit_code = NONE;",
+                                NoBindings {},
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the ended rows");
+            assert_eq!(ended, [gone]);
         }
         storage.shutdown().await.expect("shutdown test store");
     }
