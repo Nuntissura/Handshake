@@ -65127,5 +65127,20 @@
     "16_functions_in_the_marked_block_without_an_entry": "13 new, 3 already there at 3b166b85",
     "native_check_2_list": "confirmed, fae80f66, 55 patches, end tree e3d4a9b4f295954dced51d0be274c738b1674632; scripts GO stands",
     "core_check_on_the_final_tree": "needed in any case, it is point 4 of the fixed finish line"
+  },
+  "host_lead_20261223_probe_23_result": {
+    "recorded_at_utc": "2026-12-23T14:16:43.676647+00:00",
+    "run_by": "a668e1b86ce6575e9",
+    "log": "r52/engine-probe/run-23/run.log c83226a7a968335f487768e67c92f495f2b139f732043d00eeb5eccef4f056af",
+    "receipt": "10d9d7ca28d934afc02fa24f9cf130efd4c089b589034e9ee9ca109ab0f77087",
+    "last_line": "SAME 11 DIFFERENT 2 PROVES NOTHING 0 NOT MEASURED 0 parts without a result 4",
+    "judgement": "NOT PASSED: the successful end of the operator stage is refused, and 79 of 92 lines have no result, among them all 66 of part H; nothing is shown about the holes N4 closes",
+    "time": "13 executions in 900 s, ended by its own limit; probe 11c compared 195 lines in 597 s; the lines are not the same",
+    "questions_out": {
+      "cause of depth and time": "ac958711ea80ac78b",
+      "repair": "a2539380c15b9591e",
+      "part H and time of each step": "ad1ca30f2ac10807d in the new version of probe 25"
+    },
+    "no_second_run": true
   }
 }
