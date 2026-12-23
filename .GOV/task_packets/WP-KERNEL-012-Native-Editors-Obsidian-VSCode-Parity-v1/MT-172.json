@@ -46222,5 +46222,28 @@
     "68_limit": "28 tests; for the concurrency and proof files no valid earlier run is known. A red result is judged by the scope boundary like any other.",
     "61c_moves": "The rows of 61c go to af7b957f013b5deab while a672583dc5aa3fd19 writes the design for patch 69.",
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_patches_66_67_reviewed": {
+    "recorded_at_utc": "2026-12-23T02:48:11.831573+00:00",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdicts": {
+      "66": "GO",
+      "67": "GO on tree db3a4c14b777a91dd4e0287c2150dd59d4e4e3b1; 7 scan hits equal the 7 list entries"
+    },
+    "commit": "Not released yet: 66 follows 62d and 62e, which are still in review; 67 is committed last after a repeated scan.",
+    "limits_66": [
+      "the partial scope case is refused by the lifecycle gate, so it does not prove that each missing scope member is refused",
+      "the self-issued rule exists in Rust only, with no counterpart found in the database",
+      "the rule compares the exact label only; the typed approver is the actual gate",
+      "the builders are stubs, and only the openai slot and the CLI fallback slot are exercised"
+    ],
+    "for_64": "seed.rs 8743-8751 and 8779: both test names stand under the wrong target; of the other seven names only two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority exists."
+  },
+  "host_lead_20261223_crash_recovery_compile_errors": {
+    "recorded_at_utc": "2026-12-23T02:48:11.831573+00:00",
+    "source": "running full compile check precheck-full-1 on ad048915; cargo.err.log read by the host lead",
+    "errors": "E0277 twice in tests/crash_recovery_e2e/runtime_chaos.rs, lines 306 and 1417: ScopedReclaim::new gets process_ledger::SurrealProcessLedgerStore; the trait is implemented for storage::surreal::SurrealProcessLedgerStore.",
+    "effect": "crash_recovery_e2e does not compile. model_lane_recovery_surreal_tests (stage c) mounts the same file, so the same errors are expected there.",
+    "assigned": "patch 70 by af7b957f013b5deab, tests only, reviewer a7712e22ec5e7484e; the trait is not added to the older type in product code"
   }
 }
