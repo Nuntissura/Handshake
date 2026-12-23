@@ -6,9 +6,13 @@
 
 #[path = "account_session_support/mod.rs"]
 mod account_session_support;
+#[path = "large_stack_support/mod.rs"]
+#[allow(dead_code)]
+mod large_stack_support;
 
 use std::{path::PathBuf, sync::{Arc, Mutex}};
 use account_session_support::{NativeBindingEnv, OwnerSession, NATIVE_BINDING_ENV_LOCK};
+use large_stack_support::{run_on_large_stack, Flavor};
 use handshake_core::{AccountBootstrapState, capabilities::CapabilityRegistry};
 use handshake_core::storage::surreal::SurrealDatabase;
 use handshake_core::test_harness::model_runtime_selection::{
@@ -26,7 +30,7 @@ use handshake_core::{
         MODEL_RUNTIME_CAPABILITIES_SCHEMA_ID, MODEL_RUNTIME_REGISTRY_SCHEMA_ID,
     },
     storage::surreal::{
-        bootstrap_loom_search_schema, bootstrap_model_registry_schema, bootstrap_schema,
+        bootstrap_loom_search_schema, bootstrap_production_schemas,
         SurrealStorage, SurrealStorageConfig, DEFAULT_SHUTDOWN_WAIT,
     },
     swarm_orchestration::resource_scope::{
@@ -222,8 +226,9 @@ async fn open_store_with_authority(
     config: SurrealStorageConfig, authority: Arc<IssuedAuthoritySet>,
 ) -> (SurrealStorage, IssuedRegistryStore) {
     let storage = SurrealStorage::open(config).await.expect("open embedded SurrealDB registry authority");
-    bootstrap_schema(&storage).await.expect("bootstrap canonical product schema");
-    bootstrap_model_registry_schema(&storage).await.expect("bootstrap canonical model registry schema");
+    // The same composition as the product. The read permission of `kernel_event_ledger` names tables of
+    // other modules (for example `palmistry_watcher_custodian`), so the registry schema alone is not enough.
+    bootstrap_production_schemas(&storage).await.expect("bootstrap the production schemas");
     let bootstrap = AccountBootstrapState::new(
         Arc::new(SurrealDatabase::new(storage.clone())), storage.clone(), Arc::new(CapabilityRegistry::new()),
     );
@@ -286,8 +291,12 @@ fn loom_schema_does_not_redefine_canonical_model_registry_authority() {
     assert!(canonical.contains("DEFINE TABLE OVERWRITE model_runtime_active_selection"));
 }
 
-#[tokio::test]
-async fn registry_schema_survives_loom_bootstrap_after_canonical_registry() {
+#[test]
+fn registry_schema_survives_loom_bootstrap_after_canonical_registry() {
+    run_on_large_stack("registry_schema_survives_loom_bootstrap_after_canonical_registry", Flavor::CurrentThread, registry_schema_survives_loom_bootstrap_after_canonical_registry_body);
+}
+
+async fn registry_schema_survives_loom_bootstrap_after_canonical_registry_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -333,8 +342,12 @@ async fn registry_schema_survives_loom_bootstrap_after_canonical_registry() {
         .any(|row| row.runtime_role == ModelRuntimeRole::Embedding));
 }
 
-#[tokio::test]
-async fn registry_restart_recovers_configured_set_defaults_and_stable_receipts() {
+#[test]
+fn registry_restart_recovers_configured_set_defaults_and_stable_receipts() {
+    run_on_large_stack("registry_restart_recovers_configured_set_defaults_and_stable_receipts", Flavor::CurrentThread, registry_restart_recovers_configured_set_defaults_and_stable_receipts_body);
+}
+
+async fn registry_restart_recovers_configured_set_defaults_and_stable_receipts_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -413,8 +426,12 @@ async fn registry_restart_recovers_configured_set_defaults_and_stable_receipts()
     assert!(defaults.iter().all(|row| row.selection_revision == 1));
 }
 
-#[tokio::test]
-async fn exact_scope_and_runtime_role_never_widen() {
+#[test]
+fn exact_scope_and_runtime_role_never_widen() {
+    run_on_large_stack("exact_scope_and_runtime_role_never_widen", Flavor::CurrentThread, exact_scope_and_runtime_role_never_widen_body);
+}
+
+async fn exact_scope_and_runtime_role_never_widen_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -482,8 +499,12 @@ async fn exact_scope_and_runtime_role_never_widen() {
         .is_err());
 }
 
-#[tokio::test]
-async fn active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation() {
+#[test]
+fn active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation() {
+    run_on_large_stack("active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation", Flavor::CurrentThread, active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation_body);
+}
+
+async fn active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -611,8 +632,12 @@ async fn active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation
     );
 }
 
-#[tokio::test]
-async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable() {
+#[test]
+fn verified_unload_rebind_increments_once_and_identical_retry_is_stable() {
+    run_on_large_stack("verified_unload_rebind_increments_once_and_identical_retry_is_stable", Flavor::CurrentThread, verified_unload_rebind_increments_once_and_identical_retry_is_stable_body);
+}
+
+async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -670,8 +695,12 @@ async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable() 
     );
 }
 
-#[tokio::test]
-async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction() {
+#[test]
+fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction() {
+    run_on_large_stack("boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction", Flavor::CurrentThread, boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body);
+}
+
+async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -725,8 +754,18 @@ async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction() {
     assert_eq!(preserved.selection_revision, 1);
 }
 
-#[tokio::test]
-async fn receipt_and_projection_tampering_fail_closed() {
+#[test]
+fn receipt_and_projection_tampering_fail_closed() {
+    run_on_large_stack("receipt_and_projection_tampering_fail_closed", Flavor::CurrentThread, receipt_and_projection_tampering_fail_closed_body);
+}
+
+async fn receipt_and_projection_tampering_fail_closed_body() {
+    async fn owner_query(storage: &SurrealStorage, statement: &'static str) -> Vec<surrealdb::types::Value> {
+        storage.with_data_operation(|db| Box::pin(async move {
+            db.query_values::<surrealdb::types::Value, _>(statement, ()).await
+        })).await.expect("query as the database owner")
+    }
+    const ROWS: &str = "SELECT * FROM model_runtime_registry ORDER BY id;";
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -737,7 +776,7 @@ async fn receipt_and_projection_tampering_fail_closed() {
         DEFAULT_SHUTDOWN_WAIT,
     )
     .expect("config");
-    let (_storage, store) = open_store(config).await;
+    let (storage, store) = open_store(config).await;
     let receipt_scope = exact_scope("WS-MODEL-REGISTRY-RECEIPT-TAMPER");
     let projection_scope = exact_scope("WS-MODEL-REGISTRY-PROJECTION-TAMPER");
     let receipt_scope = prepare_scope(&store, &receipt_scope).await;
@@ -762,6 +801,11 @@ async fn receipt_and_projection_tampering_fail_closed() {
         .persist_role_bound_boot_set_and_read_back(&projection_scope, &[projection_row.clone()])
         .await
         .expect("persist projection-tamper row");
+    // Both rows are readable before the tampering, so each refusal below comes from that tampering.
+    for (scope, row) in [(&receipt_scope, &receipt_row), (&projection_scope, &projection_row)] {
+        store.load_by_artifact_sha256(scope, &row.registration.sha256).await
+            .expect("read the intact row").expect("intact row exists");
+    }
     store
         .corrupt_latest_receipt_for_tests(&receipt_scope, &receipt_row.registration.sha256)
         .await
@@ -770,6 +814,17 @@ async fn receipt_and_projection_tampering_fail_closed() {
         .load_by_artifact_sha256(&receipt_scope, &receipt_row.registration.sha256)
         .await
         .is_err());
+    // First barrier: the transition guard of the table refuses the change without a receipt, also for the owner.
+    let before = owner_query(&storage, ROWS).await;
+    let refused = store
+        .advance_projection_without_receipt_for_tests(&projection_scope, &projection_row.registration.sha256)
+        .await
+        .expect_err("the transition guard refuses a projection without a receipt");
+    assert!(refused.to_string().contains("MODEL_RUNTIME_REGISTRY_RECEIPT_INVALID"), "{refused}");
+    assert_eq!(owner_query(&storage, ROWS).await, before);
+    // Second barrier: a tampered projection that is stored all the same is refused by the read. Only the owner
+    // of this test's own store can take the guard away to store one.
+    owner_query(&storage, "REMOVE EVENT model_runtime_registry_transition_guard ON TABLE model_runtime_registry;").await;
     store
         .advance_projection_without_receipt_for_tests(
             &projection_scope,
@@ -783,8 +838,12 @@ async fn receipt_and_projection_tampering_fail_closed() {
         .is_err());
 }
 
-#[tokio::test]
-async fn orphan_receipt_stale_and_revoked_authority_are_rejected() {
+#[test]
+fn orphan_receipt_stale_and_revoked_authority_are_rejected() {
+    run_on_large_stack("orphan_receipt_stale_and_revoked_authority_are_rejected", Flavor::CurrentThread, orphan_receipt_stale_and_revoked_authority_are_rejected_body);
+}
+
+async fn orphan_receipt_stale_and_revoked_authority_are_rejected_body() {
     let temp = TempDir::new().expect("tempdir");
     let namespace = format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple());
     let database = format!("hs_test_db_{}", uuid::Uuid::now_v7().simple());
@@ -866,8 +925,12 @@ async fn orphan_receipt_stale_and_revoked_authority_are_rejected() {
         .is_err());
 }
 
-#[tokio::test]
-async fn lifecycle_counterfactual_is_component_only_and_unreceipted_engine_update_is_rejected() {
+#[test]
+fn lifecycle_counterfactual_is_component_only_and_unreceipted_engine_update_is_rejected() {
+    run_on_large_stack("lifecycle_counterfactual_is_component_only_and_unreceipted_engine_update_is_rejected", Flavor::CurrentThread, lifecycle_counterfactual_is_component_only_and_unreceipted_engine_update_is_rejected_body);
+}
+
+async fn lifecycle_counterfactual_is_component_only_and_unreceipted_engine_update_is_rejected_body() {
     use surrealdb::types::SurrealValue;
     #[derive(surrealdb::types::SurrealValue)]
     struct Attempt { target: surrealdb::types::RecordId }

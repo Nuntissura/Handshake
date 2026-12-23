@@ -5,6 +5,10 @@ mod surreal_test_store_support;
 mod routing_execution;
 #[path = "model_runtime_registry_api_tests.rs"]
 mod model_runtime_registry_api;
+#[path = "model_registry_persistence_tests.rs"]
+mod model_registry_persistence;
+#[path = "workspace_settings_surreal_tests.rs"]
+mod workspace_settings;
 
 use handshake_core::storage::surreal::{
     RowFilter, ScalarValue, SurrealStorage, SurrealTestInspector,
