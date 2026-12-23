@@ -68064,5 +68064,14 @@
     "head": "43c51d6aa834d573a63901c09805676091f73641",
     "owner": "a672583dc5aa3fd19",
     "release": "After the production build has ended: build the handshake-native unit test program of this head with cargo's JSON report saved to a file, then run the host check of handshake_rich_formatting 0.1.1 (staged commit 7d7822096463297fded3f51c44adebdcddb6bbcf) as a5a91c24c4ca84445 instructs. No publication by this record."
+  },
+  "host_lead_20261224_production_features_check_release": {
+    "recorded_by": "host lead",
+    "final_compile_43c51d6a": "0 errors, r51/b7-43c51d6a/b7.json sha256 1a3c7a308e5eb33572324abd08ac42469d2da85e031254fd0fcd80e6b2dabd98.",
+    "production_build_43c51d6a": "FAILED after 482 s, r52/production-build-43c51d6a/out/build.json sha256 3bc76b9605d116f85294f8acf807f08ce9197b35d7c147d0446e77c86ac3e22d: E0425 HashMap at api/knowledge_documents.rs:1868; the import exists only under test features. No app from this head.",
+    "gap": "All early checks and the contract compile use the test features. None checked the backend as the app is built.",
+    "repair": "fix-6: full name std::collections::HashMap at that line, with a reviewer GO. A new head follows.",
+    "release": "Compile checks of the merged tree with the production features: handshake_core --features app-runtime --bin handshake_core, and the handshake-native program with the arguments of the production build. May repeat after repairs of errors of this kind, each with a reviewer GO. Slot on D:. Must be clean before the next head is made.",
+    "test_programs": "The test build of 43c51d6a on C: finishes and its tests may start. fix-6 names the same type, so with test features the compiled behaviour is unchanged. Whether these results carry to the next head is for the validator to accept; tests that read the changed source run again."
   }
 }
