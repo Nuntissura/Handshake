@@ -63752,5 +63752,22 @@
     "recorded_at_utc": "2026-12-23T13:32:53.187575+00:00",
     "by": "a7712e22ec5e7484e, GO by reading",
     "condition_for_part_c": "the five scope fields in the metadata of the original START equal the scope columns of the row, not only present; a test of part c shows the STOP on a really adopted row"
+  },
+  "host_lead_20261223_n8": {
+    "recorded_at_utc": "2026-12-23T13:33:32.752438+00:00",
+    "sha256": "7065796182e4f321ce671a34f913e0b905b001a9a5471b634a2b98914e185134",
+    "by": "a672583dc5aa3fd19",
+    "content": "the accepting review starts the validator route once; a review that asks for changes starts nothing",
+    "files": [
+      "api/operator_chat.rs",
+      "swarm_orchestration/mod.rs",
+      "swarm_orchestration/operator_chat.rs",
+      "swarm_orchestration/routing_execution.rs",
+      "swarm_orchestration/validator_route.rs (new)",
+      "tests/routing_execution_surreal_tests.rs"
+    ],
+    "replayed_by_host_lead": "applies on the whole combined chain, b510f394 -> db560046dd83268be02e47e42eb9263ece795f48 and 4ba10444 -> e8b73abd32a7ca97891137f1b9b8501b6ccbcfc5",
+    "state": "in review (rights af19d44964f4edc04, code a7712e22ec5e7484e), not compiled, not run",
+    "open": "its two tests need a local in-process runner that can be designated and reviews; no test has shown that yet, so a red result there can also be the test setup"
   }
 }
