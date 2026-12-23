@@ -61499,5 +61499,17 @@
       "lanes_open_for_good": "named as a limit and shown with their reason"
     },
     "start_helpers_validator_lane": "check-validator-lane-start-helpers-1.md 03d21288c92ceab8c736d93e242def690ede868e6f4d6f00b293946fd29e9bf6: a run made from a chat has an engine profile and no runner can join it; the approval step copies the chosen message into a new run without a profile"
+  },
+  "host_lead_20261223_247_v2_ordered": {
+    "recorded_at_utc": "2026-12-23T12:00:33.440165+00:00",
+    "code": "CX-MM-013 for every lane that the clean-up ends; a subagent lane never names a process, so the clean-up never ends one. Corrects the failure_code of host_lead_20261223_review_a6addd_of_cleanup_design_3",
+    "stop_reasons": "genie_x_child_reaped and genie-x-session-closed are added, both written only after a proven end; whether a handed-over session can have a lane is to be checked",
+    "ac_1_of_mt_007": "this clean-up does not mark orphaned subagent lanes; the claim in section 5 of design 3 goes",
+    "design_version_4": "after the review of af19d44964f4edc04, all corrections in one"
+  },
+  "host_lead_20261223_default_store_on_this_pc": {
+    "recorded_at_utc": "2026-12-23T12:00:33.440165+00:00",
+    "seen": "a folder handshake/handshake-surreal in the user's local application data, last changed 2026-09-01, older than the published head; not opened, not touched",
+    "open": "which schema revision a build of that time wrote and whether it upgrades, by source only"
   }
 }
