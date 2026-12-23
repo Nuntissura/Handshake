@@ -44753,5 +44753,16 @@
       "single-run consent, MT-224 proposed",
       "owners for the authority stage limit and the routed cloud key stage"
     ]
+  },
+  "host_lead_20261223_patch_43b_v3_release": {
+    "recorded_at_utc": "2026-12-23T01:46:20.900938+00:00",
+    "refines": "host_lead_20261223_patch_43b_v3_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": "GO",
+    "on_head": "7af96494bad2c45c75df98d8157839b063e8b3cd",
+    "tree": "a096c29ea4bc76d894da0ba38e260698212af0b7",
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "order": "43b-v3 goes before 50, which touches other files; 50 then gives tree 8f50b357b471d96bb4e25fd0ada8d9b86b251956 and 50b 6329fb1e828c8510e665274eb9d9d1d2e004be13, if both get GO.",
+    "patch_44": "Written on tree a096c29ea4bc76d894da0ba38e260698212af0b7 and committed last. Takes in the reviewer's two optional points: 503 workspace_activation_required in refused_caller of the concurrency section and in the operator-chat recovery steps."
   }
 }
