@@ -47495,5 +47495,29 @@
     ],
     "reason": "If nothing is replaced, stage e could start at up to 219 GB by estimate, above the limit of 218.5 GB.",
     "removal": "only files that are still there and not used by the final build, only as an exact list approved by the Operator"
+  },
+  "host_lead_20261223_patch_64_review": {
+    "recorded_at_utc": "2026-12-23T03:41:38.477488+00:00",
+    "refines": [
+      "host_lead_20261223_patch_64_received",
+      "host_lead_20261223_mapping_part_1_v2"
+    ],
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "NO-GO for this version; seven text changes, sent to the author",
+    "decisions": [
+      "items 1 to 4 and 7 are accepted",
+      "item 5: the restart row is limited to the restart; the second weak row gets a remark",
+      "item 6 comes with 78a, not with 64"
+    ],
+    "mapping": "rows 88, 89 and 91 confirmed by the second reader; row 89 with the limit that the scoped route emits no FR-EVT-MODEL-SELECTION-RECORDED, already so at 98efa4d0"
+  },
+  "host_lead_20261223_promotion_not_reachable_from_product": {
+    "recorded_at_utc": "2026-12-23T03:41:38.477488+00:00",
+    "refines": "host_lead_20261223_promotion_path_named",
+    "found_by": "a7712e22ec5e7484e, source reading only",
+    "finding": "A final promotion decision cannot be recorded from the product. No route or app action calls record_promotion_decision, and since f96d076e the call also needs a read custody that only the test harness supplies.",
+    "origin": "custody condition f96d076e, MT-172's own commit; at 98efa4d0 the function had no caller in src either, so no product path was lost",
+    "decision": "OPEN CONDITION for the whole WP, not blocking. Owner UNASSIGNED, MT-225 proposed. To be named to the final validator and to the Operator in plain words: promotion is proven only through the test harness.",
+    "consequence": "The promotion tests stay required, because they prove the stored rules, not a way for a user."
   }
 }
