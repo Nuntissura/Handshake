@@ -2561,7 +2561,9 @@ async fn operator_chat_surreal_terminal_retry_after_login_revocation_is_refused(
         .test_session_expiry(&session_id)
         .await
         .expect("stored session expiry");
-    let mut failing = build_service_durable(
+    // The commit is held on purpose, so a slow disk must not use up its bounded wait.
+    let mut failing = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
         store.clone(),
         process_scope.clone(),
         RuntimeMode::FailAfterPrefix,

@@ -276,14 +276,38 @@ async fn mt022_product_global_a_b_a_retry_and_predecessor_receipts() {
     assert_eq!(page_receipt_count(&backend.db, slug).await, after_second_a);
 }
 
+/// Deletes child rows behind the store's back. Their page row and its content hash stay as they were.
+async fn delete_child_rows(db: &SurrealDatabase, table: &str, row_ids: &[&str]) {
+    let table = db
+        .storage()
+        .test_inspector()
+        .table_selector(table)
+        .await
+        .expect("select the child table");
+    let mutator = db.storage().test_mutator();
+    for row_id in row_ids {
+        mutator
+            .delete_row(&table, *row_id)
+            .await
+            .expect("delete one child row");
+    }
+}
+
+async fn page_hashes(store: &UserManualStore<'_>) -> Vec<(String, String)> {
+    store
+        .list_pages(None, None, i64::MAX)
+        .await
+        .expect("list manual pages")
+        .into_iter()
+        .map(|page| (page.slug, page.content_hash))
+        .collect()
+}
+
 async fn remove_route_anchor_via_typed_store(db: &SurrealDatabase, route: &str) -> bool {
-    // MT-141 disposition: the public typed store has no child-anchor delete
-    // operation. Re-seed every canonical page that carries this route anchor
-    // through its typed API with the anchor removed (the PostgreSQL-era fixture
-    // deleted the anchor rows across all pages; a surface counts as covered
-    // while ANY page anchors it, so removing it from one page of two proves
-    // nothing); freshness still proves uncovered-surface detection and the
-    // subsequent seed proves healing.
+    // Rewrite every canonical page that carries this route anchor through the
+    // typed API with the anchor removed, which also changes the page hash. A
+    // surface counts as covered while ANY page anchors it, so removing it from
+    // one page of two proves nothing.
     let mut corpus = seed_corpus();
     let store = UserManualStore::new(db);
     let mut removed_from_pages = 0usize;
@@ -625,8 +649,8 @@ async fn mt194_seed_records_version_metadata() {
     );
 }
 
-/// MT-194: page reads return ordered sections and anchors; typed tampered child
-/// rows are healed by reseed.
+/// MT-194: page reads return ordered sections and anchors; tampered child rows
+/// are healed by reseed, also when the page hash still matches.
 #[tokio::test]
 async fn mt194_sections_ordered_and_tampered_children_heal() {
     let backend = manual_test_backend().await.expect("open embedded backend");
@@ -647,9 +671,37 @@ async fn mt194_sections_ordered_and_tampered_children_heal() {
     }
     assert!(!anchors.is_empty());
 
-    // MT-141 disposition: no public typed child-delete operation exists. Use
-    // the typed page upsert to alter one child while preserving the healing
-    // proof; this supported path also updates the parent content hash.
+    // Tamper: delete the page's sections WITHOUT touching the page hash.
+    let section_ids: Vec<&str> = sections
+        .iter()
+        .map(|section| section.section_id.as_str())
+        .collect();
+    delete_child_rows(&backend.db, "user_manual_sections", &section_ids).await;
+    let (gutted_page, gutted_sections, _) = store
+        .get_page_by_slug("manual-toc")
+        .await
+        .expect("read the gutted page")
+        .expect("the page row stays");
+    assert_eq!(
+        gutted_page.content_hash, page.content_hash,
+        "the page hash stays as it was"
+    );
+    assert!(gutted_sections.is_empty(), "every section is deleted");
+
+    let report = ensure_seeded(&backend.db).await.expect("healing reseed");
+    assert!(
+        report.pages_changed >= 1,
+        "reseed must heal the gutted page"
+    );
+    let (_, healed_sections, _) = store
+        .get_page_by_slug("manual-toc")
+        .await
+        .expect("re-query the gutted page")
+        .expect("page still there");
+    assert_eq!(healed_sections, sections, "sections restored");
+
+    // Tamper: alter one child through the typed page upsert, which also
+    // updates the page hash.
     let mut tampered_page = seed_corpus()
         .pages
         .into_iter()
@@ -727,15 +779,44 @@ async fn mt195_every_registry_surface_has_db_coverage() {
 async fn mt195_uncovered_surface_detection_fires() {
     let backend = manual_test_backend().await.expect("open embedded backend");
     ensure_seeded(&backend.db).await.expect("seed");
+    let store = UserManualStore::new(&backend.db);
 
     let victim = "/knowledge/code/symbols";
+
+    // The anchor rows go, every page hash stays: only the comparison of the
+    // child rows can make the reseed rewrite the pages.
+    let anchors: Vec<_> = store
+        .anchors_by_kind("http_route")
+        .await
+        .expect("route anchors")
+        .into_iter()
+        .filter(|anchor| anchor.anchor_value == victim)
+        .collect();
+    assert!(!anchors.is_empty(), "fixture must remove real route coverage");
+    let anchor_ids: Vec<&str> = anchors
+        .iter()
+        .map(|anchor| anchor.anchor_id.as_str())
+        .collect();
+    let hashes = page_hashes(&store).await;
+    delete_child_rows(&backend.db, "user_manual_anchors", &anchor_ids).await;
+    assert_eq!(
+        page_hashes(&store).await,
+        hashes,
+        "every page hash stays as it was"
+    );
+    assert_uncovered_until_reseeded(&backend.db, victim).await;
+
+    // The same removal through the typed page upsert, which changes the page hash.
     assert_eq!(
         remove_route_anchor_via_typed_store(&backend.db, victim).await,
         true,
         "typed fixture must remove one route-coverage anchor"
     );
+    assert_uncovered_until_reseeded(&backend.db, victim).await;
+}
 
-    let report = check_freshness(&backend.db).await.expect("freshness");
+async fn assert_uncovered_until_reseeded(db: &SurrealDatabase, victim: &str) {
+    let report = check_freshness(db).await.expect("freshness");
     assert!(!report.fresh, "gutted coverage must not report fresh");
     assert!(
         report.verdicts.iter().any(|v| {
@@ -749,10 +830,9 @@ async fn mt195_uncovered_surface_detection_fires() {
             .collect::<Vec<_>>()
     );
 
-    // Healing: reseed restores coverage after the typed page upsert changed
-    // the page hash and removed the route anchor.
-    ensure_seeded(&backend.db).await.expect("healing reseed");
-    let healed = check_freshness(&backend.db)
+    // Healing: reseed restores coverage.
+    ensure_seeded(db).await.expect("healing reseed");
+    let healed = check_freshness(db)
         .await
         .expect("freshness after heal");
     assert!(

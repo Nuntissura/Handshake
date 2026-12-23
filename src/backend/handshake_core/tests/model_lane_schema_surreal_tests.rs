@@ -160,6 +160,22 @@ impl Harness {
             .expect("count EventLedger rows")
     }
 
+    /// The aggregate and event type of every EventLedger row on one stream.
+    async fn ledger_kinds_on_stream(&self, stream: &str) -> Vec<(String, String)> {
+        let inspector = self.inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await
+            .expect("kernel_event_ledger is in the embedded catalog");
+        let fields = ["aggregate_type", "event_type"].map(|name| ledger.field(name).expect("ledger field exists"));
+        let rows = inspector.project(&ledger, &fields, RowFilter::FieldEquals {
+            field: ledger.field("session_run_id").expect("ledger field exists"),
+            value: stream.into(),
+        }).await.expect("project the EventLedger rows of the stream");
+        rows.iter().map(|row| {
+            let text = |name: &str| row.values[name].as_str().expect("ledger field is text").to_owned();
+            (text("aggregate_type"), text("event_type"))
+        }).collect()
+    }
+
     async fn seed_cloud_authority(&self, label: &str, lane_id: &str) {
         // The cloud ProjectionPlan/ConsentReceipt producers require a record user
         // (storage/surreal/model_lane.rs record_cloud_projection_plan): seed under Create.
@@ -708,7 +724,15 @@ async fn dexterity_launch_records_real_swarm_spawn_session_runtime_path() {
         replay.lanes[0].tool_gate_decision_refs,
         vec![format!("toolgate://{}", tool_decision.tool_decision_id)]
     );
-    model_lane_schema_pg_tests::runtime_assert!(equal, harness.ledger_rows_where("session_run_id", "mlane-stream-runtime-001").await, 2);
+    // The launch also stores one recovery checkpoint of the lane on the run's stream.
+    let (checkpoints, launch_rows): (Vec<_>, Vec<_>) = harness.ledger_kinds_on_stream("mlane-stream-runtime-001").await
+        .into_iter().partition(|(aggregate_type, _)| aggregate_type == "recovery_checkpoint");
+    model_lane_schema_pg_tests::runtime_assert!(equal, launch_rows.len(), 2);
+    model_lane_schema_pg_tests::runtime_assert!(equal,
+        checkpoints,
+        vec![("recovery_checkpoint".to_owned(), "MODEL_LANE_RECOVERY_CHECKPOINT_RECORDED".to_owned())],
+        "the launch stores exactly one recovery checkpoint"
+    );
     let receipts = harness.read.run(harness.store.test_scoped_authority_receipts("run-runtime-001", 16)).await
         .expect("runtime launch receipts");
     model_lane_schema_pg_tests::runtime_assert!(equal,

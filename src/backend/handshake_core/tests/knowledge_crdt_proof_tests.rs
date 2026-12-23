@@ -1581,6 +1581,43 @@ mod mt_080_spec_compatibility {
             .expect("close and remove the embedded store");
     }
 
+    /// One direct write of a row as the store owner, past every Rust check.
+    async fn write_row(
+        storage: &SurrealStorage,
+        table: &str,
+        row_id: &str,
+        values: Vec<(&str, TestMutationValue)>,
+    ) -> Result<(), String> {
+        let table = storage
+            .test_inspector()
+            .table_selector(table)
+            .await
+            .expect("select the table");
+        let fields: Vec<_> = values
+            .into_iter()
+            .map(|(name, value)| {
+                TestFieldMutation::new(table.field(name).expect("select the field"), value)
+            })
+            .collect();
+        storage
+            .test_mutator()
+            .create_row(&table, row_id, &fields)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn stored_rows(storage: &SurrealStorage, table: &str) -> u64 {
+        let inspector = storage.test_inspector();
+        let table = inspector
+            .table_selector(table)
+            .await
+            .expect("select the table");
+        inspector
+            .row_count(&table, RowFilter::All)
+            .await
+            .expect("count the rows")
+    }
+
     /// Spec 2.3.13.11: "AI edit proposals, graph mutation proposals, ...
     /// auto-tagging, and manual edits MUST leave actor, source span,
     /// state-vector, validation, denial, or promotion receipts."
@@ -1641,9 +1678,99 @@ mod mt_080_spec_compatibility {
             .any(|event| event.event_type == KernelEventType::KnowledgeCrdtUpdateRecorded));
 
         // Graph mutation + AI edit proposal receipts are proven on real rows
-        // in knowledge_crdt_proposal_tests (MT-068/MT-074); here we pin the
-        // Typed implementation guarantee: actor and span evidence are
-        // required by the active proposal paths.
+        // in knowledge_crdt_proposal_tests (MT-068/MT-074); here the tables
+        // themselves refuse a direct write without that evidence. In each pair
+        // only the evidence differs, and the row with it is accepted.
+        let text = |value: &str| TestMutationValue::string(value);
+        let ledger = backend
+            .storage
+            .test_inspector()
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("select ledger table");
+        let recorded_event =
+            || TestMutationValue::record(&ledger, record.event_ledger_event_id.as_str());
+
+        let graph_table = "knowledge_crdt_graph_proposals";
+        let graph_id = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+        let graph_row = |span_refs: serde_json::Value| {
+            vec![
+                ("proposal_id", text(graph_id)),
+                ("workspace_id", text(&ws)),
+                ("mutation_kind", text("add_claim")),
+                ("mutation_payload", TestMutationValue::json(json!({}))),
+                ("source_span_refs", TestMutationValue::json(span_refs)),
+                ("confidence", TestMutationValue::f64(0.5)),
+                ("actor_id", text("local_model:rogue")),
+                ("actor_kind", text("local_model")),
+                ("session_id", text("sr")),
+                ("correlation_id", text("corr")),
+                ("recorded_event_id", recorded_event()),
+            ]
+        };
+        let spanless_graph = write_row(
+            &backend.storage,
+            graph_table,
+            graph_id,
+            graph_row(json!("not-an-array")),
+        )
+        .await
+        .expect_err("span-evidence receipt is mandatory");
+        assert!(
+            spanless_graph.contains("for field `source_span_refs`"),
+            "refused for another reason: {spanless_graph}"
+        );
+        assert_eq!(stored_rows(&backend.storage, graph_table).await, 0);
+        write_row(
+            &backend.storage,
+            graph_table,
+            graph_id,
+            graph_row(json!(["KSP-x"])),
+        )
+        .await
+        .expect("the same graph proposal with a span list is accepted");
+
+        let edit_table = "knowledge_crdt_ai_edit_proposals";
+        let edit_id = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
+        let edit_row = |actor_kind: &str| {
+            vec![
+                ("proposal_id", text(edit_id)),
+                ("workspace_id", text(&ws)),
+                ("document_id", text(&doc)),
+                ("crdt_document_id", text(&crdt_doc)),
+                ("base_update_seq", TestMutationValue::i64(0)),
+                ("base_state_vector", text("hsk-sv1:")),
+                ("proposed_diff", TestMutationValue::json(json!({}))),
+                ("diff_sha256", text(&"a".repeat(64))),
+                (
+                    "source_span_citations",
+                    TestMutationValue::json(json!(["KSP-x"])),
+                ),
+                ("actor_id", text("operator:not-a-model")),
+                ("actor_kind", text(actor_kind)),
+                ("session_id", text("sr")),
+                ("correlation_id", text("corr")),
+                ("recorded_event_id", recorded_event()),
+            ]
+        };
+        let anonymous_ai_edit =
+            write_row(&backend.storage, edit_table, edit_id, edit_row("operator"))
+                .await
+                .expect_err("AI edit proposals must carry a MODEL actor receipt");
+        assert!(
+            anonymous_ai_edit.contains("for field `actor_kind`"),
+            "refused for another reason: {anonymous_ai_edit}"
+        );
+        assert_eq!(stored_rows(&backend.storage, edit_table).await, 0);
+        write_row(
+            &backend.storage,
+            edit_table,
+            edit_id,
+            edit_row("local_model"),
+        )
+        .await
+        .expect("the same edit proposal with a model kind is accepted");
+
         // MT-141: close the store on the test runtime; the `Drop` cleanup guard runs the
         // shutdown on a helper thread and the current-thread runtime that hosts the
         // embedded engine cannot answer it while `join()` blocks this thread.
