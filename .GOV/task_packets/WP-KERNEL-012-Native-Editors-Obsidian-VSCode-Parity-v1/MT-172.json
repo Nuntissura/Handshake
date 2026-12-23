@@ -54976,5 +54976,45 @@
     "waiting_for_the_operator": [
       "A3 and C4: swarm_schedule.rs and the schedule crate"
     ]
+  },
+  "host_lead_20261223_compile_check_5_core_release": {
+    "recorded_at_utc": "2026-12-23T07:38:31.129166+00:00",
+    "to": "a668e1b86ce6575e9",
+    "step": "core-check",
+    "label": "DIAGNOSIS",
+    "head": "c7035a6d2e5b8cfb7b799ba919058566183cb160",
+    "tree": "949ff4f9ad63d81c5fbd9d950b5239a52f27c296",
+    "parent": "2f368984aa681fda262f07d74f648515b8e366f9",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-clone",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-3",
+    "scripts": {
+      "core-check.py": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+      "sample.sh": "5d3633530720047175d5b9281f029971604da5b311cb2a4b8146d4ea24ee85ac",
+      "start-sampled.sh": "63d0b840febd653ac59f0791cacadc6eea98ffde40957acd69fb0570add8d3ef",
+      "input.json": "355ff23cac2777ddd8e48b163237cbbf0fb079b2da0c98234be873ee48434072"
+    },
+    "contains": "commit releases 8 and 9a, 170, 166-v2, mounts-3, mounts-4",
+    "condition": "six D queue readings of at most 2 over at least 300 s",
+    "user_told": true,
+    "changed_input": "33 commits and the repair of the error of check 4"
+  },
+  "host_lead_20261223_reviews_sixty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T07:38:31.129166+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "170": "GO"
+    },
+    "af19d44964f4edc04": {
+      "170": "ACCEPT",
+      "166-v2": "ACCEPT WITH CONDITIONS: probe 14 and the new test"
+    },
+    "both_reviewers_have_accepted": [
+      "170"
+    ],
+    "open": {
+      "166-v2": "a7712e22ec5e7484e"
+    },
+    "limit": "166-v2: an undecodable run row of another run still breaks the latest-run read"
   }
 }
