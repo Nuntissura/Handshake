@@ -61007,5 +61007,16 @@
       "nobody is named who supplies HANDSHAKE_WATCHER_ADMISSION_INSTALLER_*, and nothing in the native app starts the backend program",
       "a yes of the Operator also needs a new spec clause: ADOPT-015, 017 and 020 forbid a new grant for an existing custodian"
     ]
+  },
+  "host_lead_20261223_probe_15c_written": {
+    "recorded_at_utc": "2026-12-23T11:38:52.737378+00:00",
+    "released": false,
+    "main": "r52/engine-probe/proposed-15c-search-rows/main-15c.rs",
+    "main_sha256": "a8343ffc739b1a5c8996e916147cf33ad17418440a9ff3179a54a574529a75d7",
+    "author": "ac958711ea80ac78b",
+    "checker": "a6addd25ecae27ab8",
+    "cause_by_reading": "all 11 comparisons ordered_hits[ordinal] behind a record link are false, in the create rule and in the select rule; own fault since 34fb6f34; not caused by 197a, 212 or 234",
+    "expected": "## finished: SAME 122 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "open_point": "PERSIST_SEARCH_QUERY does not notice a refused hit; no THROW ordered now, because it would turn every refused hit into a failed search; decided after the probe"
   }
 }
