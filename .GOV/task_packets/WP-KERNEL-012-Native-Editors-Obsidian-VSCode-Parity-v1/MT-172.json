@@ -63578,5 +63578,16 @@
     "content": "D1 in A8, new A9 for module 07-6 line 1116, the four former open points marked HOST LEAD; four spec modules change in content",
     "state": "difference with af19d44964f4edc04; then the one question to the Operator under CX-105",
     "code_gap": "A8 says the cloud step is in the default chain only when the job allows cloud escalation and governance is not LOCKED; 181d puts it in whenever the model client is a cloud one and refuses it later. A small patch on 181d brings the code in line with the text"
+  },
+  "host_lead_20261223_n10_n11_reviews_and_limit": {
+    "recorded_at_utc": "2026-12-23T13:29:14.953770+00:00",
+    "code": "a6addd25ecae27ab8: no blocking finding in N10 and N11, both trees reproduced; a7712e22ec5e7484e: GO for N10",
+    "rights": "af19d44964f4edc04 open for both",
+    "decision": "a signed review is not saved for a restart of the program: when the program ends between the signature and the end of the stage, the person cancels the run and starts the validation again. Design 3 section 6 advises this. Nothing stored is lost and no stage passes without its review",
+    "manual": "the limit and the way out belong into the manual text of the validator",
+    "duties": {
+      "N8": "store the answer of the second review as artifact-store://validator-review/{operation_id}/output with its manifest, with the operation_id given to capture_validator_stage_issuance",
+      "N12": "keep the runner live and the signed review object until the stage has ended; a repeated call with the same operation gives the same receipts"
+    }
   }
 }
