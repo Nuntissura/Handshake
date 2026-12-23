@@ -52473,5 +52473,40 @@
       "persistent_boot_failure_diagnostic: up to 16 KiB of the guest console in the error"
     ],
     "question": "did 98efa4d0 do the same, and how serious is it"
+  },
+  "host_lead_20261223_reviews_fortieth_round": {
+    "recorded_at_utc": "2026-12-23T06:36:00.421520+00:00",
+    "reviewer": "a7712e22ec5e7484e",
+    "basis": "source reading only",
+    "GO": [
+      "140c",
+      "148",
+      "141b",
+      "142",
+      "140e",
+      "124h"
+    ],
+    "open_reviewer": "af19d44964f4edc04 for all six",
+    "schema": "the restore to revision 171 stays exact with 140c and 148, by the reviewer's reading of the inverse texts and by the host lead's replay of the stack with 140c, 141b, 142, 140e, 148 and 145 (tree 6af981020ad5e5447a8297999ae6a7b93c04964a, EQUAL)",
+    "124h-v2_ordered": "exit 126 keeps the error number, which 98efa4d0 reported",
+    "open_guest_text": "the exit of the warm agent (warm_vm_runtime.rs 493) and an agent error on exec (guest_channel.rs 130) pass on text of the guest; by the reviewer both were there at 98efa4d0, so no loss; decision after the answer of af19d44964f4edc04",
+    "a_run_must_show": [
+      "reads inside the permission of model_runtime_active_selection need no second permission",
+      "a member with a disabled principal reaches the transaction (142)",
+      "close_and_remove really calls shutdown (142)"
+    ],
+    "limits": [
+      "140c: the newest row counts, also when it is only a default",
+      "142: a login that fails with Operation after its commit stays unsettled",
+      "140e: an undelivered event of an earlier login also fails the shutdown drain while the recorder is down"
+    ],
+    "106b": {
+      "sha256": "dd9b6ae1281e81dc250cfa0761ba3c6fa3d36990a7d36cd50c324fe7705ab507",
+      "author": "a6addd25ecae27ab8",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "a6b0cac3c7533c6be"
+      ]
+    }
   }
 }
