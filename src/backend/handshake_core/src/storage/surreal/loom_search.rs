@@ -1171,7 +1171,7 @@ impl SurrealLoomSearchStore {
                                 results,
                                 event,
                             },
-                            5,
+                            6,
                         )
                         .await
                 })
@@ -1211,8 +1211,9 @@ WHERE result_set_id = $result_set_record
   AND access_space_id = $result_set.access_space_id
   AND workspace_id = $result_set.workspace_id
   AND result_set_fingerprint = $result_set.result_set_fingerprint ORDER BY ordinal ASC);
+LET $search_receipt_key = $event.idempotency_key;
 LET $event_existing = (SELECT event_id, event_version, kernel_task_run_id, session_run_id, aggregate_type, aggregate_id, idempotency_key, event_type, actor_kind, actor_id, causation_id, correlation_id, payload_hash, source_component, payload, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, wsids, authority_resource_id, authority_session_id, authority_capability_id, authority_action FROM kernel_event_ledger
-WHERE idempotency_key = $event.idempotency_key
+WHERE idempotency_key = $search_receipt_key
   AND owner_account_id = $event.owner_account_id
   AND actor_principal_id = $event.actor_principal_id
   AND authenticated_session_id = $event.authenticated_session_id
