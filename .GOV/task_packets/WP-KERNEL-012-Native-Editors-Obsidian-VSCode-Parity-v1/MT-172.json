@@ -55139,5 +55139,38 @@
     ],
     "state": "not reviewed, not compiled, not run; each live run needs its own release",
     "design_row_19": "moved to ac958711ea80ac78b"
+  },
+  "host_lead_20261223_patches_173_and_174": {
+    "recorded_at_utc": "2026-12-23T07:43:33.564578+00:00",
+    "author": "abdb3223ddf00424f",
+    "173": "e2fd3ffea4d7d6efccf3930b450a4e39f4e32da5cd90892fc546bbdcb276176d",
+    "174": "41bd17c2cc85c86f87e38ba53116bf700762be3d779c4974f76d64819d6e3a8f",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a37e1919321a7c901"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "174b_not_taken": {
+      "sha256": "07c130fffff6e8eccf34afe683108720a0d7b44eab90a8b67f3944f4baefd09d",
+      "reason": "it turns round an assertion of the existing test model_runtime_process_ledger_tests_backpressure_returns_without_blocking_and_emits_overflow; record_spawn stays a named rest"
+    },
+    "open_check_173": "whether a GenieX worker can outlive a crashed app; then its row must stay open",
+    "changed_expectation_173": "mt172_reconcile_closes_only_proven_in_process_rows_without_adapter no longer uses the GenieX mark as its unknown kind",
+    "rests": [
+      "distillation/peft_pipeline.rs 504 and 521",
+      "record_spawn",
+      "174: kill and status can answer an error on a full queue although the process has ended"
+    ]
+  },
+  "host_lead_20261223_reviews_seventy_first_round": {
+    "recorded_at_utc": "2026-12-23T07:43:33.564578+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "171": "GO"
+    },
+    "open": {
+      "171": "af19d44964f4edc04"
+    },
+    "171b_ordered": "a VM known only by its PID counts as not proven gone in the clean-up after a restart"
   }
 }
