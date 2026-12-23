@@ -47896,5 +47896,16 @@
       "af19d44964f4edc04"
     ],
     "open_condition": "the same difference in other rules (CRDT and proposal receipts, cloud plan and consent, engine profile and registry receipts), reachability not checked, owner UNASSIGNED; the common repair belongs in canonical_json.rs"
+  },
+  "host_lead_20261223_pin_tool_final": {
+    "recorded_at_utc": "2026-12-23T03:55:02.505396+00:00",
+    "refines": "host_lead_20261223_pin_tool_and_list",
+    "check_expected": "f1821e67eb3006f341af39a98b5c0a7ef38ffc25b05f9498e42116b4ca81c527",
+    "reviewer": "a7712e22ec5e7484e: accepted, source reading and 8 offline cases",
+    "replaces": "c16de69d",
+    "limit": "five entries of schema_revision171.rs with a line break inside the quotes are reported under the name of the entry above them",
+    "revision_171_entries": "Patch 82 may add one entry in schema_revision171.rs for each existing definition it changes that has none yet, with the exact previous text, so that a stored database is upgraded too. That includes fn::wp012_engine_profile_row and, only if changed, engine_profile_registry_transition_guard. No other change to that file; every entry is named in the report and compared by a668e1b86ce6575e9.",
+    "no_field_change": "82 changes no existing DEFINE FIELD; if one is unavoidable, the author reports it first",
+    "diagnosis": "32 cases, 8 targets, 18.0 GB, draft; the engine profile case runs directly before the chat launch"
   }
 }
