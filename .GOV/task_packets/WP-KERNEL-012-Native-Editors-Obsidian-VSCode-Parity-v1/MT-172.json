@@ -45502,5 +45502,23 @@
       "a7712e22ec5e7484e"
     ],
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_mapping_part_2_losses_checked": {
+    "recorded_at_utc": "2026-12-23T02:20:01.413878+00:00",
+    "refines": "host_lead_20261223_mapping_part_2_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "result": "23 of the 24 AC1 losses are real in whole or in part; model_lane_launch_cancellation_reclaim_contracts_all_lane_kinds is half proven by a planned test.",
+    "proposals_changed": [
+      "ac9_authority_retry_rejects_late_prior_attempt_ack_and_uses_new_fence",
+      "ac9_redispatch_rejects_the_live_prior_attempt_stale_fence",
+      "ac9_sibling_persistence_failure_still_fences_and_reclaims_live_runtime",
+      "mixed_model_lane_recovery_rejects_eventledger_aggregate_mismatch"
+    ],
+    "fact": "test_corrupt_routing_authority is used only by a test that never passed; the hook is unproven.",
+    "parts": {
+      "61a": "launch plan, unknown decision, policy and attempt tamper, cloud denial, cancel points and blocked create",
+      "61b": "live sibling, concurrent launches, negative guards, recovery receipts, artifact row, unapplied proposal",
+      "61c": "the other eight"
+    }
   }
 }
