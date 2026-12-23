@@ -60278,5 +60278,26 @@
     "recorded_at_utc": "2026-12-23T11:05:31.421413+00:00",
     "what": "about 11:30 to 11:40 local time all working agents ended with HTTP 429 weekly limit; their work so far is kept; they were asked to continue after 12:05",
     "effect": "no file of the clone c2 changed; no result was accepted from a cut-off run"
+  },
+  "host_lead_20261223_reviews_238_to_241_done": {
+    "recorded_at_utc": "2026-12-23T11:06:00.443577+00:00",
+    "by_reading_only": true,
+    "238-v2": "GO by a7712e22ec5e7484e and a37e1919321a7c901",
+    "239": "GO by a37e1919321a7c901, accepted by af19d44964f4edc04 with the runs of its tests as condition",
+    "240": "GO by aae5c5a0251ecda21 and ac958711ea80ac78b",
+    "241": "GO by aae5c5a0251ecda21 and ac958711ea80ac78b; changes two delete rules (loom_canvas_placements, stage_capture_artifacts), declarations 381 and 174",
+    "named_limit_241": "a hand-written stage receipt with entity_id of a wrong type could make the delete of that one card fail with an error; it never allows a delete",
+    "runs_required": [
+      "workspace_cascade_graph_is_cycle_safe_and_checks_transitive_provenance",
+      "mt172_a_foreign_repair_entry_refuses_the_workspace_delete",
+      "compensation tests in loom_canvas_board_tests.rs",
+      "routing/authority test in swarm_lane_diagnostics_surreal_tests.rs",
+      "both changed tests of 239"
+    ],
+    "open": [
+      "order 242",
+      "order 234d",
+      "probes 15b, 16b, 17, 18"
+    ]
   }
 }
