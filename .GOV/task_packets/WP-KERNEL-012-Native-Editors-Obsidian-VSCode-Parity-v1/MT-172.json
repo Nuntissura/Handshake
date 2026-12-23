@@ -57067,5 +57067,38 @@
     "judgement": "by the letter of rule 1 the difference against 00caecea still counts; the host lead does not waive it; EXCEPTION REQUESTED by name, to be accepted by the final validator, with the limit as worded in the sheet",
     "question_to_the_operator": "the earlier question about finishing work of an earlier sign-in is replaced by two: may a new sign-in of the same person in the same workspace close what the earlier one left once its program is proven dead (recommended yes); may it carry on a stopped run of several models (recommended no)",
     "consequence": "a yes for lanes or routing changes packet unit WP012-P2-AUTH-R2-011, which denies a new session the old tuple"
+  },
+  "host_lead_20261223_reviews_ninety_first_round": {
+    "recorded_at_utc": "2026-12-23T08:29:05.560225+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "194": "GO, so both reviewers have accepted it",
+      "live runner run.py 2b92a2f8": "CHANGE: wsl.exe needs -e instead of --, both looks need exit 0 and all headings and END, and a skip must be searched in the whole line"
+    },
+    "199-v2": {
+      "sha256": "a7c904a7acd384731b6f36ace88fd09c1bad1af10d89153cb4bfcefb7a492359",
+      "author": "a6b0cac3c7533c6be",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6addd25ecae27ab8"
+      ]
+    }
+  },
+  "host_lead_20261223_lane_events_reader": {
+    "recorded_at_utc": "2026-12-23T08:29:05.560225+00:00",
+    "by": "a6b0cac3c7533c6be, source reading only",
+    "finding": "the general reader of ledger events knows neither MODEL_LANE_AUTHORITY_RECORDED nor the actor kind principal, so the diagnostics tests stop at line 648 already, in the test file and in the harness copy that a native test starts",
+    "decision": "211: one small reader for tests in storage/surreal/model_lane.rs, which is in the path lists, not in event_ledger.rs; used by the two store helpers and both account_events; no assertion is dropped or weakened",
+    "path_exceptions": {
+      "tests/swarm_lane_diagnostics_surreal_tests.rs": "account_events and the places that read its result",
+      "src/test_harness/swarm_lane_diagnostics.rs": "the same"
+    },
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator",
+    "author": "a6b0cac3c7533c6be",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a37e1919321a7c901"
+    ],
+    "product_side": "the route in api/kernel.rs about 885 answers 500 for events of kind run, lane or message; origin and rule to be judged by a6b0cac3c7533c6be before any repair"
   }
 }
