@@ -43798,5 +43798,21 @@
       "local START keeps the exact no_os_process_reason text compared in reclaim.rs and has no OS pid",
       "it carries all five scope fields, the session name and the runtime owner"
     ]
+  },
+  "host_lead_20261223_patch_42_received": {
+    "recorded_at_utc": "2026-12-23T01:01:04.760475+00:00",
+    "refines": "host_lead_20261223_ac2_candidates_compared",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/42-refused-boot-and-failed-lane-tests.patch",
+    "sha256": "f84813a87c3c678b406645b5e292de52af10470a67df583d19e100506f96ab36",
+    "base_tree": "371730d4cbece90febedb648045b571337f8ea22",
+    "tree": "4b16b5d5c51c1b76a502890b53f53f716a7ff2b9",
+    "verified": "hash and tree replayed by the host; tests only, two allowed files",
+    "adds": [
+      "check 132: boot with a configured local model and no process ledger is refused for that reason",
+      "check 42: the stored Failed lane of a failed launch into an existing run"
+    ],
+    "gap": "The first launch, which creates the run together with the failed lane, is not exercised; ordered as patch 42b.",
+    "state": "In review with a6b0cac3c7533c6be; not committed, not compiled, not run."
   }
 }
