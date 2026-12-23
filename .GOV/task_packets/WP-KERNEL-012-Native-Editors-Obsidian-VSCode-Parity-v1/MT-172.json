@@ -47917,5 +47917,12 @@
     "verified_by": "host lead: parent, tree and clean work tree",
     "proof": "not compiled, not run",
     "61c_part_2": "row 11 is the late output of a live first attempt; 83 does not cover it, so it gets a test of its own"
+  },
+  "host_lead_20261223_diagnosis_room_2": {
+    "recorded_at_utc": "2026-12-23T03:56:20.278608+00:00",
+    "refines": "host_lead_20261223_pin_rehearsal",
+    "decision": "The early diagnosis also builds model_lane_context_bundle_surreal_tests for the handoff test of 78a: 37 cases, 9 targets, growth limit 19.2 GB instead of 18.0 (180.7 + 19.2 = 199.9 of 218.5 GB).",
+    "reason": "78a opens handoff and consume for ended lanes; in the full plan this program comes only in stage c",
+    "simulation": "The first run stopped at the freeze of stage c, because the simulation did not fill in the judgements of stage b; make-stage.py refused rightly. Corrected and started again by a668e1b86ce6575e9, no result yet."
   }
 }
