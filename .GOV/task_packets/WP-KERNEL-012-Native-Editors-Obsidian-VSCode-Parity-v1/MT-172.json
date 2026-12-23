@@ -56991,5 +56991,17 @@
       "coverage gaps in rows 81, 91-93, 113, 114, 167"
     ],
     "next": "210, tests only and only in files of the path lists of MT-172, author abdb3223ddf00424f; sample of part 2 by the same agent"
+  },
+  "host_lead_20261223_two_compiler_warnings_judged": {
+    "recorded_at_utc": "2026-12-23T08:24:29.667114+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "with_current_validator_terminal": "left over, with_current_validator_producer with a terminal covers every check and is used",
+    "palmistry_3753": "harmless, the call is there for its log line; a refusal does not become a store fault",
+    "patch": "none",
+    "for_101": "adoption_credentials in api/palmistry.rs turns a store fault into a 401; not reachable while the watcher routes are not mounted",
+    "activation_note": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/native-activation-after-new-login.md",
+      "sha256": "8465c47070f8d7bd3181293443e83ae06657096d170f7f254b601551ad2e8a45"
+    }
   }
 }
