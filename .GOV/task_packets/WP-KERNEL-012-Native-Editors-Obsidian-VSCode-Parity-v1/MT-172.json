@@ -44357,5 +44357,35 @@
     "expected_tree": "4ee435897e654e35dd8c3eedbb983caf0f0f8d62",
     "by": "af7b957f013b5deab in M/r52/c2, one commit each",
     "condition": "37b-v2 is true only together with 41; nothing is built or published before 41 has its verdicts and is committed."
+  },
+  "host_lead_20261223_patches_43_46b_behaviour_review": {
+    "recorded_at_utc": "2026-12-23T01:30:00.594011+00:00",
+    "refines": [
+      "host_lead_20261223_patch_43_received",
+      "host_lead_20261223_patches_48_46b_received"
+    ],
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": {
+      "43": "GO on behaviour; authority review by af19d44964f4edc04 still open",
+      "43b": "NO-GO until the older manual section on server-owned scope names the exception and the expiry time reads about 6, at most about 11 seconds",
+      "46b": "GO"
+    },
+    "46b_rows": "Rows 111 and 44 closed by source; final only with a green run on the final head. This replaces the statement in host_lead_20261223_patches_42b_46_release that they stay partly covered.",
+    "changed_answers": [
+      "a wrong scope header now gives the constant 403 instead of RESOURCE_SCOPE_*",
+      "a missing server scope on these routers gives 403 instead of 503"
+    ],
+    "not_covered_by_tests": [
+      "expiry on the full product router",
+      "invalid body of the rightful caller",
+      "another principal of the same account",
+      "the need for each single grant, because all are withdrawn together"
+    ],
+    "for_the_operator_list": [
+      "each checked request writes an audit row; the console reconnects about every 11 s and settings polls every 500 ms until applied, so the audit table grows",
+      "after logout the console pane still says it is retrying although it has stopped",
+      "the console pane does not reset its last number on reconnect, so new rows can be dropped silently after a workspace change"
+    ],
+    "one_process_rule": "The rule of host_lead_20261223_patches_42_45_reviewed also applies to ledger_reclaim, console_scope, console_sse, workspace_crud and document_crud of patch 49: only one fresh process per exact selector is valid proof."
   }
 }
