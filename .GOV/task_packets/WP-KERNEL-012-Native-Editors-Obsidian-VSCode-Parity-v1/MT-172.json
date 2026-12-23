@@ -51644,5 +51644,17 @@
     "decision": "the reason code of a handoff that the caller may read is listed in error_codes again",
     "corrects": "host_lead_20261222_patch_23_go and patch_23_answers, point d_reason_code, which said that it is not shown as an error code. 98efa4d0 listed it (swarm_orchestration/model_lane.rs 11677), and no protection was named.",
     "assertions": "two assertions in tests/model_lane_navigation_surreal_tests.rs (1474 and 1507) change to the answer of 98efa4d0. Both came with f2cb32af on 2026-12-22, a commit of this MT, and stated the wrong decision; they are no older protection. They stay exact comparisons of the whole list."
+  },
+  "host_lead_20261223_probe_13_release_void": {
+    "recorded_at_utc": "2026-12-23T06:04:40.332433+00:00",
+    "voids": "host_lead_20261223_probe_13_release",
+    "reader": "ac958711ea80ac78b, NO GO before any run",
+    "reason": "two expected values are wrong by the source of the engine: an event does not run when the row is unchanged after its field rules (surrealdb-core 3.2.0, src/doc/event.rs 47-50). The patches 120 and 123 are right in these points.",
+    "changes": [
+      "part E, a lane is still checked as a transition: the lane gets a failstate_code",
+      "part O, before 123, the input alone: the row is stored without an input"
+    ],
+    "next": "one file for 13 and the cases of 132, with the notes of the reader on cases that could pass although a rule is broken; new hash, GO of the reader, then a new release",
+    "run": "none happened, so the one run is not used up"
   }
 }
