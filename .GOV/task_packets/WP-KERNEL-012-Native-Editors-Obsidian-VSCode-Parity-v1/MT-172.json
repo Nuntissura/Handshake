@@ -52830,5 +52830,42 @@
       "the message of a failed shutdown can come up to 10 s later",
       "rows written after the flush can be lost at process exit"
     ]
+  },
+  "host_lead_20261223_reviews_forty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T06:49:20.299345+00:00",
+    "basis": "source reading only",
+    "reviewer_af19d44964f4edc04": {
+      "ACCEPT": [
+        "136-v3",
+        "137b-v3",
+        "126c-v2",
+        "147",
+        "147b",
+        "124h-v2",
+        "140c-v2",
+        "153",
+        "140a",
+        "140h-v2",
+        "140d (until 140i-2 its open condition stays)",
+        "140i-1 (not before 140d)"
+      ],
+      "with_conditions": {
+        "140b": "an agent login could no longer create or change documents; 140b-v2 ordered",
+        "149": "the claim that a store of revision 171 holds no such rows is not proven, becomes a limit; pins follow in the last pin step"
+      }
+    },
+    "reviewer_a37e1919321a7c901": {
+      "GO": [
+        "138b-v2"
+      ]
+    },
+    "138b-v2": "0397defd78d06fccf5ceb80a7b467d7b6000599e00c32c1f49a680a4d90965cd",
+    "replay": "all current patches apply together on a0c02f5362dc6d1804837baf9ea134f90aaf011b, tree b9d68c5c9eb5aab83b2a7a028c1067f607bb55e4, restore check EQUAL; without 154, 155, 156, 140i-2, 138c, 143c, 146-v2, 151",
+    "limits": [
+      "140h-v2: the id of the settings receipt could be occupied only by a ledger row written past every product route; it would then block that person's settings for good",
+      "137b-v3: a store error while reading the job of a refused write silently drops the job id",
+      "126c-v2: a process that another backend finishes between sweep and run can be reported once as open",
+      "140d: up to 60 s of proof under the registry lock"
+    ]
   }
 }
