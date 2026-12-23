@@ -18183,5 +18183,25 @@
       "later": "Vulkan stays a parallel lane; CKC and ComfyUI screens after CastKit parity; nothing is dropped."
     },
     "unverified": "The design in the Obsidian vault has not been read by the host lead; whether it exceeds the scope of this WP is not decided."
+  },
+  "host_lead_20261223_loom_connects_everything": {
+    "at": "2026-12-23T22:04:20Z",
+    "operator_direction": "Live chat 2026-12-23: Loom is very important because it will connect notes, code, images, ComfyUI renders, websites in the planned Stage module and photo or video edits in the planned Studio module. Studio stays paused; WP-012 has priority.",
+    "decision": "loom_edges is the one table that connects things. Code, renders and web pages get a light Loom block of a general kind when they are connected; no new block kind per product.",
+    "basis": "Reading of design and code, nothing run: Handshake_Artifacts/WP-KERNEL-012/explore-20261223/loom.md, sha256 eaa34417e99613d91e0078315d854e0dd132376cffceb68e99507de81a0e075f",
+    "now_in_mt172": "Tags in a note make a tag hub and a tag edge at save, by a function that takes any block. No schema change; if one is needed it moves to the MT-168 schema round.",
+    "first_after_mt172": [
+      "Link kinds other than notes (code, images, stage_capture, tag) are saved as kind:value text: keep kind and value apart and write an edge when a block exists (MT-170, code MT-034).",
+      "Every file block is typed as a code file, also images: choose by mime (MT-032).",
+      "A link to any block opens the document editor: open by block kind (MT-032 with MT-034)."
+    ],
+    "with_the_schema_round": [
+      "General source field and target part on an edge (MT-168, then MT-154/173).",
+      "Graph, tag lists and views load the whole workspace; owner now MT-021, measured first."
+    ],
+    "later": [
+      "Blocks for code (MT-034) and renders (MT-033/212); Stage pages after WP-012.",
+      "The global graph hides nodes above 50 links, so much used tags vanish (MT-021)."
+    ]
   }
 }
