@@ -49808,5 +49808,19 @@
     "patch_105": "GO; complete, tests only. Limit: the two grants start together but are not forced to overlap at the write, so a green run is no strict proof of the fence.",
     "patch_102": "GO; a7712e22ec5e7484e open; 98efa4d0 did not look at the finish reason at all, so nothing is lost",
     "reading_of_the_216_rows": "process_ledger, sandbox, flight_recorder and kernel go from af19d44964f4edc04 to a6b0cac3c7533c6be; af19d44964f4edc04 keeps swarm_orchestration"
+  },
+  "host_lead_20261223_checkpoint_of_a_profile_run": {
+    "recorded_at_utc": "2026-12-23T05:02:21.906199+00:00",
+    "refines": "host_lead_20261223_probe_11b_interim",
+    "found_by": "probe 11b (engine a668e1b86ce6575e9), cause by reading af7b957f013b5deab, rules read again by the host lead in tree 1e57e672",
+    "finding": "model_lane_schema.surql 2135-2140: the select rules of payload_hash, payload and payload.* of kernel_event_ledger show the content under recovery_checkpoint_record only for run, lane and recovery_checkpoint. fn::wp012_model_lane_source_access admits launch_admission_transition there (line 2701). A run with an engine profile needs that receipt, so by reading no recovery checkpoint can be recorded for it. The rules came with fe4eb4a4 of 2026-10-12; by the author's reading 98efa4d0 does not have them.",
+    "reach": "no caller of record_recovery_checkpoint in the product outside tests, by reading of a6b0cac3c7533c6be; the test in swarm_orchestration/model_lane.rs near 21855 expects success",
+    "decision": "BLOCKING, because a test of MT-172 cannot pass. Patch 110, author aae5c5a0251ecda21: the kind is added to the three lists and nothing else. Reviewers a7712e22ec5e7484e and a6b0cac3c7533c6be. The pin tool stops on a changed existing field definition, so a668e1b86ce6575e9 extends it before the pin step, with a review by a7712e22ec5e7484e.",
+    "probe": "11b runs to its end. Part C proves nothing for its refusals. A small probe 11c repeats only part C on 86 with 110, with its own release."
+  },
+  "host_lead_20261223_patch_102_second_note": {
+    "recorded_at_utc": "2026-12-23T05:02:21.906199+00:00",
+    "by": "a6b0cac3c7533c6be",
+    "text": "GO unchanged. A real stream error at 98efa4d0 also gave stage Failed and an ended session, so the limit of 102 is the old behaviour."
   }
 }
