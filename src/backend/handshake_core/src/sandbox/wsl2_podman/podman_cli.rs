@@ -176,10 +176,12 @@ pub fn podman_exec_args(
 
 pub fn windows_path_to_wsl_mount_path(path: &Path) -> String {
     let raw = path.to_string_lossy().replace('\\', "/");
-    let bytes = raw.as_bytes();
+    // `std::fs::canonicalize` returns `\\?\D:\...` on Windows, which is the same drive path.
+    let drive_path = raw.strip_prefix("//?/").unwrap_or(&raw);
+    let bytes = drive_path.as_bytes();
     if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         let drive = (bytes[0] as char).to_ascii_lowercase();
-        let rest = raw[2..].trim_start_matches('/');
+        let rest = drive_path[2..].trim_start_matches('/');
         if rest.is_empty() {
             format!("/mnt/{drive}")
         } else {
@@ -391,5 +393,19 @@ fn hide_command_window(command: &mut TokioCommand) {
     #[cfg(not(windows))]
     {
         let _ = command;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_canonical_drive_path_becomes_a_mount_path_and_a_unc_path_does_not() {
+        let mount = |path: &str| windows_path_to_wsl_mount_path(Path::new(path));
+        assert_eq!(mount(r"\\?\D:\canonical\worktree"), "/mnt/d/canonical/worktree");
+        assert_eq!(mount(r"\\?\D:\"), "/mnt/d");
+        assert_eq!(mount(r"D:\a\b"), "/mnt/d/a/b");
+        assert_eq!(mount(r"\\?\UNC\server\share"), "//?/UNC/server/share");
     }
 }

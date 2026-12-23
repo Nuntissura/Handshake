@@ -4689,8 +4689,14 @@ fn windows_to_wsl_path(host_path: &Path) -> Result<String, SandboxAdapterError> 
         return Ok(raw.replace('\\', "/"));
     }
 
+    // `std::fs::canonicalize` returns an extended-length path on Windows. It
+    // identifies the same drive path, so strip only that exact drive prefix at
+    // the WSL translation boundary. Extended UNC paths remain unsupported and
+    // fail the drive-letter check below.
+    let drive_path = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+
     // Expect a drive-letter path like `D:\a\b` or `D:/a/b`.
-    let bytes = raw.as_bytes();
+    let bytes = drive_path.as_bytes();
     if bytes.len() < 2 || bytes[1] != b':' || !bytes[0].is_ascii_alphabetic() {
         return Err(spawn_failed(format!(
             "host bind path `{raw}` is not an absolute Windows drive path (expected e.g. `D:\\dir`)"
@@ -4698,7 +4704,7 @@ fn windows_to_wsl_path(host_path: &Path) -> Result<String, SandboxAdapterError> 
     }
     let drive = (bytes[0] as char).to_ascii_lowercase();
     // Strip `D:` and normalize backslashes; collapse a leading separator.
-    let rest = raw[2..].replace('\\', "/");
+    let rest = drive_path[2..].replace('\\', "/");
     let rest = rest.trim_start_matches('/');
     if rest.is_empty() {
         Ok(format!("/mnt/{drive}"))
@@ -9250,6 +9256,10 @@ done
             "/mnt/d/foo"
         );
         assert_eq!(windows_to_wsl_path(Path::new(r"C:\")).unwrap(), "/mnt/c");
+        assert_eq!(
+            windows_to_wsl_path(Path::new(r"\\?\D:\canonical\worktree")).unwrap(),
+            "/mnt/d/canonical/worktree"
+        );
         // Already-POSIX paths pass through verbatim.
         assert_eq!(
             windows_to_wsl_path(Path::new("/home/x/y")).unwrap(),
@@ -9257,6 +9267,7 @@ done
         );
         // Non-drive relative paths are rejected.
         assert!(windows_to_wsl_path(Path::new("relative\\path")).is_err());
+        assert!(windows_to_wsl_path(Path::new(r"\\?\UNC\server\share")).is_err());
     }
 
     #[test]
