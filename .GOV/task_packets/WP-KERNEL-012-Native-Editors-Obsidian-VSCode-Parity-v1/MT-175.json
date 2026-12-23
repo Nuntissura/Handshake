@@ -14658,5 +14658,10 @@
     "effect": "decode_verified_capture in tests/argus_socket_support/live_socket.rs requires pid and sha256, so the live tests that check a screenshot cannot pass: test_argus_production_socket_live_surfaces, test_argus_production_socket_live, test_user_manual_pane_argus. mt021_production_settings_consent_concurrency_and_console_main_detached also has no login before its first click (prepare_operator_chat_account is missing).",
     "wanted": "restore the fields, or decide with a reason; do not weaken the check. Compare the other files of src/mcp with 98efa4d0 in the same way.",
     "owner": "MT-175 by WP-KERNEL-012-phase-01-source-reconciliation-v1.json; MT-172 did not change the file"
+  },
+  "host_lead_20261224_open_point_window_authority_test": {
+    "recorded_by": "host lead",
+    "what": "test_native_window_authority.rs::native_entrypoint_disables_competing_eframe_window_persistence expects app.rs to send ViewportCommand::MinInnerSize(640x480) and InnerSize(1280x800). app.rs has neither at 34fb6f344, 5979c3aa or 3fc71cdd (git log -S finds none in src/frontend/handshake_native/src), so it is red independently of the MT-172 patches. main.rs sets both sizes on the viewport builder and persist_window false; the test's first three checks cover that.",
+    "to_decide_here": "Either add the runtime geometry commands to app.rs or show the contract does not require them; do not only delete the two asserts."
   }
 }

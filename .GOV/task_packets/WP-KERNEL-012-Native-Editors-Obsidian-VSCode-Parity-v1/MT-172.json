@@ -68014,5 +68014,10 @@
     "release": "One short compile check after merging menu-1 r2, fix-2-lane-replacement-receipt-test and menu-2 r2 (each GO) on r52/batch-work/s, expected tree 895b6655e377088aa815ab63b8df81015e065a59: cargo check of handshake_native all targets, and of the handshake_core library with its unit tests (fix-2 is test code there). Slot on D:, no other compile or store test on D: meanwhile. No test run, no build for use.",
     "then": "If clean, this tree becomes the new head for the final compile and production build, each under its own release record.",
     "store_tests": "a668e1b86ce6575e9 stays paused (62 of 310 done on the old programs); the rest run on the programs of the final head."
+  },
+  "host_lead_20261224_known_old_red_window_authority": {
+    "recorded_by": "host lead",
+    "what": "test_native_window_authority.rs::native_entrypoint_disables_competing_eframe_window_persistence expects app.rs to send ViewportCommand::MinInnerSize(640x480) and InnerSize(1280x800). app.rs has neither at 34fb6f344, 5979c3aa or 3fc71cdd (git log -S finds none in src/frontend/handshake_native/src), so it is red independently of the MT-172 patches. main.rs sets both sizes on the viewport builder and persist_window false; the test's first three checks cover that.",
+    "decision": "Test unchanged, no expectation removed, app unchanged in this head. Known failure outside MT-172; owned by MT-175."
   }
 }
