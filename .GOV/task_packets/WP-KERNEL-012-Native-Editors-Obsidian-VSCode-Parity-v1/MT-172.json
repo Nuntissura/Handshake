@@ -65656,5 +65656,27 @@
       "ade0f516"
     ],
     "state": "NOT released"
+  },
+  "host_lead_20261223_101_d2_c2_v3": {
+    "recorded_at_utc": "2026-12-23T14:42:16.939399+00:00",
+    "patch": "101-d2-c2-v3-a-crash-watcher-is-connected-again-after-a-change-of-the-workspace.patch 368e24ec747d82e1039a91f250f79558d956c13bddf3bc16d469c6e3f6445cff",
+    "replaces": "7d5acff6, same code and same result tree 363133c4f6fac5a0ff2c1f1531103061882b28e3 (replayed), only the header is corrected",
+    "registered_but_not_adopted": "no process row, does not count; settled with file and line by abdb3223ddf00424f and withdrawn by a6addd25ecae27ab8",
+    "design_101_4_3_condition_7": "The program has no open admission of this operation, and this activation of the backend does not have the operation itself. An ended admission of an earlier activation or an earlier run does not stand in the way. This is asked again when the slot is set.",
+    "limits": [
+      "for up to one minute after a change of workspace the line can say connected too early",
+      "a change of workspace in the very moment in which the adoption is stored leaves the watcher unconnected until the next activation; the app says so"
+    ]
+  },
+  "host_lead_20261223_probe_25_sixth_file_go": {
+    "recorded_at_utc": "2026-12-23T14:42:16.939399+00:00",
+    "by": "a6addd25ecae27ab8, by reading",
+    "file": "60ce687e95bb4da15bebbe443ed2e134d60c4df16da94a322edca4f843488b21",
+    "verdict": "GO, expected 112 SAME",
+    "waits_for": [
+      "rights of call-depth-b (af19d44964f4edc04)",
+      "the end of the compile checks",
+      "the release of the host lead"
+    ]
   }
 }
