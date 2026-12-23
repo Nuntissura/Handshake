@@ -58011,5 +58011,25 @@
     "aae5c5a0251ecda21": "PASS for 217",
     "last_versions": "both reviewers of 191c-v2 name the same point: a time limit at the barrier, so that the test goes red instead of hanging; 207 corrects one error text",
     "219": "also the count of ledger rows in model_lane_schema_surreal_tests.rs 708 that 191 makes false (found by af19d44964f4edc04): the original two rows stay asserted, the checkpoint row is named"
+  },
+  "host_lead_20261223_reviews_hundred_sixth_round": {
+    "recorded_at_utc": "2026-12-23T08:58:09.591307+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "ACCEPT for 217",
+    "both_reviewers_have_accepted": [
+      "217"
+    ],
+    "217_limit": "new artifacts written in operator_chat.rs 3564, 3565 and 3876 still carry the older hash; with a control character the database would refuse to acknowledge them; belongs to the open condition of the missing approval route",
+    "219": {
+      "first_version_sha256": "f6987198472c9612d2ab3929bf6bdabe5bce5a90d77f44303a316f901d609f7e",
+      "state": "superseded by 219-v2 when the list of changed counts is there",
+      "restored": [
+        "mt194_sections_ordered_and_tampered_children_heal",
+        "mt195_uncovered_surface_detection_fires",
+        "must_every_edit_class_leaves_typed_receipts",
+        "limit of 60 s for the third held commit"
+      ],
+      "limit": "a launch checkpoint has at most 2 s and a failure is only logged, so on a very slow disk the assertion of exactly one checkpoint can fail although the launch is right"
+    }
   }
 }
