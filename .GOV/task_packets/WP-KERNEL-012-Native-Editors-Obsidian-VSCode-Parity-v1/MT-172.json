@@ -62281,5 +62281,59 @@
     "253": "GO of a6addd25ecae27ab8, tests only",
     "mounts_8": "GO of a6addd25ecae27ab8, tests only, 8 tests, one process per test; accepted for release 20",
     "234i1_v2": "GO of a6addd25ecae27ab8, af19d44964f4edc04 open"
+  },
+  "host_lead_20261223_core_check_5_result": {
+    "recorded_at_utc": "2026-12-23T12:34:16.935032+00:00",
+    "result": "COMPILE_FAILED, exit 101, 1705 s",
+    "head": "db75afde52d69f90fe6db5db037f0b64b8683152",
+    "log_sha256": "ac453aa418ba63ce72d01bb020c7bcdba14654959803a1b4ae0f638361a283cd",
+    "compiled": "the library, its unit tests and the programs",
+    "failed": {
+      "user_manual_knowledge_surreal_tests": "missing import SurrealValue, repaired by 256",
+      "mt_cancellation_tests": "the same line as a program of its own, 256",
+      "observability_fr_integration_tests": "missing import, 256",
+      "operator_chat_surreal_tests": "double test name and five calls that follow from it, 254"
+    },
+    "log_read_by_host_lead": true,
+    "warnings": "842 against 845; three new or changed, none a fault by reading",
+    "meaning": "diagnosis only; the repairs are in release 19 and are proven only by the next check"
+  },
+  "host_lead_20261223_probe_19_v2_release": {
+    "recorded_at_utc": "2026-12-23T12:34:16.935032+00:00",
+    "released": true,
+    "once": true,
+    "folder": "r52/engine-probe/proposed-19-v2-validator-stage",
+    "main_sha256": "3aa7056b4bcbf27d05d63bd58f328abe0f9fa14454391dbc0e6c3f9e1be2f44b",
+    "parts_sha256": "39ee7c478fff01f1dc25dcf7fa0bd6208f34a8d9feffa9f4b988c553557d49e3",
+    "gen_sha256": "e16f41a03212df41be8914e259697cb8dec4611c029b4a33dd1dc66c3ef73553",
+    "tree": "6ab55a1ff090ad2dab897539bc52cc864e8e5c8c",
+    "expected": "SAME 205 DIFFERENT 0 PROVES NOTHING 0 NOT MEASURED 0",
+    "checked_by": "ac958711ea80ac78b, GO by reading",
+    "runner": "a668e1b86ce6575e9",
+    "condition": "after probe 22 has ended; the usual quiet samples; nothing beside it; a DIFFERENT in part N is a finding to read"
+  },
+  "host_lead_20261223_N4_three_more_points": {
+    "recorded_at_utc": "2026-12-23T12:34:16.935032+00:00",
+    "points": [
+      "every write of an execution may change only the fields of the list that the acknowledgement rule already has ($mutable)",
+      "the graph of a new execution is compared with the selecting decision by the rule, or N4 names it as open with the reason",
+      "the product test starts in the form of the product, with only the first stage in the record"
+    ],
+    "author": "a672583dc5aa3fd19"
+  },
+  "host_lead_20261223_234i1_v2_go_both": {
+    "recorded_at_utc": "2026-12-23T12:34:16.935032+00:00",
+    "sha256": "1a3f60dae4d0aadd3770678ba6552abd12e95f7f5542ebcd04980c6b31e58208",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "af19d44964f4edc04"
+    ],
+    "open": "probe 20, which gets three more EXPLAIN lines and the reads of 234k1; path exceptions after it"
+  },
+  "host_lead_20261223_core_check_6_scope": {
+    "recorded_at_utc": "2026-12-23T12:34:16.935032+00:00",
+    "decision": "full check on release 19 with the patches of release 20 that exist: 252-v2, 252b, 250, 250n, n5, 253, 234i1-v2, 234i2, 234k1, mounts-7, mounts-8 in this order give tree 05ff89cf8069b918568a9e78782060139026a495, replayed by the host lead, restore EQUAL, 0 wrong calls; 249-v2 and 250b behind them if they are there in time",
+    "reason": "one check instead of two; it may cover patches that are still in review, in app-clone only",
+    "released": false
   }
 }
