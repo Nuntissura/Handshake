@@ -2903,6 +2903,14 @@ pub trait Database: Send + Sync {
         record: CrdtUpdateRecordV1,
         update_bytes: Vec<u8>,
     ) -> StorageResult<CrdtUpdateRecordV1>;
+    /// Writes one CRDT update and its EventLedger event in one transaction: either both are
+    /// stored or neither is. The store sets `record.event_ledger_event_id`.
+    async fn append_kernel_crdt_update_with_event(
+        &self,
+        record: CrdtUpdateRecordV1,
+        update_bytes: Vec<u8>,
+        event: NewKernelEvent,
+    ) -> StorageResult<CrdtUpdateRecordV1>;
     async fn list_kernel_crdt_updates(
         &self,
         workspace_id: &str,

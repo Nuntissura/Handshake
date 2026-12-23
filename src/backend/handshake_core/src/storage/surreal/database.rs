@@ -2848,6 +2848,21 @@ impl Database for SurrealDatabase {
         super::kernel_crdt_store::append_update(&self.storage, record, update_bytes).await
     }
 
+    async fn append_kernel_crdt_update_with_event(
+        &self,
+        record: CrdtUpdateRecordV1,
+        update_bytes: Vec<u8>,
+        event: NewKernelEvent,
+    ) -> StorageResult<CrdtUpdateRecordV1> {
+        super::kernel_crdt_store::append_update_with_event(
+            &self.storage,
+            record,
+            update_bytes,
+            event,
+        )
+        .await
+    }
+
     async fn list_kernel_crdt_updates(
         &self,
         workspace_id: &str,
@@ -3297,8 +3312,9 @@ mod not_implemented_surface {
         assert_eq!(
             trait_methods.len(),
             // Re-audited (MT-172 batch-02): +3 trait methods (local_execution_authority_snapshot,
-            // preference_set_expected, preference_reset_expected), all overridden below.
-            207,
+            // preference_set_expected, preference_reset_expected), and +1
+            // (append_kernel_crdt_update_with_event), all overridden below.
+            208,
             "Database method count changed; re-audit the exact Surreal override surface"
         );
 
@@ -3313,7 +3329,7 @@ mod not_implemented_surface {
         let implemented = method_names(&module_impl_source[impl_start..impl_end]);
         assert_eq!(
             implemented.len(),
-            205,
+            206,
             "the exact `impl Database for SurrealDatabase` override count changed"
         );
 

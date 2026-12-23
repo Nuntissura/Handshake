@@ -13,8 +13,8 @@
 //!     sha256, typed state vectors before/after.
 //!   * [`push_yjs_update`] — server-side ingest: validates the envelope,
 //!     enforces the linear draft log (stale base => typed denial, never a
-//!     silent overwrite), appends the EventLedger receipt and the Postgres
-//!     update row. Idempotent on `update_id`.
+//!     silent overwrite), stores the EventLedger receipt and the update row
+//!     in one transaction. Idempotent on `update_id`.
 //!   * [`pull_yjs_updates`] — replay feed for reconnecting editors: returns
 //!     envelopes (bytes re-encoded from Postgres) strictly ordered by
 //!     `update_seq`, plus the head sequence and head state vector.
@@ -64,9 +64,9 @@ fn document_push_locks() -> &'static DocumentPushLocks {
 }
 
 // The Handshake backend is the loopback CRDT ingress point. Serializing one
-// document inside the process keeps same-base pushes from producing orphaned
-// EventLedger update events before the PostgreSQL sequence index rejects a
-// loser. The DB uniqueness constraint remains the cross-process backstop.
+// document inside the process answers same-base pushes with the current head
+// instead of a refusal by the sequence index. The DB uniqueness constraint
+// remains the cross-process backstop.
 async fn push_lock_for_document(envelope: &YjsUpdateEnvelopeV1) -> Arc<Mutex<()>> {
     let key = format!(
         "{}\u{0}{}\u{0}{}",
@@ -610,15 +610,11 @@ pub async fn push_yjs_update(
     }))
     .build()
     .map_err(|error| KnowledgeCrdtFlowError::Event(error.to_string()))?;
-    let stored_event = db
-        .append_kernel_event(event)
-        .await
-        .map_err(|error| KnowledgeCrdtFlowError::Event(error.to_string()))?;
 
-    let record =
-        envelope_to_update_record(envelope, &validated, attempted_seq, &stored_event.event_id);
+    // The store sets the event id: event and update are one transaction.
+    let record = envelope_to_update_record(envelope, &validated, attempted_seq, "");
     match db
-        .append_kernel_crdt_update(record, validated.update_bytes.clone())
+        .append_kernel_crdt_update_with_event(record, validated.update_bytes.clone(), event)
         .await
     {
         Ok(stored) => Ok(YjsPushOutcomeV1::Stored {

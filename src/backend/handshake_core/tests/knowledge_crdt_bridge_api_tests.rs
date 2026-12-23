@@ -233,6 +233,95 @@ mod mt_067_yjs_bridge {
             )));
     }
 
+    /// A signed-in push that the store refuses for a technical reason: no event stays behind, and
+    /// the answer is a server error, not the constant 403.
+    #[tokio::test]
+    async fn http_push_refused_by_the_store_leaves_no_event_and_is_no_denial() {
+        use handshake_core::kernel::{KernelActor, KernelEventType, NewKernelEvent};
+
+        let backend = embedded_backend_or_blocked().await;
+        let base_url = serve_knowledge_crdt(&backend).await;
+        let account = AccountFixture::install(&backend.storage).await;
+        let client = account.client();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = owned_workspace(&backend, &account).await;
+        let doc = owned_document(&base_url, &client, &ws, &format!("atomic-{suffix}")).await;
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-atomic").expect("actor");
+        let site = derive_knowledge_site_id(&ws, &crdt_doc, &actor);
+        let empty = KnowledgeStateVectorV1::new();
+        let mut after = empty.clone();
+        after.increment(&site.site_id);
+        let update = |document_id: &str| {
+            envelope(
+                &ws,
+                document_id,
+                &crdt_doc,
+                "u-1",
+                &actor,
+                "sr-atomic",
+                b"atomic-bytes",
+                &empty,
+                &after,
+            )
+        };
+
+        // An update of another document holds the bytes reference that the push needs.
+        let holder = update("doc-holder");
+        let holder_event = backend
+            .database
+            .append_kernel_event(
+                NewKernelEvent::builder(
+                    "KTR-CRDT-ATOMIC",
+                    "SR-CRDT-ATOMIC",
+                    KernelEventType::ArtifactStored,
+                    KernelActor::System("crdt-atomic-test".to_string()),
+                )
+                .aggregate("crdt_atomic_test", "holder")
+                .idempotency_key(format!("crdt-atomic-holder:{suffix}"))
+                .source_component("knowledge_crdt_bridge_api_tests")
+                .payload(json!({"holder": true}))
+                .build()
+                .expect("holder event"),
+            )
+            .await
+            .expect("append holder event");
+        let validated = validate_yjs_update_envelope(&holder).expect("holder envelope");
+        let record = envelope_to_update_record(&holder, &validated, 1, &holder_event.event_id);
+        backend
+            .database
+            .append_kernel_crdt_update(record, validated.update_bytes.clone())
+            .await
+            .expect("holder update");
+
+        let response = client
+            .post(format!("{base_url}/knowledge/crdt/updates/push"))
+            .json(&json!({ "envelope": update(&doc) }))
+            .send()
+            .await
+            .expect("push request");
+        let status = response.status();
+        let body = response.text().await.expect("push body");
+        assert_eq!(status, reqwest::StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+
+        let events = backend
+            .database
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert!(
+            events.is_empty(),
+            "the refused push left an event: {events:?}"
+        );
+        let updates = backend
+            .database
+            .list_kernel_crdt_updates(&ws, &doc, &crdt_doc)
+            .await
+            .expect("updates");
+        assert!(updates.is_empty(), "{updates:?}");
+    }
+
     /// Real HTTP push/pull cycle against embedded storage: push two updates from
     /// two actors, pull them back byte-identical and ordered, replay a
     /// duplicate push idempotently, and receive typed 409 denials for stale

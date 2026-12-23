@@ -187,6 +187,269 @@ mod mt_077_promotion_e2e {
     use serde_json::json;
     use uuid::Uuid;
 
+    /// The first update of `crdt_doc`, as one editor sends it.
+    fn first_update(ws: &str, doc: &str, crdt_doc: &str, update_id: &str) -> YjsUpdateEnvelopeV1 {
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-atomic").expect("actor");
+        let site = derive_knowledge_site_id(ws, crdt_doc, &actor);
+        let base = KnowledgeStateVectorV1::new();
+        let mut after = base.clone();
+        after.increment(&site.site_id);
+        envelope(
+            ws,
+            doc,
+            crdt_doc,
+            update_id,
+            &actor,
+            "sr-atomic",
+            update_id.as_bytes(),
+            &base,
+            &after,
+        )
+    }
+
+    /// An event that no push writes, with a key of the caller's choice.
+    fn unrelated_event(idempotency_key: String) -> NewKernelEvent {
+        NewKernelEvent::builder(
+            "KTR-CRDT-ATOMIC",
+            "SR-CRDT-ATOMIC",
+            KernelEventType::ArtifactStored,
+            KernelActor::System("crdt-atomic-test".to_string()),
+        )
+        .aggregate("crdt_atomic_test", "unrelated")
+        .idempotency_key(idempotency_key)
+        .source_component("knowledge_crdt_proof_tests")
+        .payload(json!({"unrelated": true}))
+        .build()
+        .expect("unrelated event")
+    }
+
+    /// The API answers these texts with the constant 403.
+    fn assert_no_denial_text(message: &str) {
+        for text in ["HSK-403", "returned no row", "returned no record"] {
+            assert!(
+                !message.contains(text),
+                "a technical refusal is no denial: {message}"
+            );
+        }
+    }
+
+    /// WP-1 MT-018 AC-5: the store refuses the update, so the push leaves no event.
+    #[tokio::test]
+    async fn a_refused_update_leaves_no_event() {
+        use handshake_core::kernel::crdt::yjs_bridge::{
+            envelope_to_update_record, validate_yjs_update_envelope,
+        };
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+
+        // An update of another document holds the bytes reference that the push needs.
+        let holder = first_update(&ws, "doc-holder", &crdt_doc, "u-1");
+        let holder_event = db
+            .append_kernel_event(unrelated_event(format!("crdt-atomic-holder:{suffix}")))
+            .await
+            .expect("holder event");
+        let validated = validate_yjs_update_envelope(&holder).expect("holder envelope");
+        let record = envelope_to_update_record(&holder, &validated, 1, &holder_event.event_id);
+        db.append_kernel_crdt_update(record, validated.update_bytes.clone())
+            .await
+            .expect("holder update");
+
+        let push = first_update(&ws, "doc-refused", &crdt_doc, "u-1");
+        let error = push_yjs_update(db.as_ref(), &push)
+            .await
+            .expect_err("the bytes reference is taken");
+        assert_no_denial_text(&error.to_string());
+
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert!(
+            events.is_empty(),
+            "the refused update left an event: {events:?}"
+        );
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-refused", &crdt_doc)
+            .await
+            .expect("updates");
+        assert!(updates.is_empty(), "{updates:?}");
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    #[tokio::test]
+    async fn a_refused_event_leaves_no_update() {
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        db.append_kernel_event(unrelated_event(format!(
+            "knowledge-crdt-update:{crdt_doc}:u-1"
+        )))
+        .await
+        .expect("another event under the key of the push");
+
+        let push = first_update(&ws, "doc-atomic", &crdt_doc, "u-1");
+        let error = push_yjs_update(db.as_ref(), &push)
+            .await
+            .expect_err("the event key is taken by other content");
+        assert_no_denial_text(&error.to_string());
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-atomic", &crdt_doc)
+            .await
+            .expect("updates");
+        assert!(
+            updates.is_empty(),
+            "the refused event left an update: {updates:?}"
+        );
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// The old order could stop between event and update. The repeated push uses that event, and
+    /// one more repeat writes nothing.
+    #[tokio::test]
+    async fn a_repeated_push_keeps_one_event_and_one_update() {
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        let push = first_update(&ws, "doc-atomic", &crdt_doc, "u-1");
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-atomic").expect("actor");
+        let left_alone = db
+            .append_kernel_event(
+                NewKernelEvent::builder(
+                    format!("KTR-KNOWLEDGE-CRDT-{crdt_doc}"),
+                    push.session_id.clone(),
+                    KernelEventType::KnowledgeCrdtUpdateRecorded,
+                    actor.to_kernel_actor(),
+                )
+                .aggregate("knowledge_crdt_document", crdt_doc.clone())
+                .idempotency_key(format!("knowledge-crdt-update:{crdt_doc}:u-1"))
+                .correlation_id(push.trace_id.clone())
+                .source_component("knowledge_crdt_yjs_bridge")
+                .payload(json!({
+                    "workspace_id": push.workspace_id,
+                    "update_id": push.update_id,
+                    "update_seq": 1,
+                    "actor_id": push.actor_id,
+                    "site_id": push.site_id,
+                    "update_sha256": push.update_sha256,
+                    "state_vector_before": push.state_vector_before,
+                    "state_vector_after": push.state_vector_after,
+                }))
+                .build()
+                .expect("event of an interrupted push"),
+            )
+            .await
+            .expect("append the event alone");
+
+        match push_yjs_update(db.as_ref(), &push).await.expect("push") {
+            YjsPushOutcomeV1::Stored {
+                update_seq,
+                event_ledger_event_id,
+                ..
+            } => {
+                assert_eq!(update_seq, 1);
+                assert_eq!(event_ledger_event_id, left_alone.event_id);
+            }
+            other => panic!("the push after the interruption is stored, got {other:?}"),
+        }
+        match push_yjs_update(db.as_ref(), &push).await.expect("repeat") {
+            YjsPushOutcomeV1::AlreadyStored {
+                update_seq,
+                event_ledger_event_id,
+                ..
+            } => {
+                assert_eq!(update_seq, 1);
+                assert_eq!(event_ledger_event_id, left_alone.event_id);
+            }
+            other => panic!("the repeat finds the stored update, got {other:?}"),
+        }
+
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert_eq!(events.len(), 1, "{events:?}");
+        let updates = db
+            .list_kernel_crdt_updates(&ws, "doc-atomic", &crdt_doc)
+            .await
+            .expect("updates");
+        assert_eq!(updates.len(), 1, "{updates:?}");
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
+    /// Another process can take the sequence between the read and the write of a push. The store
+    /// then names the sequence index, which `push_yjs_update` answers with a retryable denial.
+    #[tokio::test]
+    async fn a_taken_sequence_is_named_and_a_repeated_write_returns_the_stored_update() {
+        use handshake_core::kernel::crdt::yjs_bridge::{
+            envelope_to_update_record, validate_yjs_update_envelope,
+        };
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-atomic-{suffix}");
+        let crdt_doc = format!("crdt-atomic-{suffix}");
+        let write = |update_id: &str| {
+            let update = first_update(&ws, "doc-atomic", &crdt_doc, update_id);
+            let validated = validate_yjs_update_envelope(&update).expect("envelope");
+            let record = envelope_to_update_record(&update, &validated, 1, "");
+            let event = unrelated_event(format!("crdt-atomic:{suffix}:{update_id}"));
+            db.append_kernel_crdt_update_with_event(record, validated.update_bytes, event)
+        };
+
+        let first = write("u-1").await.expect("first write");
+        assert!(!first.event_ledger_event_id.is_empty());
+        assert_eq!(write("u-1").await.expect("repeated write"), first);
+        let error = write("u-2")
+            .await
+            .expect_err("sequence 1 is taken")
+            .to_string();
+        assert!(error.contains("idx_kernel_crdt_updates_seq"), "{error}");
+        assert_no_denial_text(&error);
+
+        let events = db
+            .list_kernel_events_for_aggregate("crdt_atomic_test", "unrelated")
+            .await
+            .expect("events");
+        assert_eq!(
+            events.len(),
+            1,
+            "only the stored update has an event: {events:?}"
+        );
+        assert_eq!(events[0].event_id, first.event_ledger_event_id);
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
     /// Two pushes on one base start together. Either may win; the other one must leave no event.
     #[tokio::test]
     async fn two_concurrent_pushes_on_one_base_store_one_update_and_one_event() {
