@@ -58570,5 +58570,44 @@
       "DELETE /canvases/:id",
       "DELETE /documents/:id"
     ]
+  },
+  "host_lead_20261223_patch_222_first_parts": {
+    "recorded_at_utc": "2026-12-23T09:17:03.021778+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "tests_only": true,
+    "files": {
+      "222a-exact-refusals-and-unchanged-rows-in-navigation-and-promotion.patch": "1984f713a3ed557bf8e3285c9ef550ffad650ecb382efc3880e01ea2101704ae",
+      "222b-two-crdt-messages-in-one-decision-and-a-repeat-after-a-withdrawn-right.patch": "f969ec338b4ba0b039b2f87ce667b144c600f07dbde13be37c77218ba84c4b6f",
+      "222c-an-enrolled-member-without-fs-read-navigates-its-own-run.patch": "657839de91fc0c23ce974ca4f5d8118b1fa4432da401795e8cbc60608845e0f3"
+    },
+    "checked_by_host_lead": "in this order on fb6e9e1eaa8f7e41cfd9f1132f3a80176398a432 they give 4b7a2347a9194146f80dd70aff3f2714c704a2d7",
+    "a672583dc5aa3fd19": "GO for all three by reading",
+    "abdb3223ddf00424f": "open",
+    "advice_taken": "222a-v2 reads the catalog of the two tables once instead of 56 full reads; same assertion"
+  },
+  "host_lead_20261223_routing_commit_two_missing_checks": {
+    "recorded_at_utc": "2026-12-23T09:17:03.021778+00:00",
+    "found_by": "aae5c5a0251ecda21",
+    "basis": "source reading only",
+    "finding": [
+      "validate_routing_commit_projection does not compare claim.expected_run_id with the run of the execution",
+      "the creation of an execution accepts an invented event_ledger_event_id and event_ledger_seq; the row gets the right pointer, the payload of the immutable receipt keeps the invented one"
+    ],
+    "checked_by_host_lead": "the function and both tests read; both tests with these assertions stand at 98efa4d0 and at 34fb6f34",
+    "judgement": "two required tests with original assertions would be red: blocks until repaired; the tests stay as they are",
+    "order": "226, author aae5c5a0251ecda21, reviewers a7712e22ec5e7484e and a672583dc5aa3fd19; model_lane.rs is in both path lists; no schema change"
+  },
+  "host_lead_20261223_reviews_hundred_fifteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:17:03.021778+00:00",
+    "basis": "source reading only",
+    "207-v3": {
+      "sha256": "faa28e91dceb076f1336eff9aef0afe25c64224dd16e14b6f29b7b49e2ee8470",
+      "a37e1919321a7c901": "GO",
+      "a2539380c15b9591e": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "207-v3"
+    ],
+    "replaces": "207-v2"
   }
 }
