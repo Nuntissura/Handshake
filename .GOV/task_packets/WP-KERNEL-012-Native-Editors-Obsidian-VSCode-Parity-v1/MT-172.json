@@ -47267,5 +47267,27 @@
     "limit": "73b changes a test that needs a real model and is never selected, so no run will show it",
     "reviewer": "a6b0cac3c7533c6be",
     "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_probe_8b_result": {
+    "recorded_at_utc": "2026-12-23T03:31:00.738561+00:00",
+    "refines": [
+      "host_lead_20261223_probe_8b_release",
+      "host_lead_20261223_attachment_event_derived_field"
+    ],
+    "runner": "a668e1b86ce6575e9",
+    "last_line": "## finished: SAME 152 DIFFERENT 0",
+    "source_sha256": "9b54c3f16e6949325b0c28542b76c6b07f721a433c44f41bca004d3a79d150be",
+    "run_log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-8b/run.log",
+    "run_log_sha256": "4341ce0833afad8312e06f03282145440f00c3dd19020648764f0a4455537f34",
+    "read_by": "host lead: last line and hash of the log",
+    "shown_for_the_copied_definitions": [
+      "CONFIRMED FAULT: the event refuses a run extension, a failed or cancelled lane and a lane restart; only a completed lane passes",
+      "the strict form lets these through and still refuses other changes",
+      "only the strict form also refuses a write under recovery discovery",
+      "at the depth limit the reader gets an error for the whole statement, not a hidden row",
+      "a left-out parameter takes the value of an outer parameter with the same name"
+    ],
+    "consequence": "77 stays in the strict form. The parameter names of 77 and 78 must be bound nowhere else.",
+    "limit": "in-memory engine with stand-ins; not a product test"
   }
 }
