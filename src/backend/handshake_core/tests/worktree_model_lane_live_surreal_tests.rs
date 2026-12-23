@@ -2,7 +2,8 @@
 //!
 //! This target is ignored by default because it boots Cloud Hypervisor/KVM,
 //! loads a real GGUF through the packaged guest warm agent, and generates real
-//! tokens. Embedded SurrealDB is the only durable database in the proof.
+//! tokens. Embedded SurrealDB is the only durable database in the proof. The
+//! lane runs as a signed-in user of the shared ModelLane fixture.
 
 use std::{
     path::PathBuf,
@@ -27,20 +28,18 @@ use handshake_core::{
     storage::surreal::SurrealProcessLedgerStore,
     swarm_orchestration::{
         build_production_swarm_coordinator_with_sandbox_registry,
-        model_lane::{
-            DexterityLaunchContract, ModelLaneStore, RuntimeBinding as ModelLaneRuntimeBinding,
-        },
-        resource_scope::{
-            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
-            ResourceAccessContext, ResourceScope, WorkspaceScopeRef,
-        },
+        model_lane::{DexterityLaunchContract, RuntimeBinding as ModelLaneRuntimeBinding},
+        resource_scope::{ResourceAccessContext, WorkspaceScopeRef},
         CloudLaneFactoryConfig, ModelInstanceId, SpawnRequest, WorktreeVmBindingState,
         WorktreeVmRegistry,
     },
+    test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+#[allow(dead_code)]
+mod large_stack_support;
 mod surreal_test_store_support;
 
 use surreal_test_store_support::IsolatedSurrealTestStore;
@@ -86,9 +85,17 @@ fn generation_request() -> GenerateRequest {
     }
 }
 
-#[tokio::test]
+#[test]
 #[ignore = "requires WSL2 /dev/kvm, Cloud Hypervisor, packaged hsk-warm-agent + llama-server, and a real GGUF"]
-async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
+fn mt023_real_worktree_model_lane_runs_inside_microvm() {
+    large_stack_support::run_on_large_stack(
+        "mt023_real_worktree_model_lane_runs_inside_microvm",
+        large_stack_support::Flavor::CurrentThread,
+        mt023_real_worktree_model_lane_runs_inside_microvm_body,
+    );
+}
+
+async fn mt023_real_worktree_model_lane_runs_inside_microvm_body() {
     assert_eq!(
         std::env::var(MT023_LIVE_ENV).ok().as_deref(),
         Some("1"),
@@ -120,17 +127,21 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
         .expect("allocate exact MT-023 embedded SurrealDB test scope");
     let storage = surreal_scope.storage().clone();
 
-    let owner_account_id = OwnerAccountId::mint();
-    let actor_principal_id = ActorPrincipalId::mint();
-    let authenticated_session = AuthenticatedSessionRef::mint();
-    let access_space = AccessSpaceRef::mint();
-    let workspace = WorkspaceScopeRef::new(format!("mt023-live-{}", Uuid::now_v7()))
-        .expect("valid MT-023 workspace id");
-    let owner_scope = ResourceScope::new(owner_account_id, actor_principal_id)
-        .with_session(authenticated_session)
-        .with_access_space(access_space)
-        .with_workspace(workspace.clone());
-    let model_lane_store = ModelLaneStore::new_scoped(storage.clone(), owner_scope.clone());
+    // A real account, session and workspace. The fixture also installs the module schemas, among
+    // them the one of the process ledger.
+    let owner = AuthenticatedModelLaneFixture::create(&storage, "mt023-live-owner", &[])
+        .await
+        .expect("sign in the MT-023 owner");
+    let owner_scope = owner.identity.scope.clone();
+    let model_lane_store = owner.store();
+    let create = owner
+        .workspace_create()
+        .await
+        .expect("authorize the owner to create in the workspace");
+    let read = owner
+        .workspace_read()
+        .await
+        .expect("authorize the owner to read the workspace");
 
     let process_store = Arc::new(SurrealProcessLedgerStore::new(storage.clone()));
     let (ledger, ledger_writer) = LedgerBatcher::spawn(
@@ -201,9 +212,12 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
         .await
         .expect("prove baseline orphan set");
     assert_eq!(
-        coordinator
-            .spawn_session(request)
+        create
+            .run_with_configured_registry(owner.capabilities.clone(), async {
+                Ok(coordinator.spawn_session(request).await)
+            })
             .await
+            .expect("run the start as the signed-in owner")
             .expect("spawn real MT-023 model lane"),
         instance_id
     );
@@ -253,8 +267,8 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
         std::fs::read_to_string(worktree_root.join(".git")).expect("read worktree .git pointer");
     assert!(guest_identity.contains(host_git_pointer.trim()));
 
-    let replay = model_lane_store
-        .replay_run(&launch.run_id)
+    let replay = read
+        .run(model_lane_store.replay_run(&launch.run_id))
         .await
         .expect("replay MT-023 ModelLane authority");
     assert_eq!(replay.lanes.len(), 1);
@@ -283,10 +297,13 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
     assert!(!generated_text.trim().is_empty());
     assert!(saw_terminal);
 
-    let other_scope = ResourceScope::new(OwnerAccountId::mint(), ActorPrincipalId::mint())
-        .with_session(AuthenticatedSessionRef::mint())
-        .with_access_space(AccessSpaceRef::mint())
-        .with_workspace(workspace);
+    // Another signed-in account that names the workspace of the owner.
+    let other = AuthenticatedModelLaneFixture::create(&storage, "mt023-live-other", &[])
+        .await
+        .expect("sign in another account");
+    let other_scope = other.identity.scope.clone().with_workspace(
+        WorkspaceScopeRef::new(owner.identity.workspace_id.clone()).expect("the owner's workspace"),
+    );
     let other_registry = WorktreeVmRegistry::new_durable(
         adapter_trait,
         storage.clone(),
@@ -302,9 +319,14 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
         ProcessStatus::Running
     );
 
-    coordinator
-        .cancel_session(instance_id, "mt023-live-proof-cleanup")
+    create
+        .run_with_configured_registry(owner.capabilities.clone(), async {
+            Ok(coordinator
+                .cancel_session(instance_id, "mt023-live-proof-cleanup")
+                .await)
+        })
         .await
+        .expect("run the cancel as the signed-in owner")
         .expect("operator-cancel live MT-023 lane");
     let terminal = durable_registry
         .durable_binding(&worktree_id)
@@ -341,6 +363,7 @@ async fn mt023_real_worktree_model_lane_runs_inside_microvm() {
     drop(durable_registry);
     drop(coordinator);
     drop(model_lane_store);
+    drop((create, read, owner, other));
     drop(storage);
     let cleanup = surreal_scope
         .cleanup()
