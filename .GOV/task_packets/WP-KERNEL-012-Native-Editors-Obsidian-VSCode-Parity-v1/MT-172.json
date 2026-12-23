@@ -44556,5 +44556,19 @@
     ],
     "manual": "Patch 44 also corrects the two older manual passages in seed.rs, about 4778-4781 and 6041-6049, that present direct cloud launches as working, because MT-172's own commit closed that way.",
     "proposal": "The whole-WP condition on routed BYOK stages has no owner; MT-224 is the natural candidate, because both need an issued, limited identity for a cloud launch. Goes on the Operator list."
+  },
+  "host_lead_20261223_patch_44_scope": {
+    "recorded_at_utc": "2026-12-23T01:38:23.845052+00:00",
+    "refines": "host_lead_20261223_direct_cloud_launch_known_refusal",
+    "author": "a672583dc5aa3fd19",
+    "scope": [
+      "USER_MANUAL_VERSION 2.0.46 to 2.0.47 and the tool name of the embedded model proof, as in the draft",
+      "routed BYOK stages are unavailable at present; Official CLI cloud stages need the consent reference",
+      "POST /operator-chat/launch starts only a local model with an engine profile at present, in the two passages named before and in nine further places of seed.rs and registry.rs"
+    ],
+    "by_reading": "No existing manual test demands the old wording; no new test is added.",
+    "base": "after 41, 43b-v2 and 43c",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "Wording accepted by the host, patch not written."
   }
 }
