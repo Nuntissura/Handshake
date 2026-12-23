@@ -73,6 +73,12 @@ mod chat_capture;
 mod lease_recovery;
 #[path = "mt_cancellation_tests.rs"]
 mod mt_cancel;
+#[path = "knowledge_crdt_concurrency_tests.rs"]
+mod crdt_concurrency;
+#[path = "knowledge_crdt_proof_tests.rs"]
+mod crdt_proof;
+#[path = "knowledge_crdt_proposal_tests.rs"]
+mod crdt_proposal;
 #[path = "mt_executor_integration_tests.rs"]
 mod mt_exec;
 
