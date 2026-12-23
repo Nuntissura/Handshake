@@ -46605,5 +46605,20 @@
     },
     "update": "after 59b, 59c, 61b, 61c, 69, 73, 75, 76 and the next plan draft",
     "review_moves": "73 and the refusal rows of 61b go from af19d44964f4edc04 to a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_probe_7_first_reading": {
+    "recorded_at_utc": "2026-12-23T03:05:01.356529+00:00",
+    "proposal": "r52/engine-probe/proposed-single-run-consent/main-7.rs de4e95072370b866453b4a0aa0f8243af137fdf6264b5dd006fbc1cc8190177a",
+    "author": "a672583dc5aa3fd19",
+    "reader": "a668e1b86ce6575e9, text comparison only",
+    "state": "NOT RELEASED: changes needed",
+    "confirmed": "product texts identical to 899e1736; the cloud_run branch is as decided; expected results are written by case, 226 lines",
+    "rule_decision": "R2 also covers the cloud_lane branch of fn::wp012_cloud_record_identity: consent_scope = 'single_run' instead of != 'single_lane'; an unknown or missing scope is refused. Same definition, so no further pin.",
+    "changes": [
+      "cloud_run cases: unknown scope, missing scope, target_bindings empty and no array, lane_ids missing and no array",
+      "cloud_lane cases: unknown and missing scope with matching bindings",
+      "the header says that for run_attachment only the receipt chain is proven, because the probe answers yes for fn::wp012_run_attachment_authority"
+    ],
+    "then": "new hash, second reading, write-protected copy, release by the host lead; run on C with slot c after the compile check"
   }
 }
