@@ -2084,7 +2084,13 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  bounded retry, and surface durable-sink or shutdown failure instead of silently \
                  dropping accepted events. Startup reopens the same embedded store, runs \
                  restart-resume before serving, and the consumer timeline query reads the \
-                 recovered `kernel_event_ledger` rows. There is no legacy server database compatibility or \
+                 recovered `kernel_event_ledger` rows. \
+                 Restart-resume holds a session while a process row of that session is still open: it \
+                 schedules no retry, records no failure and writes no checkpoint. Startup continues, and \
+                 a later start in the same signed-in session resumes it once the row has its STOP. The runner \
+                 searches sessions by the exact five-field ResourceScope, so a start in another signed-in \
+                 session neither lists nor resumes it. \
+                 There is no legacy server database compatibility or \
                  fallback path in any of these flows.",
             ),
         ],
@@ -4482,6 +4488,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  no claim statement, so it is never killed and stays open for operator inspection; \
                  reconciliation never overwrites such terminal metadata while claiming a \
                  successful automatic STOP. \
+                 If such a row names a session, restart-resume holds that session with the reason \
+                 `cannot_be_closed_automatically` and asks the operator once per session. \
                  Session-scoped process reclaim reserves a lossless STOP queue permit before kill, \
                  renews a UUIDv7-plus-generation fenced claim during slow termination, and reports \
                  STOP only after embedded SurrealDB store acknowledgement. A post-kill write failure remains \
@@ -4535,7 +4543,9 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  exclusive loopback UDP lease, and that inference now requires TWO observations of a \
                  free port at least one scan interval (30s) apart; one sample is never enough, so a \
                  crash orphan is typically reaped by the periodic pass shortly AFTER boot rather than \
-                 during it. Conflicting owner descriptors veto reclaim outright. \
+                 during it. Reaping does not resume the session: restart-resume runs only at startup and \
+                 before this reconcile, so the next start in the same signed-in session resumes it. \
+                 Conflicting owner descriptors veto reclaim outright. \
                  (2) PERIODIC: the post-boot staleness task now runs the SAME restart pass on every \
                  30s tick, not only the stale-lane pass, so an orphan the boot pass skipped or timed \
                  out on is re-surfaced without waiting for the next restart. The stale-lane pass \
@@ -4563,7 +4573,17 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  misread: a `KillOutcome::Failed` row keeps its claim released, its fence cleared, and \
                  NO STOP written, so it remains truthfully open and idempotently retryable. Boot \
                  therefore completes and reports it as `processes_kill_failed` (never as \
-                 `processes_reclaimed`); the periodic pass retries it. Fail-closed would permanently \
+                 `processes_reclaimed`); the periodic pass retries it. \
+                 The session stays held at every start in that signed-in session until the row has its STOP. \
+                 The startup log line \
+                 \"startup restart-resume outcome recorded against embedded SurrealDB\" and the JSON file \
+                 named by `HANDSHAKE_STARTUP_RECOVERY_REPORT_FILE` show the number of held sessions as \
+                 `sessions_held` and one text per session as `sessions_held_reasons`: the reason, \
+                 `waiting_for_reclaim` or `cannot_be_closed_automatically`, the number of open process rows, \
+                 and that this run does not resume the session. Both leave held sessions out of \
+                 `sessions_recovery_failed`; the stored \
+                 `kernel_restart_resume_report` row lists them in that field with the same text. \
+                 Fail-closed would permanently \
                  brick boot on non-Windows hosts, where the native reclaim adapter is unavailable and \
                  always returns Failed, and it cannot distinguish a correct refusal-to-kill (the \
                  pid-reuse identity fence) from a genuine reap failure. Store errors, surfacing \
@@ -4572,9 +4592,10 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  normal process-runtime composition; it composes the same process runtime from the \
                  one injected embedded store, runs one bounded restart-orphan reconcile pass, \
                  surfaces its report, drains reclaim and writer, and only then stops the embedded \
-                 store. Because that process is short-lived it usually records only the FIRST \
-                 dead-owner observation, so run it twice, or start the backend normally, to complete \
-                 the corroboration. \
+                 store. That process makes only the FIRST dead-owner observation. The observation is kept \
+                 in memory and ends with the process, so a second recovery-only run does not complete the \
+                 corroboration. Start the backend normally and leave it running until its periodic pass \
+                 makes the second observation, at least 30s after the first. \
                  The embedded-runtime loopback lease is NEVER released while this process is alive: \
                  draining the process runtime releases it only after embedded SurrealDB proves this instance \
                  owns zero open lifecycle rows, and the guard's Drop path always retains it (the OS \
