@@ -42635,5 +42635,22 @@
     ],
     "timers": "No running time is measured and no time limit judged while the PC is under other load. The six queue samples are taken again before the first step afterwards.",
     "ends": "Only when the Operator says so."
+  },
+  "host_lead_20261223_older_red_tests_examination": {
+    "recorded_at_utc": "2026-12-23T00:03:09.500684+00:00",
+    "refines": "host_lead_20261223_unlisted_tests_decision",
+    "examined_by": "af19d44964f4edc04, source and records only",
+    "spec_router": "Does not block: by the examiner red before MT-172 commit 099caa14, repaired in source by 62d9e786 (MT-158), the approved confirming run is still held by MT-158/159 (operator_specrouter_20261221). Shown to the final validator, because an MT-172 commit edited the test.",
+    "crash_recovery_e2e": "Five mt195 tests use an outdated bootstrap without the process ledger schema. By the examiner no planned test proves that committed data survives a hard kill, nor startup recovery by the real program. AC1 names durability: repair the fixture, run at least runtime_chaos.rs:444 and :613, preferably all five. The mt188 test lacks input.",
+    "embedded_model_surreal_ledger": "An identical START and STOP batch is refused on replay (from 34fb6f34; owner by record Operator/MT-013): OPEN QUESTION for the Operator list, the test is not weakened. The restart replay test there is outdated; the behaviour is in restart_resume_surreal_tests.",
+    "foreign_boot_recovery": "No planned test shows a second signed-in user an empty list. Source looks right and the function has no product caller. One small case is ordered. The left-out reason of model_lane_resource_scope_surreal_tests does not cover this point and is corrected.",
+    "candle": "f0b5ca07 changed streamed decoding for every Candle model and nothing has run since by the examiner's search. Tests without model weights go in; real weights stay a limit. The feature candle-runtime-engine is in the default features (local-inference-default)."
+  },
+  "host_lead_20261223_rule_every_test_of_a_planned_target": {
+    "recorded_at_utc": "2026-12-23T00:03:09.500684+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_5",
+    "finding": "By the host's script, targets that are built anyway hold more than 100 tests that are neither in plan.json nor extras.json, almost all without a recorded reason, among them 8 of model_lane_recovery_surreal_tests and 4 of mt172_security_negative_tests.",
+    "rule": "Every test of a planned target is either planned or listed with one reason: valid green run (head, log, no later change of the asserted behaviour), covered by a named planned test, missing input, child process helper, or another owner with an open record. Without such evidence it is planned.",
+    "ordered": "Classification by a7712e22; plan draft-6 by a668e1b8; patch 31 by af7b957f (crash fixture, foreign boot recovery, Candle mount)."
   }
 }
