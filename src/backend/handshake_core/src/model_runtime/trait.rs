@@ -28,6 +28,12 @@ pub trait ModelRuntime: Send + Sync {
 
     fn generate(&self, req: GenerateRequest) -> TokenStream;
 
+    /// The answer of the model in the complete text of one generation that ended normally. Only a
+    /// runtime whose stream is an event log, and not the answer itself, overrides this.
+    fn answer_from_output(&self, output: String) -> Result<String, ModelRuntimeError> {
+        Ok(output)
+    }
+
     async fn score(&self, id: ModelId, sequence: Vec<u32>) -> Result<Score, ModelRuntimeError>;
 
     async fn embed(&self, id: ModelId, text: &str) -> Result<Embedding, ModelRuntimeError>;

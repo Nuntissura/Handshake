@@ -7370,6 +7370,15 @@ impl SwarmCoordinator {
             let mut lease_ends = in_flight
                 .ok()
                 .and_then(|execution| routing_lease_end(&execution, &claim));
+            // Reads the answer at the end, when the session may already be gone.
+            let runtime = self
+                .inner
+                .registry
+                .lock()
+                .expect("registry poisoned")
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)
+                .map(|handle| Arc::clone(&handle.runtime));
             let mut stream = match self.generate_session_managed_generation(
                 instance_id,
                 spawn_generation,
@@ -7473,12 +7482,23 @@ impl SwarmCoordinator {
                     // A runtime can report a cancel or its own failure with a last token and a normal end of its
                     // stream. The text before it is cut off, so it is no output, whoever cancelled.
                     None => {
-                        let detail = match finish_reason {
-                            Some(crate::model_runtime::FinishReason::Cancelled) => "generation was cancelled",
-                            Some(crate::model_runtime::FinishReason::Error) => "generation ended with an error",
-                            _ => break,
+                        let ended = |detail: &str| {
+                            Err(crate::model_runtime::ModelRuntimeError::GenerateError(detail.into()))
                         };
-                        Err(crate::model_runtime::ModelRuntimeError::GenerateError(detail.into()))
+                        let answer = match (finish_reason, &runtime) {
+                            (Some(crate::model_runtime::FinishReason::Cancelled), _) => ended("generation was cancelled"),
+                            (Some(crate::model_runtime::FinishReason::Error), _) => ended("generation ended with an error"),
+                            // The stream of an official CLI can be its event log. Only the answer is stored.
+                            (_, Some(runtime)) => runtime.answer_from_output(std::mem::take(&mut output)),
+                            (_, None) => ended("the session was gone before its generation"),
+                        };
+                        match answer {
+                            Ok(answer) => {
+                                output = answer;
+                                break;
+                            }
+                            Err(error) => Err(error),
+                        }
                     }
                 };
                 match token {

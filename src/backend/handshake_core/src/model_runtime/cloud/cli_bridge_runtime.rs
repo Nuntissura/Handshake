@@ -42,7 +42,7 @@ use async_trait::async_trait;
 use futures::stream;
 use uuid::Uuid;
 
-use super::agent_activity::parse_line as parse_agent_line;
+use super::agent_activity::{parse_line as parse_agent_line, AgentActivity};
 use super::official_cli_bridge::{
     CliBridgeConfig, CliCancellationContext, CliInvocationContext, CliKind, CliOutputFormat,
     CliSubprocessSpawner, OfficialCliBridgeRuntime,
@@ -306,6 +306,92 @@ async fn emit_agent(recorder: &Option<Arc<dyn FlightRecorder>>, event: FlightRec
 /// run on. `RawText` => no structured capture (unchanged behaviour).
 fn is_json_stream_mode(format: CliOutputFormat) -> bool {
     matches!(format, CliOutputFormat::Json | CliOutputFormat::JsonStream)
+}
+
+/// The answer of the tool in its complete stdout: in a JSON mode its last message, in raw text mode
+/// the text itself. Tool results, thoughts, messages of subagents and the partial pieces that the full
+/// message repeats are no answer. Without an answer this is an error that does not contain the log.
+/// The Gemini CLI: `packages/core/src/output/types.ts` of its v0.74.1.
+fn cli_answer(
+    kind: CliKind,
+    format: CliOutputFormat,
+    stdout: String,
+) -> Result<String, ModelRuntimeError> {
+    if !is_json_stream_mode(format) {
+        return Ok(stdout);
+    }
+    let no_answer = |reason: &str| {
+        ModelRuntimeError::GenerateError(format!("the official CLI gave no answer: {reason}"))
+    };
+    if (kind, format) == (CliKind::GeminiCli, CliOutputFormat::Json) {
+        // One object over several lines.
+        let output: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+        return match output["response"].as_str() {
+            Some(response) if output["error"].is_null() && !response.trim().is_empty() => {
+                Ok(response.to_owned())
+            }
+            _ => Err(no_answer("its JSON output has no response or an error")),
+        };
+    }
+    let mut answer = String::new();
+    for line in stdout.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
+        let text: String = parse_agent_line(kind, line)
+            .into_iter()
+            .filter_map(|activity| match activity {
+                AgentActivity::Text { text } => Some(text),
+                _ => None,
+            })
+            .collect();
+        let message = match (kind, event["type"].as_str()) {
+            // The parser leaves this event out, but it repeats the last message, and with the output
+            // format `json` it is the only event.
+            (CliKind::ClaudeCode, Some("result")) => match event["result"].as_str() {
+                Some(result) if event["is_error"] != true && !result.trim().is_empty() => {
+                    result.to_owned()
+                }
+                _ => return Err(no_answer("its result is empty or an error")),
+            },
+            (CliKind::ClaudeCode, Some("assistant")) if event["parent_tool_use_id"].is_null() => {
+                text
+            }
+            (CliKind::ClaudeCode, _) => continue,
+            (CliKind::CodexCli, Some("turn.failed")) => {
+                return Err(no_answer("its turn failed"));
+            }
+            (CliKind::CodexCli, _) => text,
+            (CliKind::GeminiCli, Some("result")) if event["status"] == "error" => {
+                return Err(no_answer("its result is an error"));
+            }
+            // It sends the message only in pieces. A tool call ends a message, as in the format `json`.
+            (CliKind::GeminiCli, Some("message")) if event["role"] == "assistant" => {
+                answer.push_str(event["content"].as_str().unwrap_or_default());
+                continue;
+            }
+            (CliKind::GeminiCli, Some("tool_use")) => {
+                answer.clear();
+                continue;
+            }
+            (CliKind::GeminiCli, _) => continue,
+            // It is not known whether the program sends pieces or whole messages, so nothing is left out.
+            (CliKind::Other, _) => {
+                answer.push_str(&text);
+                continue;
+            }
+        };
+        if !message.trim().is_empty() {
+            answer = message;
+        }
+    }
+    if answer.trim().is_empty() {
+        return Err(no_answer(match kind {
+            CliKind::Other => {
+                "the form of the JSON output of this program is not known; set its output format to raw text"
+            }
+            _ => "its JSON output has no message",
+        }));
+    }
+    Ok(answer)
 }
 
 /// Parse a complete stdout line and emit one `FR-EVT-AGENT-*` event per parsed
@@ -976,6 +1062,14 @@ impl ModelRuntime for CliBridgeModelRuntime {
 
     fn generate(&self, req: GenerateRequest) -> TokenStream {
         self.streaming_generate(req)
+    }
+
+    fn answer_from_output(&self, output: String) -> Result<String, ModelRuntimeError> {
+        cli_answer(
+            self.config_template.cli_kind,
+            self.config_template.output_format,
+            output,
+        )
     }
 
     async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
@@ -1917,6 +2011,214 @@ mod tests {
             1,
             "one request_id across infer+agent: {req_ids:?}"
         );
+    }
+
+    /// What a routed stage stores for `events` of the tool.
+    fn answer_of(
+        cli_kind: CliKind,
+        output_format: CliOutputFormat,
+        events: &[serde_json::Value],
+    ) -> Result<String, String> {
+        let mut config = raw_good_config();
+        config.cli_kind = cli_kind;
+        config.output_format = output_format;
+        let runtime = CliBridgeModelRuntime::new(
+            Arc::new(FailingSpawner),
+            allowlisted_config(config, &["claude-sonnet"]),
+        );
+        let log: String = events.iter().map(|event| format!("{event}\n")).collect();
+        runtime
+            .answer_from_output(log)
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn mt172_the_answer_of_codex_is_its_last_message() {
+        let item = |id: &str, item: serde_json::Value| {
+            let mut event = serde_json::json!({"type": "item.completed", "item": item});
+            event["item"]["id"] = id.into();
+            event
+        };
+        let log = [
+            serde_json::json!({"type": "thread.started", "thread_id": "t"}),
+            serde_json::json!({"type": "turn.started"}),
+            item("0", serde_json::json!({"type": "reasoning", "text": "a thought"})),
+            item("1", serde_json::json!({"type": "agent_message", "text": "I read the file first."})),
+            item(
+                "2",
+                serde_json::json!({"type": "command_execution", "command": "type a.txt",
+                    "aggregated_output": "text of the file", "status": "completed"}),
+            ),
+            item("3", serde_json::json!({"type": "agent_message", "text": "line one\nline two"})),
+            serde_json::json!({"type": "turn.completed", "usage": {"input_tokens": 1}}),
+        ];
+        assert_eq!(
+            answer_of(CliKind::CodexCli, CliOutputFormat::JsonStream, &log),
+            Ok("line one\nline two".to_owned())
+        );
+        // The turn can still fail after a message.
+        let mut failed = log.to_vec();
+        *failed.last_mut().expect("the last event") =
+            serde_json::json!({"type": "turn.failed", "error": {"message": "limit"}});
+        let error = answer_of(CliKind::CodexCli, CliOutputFormat::JsonStream, &failed)
+            .expect_err("a failed turn has no answer");
+        assert!(error.contains("its turn failed"), "{error}");
+    }
+
+    /// A tool result, a subagent and the pieces of the message come before the answer.
+    #[test]
+    fn mt172_the_answer_of_claude_is_its_last_message() {
+        let assistant = |parent: serde_json::Value, block: serde_json::Value| {
+            serde_json::json!({"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [block]}})
+        };
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        let piece = |text: &str| {
+            serde_json::json!({"type": "stream_event", "event": {"type": "content_block_delta",
+                "delta": {"type": "text_delta", "text": text}}})
+        };
+        let result = serde_json::json!({"type": "result", "subtype": "success", "is_error": false,
+            "result": "the answer"});
+        let mut log = vec![
+            serde_json::json!({"type": "system", "subtype": "init", "session_id": "s"}),
+            assistant(
+                serde_json::Value::Null,
+                serde_json::json!({"type": "tool_use", "id": "toolu_1", "name": "Task", "input": {}}),
+            ),
+            serde_json::json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "text of the tool"}]}}),
+            piece("the "),
+            piece("answer"),
+            assistant(serde_json::Value::Null, text("the answer")),
+            assistant("toolu_1".into(), text("text of a subagent")),
+        ];
+        let answer = Ok("the answer".to_owned());
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log),
+            answer,
+            "without a result event"
+        );
+        log.push(result.clone());
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log),
+            answer
+        );
+        assert_eq!(
+            answer_of(CliKind::ClaudeCode, CliOutputFormat::Json, &[result]),
+            answer,
+            "the only event of the format json"
+        );
+        // A run that reached its limit, or whose result is empty, has a message, but no answer.
+        for result in [
+            serde_json::json!({"type": "result", "subtype": "error_max_turns", "is_error": false}),
+            serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}),
+            serde_json::json!({"type": "result", "subtype": "success", "is_error": true, "result": "limit"}),
+        ] {
+            *log.last_mut().expect("the last event") = result;
+            let error = answer_of(CliKind::ClaudeCode, CliOutputFormat::JsonStream, &log)
+                .expect_err("the earlier message is no answer");
+            assert!(error.contains("its result is empty or an error"), "{error}");
+        }
+    }
+
+    /// The samples follow `packages/core/src/output/types.ts` and `json-formatter.ts` of the Gemini CLI v0.74.1.
+    #[test]
+    fn mt172_the_answer_of_gemini_json_is_its_response() {
+        let answer_of_json = |output: serde_json::Value| {
+            let mut config = raw_good_config();
+            config.cli_kind = CliKind::GeminiCli;
+            config.output_format = CliOutputFormat::Json;
+            let runtime = CliBridgeModelRuntime::new(
+                Arc::new(FailingSpawner),
+                allowlisted_config(config, &["claude-sonnet"]),
+            );
+            // The CLI writes the object over several lines.
+            let output = serde_json::to_string_pretty(&output).expect("write the sample");
+            runtime.answer_from_output(output).map_err(|error| error.to_string())
+        };
+        let stats = serde_json::json!({"models": {}, "tools": {"totalCalls": 1}});
+        assert_eq!(
+            answer_of_json(serde_json::json!({
+                "session_id": "s", "response": "line one\nline two", "stats": stats.clone()})),
+            Ok("line one\nline two".to_owned())
+        );
+        let failure = serde_json::json!({"type": "FatalTurnLimitedError", "message": "LOG", "code": 53});
+        for output in [
+            serde_json::json!({"session_id": "s", "error": failure.clone()}),
+            serde_json::json!({"session_id": "s", "response": "cut off", "stats": stats, "error": failure}),
+            serde_json::json!({"session_id": "s", "response": ""}),
+        ] {
+            let error = answer_of_json(output).expect_err("no response, no answer");
+            assert!(error.contains("no response or an error"), "{error}");
+            assert!(!error.contains("LOG"), "{error}");
+        }
+    }
+
+    #[test]
+    fn mt172_the_answer_of_a_gemini_stream_is_its_last_message() {
+        let event = |mut event: serde_json::Value| {
+            event["timestamp"] = "2026-12-23T00:00:00.000Z".into();
+            event
+        };
+        let piece = |text: &str| {
+            event(serde_json::json!({
+                "type": "message", "role": "assistant", "content": text, "delta": true}))
+        };
+        let mut log = vec![
+            event(serde_json::json!({"type": "init", "session_id": "s", "model": "gemini"})),
+            event(serde_json::json!({"type": "message", "role": "user", "content": "the prompt"})),
+            piece("I read the file first."),
+            event(serde_json::json!({"type": "tool_use", "tool_name": "read_file", "tool_id": "1",
+                "parameters": {"path": "a.txt"}})),
+            event(serde_json::json!({"type": "tool_result", "tool_id": "1", "status": "success",
+                "output": "text of the file"})),
+            piece("the "),
+            piece("answer"),
+            event(serde_json::json!({"type": "result", "status": "success", "stats": {}})),
+        ];
+        assert_eq!(
+            answer_of(CliKind::GeminiCli, CliOutputFormat::JsonStream, &log),
+            Ok("the answer".to_owned())
+        );
+        *log.last_mut().expect("the last event") = event(serde_json::json!({
+            "type": "result", "status": "error", "error": {"type": "Error", "message": "LOG"}}));
+        let error = answer_of(CliKind::GeminiCli, CliOutputFormat::JsonStream, &log)
+            .expect_err("a failed run has no answer");
+        assert!(error.contains("its result is an error") && !error.contains("LOG"), "{error}");
+    }
+
+    #[test]
+    fn mt172_json_output_without_an_answer_is_an_error_without_the_log() {
+        let tool_result = serde_json::json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t", "content": "SECRET-LOG"}]}});
+        let command = serde_json::json!({"type": "item.completed", "item": {"id": "1",
+            "type": "command_execution", "command": "SECRET-LOG", "status": "completed"}});
+        for (kind, events) in [
+            (CliKind::ClaudeCode, vec![tool_result]),
+            (CliKind::CodexCli, vec![command]),
+            (CliKind::CodexCli, vec!["SECRET-LOG".into()]),
+            (CliKind::GeminiCli, vec![serde_json::json!({"text": "SECRET-LOG"})]),
+            (CliKind::Other, vec![serde_json::json!({"unknown": "SECRET-LOG"})]),
+            (CliKind::CodexCli, Vec::new()),
+        ] {
+            let error = answer_of(kind, CliOutputFormat::JsonStream, &events)
+                .expect_err("no message, no answer");
+            assert!(error.contains("gave no answer"), "{kind:?}: {error}");
+            let names_the_way_out = error.contains("set its output format to raw text");
+            assert_eq!(names_the_way_out, kind == CliKind::Other, "{kind:?}: {error}");
+            assert!(!error.contains("SECRET-LOG"), "{kind:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn mt172_raw_text_is_the_answer_unchanged() {
+        let runtime = CliBridgeModelRuntime::new(Arc::new(FailingSpawner), good_config());
+        for text in [" {\"type\":\"result\"}\n", ""] {
+            assert_eq!(
+                runtime.answer_from_output(text.to_owned()).expect("raw text"),
+                text
+            );
+        }
     }
 
     /// Operator Chat replays launched stdout into ModelLaneMessage rows and emits

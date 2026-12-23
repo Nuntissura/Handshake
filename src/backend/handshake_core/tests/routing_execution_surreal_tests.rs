@@ -2611,6 +2611,10 @@ mod stage_launch {
     use handshake_core::api::{account_scope::ProductLocalResourceScope, operator_chat};
     use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
     use handshake_core::model_runtime::catalog::ModelCatalog;
+    use handshake_core::model_runtime::cloud::{
+        AllowlistedCliBridgeConfig, CliBridgeConfig, CliBridgeModelRuntime, CliInvocationContext, CliInvocationReceipt,
+        CliKind, CliModelAllowlist, CliOutputFormat, CliSubprocessSpawner, OfficialCliBridgeError,
+    };
     use handshake_core::model_runtime::registry::RuntimeBinding as EngineBinding;
     use handshake_core::model_runtime::{
         BaseModelTag, CancellationToken, Embedding, FinishReason, GenerateRequest, GeneratedToken, KvCacheHandle,
@@ -2692,6 +2696,8 @@ mod stage_launch {
         hold_unload: std::sync::Mutex<Option<Hold>>,
         /// The output of an official CLI stage in place of [`CLI_OUTPUT`].
         cli_output: std::sync::Mutex<Option<&'static str>>,
+        /// The output of an official CLI stage is the event log of Codex.
+        cli_is_codex: AtomicBool,
         /// The prompt of every generation, in order.
         prompts: std::sync::Mutex<Vec<String>>,
     }
@@ -2797,6 +2803,7 @@ mod stage_launch {
             let mut runtime = LocalRuntime::new(loaded, self.end.clone(), self.probe.clone());
             if request.provider == Some(ProviderKind::OfficialCli) {
                 runtime.output = self.probe.cli_output.lock().expect("CLI output").unwrap_or(CLI_OUTPUT);
+                runtime.codex = self.probe.cli_is_codex.load(Ordering::SeqCst).then(codex_bridge);
             } else if let Some(output) = *self.probe.local_output.lock().expect("local output") {
                 runtime.output = output;
             }
@@ -2804,9 +2811,34 @@ mod stage_launch {
         }
     }
 
+    /// Starts no program: only the real reading of the answer is used.
+    struct NoProgram;
+
+    impl CliSubprocessSpawner for NoProgram {
+        fn spawn(&self, config: &CliBridgeConfig, _invocation: &CliInvocationContext, _model_name: &str,
+            _prompt: &str) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
+            Err(OfficialCliBridgeError::ExecutableNotFound(config.executable_path.clone()))
+        }
+    }
+
+    fn codex_bridge() -> CliBridgeModelRuntime {
+        let config = CliBridgeConfig {
+            cli_kind: CliKind::CodexCli,
+            executable_path: "codex".into(),
+            args_template: ["exec", "--json", "--model", "{model}", "{prompt}"].map(String::from).to_vec(),
+            output_format: CliOutputFormat::JsonStream,
+            env_vars: Default::default(),
+            working_dir: None,
+            timeout_seconds: 60,
+        };
+        let models = CliModelAllowlist::new(["a-codex-model".to_owned()]).expect("one model");
+        CliBridgeModelRuntime::new(Arc::new(NoProgram), AllowlistedCliBridgeConfig::new(config, models))
+    }
+
     struct LocalRuntime {
         loaded: ModelId,
         output: &'static str,
+        codex: Option<CliBridgeModelRuntime>,
         end: End,
         probe: Arc<Probe>,
         capabilities: ModelCapabilities,
@@ -2820,6 +2852,7 @@ mod stage_launch {
             Self {
                 loaded,
                 output: OUTPUT,
+                codex: None,
                 end,
                 probe,
                 capabilities: ModelCapabilities::default(),
@@ -2834,6 +2867,12 @@ mod stage_launch {
     impl ModelRuntime for LocalRuntime {
         async fn load(&mut self, _spec: LoadSpec) -> Result<ModelId, ModelRuntimeError> { Ok(ModelId::new_v7()) }
         async fn unload(&mut self, _id: ModelId) -> Result<(), ModelRuntimeError> { Ok(()) }
+        fn answer_from_output(&self, output: String) -> Result<String, ModelRuntimeError> {
+            match &self.codex {
+                Some(codex) => codex.answer_from_output(output),
+                None => Ok(output),
+            }
+        }
         fn generate(&self, request: GenerateRequest) -> TokenStream {
             if request.id != self.loaded {
                 let refused = ModelRuntimeError::GenerateError(format!("model {} is not loaded", request.id));
@@ -4966,8 +5005,8 @@ mod stage_launch {
 
     /// The review reads the candidate and answers with a verdict, which is stored as one artifact and one critique.
     ///
-    /// The in-process CLI session answers with the plain JSON text. This is not the form of a real Codex session:
-    /// the product takes its raw event log as the output today, an open condition that this test does not cover.
+    /// The in-process CLI session answers with the plain JSON text. For the event log of a Codex session see
+    /// [`a_cloud_review_of_codex_is_its_answer_and_not_its_event_log`].
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_plain_text_cloud_review_stores_its_verdict_and_completes_the_execution() {
         const CANDIDATE: &str = "local-candidate";
@@ -5001,6 +5040,45 @@ mod stage_launch {
         launch.assert_lanes(2, &[(launch.plan.lane_of(CANDIDATE), ModelLaneStatus::Completed, 0),
             (launch.plan.lane_of(REVIEW), ModelLaneStatus::Completed, 0)]).await;
         launch.finish().await;
+    }
+
+    /// Codex writes an event log. Its last message is the verdict; without a message the stage fails and nothing of
+    /// the log is stored.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cloud_review_of_codex_is_its_answer_and_not_its_event_log() {
+        const REVIEW: &str = "cloud-review";
+        const ANSWERED: &str = concat!(
+            r#"{"type":"thread.started","thread_id":"t"}"#, "\n",
+            r#"{"type":"item.completed","item":{"id":"0","type":"agent_message","text":"I read the candidate."}}"#, "\n",
+            r#"{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"LOG","status":"completed"}}"#, "\n",
+            r#"{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"{\"verdict\":\"accept\",\"review\":\"checked\"}"}}"#, "\n",
+            r#"{"type":"turn.completed","usage":{"input_tokens":1}}"#, "\n",
+        );
+        const SILENT: &str = concat!(
+            r#"{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"LOG","status":"completed"}}"#, "\n",
+            r#"{"type":"turn.completed","usage":{"input_tokens":1}}"#, "\n",
+        );
+        for (label, log, answered) in [("stage-review-codex", ANSWERED, true), ("stage-review-silent", SILENT, false)] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::CloudReview, End::AtOnce).await;
+            *launch.probe.cli_output.lock().expect("CLI output") = Some(log);
+            launch.probe.cli_is_codex.store(true, Ordering::SeqCst);
+            launch.first_wave().await;
+            let stored = launch.stored_messages_and_artifacts().await;
+            let batch = launch.dispatch("recover").await;
+            let review = &batch.execution.stages[REVIEW];
+            if answered {
+                assert_eq!(review.state, ModelLaneRoutingStageStateKind::Succeeded, "{:?}", review.detail);
+                assert_eq!(review.output_payload.as_ref().expect("review output")["typed_output"],
+                    json!({ "schema_id": "hsk.model_lane_cloud_review_verdict@1", "verdict": "accept", "review": "checked" }));
+            } else {
+                assert_eq!(review.state, ModelLaneRoutingStageStateKind::Failed, "{:?}", review.detail);
+                let detail = review.detail.as_deref().expect("failure detail");
+                assert!(detail.contains("gave no answer") && !detail.contains("LOG"), "{detail}");
+                assert!(review.output_ref.is_none() && review.output_payload.is_none(), "{review:?}");
+                assert_eq!(launch.stored_messages_and_artifacts().await, stored, "nothing of the log is stored");
+            }
+            launch.finish().await;
+        }
     }
 
     /// The cloud stage writes the plan and the local stage then gets it as its input. The in-process CLI session

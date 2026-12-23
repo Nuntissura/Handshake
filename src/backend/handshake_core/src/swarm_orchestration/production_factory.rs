@@ -2775,6 +2775,19 @@ impl<R: ModelRuntime + 'static> ModelRuntime for SharedRuntimeHandle<R> {
         }
     }
 
+    fn answer_from_output(
+        &self,
+        output: String,
+    ) -> Result<String, crate::model_runtime::ModelRuntimeError> {
+        match self.inner.try_lock() {
+            Ok(guard) => guard.answer_from_output(output),
+            Err(_) => Err(crate::model_runtime::ModelRuntimeError::GenerateError(
+                "swarm runtime instance is busy; the answer of its generation was not read"
+                    .to_string(),
+            )),
+        }
+    }
+
     async fn score(
         &self,
         id: ModelId,
@@ -3735,6 +3748,12 @@ pub(crate) mod tests {
         ) -> crate::model_runtime::TokenStream {
             Box::pin(futures::stream::iter(Vec::new()))
         }
+        fn answer_from_output(
+            &self,
+            output: String,
+        ) -> Result<String, crate::model_runtime::ModelRuntimeError> {
+            Ok(format!("the answer in {output}"))
+        }
         async fn score(
             &self,
             _id: ModelId,
@@ -3795,6 +3814,28 @@ pub(crate) mod tests {
         fn cancel(&self, token: CancellationToken) {
             token.cancel();
         }
+    }
+
+    /// The shared handle asks its runtime for the answer. A busy runtime is an error, not an empty answer.
+    #[tokio::test]
+    async fn mt172_a_shared_runtime_reads_the_answer_of_its_runtime() {
+        let inner = Arc::new(tokio::sync::Mutex::new(CountingRuntime {
+            unloaded: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }));
+        let shared = SharedRuntimeHandle {
+            inner: Arc::clone(&inner),
+            model_id: ModelId::new_v7(),
+        };
+        assert_eq!(
+            shared.answer_from_output("a log".to_owned()).expect("a free runtime"),
+            "the answer in a log"
+        );
+        let _busy = inner.lock().await;
+        let error = shared
+            .answer_from_output("a log".to_owned())
+            .expect_err("a busy runtime gives no answer")
+            .to_string();
+        assert!(error.contains("busy") && !error.contains("a log"), "{error}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
