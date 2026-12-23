@@ -64799,5 +64799,26 @@
     "point_on_the_specification": "R2-013 (c), fourth exception, says that nothing else is returned; the backend read also gives the id of the import row to the program, which uses it only as the address of a second read under the login of the person; the id reaches no list, no answer and no person",
     "decision_of_the_host_lead": "the patch stays; the specification v02.231 is NOT changed, because the Operator approved exactly that text; the point is named to the final validator, and the clarifying sentence is a proposal for the next version",
     "proposed_sentence": "For an imported report the id of its record MAY be used inside the program, only as the address under which the acting session itself then reads that report under its own table rule; it MUST NOT reach the list, an answer or a person."
+  },
+  "host_lead_20261223_a4_c1_last_part_of_the_clean_up": {
+    "recorded_at_utc": "2026-12-23T13:59:35.431134+00:00",
+    "patch": "r52/patches/A4-c1-the-list-of-cut-off-runs-says-why-a-lane-is-still-open.patch 59df40d29d0b4c1801146a878e814d364291c8583fa2954e56ce1a762f699ba9",
+    "by": "a3a61f433a76b1283",
+    "replayed_by_the_host_lead": "on 4bef4802010a187d31a38cac8b894d330575bfc8 gives 02b5848aeba0a5a4c537075f9f8d7edfe0bf5079; restore EQUAL, 0 wrong; no schema text; with 101-h1 behind it a65bf8ba06c1edaa6464f00d133e4ac55b0c3f1a",
+    "rights": "ACCEPT by af19d44964f4edc04 for exactly this file",
+    "code": "open, ac958711ea80ac78b",
+    "not_to_be_taken": "A4 08aa98eb",
+    "limits": [
+      "the word waiting is one flag for the sign-in, not for each lane",
+      "refused and no_write_right stand only in the log",
+      "200 lanes of a page are asked one after the other within 5 seconds, not measured"
+    ],
+    "for_MT_212": "the text of the pane, section 4 of the hand-back for design 5, with the reasons that do not appear yet and store_error, which has no sentence",
+    "not_in_core_check_7": "its list is closed; the compile command on the final head covers it"
+  },
+  "host_lead_20261223_a1_c2_accepted_by_both": {
+    "recorded_at_utc": "2026-12-23T13:59:35.431134+00:00",
+    "rights": "ACCEPT by af19d44964f4edc04: no moment with a weaker rule in a new store or in the upgrade statements",
+    "code": "ACCEPT by a6addd25ecae27ab8"
   }
 }
