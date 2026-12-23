@@ -1,4 +1,6 @@
 mod surreal_test_store_support;
+#[path = "swarm_outbox_surreal_tests.rs"]
+mod swarm_outbox;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
