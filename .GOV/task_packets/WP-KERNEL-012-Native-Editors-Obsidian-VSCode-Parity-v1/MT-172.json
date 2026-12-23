@@ -51181,5 +51181,39 @@
     "checked_by_host_lead": "hash, files; applies on the whole stack, tree 08bdf677bf46369bb4be70c2cdc5e04d3f357536",
     "open": "a2539380c15b9591e for the difference, af19d44964f4edc04 whole",
     "limit": "a lasting database error of one row looks like a passing fault, so it is tried every 30 seconds, at most 240 audit rows an hour; its text is logged once"
+  },
+  "host_lead_20261223_patches_124c_124d_126v2_115b_108bv2_received": {
+    "recorded_at_utc": "2026-12-23T05:49:10.403673+00:00",
+    "patches": {
+      "124c": "8195e9899864e527823229b8b32962eacb594fc754ebad132b7ede32f9ceb2ad",
+      "124d": "71c782e84b6b840e05309ff18d2580e046f015b31d08e6d886320fc06bb1b11f",
+      "126-v2 (on top of 126)": "bb021fa01f96823542b985021363b7267289e27a52f0ffcdeab5ab9eb681da62",
+      "115b": "66328561b4dac2952af7ec559e79f997c211e98bc9b5a6c41411e90e4238c57e",
+      "108b-v2": "80f1869cc92e0e9ded9bcf17edd5d080dff94523fc3848c80e45c766312b7dff"
+    },
+    "checked_by_host_lead": "hashes, files; the whole stack applies with the first 112a, tree 018f0653a51885c8886aa54cfec2366ffbe66da1, restore script EQUAL. The hash 5cda36bb of 124c in an earlier report is an earlier state and void.",
+    "state": "written, in review; nothing compiled or run"
+  },
+  "host_lead_20261223_decision_115b_unknown_job": {
+    "recorded_at_utc": "2026-12-23T05:49:10.403673+00:00",
+    "decision": "115b-v2 ordered. 98efa4d0 also refused a workspace creation marked as made by an AI when the job is unknown or belongs to another workflow (write_context_from_headers). The patch checks only that both ids are there. The state of the route holds the store that can read the job, so the check comes back.",
+    "accepted": "when the profile read fails as a whole, a GenieX model keeps ready with the note engine_profiles_unavailable, because its profile is then unknown, not missing"
+  },
+  "host_lead_20261223_limits_of_the_kill_repairs": {
+    "recorded_at_utc": "2026-12-23T05:49:10.403673+00:00",
+    "limits": [
+      "Podman with exit code -1: the removal by force sends SIGKILL through the OCI runtime and does not wait; 98efa4d0 took -1 for an end without any kill",
+      "a crash of the backend during a kill of such a container leaves the row open until the container is removed",
+      "a kill can last longer than the 5 seconds of the teardown; that is an error and the reclaim tries again",
+      "a gVisor program whose wsl.exe is dropped while it starts could appear after the search",
+      "after a restart kill refuses a gVisor handle and a handle with one VM for each exec; the restart clean-up ends them",
+      "the committed memory of a dropped exec is released only by the kill of its handle"
+    ],
+    "needs_a_live_run": [
+      "SIGKILL of runsc ends its helpers",
+      "no WSL relay process names the sandbox",
+      "the real duration of a kill",
+      "the answers of Docker and Podman"
+    ]
   }
 }
