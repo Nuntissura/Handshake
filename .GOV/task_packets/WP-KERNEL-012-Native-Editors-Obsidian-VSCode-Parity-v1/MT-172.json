@@ -63003,5 +63003,23 @@
     "condition": "both patches in the same step, because the fixtures stored an empty authority before",
     "small": "the cancellation in the test sets no reason while the product always does; corrected only if the file is touched again",
     "probe_21b_reader": "a6addd25ecae27ab8 in place of af19d44964f4edc04"
+  },
+  "host_lead_20261223_n4_rights_condition": {
+    "recorded_at_utc": "2026-12-23T13:01:34.278637+00:00",
+    "reviewer": "af19d44964f4edc04, reading only",
+    "verdict": "accept with one condition",
+    "fault": "fn::wp012_routing_ack_fence never compares the observed waiting stage with the stored one, so a made-up attempt receipt lets a login skip or swap the request of an operator stage; the validator stage stays refused",
+    "decision": "N4 schema version 2 with this one check, by a2539380c15b9591e; second look by af19d44964f4edc04 and a6addd25ecae27ab8 on the changed function",
+    "proof": "two cases in probe 23, no new Rust test"
+  },
+  "host_lead_20261223_validator_n1_written": {
+    "recorded_at_utc": "2026-12-23T13:01:34.278637+00:00",
+    "patch": "n1-the-owner-approves-a-chat-message-over-the-api.patch, 605b85551c35308dcfd3c611ca73a3dcb0e836b44a5d8f99d99e022981b55c9b, author a672583dc5aa3fd19",
+    "state": "in review, not compiled, not run",
+    "limits": [
+      "the source is a captured chat message with its whole text",
+      "a stage with an API key is refused",
+      "an approval alone starts nothing until N8"
+    ]
   }
 }
