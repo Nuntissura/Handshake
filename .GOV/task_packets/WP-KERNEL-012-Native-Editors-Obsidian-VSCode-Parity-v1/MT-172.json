@@ -49581,5 +49581,21 @@
       "a6b0cac3c7533c6be"
     ],
     "open_question": "a denial is unique per lane name and login, not per run; what a refusal of the same lane name in a second run does, and what 98efa4d0 did, is asked of the author"
+  },
+  "host_lead_20261223_design_101_98_first_review": {
+    "recorded_at_utc": "2026-12-23T04:53:38.467627+00:00",
+    "refines": "host_lead_20261223_design_101_98_received",
+    "by": "a6b0cac3c7533c6be, source reading of the questions; the design file itself was not yet inspected",
+    "corrections": [
+      "The import of a crash record and the reattachment after a restart could not succeed at 98efa4d0 either: the start stores palmistry_watcher, the check looks for palmistry-watcher. They block through the contract (picotask_plan/items/11) and not as lost behaviour. Lost are the start with its durable START and active slot, and with it the signing of Argus receipts and the observation route.",
+      "The old route would not start a lasting second watcher with the program that is shipped today; that program refuses the old arguments and the start fails. The route stays unusable, the reason in the design was wrong.",
+      "The one mounted route, for Argus receipts, cannot succeed today."
+    ],
+    "stands": [
+      "registration of a watcher is missing",
+      "nothing useful can be repaired inside the paths of MT-172 without a new right for a later sign-in"
+    ],
+    "point_98": "Does not depend on the watcher and can be decided apart from it. Option A is valid only as an explicit decision of the Operator, because the clean-up at start ran at 98efa4d0 (commands/swarm_runtime.rs). Option B needs a defined right for exactly this clean-up, and list_uncredentialed_session_cleanup_receipts would also have to change.",
+    "open": "review of a7712e22ec5e7484e; answer of the Operator on the scope"
   }
 }
