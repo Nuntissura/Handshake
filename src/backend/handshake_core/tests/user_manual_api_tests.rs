@@ -40,7 +40,7 @@ use handshake_core::user_manual::registry::{
 use handshake_core::user_manual::seed::{ensure_seeded, seed_corpus, QUICKSTART_AREAS};
 use handshake_core::user_manual::store::UserManualStore;
 use handshake_core::user_manual::USER_MANUAL_VERSION;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -3363,9 +3363,75 @@ impl CloudAccessProvider for RefusingCloudAccess {
     }
 }
 
+/// The two job routes that read the job of their path before anything else, each with a request
+/// for a job id that nobody has. Their handlers refuse it before they look at a workspace, start a
+/// workflow or store a consent.
+fn unknown_job_request(surface: &SurfaceDescriptor) -> Option<(String, Value)> {
+    let body = match surface.surface_id {
+        "jobs.resume" => json!({}),
+        "jobs.cloud_escalation.consent" => {
+            json!({"request_id": "manual-probe", "approved": true, "user_id": "manual-probe"})
+        }
+        _ => return None,
+    };
+    let path = surface
+        .route
+        .replace(":id", &uuid::Uuid::now_v7().to_string());
+    Some((path, body))
+}
+
+/// Sends `body` as the signed-in owner and expects the constant refusal of an unknown resource.
+async fn assert_refused_by_the_handler(http: &reqwest::Client, url: &str, body: &Value) {
+    let response = http
+        .post(url)
+        .json(body)
+        .send()
+        .await
+        .unwrap_or_else(|err| panic!("refusal probe {url} failed to send: {err}"));
+    let status = response.status();
+    let answer = response.text().await.unwrap_or_default();
+    assert_eq!(status, reqwest::StatusCode::FORBIDDEN, "{url}: {answer}");
+    let answer: Value = serde_json::from_str(&answer)
+        .unwrap_or_else(|err| panic!("{url} answered no JSON ({err}): {answer}"));
+    assert_eq!(
+        answer,
+        json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        "{url}"
+    );
+}
+
+/// The stored jobs, workflow runs, workflow steps and process starts.
+async fn job_and_process_rows(db: &SurrealDatabase) -> Vec<i64> {
+    let rows = db
+        .storage()
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<i64, ()>(
+                        "RETURN [
+                            array::len(SELECT VALUE id FROM ai_jobs),
+                            array::len(SELECT VALUE id FROM workflow_runs),
+                            array::len(SELECT VALUE id FROM workflow_node_executions),
+                            array::len(SELECT VALUE id FROM kernel_process_lifecycle)
+                        ];",
+                        (),
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("count the job and process rows");
+    assert_eq!(rows.len(), 4);
+    rows
+}
+
 /// Surfaces whose handler can touch a credential vault, a process, a model or
-/// the network. They are proven from their mounted route definition only.
+/// the network. They are proven from their mounted route definition only, except
+/// the two of [`unknown_job_request`], whose handlers refuse an unknown job first.
 fn is_definition_only(surface: &SurfaceDescriptor) -> bool {
+    if unknown_job_request(surface).is_some() {
+        return false;
+    }
     matches!(
         surface.group,
         SurfaceGroup::ModelAccess
@@ -3389,6 +3455,10 @@ fn is_definition_only(surface: &SurfaceDescriptor) -> bool {
 /// Definition-only surfaces get a request with a method no route registers:
 /// axum answers 405 and lists the registered methods in `Allow` without running
 /// a handler.
+///
+/// Resuming a job and answering its consent question run their handlers with an
+/// unknown job id, and creating a job runs its handler with an unknown workspace.
+/// All three are refused, and no job, workflow or process row appears.
 #[tokio::test]
 async fn mtdoc_every_registry_surface_exists_on_the_real_router() {
     with_manual_store(|backend| {
@@ -3425,7 +3495,22 @@ async fn mtdoc_every_registry_surface_exists_on_the_real_router_proof(backend: &
 
     let unregistered = reqwest::Method::from_bytes(b"HSKPROBE").expect("extension method");
     let mut definition_only = 0usize;
+    let mut refused_by_handler = 0usize;
+    let rows_before = job_and_process_rows(&backend.db).await;
+    // The session of these requests is valid, so a refusal below is about the job or workspace.
+    let jobs = http
+        .get(format!("{base}/jobs"))
+        .send()
+        .await
+        .expect("list the jobs of the owner");
+    assert_eq!(jobs.status(), reqwest::StatusCode::OK);
     for surface in wp009_surface_registry() {
+        if let Some((path, body)) = unknown_job_request(surface) {
+            assert_eq!(surface.method, "POST", "{}", surface.route);
+            assert_refused_by_the_handler(&http, &format!("{base}{path}"), &body).await;
+            refused_by_handler += 1;
+            continue;
+        }
         let path = probe_path(surface.route);
         let url = format!("{base}{path}");
         if is_definition_only(surface) {
@@ -3489,9 +3574,28 @@ async fn mtdoc_every_registry_surface_exists_on_the_real_router_proof(backend: &
             );
         }
     }
+    assert_refused_by_the_handler(
+        &http,
+        &format!("{base}/jobs"),
+        &json!({
+            "job_kind": "doc_summarize",
+            "protocol_id": "protocol-default",
+            "workspace_id": uuid::Uuid::now_v7().to_string(),
+        }),
+    )
+    .await;
     assert!(
         definition_only > 0,
         "the credential, process and model surfaces must be covered"
+    );
+    assert_eq!(
+        refused_by_handler, 2,
+        "resuming a job and answering its consent question must reach their handlers"
+    );
+    assert_eq!(
+        job_and_process_rows(&backend.db).await,
+        rows_before,
+        "a refused job request must start and store nothing"
     );
     assert_eq!(
         cloud_access.calls.load(Ordering::SeqCst),
