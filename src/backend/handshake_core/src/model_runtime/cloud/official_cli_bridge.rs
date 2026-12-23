@@ -148,6 +148,16 @@ pub enum OfficialCliBridgeError {
         timeout_seconds: u64,
         partial_stdout: String,
     },
+    /// The program ended, but only the first `limit_bytes` of its answer were kept.
+    #[error(
+        "official CLI answer is larger than {limit_bytes} bytes; the cut answer is not a result{}",
+        stderr_note(.stderr_discarded)
+    )]
+    AnswerTooLarge {
+        limit_bytes: usize,
+        exit_code: Option<i32>,
+        stderr_discarded: bool,
+    },
     #[error(
         "ProcessOwnershipLedger registration failed for the CLI bridge subprocess (pid {pid}): \
          {reason}; the subprocess was killed to avoid leaving an unattributed process"
@@ -157,6 +167,14 @@ pub enum OfficialCliBridgeError {
         "ProcessOwnershipLedger authority unavailable before CLI bridge subprocess spawn: {reason}; no subprocess was started"
     )]
     LedgerPreflight { reason: String },
+}
+
+fn stderr_note(discarded: &bool) -> &'static str {
+    if *discarded {
+        "; provider stderr was discarded"
+    } else {
+        ""
+    }
 }
 
 /// Attribution and recovery identity for one concrete CLI invocation. This is
@@ -289,7 +307,8 @@ pub trait CliSubprocessSpawner: Send + Sync {
     /// addition to live chunk fan-out it consults the concrete cancellation set
     /// between reads and, when it observes a set cancellation, kills the child
     /// subprocess and returns a receipt with `cancelled = true` rather than
-    /// running the CLI to completion. This is what lets the swarm
+    /// running the CLI to completion. The stdout of a cancelled receipt is never a
+    /// whole answer and can be cut at the capture limit. This is what lets the swarm
     /// `CliBridgeModelRuntime` honour the request/runtime `CancellationToken`
     /// by actually killing the backing process (poll-based token — see
     /// [`crate::model_runtime::CancellationToken`]).
@@ -2080,6 +2099,8 @@ fn handoff_foreground_watch(
 /// the child lifecycle remains open for authoritative reconciliation.
 struct StreamingPipeReader {
     cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// Set when the capture limit dropped bytes.
+    truncated: Arc<std::sync::atomic::AtomicBool>,
     worker: Option<thread::JoinHandle<Zeroizing<Vec<u8>>>>,
 }
 
@@ -2090,6 +2111,8 @@ impl StreamingPipeReader {
     ) -> Self {
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
+        let truncated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_truncated = Arc::clone(&truncated);
         let worker = thread::spawn(move || {
             // Wipe both worker-owned buffers on every exit path. If bounded
             // cleanup detaches this JoinHandle, the thread retains these
@@ -2106,7 +2129,9 @@ impl StreamingPipeReader {
                     Ok(count) => {
                         let forwarded =
                             count.min(MAX_CLI_CAPTURE_BYTES.saturating_sub(bytes.len()));
-                        append_capped(&mut bytes, &buffer[..count]);
+                        if append_capped(&mut bytes, &buffer[..count]) {
+                            worker_truncated.store(true, std::sync::atomic::Ordering::Release);
+                        }
                         if forwarded > 0 {
                             if let Some(sender) = chunk_sender.as_ref() {
                                 if sender
@@ -2126,6 +2151,7 @@ impl StreamingPipeReader {
         });
         Self {
             cancel,
+            truncated,
             worker: Some(worker),
         }
     }
@@ -2148,6 +2174,7 @@ impl StreamingPipeReader {
                 return PipeReaderFinish {
                     bytes: Zeroizing::new(Vec::new()),
                     completed: false,
+                    truncated: false,
                 };
             };
             thread::sleep(remaining.min(Duration::from_millis(5)));
@@ -2156,10 +2183,12 @@ impl StreamingPipeReader {
             Ok(bytes) => PipeReaderFinish {
                 bytes,
                 completed: true,
+                truncated: self.truncated.load(std::sync::atomic::Ordering::Acquire),
             },
             Err(_) => PipeReaderFinish {
                 bytes: Zeroizing::new(Vec::new()),
                 completed: false,
+                truncated: false,
             },
         }
     }
@@ -2174,6 +2203,7 @@ impl Drop for StreamingPipeReader {
 struct PipeReaderFinish {
     bytes: Zeroizing<Vec<u8>>,
     completed: bool,
+    truncated: bool,
 }
 
 impl Default for PipeReaderFinish {
@@ -2181,6 +2211,7 @@ impl Default for PipeReaderFinish {
         Self {
             bytes: Zeroizing::new(Vec::new()),
             completed: false,
+            truncated: false,
         }
     }
 }
@@ -2194,6 +2225,20 @@ struct StreamingPipeReadersFinish {
     stdout: Zeroizing<Vec<u8>>,
     stderr: Zeroizing<Vec<u8>>,
     completed: bool,
+    stdout_truncated: bool,
+}
+
+impl StreamingPipeReadersFinish {
+    /// Every path that ends without a cancel asks this before it hands out stdout: a cut answer is
+    /// never a result.
+    fn cut_answer(&self, exit_code: Option<i32>) -> Option<OfficialCliBridgeError> {
+        self.stdout_truncated
+            .then(|| OfficialCliBridgeError::AnswerTooLarge {
+                limit_bytes: MAX_CLI_CAPTURE_BYTES,
+                exit_code,
+                stderr_discarded: !self.stderr.is_empty(),
+            })
+    }
 }
 
 impl StreamingPipeReaders {
@@ -2218,6 +2263,7 @@ impl StreamingPipeReaders {
             .unwrap_or(PipeReaderFinish {
                 bytes: Zeroizing::new(Vec::new()),
                 completed: true,
+                truncated: false,
             });
         let stderr = self
             .stderr
@@ -2226,11 +2272,13 @@ impl StreamingPipeReaders {
             .unwrap_or(PipeReaderFinish {
                 bytes: Zeroizing::new(Vec::new()),
                 completed: true,
+                truncated: false,
             });
         StreamingPipeReadersFinish {
             stdout: stdout.bytes,
             stderr: stderr.bytes,
             completed: stdout.completed && stderr.completed,
+            stdout_truncated: stdout.truncated,
         }
     }
 }
@@ -2270,9 +2318,11 @@ fn drain_streaming_pipe(
     stream.map(|stream| StreamingPipeReader::spawn(stream, chunk_sender))
 }
 
-fn append_capped(target: &mut Vec<u8>, bytes: &[u8]) {
+/// Returns whether the limit dropped bytes.
+fn append_capped(target: &mut Vec<u8>, bytes: &[u8]) -> bool {
     let remaining = MAX_CLI_CAPTURE_BYTES.saturating_sub(target.len());
     target.extend_from_slice(&bytes[..bytes.len().min(remaining)]);
+    bytes.len() > remaining
 }
 
 fn deliver_cli_chunk(
@@ -2886,7 +2936,12 @@ impl LiveCliSpawner {
                 "official_cli_auth_status_nonzero_exit"
             },
         );
+        let cut_answer = output.cut_answer(exit_status.code());
         output.stderr.zeroize();
+        if let Some(error) = cut_answer {
+            output.stdout.zeroize();
+            return Err(error);
+        }
         output.stdout.truncate(output_limit);
         Ok(AuxiliaryCliCommandOutput {
             success: exit_status.success(),
@@ -3717,6 +3772,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
                 exit_code: exit_status.code(),
             });
         }
+        let cut_answer = output.cut_answer(exit_status.code());
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let mut stderr = output.stderr;
         let exit_code = exit_status.code();
@@ -3741,6 +3797,9 @@ impl CliSubprocessSpawner for LiveCliSpawner {
             });
         }
         stderr.zeroize();
+        if let Some(error) = cut_answer {
+            return Err(error);
+        }
 
         Ok(CliInvocationReceipt {
             model_id: ModelId::new_v7(),
@@ -3902,6 +3961,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
                 exit_code: exit_status.code(),
             });
         }
+        let cut_answer = output.cut_answer(exit_status.code());
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let mut stderr = output.stderr;
         let exit_code = exit_status.code();
@@ -3921,6 +3981,9 @@ impl CliSubprocessSpawner for LiveCliSpawner {
 
         stderr.zeroize();
         child.record_stop(exit_code, "official_cli_bridge_exit");
+        if let Some(error) = cut_answer {
+            return Err(error);
+        }
         Ok(CliInvocationReceipt {
             model_id: ModelId::new_v7(),
             stdout,
@@ -4018,6 +4081,14 @@ impl CliSubprocessSpawner for LiveCliSpawner {
                         exit_code: None,
                     });
                 }
+                if output.stdout_truncated {
+                    tracing::warn!(
+                        target: "handshake_core::official_cli_bridge",
+                        pid,
+                        limit_bytes = MAX_CLI_CAPTURE_BYTES,
+                        "the answer of a cancelled CLI call was cut at the capture limit"
+                    );
+                }
                 return Ok(CliInvocationReceipt {
                     model_id: ModelId::new_v7(),
                     stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -4109,6 +4180,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
                 exit_code: exit_status.code(),
             });
         }
+        let cut_answer = output.cut_answer(exit_status.code());
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let mut stderr = output.stderr;
         let exit_code = exit_status.code();
@@ -4128,6 +4200,9 @@ impl CliSubprocessSpawner for LiveCliSpawner {
 
         stderr.zeroize();
         child.record_stop(exit_code, "official_cli_bridge_exit");
+        if let Some(error) = cut_answer {
+            return Err(error);
+        }
         Ok(CliInvocationReceipt {
             model_id: ModelId::new_v7(),
             stdout,
@@ -5099,6 +5174,271 @@ mod tests {
             .invoke(handle.model_id, "hello", &test_invocation())
             .expect_err("spawner returned failure");
         assert!(matches!(err, OfficialCliBridgeError::SpawnFailed { .. }));
+    }
+
+    /// A child that writes `answer_bytes` and then ends, or waits for `cancel_at_end`.
+    #[cfg(windows)]
+    struct AnswerOfSize {
+        answer_bytes: u64,
+        stderr: &'static [u8],
+        cancel_at_end: Option<crate::model_runtime::CancellationToken>,
+        native: HandshakeNativeSandboxAdapter,
+    }
+
+    #[cfg(windows)]
+    struct AnswerPipe {
+        rest: std::io::Take<std::io::Repeat>,
+        ended: Arc<std::sync::atomic::AtomicBool>,
+        cancel_at_end: Option<crate::model_runtime::CancellationToken>,
+    }
+
+    #[cfg(windows)]
+    impl std::io::Read for AnswerPipe {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.rest.read(buffer)?;
+            if count == 0 {
+                match &self.cancel_at_end {
+                    Some(cancel) => cancel.cancel(),
+                    None => self.ended.store(true, std::sync::atomic::Ordering::Release),
+                }
+            }
+            Ok(count)
+        }
+    }
+
+    #[cfg(windows)]
+    struct AnsweringProcess {
+        stdout: Option<AnswerPipe>,
+        stderr: &'static [u8],
+        ended: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[cfg(windows)]
+    impl AttachedSandboxProcess for AnsweringProcess {
+        /// The bridge reads the creation time of this pid. Nothing here ends a real process.
+        fn pid(&self) -> u32 {
+            std::process::id()
+        }
+
+        fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            self.stdout.take().map(|pipe| Box::new(pipe) as _)
+        }
+
+        fn take_stderr(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            Some(Box::new(self.stderr))
+        }
+
+        fn try_wait(&mut self) -> Result<Option<ExitStatus>, SandboxAdapterError> {
+            let ended = self.ended.load(std::sync::atomic::Ordering::Acquire);
+            Ok(ended.then(ExitStatus::default))
+        }
+
+        fn wait(&mut self) -> Result<ExitStatus, SandboxAdapterError> {
+            Ok(ExitStatus::default())
+        }
+
+        fn terminate_tree_and_wait(&mut self) -> Result<ExitStatus, SandboxAdapterError> {
+            Ok(ExitStatus::default())
+        }
+    }
+
+    #[cfg(windows)]
+    #[async_trait::async_trait]
+    impl SandboxAdapter for AnswerOfSize {
+        async fn spawn(
+            &self,
+            spec: crate::sandbox::ProcessSpec,
+        ) -> Result<crate::sandbox::ProcessHandle, SandboxAdapterError> {
+            self.native.spawn(spec).await
+        }
+
+        async fn exec(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+            cmd: crate::sandbox::Command,
+        ) -> Result<crate::sandbox::ExecResult, SandboxAdapterError> {
+            self.native.exec(handle, cmd).await
+        }
+
+        async fn fs_bind(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+            host_path: PathBuf,
+            guest_path: PathBuf,
+            mode: BindMode,
+        ) -> Result<(), SandboxAdapterError> {
+            self.native.fs_bind(handle, host_path, guest_path, mode).await
+        }
+
+        async fn net_policy(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+            policy: NetPolicy,
+        ) -> Result<(), SandboxAdapterError> {
+            self.native.net_policy(handle, policy).await
+        }
+
+        async fn kill(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+            signal: crate::sandbox::Signal,
+        ) -> Result<(), SandboxAdapterError> {
+            self.native.kill(handle, signal).await
+        }
+
+        async fn status(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<crate::sandbox::ProcessStatus, SandboxAdapterError> {
+            self.native.status(handle).await
+        }
+
+        async fn exit_code(
+            &self,
+            handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<Option<i32>, SandboxAdapterError> {
+            self.native.exit_code(handle).await
+        }
+
+        async fn spawn_attached_owned_with_stdio(
+            &self,
+            _spec: AttachedProcessSpec,
+            _stdio: AttachedStdioContract,
+            _cancel: crate::model_runtime::CancellationToken,
+            _deadline: Instant,
+        ) -> Result<Box<dyn AttachedSandboxProcess>, OwnedAttachedSpawnError> {
+            let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            Ok(Box::new(AnsweringProcess {
+                stdout: Some(AnswerPipe {
+                    rest: std::io::repeat(b'a').take(self.answer_bytes),
+                    ended: Arc::clone(&ended),
+                    cancel_at_end: self.cancel_at_end.clone(),
+                }),
+                stderr: self.stderr,
+                ended,
+            }))
+        }
+
+        fn validate_attached_network_mode(
+            &self,
+            mode: AttachedNetworkMode,
+        ) -> Result<(), SandboxAdapterError> {
+            self.native.validate_attached_network_mode(mode)
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            self.native.capabilities()
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_answer_above_the_capture_limit_is_an_error_unless_the_call_was_cancelled() {
+        let limit = MAX_CLI_CAPTURE_BYTES as u64;
+        // Only the registered program file is real; the sandbox above starts nothing.
+        let config = CliBridgeConfig {
+            timeout_seconds: 60,
+            ..timeout_config()
+        };
+        let (ledger, drain) = test_ledger();
+        let _pump = crate::process_ledger::PumpedProcessLedgerDrain::start(drain);
+        let spawner = |answer_bytes, stderr, cancel_at_end| {
+            let mut registry =
+                SandboxAdapterRegistry::new(AdapterId::new(HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID));
+            registry.register(Arc::new(AnswerOfSize {
+                answer_bytes,
+                stderr,
+                cancel_at_end,
+                native: HandshakeNativeSandboxAdapter::new(),
+            }));
+            let spawner = LiveCliSpawner::new(Arc::clone(&ledger), Arc::new(registry));
+            spawner.pin_config(&config).expect("pin program file");
+            spawner
+        };
+        let invocation = test_invocation();
+        let not_cancelled = CliCancellationContext::new(Vec::new());
+        let cancel = crate::model_runtime::CancellationToken::new();
+        let cancelled_at_end = CliCancellationContext::new(vec![cancel.clone()]);
+        // Room for every chunk: this test is not about a slow receiver.
+        let (chunks, _receiver) = tokio::sync::mpsc::channel(8 * 1024);
+
+        let whole = spawner(limit, b"", None)
+            .spawn(&config, &invocation, "model", "1")
+            .expect("an answer of exactly the limit is whole");
+        assert_eq!(whole.stdout.len() as u64, limit);
+
+        let too_large = || spawner(limit + 1, b"stderr-canary", None);
+        let auxiliary = too_large()
+            .run_auxiliary_fixed_command(
+                &config,
+                &["status"],
+                Duration::from_secs(60),
+                &invocation,
+                64 * 1024,
+            )
+            .map(|_| "a result");
+        let cut = [
+            ("spawn", too_large().spawn(&config, &invocation, "model", "1"), Some(0)),
+            (
+                "streaming",
+                too_large().spawn_streaming(&config, &invocation, "model", "1", &chunks),
+                Some(0),
+            ),
+            (
+                "cancellable",
+                too_large().spawn_streaming_cancellable(
+                    &config,
+                    &invocation,
+                    "model",
+                    "1",
+                    &chunks,
+                    &not_cancelled,
+                ),
+                Some(0),
+            ),
+        ];
+        for (path, result, expected_exit) in cut {
+            assert_eq!(terminal_capture_exit_code(&result), -1, "{path}");
+            let error = result.expect_err(path);
+            assert!(
+                matches!(
+                    &error,
+                    OfficialCliBridgeError::AnswerTooLarge {
+                        limit_bytes: MAX_CLI_CAPTURE_BYTES,
+                        exit_code,
+                        stderr_discarded: true,
+                    } if *exit_code == expected_exit
+                ),
+                "{path}: {error:?}"
+            );
+            let text = error.to_string();
+            assert!(text.contains("provider stderr was discarded"), "{path}: {text}");
+            assert!(!text.contains("stderr-canary"), "{path}: {text}");
+        }
+        assert!(
+            matches!(auxiliary, Err(OfficialCliBridgeError::AnswerTooLarge { .. })),
+            "{auxiliary:?}"
+        );
+
+        let cancelled = spawner(limit + 1, b"stderr-canary", Some(cancel))
+            .spawn_streaming_cancellable(
+                &config,
+                &invocation,
+                "model",
+                "1",
+                &chunks,
+                &cancelled_at_end,
+            )
+            .expect("a cancelled call keeps its cancelled receipt");
+        assert!(cancelled.cancelled);
+        assert_eq!(cancelled.exit_code, None);
+        assert_eq!(cancelled.stdout.len() as u64, limit);
+
+        let without_stderr = spawner(limit + 1, b"", None)
+            .spawn(&config, &invocation, "model", "1")
+            .expect_err("cut answer")
+            .to_string();
+        assert!(!without_stderr.contains("stderr"), "{without_stderr}");
     }
 
     #[test]
