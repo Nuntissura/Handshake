@@ -3125,7 +3125,8 @@ mod cross_account_append {
     use serde_json::Value;
     use handshake_core::backend_runtime::{RuntimeConsumer, RuntimeHandle, RuntimeOptions};
     use handshake_core::storage::{ControlPlaneStorageConfig, ControlPlaneStorageMode};
-    use handshake_core::storage::surreal::resource_authority::ResourceKind;
+    use handshake_core::storage::surreal::resource_authority::{ProvisionedIdentity, ResourceGrantSpec, ResourceKind};
+    use handshake_core::storage::surreal::TableSelector;
 
     type CaseResult<T> = Result<T, String>;
     type PanicPayload = Box<dyn std::any::Any + Send>;
@@ -3323,6 +3324,85 @@ mod cross_account_append {
             Ok(())
         }
 
+        /// How many rows of `protected_resources` and of `resource_grants` belong to the Member account. The rows of
+        /// the owner must be found the same way, so that a count of nought means something.
+        async fn member_access_rows(&self, inspector: &SurrealTestInspector, tables: &[TableSelector; 2],
+            owner: &Session, member: &Session) -> CaseResult<[usize; 2]> {
+            let mut counts = [0; 2];
+            for (count, (table, account)) in counts.iter_mut().zip(tables.iter().zip(["owner_account_id", "account_id"])) {
+                let account = table.field(account).map_err(|e| e.to_string())?;
+                let rows = inspector.project(table, &[account.clone()], RowFilter::All).await.map_err(|e| e.to_string())?;
+                // A record link is shown as text that contains the id.
+                let of = |id: &str| rows.iter().filter(|row| row.values.get(account.name())
+                    .and_then(Value::as_str).is_some_and(|link| link.contains(id))).count();
+                require(of(field(&owner.identity, "account_id")?) > 0, "the access rows of the owner are not found")?;
+                *count = of(field(&member.identity, "account_id")?);
+            }
+            Ok(counts)
+        }
+
+        /// Gives the Member access to the workspace id in `member`.
+        ///
+        /// The product does not write these two rows for a Member today; the test writes them:
+        /// * one `protected_resources` row, the workspace id as a resource of the Member account;
+        /// * one `resource_grants` row, the Member's grant on that resource.
+        ///
+        /// Earlier the Member asked for its own workspace with `POST /workspaces` here, and the case expected success.
+        /// The product refuses that request since commit 456dc63a: only an Owner may create a workspace. An own
+        /// workspace for a Member is planned in MT-187 and still open. When MT-187 delivers it, replace this set-up by
+        /// the request again.
+        ///
+        /// The append case needs a run, a lane and an artifact that another account really stored, so it needs both
+        /// rows. They carry the classification, the actions and the two capabilities that the creation of a workspace
+        /// would write for this login: `fs.write` and the navigation right, and no `fs.read`. The Member holds both;
+        /// the database admits a capability only if the login and its principal hold it.
+        ///
+        /// This does not stand in for a created workspace. A real creation also writes a `workspaces` row, a
+        /// `flight_recorder` resource with its grant and the memory surfaces with theirs, and its workspace resource
+        /// names the creating session and the creator grant. So this case proves the isolation between accounts, not
+        /// how a Member gets a workspace.
+        ///
+        /// Everything after the two rows goes the way of the product: the first permitted request to the navigation
+        /// route activates the scope, as for anybody who is not the person who activated the runtime.
+        async fn give_member_access(&self, state: &handshake_core::AppState, owner: &Session, member: &Session)
+            -> CaseResult<()> {
+            eprintln!("MT172_ROW3 member_access_rows");
+            let inspector = state.surreal.test_inspector();
+            // Each selection reads the whole catalog, so the two tables are selected once.
+            let access = [inspector.table_selector("protected_resources").await.map_err(|e| e.to_string())?,
+                inspector.table_selector("resource_grants").await.map_err(|e| e.to_string())?];
+            require(self.member_access_rows(&inspector, &access, owner, member).await? == [0, 0],
+                "the enrolled Member already has a resource or a grant before the set-up")?;
+            let identity = ProvisionedIdentity {
+                account_id: field(&member.identity, "account_id")?.into(),
+                principal_id: field(&member.identity, "principal_id")?.into(),
+                access_space_id: field(&member.identity, "access_space_id")?.into(),
+            };
+            let resource = state.surreal.register_protected_resource(&identity, ResourceKind::Workspace, &member.workspace,
+                None, "account_private").await.map_err(|e| e.to_string())?;
+            state.surreal.grant_resource(&identity.account_id, &identity.access_space_id, ResourceGrantSpec {
+                principal_id: identity.principal_id.clone(),
+                resource_id: resource.resource_id,
+                actions: vec![ResourceAction::Create, ResourceAction::Read, ResourceAction::Update, ResourceAction::Delete],
+                capability_ids: vec!["fs.write".into(), "model_lane.navigation.read".into()],
+                expires_at: None,
+                delegation_chain: Vec::new(), // Stored as the principal alone, like the chain of the login.
+            }).await.map_err(|e| e.to_string())?;
+            require(self.member_access_rows(&inspector, &access, owner, member).await? == [1, 1],
+                "the Member has other access rows than the two of this set-up")?;
+
+            eprintln!("MT172_ROW3 member_activation");
+            let exact = ExactResourceScopeAttribution::try_from_resource_scope(&member.scope()?).map_err(|e| e.to_string())?;
+            let lifecycle = state.surreal.resource_access_lifecycle();
+            require(lifecycle.authorize(&exact).is_err(), "the Member scope was active before its first request")?;
+            let (status, answer) = self.navigate(state, member, "run-mt004-never-stored").await?;
+            if status != reqwest::StatusCode::NOT_FOUND || answer != json!({"error":"not_found"}) {
+                return Err(format!("the first navigation request of the Member was not answered with absence: {status} {answer}"));
+            }
+            // A request without access gets the same 404, so only this shows that the route let the Member in.
+            require(lifecycle.authorize(&exact).is_ok(), "the navigation route did not activate the Member scope")
+        }
+
         async fn append_case(&self, state: &handshake_core::AppState, owner: &Session, member: &Session)
             -> CaseResult<()> {
             let foreign_owner = field(&member.identity, "account_id")?;
@@ -3391,6 +3471,7 @@ mod cross_account_append {
                     if resource_failed { return Err("canonical administration selector observation failed".into()); }
                     let member = tokio::select! { result = member_rx => result.map_err(|e| e.to_string())?,
                         _ = cancelled.changed() => return Ok(()) };
+                    self.give_member_access(state, &owner, &member).await?;
                     self.append_case(state, &owner, &member).await
                 }).catch_unwind().await;
                 let result = match result { Ok(result) => result, Err(payload) => {
@@ -3589,11 +3670,10 @@ mod cross_account_append {
                     && member_session.get("administration_resource_id").is_none(),
                     "the Member session was told the administration resource")?;
                 eprintln!("MT172_ROW3 member_workspace");
-                let workspace = http.request(Method::POST, "/workspaces", Some(&member_token),
-                    json!({"name":"Actual distinct Member private workspace"})).await?;
+                // A new workspace id of the test. `give_member_access` says which rows it gets and why this is no request.
                 eprintln!("MT172_ROW3 member_append");
                 member_tx.send(Session { token: member_token, identity: member_identity,
-                    workspace: field(&workspace,"id")?.into() }).map_err(|_| "activated Member consumer unavailable".to_owned())?;
+                    workspace: Uuid::now_v7().to_string() }).map_err(|_| "activated Member consumer unavailable".to_owned())?;
                 result_rx.await.map_err(|e| e.to_string())?
             })).catch_unwind().await,
             };
