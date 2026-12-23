@@ -47427,5 +47427,39 @@
     "tree": "9ebed5eedb90931e7d49238d73b737c532d08540",
     "verified_by": "host lead: order, trees and clean work tree",
     "proof": "not compiled, not run"
+  },
+  "host_lead_20261223_patch_69a_received": {
+    "recorded_at_utc": "2026-12-23T03:38:05.296268+00:00",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/69a-one-consent-for-several-cloud-lanes.patch",
+    "sha256": "caa724e2b47af9850774727a03b3db338e3a2cfe808549b01f7103f097887e96",
+    "base": "813036d586ae9a1584c640a5d6dcfaf4cb966103",
+    "tree": "33c2f959fab46ba81cccf549630316af9e36fbd4",
+    "verified_by": "host lead: hash, tree, path lists; cloud_model_lane_schema.surql is the recorded path exception",
+    "changed_definitions": [
+      "fn::wp012_cloud_record_identity"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "points_for_review": [
+      "another party's revocation counts as revoked by another, not as failed clean-up",
+      "if that revocation reaches only the database, the normal ending of lane 1 is refused; session and checkout stay held until the revocation is repeated in this app. SingleLane behaves the same today",
+      "the capacity check reads limits only and reserves nothing"
+    ],
+    "expected_red_with_69a_alone": "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope, repaired in 69b without a changed assertion; so 69a and 69b are committed together",
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_validator_lane_unfinishable": {
+    "recorded_at_utc": "2026-12-23T03:38:05.296268+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading only; the operator-only condition read by the host lead",
+    "finding": "An execution with the strategy validator_lane cannot be completed: the only product path to complete an authority stage accepts only Operator approvals (resource_authority.rs, finalize_operator_routing_authority_capture), and nothing in src builds a validator acknowledgement. It can only be cancelled or fail. No authority is widened and nothing stored is lost.",
+    "origin": "98efa4d0 accepted both roles; f8259650 and 9044e6fc made it operator-only. No record attributes them to MT-172, and resource_authority.rs is outside its paths.",
+    "decision": "Not blocking for the source of MT-172 under host_lead_20261222_r52_scope_boundary. The MT-017 obligation in AC2 (validator authority among the routing policies) stays UNPROVEN and is put to the final validator by name, and to the Operator as a finding without owner. No test is written that hides the gap.",
+    "to_do": [
+      "the manual text seed.rs 4870 to 4875 must say that this strategy cannot be completed at present",
+      "tests for cloud_plan_local_execute and a successful cloud review follow after the reading"
+    ]
   }
 }
