@@ -20825,3 +20825,27 @@ pub(super) mod lane_restart_model_tests {
             "a dropped profile");
     }
 }
+
+#[cfg(test)]
+mod run_input_tests {
+    use super::*;
+    use crate::model_runtime::{registry::RuntimeBinding as Adapter, ModelId};
+    use crate::swarm_orchestration::ids::ModelInstanceId;
+
+    #[test]
+    fn a_run_without_candidate_models_is_refused() {
+        let instance = ModelInstanceId::new(ModelId::new_v7(), 1);
+        let request = SpawnRequest::new(instance, Adapter::LlamaCpp, "lane-candidates", "parent-session");
+        let request = DexterityLaunchContract::attach_to_spawn_request(request, "WP-KERNEL-012", "MT-172")
+            .expect("local launch contract");
+        let (mut run, _) = build_failed_launch_records(&request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("local launch records");
+        validate_run(&run).expect("the same run with a candidate model is valid");
+        run.candidate_model_ids.clear();
+        assert!(matches!(
+            validate_run(&run),
+            Err(ModelLaneError::InvalidInput(message))
+                if message == "candidate_model_ids must contain at least one model id"
+        ));
+    }
+}
