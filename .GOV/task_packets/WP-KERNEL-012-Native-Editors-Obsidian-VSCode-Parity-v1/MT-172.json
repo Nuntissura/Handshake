@@ -64996,5 +64996,15 @@
       "watcher part c: scope values of the original START and a STOP on a really adopted row",
       "error codes of c and d2 against settle()"
     ]
+  },
+  "host_lead_20261223_101_h2_c1": {
+    "recorded_at_utc": "2026-12-23T14:08:50.313164+00:00",
+    "patch": "r52/patches/101-h2-c1-v2-an-unreadable-report-stays.patch ea7a5fc72206ab8bb0d125bd04ab265fcccd2dc04fa83715e8895c194e9a9d7f",
+    "not_to_be_taken": "101-h2-c1-an-unreadable-report-stays.patch, a draft without a test",
+    "by": "a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind 101-e-rust-c1, still without 101-e-rust-c2, gives e95ac91e0efae27ea3197e075a1ed6fdbf57ed76",
+    "content": "a crash report that cannot be read at the moment stays and is looked at again at a later scan",
+    "review_open": "a7712e22ec5e7484e, with 101-h2",
+    "state": "not compiled, not run"
   }
 }
