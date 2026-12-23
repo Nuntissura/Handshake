@@ -50663,5 +50663,28 @@
     "recorded_at_utc": "2026-12-23T05:29:17.829909+00:00",
     "decision": "400 after the login check and before any store call, in 115b",
     "limit": "98efa4d0 accepted an empty name; the refusal itself lies in storage/surreal/workspaces.rs, which the source map gives to MT-173"
+  },
+  "host_lead_20261223_review_of_107": {
+    "recorded_at_utc": "2026-12-23T05:29:47.445927+00:00",
+    "verdict": "GO a7712e22ec5e7484e by reading; a6b0cac3c7533c6be still open",
+    "small_additions": "run and lane in the log line go into 123; one sentence in the manual that the second run leaves no ledger evidence goes into 108b-v2"
+  },
+  "host_lead_20261223_design_122_and_128": {
+    "recorded_at_utc": "2026-12-23T05:29:47.445927+00:00",
+    "author": "aae5c5a0251ecda21",
+    "basis": "source reading by the author, not repeated by the host lead",
+    "patch_122": "approved: memory events 001 to 004 become readable through the receipt that was written under the login of the author; payloads, key sets and hashes stay; rows without a proven owner stay hidden",
+    "patch_128": "ordered, on top of 122: the other kinds with a workspace but without a scope in the payload. They were readable on this branch before 34fb6f34, so rule 1 counts, although 98efa4d0 hid its Loom events in the same way. The recorder keeps the session beside the row, only for a row written inside a signed-in request for exactly that workspace; duckdb.rs only.",
+    "exception_requested": "events written outside a signed-in request and rows that already stand without an owner stay hidden, because nothing proves whose they are; the author lists each site",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a2539380c15b9591e"
+    ]
+  },
+  "host_lead_20261223_decisions_123": {
+    "recorded_at_utc": "2026-12-23T05:29:47.445927+00:00",
+    "author": "a672583dc5aa3fd19",
+    "point_1": "the failstate code of a run or message is shown again as at 98efa4d0; searching for it was not possible there and is not added",
+    "point_4": "no change. EXCEPTION REQUESTED for the final validator, by name: a promotion with only one of the two references is denied, 98efa4d0 denied only when both were missing; and a caller without evidence is refused without a stored denial, because storing it would need a write right for callers without evidence. A present test demands that such a refusal leaves no row. Who decided the stricter rule was not found; the Master Spec asks for the operator review of every promotion at 04-llm-infrastructure.md 2418."
   }
 }
