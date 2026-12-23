@@ -60051,5 +60051,45 @@
       "order": "the ordinary right first where both parts cannot raise an error; same result, less work",
       "age": "rule older than MT-172 (28 calls at 34fb6f34~1), none at 98efa4d0"
     }
+  },
+  "host_lead_20261223_decision_238_corrected": {
+    "recorded_at_utc": "2026-12-23T10:21:47.746594+00:00",
+    "corrects": [
+      "host_lead_20261223_order_238_member_workspace",
+      "host_lead_20261223_decision_238"
+    ],
+    "wrong_before": "I wrote that nothing says who may create a workspace; MT-187.json genuine_producer_preparation_policy_selection_20261016/member_enrollment selects POST /workspaces as the way a Member gets an own empty workspace",
+    "found_by": "a37e1919321a7c901, read by me",
+    "weight": "status SELECTED_ENGINEERING_PREPARATION_NOT_SOURCE_ADMISSION, no write authority, not the words of the Operator, owned by MT-187",
+    "decision": "the rule is not loosened in MT-172; the proof uses the set-up of way (c); the POST of the Member leaves the case without a 403 assertion, named openly; nothing in the test calls the refusal right",
+    "open_condition": {
+      "owner": "MT-187",
+      "text": "an enrolled Member cannot create the own workspace that its preparation record intends"
+    },
+    "question_for_the_operator_not_blocking": "may an invited member create an own private workspace"
+  },
+  "host_lead_20261223_patch_234b_and_order_234c": {
+    "recorded_at_utc": "2026-12-23T10:21:47.746594+00:00",
+    "patch_234b": {
+      "author": "a2539380c15b9591e",
+      "sha256": "e5247718f679dcb117f9dedb08ef13af93a7c76938528fb7ed5efc6ad1579856",
+      "base": "4d03ab360a26ebd4f1292850f93b36aa57243c61",
+      "result": "62e580f233d5168b62e56d904b9a26d7855267ba",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "aae5c5a0251ecda21"
+      ]
+    },
+    "order_234c": {
+      "places": [
+        "atelier/intake.rs 1857 and 1870",
+        "storage/surreal/resource_authority.rs 198",
+        "fn::wp012_promotion_current_body line 5014",
+        "others only if an index was lost"
+      ],
+      "path_exceptions": "only bindings in these statements, on the delegation of 2026-12-21; goes on the list for the Operator"
+    },
+    "not_changed": "about 30 reads served by record_kind only; probe 18 measures them first",
+    "lost_event_indexes_of_98efa4d0": "not needed by any statement, no loss (by reading)"
   }
 }
