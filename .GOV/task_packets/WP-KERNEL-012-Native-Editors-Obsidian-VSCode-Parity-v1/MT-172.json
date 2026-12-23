@@ -58873,5 +58873,43 @@
       "sha256": "4eaf2dae8e7cb25608eca293efeb34cd23e658a13b88bb2a90a1c9f9ff6a66d5",
       "corrects": "row 41"
     }
+  },
+  "host_lead_20261223_release_13": {
+    "recorded_at_utc": "2026-12-23T09:23:41.859313+00:00",
+    "decision": "RELEASED for commit in r52/c2 only; no push, no build, no run",
+    "parent": "e5095ddd90baa30eb8b7e12855822f748a781489",
+    "parent_tree": "fde16c1cceb9bc0dccc997c0a67e915773ee4efe",
+    "patches_in_order": [
+      "220-v3",
+      "222a-v2",
+      "222b",
+      "222c",
+      "222d-v2",
+      "225"
+    ],
+    "list_sha256": "f33ca180cc15a7d01af15a4b843f9380cab1bd7c218a21c07cf92129fd511465",
+    "script_sha256": "7192f22603ab6b1bfd8331d99588158e0b13075cb908596b12e2ba82cef654a5",
+    "end_tree": "23c486a7c2a84c7084c79a2467a34e01d8a29af9",
+    "author_of_the_commits": "af7b957f013b5deab",
+    "checked_by_host_lead": [
+      "every patch hash, message hash and tree replayed with a script of my own",
+      "restore to revision 171 EQUAL",
+      "2151 function calls, 0 wrong"
+    ],
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_patch_224_v2": {
+    "recorded_at_utc": "2026-12-23T09:23:41.859313+00:00",
+    "author": "a2539380c15b9591e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/224-v2-document-delete-in-folder-stage-card-or-tag.patch",
+    "sha256": "92bbd39d821e08ed8782228b10e03a1aa2e1b0ea6acb26f3876fb8e9739b38e4",
+    "replaces": "224",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "checked_by_host_lead": "on 23c486a7c2a84c7084c79a2467a34e01d8a29af9 after 221, 221b and 226 it gives 7488bbb3b1b67c9103e4bd099e3826f96b483579",
+    "exception": "src/api/loom.rs: only the three tests mt172_ of this patch and what they need in the test module; no route changes",
+    "named_limit": "a login without memory.propose, for example an enrolled member, cannot delete a document that somebody indexed"
   }
 }
