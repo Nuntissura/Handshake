@@ -63312,5 +63312,37 @@
     "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --profile test --features app-runtime,surreal-test-support,test-utils -j 1",
     "core_check_py": "3138f1a0af89e64f4782411ede6b1d90e57a3f9ba682c33b28a9ba69443f1893",
     "waits_for": "the import patch, then a release with the end tree"
+  },
+  "host_lead_20261223_planned_pc_restart": {
+    "recorded_at_utc": "2026-12-23T13:20:27.903080+00:00",
+    "operator_verbatim": "plan the restart at a fitting time so it does not disturb your agents",
+    "when": "after core-check-6, the short library check, probe 22, probe 20b and probe 23, before the test round",
+    "before": [
+      "no compile, probe or test runs",
+      "every agent has ended its step and written its state to a file under r52",
+      "files needed later are copied out of the scratchpad, because a restart can clear it: lists and scripts of the releases, replay and record scripts, drafts",
+      "the kernel is committed and pushed",
+      "the Operator is told and restarts from the Start menu, with the update if Windows offers it"
+    ],
+    "after": [
+      "check /dev/kvm and the svm flag",
+      "resume the agents from their state files",
+      "check c2 and the clones for a clean state before any build"
+    ]
+  },
+  "host_lead_20261223_252e_v2_and_exceptions": {
+    "recorded_at_utc": "2026-12-23T13:20:27.903080+00:00",
+    "252e_v2": "52ddaadcae3c2ef50f21a66a235e8b937525735dd193e981ca6eeab556ac9529, 15th patch of release 20, GO by a7712e22ec5e7484e, a8cc2c9b -> 8fab9d41ef3348a9eaa95557e024717ad8eaae1d; 252e without v2 is not used",
+    "short_check_tree": "7671c3407a912b91bdc971b050182933059308f7, not the tree of release 20",
+    "n6_v2": "082bde9c..., a6addd25ecae27ab8 open",
+    "181d": "24495ac0aaafd334c78cecb5d3a94fcba7ba8b617715328562b5e326e8832f79, in review; replaces 181c; size of a model by the length of its file; a resume by the person goes past the stop in the default chain",
+    "159c": "8e8ad92a92b4055a28d1f7d59ad9ed378f7e87f3c95e8c7e903c90548537b2b4, in review; 17 tests of the old desktop app that start a session stay red by reading, none changed or removed",
+    "260": "0e389f4a8cabac71ad3d8f9c67bb47b858e8b7e714cb233a5a8e568cdd48cc72, tests only, in review; PT004 now asks for the fixed failure_reason and for the authority in the detail of the stage",
+    "path_exceptions": [
+      "app/src-tauri/src/commands/swarm_runtime.rs for 159c",
+      "tests/swarm_lane_diagnostics_surreal_tests.rs, test_swarm_lane_diagnostics_argus.rs and src/fixtures.rs of handshake_native_composition_tests for 260",
+      "the test module of src/workflows.rs for the missing proof of PT020, tests only, if it does not fit into api/jobs.rs"
+    ],
+    "spec_gap": "local and cloud steps in one job, entered as MT-224 OI224-10"
   }
 }
