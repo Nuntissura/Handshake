@@ -63914,5 +63914,23 @@
       "reviews of each patch"
     ],
     "not_a_proof": "no test has run; the next compile check on the final chain covers everything again"
+  },
+  "host_lead_20261223_direct_chats_and_five_picotasks_accepted": {
+    "recorded_at_utc": "2026-12-23T13:37:18.545078+00:00",
+    "both_reviewers": [
+      "261 0ad769e9 with 261b cc2cc0fa (condition P1 met)",
+      "181e 6c6a02a5"
+    ],
+    "one_reviewer": [
+      "262 cb6d6e56 (code)",
+      "263-v2 725442ea and 264 87363001 (tests only, by a6b0cac3c7533c6be: nothing blocking)"
+    ],
+    "limits": [
+      "the Member in the test of 261b is made by changing the stored role, not through enrolment",
+      "PT022: that a stored row cannot be changed is not tested there",
+      "PT009: what comes after the old point of failure is proven only by a run",
+      "181e: header line 19 is true for the LOCKED governance mode, not for the LOCKED automation level; the code is right"
+    ],
+    "state": "accepted by reading, not compiled, not run"
   }
 }
