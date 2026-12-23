@@ -55604,5 +55604,87 @@
     "177b": "ACCEPT with 177-v2",
     "open": "a6addd25ecae27ab8",
     "open_row": "a marked row whose adapter later says running and whose new kill fails keeps its mark, and a query that fails after that writes the STOP; the same before 177, closing it needs a separate statement on a pending row"
+  },
+  "host_lead_20261223_reviews_seventy_seventh_round": {
+    "recorded_at_utc": "2026-12-23T07:52:33.158002+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "167": "GO as test code",
+      "168": "GO",
+      "173": "GO",
+      "174": "GO",
+      "178": "GO",
+      "178b-v2": "GO",
+      "179": "GO, one hardening advised",
+      "168b": "waits for v2",
+      "81a-v3": "NO-GO, two places about os_pid"
+    },
+    "both_reviewers_have_accepted": [
+      "167",
+      "168",
+      "171-v2",
+      "172",
+      "173",
+      "174",
+      "175-v2",
+      "176",
+      "178",
+      "178b-v2",
+      "179"
+    ],
+    "open": {
+      "177-v2": "a6addd25ecae27ab8"
+    }
+  },
+  "host_lead_20261223_row_51_restart_recovery": {
+    "recorded_at_utc": "2026-12-23T07:52:33.158002+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "earlier_record": "host_lead_20261223_correction_restart_recovery_scope",
+    "fact": "recovery compares five scope fields that no queue writer sets, so it examines nothing and reports success; the filter came with 34fb6f34; before, candidates were chosen by state only",
+    "product_path": "none at any revision, only KernelProofRunner enqueues and only tests build it",
+    "queued_rows": "never read by recovery at any revision, they stay claimable",
+    "judgement": "loss against the branch before 34fb6f34, blocks",
+    "repair": "the writers set the five fields; recovery compares account, actor, access space and workspace, not the login; no schema change",
+    "waits_for_operator": "the same question as the clean-up of half-finished runs: may a later sign-in finish what an earlier sign-in of the same person left; host_lead_20261223_two_rule_decisions forbids it today"
+  },
+  "host_lead_20261223_path_exception_resource_authority": {
+    "recorded_at_utc": "2026-12-23T07:52:33.158002+00:00",
+    "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+    "facts_by": "a37e1919321a7c901",
+    "exception_for": {
+      "fd93aa08": "an unanswered read (141b)",
+      "e671c3d2": "drains of member login and session exchange at shutdown (142)",
+      "b7bc1e47": "refused member and invitation operations are settled at shutdown (143)",
+      "86bdce5a": "the same for redemption (143)",
+      "f80cb377": "tests only (152c)"
+    },
+    "functions": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v3.tsv, line 24",
+    "authority": "delegation of 2026-12-21, written afterwards; needs the explicit yes of the Operator",
+    "no_order_found": [
+      "15c9bfe4",
+      "9a677a3f",
+      "95729299",
+      "a442a43d",
+      "999cbf81",
+      "f96d076e"
+    ],
+    "other_tasks": [
+      "2b7b9480",
+      "b3e563f8",
+      "db2e511f",
+      "57599788",
+      "15b6c7cd",
+      "f8259650",
+      "9044e6fc",
+      "fb5624af",
+      "a0e0ee43"
+    ],
+    "consequence": "the six commits without an order go to the Operator by name, nothing is covered afterwards"
+  },
+  "host_lead_20261223_validator_exceptions_table_v3": {
+    "recorded_at_utc": "2026-12-23T07:52:33.158002+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v3.tsv",
+    "sha256": "dc673e17970d680d4441188695084cf6773593d00f93f69fb2d57751661a2e36",
+    "rows": 475
   }
 }
