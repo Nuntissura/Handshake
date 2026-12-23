@@ -4641,7 +4641,14 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  row waits for a later pass, and so it does after an answer that proves neither that the \
                  process runs nor that it ended. Only when the question itself fails, the recorded kill \
                  stands and STOP is persisted without killing again. Stale \
-                 claimant tokens cannot renew, release, or finalize a newer claim. Before kill, the \
+                 claimant tokens cannot renew, release, or finalize a newer claim. A claim does not hold \
+                 back the owner's own STOP: when the exact runtime owner of an open row reports the end, \
+                 the row ends with that `exit_code` and `stop_reason` and the claim is cleared, also \
+                 during a live lease. A reclaimer that comes back afterwards changes nothing. Before its \
+                 kill, or after a failed kill, its pass ends with an error about its claim. After \
+                 a successful kill it reports the process as killed with a pending STOP once; its own \
+                 STOP is refused with `PROCESS_LEDGER_STOP_IDENTITY_CONFLICT`, which the ledger writer \
+                 also reports when it closes. The next pass does not find the row. Before kill, the \
                  claimant durably enters `reclaim_kill_in_progress` and renews its lease while the kill \
                  runs; no other backend takes the row during that lease. When the lease has run out, \
                  for example after a crash, a later pass takes the row and kills again under the same \
@@ -4719,8 +4726,9 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  after the reserved STOP permit is released, on a dedicated thread with a bounded \
                  8s budget, and never from the guard's Drop path. \
                  Kill failure at boot is FAIL-OPEN by design and is stated here so the log is not \
-                 misread: a `KillOutcome::Failed` row keeps its claim released, its fence cleared, and \
-                 NO STOP written, so it remains truthfully open and idempotently retryable. Boot \
+                 misread: a `KillOutcome::Failed` row has NO STOP written, so it remains truthfully open \
+                 and idempotently retryable. After a failed kill its claim is released and its fence \
+                 cleared; a row whose recorded kill could not be confirmed keeps its claim. Boot \
                  therefore completes and reports it as `processes_kill_failed` (never as \
                  `processes_reclaimed`); the periodic pass retries it. \
                  The session stays held at every start in that signed-in session until the row has its STOP. \
@@ -9628,7 +9636,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         recovery_steps: vec![
             "If the STOP row is missing after Ctrl-C/SIGTERM, confirm Axum completed its connection drain, the exact runtime worker barriers reached idle, and the process-ledger drain completed before embedded-store shutdown and final OS-lease release. Connection-drain or quiescence timeout intentionally leaves START open rather than reporting a graceful STOP; no later boot closes it.".into(),
             "If an orphan row that names a parent_session_id persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
-            "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open with their claim released and no STOP written; the periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) is not auto-closed by any pass; inspect it through the exact-scope ownership inspection API and close it manually only after confirming the owning backend process is gone. Never rewrite terminal columns by hand.".into(),
+            "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open and that pass wrote no STOP, unless their own runtime owner has ended them meanwhile. Do not take their claim for released: a kill operation still in progress, or a recorded kill that is not confirmed, keeps it. The periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) is not auto-closed by any pass; inspect it through the exact-scope ownership inspection API and close it manually only after confirming the owning backend process is gone. Never rewrite terminal columns by hand.".into(),
         ],
         origin: "wp1_mt013_embedded_model".into(),
         content_hash: embedded_model_ledger_tool_hash,
