@@ -50585,5 +50585,50 @@
   "host_lead_20261223_patch_121_path": {
     "recorded_at_utc": "2026-12-23T05:27:50.450437+00:00",
     "finding": "121 changes tests/mt_loop_control_tests.rs, which is not in the path lists of MT-172. The patch is not accepted in this form; the test moves to a file that MT-172 may change, 121-v2."
+  },
+  "host_lead_20261223_patches_107_108b_113_114_received": {
+    "recorded_at_utc": "2026-12-23T05:28:28.140900+00:00",
+    "tree_of_the_whole_stack": "59d2c1520e89e4fd3dc2e84d8622f02099ac7862",
+    "order": "after 117: 121, 108b, 114, 113, 107",
+    "patch_107": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/107-same-lane-name-refused-in-two-runs.patch",
+      "sha256": "c77bd00ed41fa28914dff23ab8a9170024063174232a9d5026fea1de3e7033ee",
+      "author": "a672583dc5aa3fd19",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6b0cac3c7533c6be"
+      ]
+    },
+    "patch_108b": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/108b-manual-exact-wording.patch",
+      "sha256": "77531d3cc24e2404983f57bc113f53f853ce256330f2aebdc38e0d8a1e5ebde0",
+      "author": "abdb3223ddf00424f",
+      "reviewer": "a7712e22ec5e7484e, after 124, because one sentence changes with it"
+    },
+    "patch_113": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/113-a-revoked-program-can-be-ended.patch",
+      "sha256": "510501ec495d57952580b18c3ed1e0cee7641c4a1d928d2e413831c4563c38cc",
+      "author": "a672583dc5aa3fd19",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a6b0cac3c7533c6be"
+      ]
+    },
+    "patch_114": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/114-runtime-chat-identity-and-own-recorder-events.patch",
+      "sha256": "69ab33bc16a25363f019320f4e6168bee75f6f45fd827be71c3972f46db1ecc0",
+      "author": "aae5c5a0251ecda21",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a2539380c15b9591e"
+      ]
+    }
+  },
+  "host_lead_20261223_decisions_113_121_124": {
+    "recorded_at_utc": "2026-12-23T05:28:28.140900+00:00",
+    "patch_113": "The record in memory is left out: a repeated revocation reads the stored STOP of exactly the process that its receipt names, which also survives a restart. Limits: the call stays not cancelled when the revocation could never write its receipt or when a later owner needed the process reclaimer; a crash exactly between the STOP and the two session events loses those events.",
+    "patch_121": "121-v2 also refuses a process number or schema version out of range, as 98efa4d0 did, instead of cutting it to the maximum. Limit as at 98efa4d0: a session that cannot be read ends the whole pass.",
+    "patch_124": "the reclaim of Cloud Hypervisor reports no success for a restore folder without the pid file; the same gap existed at 98efa4d0, the repair is small and belongs to slice S5",
+    "for_the_author_of_98": "reconcile_durable_cleanup_receipts_after_boot sends the two session events again under their old ids with a new trace id, which the outbox refuses; found by a672583dc5aa3fd19"
   }
 }
