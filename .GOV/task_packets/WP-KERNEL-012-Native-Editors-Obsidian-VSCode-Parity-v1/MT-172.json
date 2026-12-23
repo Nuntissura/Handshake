@@ -50547,5 +50547,43 @@
       "the refusals of the public Yjs push, recorded for WP-1 MT-009",
       "the completion of the validator policy, which waits for the answer of the Operator on the validator approval"
     ]
+  },
+  "host_lead_20261223_reland_slices_s5_s7_s9": {
+    "recorded_at_utc": "2026-12-23T05:27:50.450437+00:00",
+    "found_by": "a668e1b86ce6575e9 while judging the 54 rows, by reading",
+    "contract": "tripwire_and_decision_20261125.reland_slices",
+    "read_by_host_lead": "reclaim.rs 984-986 counts Orphaned as a kill that succeeded; docker/adapter.rs and wsl2_podman/adapter.rs answer Orphaned to every failed inspect; PalmistryLaunchAttempt::terminate_and_wait ignores a failed kill or wait and its caller then asks for the STOP; all files are in both path lists",
+    "S5": "BLOCKS as an unmet clause of the contract, although 98efa4d0 did the same. patch_126, abdb3223ddf00424f: Orphaned is an error of the query; Docker and Podman report an end only on a recognised answer that the container is missing. The part of gVisor and the question what Cloud Hypervisor means by ORPHANED belong to patch_124, ac958711ea80ac78b. 126 and 124 go into the same head.",
+    "S7": "BLOCKS in the same way. patch_127, abdb3223ddf00424f: no STOP without a proven end of the watcher, and the verifier is retired only after a STOP that is recorded.",
+    "S9": "queue lease fencing: a668e1b86ce6575e9 proposes MT-008 as owner; that settles it only if the contract of MT-008 names it. Open.",
+    "still_to_compare": [
+      "S3",
+      "S4 stands as an open condition",
+      "S6",
+      "S8",
+      "second half of S9"
+    ]
+  },
+  "host_lead_20261223_write_conflicts_closed": {
+    "recorded_at_utc": "2026-12-23T05:27:50.450437+00:00",
+    "by": "a668e1b86ce6575e9",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/write-conflicts.tsv",
+    "sha256": "c28bc21c7a2c583542687d10b5dd1923b2ad6dcae8a4e8e6e55d7ace3ae4a72c",
+    "result": "no loss against 98efa4d0 in the repeat after a write conflict, by reading; no common repair needed"
+  },
+  "host_lead_20261223_review_of_117": {
+    "recorded_at_utc": "2026-12-23T05:27:50.450437+00:00",
+    "verdict": "GO a7712e22ec5e7484e by reading; complete",
+    "ensure_manual_page_entity": "no loss through MT-172: bundle_bridge.rs was last changed by 4ed7b60a, the function has no product caller at 98efa4d0 or now, and the scoped path exists with its own tests",
+    "limits": [
+      "a surplus tool, feature or alias after an upgrade stays reported, as at 98efa4d0",
+      "two builds on one store: the older one removes built-in pages of the newer one, whose next start creates them again",
+      "surplus pages beyond 500 stored pages are not seen"
+    ],
+    "small_correction": "the comment on pages_removed goes into 108b"
+  },
+  "host_lead_20261223_patch_121_path": {
+    "recorded_at_utc": "2026-12-23T05:27:50.450437+00:00",
+    "finding": "121 changes tests/mt_loop_control_tests.rs, which is not in the path lists of MT-172. The patch is not accepted in this form; the test moves to a file that MT-172 may change, 121-v2."
   }
 }
