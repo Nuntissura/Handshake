@@ -63475,5 +63475,20 @@
     "extras": "f1bd93c2",
     "reviewer": "a7712e22ec5e7484e",
     "change": "the PT004 step has a hold that the runner checks; the chain check looks at every earlier case"
+  },
+  "host_lead_20261223_n11": {
+    "recorded_at_utc": "2026-12-23T13:24:40.298064+00:00",
+    "sha256": "5893857c99ebda107c9f3c6af2c6422dd98a131c9e25f1d3c47d189ab66b4e8e",
+    "by": "a2539380c15b9591e",
+    "content": "the login ends a validator stage only with the receipts its runner signed: recommend_accept succeeds, recommend_changes fails with a reason, anything else is refused; the login can no longer write a validator acknowledgement itself",
+    "files": [
+      "storage/surreal/model_lane.rs",
+      "storage/surreal/resource_authority.rs",
+      "swarm_orchestration/model_lane.rs",
+      "swarm_orchestration/operator_chat.rs",
+      "swarm_orchestration/routing_execution.rs"
+    ],
+    "checked_by_host_lead": "hash; applies on the combined chain 7ac45652 -> 9abf3d67fd00b9185a97adf53ec76c1693584f2c, restore check EQUAL, 2161 calls 0 wrong; the author's own base ad91fbf2 is not in the object store of c2, so that replay was not repeated",
+    "state": "in review (af19d44964f4edc04, a6addd25ecae27ab8), not compiled, not run; the run with a real runner belongs to N12"
   }
 }
