@@ -2540,6 +2540,31 @@ impl SwarmCoordinator {
         Ok(Arc::clone(source))
     }
 
+    /// The operator-chat launches of `scope` whose session runs now, in the order of their start. These are the
+    /// sessions that [`Self::original_operator_chat_launch`] accepts.
+    pub(crate) fn running_operator_chat_launches(
+        &self,
+        scope: &super::resource_scope::ExactResourceScopeAttribution,
+    ) -> Vec<Arc<BoundOperatorChatLaunch>> {
+        let now = Utc::now();
+        let mut launches: Vec<_> = self
+            .inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .values()
+            .filter(|handle| {
+                handle.dexterity_model_lane_persisted
+                    && matches!(handle.state, ModelSessionState::Ready | ModelSessionState::Generating)
+                    && !handle.lease.is_expired(now)
+                    && handle.cleanup.is_none()
+            })
+            .filter_map(|handle| handle.original_operator_chat_launch.clone())
+            .filter(|launch| launch.original.scope() == scope)
+            .collect();
+        launches.sort_by_key(|launch| launch.spawn_generation);
+        launches
+    }
 
     /// Build a fail-closed coordinator. `factory`, `sink`, and `ledger` are
     /// injected so the same coordinator code runs in production and tests, but

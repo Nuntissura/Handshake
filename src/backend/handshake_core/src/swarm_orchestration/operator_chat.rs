@@ -1170,6 +1170,8 @@ pub struct OperatorChatModelInventory {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_engine_profile: Option<crate::model_runtime::EngineProfileIdentityV1>,
     pub sessions: Vec<OperatorChatSessionRow>,
+    /// The chat sessions that this login started and that run now, in the order of their start.
+    pub running_sessions: Vec<OperatorChatRunningSessionRow>,
     pub local: Vec<OperatorChatModelRow>,
     pub cloud_byok: Vec<OperatorChatCloudRow>,
     pub cloud_cli_bridge: Vec<OperatorChatCloudRow>,
@@ -1189,6 +1191,31 @@ pub struct OperatorChatSessionRow {
     pub label: String,
     /// `available` only when owner and registered parent are Active and governed.
     pub status: String,
+}
+
+/// A running chat session as `POST /operator-chat/validator-designation` asks for it: `run` and `runner` have the
+/// names and the values of that request.
+#[derive(Debug, Clone, Serialize)]
+pub struct OperatorChatRunningSessionRow {
+    pub lane_id: String,
+    pub run: OperatorChatRunningRun,
+    pub runner: super::model_lane::ValidatorRunnerRuntimeSelection,
+    /// Whether a designation compares `run.launch_plan_hash` with a stored launch plan. `false` for a session that
+    /// was started directly: it has no plan, so the value of the caller is stored unchecked.
+    pub launch_plan_hash_checked: bool,
+}
+
+/// The fields of `run` in a designation, without `launch_plan_hash`.
+#[derive(Debug, Clone, Serialize)]
+pub struct OperatorChatRunningRun {
+    pub run_id: String,
+    pub trace_id: String,
+    pub coordinator_session_id: String,
+    pub owner_session: String,
+    pub work_packet_id: String,
+    pub micro_task_id: String,
+    pub task_board_id: String,
+    pub locus_binding_ref: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -4750,6 +4777,39 @@ impl OperatorChatLaunchService {
             )));
         }
         Ok(captured_message_count)
+    }
+
+    /// The chat sessions that `scope` started and that run now.
+    pub(crate) fn running_sessions(
+        &self,
+        scope: &ExactResourceScopeAttribution,
+    ) -> Vec<OperatorChatRunningSessionRow> {
+        self.coordinator
+            .running_operator_chat_launches(scope)
+            .into_iter()
+            .filter_map(|launch| {
+                let request = launch.committed_request();
+                let contract = launch.launch_contract()?;
+                Some(OperatorChatRunningSessionRow {
+                    lane_id: contract.lane_id.clone(),
+                    run: OperatorChatRunningRun {
+                        run_id: contract.run_id.clone(),
+                        trace_id: contract.trace_id.clone(),
+                        coordinator_session_id: request.parent_session_id.clone(),
+                        owner_session: request.owner_role.clone(),
+                        work_packet_id: request.wp_id.clone()?,
+                        micro_task_id: request.mt_id.clone()?,
+                        task_board_id: contract.task_board_id.clone(),
+                        locus_binding_ref: contract.locus_binding_ref.clone(),
+                    },
+                    runner: super::model_lane::ValidatorRunnerRuntimeSelection {
+                        instance_ref: launch.instance_id().to_string(),
+                        spawn_generation: launch.spawn_generation(),
+                    },
+                    launch_plan_hash_checked: request.routing_attempt.is_some(),
+                })
+            })
+            .collect()
     }
 
     /// Project the captured ModelLaneMessage rows for a run into pane-friendly

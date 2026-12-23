@@ -292,7 +292,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         )
         .route(
             "/operator-chat/routing/authority",
-            post(scoped_complete_routing_authority),
+            // The service proves these three rights of the login again before it stores anything.
+            guard("fs.read", ResourceAction::Read,
+                guard("fs.write", ResourceAction::Create,
+                    guard("fs.write", ResourceAction::Update, post(scoped_complete_routing_authority)))),
         )
         .route(
             "/operator-chat/routing/cancel",
@@ -335,6 +338,9 @@ async fn scoped_enumerate_models(
     ).list_engine_profiles(scope.exact()).await;
     let mut inventory = enumerate_inventory(&state).await;
     add_engine_profiles(&mut inventory, state.catalog.as_deref(), profiles);
+    if let Some(service) = state.launch_service.as_ref() {
+        inventory.running_sessions = service.running_sessions(scope.exact());
+    }
     Ok(Json(json!(inventory)))
 }
 
@@ -936,6 +942,8 @@ async fn enumerate_inventory(state: &OperatorChatState) -> OperatorChatModelInve
         active_engine_profile: None,
         inventory_source: "operator_chat_backend",
         sessions: session_rows,
+        // Only the scoped route knows whose sessions to show.
+        running_sessions: Vec::new(),
         local,
         cloud_byok: cloud
             .byok
@@ -1402,9 +1410,13 @@ async fn fetch_transcript(
 
 /// A caller who may not designate gets the constant denial of the guarded routes. The service checks the
 /// rights before it writes, and only that check reports `ValidatorAssociationReadback`. An unknown commit
-/// is not a refusal, although `login_refused` counts it as one.
+/// is not a refusal, although `login_refused` counts it as one. A `requested_task_snapshot` that cannot be read
+/// is a bad request: it is decoded before the first write.
 fn designation_api_error(err: OperatorChatError) -> ApiError {
-    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+    use crate::storage::surreal::{
+        resource_authority::{ResourceAuthorityError, ValidatorAssociationFault},
+        SurrealStorageError,
+    };
     match &err {
         OperatorChatError::ValidatorAssociationReadback(ResourceAuthorityError::Storage(
             SurrealStorageError::TransactionSettlementPending { .. },
@@ -1413,6 +1425,13 @@ fn designation_api_error(err: OperatorChatError) -> ApiError {
             if crate::api::authority::login_refused(error) =>
         {
             crate::api::authority::constant_denial()
+        }
+        OperatorChatError::ValidatorAssociationRetained(failure)
+            if failure.with_fault(|fault| {
+                matches!(fault, ValidatorAssociationFault::TaskSnapshotDecode(_))
+            }) == Some(true) =>
+        {
+            (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_request"})))
         }
         _ => launch_api_error(err),
     }
@@ -1561,6 +1580,7 @@ mod client_safety_tests {
             active_engine_profile: None,
             inventory_source: "operator_chat_backend",
             sessions: Vec::new(),
+            running_sessions: Vec::new(),
             local: vec![OperatorChatModelRow {
                 model_id: "local-ready".to_owned(),
                 display_name: "Local ready".to_owned(),

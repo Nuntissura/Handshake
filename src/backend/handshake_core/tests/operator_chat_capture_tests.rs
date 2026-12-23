@@ -1159,7 +1159,7 @@ async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_comple
 }
 
 /// `POST /operator-chat/validator-designation` over the mounted router, against a session that is
-/// still generating.
+/// still generating, and the refusals of `POST /operator-chat/routing/authority`.
 #[cfg(all(feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
 mod validator_designation_route {
     use super::*;
@@ -1276,11 +1276,38 @@ mod validator_designation_route {
         channel: &str,
         body: &Value,
     ) -> (StatusCode, String) {
+        let path = "/operator-chat/validator-designation";
+        ask(router, caller, session_token, channel, "POST", path, body).await
+    }
+
+    /// What `path` answers to the login of `fixture`.
+    async fn read(
+        router: &axum::Router,
+        fixture: &AuthenticatedModelLaneFixture,
+        channel: &str,
+        path: &str,
+    ) -> Value {
+        let token = fixture.identity.session_token.as_str();
+        let answer = ask(router, fixture, token, channel, "GET", path, &Value::Null).await;
+        let (status, answer) = json_answer(answer);
+        assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        answer
+    }
+
+    async fn ask(
+        router: &axum::Router,
+        caller: &AuthenticatedModelLaneFixture,
+        session_token: &str,
+        channel: &str,
+        method: &str,
+        path: &str,
+        body: &Value,
+    ) -> (StatusCode, String) {
         use tower::ServiceExt;
 
         let request = axum::http::Request::builder()
-            .method("POST")
-            .uri("/operator-chat/validator-designation")
+            .method(method)
+            .uri(path)
             .header(account_session_support::SESSION_TOKEN_HEADER, session_token)
             .header(
                 account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
@@ -1467,17 +1494,49 @@ mod validator_designation_route {
                 .clone()
                 .expect("the invocation"),
         };
-        let runs =
-            rows_of_kind(&storage, "model_lane_authority", "record_kind", "run", &["run_id"]).await;
-        assert_eq!(runs.len(), 1, "one launch stores one run");
-        let run = store
-            .replay_run(runs[0]["run_id"].as_str().expect("run id"))
-            .await
-            .expect("the run of the live session")
-            .run;
+
+        // Everything the Owner cannot choose comes from answers of the product.
+        let models = "/operator-chat/models";
+        let owner_router = mounted(&app, &owner, service.clone());
+        let account_router = handshake_core::api::authority::routes(app.clone()).merge(
+            handshake_core::api::workspaces::bootstrap_routes(
+                handshake_core::AccountBootstrapState::from(&app),
+            ),
+        );
+        let login = read(&account_router, &owner, &channel, "/authority/session").await;
+        let workspaces = read(&account_router, &owner, &channel, "/workspaces").await;
+        assert_eq!(workspaces.as_array().map(Vec::len), Some(1), "{workspaces}");
+        let scope = json!({
+            "owner_account_id": login["account_id"],
+            "actor_principal_id": login["principal_id"],
+            "authenticated_session_id": login["session_id"],
+            "access_space_id": login["access_space_id"],
+            "workspace_id": workspaces[0]["id"],
+        });
+        assert_eq!(scope, json!(owner.identity.exact));
+        let running =
+            read(&owner_router, &owner, &channel, models).await["running_sessions"].clone();
+        assert_eq!(running.as_array().map(Vec::len), Some(1), "{running}");
+        assert_eq!(
+            read(&owner_router, &owner, &channel, models).await["running_sessions"],
+            running,
+            "the Owner can read it again"
+        );
+        assert_eq!(
+            running[0]["runner"],
+            json!({
+                "instance_ref": invocation.session_id,
+                "spawn_generation": invocation.checkout_lease_owner_generation,
+            }),
+            "the runtime itself names the same start"
+        );
+        assert_eq!(running[0]["launch_plan_hash_checked"], json!(false));
+        let mut run = running[0]["run"].clone();
 
         let operation_id = Uuid::now_v7().to_string();
         let sha = |value: &str| hex::encode(Sha256::digest(value.as_bytes()));
+        // This session has no launch plan; the answer above says that the value is not checked.
+        run["launch_plan_hash"] = json!(sha("launch plan"));
         let body = json!({
             "operation_id": operation_id,
             "action": {
@@ -1485,22 +1544,8 @@ mod validator_designation_route {
                 "request_id": operation_id,
                 "idempotency_key": operation_id,
             },
-            "scope": owner.identity.exact,
-            "run": {
-                "run_id": run.run_id,
-                "trace_id": run.trace_id,
-                "coordinator_session_id": run.coordinator_session_id,
-                "owner_session": run.owner_session,
-                "work_packet_id": run.work_packet_id,
-                "micro_task_id": run.micro_task_id,
-                "task_board_id": run.task_board_id,
-                "locus_binding_ref": run
-                    .locus_binding
-                    .as_ref()
-                    .expect("the run names its Locus binding")
-                    .locus_binding_ref,
-                "launch_plan_hash": sha("launch plan"),
-            },
+            "scope": scope,
+            "run": run,
             "subject": {
                 "artifact_ref": "artifact-store://validator-designation-route/subject",
                 "manifest_ref": "artifact-store://validator-designation-route/manifest",
@@ -1520,12 +1565,7 @@ mod validator_designation_route {
                 "replay_policy_ref": "replay://validator-designation-route",
                 "artifact_retention_ttl_days": null,
             },
-            "runner": {
-                "instance_ref": invocation.session_id.expect("the runtime names its instance"),
-                "spawn_generation": invocation
-                    .checkout_lease_owner_generation
-                    .expect("the runtime names its generation"),
-            },
+            "runner": running[0]["runner"],
             "requested_task_snapshot": {
                 "format_version": 1,
                 "task_id": "validator-designation-route",
@@ -1580,7 +1620,6 @@ mod validator_designation_route {
             .await
             .expect("let the agent read and create");
 
-        let owner_router = mounted(&app, &owner, service.clone());
         let second_router = mounted(&app, &second_login, idle_service(&second_login, &ledger));
         let reader_router = mounted(&app, &reader, idle_service(&reader, &ledger));
         let agent_router = mounted(&app, &agent, idle_service(&agent, &ledger));
@@ -1603,11 +1642,24 @@ mod validator_designation_route {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
         }
 
-        let before = stored(&storage).await;
         let refused = (
             StatusCode::FORBIDDEN,
             json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
         );
+        // Only the login that started the session sees it.
+        for (name, router, login) in [
+            ("second login", &second_router, &second_login),
+            ("reader", &reader_router, &reader),
+        ] {
+            let token = login.identity.session_token.as_str();
+            let nothing = Value::Null;
+            let answer = ask(&owner_router, login, token, &channel, "GET", models, &nothing).await;
+            assert_eq!(json_answer(answer), refused, "{name}");
+            let own = read(router, login, &channel, models).await;
+            assert_eq!(own["running_sessions"], json!([]), "{name}");
+        }
+
+        let before = stored(&storage).await;
         let unknown_token = "0".repeat(64);
         for (name, router, login, token, body) in [
             (
@@ -1657,6 +1709,18 @@ mod validator_designation_route {
             *changed.pointer_mut(pointer).expect("a field of the request") = value;
             changed
         };
+        let under_another_operation = |mut body: Value| {
+            let operation_id = json!(Uuid::now_v7().to_string());
+            for pointer in [
+                "/operation_id",
+                "/action/action_id",
+                "/action/request_id",
+                "/action/idempotency_key",
+            ] {
+                *body.pointer_mut(pointer).expect("an operation id") = operation_id.clone();
+            }
+            body
+        };
         let generation = body["runner"]["spawn_generation"]
             .as_u64()
             .expect("spawn generation");
@@ -1684,6 +1748,15 @@ mod validator_designation_route {
             (
                 "the scope of another login",
                 body_of(&second_login),
+                &bad_request,
+            ),
+            (
+                "a task snapshot that cannot be read",
+                // The operation id of an attempt that got this far stays taken.
+                under_another_operation(changed(
+                    "/requested_task_snapshot/format_version",
+                    json!("1"),
+                )),
                 &bad_request,
             ),
             (
@@ -1766,10 +1839,26 @@ mod validator_designation_route {
         let record_json = row["record_json"].as_str().expect("stored designation");
         let record: Value = serde_json::from_str(record_json).expect("designation JSON");
         assert_eq!(row["aggregate_id"], json!(operation_id));
-        assert_eq!(row["run_id"], json!(run.run_id));
+        assert_eq!(row["run_id"], body["run"]["run_id"]);
         assert_eq!(row["event_id"], designation["event"]["event_id"]);
         assert_eq!(record["request"], designation["request"]);
         assert_eq!(designation["content_hash"], json!(sha(record_json)));
+
+        // A session is designated once: another operation for it stores nothing more.
+        let answer = designate(
+            &owner_router,
+            &owner,
+            &owner.identity.session_token,
+            &channel,
+            &under_another_operation(body.clone()),
+        )
+        .await;
+        assert_eq!(json_answer(answer), failed_closed, "a second designation");
+        assert_eq!(
+            stored(&storage).await,
+            expected,
+            "a second designation stores nothing"
+        );
 
         // The designated session goes on and ends like any other.
         release.store(true, Ordering::SeqCst);
@@ -1778,6 +1867,13 @@ mod validator_designation_route {
             .expect("authenticate Workspace Create")
             .expect("the designated session completes");
         assert_eq!(launched.captured_message_count, 3);
+        assert_eq!(json!(launched.instance_id), body["runner"]["instance_ref"]);
+        assert_eq!(json!(launched.run_id), body["run"]["run_id"]);
+        assert_eq!(
+            read(&owner_router, &owner, &channel, models).await["running_sessions"],
+            json!([]),
+            "an ended session is not listed"
+        );
 
         let ledger_outcome =
             drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;
@@ -1786,8 +1882,142 @@ mod validator_designation_route {
             "got {ledger_outcome:?}"
         );
         drop((owner_router, second_router, reader_router, agent_router));
+        drop(account_router);
         drop((service, store, process_store, ledger, create, app, database));
         drop((owner, second_login, reader, agent, storage));
+        backend
+            .close_and_remove()
+            .await
+            .expect("retire the isolated composed store");
+    }
+
+    #[test]
+    fn mt172_routing_authority_route_refuses_a_caller_without_one_of_its_rights() {
+        large_stack_support::run_on_large_stack(
+            "mt172-routing-authority-route",
+            large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+            routing_authority_route_body,
+        );
+    }
+
+    async fn routing_authority_route_body() {
+        let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+            .lock()
+            .await;
+        let binding = account_session_support::NativeBindingEnv::install();
+        let channel = binding.token().to_owned();
+        let backend = embedded_test_backend()
+            .await
+            .expect("open the composed SurrealDB schema");
+        let storage = backend.storage.clone();
+        let owner = AuthenticatedModelLaneFixture::create_with_channel_binding(
+            &storage,
+            "routing-authority-route",
+            &[],
+            Some(&hex::encode(Sha256::digest(channel.as_bytes()))),
+        )
+        .await
+        .expect("an Owner with a workspace");
+        let workspace = owner.identity.workspace_id.clone();
+        let database = SurrealDatabase::new(storage.clone());
+        let app = user_manual_support::app_state_for(&database).await;
+        let process_store = Arc::new(
+            SurrealProcessLedgerStore::open(storage.clone())
+                .await
+                .expect("open ProcessLedger on the composed store"),
+        );
+        let (ledger, ledger_writer) = LedgerBatcher::spawn(
+            process_store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+
+        // The two execution ids differ. The service refuses that as a bad request before it looks
+        // at the rights of the caller, so only the guard of the route can answer 403 here.
+        let body = json!({
+            "execution_id": "execution-a",
+            "stage_id": "operator-decision",
+            "message_id": "message-a",
+            "routing_request": {
+                "execution_id": "execution-b",
+                "selecting_decision_id": "decision-b",
+                "authority": {
+                    "cloud_consent_receipt_ref": null,
+                    "validator_authority_ref": null,
+                    "operator_authority_ref": null,
+                },
+                "context": {
+                    "run_id": "run-b",
+                    "trace_id": "trace-b",
+                    "run_span_id": "span-b",
+                    "coordinator_session_id": "coordinator-b",
+                    "locus_ref": "locus-b",
+                    "work_packet_id": "wp-b",
+                    "micro_task_id": null,
+                    "task_board_id": "board-b",
+                    "owner_session": "owner-b",
+                    "initial_input_ref": "input-b",
+                    "initial_input_sha256": hex::encode(Sha256::digest(b"input-b")),
+                },
+                "stages": [],
+            },
+        });
+        let path = "/operator-chat/routing/authority";
+        let refused = (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        );
+        let bad_request = (StatusCode::BAD_REQUEST, json!({"error": "bad_request"}));
+        for (name, actions, expected) in [
+            (
+                "without-update",
+                &[ResourceAction::Create, ResourceAction::Read][..],
+                &refused,
+            ),
+            (
+                "without-create",
+                &[ResourceAction::Read, ResourceAction::Update][..],
+                &refused,
+            ),
+            (
+                "without-read",
+                &[ResourceAction::Create, ResourceAction::Update][..],
+                &refused,
+            ),
+            (
+                "all-three",
+                &[
+                    ResourceAction::Create,
+                    ResourceAction::Read,
+                    ResourceAction::Update,
+                ][..],
+                &bad_request,
+            ),
+        ] {
+            let caller = owner.colleague(name).await.expect("another person");
+            owner
+                .grant_to(&caller, ResourceKind::Workspace, &workspace, actions)
+                .await
+                .expect("grant the rights on the workspace");
+            let router = mounted(&app, &caller, idle_service(&caller, &ledger));
+            let token = caller.identity.session_token.as_str();
+            let answer = ask(&router, &caller, token, &channel, "POST", path, &body).await;
+            assert_eq!(&json_answer(answer), expected, "{name}");
+            if expected == &refused {
+                // The guard answers before the request is parsed.
+                let empty = json!({});
+                let answer = ask(&router, &caller, token, &channel, "POST", path, &empty).await;
+                assert_eq!(json_answer(answer), refused, "{name}, empty request");
+            }
+        }
+
+        let ledger_outcome =
+            drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;
+        assert!(
+            matches!(ledger_outcome, LedgerDrainJoinOutcome::Flushed),
+            "got {ledger_outcome:?}"
+        );
+        drop((process_store, ledger, app, database, owner, storage));
         backend
             .close_and_remove()
             .await
