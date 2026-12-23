@@ -270,15 +270,21 @@ async fn authorize_memory_request(
         }
     }
     let ctx = authority.capture_context();
-    if record_memory_capability_decision(
-        &state,
-        Some(&ctx),
-        capability_id,
-        "allow",
-        Some(workspace_id),
-    )
-    .await
-    .is_err()
+    // Recorded under the granted login, so that this person can read the own decision.
+    if state
+        .surreal
+        .with_record_user_scope(
+            authority.record_user_scope.clone(),
+            record_memory_capability_decision(
+                &state,
+                Some(&ctx),
+                capability_id,
+                "allow",
+                Some(workspace_id),
+            ),
+        )
+        .await
+        .is_err()
     {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2822,6 +2828,26 @@ mod tests {
                     && event.payload["decision_outcome"] == "allow"
                     && event.actor_id == actor_id
             }));
+            // Only the granted decisions belong to a login, so only they get an owner.
+            let connection = state
+                .flight_recorder
+                .duckdb_connection()
+                .expect("the DuckDB recorder has a connection");
+            let owned: Vec<String> = {
+                let connection = connection.lock().expect("recorder lock");
+                let mut statement = connection.prepare(
+                    "SELECT CAST(event_id AS VARCHAR) FROM event_owners WHERE workspace_id = ?",
+                )?;
+                let rows = statement.query_map([&workspace_id], |row| row.get::<_, String>(0))?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            for decision in &decisions {
+                assert_eq!(
+                    owned.contains(&decision.event_id.to_string()),
+                    decision.payload["decision_outcome"] == "allow",
+                    "{decision:?}"
+                );
+            }
 
             Ok::<(), Box<dyn std::error::Error>>(())
         }))

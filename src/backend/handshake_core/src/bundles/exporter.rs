@@ -1152,11 +1152,26 @@ impl DefaultDebugBundleExporter {
             event = event.with_wsids(vec![wsid]);
         }
 
-        let recorder = self.state.flight_recorder.clone();
-        tokio::spawn(async move {
-            let _ = recorder.record_event(event).await;
-        });
+        record_in_background(&self.state, event);
     }
+}
+
+/// Records one event without delaying the export. A new task does not inherit the login of the
+/// request, so it is carried on for exactly this event, which then belongs to that person.
+fn record_in_background(state: &AppState, event: FlightRecorderEvent) {
+    let scope = crate::storage::surreal::current_record_user_scope();
+    let surreal = state.surreal.clone();
+    let recorder = state.flight_recorder.clone();
+    tokio::spawn(async move {
+        let _ = match scope {
+            Some(scope) => {
+                surreal
+                    .with_record_user_scope(scope, recorder.record_event(event))
+                    .await
+            }
+            None => recorder.record_event(event).await,
+        };
+    });
 }
 
 async fn export_impl(
@@ -1962,10 +1977,7 @@ fn record_export_record(
         event = event.with_wsids(vec![wsid]);
     }
 
-    let recorder = exporter.state.flight_recorder.clone();
-    tokio::spawn(async move {
-        let _ = recorder.record_event(event).await;
-    });
+    record_in_background(&exporter.state, event);
 }
 
 fn validate_bundle_path(
@@ -2718,6 +2730,87 @@ mod tests {
             .lines()
             .map(|line| Ok(serde_json::from_str(line)?))
             .collect()
+    }
+
+    /// Both export events are recorded by a task of their own, which does not inherit the login.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn export_events_belong_to_the_login_that_exported(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+        let (state, _store) = setup_state().await?;
+        let exporter = DefaultDebugBundleExporter::new(state.clone());
+        let session_id = Uuid::now_v7().to_string();
+        // Recording an event reads nothing with this token.
+        let login = RecordUserScope {
+            grant_id: None,
+            workspace_id: Some("ws-export".to_string()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session_id.clone(),
+            capability_id: "fr.read".to_string(),
+            action: ResourceAction::Read,
+        };
+        let emit = |bundle: &'static str| {
+            let scope = exporter.build_manifest_scope(&BundleScope::Workspace {
+                wsid: "ws-export".to_string(),
+            });
+            let mode = RedactionMode::SafeDefault;
+            let trace_id = Uuid::now_v7();
+            exporter.emit_fr_event(trace_id, bundle, &scope, mode, &[], &[], 0, &[]);
+            record_export_record(
+                &exporter,
+                trace_id,
+                None,
+                bundle,
+                &scope,
+                mode,
+                false,
+                &"a".repeat(64),
+                Uuid::now_v7(),
+                &["bundle.zip".to_string()],
+                Path::new("bundle"),
+            );
+        };
+        state
+            .surreal
+            .with_record_user_scope(login, async { emit("own") })
+            .await;
+        emit("no-login");
+
+        let connection = state
+            .flight_recorder
+            .duckdb_connection()
+            .ok_or("the DuckDB recorder has a connection")?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let stored: Vec<(String, String, Option<String>)> = loop {
+            let rows = {
+                let connection = connection.lock().map_err(|_| "recorder lock")?;
+                let mut statement = connection.prepare(
+                    "SELECT e.job_id, e.event_type, o.session_id FROM events e \
+                     LEFT JOIN event_owners o ON o.event_id = e.event_id \
+                     ORDER BY e.job_id, e.event_type",
+                )?;
+                let rows = statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows
+            };
+            if rows.len() == 4 || std::time::Instant::now() > deadline {
+                break rows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
+        let expected: Vec<_> = [("no-login", None), ("own", Some(session_id))]
+            .into_iter()
+            .flat_map(|(bundle, owner)| {
+                ["debug_bundle_export", "governance_pack_export"]
+                    .map(|kind| (bundle.to_string(), kind.to_string(), owner.clone()))
+            })
+            .collect();
+        assert_eq!(stored, expected);
+        Ok(())
     }
 
     #[cfg(feature = "duckdb-flight-recorder")]

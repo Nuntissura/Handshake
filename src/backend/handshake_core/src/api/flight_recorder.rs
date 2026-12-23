@@ -485,15 +485,21 @@ async fn authorize_flight_recorder_request(
         }
     };
     let ctx = authority.capture_context();
-    if record_flight_recorder_capability_decision(
-        &state,
-        Some(&ctx),
-        capability_id,
-        "allow",
-        Some(workspace_id.clone()),
-    )
-    .await
-    .is_err()
+    // Recorded under the granted login, so that this person can read the own decision.
+    if state
+        .surreal
+        .with_record_user_scope(
+            authority.record_user_scope.clone(),
+            record_flight_recorder_capability_decision(
+                &state,
+                Some(&ctx),
+                capability_id,
+                "allow",
+                Some(workspace_id.clone()),
+            ),
+        )
+        .await
+        .is_err()
     {
         return audit_failed_closed().into_response();
     }
@@ -7814,9 +7820,9 @@ mod tests {
         Ok(conn.query_row("SELECT count(*) FROM event_owners", [], |row| row.get(0))?)
     }
 
-    /// Loom events name no author. The person whose request recorded them reads them, also after a
-    /// new login; nobody else does. The block change is authorized for the block, the rest for the
-    /// workspace.
+    /// Loom and Stage events and granted decisions name no author. The person whose request recorded
+    /// them reads them, also after a new login; nobody else does. The block changes are authorized
+    /// for the block, the rest for the workspace.
     #[tokio::test]
     async fn mounted_recorder_shows_loom_events_only_to_the_person_who_caused_them(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -7835,6 +7841,7 @@ mod tests {
             let app = crate::api::authority::routes(state.clone())
                 .merge(crate::api::workspaces::routes(state.clone()))
                 .merge(crate::api::loom::routes(state.clone()))
+                .merge(crate::api::stage::routes(state.clone()))
                 .merge(routes(state.clone()));
             let (base, http, server) = serve_test_router(app).await;
 
@@ -7855,27 +7862,47 @@ mod tests {
 
             let blocks = format!("{base}/workspaces/{workspace}/loom/blocks");
             let folders = format!("{base}/workspaces/{workspace}/loom/folders");
+            let captures = format!("{base}/workspaces/{workspace}/stage/artifacts");
+            let capture = json!({
+                "schema_version": crate::api::stage::STAGE_CAPTURE_SCHEMA,
+                "idempotency_key": "own-capture",
+                "correlation_id": "own-capture-correlation",
+                "content_kind": "selection",
+                "content_type": "text/plain",
+                "content_base64": "b3du",
+            });
             let mut block = String::new();
-            for step in ["folder", "create", "update"] {
+            for step in [
+                "folder",
+                "create",
+                "update",
+                "remove pin",
+                "capture",
+                "refused capture",
+            ] {
                 let request = match step {
                     "folder" => http.post(&folders).json(&json!({ "name": "own folder" })),
                     "create" => http
                         .post(&blocks)
                         .json(&json!({ "content_type": "note", "title": "own block" })),
-                    _ => http
+                    "update" => http
                         .patch(format!("{blocks}/{block}"))
                         .json(&json!({ "title": "renamed" })),
+                    "remove pin" => http.post(format!("{blocks}/{block}/remove-pin")),
+                    "capture" => http.post(&captures).json(&capture),
+                    _ => http.post(&captures).json(&json!({})),
                 };
                 let response = request
                     .header("x-hsk-session-token", &owner.session.token)
                     .header("x-hsk-channel-binding-token", &binding)
                     .send()
                     .await?;
-                assert!(
-                    response.status().is_success(),
-                    "{step}: {}",
-                    response.status()
-                );
+                let status = response.status();
+                if step == "refused capture" {
+                    assert_eq!(status, StatusCode::BAD_REQUEST, "{step}");
+                } else {
+                    assert!(status.is_success(), "{step}: {status}");
+                }
                 if step == "create" {
                     let created: Value = response.json().await?;
                     block = created["block_id"].as_str().ok_or("block id")?.to_owned();
@@ -7886,21 +7913,24 @@ mod tests {
                 mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
             let (other_person, _) =
                 mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
-            for (label, token, workspace_id, expected) in [
+            // Every read of the recorder records one granted decision of its own before it lists.
+            for (label, token, workspace_id, expected, own_reads) in [
                 (
                     "first login",
                     &owner.session.token,
                     workspace.as_str(),
                     true,
+                    1,
                 ),
-                ("second login", &second_login, workspace.as_str(), true),
+                ("second login", &second_login, workspace.as_str(), true, 2),
                 (
                     "other workspace",
                     &second_login,
                     OTHER_TEST_WORKSPACE_ID,
                     false,
+                    1,
                 ),
-                ("other person", &other_person, workspace.as_str(), false),
+                ("other person", &other_person, workspace.as_str(), false, 1),
             ] {
                 let response = http
                     .get(format!("{base}/flight_recorder?wsid={workspace_id}"))
@@ -7910,18 +7940,63 @@ mod tests {
                     .await?;
                 assert_eq!(response.status(), StatusCode::OK, "{label}");
                 let events: Vec<Value> = response.json().await?;
-                for kind in [
-                    "loom_folder_mutated",
-                    "loom_block_created",
-                    "loom_block_updated",
+                for (kind, recorded) in [
+                    ("loom_folder_mutated", 1),
+                    ("loom_block_created", 1),
+                    ("loom_block_updated", 2),
+                    ("stage.capture", 1),
                 ] {
                     let found = events
                         .iter()
                         .filter(|event| event["payload"]["type"] == kind)
                         .count();
-                    assert_eq!(found, usize::from(expected), "{label}: {kind}");
+                    let expected = if expected { recorded } else { 0 };
+                    assert_eq!(found, expected, "{label}: {kind}");
                 }
+                let decisions = |capability: &str, outcome: &str| {
+                    events
+                        .iter()
+                        .filter(|event| {
+                            event["payload"]["capability_id"] == capability
+                                && event["payload"]["decision_outcome"] == outcome
+                        })
+                        .count()
+                };
+                for outcome in ["allow", "deny"] {
+                    let found = decisions("stage.jobs.enqueue", outcome);
+                    assert_eq!(found, usize::from(expected), "{label}: capture {outcome}");
+                }
+                let found = decisions(FR_READ_CAPABILITY, "allow");
+                assert_eq!(found, own_reads, "{label}: own reads");
             }
+
+            // A replay writes a lost event again. It may come from another person than the capture,
+            // so the event then belongs to nobody.
+            {
+                let connection = state
+                    .flight_recorder
+                    .duckdb_connection()
+                    .ok_or("the DuckDB recorder has a connection")?;
+                let connection = connection.lock().map_err(|_| "recorder lock")?;
+                connection.execute_batch("DELETE FROM event_owners; DELETE FROM events;")?;
+            }
+            let replay = http
+                .post(&captures)
+                .header("x-hsk-session-token", &owner.session.token)
+                .header("x-hsk-channel-binding-token", &binding)
+                .json(&capture)
+                .send()
+                .await?;
+            assert_eq!(replay.status(), StatusCode::OK, "replayed capture");
+            let healed = state
+                .flight_recorder
+                .list_events(crate::flight_recorder::EventFilter {
+                    wsid: Some(workspace.clone()),
+                    ..Default::default()
+                })
+                .await?;
+            assert_eq!(healed.len(), 2, "decision and capture");
+            assert_eq!(event_owner_rows(&state)?, 0);
             server.abort();
             Ok(())
         })

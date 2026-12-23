@@ -1407,32 +1407,32 @@ async fn remove_loom_block_pin(
         crate::storage::surreal::resource_authority::ResourceAction::Update,
     )
     .await?;
-    let receipt = account
+    account
         .run(&state, &workspace_id, async {
             ensure_workspace_exists(&state, &workspace_id).await?;
-            state
+            let receipt = state
                 .storage
                 .remove_loom_block_pin(&account.ctx, &workspace_id, &block_id)
                 .await
-                .map_err(map_storage_error)
+                .map_err(map_storage_error)?;
+
+            // Recorded inside the run, so that the event belongs to the login of this request.
+            let event = FlightRecorderEvent::new(
+                FlightRecorderEventType::LoomBlockUpdated,
+                FlightRecorderActor::Human,
+                Uuid::now_v7(),
+                json!({
+                    "type": "loom_block_updated",
+                    "block_id": receipt.block.block_id,
+                    "fields_changed": ["pin_order", "pinned"],
+                    "updated_by": "user",
+                }),
+            )
+            .with_wsids(vec![workspace_id.clone()]);
+            let _ = state.flight_recorder.record_event(event).await;
+            Ok(Json(receipt))
         })
-        .await?;
-
-    let event = FlightRecorderEvent::new(
-        FlightRecorderEventType::LoomBlockUpdated,
-        FlightRecorderActor::Human,
-        Uuid::now_v7(),
-        json!({
-            "type": "loom_block_updated",
-            "block_id": receipt.block.block_id,
-            "fields_changed": ["pin_order", "pinned"],
-            "updated_by": "user",
-        }),
-    )
-    .with_wsids(vec![workspace_id]);
-    let _ = state.flight_recorder.record_event(event).await;
-
-    Ok(Json(receipt))
+        .await
 }
 
 // -- MT-184/185 wiki projection + overlay handlers -------------------------

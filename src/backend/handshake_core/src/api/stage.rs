@@ -1012,11 +1012,12 @@ async fn record_stage_flight_event(
 
 async fn record_stage_denial(
     state: &AppState,
-    ctx: &CaptureContext,
+    account: &StageAccount,
     workspace_id: &str,
     correlation_id: &str,
     reason: &'static str,
 ) -> ApiResult<()> {
+    let ctx = &account.ctx;
     let denial_key = format!("{}:{workspace_id}:{correlation_id}:{reason}", ctx.actor_id);
     let nonce = deterministic_uuid("deny", &denial_key);
     let correlation_id = if correlation_id.trim().is_empty() || correlation_id.len() > 256 {
@@ -1071,7 +1072,14 @@ async fn record_stage_denial(
     .with_capability_id(STAGE_CAPTURE_CAPABILITY)
     .with_policy_decision_id(approval_id)
     .with_wsids(vec![workspace_id.to_owned()]);
-    record_flight_event_once(state, fr_event, deterministic_uuid("deny-fr", &denial_key)).await
+    // Recorded under the refused login, so that this person can read the own refusal.
+    account
+        .run(
+            state,
+            workspace_id,
+            record_flight_event_once(state, fr_event, deterministic_uuid("deny-fr", &denial_key)),
+        )
+        .await
 }
 
 async fn record_pre_workspace_denial(
@@ -1166,7 +1174,7 @@ async fn create_stage_artifact(
     if !check_rate(&principal_workspace_key) {
         record_stage_denial(
             &state,
-            &ctx,
+            &account,
             &workspace_id,
             &rate_denial_correlation(&ctx, &workspace_id),
             "actor_rate_limit",
@@ -1182,7 +1190,7 @@ async fn create_stage_artifact(
         None => {
             record_stage_denial(
                 &state,
-                &ctx,
+                &account,
                 &workspace_id,
                 &rate_denial_correlation(&ctx, &workspace_id),
                 "principal_workspace_concurrency_limit",
@@ -1200,7 +1208,7 @@ async fn create_stage_artifact(
     {
         record_stage_denial(
             &state,
-            &ctx,
+            &account,
             &workspace_id,
             &generated_denial_correlation(&ctx, &workspace_id, &raw, "capability_denied"),
             "capability_denied",
@@ -1216,7 +1224,7 @@ async fn create_stage_artifact(
     {
         record_stage_denial(
             &state,
-            &ctx,
+            &account,
             &workspace_id,
             &generated_denial_correlation(&ctx, &workspace_id, &raw, "invalid_dto"),
             "invalid_dto",
@@ -1229,7 +1237,7 @@ async fn create_stage_artifact(
         Err(_) => {
             record_stage_denial(
                 &state,
-                &ctx,
+                &account,
                 &workspace_id,
                 &generated_denial_correlation(&ctx, &workspace_id, &raw, "invalid_dto"),
                 "invalid_dto",
@@ -1243,7 +1251,7 @@ async fn create_stage_artifact(
         Err(error) => {
             record_stage_denial(
                 &state,
-                &ctx,
+                &account,
                 &workspace_id,
                 &generated_denial_correlation(&ctx, &workspace_id, &raw, "invalid_dto"),
                 "invalid_dto",
@@ -1331,9 +1339,15 @@ async fn create_stage_artifact(
                 .map_err(map_storage_error)
         })
         .await?;
-    if let Err(error) =
-        record_stage_flight_event(&state, &inserted.artifact, inserted.replayed).await
-    {
+    let recorded = record_stage_flight_event(&state, &inserted.artifact, inserted.replayed);
+    // Recorded under the login of the request, so that this person can read the own capture. A
+    // replay may come from another person, so an event that it has to write belongs to nobody.
+    let recorded = if inserted.replayed {
+        recorded.await
+    } else {
+        account.run(&state, &workspace_id, recorded).await
+    };
+    if let Err(error) = recorded {
         tracing::error!(
             target: "handshake_core::stage_api",
             status = %error.0,
@@ -1367,7 +1381,7 @@ async fn get_stage_artifact(
     {
         record_stage_denial(
             &state,
-            &ctx,
+            &account,
             &workspace_id,
             &generated_denial_correlation(
                 &ctx,
@@ -1454,7 +1468,7 @@ async fn get_stage_artifact_content(
     {
         record_stage_denial(
             &state,
-            &ctx,
+            &account,
             &workspace_id,
             &generated_denial_correlation(
                 &ctx,
