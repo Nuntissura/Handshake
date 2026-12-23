@@ -43966,5 +43966,21 @@
     "rule": "A plain cargo test over the whole target user_manual_knowledge_surreal_tests is no valid proof after 45: mounted files install global log subscribers and change shared environment. Only the runner with one fresh process per exact selector counts.",
     "watch": "The two continuous_output tests of cloud_official_cli_bridge_tests must end within 15 s, and that includes hashing the larger test executable. A red result there is examined first as a time limit; it is neither discounted nor repeated without a diagnosis.",
     "limit": "Check 132 proves the refusal and its reason, not a recorder event."
+  },
+  "host_lead_20261223_crdt_push_correction": {
+    "recorded_at_utc": "2026-12-23T01:07:37.093449+00:00",
+    "corrects": "host_lead_20261223_crdt_push_accepts_unchecked_bytes",
+    "by": "a7712e22ec5e7484e, reading only, spec by term search and the CRDT sections; not run",
+    "consequence_corrected": "The damaged edit is stored for good and served to every client that pulls the document. The model lane does not read pushed rows, so its decoding is not affected; the earlier statement that model proposals then fail is withdrawn.",
+    "spec": "No line found that demands decoding the bytes, deriving the vector or checking the client id, and none that calls the bytes opaque. Nearest: 02-system-architecture.md:2690 and 03-local-first-infrastructure.md:657.",
+    "owner_link": "WP-1 MT-009 of WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1, remediation_v2: by the reviewer, 28e2e5c8 (2026-07-11) had the checks and c58e2363 (2026-09-02) dropped them in a port without a stated reason. Both before the MT-172 claim.",
+    "decision": "Unchanged: open whole-WP condition, does not block MT-172."
+  },
+  "host_lead_20261223_crdt_shared_sequence_index": {
+    "recorded_at_utc": "2026-12-23T01:07:37.093449+00:00",
+    "found_by": "a7712e22ec5e7484e, reading only; not run",
+    "finding": "Pushed edits and model lane edits share one unique sequence index per document, but the lane computes its next number from its own rows only. After a healthy push the lane's next write to the same CRDT document should fail with a raw storage error; the same between two sessions.",
+    "exposure": "No product caller of the lane's CRDT append was found; today only the test harness calls it.",
+    "decision": "Open whole-WP condition, not blocking MT-172 without a product caller; WP-1 MT-009 proposed as owner. First step there: one push, then one lane append on the same document, as a real test."
   }
 }
