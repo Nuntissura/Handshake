@@ -48533,5 +48533,40 @@
       }
     ],
     "limit_of_the_tests": "chat-profile and chat-profile-failure store a readable parent themselves and call the service directly; green, they prove neither the lineage step of the route nor a start from the app"
+  },
+  "host_lead_20261223_commit_87_done": {
+    "recorded_at_utc": "2026-12-23T04:17:55.914889+00:00",
+    "refines": "host_lead_20261223_commit_release_87",
+    "head": "4e881d8df063c3450e7c6ec0d02fc2b4b2a33443",
+    "tree": "ed1b31a1c1fd692f353c09759ca61d26bc373521",
+    "verified_by": "host lead: head, tree, parent, clean clone; not pushed"
+  },
+  "host_lead_20261223_patch_88_approach": {
+    "recorded_at_utc": "2026-12-23T04:17:55.914889+00:00",
+    "refines": "host_lead_20261223_lifecycle_one_wave",
+    "author": "af7b957f013b5deab",
+    "decision": "GO for the plan",
+    "plan": [
+      "one helper holds the loop; drive_routing_lifecycle uses it unchanged",
+      "a new pub(crate) function: recover_routing_execution, then the helper; only POST lifecycle calls it",
+      "12 existing tests change: 9 get their state between two waves by a stored first revision and POST recover, 3 need one POST instead of two",
+      "new tests: six policies with one POST, cancel, withdrawn consent and refused launch between two waves, a second POST during the second wave"
+    ],
+    "diagnostics_tests": "tests/swarm_lane_diagnostics_surreal_tests.rs is outside the allowed paths and its target stays left out of the plan. By reading, the mounted lifecycle test (near 2031) needs 88, and the test near 2400 expects two waves from one direct recover_routing_execution; it came with f96d076e, has no recorded run and stays red by reading. Not changed; owner UNASSIGNED, goes on the final list. recover is not widened for it: one wave is the behaviour at 98efa4d0."
+  },
+  "host_lead_20261223_chat_owner_session_question": {
+    "recorded_at_utc": "2026-12-23T04:17:55.914889+00:00",
+    "refines": "host_lead_20261223_parent_session_of_a_chat",
+    "examined_by": "a7712e22ec5e7484e, reading of spec, contracts and source",
+    "wider_finding": "A session made by a model_run job is usable only while that job runs, and owner and parent must both be active at the moment of launch. A chat can therefore start only while other model work is running.",
+    "spec": "no sentence found that demands a parent for a chat; the rule comes from the code and the manual (searched by keyword, not the whole spec)",
+    "owner": "no MT names the gap; MT-212 item GUI-WP012-172-CHAT is nearest, but presumes such sessions and has no backend path",
+    "options": [
+      "A the app starts a child session: does not last, two model calls before the first chat",
+      "B the backend accepts a session without a parent: small change, still needs a running job",
+      "C the backend opens a lasting session for the signed-in person and workspace: the only one that gives a direct start, largest work"
+    ],
+    "advice_of_the_reviewer": "C with the rule of B, as one slice after MT-172",
+    "for_the_operator": "part of the one combined question at the end of MT-172; not asked now, because nothing in MT-172 waits for it"
   }
 }
