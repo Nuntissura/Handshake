@@ -52508,5 +52508,37 @@
         "a6b0cac3c7533c6be"
       ]
     }
+  },
+  "host_lead_20261223_reviews_forty_first_round": {
+    "recorded_at_utc": "2026-12-23T06:36:34.770186+00:00",
+    "reviewer": "af19d44964f4edc04",
+    "basis": "source reading only",
+    "ACCEPT": [
+      "141b",
+      "142",
+      "140e",
+      "148",
+      "137-v2",
+      "124h"
+    ],
+    "both_reviewers_have_accepted": [
+      "141b",
+      "142",
+      "140e",
+      "148"
+    ],
+    "141": "its conditions are met with 141b",
+    "design-146": "ACCEPT WITH CONDITIONS, adopted: a second writer of one id waits while a rollback removes the folder; the manifest is removed before the payload; nested folders of exports and folder artifacts are opened relative to their parent, refused as links and held. The code 146-v2 is released to abdb3223ddf00424f.",
+    "140c": "ACCEPT WITH CONDITION, adopted as 140c-v2: a default that a start wrote by itself does not count as a choice",
+    "137b": "system counts as no actor named, only that exact value and only on POST /diagnostics; the job id of a refused AI creation is stored only if the caller may read the job",
+    "124h-v2": "also keeps whether the request or the answer was too large",
+    "open_conditions": {
+      "warm agent": "warm_vm_runtime.rs near 482 passes on the error text of the guest, which can be llama-server's own text; same at 98efa4d0; UNASSIGNED; proposed: keep the code, fixed text instead of the message",
+      "guest_channel.rs 125-131": "passes on decode and start errors of our own agent; same at 98efa4d0; low",
+      "retention.rs 176": "deletes expired artifact folders without a lock; file in no path list; UNASSIGNED",
+      "workflows.rs 26575-26638": "writes payloads by path and locks only the manifest; MT-174"
+    },
+    "kept": "the guest console in the error of a failed persistent boot is its only diagnosis; same at 98efa4d0",
+    "suspected": "140e: at shutdown one login could report undelivered events of another live login as its own failure; not traced"
   }
 }
