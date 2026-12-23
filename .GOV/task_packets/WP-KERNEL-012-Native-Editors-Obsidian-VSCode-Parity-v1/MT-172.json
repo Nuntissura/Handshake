@@ -45729,5 +45729,60 @@
     "boot_recovery_scope": "Decided: boot recovery stays within the exact five-field scope. It came with 035ea8f6 without a stated reason; it is stricter than the older rule across accounts and breaks no protection. The comment in resource_scope.rs that says it spans every account is wrong.",
     "reaped_session": "Decided for MT-172: the reaper ends the session; the stored lane is ended only under the Create grant of its own launch, as the restart rules already say. The older rule, in which the reaper stored Cancelled itself, does not return.",
     "reaped_session_open": "When that login has expired, nobody can finish the stored lane. Open condition: who may end the lane of another login; owner UNASSIGNED."
+  },
+  "host_lead_20261223_patches_58_60_committed": {
+    "recorded_at_utc": "2026-12-23T02:27:40.489662+00:00",
+    "refines": "host_lead_20261223_commit_release_58_60",
+    "committer": "af7b957f013b5deab",
+    "verified_by": "host lead: head, trees and clean checkout",
+    "head": "830cb9c927d925530f5dd2a4be348a2635cd9764",
+    "trees": [
+      "5fcd17e42f35424f04ebcb26ff3254349b0ebe1a",
+      "b139f3abcf88396ff524aaf9a32acbb6c63faa87"
+    ],
+    "state": "Not pushed, compiled or run; not the final head."
+  },
+  "host_lead_20261223_supplied_start_blocks": {
+    "recorded_at_utc": "2026-12-23T02:27:40.489662+00:00",
+    "found_by": "a6b0cac3c7533c6be",
+    "checked_by": "host lead, source reading only; not reproduced",
+    "finding": "On a ledger with a runtime owner the recorded START carries runtime_owner. Cold microVM, warm VM and GenieX hand the coordinator a copy without it, and capture_session_stop compares both as full JSON. The program is stopped, but the cleanup never finishes: no STOP, no receipt, no terminal event, slot and memory held.",
+    "origin": "The comparison came with 34fb6f34; 98efa4d0 has none. The same fault was repaired for cloud sessions in batch 07.",
+    "decision": "BLOCKS; repaired in patch 62 together with the GenieX STOP.",
+    "limits": [
+      "hand over the START the ledger accepted; the comparison is not relaxed",
+      "tests end a cold VM, a warm VM and a GenieX session through the coordinator on a ledger with a runtime owner"
+    ],
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_repeated_terminal_event_blocks": {
+    "recorded_at_utc": "2026-12-23T02:27:40.489662+00:00",
+    "found_by": "af19d44964f4edc04 and a7712e22ec5e7484e separately, traced by a6b0cac3c7533c6be",
+    "checked_by": "host lead, source reading only; not reproduced",
+    "finding": "A cleanup pass after a late failure emits its terminal events again with the same id and a new time. The outbox refuses them as a conflict, the bridge fences the producer, and the fence is lifted only when a pending row is delivered. With nothing pending, every later session end on that bridge is refused until a restart.",
+    "decision": "BLOCKS: MT-172's own record promises stable event ids and an idempotent identical replay. Against: 98efa4d0 behaves the same, it fails closed and needs an earlier failure.",
+    "repair": {
+      "patch": 65,
+      "author": "aae5c5a0251ecda21",
+      "file": "swarm_orchestration/events.rs",
+      "parts": [
+        "the time of an event with a stable id is taken from that UUIDv7; another id gets a defined repeatable result",
+        "the tick also lifts the fence when the store was readable and nothing is pending; an unreadable store stays fenced"
+      ]
+    },
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "open_condition": "ModelInvocationFinished counts as terminal but has no stable id; owner UNASSIGNED."
+  },
+  "host_lead_20261223_stop_writers": {
+    "recorded_at_utc": "2026-12-23T02:27:40.489662+00:00",
+    "by": "a6b0cac3c7533c6be, source reading only",
+    "result": "Only GenieX writes the STOP of the session row twice; local engines, cloud, official CLI, microVM and Palmistry do not. PEFT code not read."
   }
 }
