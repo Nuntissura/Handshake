@@ -57242,5 +57242,37 @@
     "finding": "model lanes store embedded_surrealdb as the authority of a CRDT row, the store of the editor refuses that value, so a lane and the editor cannot share one document",
     "checked_by_host_lead": "the same at 98efa4d0, where the editor store accepted only embedded_surreal_db and the lanes wrote embedded_surrealdb",
     "judgement": "no loss through MT-172, open whole-WP condition, owner UNASSIGNED, MT-173 proposed"
+  },
+  "host_lead_20261223_reviews_ninety_third_round": {
+    "recorded_at_utc": "2026-12-23T08:31:23.908202+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "191b": "ACCEPT",
+      "206": "ACCEPT",
+      "184c-v2": "ACCEPT, the example was recomputed by it and by the host lead"
+    },
+    "184c_v2_sha256": "5e1767e5e5a2c82d2fc8382ff6ced2168a8159d048c7269a018bacefb8d5fd81",
+    "open": {
+      "191b": "a7712e22ec5e7484e",
+      "206": "a7712e22ec5e7484e",
+      "184c-v2": "a672583dc5aa3fd19"
+    },
+    "limits_191b": [
+      "the time is that of the build under test, red in a debug build does not prove a loss in release",
+      "messages that belong to a document are not measured"
+    ]
+  },
+  "host_lead_20261223_compile_check_6_running": {
+    "recorded_at_utc": "2026-12-23T08:31:23.908202+00:00",
+    "started": "2026-12-23 09:30:20 local time by a668e1b86ce6575e9",
+    "cargo_pid": 141336,
+    "creation_time": "134424882206317635",
+    "app_check": "prepared in Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-check-2 on the same head, NOT released"
+  },
+  "host_lead_20261223_mounts_6": {
+    "recorded_at_utc": "2026-12-23T08:31:23.908202+00:00",
+    "decision": "knowledge_crdt_bridge_api_tests.rs is mounted in user_manual_knowledge_surreal_tests, because release 10 changed it and no plan step builds it",
+    "author": "a668e1b86ce6575e9",
+    "reviewer": "af19d44964f4edc04"
   }
 }
