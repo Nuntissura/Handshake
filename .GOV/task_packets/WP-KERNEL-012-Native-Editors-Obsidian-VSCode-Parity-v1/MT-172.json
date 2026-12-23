@@ -57829,5 +57829,21 @@
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-rules-v4.tsv",
     "sha256": "6eab90a15f50edda11a57b0d31dc101e4426f09f79d2344fac48309b3b4121ce",
     "result": "no product action reaches it: each launch has its own run and the second writer has no product caller; note for MT-173, no repair in MT-172"
+  },
+  "host_lead_20261223_reviews_hundred_third_round": {
+    "recorded_at_utc": "2026-12-23T08:50:04.181151+00:00",
+    "basis": "source reading only",
+    "aae5c5a0251ecda21": "PASS for 215",
+    "a2539380c15b9591e": "ACCEPT for 207 with three changes, ACCEPT for 191c with the clock corrected",
+    "both_reviewers_have_accepted": [
+      "215"
+    ],
+    "207-v2": [
+      "after ending a local VM without an identity: error if an open row names that handle, a row of a later login with another VM stays a success",
+      "early return without a local VM: error if the own row is open",
+      "a time limit around the check of the right, its end counts as a refusal and releases the reservation"
+    ],
+    "answer_to_the_question_in_host_lead_20261223_patches_207_and_191c": "the row may be open, but then it belongs to a later login and names another VM; the code relied on that without checking",
+    "early_run": "the note on case 18 in input.json no longer applies"
   }
 }
