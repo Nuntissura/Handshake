@@ -891,6 +891,9 @@ struct PalmistryRecoverRequest {
     current_session_id: Uuid,
     launch_nonce: Uuid,
     summary: RecoveredSurvivorSummary,
+    /// The watcher that wrote the report. Without it only the older import works.
+    #[serde(default)]
+    source_process_uuid: Option<Uuid>,
     proof: String,
 }
 
@@ -2056,29 +2059,336 @@ fn verify_watcher_source_proof<T: Serialize>(
         .map_err(|_| PalmistryLaunchError::bad_request("Palmistry source proof mismatch"))
 }
 
+/// The refusal of a report. The app acts on `reason`: a word from a closed list. Without a word the request itself does
+/// not fit this app, or nothing is known.
+#[derive(Debug)]
+struct RecoveryError {
+    error: PalmistryLaunchError,
+    reason: Option<&'static str>,
+}
+
+impl From<PalmistryLaunchError> for RecoveryError {
+    fn from(error: PalmistryLaunchError) -> Self {
+        Self { error, reason: None }
+    }
+}
+
+impl RecoveryError {
+    fn refused(status: StatusCode, code: &'static str, reason: &'static str, detail: &str) -> Self {
+        Self { error: PalmistryLaunchError { status, code, detail: detail.to_owned() }, reason: Some(reason) }
+    }
+
+    /// One answer, word for word, for an unknown watcher, that of another person, one that still runs and one that was
+    /// never connected.
+    fn not_available() -> Self {
+        Self::refused(
+            StatusCode::FORBIDDEN, "HSK-403-WATCHER-RECOVERY", "not_available",
+            "No crash report is available: the watcher is unknown, has not ended yet or was never connected.",
+        )
+    }
+
+    fn right_missing() -> Self {
+        Self::refused(
+            StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE", "right_missing",
+            "This sign-in may not import crash reports into this workspace.",
+        )
+    }
+
+    fn conflict() -> Self {
+        Self::refused(
+            StatusCode::CONFLICT, "HSK-409-WATCHER-RECOVERY-CONFLICT", "report_conflict",
+            "This crash report does not fit the stored one.",
+        )
+    }
+
+    fn pending(reason: &'static str, detail: &str) -> Self {
+        Self::refused(StatusCode::CONFLICT, "HSK-409-WATCHER-RECOVERY-PENDING", reason, detail)
+    }
+
+    fn invalid_report(error: PalmistryLaunchError) -> Self {
+        Self { error, reason: Some("report_invalid") }
+    }
+
+    /// Without an answer of the store nobody knows, so that is no refusal.
+    fn from_store(operation: &'static str, error: crate::storage::surreal::SurrealPalmistryError) -> Self {
+        use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealPalmistryError};
+        let error = match error {
+            SurrealPalmistryError::IdentityConflict => return Self::conflict(),
+            SurrealPalmistryError::Authority(error) => error,
+            SurrealPalmistryError::Storage(error) => ResourceAuthorityError::Storage(error),
+            error => {
+                tracing::error!(operation, %error, "the import of a crash report failed in the store");
+                return PalmistryLaunchError::unavailable("the crash report cannot be stored now; try again").into();
+            }
+        };
+        if crate::api::authority::store_refusal_or_fault(operation, &error).0.is_server_error() {
+            PalmistryLaunchError::unavailable("the store gives no answer now; try again").into()
+        } else {
+            Self::right_missing()
+        }
+    }
+}
+
+impl IntoResponse for RecoveryError {
+    fn into_response(self) -> Response {
+        let Self { error, reason } = self;
+        let mut body = json!({ "error": error.code, "detail": error.detail });
+        if let Some(reason) = reason {
+            body["reason"] = json!(reason);
+        }
+        (error.status, Json(body)).into_response()
+    }
+}
+
+/// The connected watcher of the app that asks, with the secret that signs its requests.
+fn recovery_importer(
+    state: &PalmistryLaunchState,
+    request: &PalmistryRecoverRequest,
+) -> Result<(PalmistryLaunchRequest, SessionSigningSecret), PalmistryLaunchError> {
+    let active = state.active.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(LaunchSlot::Active {
+        request: launch,
+        signing_secret,
+        ..
+    }) = active.get(&request.current_session_id)
+    else {
+        return Err(PalmistryLaunchError::bad_request(
+            "recovery importer is not bound to an active Palmistry session",
+        ));
+    };
+    if launch.launch_nonce != request.launch_nonce {
+        return Err(PalmistryLaunchError::bad_request(
+            "recovery importer nonce mismatch",
+        ));
+    }
+    Ok((launch.clone(), signing_secret.clone()))
+}
+
 async fn recover_survivor(
     State(state): State<PalmistryLaunchState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(request): Json<PalmistryRecoverRequest>,
-) -> Result<Json<serde_json::Value>, PalmistryLaunchError> {
-    let signing_secret = {
-        let active = state.active.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(LaunchSlot::Active {
-            request: launch,
-            signing_secret,
-            ..
-        }) = active.get(&request.current_session_id)
-        else {
-            return Err(PalmistryLaunchError::bad_request(
-                "recovery importer is not bound to an active Palmistry session",
-            ));
+) -> Result<Json<serde_json::Value>, RecoveryError> {
+    let (launch, signing_secret) = recovery_importer(&state, &request)?;
+    authenticate_native_launch(peer_addr, &launch)?;
+    if launch.mode != PalmistryLaunchMode::AdoptExisting {
+        return recover_legacy_survivor(state, request).await;
+    }
+    let authentication = adoption_credentials(&state, &headers).await?;
+    import_own_report(
+        &state,
+        &launch,
+        signing_secret.as_bytes(),
+        &authentication,
+        &request,
+        &diagnostics_root().join("survivors"),
+    )
+    .await
+}
+
+/// The right to import into the workspace, read anew at each call. The answer is the login under which the store works
+/// for this person.
+async fn import_rights(
+    state: &PalmistryLaunchState,
+    authentication: &AdoptionCallerAuthentication,
+    workspace_id: &str,
+) -> Result<crate::storage::surreal::resource_authority::RecordUserScope, RecoveryError> {
+    use crate::storage::surreal::resource_authority::{
+        AuthorizationRequest, RecordUserScope, ResourceAction, ResourceKind,
+    };
+    const RIGHTS: &str = "watcher_report.rights";
+    let channel = &authentication.caller.channel;
+    let decision = state.receipt_storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: authentication.token.clone(), channel_binding_hash: Some(channel.clone()),
+        capability_id: "fs.write".to_owned(), resource_kind: ResourceKind::Workspace,
+        external_resource_id: workspace_id.to_owned(), action: ResourceAction::Create,
+    }).await.map_err(|error| RecoveryError::from_store(RIGHTS, error.into()))?;
+    let login = RecordUserScope {
+        grant_id: Some(decision.grant_id), workspace_id: Some(workspace_id.to_owned()),
+        session_token: authentication.token.clone(), channel_binding_hash: Some(channel.clone()),
+        resource_id: decision.resource_id, session_id: decision.session_id,
+        capability_id: "fs.write".to_owned(), action: ResourceAction::Create,
+    };
+    let allowed = state.palmistry_store.may_import_watcher_reports(&login).await
+        .map_err(|error| RecoveryError::from_store(RIGHTS, error))?;
+    if allowed { Ok(login) } else { Err(RecoveryError::right_missing()) }
+}
+
+/// Imports the signed report of a watcher of the same person, of this login or an earlier one, and retires the watcher
+/// when it has ended. It only reads and records: it stops no process and gives nobody a right.
+async fn import_own_report(
+    state: &PalmistryLaunchState,
+    launch: &PalmistryLaunchRequest,
+    signing_secret: &[u8],
+    authentication: &AdoptionCallerAuthentication,
+    request: &PalmistryRecoverRequest,
+    survivor_dir: &Path,
+) -> Result<Json<serde_json::Value>, RecoveryError> {
+    const IMPORT: &str = "watcher_report.import";
+    let own = &launch.adopt_existing.as_ref()
+        .ok_or_else(|| PalmistryLaunchError::bad_request("this app has no connected crash watcher"))?
+        .original_scope;
+    let caller = &authentication.caller;
+    if caller.account != own.owner_account_id.to_string()
+        || caller.principal != own.actor_principal_id.to_string()
+        || caller.session != own.authenticated_session_id.to_string()
+        || caller.space != own.access_space_id.to_string()
+    {
+        return Err(PalmistryLaunchError::bad_request(
+            "the crash watcher of this app belongs to another sign-in",
+        ).into());
+    }
+    let process_uuid = request.source_process_uuid
+        .ok_or_else(|| PalmistryLaunchError::bad_request("the request names no watcher process"))?;
+    verify_recovery_proof(request, signing_secret)?;
+    let workspace_id = own.workspace_id.as_str();
+    let login = import_rights(state, authentication, workspace_id).await?;
+
+    // A watcher that has just ended gets its STOP now. The program looks at the watchers of all, outside any login.
+    let runtime = state.ledger.runtime_owner().cloned()
+        .ok_or_else(|| PalmistryLaunchError::unavailable("this run of the backend is not known"))?;
+    let looked = crate::storage::surreal::SurrealProcessLedgerStore::new(state.receipt_storage.clone())
+        .stop_ended_watchers(&runtime.host_scope_id, &|| false).await
+        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
+    for error in &looked.row_errors {
+        tracing::warn!(%error, "the end of a crash watcher could not be recorded");
+    }
+
+    let watcher = state.palmistry_store
+        .recoverable_watcher(&login, process_uuid, request.summary.source_session_id, workspace_id).await
+        .map_err(|error| RecoveryError::from_store(IMPORT, error))?
+        .ok_or_else(RecoveryError::not_available)?;
+    let end_proof = if watcher.scope.authenticated_session_id == own.authenticated_session_id {
+        None
+    } else {
+        if watcher.host_scope_id.as_deref() != Some(runtime.host_scope_id.as_str()) {
+            return Err(RecoveryError::pending("other_host", "The crash watcher ran on another computer."));
+        }
+        let app = (u32::try_from(watcher.verifier.parent_pid), u64::try_from(watcher.parent_creation_time_100ns));
+        let gone = match app {
+            (Ok(pid), Ok(birth)) => crate::sandbox::palmistry_watcher::look_at_process(pid, birth, None).await
+                == crate::sandbox::palmistry_watcher::ProcessLook::Gone,
+            _ => false,
         };
-        if launch.launch_nonce != request.launch_nonce {
-            return Err(PalmistryLaunchError::bad_request(
-                "recovery importer nonce mismatch",
+        if !gone {
+            return Err(RecoveryError::pending(
+                "application_not_ended", "The app of that run is not proven to have ended.",
             ));
         }
-        signing_secret.clone()
+        Some(json!({ "application": {
+            "state": "gone", "parent_pid": watcher.verifier.parent_pid,
+            "parent_creation_time_100ns": watcher.parent_creation_time_100ns, "verified_by_database": false,
+            "observed_at": chrono::Utc::now().to_rfc3339(),
+            "observed_by_runtime_instance_id": runtime.runtime_instance_id.to_string(),
+        } }))
     };
+
+    let source = DurableWatcherVerifier::from(watcher.verifier.clone());
+    let (summary, report) = read_survivor_report(
+        survivor_dir, &source, request.summary.observed_at_unix_ms, request.summary.record_id,
+    ).map_err(RecoveryError::invalid_report)?;
+    if !report_names_its_run(
+        &report, process_uuid, watcher.parent_creation_time_100ns, watcher.host_scope_id.as_deref(),
+    ) || summary != request.summary {
+        return Err(RecoveryError::invalid_report(PalmistryLaunchError::bad_request(
+            "the crash report does not fit the stored crash watcher or the request",
+        )));
+    }
+
+    let summary = RecoveredSurvivorSummary { imported: true, ..summary };
+    let mut event = survivor_event(&summary, source.launch_nonce, process_uuid);
+    // The content depends only on the report and its watcher, so a repeat is the same event.
+    watcher.scope.stamp_json_object(&mut event.payload)
+        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
+    event.wsids = vec![workspace_id.to_owned()];
+    event.timestamp = i64::try_from(summary.observed_at_unix_ms).ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .ok_or_else(|| PalmistryLaunchError::bad_request("the crash report has no valid time"))
+        .map_err(RecoveryError::invalid_report)?;
+
+    let stored = serde_json::to_value(&summary)
+        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
+    let imported = state.palmistry_store
+        .import_watcher_report(&login, &watcher, summary.record_id, stored, end_proof).await
+        .map_err(|error| RecoveryError::from_store(IMPORT, error))?
+        .ok_or_else(RecoveryError::not_available)?;
+    // The right can have ended meanwhile. The stored row then stays, and the next try goes on from there.
+    import_rights(state, authentication, workspace_id).await?;
+    state.recorder.record_event(event).await.map_err(|error| match error {
+        crate::flight_recorder::RecorderError::InvalidEvent(_) => RecoveryError::conflict(),
+        error => PalmistryLaunchError::unavailable(error.to_string()).into(),
+    })?;
+    // The slot of the asking app itself stays: its secret signs the next request.
+    if imported.retired && source.session_id != request.current_session_id {
+        remove_matching_active_slot(&state.active, source.session_id, source.launch_nonce, process_uuid);
+    }
+    Ok(Json(json!({
+        "imported": true,
+        "idempotent": imported.already_imported,
+        "retired": imported.retired,
+        "cleanup_pending": false,
+        "summary": summary,
+    })))
+}
+
+/// What the older check of a report does not compare: the process of the watcher, the birth of the app and the computer.
+fn report_names_its_run(
+    report: &serde_json::Value,
+    process_uuid: Uuid,
+    parent_creation_time_100ns: i64,
+    host_scope_id: Option<&str>,
+) -> bool {
+    report["process_uuid"].as_str() == Some(process_uuid.to_string().as_str())
+        && report["parent_creation_time_100ns"].as_u64()
+            .is_some_and(|birth| u64::try_from(parent_creation_time_100ns) == Ok(birth))
+        && report["host_scope_id"].as_str().is_some_and(|host| host_scope_id == Some(host))
+}
+
+/// The older import never touches a watcher with a custodian: it would stop it and retire it without a login.
+async fn refuse_registered_watcher(state: &PalmistryLaunchState, process_uuid: Uuid) -> Result<(), RecoveryError> {
+    let registered = state.palmistry_store.is_registered_watcher(process_uuid).await
+        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
+    if registered { Err(RecoveryError::not_available()) } else { Ok(()) }
+}
+
+fn survivor_event(
+    summary: &RecoveredSurvivorSummary,
+    source_launch_nonce: Uuid,
+    source_process_uuid: Uuid,
+) -> FlightRecorderEvent {
+    let payload = json!({
+        "diagnostic_id": "palmistry.survivor_recovered",
+        "type": "palmistry.survivor_recovered",
+        "record_id": summary.record_id,
+        "kind": summary.kind,
+        "observed_at_unix_ms": summary.observed_at_unix_ms,
+        "parent_pid": summary.parent_pid,
+        "parent_exit_code": summary.parent_exit_code,
+        "heartbeat_stale_ms": summary.heartbeat_stale_ms,
+        "os_hung_window_confirmed": summary.os_hung_window_confirmed,
+        "minidump_status": summary.minidump_status,
+        "source_launch_nonce": source_launch_nonce,
+        "source_process_uuid": source_process_uuid,
+        "verified_recovery_summary_sha256": recovery_summary_digest(summary),
+    });
+    let mut event = FlightRecorderEvent::new(
+        FlightRecorderEventType::Diagnostic,
+        FlightRecorderActor::System,
+        summary.source_session_id,
+        payload,
+    )
+    .with_actor_id("palmistry");
+    event.event_id = summary.record_id;
+    event
+}
+
+/// The import for a watcher that this backend started itself.
+async fn recover_legacy_survivor(
+    state: PalmistryLaunchState,
+    request: PalmistryRecoverRequest,
+) -> Result<Json<serde_json::Value>, RecoveryError> {
+    let (_, signing_secret) = recovery_importer(&state, &request)?;
     validate_summary(&request.summary)?;
     verify_recovery_proof(&request, signing_secret.as_bytes())?;
     let filter = EventFilter {
@@ -2134,6 +2444,7 @@ async fn recover_survivor(
                     "durable recovery event is missing its exact source launch identity",
                 )
             })?;
+        refuse_registered_watcher(&state, source_process_uuid).await?;
         let source_shutdown_signal = {
             let active = state.active.lock().unwrap_or_else(|e| e.into_inner());
             match active.get(&request.summary.source_session_id) {
@@ -2177,8 +2488,10 @@ async fn recover_survivor(
     let [source_verifier] = source_verifiers.as_slice() else {
         return Err(PalmistryLaunchError::bad_request(
             "source Palmistry verifier is missing or ambiguous",
-        ));
+        )
+        .into());
     };
+    refuse_registered_watcher(&state, source_verifier.process_uuid).await?;
     verify_durable_watcher_identity(&state, source_verifier).await?;
     let source_survivor_dir = diagnostics_root().join("survivors");
     let durable_summary = read_survivor_summary(
@@ -2190,31 +2503,14 @@ async fn recover_survivor(
     if durable_summary != request.summary {
         return Err(PalmistryLaunchError::bad_request(
             "recovery summary does not match the durable Palmistry survivor artifact",
-        ));
+        )
+        .into());
     }
-    let payload = json!({
-        "diagnostic_id": "palmistry.survivor_recovered",
-        "type": "palmistry.survivor_recovered",
-        "record_id": request.summary.record_id,
-        "kind": request.summary.kind,
-        "observed_at_unix_ms": request.summary.observed_at_unix_ms,
-        "parent_pid": request.summary.parent_pid,
-        "parent_exit_code": request.summary.parent_exit_code,
-        "heartbeat_stale_ms": request.summary.heartbeat_stale_ms,
-        "os_hung_window_confirmed": request.summary.os_hung_window_confirmed,
-        "minidump_status": request.summary.minidump_status,
-        "source_launch_nonce": source_verifier.launch_nonce,
-        "source_process_uuid": source_verifier.process_uuid,
-        "verified_recovery_summary_sha256": recovery_summary_digest(&request.summary),
-    });
-    let mut event = FlightRecorderEvent::new(
-        FlightRecorderEventType::Diagnostic,
-        FlightRecorderActor::System,
-        request.summary.source_session_id,
-        payload,
-    )
-    .with_actor_id("palmistry");
-    event.event_id = request.summary.record_id;
+    let event = survivor_event(
+        &request.summary,
+        source_verifier.launch_nonce,
+        source_verifier.process_uuid,
+    );
     state
         .recorder
         .record_event(event)
@@ -2450,7 +2746,10 @@ fn recovery_proof_bytes(request: &PalmistryRecoverRequest) -> Vec<u8> {
             .unwrap_or_default(),
         request.summary.os_hung_window_confirmed.to_string(),
         request.summary.minidump_status.clone(),
-    ] {
+    ]
+    .into_iter()
+    .chain(request.source_process_uuid.map(|value| value.to_string()))
+    {
         bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
         bytes.extend_from_slice(value.as_bytes());
     }
@@ -2506,6 +2805,17 @@ fn read_survivor_summary(
     observed_at_unix_ms: u64,
     record_id: Uuid,
 ) -> Result<RecoveredSurvivorSummary, PalmistryLaunchError> {
+    read_survivor_report(survivor_dir, source_verifier, observed_at_unix_ms, record_id)
+        .map(|(summary, _)| summary)
+}
+
+/// The summary and the whole report, after the check of its signature and of the watcher that it names.
+fn read_survivor_report(
+    survivor_dir: &Path,
+    source_verifier: &DurableWatcherVerifier,
+    observed_at_unix_ms: u64,
+    record_id: Uuid,
+) -> Result<(RecoveredSurvivorSummary, serde_json::Value), PalmistryLaunchError> {
     // Caller-authenticated timestamp plus record id form the writer's exact durable filename;
     // recovery never performs an attacker-amplifiable full-directory scan.
     let path = survivor_dir.join(format!("survivor-{observed_at_unix_ms}-{record_id}.json"));
@@ -2616,7 +2926,7 @@ fn read_survivor_summary(
         imported: false,
     };
     validate_summary(&summary)?;
-    Ok(summary)
+    Ok((summary, value))
 }
 
 fn validate_summary(summary: &RecoveredSurvivorSummary) -> Result<(), PalmistryLaunchError> {
@@ -4421,6 +4731,7 @@ fn timestamp_is_fresh(now_unix_ms: u64, observed_at_unix_ms: u64) -> bool {
 pub fn receipt_routes(state: PalmistryLaunchState) -> Router {
     Router::new()
         .route("/internal-diagnostics/argus/action-receipt", post(record_argus_receipt))
+        .route("/internal-diagnostics/palmistry/recover", post(recover_survivor))
         .with_state(state)
 }
 
@@ -5061,13 +5372,15 @@ mod tests {
         imported.event_id = summary.record_id;
         recorder.record_event(imported).await.expect("record the first import");
         let mut request = PalmistryRecoverRequest {
-            current_session_id: current, launch_nonce: current_nonce, summary, proof: String::new(),
+            current_session_id: current, launch_nonce: current_nonce, summary, source_process_uuid: None,
+            proof: String::new(),
         };
         let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&[7_u8; 32]).expect("proof key");
         mac.update(&recovery_proof_bytes(&request));
         request.proof = hex::encode(mac.finalize().into_bytes());
 
-        let Json(answer) = recover_survivor(State(state.clone()), Json(request)).await.expect("import the report again");
+        let Json(answer) =
+            recover_legacy_survivor(state.clone(), request).await.expect("import the report again");
         assert_eq!(answer, json!({ "imported": true, "idempotent": true, "cleanup_pending": false }));
         assert!(root.join(format!("shutdown-{source}.signal")).is_file(), "the watcher was first asked to stop");
         assert_eq!(*killer.0.lock().expect("killed processes"), [process], "the watcher process is reclaimed once");
@@ -7603,5 +7916,339 @@ mod adoption_lock_tests {
         assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(false)), "no adoption is stored");
         drop(operation);
         case.close().await;
+    }
+
+    /// The import of the report of an own run. No product path registers or adopts a watcher in a test, so its rows are
+    /// written here as owner of the database. The report is signed with the key of the watcher, and the login, the
+    /// rights and the import are those of the product.
+    mod own_report_tests {
+        use super::*;
+
+        const KEY: [u8; 32] = [7; 32];
+        const HOST: &str = "fixture-host";
+
+        struct Watcher {
+            verifier: SurrealPalmistryVerifier,
+            start: ProcessStart,
+            app_birth: i64,
+        }
+
+        fn watcher(scope: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+            app_pid: u32, app_birth: u64) -> Watcher {
+            let mut request = watcher_request(Uuid::now_v7());
+            (request.session_id, request.launch_nonce, request.parent_pid) = (Uuid::now_v7(), Uuid::now_v7(), app_pid);
+            request.adopt_existing.as_mut().expect("the watcher of the request").original_scope = scope.clone();
+            let (verifier, start) =
+                original_watcher(&request, SigningKey::from_bytes(&KEY).verifying_key().to_bytes());
+            Watcher { verifier, start, app_birth: i64::try_from(app_birth).expect("birth of the app") }
+        }
+
+        impl Watcher {
+            fn report(&self, key: [u8; 32], changes: serde_json::Value) -> serde_json::Value {
+                let of = &self.verifier;
+                let mut report = with_changes(&json!({
+                    "schema_id": "hsk.palmistry.survivor@1", "record_id": Uuid::now_v7(), "kind": "unexpected_exit",
+                    "observed_at_unix_ms": unix_ms_now(), "session_id": of.session_id,
+                    "launch_nonce": of.launch_nonce, "process_uuid": of.process_uuid, "host_scope_id": HOST,
+                    "watcher_pid": of.watcher_pid, "watcher_creation_time_100ns": of.watcher_creation_time_100ns,
+                    "parent_pid": of.parent_pid, "parent_creation_time_100ns": self.app_birth,
+                    "parent_exit_code": 1, "heartbeat_stale_ms": null, "os_hung_window_confirmed": false,
+                    "minidump_status": "written", "source_proof": "",
+                }), &changes);
+                let signed = serde_json::to_vec(&report).expect("the signed bytes");
+                report["source_proof"] = json!(hex::encode(SigningKey::from_bytes(&key).sign(&signed).to_bytes()));
+                report
+            }
+
+            /// Writes the rows of a watcher that `login` has registered and adopted. The comparison of the START with
+            /// the original is not asked here.
+            async fn store(&self, case: &Case, login: &AuthenticatedModelLaneFixture) {
+                let (of, identity) = (&self.verifier, &login.identity);
+                let person = ProvisionedIdentity {
+                    account_id: identity.account_id.clone(), principal_id: identity.principal_id.clone(),
+                    access_space_id: identity.access_space_id.clone(),
+                };
+                let workspace = case.storage.register_workspace_resource(&person, &identity.workspace_id).await
+                    .expect("the resource of the workspace").resource_id;
+                let resource = case.storage.register_protected_resource(
+                    &person, ResourceKind::PalmistryWatcher, &of.process_uuid.to_string(), Some(&workspace), "private",
+                ).await.expect("the resource of the watcher").resource_id;
+                let grant = case.storage.grant_resource(
+                    &person.account_id, &person.access_space_id, ResourceGrantSpec {
+                        principal_id: person.principal_id.clone(), resource_id: resource.clone(),
+                        actions: vec![ResourceAction::Reconcile], capability_ids: vec![ADOPT.to_owned()],
+                        expires_at: None, delegation_chain: Vec::new(),
+                    },
+                ).await.expect("the right to adopt").grant_id;
+                case.storage.test_admin_query_bound(
+                    "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start_matches($row: object, $original: object) { \
+                        RETURN true; }; \
+                     LET $process = type::uuid($process_uuid); LET $diagnostic = type::uuid($session_id); \
+                     LET $started = type::datetime($started_at); LET $hash = $executable_sha256; \
+                     LET $scope = { owner_account_id: $account, actor_principal_id: $principal, \
+                        authenticated_session_id: $login, access_space_id: $space, workspace_id: $workspace_id }; \
+                     LET $rights = object::extend($scope, { \
+                        authority_resource_id: type::record('protected_resources', $resource), \
+                        authority_parent_resource_id: type::record('protected_resources', $workspace) }); \
+                     LET $custodian = type::record('palmistry_watcher_custodian', 'custodian-' + $process_uuid); \
+                     LET $verifier = type::record('palmistry_durable_verifier', 'verifier-' + $process_uuid); \
+                     LET $receipt = type::record('kernel_event_ledger', 'evt-palmistry-register-' + $process_uuid); \
+                     CREATE $custodian CONTENT object::extend($rights, { registration_operation_id: rand::uuid::v7(), \
+                        process_uuid: $process, diagnostic_session_id: $diagnostic, \
+                        launch_nonce: type::uuid($launch_nonce), parent_pid: $parent_pid, watcher_pid: $watcher_pid, \
+                        parent_creation_time_100ns: $app_birth, watcher_creation_time_100ns: $watcher_birth, \
+                        executable_sha256: $hash, verifying_key_hex: $verifying_key_hex, original_started_at: $started, \
+                        original_start_hash: $hash, verifier_record_id: record::id($verifier), \
+                        original_start: $original_start, signed_native_registration_evidence: {} }); \
+                     CREATE $receipt SET event_id = record::id($receipt), event_version = '1', \
+                        kernel_task_run_id = $process_uuid, session_run_id = $session_id, \
+                        aggregate_type = 'palmistry_watcher_registration', aggregate_id = $process_uuid, \
+                        idempotency_key = 'palmistry-register:' + $process_uuid, \
+                        event_type = 'PALMISTRY_WATCHER_REGISTERED', actor_kind = 'operator', actor_id = 'test', \
+                        payload_hash = $hash, source_component = 'palmistry_registration', \
+                        payload = { operation_id: $process_uuid, process_uuid: $process_uuid }, wsids = [$workspace_id]; \
+                     CREATE $verifier CONTENT object::extend($scope, { session_id: $diagnostic, \
+                        launch_nonce: type::uuid($launch_nonce), parent_pid: $parent_pid, watcher_pid: $watcher_pid, \
+                        watcher_creation_time_100ns: $watcher_birth, process_uuid: $process, \
+                        executable_sha256: $hash, verifying_key_hex: $verifying_key_hex, event_ledger_event_id: $receipt }); \
+                     CREATE type::record('kernel_process_lifecycle', $process_uuid) CONTENT object::extend($scope, { \
+                        process_uuid: $process, os_pid: $watcher_pid, parent_session_id: $session_id, \
+                        sandbox_adapter_id: 'palmistry_watcher', engine_kind: 'helper_subprocess', \
+                        owner_role: 'handshake-native', started_at: $started, metadata: { \
+                            os_creation_time_100ns: $watcher_birth, palmistry_original_start_hash: $hash } }); \
+                     CREATE type::record('palmistry_watcher_adoption', 'adoption-' + $process_uuid) \
+                        CONTENT object::extend($rights, { operation_id: rand::uuid::v7(), process_uuid: $process, \
+                        diagnostic_session_id: $diagnostic, launch_nonce: type::uuid($launch_nonce), \
+                        original_started_at: $started, original_custodian: $custodian, verifier: $verifier, \
+                        event_ledger_event_id: $receipt, input_hash: $hash, \
+                        authority_grant_id: type::record('resource_grants', $grant), \
+                        authority_session_id: type::record('authenticated_sessions', $login), \
+                        authority_capability_id: 'diagnostics.watcher.adopt_existing', authority_action: 'reconcile', \
+                        start_record_id: $process_uuid });".to_owned(),
+                    json!({
+                        "process_uuid": of.process_uuid, "session_id": of.session_id, "launch_nonce": of.launch_nonce,
+                        "parent_pid": of.parent_pid, "watcher_pid": of.watcher_pid, "app_birth": self.app_birth,
+                        "watcher_birth": of.watcher_creation_time_100ns, "executable_sha256": of.executable_sha256,
+                        "verifying_key_hex": of.verifying_key_hex, "started_at": self.start.started_at.to_rfc3339(),
+                        "original_start": self.start, "account": identity.account_id,
+                        "principal": identity.principal_id, "login": identity.session_id,
+                        "space": identity.access_space_id, "workspace_id": identity.workspace_id,
+                        "resource": resource, "workspace": workspace, "grant": grant,
+                    }),
+                ).await.expect("send the rows").check().expect("the rows are stored");
+            }
+        }
+
+        const END: &str = "UPDATE kernel_process_lifecycle SET stopped_at = time::now(), stop_reason = 'observed_ended';";
+
+        /// Red without the comparison of the process, the birth of the app and the computer: the signature alone does
+        /// not say that the report is about the run of the stored watcher.
+        #[test]
+        fn mt172_only_a_signed_report_of_exactly_its_run_is_taken() {
+            let folder = tempfile::tempdir().expect("own folder");
+            let scope = watcher_request(Uuid::now_v7()).adopt_existing.expect("the watcher of the request").original_scope;
+            let watcher = watcher(&scope, 42, 5);
+            let taken = |report: &serde_json::Value| {
+                write_report(folder.path(), report);
+                let summary = summary(report);
+                read_survivor_report(
+                    folder.path(), &watcher.verifier.clone().into(), summary.observed_at_unix_ms, summary.record_id,
+                ).is_ok_and(|(_, report)| {
+                    report_names_its_run(&report, watcher.verifier.process_uuid, watcher.app_birth, Some(HOST))
+                })
+            };
+            assert!(taken(&watcher.report(KEY, json!({}))), "the report of the watcher");
+            assert!(!taken(&watcher.report([8; 32], json!({}))), "signed with another key");
+            for change in [
+                json!({ "process_uuid": Uuid::now_v7() }), json!({ "parent_creation_time_100ns": 6 }),
+                json!({ "host_scope_id": "another-computer" }), json!({ "session_id": Uuid::now_v7() }),
+                json!({ "launch_nonce": Uuid::now_v7() }), json!({ "watcher_pid": 1 }),
+                json!({ "watcher_creation_time_100ns": 1 }), json!({ "parent_pid": 1 }),
+            ] {
+                assert!(!taken(&watcher.report(KEY, change.clone())), "{change}");
+            }
+        }
+
+        fn write_report(folder: &Path, report: &serde_json::Value) {
+            let summary = summary(report);
+            fs::write(
+                folder.join(format!("survivor-{}-{}.json", summary.observed_at_unix_ms, summary.record_id)),
+                serde_json::to_vec_pretty(report).expect("the report as JSON"),
+            ).expect("write the report");
+        }
+
+        fn summary(report: &serde_json::Value) -> RecoveredSurvivorSummary {
+            serde_json::from_value(json!({
+                "record_id": report["record_id"], "source_session_id": report["session_id"], "kind": report["kind"],
+                "observed_at_unix_ms": report["observed_at_unix_ms"], "parent_pid": report["parent_pid"],
+                "parent_exit_code": report["parent_exit_code"], "heartbeat_stale_ms": report["heartbeat_stale_ms"],
+                "os_hung_window_confirmed": report["os_hung_window_confirmed"],
+                "minidump_status": report["minidump_status"], "imported": false,
+            })).expect("the summary of the report")
+        }
+
+        #[cfg(target_os = "windows")]
+        fn three_fields(of: &serde_json::Value) -> (String, String, u64) {
+            let text = |name: &str| of[name].as_str().expect("a text").to_owned();
+            (text("record_id"), text("kind"), of["observed_at_unix_ms"].as_u64().expect("a whole number"))
+        }
+
+        /// Only Windows says when a process was born, so only there the end of an app can be proven.
+        #[cfg(target_os = "windows")]
+        async fn import(
+            case: &Case, state: &PalmistryLaunchState, folder: &Path, login: &AuthenticatedModelLaneFixture,
+            watcher: &Watcher, report: &serde_json::Value,
+        ) -> Result<(bool, bool), (StatusCode, Option<&'static str>)> {
+            const SECRET: [u8; 32] = [9; 32];
+            write_report(folder, report);
+            let mut launch = watcher_request(Uuid::now_v7());
+            launch.adopt_existing.as_mut().expect("the watcher of the request").original_scope =
+                login.identity.exact.clone();
+            let mut request = PalmistryRecoverRequest {
+                current_session_id: launch.session_id, launch_nonce: launch.launch_nonce, summary: summary(report),
+                source_process_uuid: Some(watcher.verifier.process_uuid), proof: String::new(),
+            };
+            let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&SECRET).expect("proof key");
+            mac.update(&recovery_proof_bytes(&request));
+            request.proof = hex::encode(mac.finalize().into_bytes());
+            let authentication = case.authentication(login).await;
+            import_own_report(state, &launch, &SECRET, &authentication, &request, folder).await
+                .map(|Json(answer)| {
+                    assert_eq!((&answer["imported"], &answer["summary"]["imported"]), (&json!(true), &json!(true)));
+                    (answer["idempotent"] == json!(true), answer["retired"] == json!(true))
+                })
+                .map_err(|refused| (refused.error.status, refused.reason))
+        }
+
+        /// Red when a later login reads the report of a watcher that still runs or of an app that still runs, when a
+        /// living watcher is retired, when a repeat stores a second row or event, and when a changed report is taken.
+        #[cfg(target_os = "windows")]
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn mt172_the_report_of_an_own_earlier_run_is_imported_once() {
+            let case = Case::open("own-report").await;
+            let folder = tempfile::tempdir().expect("own folder");
+            let mut state = case.state.clone();
+            state.ledger = state.ledger.clone().with_runtime_owner(ProcessRuntimeOwner {
+                runtime_instance_id: Uuid::now_v7(), host_scope_id: HOST.to_owned(), lease_schema_id: "test".to_owned(),
+                lease_protocol: "test".to_owned(), lease_address: "127.0.0.1".to_owned(), lease_port: 1,
+            });
+            let first = case.fixture.another_login().await.expect("the login of the earlier run");
+            let second = case.fixture.another_login().await.expect("a later login of the same person");
+            // This process is the app. With another birth it is one that has ended and whose PID was given away.
+            let pid = std::process::id();
+            let birth = crate::sandbox::handshake_native::process_creation_time_100ns(pid).expect("own birth");
+            let ended = watcher(&first.identity.exact, pid, birth + 1);
+            let running = watcher(&first.identity.exact, pid, birth);
+            ended.store(&case, &first).await;
+            running.store(&case, &first).await;
+            let not_available = Err((StatusCode::FORBIDDEN, Some("not_available")));
+            let freeze = ended.report(KEY, json!({ "kind": "gui_freeze" }));
+
+            let send = async |login: &AuthenticatedModelLaneFixture, watcher: &Watcher, report: &serde_json::Value| {
+                import(&case, &state, folder.path(), login, watcher, report).await
+            };
+            assert_eq!(send(&second, &ended, &freeze).await, not_available, "the watcher still runs");
+            assert_eq!(send(&first, &ended, &freeze).await, Ok((false, false)), "its own login, nothing is retired");
+            case.admin(END.to_owned()).await;
+            assert_eq!(
+                send(&second, &running, &running.report(KEY, json!({}))).await,
+                Err((StatusCode::CONFLICT, Some("application_not_ended"))),
+            );
+            let exit = ended.report(KEY, json!({}));
+            assert_eq!(send(&second, &ended, &exit).await, Ok((false, true)), "a later login after the end");
+            assert_eq!(send(&second, &ended, &freeze).await, Ok((true, true)), "the report of the first import");
+            let changed = with_changes(&exit, &json!({ "parent_exit_code": 2, "source_proof": "" }));
+            assert_eq!(
+                send(&second, &ended, &ended.report(KEY, changed)).await,
+                Err((StatusCode::CONFLICT, Some("report_conflict"))),
+            );
+
+            let mut rows = case.storage.test_admin_query(
+                "SELECT event_sequence, payload.summary AS summary FROM kernel_event_ledger \
+                    WHERE aggregate_type = 'palmistry_watcher_recovery' ORDER BY event_sequence; \
+                 SELECT VALUE payload.reason FROM kernel_event_ledger \
+                    WHERE aggregate_type = 'palmistry_watcher_retirement';".to_owned(),
+            ).await.expect("read the rows");
+            // The list of cut-off runs reads these three fields in this form.
+            let stored = rows.take::<Vec<serde_json::Value>>(0).expect("the stored summaries").into_iter()
+                .map(|row| three_fields(&row["summary"])).collect::<Vec<_>>();
+            assert_eq!(stored, [three_fields(&freeze), three_fields(&exit)]);
+            assert_eq!(rows.take::<Vec<String>>(1).expect("the retirement"), ["report_imported"]);
+            for report in [&freeze, &exit] {
+                let filter = EventFilter { event_id: Some(summary(report).record_id), ..EventFilter::default() };
+                let events = state.recorder.list_events(filter).await.expect("read the Flight Recorder");
+                assert_eq!(events.len(), 1, "{}", report["kind"]);
+                assert_eq!(events[0].payload["authenticated_session_id"], json!(first.identity.session_id));
+            }
+            case.close().await;
+        }
+
+        /// The rule of the table refuses what the import never sends, for another login of the same person.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn mt172_the_table_refuses_an_import_without_a_proven_end() {
+            const ROW: &str = "CREATE type::record('kernel_event_ledger', $row_id) SET event_id = $row_id, \
+                event_version = '1', kernel_task_run_id = $record, session_run_id = $diagnostic, \
+                aggregate_type = $aggregate, aggregate_id = $process, idempotency_key = $key, event_type = $kind, \
+                actor_kind = $auth.principal_id.actor_kind, actor_id = $auth.principal_id.actor_id, \
+                payload_hash = $hash, source_component = 'palmistry_recovery', payload = $payload, \
+                wsids = [$workspace], owner_account_id = $account, actor_principal_id = $principal, \
+                authenticated_session_id = $login, access_space_id = $space, workspace_id = $workspace, \
+                authority_resource_id = type::record('protected_resources', $resource), \
+                authority_grant_id = type::record('resource_grants', $grant), authority_session_id = $auth.id, \
+                authority_capability_id = 'fs.write', authority_action = 'create' RETURN NONE;";
+            let case = Case::open("own-report-rows").await;
+            let first = case.fixture.another_login().await.expect("the login of the earlier run");
+            let second = case.fixture.another_login().await.expect("a later login of the same person");
+            let watcher = watcher(&first.identity.exact, 42, 5);
+            watcher.store(&case, &first).await;
+            let identity = &first.identity;
+            let rights = import_rights(&case.state, &case.authentication(&second).await, &identity.workspace_id).await
+                .expect("the right to the workspace");
+            let (process, record) = (watcher.verifier.process_uuid, Uuid::now_v7());
+            let import = |proof: serde_json::Value| json!({
+                "row_id": format!("evt-palmistry-recovery-{process}-{record}"),
+                "key": format!("palmistry-recovery:{process}:{record}"),
+                "aggregate": "palmistry_watcher_recovery", "kind": "PALMISTRY_WATCHER_REPORT_IMPORTED",
+                "process": process, "record": record, "diagnostic": watcher.verifier.session_id,
+                "payload": {
+                    "record_id": record, "custodian_registration_id": format!("custodian-{process}"), "summary": {},
+                    "end_proof": proof,
+                },
+                "hash": "11".repeat(32), "account": identity.account_id, "principal": identity.principal_id,
+                "login": identity.session_id, "space": identity.access_space_id, "workspace": identity.workspace_id,
+                "resource": rights.resource_id, "grant": rights.grant_id,
+            });
+            let proof = |pid: i64, birth: i64| json!({ "application": {
+                "state": "gone", "parent_pid": pid, "parent_creation_time_100ns": birth, "verified_by_database": false,
+                "observed_at": "2026-01-01T00:00:00Z", "observed_by_runtime_instance_id": "test",
+            } });
+            let complete = import(proof(42, 5));
+            let retirement = with_changes(&complete, &json!({
+                "row_id": format!("evt-palmistry-retire-{process}"), "key": format!("palmistry-retire:{process}"),
+                "aggregate": "palmistry_watcher_retirement", "kind": "PALMISTRY_WATCHER_RETIRED",
+                "payload": {
+                    "record_id": record, "custodian_registration_id": format!("custodian-{process}"),
+                    "reason": "report_imported",
+                },
+            }));
+            let stored = async |values: &serde_json::Value| {
+                let row = format!("type::record('kernel_event_ledger', '{}')", values["row_id"].as_str().expect("the id"));
+                case.stored_by(&second, ROW, values, &row).await
+            };
+
+            assert!(!stored(&complete).await.0, "the watcher still runs");
+            case.admin(END.to_owned()).await;
+            assert!(!stored(&retirement).await.0, "a retirement without its import");
+            for (proof, label) in [
+                (json!({}), "no look at the app"), (proof(43, 5), "another PID"), (proof(42, 6), "another birth"),
+            ] {
+                assert!(!stored(&import(proof)).await.0, "{label}");
+            }
+            for (values, label) in [(&complete, "the import"), (&retirement, "the retirement after it")] {
+                let (there, answer) = stored(values).await;
+                assert!(there, "{label}: {answer}");
+            }
+            case.close().await;
+        }
     }
 }

@@ -1421,3 +1421,318 @@ fn validate_watcher_native_evidence(input: &PalmistryWatcherAdoptionInput) -> Re
     }
     Ok(())
 }
+
+// The import of the signed report of a watcher that has a custodian. Every statement of this section runs under the
+// login of the person who asks, except `is_registered_watcher`, which says so.
+
+/// A stored watcher as far as the import of its report needs it.
+#[derive(Clone, Debug)]
+pub(crate) struct RecoverableWatcher {
+    pub(crate) verifier: SurrealPalmistryVerifier,
+    pub(crate) parent_creation_time_100ns: i64,
+    /// `None`: the stored START names no computer.
+    pub(crate) host_scope_id: Option<String>,
+    pub(crate) scope: ExactResourceScopeAttribution,
+    registration_id: String,
+}
+
+pub(crate) struct ImportedWatcherReport {
+    pub(crate) already_imported: bool,
+    /// The watcher has ended, and its verifier is retired.
+    pub(crate) retired: bool,
+}
+
+#[derive(SurrealValue)]
+struct RecoverableWatcherRow {
+    registration_id: String,
+    process_uuid: Uuid,
+    diagnostic_session_id: Uuid,
+    launch_nonce: Uuid,
+    parent_pid: i64,
+    watcher_pid: i64,
+    parent_creation_time_100ns: i64,
+    watcher_creation_time_100ns: i64,
+    executable_sha256: String,
+    verifying_key_hex: String,
+    host_scope_id: Option<String>,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+impl TryFrom<RecoverableWatcherRow> for RecoverableWatcher {
+    type Error = SurrealPalmistryError;
+
+    fn try_from(row: RecoverableWatcherRow) -> Result<Self, Self::Error> {
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, WorkspaceScopeRef,
+        };
+        let id = |text: &str| Uuid::parse_str(text).map_err(|_| SurrealPalmistryError::CorruptAuthority);
+        Ok(Self {
+            scope: ExactResourceScopeAttribution {
+                owner_account_id: OwnerAccountId::from_uuid(id(&row.owner_account_id)?),
+                actor_principal_id: ActorPrincipalId::from_uuid(id(&row.actor_principal_id)?),
+                authenticated_session_id: AuthenticatedSessionRef::from_uuid(id(&row.authenticated_session_id)?),
+                access_space_id: AccessSpaceRef::from_uuid(id(&row.access_space_id)?),
+                workspace_id: WorkspaceScopeRef::new(row.workspace_id)
+                    .map_err(|_| SurrealPalmistryError::CorruptAuthority)?,
+            },
+            verifier: SurrealPalmistryVerifier {
+                session_id: row.diagnostic_session_id, launch_nonce: row.launch_nonce,
+                parent_pid: row.parent_pid, watcher_pid: row.watcher_pid,
+                watcher_creation_time_100ns: row.watcher_creation_time_100ns, process_uuid: row.process_uuid,
+                executable_sha256: row.executable_sha256, verifying_key_hex: row.verifying_key_hex,
+            },
+            parent_creation_time_100ns: row.parent_creation_time_100ns,
+            host_scope_id: row.host_scope_id,
+            registration_id: row.registration_id,
+        })
+    }
+}
+
+#[derive(SurrealValue)]
+struct RecoverableWatcherBindings {
+    process_uuid: Uuid,
+    diagnostic_session_id: Uuid,
+    workspace_id: String,
+}
+
+#[derive(SurrealValue)]
+struct RegisteredWatcherBindings {
+    process_uuid: Uuid,
+}
+
+#[derive(Clone, SurrealValue)]
+struct WatcherReportBindings {
+    process_uuid: Uuid,
+    diagnostic_session_id: Uuid,
+    launch_nonce: Uuid,
+    verifying_key_hex: String,
+    workspace_id: String,
+    grant_id: String,
+    record_id: String,
+    ledger_record_id: String,
+    payload_hash: String,
+    retire_hash: String,
+    summary: Value,
+    end_proof: Option<Value>,
+}
+
+#[derive(SurrealValue)]
+struct WatcherReportRow {
+    outcome: String,
+    retired: bool,
+}
+
+impl SurrealPalmistryStore {
+    /// What a grant does not say and the import asks as well: a person with the Operator profile who may adopt a
+    /// watcher, not an access that was handed on.
+    pub(crate) async fn may_import_watcher_reports(
+        &self, login: &super::resource_authority::RecordUserScope,
+    ) -> Result<bool, SurrealPalmistryError> {
+        let rows = self.storage.with_record_user_scope(
+            login.clone(),
+            self.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values::<bool, _>(
+                    "RETURN $auth.authentication_strength != 'local_delegated_opaque' \
+                        AND $auth.principal_id.capability_profile_id = 'Operator' \
+                        AND $auth.delegated_capabilities CONTAINS 'diagnostics.watcher.adopt_existing' \
+                        AND $auth.principal_id.delegated_capabilities CONTAINS 'diagnostics.watcher.adopt_existing';",
+                    serde_json::json!({}),
+                ).await
+            })),
+        ).await?;
+        Ok(rows == [true])
+    }
+
+    /// `None`: this login may not read such a watcher. A watcher of an earlier login of the same person is readable
+    /// only when its end is proven.
+    pub(crate) async fn recoverable_watcher(
+        &self, login: &super::resource_authority::RecordUserScope,
+        process_uuid: Uuid, diagnostic_session_id: Uuid, workspace_id: &str,
+    ) -> Result<Option<RecoverableWatcher>, SurrealPalmistryError> {
+        self.ensure_initialized().await?;
+        let bindings = RecoverableWatcherBindings {
+            process_uuid, diagnostic_session_id, workspace_id: workspace_id.to_owned(),
+        };
+        let mut rows = self.storage.with_record_user_scope(
+            login.clone(),
+            self.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values::<RecoverableWatcherRow, _>(
+                    "SELECT record::id(id) AS registration_id, process_uuid, diagnostic_session_id, launch_nonce, \
+                        parent_pid, watcher_pid, parent_creation_time_100ns, watcher_creation_time_100ns, \
+                        executable_sha256, verifying_key_hex, \
+                        original_start.runtime_owner.host_scope_id AS host_scope_id, owner_account_id, \
+                        actor_principal_id, authenticated_session_id, access_space_id, workspace_id \
+                     FROM palmistry_watcher_custodian WHERE process_uuid = $process_uuid \
+                        AND diagnostic_session_id = $diagnostic_session_id AND workspace_id = $workspace_id LIMIT 2;",
+                    bindings,
+                ).await
+            })),
+        ).await?;
+        match (rows.pop(), rows.is_empty()) {
+            (None, _) => Ok(None),
+            (Some(row), true) => RecoverableWatcher::try_from(row).map(Some),
+            (Some(_), false) => Err(SurrealPalmistryError::CorruptAuthority),
+        }
+    }
+
+    /// Stores the report and, when the watcher has ended, retires its verifier, in one transaction. `None`: the
+    /// watcher is not readable any more. [`SurrealPalmistryError::IdentityConflict`]: another content is stored under
+    /// the same report id.
+    pub(crate) async fn import_watcher_report(
+        &self, login: &super::resource_authority::RecordUserScope, watcher: &RecoverableWatcher,
+        record_id: Uuid, summary: Value, end_proof: Option<Value>,
+    ) -> Result<Option<ImportedWatcherReport>, SurrealPalmistryError> {
+        self.ensure_initialized().await?;
+        let verifier = &watcher.verifier;
+        let process_uuid = verifier.process_uuid;
+        // Without the look at the app: it differs from one try to the next.
+        let content = serde_json::to_vec(&serde_json::json!({
+            "record_id": record_id, "summary": summary, "custodian_registration_id": watcher.registration_id,
+            "process_uuid": process_uuid, "session_id": verifier.session_id, "launch_nonce": verifier.launch_nonce,
+            "verifying_key_hex": verifier.verifying_key_hex, "scope": watcher.scope,
+        })).map_err(|_| SurrealPalmistryError::InvalidInput)?;
+        let bindings = WatcherReportBindings {
+            process_uuid,
+            diagnostic_session_id: verifier.session_id,
+            launch_nonce: verifier.launch_nonce,
+            verifying_key_hex: verifier.verifying_key_hex.clone(),
+            workspace_id: watcher.scope.workspace_id.as_str().to_owned(),
+            grant_id: login.grant_id.clone().ok_or(SurrealPalmistryError::PermissionDenied)?,
+            record_id: record_id.to_string(),
+            ledger_record_id: format!("evt-palmistry-recovery-{process_uuid}-{record_id}"),
+            payload_hash: sha256_hex(&content),
+            retire_hash: sha256_hex(format!("{process_uuid}:retired").as_bytes()),
+            summary,
+            end_proof,
+        };
+        let mut tries = 0_u64;
+        let answer = loop {
+            tries += 1;
+            let bindings = bindings.clone();
+            let answer = self.storage.with_record_user_scope(
+                login.clone(),
+                self.storage.with_data_operation(|database| Box::pin(async move {
+                    database.query_values_at::<WatcherReportRow, _>(WATCHER_REPORT_IMPORT_SQL, bindings, 20).await
+                })),
+            ).await;
+            match answer {
+                // Another import of the same report was faster. The next try finds its row.
+                Err(error) if tries < 3 && super::retry::classify_surreal_storage_error(&error)
+                    == super::retry::RetryClass::RetryableTransient =>
+                    tokio::time::sleep(std::time::Duration::from_millis(25 * tries)).await,
+                answer => break answer,
+            }
+        };
+        let rows = match answer {
+            Err(SurrealStorageError::Database(error)) if error.is_thrown() => return match error.message() {
+                "HSK-403-WATCHER-RECOVERY" => Ok(None),
+                "HSK-409-WATCHER-RECOVERY-CONFLICT" => Err(SurrealPalmistryError::IdentityConflict),
+                _ => Err(SurrealPalmistryError::CorruptAuthority),
+            },
+            answer => answer?,
+        };
+        match rows.as_slice() {
+            [row] => Ok(Some(ImportedWatcherReport {
+                already_imported: row.outcome == "already_imported", retired: row.retired,
+            })),
+            _ => Err(SurrealPalmistryError::CorruptAuthority),
+        }
+    }
+
+    /// Runs as the program, not under a login: the older way of an import, which asks this, has none. It answers only
+    /// yes or no. The report of a watcher with a custodian never goes that way.
+    pub(crate) async fn is_registered_watcher(&self, process_uuid: Uuid) -> Result<bool, SurrealPalmistryError> {
+        self.ensure_initialized().await?;
+        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<Uuid, _>(
+                "SELECT VALUE process_uuid FROM palmistry_watcher_custodian WHERE process_uuid = $process_uuid LIMIT 1;",
+                RegisteredWatcherBindings { process_uuid },
+            ).await
+        })).await?;
+        Ok(!rows.is_empty())
+    }
+}
+
+/// The five scope columns of the rows are those of the custodian, the `authority_*` columns those of the login that
+/// imports. The 20 above is the place of the last `RETURN`, with `BEGIN` as 0.
+const WATCHER_REPORT_IMPORT_SQL: &str = r#"
+    BEGIN TRANSACTION;
+    LET $custodians = SELECT * FROM palmistry_watcher_custodian WHERE process_uuid = $process_uuid
+        AND diagnostic_session_id = $diagnostic_session_id AND launch_nonce = $launch_nonce
+        AND verifying_key_hex = $verifying_key_hex AND workspace_id = $workspace_id LIMIT 2;
+    IF array::len($custodians) != 1 { THROW 'HSK-403-WATCHER-RECOVERY'; };
+    LET $custodian = $custodians[0];
+    LET $starts = SELECT * FROM kernel_process_lifecycle WHERE process_uuid = $process_uuid
+        AND os_pid = $custodian.watcher_pid
+        AND metadata.os_creation_time_100ns = $custodian.watcher_creation_time_100ns
+        AND metadata.palmistry_original_start_hash = $custodian.original_start_hash LIMIT 2;
+    LET $ended = (array::len($starts) = 1 AND fn::wp012_process_end_proven($starts[0]));
+    IF $custodian.authenticated_session_id != <string>record::id($auth.id) AND !$ended {
+        THROW 'HSK-403-WATCHER-RECOVERY';
+    };
+    LET $verifiers = SELECT * FROM palmistry_durable_verifier WHERE process_uuid = $process_uuid
+        AND record::id(id) = $custodian.verifier_record_id LIMIT 2;
+    IF array::len($verifiers) != 1 { THROW 'HSK-403-WATCHER-RECOVERY'; };
+    LET $verifier = $verifiers[0].id;
+    LET $already_retired = ($verifiers[0].retired_at != NONE);
+    LET $columns = {
+        source_component: 'palmistry_recovery', event_version: '1',
+        session_run_id: <string>$diagnostic_session_id, aggregate_id: <string>$process_uuid,
+        actor_kind: $auth.principal_id.actor_kind, actor_id: $auth.principal_id.actor_id,
+        owner_account_id: $custodian.owner_account_id, actor_principal_id: $custodian.actor_principal_id,
+        authenticated_session_id: $custodian.authenticated_session_id,
+        access_space_id: $custodian.access_space_id, workspace_id: $custodian.workspace_id,
+        wsids: [$custodian.workspace_id], authority_resource_id: $custodian.authority_parent_resource_id,
+        authority_grant_id: type::record('resource_grants', $grant_id), authority_session_id: $auth.id,
+        authority_capability_id: 'fs.write', authority_action: 'create', created_at: time::now()
+    };
+    LET $key = 'palmistry-recovery:' + <string>$process_uuid + ':' + $record_id;
+    LET $prior = SELECT payload_hash FROM kernel_event_ledger WHERE idempotency_key = $key LIMIT 2;
+    IF array::len($prior) > 1 OR (array::len($prior) = 1 AND $prior[0].payload_hash != $payload_hash) {
+        THROW 'HSK-409-WATCHER-RECOVERY-CONFLICT';
+    };
+    IF array::len($prior) = 0 {
+        CREATE type::record('kernel_event_ledger', $ledger_record_id) CONTENT object::extend($columns, {
+            event_id: $ledger_record_id, kernel_task_run_id: $record_id,
+            aggregate_type: 'palmistry_watcher_recovery', idempotency_key: $key,
+            event_type: 'PALMISTRY_WATCHER_REPORT_IMPORTED', payload_hash: $payload_hash,
+            payload: {
+                record_id: $record_id, summary: $summary,
+                custodian_registration_id: record::id($custodian.id), end_proof: $end_proof
+            }
+        });
+    };
+    IF array::len((SELECT VALUE id FROM kernel_event_ledger
+        WHERE idempotency_key = $key AND payload_hash = $payload_hash)) != 1 {
+        THROW 'HSK-500-WATCHER-RECOVERY-NOT-STORED';
+    };
+    LET $retire_id = 'evt-palmistry-retire-' + <string>$process_uuid;
+    IF $ended AND !$already_retired {
+        IF array::len((SELECT VALUE id FROM type::record('kernel_event_ledger', $retire_id))) = 0 {
+            CREATE type::record('kernel_event_ledger', $retire_id) CONTENT object::extend($columns, {
+                event_id: $retire_id, kernel_task_run_id: $record_id,
+                aggregate_type: 'palmistry_watcher_retirement',
+                idempotency_key: 'palmistry-retire:' + <string>$process_uuid,
+                event_type: 'PALMISTRY_WATCHER_RETIRED', payload_hash: $retire_hash,
+                payload: {
+                    reason: 'report_imported', record_id: $record_id,
+                    custodian_registration_id: record::id($custodian.id)
+                }
+            });
+        };
+        UPDATE $verifier SET retired_at = time::now();
+    };
+    IF $ended AND (array::len((SELECT VALUE id FROM $verifier WHERE retired_at != NONE)) != 1
+        OR (!$already_retired
+            AND array::len((SELECT VALUE id FROM type::record('kernel_event_ledger', $retire_id))) != 1)) {
+        THROW 'HSK-500-WATCHER-RETIREMENT-NOT-STORED';
+    };
+    RETURN [{
+        outcome: IF array::len($prior) = 1 { 'already_imported' } ELSE { 'imported' }, retired: $ended
+    }];
+    COMMIT TRANSACTION;
+"#;
