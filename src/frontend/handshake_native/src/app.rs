@@ -38661,6 +38661,9 @@ impl HandshakeApp {
                 .clone();
             windows.install_output_plugin(ctx);
         }
+        // Before the first login a shell that needs a workspace shows only the choice of it, so no edit exists.
+        self.local_account.nothing_to_discard =
+            self.workspace_activation.required() && !self.account_has_private_state;
         self.local_account.show(
             ctx,
             &self.rich_doc_base_url,

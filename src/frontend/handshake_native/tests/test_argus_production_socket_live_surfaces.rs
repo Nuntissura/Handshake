@@ -1088,8 +1088,6 @@ fn prepare_operator_chat_account(app: &mut LiveApp) -> serde_json::Value {
     apply_operator_chat_bootstrap(app, "argus.set_value", "account.name", Some(owner.as_str()));
     apply_operator_chat_bootstrap(app, "argus.set_value", "account.password", Some(password.as_str()));
     apply_operator_chat_bootstrap(app, "argus.click", "account.submit", None);
-    wait_for_author_id(&mut app.client, "main", "account.confirm-discard", SURFACE_TIMEOUT);
-    apply_operator_chat_bootstrap(app, "argus.click", "account.confirm-discard", None);
     wait_for_author_id(&mut app.client, "main", "account.menu", SURFACE_TIMEOUT);
     app.client.finish_private_account_bootstrap(password.as_str());
 

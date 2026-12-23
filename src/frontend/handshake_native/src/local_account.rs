@@ -529,6 +529,10 @@ pub struct AccountUi {
     account_created: bool,
     /// The first workspace was asked for outside the Account menu.
     first_workspace_requested: bool,
+    /// The shell says that it has shown nothing yet that a login could discard. Without that word the login asks.
+    pub nothing_to_discard: bool,
+    /// A session was there since the window started.
+    session_seen: bool,
     error: Option<String>,
     pending: Option<std::sync::mpsc::Receiver<Result<AccountResult, String>>>,
 }
@@ -653,6 +657,7 @@ impl AccountUi {
                 }
             }
         }
+        self.session_seen |= self.context.is_some();
         self.refresh_text_completions();
         let first_workspace = allow_actions && std::mem::take(&mut self.first_workspace_requested);
         let mut action = if allow_actions
@@ -748,6 +753,9 @@ impl AccountUi {
                     if allow_actions && button.clicked() {
                         if self.setup_required == Some(true) {
                             action = Some(1);
+                            action_author = Some("account.submit");
+                        } else if self.nothing_to_discard && !self.session_seen {
+                            action = Some(2);
                             action_author = Some("account.submit");
                         } else {
                             self.confirm_discard = true;
@@ -1106,8 +1114,23 @@ mod tests {
     }
 
     #[test]
+    fn the_first_login_starts_at_the_click_when_nothing_can_be_lost() {
+        let mut account = AccountUi { nothing_to_discard: true, ..AccountUi::default() };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let snapshot = account_argus_frame(&mut account, &ctx, Vec::new(), true);
+        let mut channel = crate::mcp::ActionChannel::new();
+        channel.enqueue(&snapshot, "account.submit", crate::mcp::UiAction::Click).unwrap();
+        let events = channel.drain_revalidated_into_live_events(&snapshot, &ctx, egui::ViewportId::ROOT);
+        account_argus_frame(&mut account, &ctx, events, true);
+        assert!(!account.confirm_discard, "no session was there, so nothing is asked");
+        assert_eq!(account.error.as_deref(), Some("Backend runtime unavailable"), "the login itself was started");
+    }
+
+    #[test]
     fn account_argus_confirmation_clicks_acknowledge_actual_local_transitions() {
-        let mut account = AccountUi::default();
+        // An earlier session was there, so the login asks before it discards.
+        let mut account = AccountUi { nothing_to_discard: true, session_seen: true, ..AccountUi::default() };
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         for target in ["account.submit", "account.cancel-discard"] {
