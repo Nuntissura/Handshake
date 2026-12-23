@@ -19,6 +19,7 @@ use handshake_core::flight_recorder::{
 };
 use handshake_core::model_runtime::activity::{RuntimeActivityKind, RuntimeActivityTracker};
 use handshake_core::model_runtime::catalog::ModelCatalog;
+use handshake_core::model_runtime::cloud::CliKind;
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
     BaseModelTag, CancellationToken, Embedding, EngineProfileMutationRequestV1,
@@ -54,7 +55,7 @@ use handshake_core::swarm_orchestration::model_lane::{
     RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
-    OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
+    ModelLaneCaptureRecorder, OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatLaunched,
     OperatorChatSelection,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
@@ -112,6 +113,8 @@ enum RuntimeMode {
 
 const FACTORY_FAILURE: &str = "deterministic factory failure";
 const TEARDOWN_FAILURE: &str = "deterministic teardown failure";
+/// A finished tool call that a provider still sends after its cancellation.
+const LATE_BLOCK: &str = r#"{"type":"item.completed","item":{"id":"late","type":"command_execution","command":"late-tool","status":"completed"}}"#;
 
 #[derive(Default)]
 struct LaunchProbe {
@@ -129,6 +132,13 @@ struct LaunchProbe {
     create_fails: AtomicBool,
     /// While set, a sandbox adapter owns every started process, so the reclaimer may take it.
     sandboxed: AtomicBool,
+    /// While set, a generation that waits for its cancellation first emits its prefix, and answers the
+    /// cancellation with [`LATE_BLOCK`] before it ends.
+    late_block: AtomicBool,
+    /// Set once the caller asks for more after the prefix, so it has finished with the prefix.
+    prefix_consumed: AtomicBool,
+    /// Set once the caller asks for more after the late block.
+    late_block_consumed: AtomicBool,
 }
 
 impl LaunchProbe {
@@ -208,7 +218,7 @@ impl ModelSessionFactory for ProofFactory {
             .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
 
         let model_id = ModelId::new_v7();
-        let runtime = Arc::new(ProofRuntime::new(self.mode));
+        let runtime = Arc::new(ProofRuntime::new(self.mode, self.probe.clone()));
         let teardown_blocked = self.probe.teardown_blocked.clone();
         let teardown_failures = self.probe.teardown_failures.clone();
         let teardown_calls = self.probe.teardown_calls.clone();
@@ -242,6 +252,7 @@ impl ModelSessionFactory for ProofFactory {
 
 struct ProofRuntime {
     mode: RuntimeMode,
+    probe: Arc<LaunchProbe>,
     capabilities: ModelCapabilities,
     activity: RuntimeActivityTracker,
     kv: KvCacheHandle,
@@ -250,9 +261,10 @@ struct ProofRuntime {
 }
 
 impl ProofRuntime {
-    fn new(mode: RuntimeMode) -> Self {
+    fn new(mode: RuntimeMode, probe: Arc<LaunchProbe>) -> Self {
         Self {
             mode,
+            probe,
             capabilities: ModelCapabilities::default(),
             activity: RuntimeActivityTracker::new(),
             kv: KvCacheHandle::new("operator-chat-surreal-kv"),
@@ -310,6 +322,32 @@ impl ModelRuntime for ProofRuntime {
                     "deterministic operator-chat stream failure".to_owned(),
                 )),
             ])),
+            RuntimeMode::WaitForCancellation if self.probe.late_block.load(Ordering::SeqCst) => {
+                let cancel = request.cancel;
+                let (after_prefix, after_late) = (self.probe.clone(), self.probe.clone());
+                Box::pin(
+                    stream::iter(vec![Ok(prefix)])
+                        .chain(stream::once(async move {
+                            after_prefix.prefix_consumed.store(true, Ordering::SeqCst);
+                            cancel.cancelled().await;
+                            Ok(GeneratedToken {
+                                token_id: 2,
+                                text: format!("{LATE_BLOCK}\n"),
+                                logprob: None,
+                                finish_reason: None,
+                            })
+                        }))
+                        .chain(stream::once(async move {
+                            after_late.late_block_consumed.store(true, Ordering::SeqCst);
+                            Ok(GeneratedToken {
+                                token_id: 3,
+                                text: String::new(),
+                                logprob: None,
+                                finish_reason: Some(FinishReason::Cancelled),
+                            })
+                        })),
+                )
+            }
             RuntimeMode::WaitForCancellation => {
                 let cancel = request.cancel;
                 Box::pin(stream::once(async move {
@@ -372,6 +410,7 @@ struct DurableServiceHarness {
     coordinator: Arc<SwarmCoordinator>,
     probe: Arc<LaunchProbe>,
     sink: Arc<RecordingSwarmSink>,
+    recorder: Arc<CapturingRecorder>,
     ledger: LedgerBatcher,
     writer_join: Option<tokio::task::JoinHandle<Result<(), handshake_core::process_ledger::ProcessLedgerError>>>,
 }
@@ -422,16 +461,18 @@ fn build_service_durable_configured(
         ledger.clone(),
         store,
     ));
+    let recorder = Arc::new(CapturingRecorder::default());
     let service = Arc::new(OperatorChatLaunchService::new(
         coordinator.clone(),
         catalog,
-        Arc::new(CapturingRecorder::default()),
+        recorder.clone(),
     ));
     DurableServiceHarness {
         service,
         coordinator,
         probe,
         sink,
+        recorder,
         ledger,
         writer_join: Some(writer_join),
     }
@@ -2954,6 +2995,169 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     cleanup_scope(isolated, storage).await;
 }
 
+/// Every stored chat message and payload artifact, and the EventLedger ids of both.
+async fn captured_rows(storage: &SurrealStorage) -> [Vec<String>; 4] {
+    let mut rows = [
+        authority_rows(storage, "message").await,
+        authority_rows(storage, "context_artifact").await,
+    ]
+    .map(|rows| {
+        rows.iter()
+            .map(|row| text(row, "record_json").to_owned())
+            .collect::<Vec<_>>()
+    })
+    .to_vec();
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("select canonical EventLedger");
+    for kind in ["message", "context_artifact"] {
+        let events = inspector
+            .project(
+                &table,
+                &[table.field("event_id").expect("EventLedger event_id field")],
+                RowFilter::FieldEquals {
+                    field: table.field("aggregate_type").expect("EventLedger aggregate_type field"),
+                    value: ScalarValue::from(kind),
+                },
+            )
+            .await
+            .unwrap_or_else(|error| panic!("project {kind} events: {error}"));
+        rows.push(events.iter().map(|row| text(row, "event_id").to_owned()).collect());
+    }
+    rows.iter_mut().for_each(|rows| rows.sort_unstable());
+    rows.try_into().expect("four kinds of rows")
+}
+
+/// Cancelling a running chat keeps the output that was already stored and drops what the provider still
+/// sends: while the lane is not yet ended the launch drops it, and afterwards the ended lane refuses it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cancellation_keeps_the_prefix_and_drops_a_late_block() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("late-block").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::WaitForCancellation,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    harness.probe.late_block.store(true, Ordering::SeqCst);
+    let launch = spawn_launch(&fixture, &create, &harness.service, "owner-late-block");
+    wait_for!(
+        "the launch stores the prefix",
+        harness.probe.prefix_consumed.load(Ordering::SeqCst)
+    );
+    let recorded = || harness.recorder.events.lock().expect("recorder lock").len();
+    let before = captured_rows(&storage).await;
+    assert_eq!(
+        before.each_ref().map(Vec::len),
+        [2; 4],
+        "the prompt and the prefix, each with its artifact and events"
+    );
+    assert_eq!(recorded(), 2);
+
+    // The provider sees the cancellation before the lane is ended. The late block is handled in between.
+    let instance_id = harness.probe.instance_id().expect("launched instance");
+    let terminal_control = store.test_terminal_commit_control();
+    terminal_control.pause_next();
+    let (cancelled, ()) = tokio::join!(
+        cancel_under(
+            &fixture,
+            &create,
+            &harness.coordinator,
+            instance_id,
+            "operator-cancelled-late-block",
+        ),
+        async {
+            tokio::time::timeout(Duration::from_secs(30), terminal_control.wait_until_paused())
+                .await
+                .expect("the cancellation reaches the lane ending");
+            wait_for!(
+                "the launch handles the late block",
+                harness.probe.late_block_consumed.load(Ordering::SeqCst)
+            );
+            assert_eq!(captured_rows(&storage).await, before, "while the lane is not yet ended");
+            assert_eq!(recorded(), 2);
+            terminal_control.release_paused();
+        }
+    );
+    cancelled.expect("cancel the running chat");
+    launch
+        .await
+        .expect("the launch task joins")
+        .expect_err("a cancelled launch reports no success");
+
+    let run_id = harness.probe.run_id().expect("launched run");
+    let lane_id = harness.probe.lane_id().expect("launched lane");
+    let replay = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("the cancelled run stays readable");
+    let lane = replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == lane_id)
+        .expect("the cancelled lane");
+    assert_eq!(lane.status, ModelLaneStatus::Cancelled);
+    let prefix = replay
+        .messages
+        .iter()
+        .find(|message| message.diagnostic_payload["turn_role"] == json!("model"))
+        .expect("the prefix stays");
+    assert_eq!(
+        prefix.diagnostic_payload["capture"]["text"],
+        json!("operator-chat proof prompt for owner-late-block")
+    );
+
+    // The same block, sent to the ended lane without the launch in front of it.
+    let capture = ModelLaneCaptureRecorder::new(store.clone(), harness.recorder.clone());
+    let refused = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(capture
+                .capture_cli_stream(
+                    &replay.run,
+                    lane,
+                    ModelId::new_v7(),
+                    Uuid::new_v4(),
+                    CliKind::CodexCli,
+                    2,
+                    [LATE_BLOCK],
+                )
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("an ended lane takes no message")
+        .to_string();
+    assert!(
+        refused.contains("cannot append ModelLaneMessage for terminal source lane"),
+        "{refused}"
+    );
+    assert_eq!(captured_rows(&storage).await, before, "after the lane ended");
+    assert_eq!(recorded(), 2);
+
+    flush_durable(&mut harness, "cancelled process lifecycle").await;
+    drop(capture);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
 /// The process end that a reclaimer needs; nothing really runs behind these sessions.
 struct AcceptingKill;
 
@@ -3893,6 +4097,36 @@ async fn operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end() {
         } else {
             assert!(lane.process_ownership_ref.is_some());
         }
+    }
+    // The input and the payload that the cloud plan names are each stored exactly once.
+    let plans = read
+        .run(store.replay_cloud_consent_authority(&cloud.run_id))
+        .await
+        .expect("replay the cloud plan")
+        .projection_plans;
+    assert_eq!(plans.len(), 1);
+    let plan_refs = plans[0]
+        .source_artifact_refs
+        .iter()
+        .filter(|reference| reference.starts_with("artifact-store://operator-chat/"))
+        .chain([&plans[0].payload_artifact_ref])
+        .collect::<Vec<_>>();
+    assert_eq!(plan_refs.len(), 2, "one input and one payload");
+    let artifacts = authority_rows(&storage, "context_artifact")
+        .await
+        .iter()
+        .filter(|row| text(row, "run_id") == cloud.run_id)
+        .map(stored_record)
+        .collect::<Vec<_>>();
+    for reference in plan_refs {
+        let stored = artifacts
+            .iter()
+            .filter(|artifact| {
+                artifact["artifact_ref"] == json!(reference)
+                    && artifact["artifact_payload_ref"] == json!(reference)
+            })
+            .count();
+        assert_eq!(stored, 1, "{reference}");
     }
     assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 3);
     assert!(
