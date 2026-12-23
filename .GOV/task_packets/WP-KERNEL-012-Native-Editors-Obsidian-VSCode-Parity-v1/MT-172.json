@@ -44634,5 +44634,15 @@
       "a6b0cac3c7533c6be",
       "af19d44964f4edc04"
     ]
+  },
+  "host_lead_20261223_single_run_both_readings": {
+    "recorded_at_utc": "2026-12-23T01:39:50.431322+00:00",
+    "refines": "host_lead_20261223_four_points_judged",
+    "by": "a6b0cac3c7533c6be after the host's correction",
+    "narrow_reading": "No MT-172 record found calls the single-run refusal its own work; then the final validator settles the point.",
+    "wide_reading": "The refusal is part of the cloud schema work that MT-172 and MT-173 record as a whole; then it blocks.",
+    "judge_leans_to": "blocks, as a question of interpretation and not as a clear finding",
+    "facts": "It fails closed, no required test is known to be red for it, and the manual already says that such a launch does not succeed. The single-run part of the routed BYOK stage goes with the same decision.",
+    "state": "Before the Operator since this session's question; unanswered. Counts as blocking until answered."
   }
 }
