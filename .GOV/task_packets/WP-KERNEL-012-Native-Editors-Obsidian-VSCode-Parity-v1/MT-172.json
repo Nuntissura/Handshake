@@ -57731,5 +57731,29 @@
     ],
     "197c": "v2 with the variable renamed, two limits added, by ad1ca30f2ac10807d",
     "standing_check": "no query of a candidate head binds access, auth, token or session"
+  },
+  "host_lead_20261223_patches_207_and_191c": {
+    "recorded_at_utc": "2026-12-23T08:46:40.477006+00:00",
+    "author": "ac958711ea80ac78b",
+    "207": "58b2f7499f95a2f0b2adac9d29d576d4546f2007bc272074ff8075ddaa948b83",
+    "191c": "400f2e78e3a3c327ee5ed9e0b42f5364a6f163d897168cbccc09e38e64753d9d, tests only",
+    "trees": [
+      "2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e",
+      "7c15da4f51006af75490cb51e03446db1194c8ea",
+      "d5c1ea0eb7c698acf5b5a33f040231fd71ca5c2a"
+    ],
+    "checked_by_host_lead": "replay; product part of 207 read: the right is asked before a start, restore and snapshot and again before the VM starts, the system operation refuses inside an open transaction of a user, no schema change",
+    "reviewers": {
+      "207": [
+        "a37e1919321a7c901",
+        "a2539380c15b9591e"
+      ],
+      "191c": [
+        "a7712e22ec5e7484e",
+        "a37e1919321a7c901"
+      ]
+    },
+    "question_to_the_reviewers": "teardown without an identity gives success as soon as any row of the person exists; may that row still be active, so that an open binding is reported as ended",
+    "plan": "worktree_vm_registry_surreal_tests needs test-utils and surreal-test-support"
   }
 }
