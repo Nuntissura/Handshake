@@ -46772,5 +46772,27 @@
       "the held case needs the second request within the 30 s lease; a slow machine fails with a message that says so"
     ],
     "mapping": "part 2 rows 7, 8 and 15 and the gap of row 35 are covered once these tests have passed"
+  },
+  "host_lead_20261223_promotion_path_second_reading": {
+    "recorded_at_utc": "2026-12-23T03:15:17.976690+00:00",
+    "refines": "host_lead_20261223_promotion_input_comparison",
+    "reader": "a6b0cac3c7533c6be, independent of the author af7b957f013b5deab",
+    "verified_by": "host lead: schema.surql 1010-1011 and 10570-10574, model_lane_schema.surql 2457-2466, storage/surreal/model_lane.rs 8680-8717, resource_authority.rs 3967-3994",
+    "status": "source reading, not run",
+    "finding_1": "BLOCKING. No promotion decision can be stored, not even a denial: the ledger row of the promotion consumption has aggregate_type role_evidence_consumption, and its create rule asks only fn::wp012_model_lane_role_ledger_create, which needs a role-evidence frame that a promotion does not set. Origin fb5624af and f96d076e, both MT-172.",
+    "finding_2": "BLOCKING for promotion. A CRDT-bound message whose source lane has ended cannot be promoted: the receipt rule for a replaced lane row admits only lane_create, source_read, routing_diagnostics_read and routing_transition, and the canonical identity demands version 1.",
+    "decision": "Patch 75 repairs both, besides the lease rule and the two comparisons. A row of that type under final_promotion_record goes to the promotion receipt rule; every other purpose keeps the present rule. An ended lane is readable under final_promotion_read with its own checked receipt only.",
+    "to_settle": [
+      "af7b957f013b5deab: does recovery_execute read an ended lane through the same rule?",
+      "aae5c5a0251ecda21, patch 77: does navigation_read?"
+    ],
+    "expected_schema_changes": "to the 26 come the table permission of kernel_event_ledger and fn::wp012_model_lane_receipt, plus those of 77; the authors name each one, and any entry in schema_revision171.rs needs my decision first",
+    "tests": [
+      "decision stored with the promotion frame",
+      "refused with a wrong body, a wrong operation and no frame",
+      "the initial consumption unchanged",
+      "CRDT message of an ended lane promoted"
+    ],
+    "trial_run": "a668e1b86ce6575e9 proposes one early diagnostic build of the affected test programs with 75, 77 and 69 before the final head; its results are diagnosis and never count as proof for the final head"
   }
 }
