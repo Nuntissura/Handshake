@@ -290,6 +290,15 @@ pub struct ScopedReclaimableProcess {
 }
 
 impl ScopedReclaimableProcess {
+    /// Whether the store recorded the kill of this claim together with a proven end. Rows of older
+    /// builds do not say so.
+    fn recorded_kill_proved_the_end(&self) -> bool {
+        let operation = &self.metadata_jsonb["reclaim_last_kill_operation"];
+        operation["end_proven"] == true
+            && operation["kill_operation_uuid"]
+                == serde_json::json!(self.reclaim_claim.kill_operation_uuid)
+    }
+
     fn sync_reclaim_claim_metadata(&mut self) -> Result<(), ProcessLedgerError> {
         let claim = serde_json::to_value(&self.reclaim_claim).map_err(|error| {
             ProcessLedgerError::Store(format!(
@@ -1941,8 +1950,9 @@ impl ScopedReclaim {
     /// or whose state is no end (Podman reports `stopping` that way), is killed now,
     /// under the same kill operation; when that fails there is no STOP. Any other
     /// answer, also a new `Orphaned`, leaves the row pending for a later pass; the report
-    /// of the run names the reason. When the query itself fails, the recorded kill stands:
-    /// an adapter may have forgotten a process that it really killed.
+    /// of the run names the reason. When the query itself fails, the recorded kill stands only if
+    /// it was stored with a proven end: an adapter may have forgotten a process that it really killed.
+    /// Otherwise the row stays pending too.
     async fn confirm_pending_stop(
         &self,
         process: &mut ScopedReclaimableProcess,
@@ -1974,6 +1984,11 @@ impl ScopedReclaim {
                 ))));
             }
             Err(error) if error.is_unproven_end() => return Ok(Err(error)),
+            Err(error) if !process.recorded_kill_proved_the_end() => {
+                return Ok(Err(KillError::new(format!(
+                    "the end of the recorded kill is not proven and the owning adapter did not answer: {error}"
+                ))));
+            }
             Err(error) => {
                 tracing::warn!(
                     process_uuid = %process_uuid,
@@ -4440,6 +4455,54 @@ mod tests {
                     assert!(error.contains(cause), "{error}");
                     assert!(error.contains(&session.process.process_uuid.to_string()), "{error}");
                 }
+            }
+        }
+    }
+
+    /// Without an answer of the adapter only a kill that was recorded with a proven end gets its STOP.
+    #[tokio::test]
+    async fn mt172_a_recorded_kill_without_an_answer_counts_only_with_a_proven_end() {
+        for (same_operation, end_proven, expected) in [
+            (true, None, None),
+            (true, Some(false), None),
+            (false, Some(true), None),
+            (true, Some(true), Some(LedgerEventKind::Stop)),
+        ] {
+            let mut session = OneSession::new(Err(KillError::new("adapter unreachable")), true);
+            let process = &mut Arc::get_mut(&mut session).expect("one owner").process;
+            let mut operation = serde_json::json!({
+                "kill_operation_uuid": process.reclaim_claim.kill_operation_uuid,
+                "status": "succeeded",
+            });
+            if !same_operation {
+                operation["kill_operation_uuid"] = serde_json::json!(Uuid::now_v7());
+            }
+            if let Some(end_proven) = end_proven {
+                operation["end_proven"] = serde_json::json!(end_proven);
+            }
+            process.metadata_jsonb =
+                serde_json::json!({ "reclaim_last_kill_operation": operation });
+
+            let report = session
+                .reclaim()
+                .run_restart_orphan_session(
+                    &session.candidate.resource_scope,
+                    "session-a",
+                    Uuid::now_v7(),
+                    &session.candidate.authorized_process_uuids,
+                )
+                .await
+                .expect("a pass without an answer completes");
+            let reclaimed = &report.processes_reclaimed[0];
+            let case = format!("same operation: {same_operation}, end proven: {end_proven:?}");
+            assert_eq!(reclaimed.stop_event_kind, expected, "{case}");
+            match (&reclaimed.kill_result, expected) {
+                (ScopedKillOutcome::Killed, Some(_)) => {}
+                (ScopedKillOutcome::Failed { error }, None) => assert!(
+                    error.contains("not proven") && error.contains("adapter unreachable"),
+                    "{case}: {error}"
+                ),
+                (other, _) => panic!("{case}: {other:?}"),
             }
         }
     }

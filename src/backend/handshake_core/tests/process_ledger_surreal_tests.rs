@@ -1409,19 +1409,20 @@ impl ScopedSandboxKill for AskedAgainKill {
 /// An older build recorded a kill as succeeded although the adapter had proven nothing. Such a
 /// row gets no STOP until its end is proven. A process that runs, or whose state is no end, is killed
 /// first, under the same kill operation. An answer that proves nothing again leaves the row pending.
-/// When the query fails, the recorded kill stands.
+/// When the query fails, the recorded kill stands only if this build recorded it with its proven end.
 #[tokio::test]
 async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_first() {
     let fixture = SurrealFixture::open().await;
     let session_id = "SR-PROCESS-LEDGER-TEST";
-    for (status, expected_kills) in [
-        (Ok(ReclaimKillOperationStatus::InProgress), 2),
-        (Ok(ReclaimKillOperationStatus::Failed), 2),
-        (Ok(ReclaimKillOperationStatus::NotStarted), 0),
-        (Ok(ReclaimKillOperationStatus::Unknown), 0),
-        (Ok(ReclaimKillOperationStatus::Succeeded), 0),
-        (Err(KillError::unproven_end("neither running nor ended")), 0),
-        (Err(KillError::new("the adapter cannot tell")), 0),
+    for (status, older_build, expected_kills) in [
+        (Ok(ReclaimKillOperationStatus::InProgress), true, 2),
+        (Ok(ReclaimKillOperationStatus::Failed), true, 2),
+        (Ok(ReclaimKillOperationStatus::NotStarted), true, 0),
+        (Ok(ReclaimKillOperationStatus::Unknown), true, 0),
+        (Ok(ReclaimKillOperationStatus::Succeeded), true, 0),
+        (Err(KillError::unproven_end("neither running nor ended")), true, 0),
+        (Err(KillError::new("the adapter cannot tell")), true, 0),
+        (Err(KillError::new("the adapter cannot tell")), false, 0),
     ] {
         let refusal = match &status {
             Ok(ReclaimKillOperationStatus::InProgress | ReclaimKillOperationStatus::Failed) => {
@@ -1431,6 +1432,7 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
                 Some("did not confirm the recorded kill")
             }
             Err(error) if error.is_unproven_end() => Some("neither running nor ended"),
+            Err(_) if older_build => Some("the adapter cannot tell"),
             Ok(ReclaimKillOperationStatus::Succeeded) | Err(_) => None,
         };
         let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004")
@@ -1460,6 +1462,9 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
             .mark_reclaim_kill_succeeded(&claimed, &claimed.reclaim_stop(-1), &claim)
             .await
             .expect("record the kill as succeeded");
+        if older_build {
+            assert_eq!(fixture.forget_the_proven_end(process_uuid).await, 1);
+        }
 
         let (ledger, writer) = LedgerBatcher::spawn(
             fixture.store.clone(),
@@ -1838,7 +1843,11 @@ async fn mt172_a_recovered_kill_is_stored_with_its_time() {
     assert!((earliest..=latest).contains(&recorded), "{recorded}");
     assert_eq!(
         operation,
-        json!({"kill_operation_uuid": claim.kill_operation_uuid, "status": "succeeded"})
+        json!({
+            "kill_operation_uuid": claim.kill_operation_uuid,
+            "status": "succeeded",
+            "end_proven": true,
+        })
     );
     // Everything else is what the recovered STOP carries, so that STOP still ends the row.
     let stop = recovered.reclaim_stop(-1);
@@ -2815,6 +2824,15 @@ impl SurrealFixture {
 
     /// A minute passes for the claim: its lease of 30 seconds ends, and it stays well-formed.
     async fn age_claim(&self, process_uuid: Uuid) -> usize {
+        self.update_exact_row(AGE_EXACT_CLAIM, process_uuid).await
+    }
+
+    /// Makes a recorded kill look like that of an older build.
+    async fn forget_the_proven_end(&self, process_uuid: Uuid) -> usize {
+        self.update_exact_row(FORGET_THE_PROVEN_END, process_uuid).await
+    }
+
+    async fn update_exact_row(&self, statement: &'static str, process_uuid: Uuid) -> usize {
         let bindings = ExactRecordBindings::new(
             &self.scope,
             RecordId::new(PROCESS_LEDGER_TABLE_NAME, process_uuid.to_string()),
@@ -2823,13 +2841,13 @@ impl SurrealFixture {
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
-                        .query_values::<surrealdb::types::Value, _>(AGE_EXACT_CLAIM, bindings)
+                        .query_values::<surrealdb::types::Value, _>(statement, bindings)
                         .await
                         .map(|rows| rows.len())
                 })
             })
             .await
-            .expect("age the claim")
+            .expect("update the row")
     }
 
     async fn lifecycle_count(&self, process_uuid: Uuid, scope: &ReclaimResourceScope) -> i64 {
@@ -3089,6 +3107,18 @@ WHERE owner_account_id = $owner_account_id
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+RETURN AFTER;
+"#;
+
+const FORGET_THE_PROVEN_END: &str = r#"
+UPDATE $record SET
+    metadata.reclaim_last_kill_operation.end_proven = NONE
+WHERE owner_account_id = $owner_account_id
+    AND actor_principal_id = $actor_principal_id
+    AND authenticated_session_id = $authenticated_session_id
+    AND access_space_id = $access_space_id
+    AND workspace_id = $workspace_id
+    AND metadata.reclaim_last_kill_operation.end_proven = true
 RETURN AFTER;
 "#;
 

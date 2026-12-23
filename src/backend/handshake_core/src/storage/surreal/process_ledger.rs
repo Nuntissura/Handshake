@@ -3338,11 +3338,17 @@ WHERE process_uuid = $process_uuid AND stopped_at = NONE
 RETURN AFTER;
 "#;
 
+// Both statements that record a succeeded kill follow a proven end. `end_proven` tells their rows
+// from those of older builds, which recorded a kill also when its end was unknown.
 const MARK_KILL_SUCCEEDED: &str = r#"
 UPDATE kernel_process_lifecycle SET
     stop_reason = 'kill_succeeded_pending_stop',
     reclaim_state = 'kill_succeeded_pending_stop',
-    metadata = $metadata
+    metadata = object::extend($metadata, {
+        reclaim_last_kill_operation: object::extend($metadata.reclaim_last_kill_operation, {
+            end_proven: true
+        })
+    })
 WHERE process_uuid = $process_uuid AND stopped_at = NONE
     AND owner_account_id = $owner_account_id
     AND actor_principal_id = $actor_principal_id
@@ -3421,6 +3427,7 @@ UPDATE kernel_process_lifecycle SET
     reclaim_state = 'kill_succeeded_pending_stop',
     metadata = object::extend($metadata, {
         reclaim_last_kill_operation: object::extend($metadata.reclaim_last_kill_operation, {
+            end_proven: true,
             recorded_at_unix_ms: $now_unix_ms
         })
     })
