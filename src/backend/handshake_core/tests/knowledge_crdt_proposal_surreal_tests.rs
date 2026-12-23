@@ -294,6 +294,81 @@ async fn mt018_proposal_kind_crdt_message_with_approved_applied_proposal_is_admi
 }
 
 #[tokio::test]
+async fn mt172_message_names_an_approved_or_a_promoted_proposal_and_never_acts_on_it() {
+    let harness = Harness::create("promoted-message").await;
+    let (posture, update) = harness.posture("promoted-message").await;
+    let message_named = |suffix: &str, proposal_id: &str| {
+        let mut message = posture.message.clone();
+        message.message_id.push_str(suffix);
+        message.message_span_id.push_str(suffix);
+        message.idempotency_key.push_str(suffix);
+        message.replay_order_key.push_str(suffix);
+        message.crdt_proposal_ref = Some(format!("crdt-proposal://{proposal_id}"));
+        message
+    };
+    let applied = posture.proposal.proposal_id.as_str();
+
+    // Approved and applied: admitted.
+    let before = harness.message_state().await;
+    let approved = message_named("-approved", applied);
+    harness.create.run(harness.store.record_message(approved.clone())).await
+        .expect("a message with an approved proposal is admitted");
+    let with_approved = harness.message_state().await;
+    assert_added(&before, &with_approved, [1, 1, 0, 0], &approved.message_id);
+
+    // Promoted: a new message is admitted as well, and it changes nothing of the proposal, its update, its
+    // lease or its receipts. The promotion itself has exactly one requested and one accepted receipt.
+    let promoted = harness
+        .decide(&update, applied, ModelLaneCrdtProposalDecision::Promoted, "accepted", &posture.run_id,
+            "mt172-promoted-message")
+        .await.expect("promote the applied proposal").expect("the proposal is present");
+    assert_eq!(promoted.review_state, "promoted");
+    let proposal = harness.store.crdt_proposal(applied).await.expect("read the proposal").expect("the proposal is present");
+    let authority = harness.store.test_crdt_authority_counts().await.expect("count the CRDT authority");
+    assert_eq!(harness.promotion_receipts().await, 2);
+    let after_promotion = message_named("-promoted", applied);
+    let stored = harness.create.run(harness.store.record_message(after_promotion.clone())).await
+        .expect("a message with a promoted proposal is admitted");
+    assert!(stored.crdt_authority_binding.is_some());
+    let with_promoted = harness.message_state().await;
+    assert_added(&with_approved, &with_promoted, [1, 1, 0, 0], &after_promotion.message_id);
+    assert_eq!(harness.store.crdt_proposal(applied).await.expect("read the proposal").expect("the proposal is present"),
+        proposal, "the message leaves the promoted proposal as it was");
+    assert_eq!(harness.store.test_crdt_authority_counts().await.expect("count the CRDT authority"), authority);
+    assert_eq!(harness.promotion_receipts().await, 2, "the message promotes nothing again");
+
+    // Rejected: refused, and nothing is stored.
+    let rejected = update
+        .run(harness.store.record_crdt_proposal(NewModelLaneCrdtProposal {
+            proposal_id: "proposal-mt172-rejected-message".into(),
+            document_id: posture.document_id.clone(),
+            crdt_document_id: posture.crdt_document_id.clone(),
+            base_update_seq: 2,
+            base_state_vector: posture.update.state_vector_after.clone(),
+            proposed_diff: json!({"op": "append_text", "path": ["mt018-shared-document"], "value": "[rejected]"}),
+            source_span_citations: vec!["span://mt172/rejected".into()],
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            session_id: posture.session_id.clone(),
+            correlation_id: posture.trace_id.clone(),
+            lease_id: posture.lease.lease_id.clone(),
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: "mt172-rejected-record".into(),
+        }))
+        .await
+        .expect("record a second proposal");
+    let decided = harness
+        .decide(&update, &rejected.proposal_id, ModelLaneCrdtProposalDecision::Rejected, "not wanted",
+            &posture.run_id, "mt172-rejected-decide")
+        .await.expect("reject the second proposal").expect("the proposal is present");
+    assert_eq!(decided.review_state, "rejected");
+    assert_denied(&harness, message_named("-rejected", &rejected.proposal_id), "rejected proposal",
+        "proposal application requires canonical approval").await;
+    drop(update);
+    harness.cleanup().await;
+}
+
+#[tokio::test]
 async fn mt018_proposal_admission_denies_missing_fabricated_stale_foreign_and_rejected_authority() {
     let harness = Harness::create("admission-negatives").await;
     let (posture, update) = harness.posture("admission-negatives").await;

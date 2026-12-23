@@ -974,7 +974,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_admission($row: object, $wp0
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $proposal = SELECT * FROM ONLY type::record('knowledge_crdt_ai_edit_proposals', $proposal_key);
         IF $proposal = NONE OR $proposal.proposal_id != $proposal_id { RETURN false; };
-        IF !fn::wp012_model_lane_proposal_identity($proposal) OR $proposal.review_state != 'approved'
+        IF !fn::wp012_model_lane_proposal_identity($proposal) OR $proposal.review_state NOT IN ['approved', 'promoted']
             OR $proposal.document_id != $binding.document_id OR $proposal.crdt_document_id != $binding.crdt_document_id
             OR $proposal.actor_id != $binding.actor_id OR $proposal.actor_kind != $binding.actor_kind
             OR $proposal.session_id != $binding.crdt_session_id OR $proposal.correlation_id != $binding.crdt_trace_id
