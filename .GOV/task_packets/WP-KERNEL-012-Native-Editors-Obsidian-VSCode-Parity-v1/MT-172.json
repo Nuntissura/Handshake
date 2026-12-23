@@ -66268,5 +66268,46 @@
       "test_data": "ordered as ui-5-pictures from a2539380c15b9591e: existing screen tests write a picture, no new case, no changed assertion; joins native-check-2 only if accepted in time"
     },
     "native_check_2": "scripts -c read by ad1ca30f2ac10807d without a fault: native-check-c.py 71eb9bdda93b4c7297a407bc6d933e88a7d46c5078982c04f4b33ddd7a4ca896, start-c.sh de8d5bec5f118568973c97842a1d6edfc1d2864155f86ce4f9fb58c1662b441e; not released yet"
+  },
+  "host_lead_20261223_app_check_3_result": {
+    "recorded_at_utc": "2026-12-23T15:28:41.230215+00:00",
+    "result": "COMPILED: exit 0, 0 errors, 570 s, tests type-checked, none run",
+    "head": "d81cc9cb052c636effbe8a29a13c3c58f18cce01",
+    "tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "files": {
+      "cargo.err.log": "d92fe50a05f1e133fd22503cec68d25d8b48d8f6b1e4e76a7ce6142f62352b94",
+      "app-check.json": "86973c7941d3e316e80b43cd8eacf47fb875628eeda96010487d811a2efdf95c"
+    },
+    "read_by_the_host_lead": "hashes, record and end of the log",
+    "limit": "the old desktop app at the tree of core check 7; the backend changed behind it, so the final head needs its own check only if a public function that app uses changes"
+  },
+  "host_lead_20261223_native_check_2_release": {
+    "recorded_at_utc": "2026-12-23T15:28:41.230215+00:00",
+    "released": true,
+    "label": "DIAGNOSIS, check only, runs no test, not a B7",
+    "head": "2e197309194cbee2ca68d0ecd01a3e0d5bc4104d",
+    "tree": "62e3039e5256093d7e0cfc4daea02c8e202db3cb",
+    "list": "native-check-2/extra-patches.txt aff4956067a3987e50a4de24b337b79f611912da453e1927d6ee9a52d5f581ae, 83 patches, replayed by the host lead to the same tree",
+    "scripts": {
+      "native-check-c.py": "71eb9bdda93b4c7297a407bc6d933e88a7d46c5078982c04f4b33ddd7a4ca896",
+      "start-c.sh": "de8d5bec5f118568973c97842a1d6edfc1d2864155f86ce4f9fb58c1662b441e"
+    },
+    "commands": {
+      "palmistry": "cargo check --locked --manifest-path src/frontend/palmistry/Cargo.toml --lib --bins --tests -j 1 --keep-going",
+      "palmistry_launch": "cargo check --locked --manifest-path src/frontend/handshake_host_ports/Cargo.toml -p palmistry_launch -p ui_heartbeat --lib --tests -j 1 --keep-going",
+      "handshake_shell": "cargo check --locked --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --lib --bins --tests -j 1 --keep-going",
+      "handshake_native": "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --lib --bins --tests -j 1 --keep-going",
+      "handshake_core": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+      "composition": "cargo check --locked --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --tests -j 1 --keep-going",
+      "composition_cancel": "cargo check --locked --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_operator_chat_mounted_cancel --features mounted-routing-cancel -j 1 --keep-going"
+    },
+    "script_review": "ad1ca30f2ac10807d, no fault",
+    "run_by": "a668e1b86ce6575e9",
+    "conditions": [
+      "one run, no retry",
+      "nothing else compiles or tests on this computer",
+      "after it: the errors grouped by patch with file and line, sent to the host lead"
+    ],
+    "not_in_it": "ui-5-pictures, tests only; joins the next check"
   }
 }
