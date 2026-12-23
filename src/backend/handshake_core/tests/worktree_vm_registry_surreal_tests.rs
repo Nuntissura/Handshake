@@ -82,6 +82,7 @@ struct AdapterState {
 #[derive(Default)]
 struct DurableAdapter {
     fail_next_spawn: AtomicBool,
+    next_spawn_handle: Mutex<Option<ProcessHandle>>,
     spawn_count: AtomicUsize,
     kill_count: AtomicUsize,
     snapshot_count: AtomicUsize,
@@ -93,6 +94,15 @@ struct DurableAdapter {
 impl DurableAdapter {
     fn fail_next_spawn(&self) {
         self.fail_next_spawn.store(true, Ordering::SeqCst);
+    }
+
+    /// `None` makes the adapter answer with an error for this handle.
+    fn answer(&self, handle: &ProcessHandle, status: Option<ProcessStatus>) {
+        let mut state = self.state.lock().expect("adapter state lock");
+        match status {
+            Some(status) => state.statuses.insert(handle.id, status),
+            None => state.statuses.remove(&handle.id),
+        };
     }
 
     fn create_running_handle(&self, label: &str) -> ProcessHandle {
@@ -118,6 +128,14 @@ impl SandboxAdapter for DurableAdapter {
                 adapter_id: AdapterId::new("cloud_hypervisor"),
                 reason: "MT-023 deterministic spawn failure".to_owned(),
             });
+        }
+        if let Some(handle) = self
+            .next_spawn_handle
+            .lock()
+            .expect("spawn handle lock")
+            .take()
+        {
+            return Ok(handle);
         }
         Ok(self.create_running_handle("spawn"))
     }
@@ -1106,10 +1124,6 @@ async fn exact_scope_mismatch_fails_before_a_second_spawn() {
             .with_access_space(owner_space)
             .with_workspace(owner_workspace.clone()),
         ResourceScope::new(owner_scope.owner_account_id, owner_scope.actor_principal_id)
-            .with_session(AuthenticatedSessionRef::mint())
-            .with_access_space(owner_space)
-            .with_workspace(owner_workspace.clone()),
-        ResourceScope::new(owner_scope.owner_account_id, owner_scope.actor_principal_id)
             .with_session(owner_session)
             .with_access_space(AccessSpaceRef::mint())
             .with_workspace(owner_workspace.clone()),
@@ -1173,6 +1187,31 @@ async fn exact_scope_mismatch_fails_before_a_second_spawn() {
             original
         );
     }
+    // Another login of the same person: no access to the running VM and no second one.
+    let event_count_before = unscoped_event_count(&harness.storage, &worktree_id).await;
+    let later = registry_for(&adapter, &harness, &next_login(&owner_scope));
+    assert_end_not_proven(&later.ensure_worktree_vm(&worktree_id).await);
+    assert_eq!(
+        later
+            .durable_binding(&worktree_id)
+            .await
+            .expect("read of another login is non-disclosing"),
+        None
+    );
+    assert!(matches!(
+        later.snapshot(&worktree_id).await,
+        Err(WorktreeVmError::NotBound { .. })
+    ));
+    later
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("teardown of another login has no effect");
+    assert_eq!(adapter.snapshot_count.load(Ordering::SeqCst), 0);
+    assert_eq!(adapter.kill_count.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        unscoped_event_count(&harness.storage, &worktree_id).await,
+        event_count_before
+    );
     assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 1);
     // DX-172-VM-SCOPE-SENTINEL-01 owner positive control: the exact owner's repeat ensure still
     // resolves its own durable binding without a second spawn or a new reservation.
@@ -1248,7 +1287,6 @@ fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
         "worktree VM teardown EventLedger receipt",
         "SELECT event_id, event_sequence\n                            FROM kernel_event_ledger",
         "FROM type::record('worktree_vm_bindings', $record_id)",
-        "FROM worktree_vm_bindings",
     ];
     let predicates = [
         "owner_account_id = $owner_account_id",
@@ -1305,6 +1343,56 @@ fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
             "durable reservation update omits `{field}`"
         );
     }
+
+    // A new VM may replace a binding of an earlier login. The query for it names the person and
+    // the place, its receipt must belong to the login of the row, and the replacement names the
+    // row exactly as it was read.
+    let own_row = {
+        let start = source
+            .find("async fn select_own_row(")
+            .expect("own row query");
+        let tail = &source[start..];
+        &tail[..tail.find("\"#,").expect("own row query end")]
+    };
+    for predicate in predicates
+        .iter()
+        .filter(|predicate| !predicate.contains("session"))
+    {
+        assert!(
+            own_row.contains(predicate),
+            "own row query omits `{predicate}`"
+        );
+    }
+    let reservation = {
+        let start = source
+            .find("LET $existing = (SELECT binding_id")
+            .expect("reservation query");
+        let tail = &source[start..];
+        &tail[..tail.find("\"#,").expect("reservation query end")]
+    };
+    assert!(reservation
+        .contains("event_ledger_event_id.authenticated_session_id = authenticated_session_id"));
+    for fence in [
+        "binding_id = $prior_binding_id",
+        "binding_state = $prior_binding_state",
+        "generation = $prior_generation",
+        "process_handle_json = $prior_process_handle_json",
+        "authenticated_session_id = $prior_authenticated_session_id",
+        "owner_account_id = $owner_account_id",
+        "actor_principal_id = $actor_principal_id",
+        "access_space_id = $access_space_id",
+        "workspace_id = $workspace_id",
+    ] {
+        assert!(
+            reservation_update.contains(fence),
+            "reservation update omits `{fence}`"
+        );
+    }
+    assert_eq!(
+        source.matches("FROM worktree_vm_bindings").count(),
+        0,
+        "every read names the record of its worktree"
+    );
 
     // The binding's typed EventLedger reference is declared in the canonical schema, not in the
     // registry source.
@@ -1908,4 +1996,440 @@ fn assert_constant_scope_denial<T: std::fmt::Debug>(denial: &Result<T, WorktreeV
         assert!(!text.contains("worktree_vm_bindings"), "denial names the record table: {text}");
         assert!(!text.contains("HSK-WORKTREE-VM-SCOPE-DENIED"), "denial leaks the internal sentinel: {text}");
     }
+}
+
+/// The same person in the same place after a new login.
+fn next_login(scope: &ResourceScope) -> ResourceScope {
+    scope.clone().with_session(AuthenticatedSessionRef::mint())
+}
+
+fn registry_for(
+    adapter: &Arc<DurableAdapter>,
+    harness: &StoreHarness,
+    scope: &ResourceScope,
+) -> WorktreeVmRegistry {
+    WorktreeVmRegistry::new_durable(
+        adapter.clone(),
+        harness.storage.clone(),
+        ResourceAccessContext::for_account(scope.clone()),
+    )
+}
+
+fn assert_end_not_proven<T: std::fmt::Debug>(outcome: &Result<T, WorktreeVmError>) {
+    assert!(
+        matches!(outcome, Err(WorktreeVmError::DurableHandleUnavailable { reason, .. })
+            if reason.contains("is not proven")),
+        "expected a refusal without a proven end: {outcome:?}"
+    );
+}
+
+#[derive(Debug, Clone, SurrealValue)]
+struct ProcessStartSeed {
+    process_uuid: Uuid,
+    adapter_id: String,
+    sandbox_internal_id: String,
+    handle_id: String,
+    stop_reason: Option<String>,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+fn start_of(handle: &ProcessHandle, scope: &ResourceScope) -> ProcessStartSeed {
+    let exact = receipt_bindings(scope, "unused");
+    ProcessStartSeed {
+        process_uuid: Uuid::now_v7(),
+        adapter_id: handle.adapter_id.to_string(),
+        sandbox_internal_id: handle.sandbox_internal_id.clone(),
+        handle_id: handle.id.to_string(),
+        stop_reason: None,
+        owner_account_id: exact.owner_account_id,
+        actor_principal_id: exact.actor_principal_id,
+        authenticated_session_id: exact.authenticated_session_id,
+        access_space_id: exact.access_space_id,
+        workspace_id: exact.workspace_id,
+    }
+}
+
+async fn seed_process_start(storage: &SurrealStorage, seed: ProcessStartSeed) {
+    storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<surrealdb::types::Value, _>(
+                        r#"
+                        CREATE type::record('kernel_process_lifecycle', <string>$process_uuid) CONTENT {
+                            process_uuid: $process_uuid,
+                            sandbox_adapter_id: $adapter_id,
+                            sandbox_internal_id: $sandbox_internal_id,
+                            engine_kind: 'llama_cpp',
+                            started_at: time::now(),
+                            stopped_at: IF $stop_reason = NONE { NONE } ELSE { time::now() },
+                            stop_reason: $stop_reason,
+                            owner_role: 'mt172-test',
+                            metadata: { sandbox_handle_id: $handle_id },
+                            owner_account_id: $owner_account_id,
+                            actor_principal_id: $actor_principal_id,
+                            authenticated_session_id: $authenticated_session_id,
+                            access_space_id: $access_space_id,
+                            workspace_id: $workspace_id
+                        } RETURN VALUE process_uuid;
+                        "#,
+                        seed,
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("seed a START row");
+}
+
+#[tokio::test]
+async fn a_new_login_replaces_only_a_vm_that_has_ended() {
+    #[derive(Debug, SurrealValue)]
+    struct ChainRow {
+        event_id: String,
+        event_sequence: i64,
+        causation_id: Option<String>,
+    }
+    #[derive(Debug, SurrealValue)]
+    struct ChainBindings {
+        worktree_id: String,
+    }
+
+    let harness = StoreHarness::create("new-login").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let mut scope = exact_scope("mt172-new-login");
+    let worktree_id = format!("wt-mt172-new-login-{}", Uuid::now_v7());
+    let mut handle = registry_for(&adapter, &harness, &scope)
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("first login starts a VM");
+    // A STOP in the process ledger is no proof: a dropped holder writes one as well.
+    seed_process_start(
+        &harness.storage,
+        ProcessStartSeed {
+            stop_reason: Some("reserved-lifecycle-holder-dropped".to_owned()),
+            ..start_of(&handle, &scope)
+        },
+    )
+    .await;
+
+    let events = unscoped_event_count(&harness.storage, &worktree_id).await;
+    for answer in [
+        Some(ProcessStatus::Running),
+        Some(ProcessStatus::Orphaned),
+        None,
+    ] {
+        adapter.answer(&handle, answer);
+        let later = registry_for(&adapter, &harness, &next_login(&scope));
+        assert_end_not_proven(&later.ensure_worktree_vm(&worktree_id).await);
+    }
+    assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 1);
+    assert_eq!(adapter.kill_count.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        unscoped_event_count(&harness.storage, &worktree_id).await,
+        events
+    );
+
+    // Another person gets the constant refusal, also when the VM has ended.
+    adapter.answer(&handle, Some(ProcessStatus::Ended));
+    let mut foreign = next_login(&scope);
+    foreign.actor_principal_id = ActorPrincipalId::mint();
+    let denial = registry_for(&adapter, &harness, &foreign)
+        .ensure_worktree_vm(&worktree_id)
+        .await;
+    assert_constant_scope_denial(&denial, &worktree_id);
+    assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 1);
+
+    let mut generation = 1;
+    for answer in [
+        ProcessStatus::Ended,
+        ProcessStatus::Exited { code: 0 },
+        ProcessStatus::Killed {
+            by_signal: Signal::Kill,
+        },
+    ] {
+        adapter.answer(&handle, Some(answer));
+        scope = next_login(&scope);
+        let later = registry_for(&adapter, &harness, &scope);
+        let started = later
+            .ensure_worktree_vm(&worktree_id)
+            .await
+            .expect("a later login replaces an ended VM");
+        assert_ne!(started, handle);
+        generation += 1;
+        let binding = later
+            .durable_binding(&worktree_id)
+            .await
+            .expect("read the new binding")
+            .expect("the new login owns the binding");
+        assert_eq!(binding.generation, generation);
+        assert_eq!(binding.process_handle, started);
+        handle = started;
+    }
+    // The same login after a crash of its VM.
+    adapter.answer(&handle, Some(ProcessStatus::Ended));
+    registry_for(&adapter, &harness, &scope)
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("the same login replaces its ended VM");
+
+    let bindings = ChainBindings {
+        worktree_id: worktree_id.clone(),
+    };
+    let chain = harness
+        .storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<ChainRow, _>(
+                        "SELECT event_id, event_sequence, causation_id FROM kernel_event_ledger WHERE payload.worktree_id = $worktree_id ORDER BY event_sequence ASC;",
+                        bindings,
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("read the receipts of every login");
+    assert_eq!(
+        chain.len(),
+        10,
+        "a reservation and a start for each of five VMs"
+    );
+    for pair in chain.windows(2) {
+        assert!(pair[0].event_sequence < pair[1].event_sequence);
+        assert_eq!(
+            pair[1].causation_id.as_deref(),
+            Some(pair[0].event_id.as_str())
+        );
+    }
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn one_of_two_new_logins_replaces_a_terminated_vm() {
+    let harness = StoreHarness::create("two-logins").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let scope = exact_scope("mt172-two-logins");
+    let worktree_id = format!("wt-mt172-two-logins-{}", Uuid::now_v7());
+    let first = registry_for(&adapter, &harness, &scope);
+    first
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("first login starts a VM");
+    first
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("first login ends its VM");
+
+    let left = registry_for(&adapter, &harness, &next_login(&scope));
+    let right = registry_for(&adapter, &harness, &next_login(&scope));
+    let (left, right) = tokio::join!(
+        left.ensure_worktree_vm(&worktree_id),
+        right.ensure_worktree_vm(&worktree_id)
+    );
+    let refused = match (left, right) {
+        (Ok(_), refused @ Err(_)) | (refused @ Err(_), Ok(_)) => refused,
+        both => panic!("exactly one login must win: {both:?}"),
+    };
+    assert!(matches!(
+        refused,
+        Err(WorktreeVmError::DurableHandleUnavailable { .. })
+    ));
+    assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 2);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_start_that_does_not_fit_the_binding_blocks_its_replacement() {
+    let harness = StoreHarness::create("other-start").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let scope = exact_scope("mt172-other-start");
+    let changes: [fn(&mut ProcessStartSeed); 7] = [
+        |start| start.adapter_id = "gvisor".to_owned(),
+        |start| start.sandbox_internal_id = "hsk-other-vm".to_owned(),
+        |start| start.handle_id = Uuid::now_v7().to_string(),
+        |start| start.owner_account_id = Uuid::now_v7().to_string(),
+        |start| start.actor_principal_id = Uuid::now_v7().to_string(),
+        |start| start.access_space_id = Uuid::now_v7().to_string(),
+        |start| start.workspace_id = "mt172-elsewhere".to_owned(),
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        let worktree_id = format!("wt-mt172-other-start-{index}-{}", Uuid::now_v7());
+        let handle = registry_for(&adapter, &harness, &scope)
+            .ensure_worktree_vm(&worktree_id)
+            .await
+            .expect("first login starts a VM");
+        adapter.answer(&handle, Some(ProcessStatus::Ended));
+        let mut start = start_of(&handle, &scope);
+        change(&mut start);
+        seed_process_start(&harness.storage, start_of(&handle, &scope)).await;
+        seed_process_start(&harness.storage, start).await;
+        let events = unscoped_event_count(&harness.storage, &worktree_id).await;
+        let later = registry_for(&adapter, &harness, &next_login(&scope));
+        assert_end_not_proven(&later.ensure_worktree_vm(&worktree_id).await);
+        assert_eq!(
+            unscoped_event_count(&harness.storage, &worktree_id).await,
+            events
+        );
+    }
+    assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), 7);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_new_login_replaces_a_released_reservation_only_after_a_confirmed_kill() {
+    let harness = StoreHarness::create("released").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let scope = exact_scope("mt172-released");
+    let new_worktree = |label: &str| format!("wt-mt172-released-{label}-{}", Uuid::now_v7());
+
+    // An adapter that refuses a start does not say that nothing runs.
+    let refused_start = new_worktree("start");
+    adapter.fail_next_spawn();
+    registry_for(&adapter, &harness, &scope)
+        .ensure_worktree_vm(&refused_start)
+        .await
+        .expect_err("the adapter refuses the start");
+    let later = registry_for(&adapter, &harness, &next_login(&scope));
+    assert_end_not_proven(&later.ensure_worktree_vm(&refused_start).await);
+    registry_for(&adapter, &harness, &scope)
+        .ensure_worktree_vm(&refused_start)
+        .await
+        .expect("the same login may try again");
+
+    // The binding id is unique, so a handle that is already bound cannot be bound again.
+    let bound = registry_for(&adapter, &harness, &scope)
+        .ensure_worktree_vm(&new_worktree("bound"))
+        .await
+        .expect("start the VM whose handle is used again");
+    for (label, status, replaced) in [
+        ("killed", Some(ProcessStatus::Running), true),
+        ("kill-failed", None, false),
+    ] {
+        let worktree_id = new_worktree(label);
+        adapter.answer(&bound, status);
+        *adapter.next_spawn_handle.lock().expect("spawn handle lock") = Some(bound.clone());
+        registry_for(&adapter, &harness, &scope)
+            .ensure_worktree_vm(&worktree_id)
+            .await
+            .expect_err("the handle is already bound");
+        let later = registry_for(&adapter, &harness, &next_login(&scope));
+        let outcome = later.ensure_worktree_vm(&worktree_id).await;
+        if replaced {
+            outcome.expect("the kill was confirmed");
+        } else {
+            assert_end_not_proven(&outcome);
+        }
+    }
+    assert_eq!(adapter.kill_count.load(Ordering::SeqCst), 2);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_new_login_restores_only_its_own_snapshot() {
+    const MODEL: &str = "mt172-snapshot-model";
+    const GUEST_PATH: &str = "/models/mt172-snapshot.gguf";
+
+    let harness = StoreHarness::create("own-snapshot").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let first_scope = exact_scope("mt172-own-snapshot");
+    let worktree_id = format!("wt-mt172-own-snapshot-{}", Uuid::now_v7());
+    let first = registry_for(&adapter, &harness, &first_scope);
+    first
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("first login starts a VM");
+    let manifest = first
+        .snapshot_warm_model(
+            &worktree_id,
+            MODEL,
+            GUEST_PATH,
+            &ready_frame(MODEL, GUEST_PATH),
+        )
+        .await
+        .expect("first login takes a snapshot");
+    let later_scope = next_login(&first_scope);
+
+    // The VM of the snapshot still runs.
+    let later = registry_for(&adapter, &harness, &later_scope);
+    assert_end_not_proven(&later.restore_warm_model(&manifest, MODEL, GUEST_PATH).await);
+    first
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("first login ends its VM");
+
+    // A manifest that names another login than the one that took the snapshot.
+    let mut forged = manifest.clone();
+    forged
+        .resource_scope
+        .as_mut()
+        .expect("manifest scope")
+        .authenticated_session_id = later_scope
+        .authenticated_session
+        .map(|session| session.as_uuid());
+    assert!(matches!(
+        later.restore_warm_model(&forged, MODEL, GUEST_PATH).await,
+        Err(WorktreeVmError::SnapshotScopeMismatch {
+            dimension: "authenticated_session_id"
+        })
+    ));
+    // Another person who writes himself into the manifest.
+    let mut foreign_scope = later_scope.clone();
+    foreign_scope.owner_account_id = OwnerAccountId::mint();
+    let foreign = registry_for(&adapter, &harness, &foreign_scope);
+    let mut taken = manifest.clone();
+    taken
+        .resource_scope
+        .as_mut()
+        .expect("manifest scope")
+        .owner_account_id = foreign_scope.owner_account_id.as_uuid();
+    assert!(matches!(
+        foreign.restore_warm_model(&taken, MODEL, GUEST_PATH).await,
+        Err(WorktreeVmError::SnapshotSourceMismatch)
+    ));
+    assert_eq!(adapter.restore_count.load(Ordering::SeqCst), 0);
+
+    later
+        .restore_warm_model(&manifest, MODEL, GUEST_PATH)
+        .await
+        .expect("a later login restores the snapshot of the same person");
+    later
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("end the restored VM");
+
+    // A fresh VM takes the binding over and keeps the reference to the snapshot.
+    let fresh_scope = next_login(&first_scope);
+    let fresh = registry_for(&adapter, &harness, &fresh_scope);
+    fresh
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("start a fresh VM");
+    let binding = fresh
+        .durable_binding(&worktree_id)
+        .await
+        .expect("read the fresh binding")
+        .expect("the fresh binding exists");
+    assert_eq!(binding.binding_state, WorktreeVmBindingState::Active);
+    assert_eq!(binding.latest_snapshot.as_ref(), Some(&manifest.snapshot));
+    fresh
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("end the fresh VM");
+
+    let last = registry_for(&adapter, &harness, &next_login(&first_scope));
+    assert!(matches!(
+        last.restore_warm_model(&forged, MODEL, GUEST_PATH).await,
+        Err(WorktreeVmError::SnapshotSourceMismatch)
+    ));
+    assert_eq!(adapter.restore_count.load(Ordering::SeqCst), 1);
+    last.restore_warm_model(&manifest, MODEL, GUEST_PATH)
+        .await
+        .expect("the snapshot is still usable after the replacement");
+    assert_eq!(adapter.restore_count.load(Ordering::SeqCst), 2);
+    harness.close().await;
 }

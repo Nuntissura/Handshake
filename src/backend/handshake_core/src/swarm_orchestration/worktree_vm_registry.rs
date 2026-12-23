@@ -21,6 +21,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -35,8 +36,8 @@ use crate::model_runtime::{
 };
 use crate::sandbox::{
     AdapterId, DetachedProcessIdentity, ImageRef, NetPolicy, ProcessHandle, ProcessSpec,
-    ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef, TrustClass,
-    SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
+    ProcessStatus, ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
+    TrustClass, SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
 };
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 use crate::swarm_orchestration::resource_scope::{
@@ -225,7 +226,9 @@ impl WorktreeVmRegistry {
     /// component restart in Handshake's embedded SurrealDB. The composed
     /// schema defines the binding table. Every durable read and mutation
     /// predicates the complete five-field scope and every returned row is
-    /// authorized again after deserialization.
+    /// authorized again after deserialization. The one exception is a new VM:
+    /// it may replace a binding, and use a snapshot, that the same person made
+    /// under an earlier login.
     pub fn new_durable(
         adapter: Arc<dyn SandboxAdapter>,
         storage: SurrealStorage,
@@ -342,18 +345,24 @@ impl WorktreeVmRegistry {
             if let Some(binding) = durable.load_physical_key(worktree_id, true).await? {
                 let binding_id = binding.binding_id;
                 let generation = binding.generation;
-                let adopted = self.adopt_durable_binding(&mut map, binding).await?;
-                return Ok(WorktreeVmEnsureOutcome {
-                    handle: adopted.clone(),
-                    created: false,
-                    binding_identity: Some(WorktreeVmBindingIdentity {
-                        binding_id,
-                        generation,
-                        process_handle: adopted,
-                    }),
-                });
+                match self.adopt_durable_binding(&mut map, binding).await {
+                    Ok(adopted) => {
+                        return Ok(WorktreeVmEnsureOutcome {
+                            handle: adopted.clone(),
+                            created: false,
+                            binding_identity: Some(WorktreeVmBindingIdentity {
+                                binding_id,
+                                generation,
+                                process_handle: adopted,
+                            }),
+                        });
+                    }
+                    // The VM is not known to run. The reservation below proves its end or refuses.
+                    Err(WorktreeVmError::DurableHandleUnavailable { .. }) => {}
+                    Err(error) => return Err(error),
+                }
             }
-            Some(durable.reserve(worktree_id).await?)
+            Some(self.reserve_for_new_vm(durable, worktree_id).await?)
         } else {
             None
         };
@@ -363,7 +372,7 @@ impl WorktreeVmRegistry {
             Err(error) => {
                 if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
                     if let Err(compensation) = durable
-                        .release_reservation(worktree_id, reservation_id)
+                        .release_reservation(worktree_id, reservation_id, RELEASED_END_NOT_PROVEN)
                         .await
                     {
                         return Err(WorktreeVmError::CompensationFailed {
@@ -400,7 +409,7 @@ impl WorktreeVmRegistry {
                         Ok(()) => {
                             self.pending.lock().await.remove(worktree_id);
                             if let Err(compensation) = durable
-                                .release_reservation(worktree_id, reservation_id)
+                                .release_reservation(worktree_id, reservation_id, RELEASED_VM_ENDED)
                                 .await
                             {
                                 return Err(WorktreeVmError::CompensationFailed {
@@ -523,16 +532,17 @@ impl WorktreeVmRegistry {
             if let Some(manifest) = manifest {
                 durable.authorize_snapshot_source(manifest).await?;
             }
-            if durable
-                .load_physical_key(worktree_id, true)
-                .await?
-                .is_some()
-            {
-                return Err(WorktreeVmError::AlreadyBound {
-                    worktree_id: worktree_id.to_string(),
-                });
+            if let Some(binding) = durable.load_physical_key(worktree_id, true).await? {
+                if matches!(
+                    self.adapter.status(&binding.process_handle).await,
+                    Ok(ProcessStatus::Running)
+                ) {
+                    return Err(WorktreeVmError::AlreadyBound {
+                        worktree_id: worktree_id.to_string(),
+                    });
+                }
             }
-            Some(durable.reserve(worktree_id).await?)
+            Some(self.reserve_for_new_vm(durable, worktree_id).await?)
         } else {
             None
         };
@@ -542,7 +552,7 @@ impl WorktreeVmRegistry {
             Err(error) => {
                 if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
                     if let Err(compensation) = durable
-                        .release_reservation(worktree_id, reservation_id)
+                        .release_reservation(worktree_id, reservation_id, RELEASED_END_NOT_PROVEN)
                         .await
                     {
                         return Err(WorktreeVmError::CompensationFailed {
@@ -574,8 +584,16 @@ impl WorktreeVmRegistry {
             {
                 Ok(identity) => binding_identity = Some(identity),
                 Err(primary) => {
+                    // The kill comes first: only its success lets the reservation say that the
+                    // VM has ended.
+                    let killed = self.adapter.kill(&handle, Signal::Kill).await;
+                    let released = if killed.is_ok() {
+                        RELEASED_VM_ENDED
+                    } else {
+                        RELEASED_END_NOT_PROVEN
+                    };
                     let primary = match durable
-                        .release_reservation(worktree_id, reservation_id)
+                        .release_reservation(worktree_id, reservation_id, released)
                         .await
                     {
                         Ok(()) => primary,
@@ -586,14 +604,18 @@ impl WorktreeVmRegistry {
                             cleanup: compensation.to_string(),
                         },
                     };
-                    return Err(self
-                        .compensate_uncommitted_handle(
-                            worktree_id,
-                            &handle,
-                            "restore persistence",
-                            primary,
-                        )
-                        .await);
+                    return Err(match killed {
+                        Ok(()) => {
+                            self.pending.lock().await.remove(worktree_id);
+                            primary
+                        }
+                        Err(cleanup) => WorktreeVmError::CompensationFailed {
+                            worktree_id: worktree_id.to_string(),
+                            operation: "restore persistence",
+                            primary: primary.to_string(),
+                            cleanup: cleanup.to_string(),
+                        },
+                    });
                 }
             }
         }
@@ -608,24 +630,75 @@ impl WorktreeVmRegistry {
         })
     }
 
-    async fn compensate_uncommitted_handle(
+    /// Reserves the worktree for a VM that is about to start. A binding of this
+    /// person, also one of an earlier login, gives way only when its VM is proven
+    /// to have ended.
+    async fn reserve_for_new_vm(
         &self,
+        durable: &WorktreeVmDurableStore,
         worktree_id: &str,
-        handle: &ProcessHandle,
-        operation: &'static str,
-        primary: WorktreeVmError,
-    ) -> WorktreeVmError {
-        match self.adapter.kill(handle, Signal::Kill).await {
-            Ok(()) => {
-                self.pending.lock().await.remove(worktree_id);
-                primary
+    ) -> Result<Uuid, WorktreeVmError> {
+        let prior = match durable.select_own_row(worktree_id).await? {
+            Some(row) => Some(self.replaceable_binding(durable, row).await?),
+            None => None,
+        };
+        durable.reserve(worktree_id, prior.as_ref()).await
+    }
+
+    async fn replaceable_binding(
+        &self,
+        durable: &WorktreeVmDurableStore,
+        row: StoredBindingRow,
+    ) -> Result<ReplaceableBinding, WorktreeVmError> {
+        let same_login =
+            row.authenticated_session_id == durable.scope_strings()?.authenticated_session_id;
+        let ended = match row.binding_state.as_str() {
+            "terminated" => None,
+            "failed" if same_login || row.failure_reason.as_deref() == Some(RELEASED_VM_ENDED) => {
+                None
             }
-            Err(cleanup) => WorktreeVmError::CompensationFailed {
-                worktree_id: worktree_id.to_string(),
-                operation,
-                primary: primary.to_string(),
-                cleanup: cleanup.to_string(),
-            },
+            "active" | "snapshotted" => Some(self.prove_vm_ended(&row).await?),
+            state => {
+                return Err(end_not_proven(
+                    &row,
+                    format!("its binding is in state {state} and names no VM"),
+                ));
+            }
+        };
+        Ok(ReplaceableBinding { row, ended })
+    }
+
+    /// Asks the owning adapter anew for exactly the VM of this row. The process
+    /// ledger is no proof: a dropped holder writes a STOP there as well.
+    async fn prove_vm_ended(
+        &self,
+        row: &StoredBindingRow,
+    ) -> Result<ProcessHandle, WorktreeVmError> {
+        let handle: ProcessHandle = serde_json::from_str(&row.process_handle_json)?;
+        if handle.id.to_string() != row.binding_id
+            || handle.adapter_id.as_str() != row.adapter_id
+            || handle.adapter_id != self.adapter.capabilities().adapter_id
+        {
+            return Err(end_not_proven(row, "this adapter does not own the VM"));
+        }
+        let identity = DetachedProcessIdentity {
+            process_uuid: handle.id,
+            handle: handle.clone(),
+            executable_sha256: None,
+            os_creation_time_100ns: None,
+        };
+        let answer =
+            tokio::time::timeout(END_PROOF_LIMIT, self.adapter.detached_status(&identity)).await;
+        match answer {
+            Ok(Ok(
+                ProcessStatus::Exited { .. } | ProcessStatus::Killed { .. } | ProcessStatus::Ended,
+            )) => Ok(handle),
+            Ok(Ok(status)) => Err(end_not_proven(
+                row,
+                format!("the adapter answers {status:?}"),
+            )),
+            Ok(Err(error)) => Err(end_not_proven(row, error)),
+            Err(_) => Err(end_not_proven(row, "the adapter did not answer in time")),
         }
     }
 
@@ -1036,6 +1109,30 @@ const EVENT_SNAPSHOTTED: &str = "ARTIFACT_STORED";
 const EVENT_TERMINATED: &str = "SESSION_COMPLETED";
 const EVENT_COMPENSATED: &str = "SESSION_FAILED";
 
+/// `failure_reason` of a released reservation whose VM was killed with proof.
+const RELEASED_VM_ENDED: &str = "reservation_released_vm_ended";
+/// `failure_reason` of every other release. An adapter that refuses a start or a
+/// restore, and a reservation that got too old, do not prove that nothing runs.
+const RELEASED_END_NOT_PROVEN: &str = "reservation_released";
+
+const END_PROOF_LIMIT: Duration = Duration::from_secs(60);
+
+/// A binding that a new reservation may replace, as it was read.
+struct ReplaceableBinding {
+    row: StoredBindingRow,
+    /// The VM whose end the adapter just proved. `None` when the row itself says
+    /// that no VM is left.
+    ended: Option<ProcessHandle>,
+}
+
+fn end_not_proven(row: &StoredBindingRow, detail: impl std::fmt::Display) -> WorktreeVmError {
+    WorktreeVmError::DurableHandleUnavailable {
+        worktree_id: row.worktree_id.clone(),
+        adapter_id: row.adapter_id.clone(),
+        reason: format!("the end of the VM that was bound before is not proven: {detail}"),
+    }
+}
+
 #[derive(Clone, Debug)]
 struct DurableScopeStrings {
     owner_account_id: String,
@@ -1069,6 +1166,14 @@ struct ReserveBindingBindings {
     event_id: String,
     event_type: String,
     event_payload_hash: String,
+    prior_binding_id: Option<String>,
+    prior_binding_state: Option<String>,
+    prior_generation: Option<i64>,
+    prior_process_handle_json: Option<String>,
+    prior_authenticated_session_id: Option<String>,
+    ended_handle_id: Option<String>,
+    ended_adapter_id: Option<String>,
+    ended_sandbox_internal_id: Option<String>,
 }
 
 #[derive(Debug, SurrealValue)]
@@ -1112,6 +1217,7 @@ struct FencedBindingMutationBindings {
 struct ReleaseReservationBindings {
     record_id: String,
     reservation_id: String,
+    failure_reason: String,
     owner_account_id: String,
     actor_principal_id: String,
     authenticated_session_id: String,
@@ -1121,16 +1227,6 @@ struct ReleaseReservationBindings {
     event_id: String,
     event_type: String,
     event_payload_hash: String,
-}
-
-#[derive(Debug, SurrealValue)]
-struct SnapshotSourceBindings {
-    binding_id: String,
-    owner_account_id: String,
-    actor_principal_id: String,
-    authenticated_session_id: String,
-    access_space_id: String,
-    workspace_id: String,
 }
 
 #[derive(Debug, SurrealValue)]
@@ -1247,13 +1343,23 @@ impl WorktreeVmDurableStore {
     }
 
     fn event_digest(&self, domain: &[u8], values: &[&str]) -> Result<String, WorktreeVmError> {
+        let login = self.scope_strings()?.authenticated_session_id;
+        self.event_digest_of_login(&login, domain, values)
+    }
+
+    fn event_digest_of_login(
+        &self,
+        login: &str,
+        domain: &[u8],
+        values: &[&str],
+    ) -> Result<String, WorktreeVmError> {
         let scope = self.scope_strings()?;
         let mut digest = Sha256::new();
         digest.update(domain);
         for value in [
             scope.owner_account_id.as_str(),
             scope.actor_principal_id.as_str(),
-            scope.authenticated_session_id.as_str(),
+            login,
             scope.access_space_id.as_str(),
             scope.workspace_id.as_str(),
         ]
@@ -1277,6 +1383,30 @@ impl WorktreeVmDurableStore {
             self.event_digest(
                 b"handshake.worktree-vm-event-id.v1",
                 &[record_id, event_type, operation_identity],
+            )?
+        ))
+    }
+
+    /// The id of the receipt that `login` got for exactly this snapshot of this
+    /// binding.
+    fn snapshot_event_id(
+        &self,
+        login: &str,
+        record_id: &str,
+        binding_id: &str,
+        snapshot_json: &str,
+    ) -> Result<String, WorktreeVmError> {
+        let operation_identity = self.event_digest_of_login(
+            login,
+            b"handshake.worktree-vm-snapshot-operation.v1",
+            &[binding_id, snapshot_json],
+        )?;
+        Ok(format!(
+            "wvm-{}",
+            self.event_digest_of_login(
+                login,
+                b"handshake.worktree-vm-event-id.v1",
+                &[record_id, EVENT_SNAPSHOTTED, &operation_identity],
             )?
         ))
     }
@@ -1358,7 +1488,7 @@ impl WorktreeVmDurableStore {
             return Err(WorktreeVmError::EventLedgerReceiptMismatch);
         }
         let scope = self.scope_strings()?;
-        let bindings = ReceiptBindings {
+        self.verify_receipt(ReceiptBindings {
             event_id: row.event_ledger_event_id.clone(),
             record_id,
             worktree_id: worktree_id.to_owned(),
@@ -1368,10 +1498,16 @@ impl WorktreeVmDurableStore {
             event_payload_hash: expected_hash,
             owner_account_id: scope.owner_account_id,
             actor_principal_id: scope.actor_principal_id,
-            authenticated_session_id: scope.authenticated_session_id,
+            // The row was authorized before; its receipt was written by its own login.
+            authenticated_session_id: row.authenticated_session_id.clone(),
             access_space_id: scope.access_space_id,
             workspace_id: scope.workspace_id,
-        };
+        })
+        .await
+    }
+
+    async fn verify_receipt(&self, bindings: ReceiptBindings) -> Result<(), WorktreeVmError> {
+        let event_id = bindings.event_id.clone();
         let rows = self
             .storage
             .with_data_operation(|database| {
@@ -1414,18 +1550,20 @@ impl WorktreeVmDurableStore {
             })
             .await?;
         match rows.as_slice() {
-            [receipt]
-                if receipt.event_id == row.event_ledger_event_id && receipt.event_sequence > 0 =>
-            {
-                Ok(())
-            }
+            [receipt] if receipt.event_id == event_id && receipt.event_sequence > 0 => Ok(()),
             [] => Err(WorktreeVmError::EventLedgerReceiptMissing),
             [_] => Err(WorktreeVmError::EventLedgerReceiptMismatch),
             _ => Err(WorktreeVmError::EventLedgerReceiptAmbiguous),
         }
     }
 
-    async fn reserve(&self, worktree_id: &str) -> Result<Uuid, WorktreeVmError> {
+    /// `prior` is the binding that this reservation may replace. The transaction
+    /// replaces it only when it is still exactly as it was read.
+    async fn reserve(
+        &self,
+        worktree_id: &str,
+        prior: Option<&ReplaceableBinding>,
+    ) -> Result<Uuid, WorktreeVmError> {
         let scope = self.scope_strings()?;
         let reservation_id = Uuid::now_v7();
         let reservation_text = reservation_id.to_string();
@@ -1439,6 +1577,7 @@ impl WorktreeVmDurableStore {
             "reserved",
             &event_type,
         );
+        let ended = prior.and_then(|prior| prior.ended.as_ref());
         let bindings = ReserveBindingBindings {
             record_id,
             reservation_id: reservation_text.clone(),
@@ -1452,6 +1591,15 @@ impl WorktreeVmDurableStore {
             event_id,
             event_type,
             event_payload_hash,
+            prior_binding_id: prior.map(|prior| prior.row.binding_id.clone()),
+            prior_binding_state: prior.map(|prior| prior.row.binding_state.clone()),
+            prior_generation: prior.map(|prior| prior.row.generation),
+            prior_process_handle_json: prior.map(|prior| prior.row.process_handle_json.clone()),
+            prior_authenticated_session_id: prior
+                .map(|prior| prior.row.authenticated_session_id.clone()),
+            ended_handle_id: ended.map(|handle| handle.id.to_string()),
+            ended_adapter_id: ended.map(|handle| handle.adapter_id.as_str().to_owned()),
+            ended_sandbox_internal_id: ended.map(|handle| handle.sandbox_internal_id.clone()),
         };
         let rows = self
             .storage
@@ -1471,12 +1619,11 @@ impl WorktreeVmDurableStore {
                                 event_ledger_event_type, event_ledger_payload_hash FROM $record
                                 WHERE owner_account_id = $owner_account_id
                                   AND actor_principal_id = $actor_principal_id
-                                  AND authenticated_session_id = $authenticated_session_id
                                   AND access_space_id = $access_space_id
                                   AND workspace_id = $workspace_id
                                   AND event_ledger_event_id.owner_account_id = $owner_account_id
                                   AND event_ledger_event_id.actor_principal_id = $actor_principal_id
-                                  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id
+                                  AND event_ledger_event_id.authenticated_session_id = authenticated_session_id
                                   AND event_ledger_event_id.access_space_id = $access_space_id
                                   AND event_ledger_event_id.workspace_id = $workspace_id
                                   AND event_ledger_event_id.aggregate_type = 'worktree_vm_binding'
@@ -1488,8 +1635,26 @@ impl WorktreeVmDurableStore {
                                   AND event_ledger_event_id.payload.worktree_id = worktree_id
                                   AND event_ledger_event_id.payload.binding_id = binding_id
                                   AND event_ledger_event_id.payload.binding_state = binding_state);
-                            IF array::len($existing) = 0 OR $existing[0].binding_state IN ['terminated', 'failed'] {
+                            IF array::len($existing) = 0
+                               OR ($existing[0].binding_id = $prior_binding_id
+                                   AND $existing[0].binding_state = $prior_binding_state
+                                   AND $existing[0].generation = $prior_generation
+                                   AND $existing[0].process_handle_json = $prior_process_handle_json
+                                   AND $existing[0].authenticated_session_id = $prior_authenticated_session_id) {
                                 IF array::len($existing) = 0 AND record::exists($record) { THROW 'HSK-WORKTREE-VM-SCOPE-DENIED'; };
+                                IF $ended_handle_id != NONE {
+                                    LET $other_starts = (SELECT VALUE process_uuid FROM kernel_process_lifecycle
+                                        WHERE (metadata.sandbox_handle_id = $ended_handle_id
+                                               OR sandbox_internal_id = $ended_sandbox_internal_id)
+                                          AND (metadata.sandbox_handle_id != $ended_handle_id
+                                               OR sandbox_internal_id != $ended_sandbox_internal_id
+                                               OR sandbox_adapter_id != $ended_adapter_id
+                                               OR owner_account_id != $owner_account_id
+                                               OR actor_principal_id != $actor_principal_id
+                                               OR access_space_id != $access_space_id
+                                               OR workspace_id != $workspace_id));
+                                    IF array::len($other_starts) != 0 { THROW 'HSK-WORKTREE-VM-END-NOT-PROVEN'; };
+                                };
                                 LET $next_generation = IF array::len($existing) = 0 { 1 } ELSE { $existing[0].generation + 1 };
                                 LET $prior = (SELECT event_id FROM kernel_event_ledger
                                     WHERE idempotency_key = $event_id
@@ -1541,7 +1706,7 @@ impl WorktreeVmDurableStore {
                                   UPDATE $record CONTENT {
                                     binding_id: $reservation_id, worktree_id: $worktree_id,
                                     adapter_id: '', process_handle_json: '',
-                                    latest_snapshot_json: NONE, binding_state: 'reserved',
+                                    latest_snapshot_json: $existing[0].latest_snapshot_json, binding_state: 'reserved',
                                     generation: $next_generation,
                                     failure_reason: NONE, reservation_id: $reservation_id,
                                     owner_account_id: $owner_account_id,
@@ -1554,9 +1719,13 @@ impl WorktreeVmDurableStore {
                                     event_ledger_event_type: $event_type,
                                     event_ledger_payload_hash: $event_payload_hash
                                 }
-                                WHERE owner_account_id = $owner_account_id
+                                WHERE binding_id = $prior_binding_id
+                                  AND binding_state = $prior_binding_state
+                                  AND generation = $prior_generation
+                                  AND process_handle_json = $prior_process_handle_json
+                                  AND authenticated_session_id = $prior_authenticated_session_id
+                                  AND owner_account_id = $owner_account_id
                                   AND actor_principal_id = $actor_principal_id
-                                  AND authenticated_session_id = $authenticated_session_id
                                   AND access_space_id = $access_space_id
                                   AND workspace_id = $workspace_id
                                 };
@@ -1618,7 +1787,7 @@ impl WorktreeVmDurableStore {
                     Some(surrealdb::types::AlreadyExistsError::Record { .. })
                 ) || (error.is_thrown() && error.message() == WORKTREE_VM_SCOPE_DENIED_THROWN) =>
             {
-                match self.select_scoped_row(worktree_id).await? {
+                match self.select_own_row(worktree_id).await? {
                     Some(row) => vec![row],
                     None => {
                         return Err(WorktreeVmError::ScopeDenied(
@@ -1627,16 +1796,40 @@ impl WorktreeVmDurableStore {
                     }
                 }
             }
+            // A START of this VM names another adapter, VM or person: the answer of the
+            // adapter does not cover it.
+            Err(SurrealStorageError::Database(error))
+                if error.is_thrown() && error.message() == WORKTREE_VM_END_NOT_PROVEN_THROWN =>
+            {
+                return Err(WorktreeVmError::DurableHandleUnavailable {
+                    worktree_id: worktree_id.to_owned(),
+                    adapter_id: prior
+                        .map_or_else(String::new, |prior| prior.row.adapter_id.clone()),
+                    reason: "the end of the VM that was bound before is not proven: the process \
+                             ledger has a START of it that does not fit the binding"
+                        .to_owned(),
+                });
+            }
             Err(error) => return Err(error.into()),
         };
         let row = rows.into_iter().next().ok_or(WorktreeVmError::ScopeDenied(
             ScopeDenied::ExactAttributionMismatch,
         ))?;
-        self.authorize_row_scope(&row)?;
+        self.authorize_row_owner(&row)?;
         self.verify_receipt_linkage(worktree_id, &row).await?;
         if row.binding_state == "reserved"
             && row.reservation_id.as_deref() == Some(reservation_text.as_str())
         {
+            self.authorize_row_scope(&row)?;
+            if let Some(prior) = prior {
+                tracing::info!(
+                    worktree_id,
+                    prior_binding_id = %prior.row.binding_id,
+                    prior_state = %prior.row.binding_state,
+                    generation = row.generation,
+                    "a new VM reservation replaced an ended binding"
+                );
+            }
             return Ok(reservation_id);
         }
         Err(WorktreeVmError::DurableHandleUnavailable {
@@ -1653,6 +1846,7 @@ impl WorktreeVmDurableStore {
         &self,
         worktree_id: &str,
         reservation_id: Uuid,
+        failure_reason: &str,
     ) -> Result<(), WorktreeVmError> {
         let scope = self.scope_strings()?;
         let record_id = self.record_id(worktree_id)?;
@@ -1669,6 +1863,7 @@ impl WorktreeVmDurableStore {
         let bindings = ReleaseReservationBindings {
             record_id,
             reservation_id: reservation_text,
+            failure_reason: failure_reason.to_owned(),
             owner_account_id: scope.owner_account_id,
             actor_principal_id: scope.actor_principal_id,
             authenticated_session_id: scope.authenticated_session_id,
@@ -1749,7 +1944,7 @@ impl WorktreeVmDurableStore {
                                     created_at: time::now()
                                 };
                                 LET $stored = UPDATE $record SET
-                                    binding_state = 'failed', failure_reason = 'reservation_released',
+                                    binding_state = 'failed', failure_reason = $failure_reason,
                                     reservation_id = NONE, updated_at_unix_ms = $updated_at_unix_ms,
                                     event_ledger_event_id = type::record('kernel_event_ledger', $event_id),
                                     event_ledger_event_type = $event_type,
@@ -1945,7 +2140,7 @@ impl WorktreeVmDurableStore {
                                 LET $stored = UPDATE $record SET
                                     binding_id = $binding_id, adapter_id = $adapter_id,
                                     process_handle_json = $process_handle_json,
-                                    latest_snapshot_json = $latest_snapshot_json,
+                                    latest_snapshot_json = $latest_snapshot_json ?? $current[0].latest_snapshot_json,
                                     binding_state = $binding_state, failure_reason = NONE,
                                     reservation_id = NONE, updated_at_unix_ms = $updated_at_unix_ms,
                                     event_ledger_event_id = type::record('kernel_event_ledger', $event_id),
@@ -2029,11 +2224,12 @@ impl WorktreeVmDurableStore {
         let binding_text = binding.binding_id.to_string();
         let latest_snapshot_json = serde_json::to_string(snapshot)?;
         let event_type = EVENT_SNAPSHOTTED.to_owned();
-        let operation_identity = self.event_digest(
-            b"handshake.worktree-vm-snapshot-operation.v1",
-            &[binding_text.as_str(), latest_snapshot_json.as_str()],
+        let event_id = self.snapshot_event_id(
+            &scope.authenticated_session_id,
+            &record_id,
+            &binding_text,
+            &latest_snapshot_json,
         )?;
-        let event_id = self.event_id(&record_id, &event_type, &operation_identity)?;
         let event_payload_hash = Self::event_payload_hash_for_values(
             &record_id,
             &binding.worktree_id,
@@ -2430,6 +2626,48 @@ impl WorktreeVmDurableStore {
         Ok(row)
     }
 
+    /// The binding of this worktree if this person made it, under whichever login.
+    /// It only serves a decision about a new VM. It gives no access to the old one.
+    async fn select_own_row(
+        &self,
+        worktree_id: &str,
+    ) -> Result<Option<StoredBindingRow>, WorktreeVmError> {
+        let bindings = self.scoped_record_bindings(worktree_id)?;
+        let rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<StoredBindingRow, _>(
+                            r#"
+                            SELECT binding_id, worktree_id, adapter_id,
+                                   process_handle_json, latest_snapshot_json,
+                                   binding_state, generation, failure_reason,
+                                   reservation_id, owner_account_id,
+                                   actor_principal_id, authenticated_session_id,
+                                   access_space_id, workspace_id, updated_at_unix_ms,
+                                   record::id(event_ledger_event_id) AS event_ledger_event_id,
+                                   event_ledger_event_type, event_ledger_payload_hash
+                            FROM type::record('worktree_vm_bindings', $record_id)
+                            WHERE owner_account_id = $owner_account_id
+                              AND actor_principal_id = $actor_principal_id
+                              AND access_space_id = $access_space_id
+                              AND workspace_id = $workspace_id;
+                            "#,
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
+        let row = rows.into_iter().next();
+        if let Some(row) = row.as_ref() {
+            self.authorize_row_owner(row)?;
+            self.verify_receipt_linkage(worktree_id, row).await?;
+        }
+        Ok(row)
+    }
+
     async fn load_physical_key(
         &self,
         worktree_id: &str,
@@ -2456,7 +2694,7 @@ impl WorktreeVmDurableStore {
                             }
                         })
                     })?;
-                self.release_reservation(worktree_id, reservation_id)
+                self.release_reservation(worktree_id, reservation_id, RELEASED_END_NOT_PROVEN)
                     .await?;
                 return Ok(None);
             }
@@ -2493,62 +2731,87 @@ impl WorktreeVmDurableStore {
         let generation = manifest
             .source_binding_generation
             .ok_or(WorktreeVmError::SnapshotSourceMissing)?;
-        let scope = self.scope_strings()?;
-        let bindings = SnapshotSourceBindings {
-            binding_id: binding_id.to_string(),
-            owner_account_id: scope.owner_account_id,
-            actor_principal_id: scope.actor_principal_id,
-            authenticated_session_id: scope.authenticated_session_id,
-            access_space_id: scope.access_space_id,
-            workspace_id: scope.workspace_id,
-        };
-        let rows = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<StoredBindingRow, _>(
-                            r#"
-                            SELECT binding_id, worktree_id, adapter_id,
-                                   process_handle_json, latest_snapshot_json,
-                                   binding_state, generation, failure_reason,
-                                   reservation_id, owner_account_id,
-                                   actor_principal_id, authenticated_session_id,
-                                   access_space_id, workspace_id, updated_at_unix_ms,
-                                   record::id(event_ledger_event_id) AS event_ledger_event_id,
-                                   event_ledger_event_type, event_ledger_payload_hash
-                            FROM worktree_vm_bindings
-                            WHERE binding_id = $binding_id
-                              AND owner_account_id = $owner_account_id
-                              AND actor_principal_id = $actor_principal_id
-                              AND authenticated_session_id = $authenticated_session_id
-                              AND access_space_id = $access_space_id
-                              AND workspace_id = $workspace_id
-                            LIMIT 1;
-                            "#,
-                            bindings,
-                        )
-                        .await
-                })
-            })
-            .await?;
-        let Some(row) = rows.into_iter().next() else {
+        let source_login = manifest_scope
+            .authenticated_session_id
+            .ok_or(WorktreeVmError::SnapshotSourceMissing)?
+            .to_string();
+        let Some(row) = self.select_own_row(&manifest.worktree_id).await? else {
             return Err(WorktreeVmError::SnapshotSourceMismatch);
         };
-        self.authorize_row_scope(&row)?;
-        self.verify_receipt_linkage(&row.worktree_id, &row).await?;
         let stored_snapshot = row
             .latest_snapshot_json
             .as_deref()
             .map(serde_json::from_str::<SnapshotRef>)
             .transpose()?;
-        if row.generation != generation || stored_snapshot.as_ref() != Some(&manifest.snapshot) {
+        if stored_snapshot.as_ref() != Some(&manifest.snapshot) {
             return Err(WorktreeVmError::SnapshotSourceMismatch);
+        }
+        let binding_id = binding_id.to_string();
+        if row.binding_id == binding_id && row.generation == generation {
+            return if row.authenticated_session_id == source_login {
+                Ok(())
+            } else {
+                Err(WorktreeVmError::SnapshotScopeMismatch {
+                    dimension: "authenticated_session_id",
+                })
+            };
+        }
+        if row.generation <= generation {
+            return Err(WorktreeVmError::SnapshotSourceMismatch);
+        }
+        // A later VM took the binding over and kept the snapshot. The receipt of the
+        // snapshot then proves the source; its id covers login, binding and snapshot.
+        let record_id = self.record_id(&manifest.worktree_id)?;
+        let event_id = self.snapshot_event_id(
+            &source_login,
+            &record_id,
+            &binding_id,
+            &serde_json::to_string(&manifest.snapshot)?,
+        )?;
+        let event_payload_hash = Self::event_payload_hash_for_values(
+            &record_id,
+            &manifest.worktree_id,
+            &binding_id,
+            "snapshotted",
+            EVENT_SNAPSHOTTED,
+        );
+        let scope = self.scope_strings()?;
+        match self
+            .verify_receipt(ReceiptBindings {
+                event_id,
+                record_id,
+                worktree_id: manifest.worktree_id.clone(),
+                binding_id,
+                binding_state: "snapshotted".to_owned(),
+                event_type: EVENT_SNAPSHOTTED.to_owned(),
+                event_payload_hash,
+                owner_account_id: scope.owner_account_id,
+                actor_principal_id: scope.actor_principal_id,
+                authenticated_session_id: source_login,
+                access_space_id: scope.access_space_id,
+                workspace_id: scope.workspace_id,
+            })
+            .await
+        {
+            Err(WorktreeVmError::EventLedgerReceiptMissing) => {
+                Err(WorktreeVmError::SnapshotSourceMismatch)
+            }
+            result => result,
+        }
+    }
+
+    fn authorize_row_scope(&self, row: &StoredBindingRow) -> Result<(), WorktreeVmError> {
+        self.authorize_row_owner(row)?;
+        if row.authenticated_session_id != self.scope_strings()?.authenticated_session_id {
+            return Err(WorktreeVmError::BindingScopeMismatch {
+                dimension: "authenticated_session_id",
+            });
         }
         Ok(())
     }
 
-    fn authorize_row_scope(&self, row: &StoredBindingRow) -> Result<(), WorktreeVmError> {
+    /// The scope without the login: the same person in the same place.
+    fn authorize_row_owner(&self, row: &StoredBindingRow) -> Result<(), WorktreeVmError> {
         let expected = self.scope_strings()?;
         for (dimension, actual, expected) in [
             (
@@ -2560,11 +2823,6 @@ impl WorktreeVmDurableStore {
                 "actor_principal_id",
                 row.actor_principal_id.as_str(),
                 expected.actor_principal_id.as_str(),
-            ),
-            (
-                "authenticated_session_id",
-                row.authenticated_session_id.as_str(),
-                expected.authenticated_session_id.as_str(),
             ),
             (
                 "access_space_id",
@@ -2633,6 +2891,7 @@ fn snapshot_resource_scope(scope: &ResourceScope) -> WarmVmSnapshotResourceScope
     }
 }
 
+/// The login is compared with the source binding, see `authorize_snapshot_source`.
 fn authorize_snapshot_scope(
     expected: &WarmVmSnapshotResourceScope,
     actual: &WarmVmSnapshotResourceScope,
@@ -2645,11 +2904,6 @@ fn authorize_snapshot_scope(
     if expected.actor_principal_id != actual.actor_principal_id {
         return Err(WorktreeVmError::SnapshotScopeMismatch {
             dimension: "actor_principal_id",
-        });
-    }
-    if expected.authenticated_session_id != actual.authenticated_session_id {
-        return Err(WorktreeVmError::SnapshotScopeMismatch {
-            dimension: "authenticated_session_id",
         });
     }
     if expected.access_space_id != actual.access_space_id {
@@ -3147,3 +3401,5 @@ mod tests {
 
 /// DX-172-VM-SCOPE-SENTINEL-01: the engine message of the ensure transaction's fixed THROW.
 const WORKTREE_VM_SCOPE_DENIED_THROWN: &str = "An error occurred: HSK-WORKTREE-VM-SCOPE-DENIED";
+/// The same for a START that does not fit the VM whose end was proven.
+const WORKTREE_VM_END_NOT_PROVEN_THROWN: &str = "An error occurred: HSK-WORKTREE-VM-END-NOT-PROVEN";
