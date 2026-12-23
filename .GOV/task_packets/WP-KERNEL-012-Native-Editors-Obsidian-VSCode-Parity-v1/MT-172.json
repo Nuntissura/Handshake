@@ -54346,5 +54346,16 @@
     },
     "limit": "eight other block_in_place calls: no path from the LocalSet found; inside a LocalSet they panic, five also on a one-thread runtime",
     "attention": "composed_http_recovery_uses_authenticated_launch_and_preserves_get_state may be refused after 5 s on its one thread"
+  },
+  "host_lead_20261223_review_161_first": {
+    "recorded_at_utc": "2026-12-23T07:27:33.875571+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": "GO",
+    "open": "a7712e22ec5e7484e",
+    "ordered": "161b: anchors_for and sections_for stop at 500 entries",
+    "limits": [
+      "the manual search needs one query per page and is not one transaction",
+      "model_lane_launch_surreal_tests now needs test-utils, which Cargo.toml does not declare; every planned command passes it"
+    ]
   }
 }
