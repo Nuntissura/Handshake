@@ -41,6 +41,9 @@ const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(feature = "os-keychain")]
 const ENROLLMENT_DRAIN_TIMEOUT: Duration = Duration::from_secs(75);
 const COORDINATOR_DRAIN_TIMEOUT: Duration = Duration::from_secs(35);
+/// For the end of the model runtime before a failed runtime is retained. The embedded runtimes stop their work within
+/// 5 seconds; the rest is for GenieX and the unload. An end that needs longer counts as not proven.
+const MODEL_RUNTIME_END_LIMIT: Duration = Duration::from_secs(20);
 
 mod configuration;
 mod genie_x;
@@ -183,9 +186,39 @@ pub(crate) async fn retire_enrollment(
             tracing::error!(target: "handshake_core::swarm_orchestration", %error,
                 "the coordinator did not retire after a failed enrollment retirement");
         }
-        runtime.store_queued_after_coordinator_failure().await;
+        runtime.store_queued_before_retention().await;
     }
     Err(reason)
+}
+
+/// Asks the model runtime for its orderly end before the runtime is retained, and stores its STOP. Call it after the
+/// coordinator was asked to stop and after what waited is stored: a model runtime that hangs then costs none of that,
+/// and the second flush only has to store what this end adds.
+///
+/// It takes no answer away. The coordinator has cancelled its sessions, also when it did not stop, and the process
+/// ends after this. A model that a session still holds is not unloaded. Without a proven end the START stays open,
+/// and nothing closes such a row later.
+pub(crate) async fn end_model_runtime(
+    runtime: &api::ApiRouteRuntime,
+    client: &Arc<dyn LlmClient>,
+    limit: Duration,
+) {
+    // A task of its own: giving up the wait must not drop an unload halfway, and an unload that blocks its thread
+    // does not hold the limit.
+    let ending = Arc::clone(client);
+    let end = tokio::spawn(async move { ending.shutdown_gracefully().await });
+    let error = match tokio::time::timeout(limit, end).await {
+        Ok(Ok(Ok(()))) => None,
+        Ok(Ok(Err(error))) => Some(error.to_string()),
+        Ok(Err(error)) => Some(error.to_string()),
+        Err(_) => Some("the deadline elapsed".to_owned()),
+    };
+    if let Some(error) = error {
+        client.leave_open_for_reconciliation();
+        tracing::error!(target: "handshake_core::process_ledger", %error,
+            "the model runtime did not prove its end; its START stays open");
+    }
+    runtime.store_queued_before_retention().await;
 }
 
 async fn run(
@@ -800,16 +833,21 @@ async fn run(
                 || serve_result.is_some() || process_shutdown_requested)
         {
             drain_enrollment!(consumer_error.as_deref(), Some(&api_runtime), {
-                state.llm_client.leave_open_for_reconciliation();
+                // Connections that are still open keep the model runtime; its START was left open above.
+                if !connection_drain_timed_out {
+                    end_model_runtime(&api_runtime, &state.llm_client, MODEL_RUNTIME_END_LIMIT).await;
+                }
             });
         }
 
         if let Err(error) = api_runtime.quiesce_swarm(COORDINATOR_DRAIN_TIMEOUT).await {
-            state.llm_client.leave_open_for_reconciliation();
             tracing::error!(target: "handshake_core::swarm_orchestration", error = %error,
                 "actual coordinator did not retire; its writers stay open and scope replacement is forbidden");
             // The host may end the process as soon as it reads the failure below.
-            api_runtime.store_queued_after_coordinator_failure().await;
+            api_runtime.store_queued_before_retention().await;
+            if !connection_drain_timed_out {
+                end_model_runtime(&api_runtime, &state.llm_client, MODEL_RUNTIME_END_LIMIT).await;
+            }
             retain_failed_runtime_with_consumer(
                 &terminal, "production runtime retirement failed", consumer_error.as_deref(),
             ).await;

@@ -39,8 +39,8 @@ pub struct ApiRouteRuntimeDrainReport {
     pub lease_retained_reason: Option<String>,
 }
 
-/// Both flushes after a coordinator that did not stop share this time.
-const COORDINATOR_FAILURE_FLUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The events and the ledger rows share this time in each flush before a runtime is retained.
+const RETENTION_FLUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl ApiRouteRuntime {
     /// Ends every open response stream of this mount. Whoever replaces the mount or waits for its
@@ -65,8 +65,8 @@ impl ApiRouteRuntime {
     /// For a runtime that is retained: its coordinator or the member enrollment did not end. A coordinator may
     /// still write, so both writers only store what waits now: neither is closed, and the liveness lease stays.
     /// Returns whether the events were flushed.
-    pub(crate) async fn store_queued_after_coordinator_failure(&self) -> bool {
-        self.store_queued_within(COORDINATOR_FAILURE_FLUSH_LIMIT).await.0
+    pub(crate) async fn store_queued_before_retention(&self) -> bool {
+        self.store_queued_within(RETENTION_FLUSH_LIMIT).await.0
     }
 
     /// Events, then ledger rows. The events get at most half of the time, so a recorder that hangs leaves
@@ -87,14 +87,14 @@ impl ApiRouteRuntime {
             None => true,
         };
         tracing::warn!(target: "handshake_core::swarm_orchestration", events_flushed, rows_stored,
-            "stored what waited after a coordinator that did not stop");
+            "flushed the waiting events and ledger rows before the runtime is retained");
         (events_flushed, rows_stored)
     }
 
     pub async fn drain_and_join(&self, timeout: std::time::Duration) -> ApiRouteRuntimeDrainReport {
         let coordinator_error = self.quiesce_swarm(timeout).await.err();
         if coordinator_error.is_some() {
-            let swarm_events_flushed = self.store_queued_after_coordinator_failure().await;
+            let swarm_events_flushed = self.store_queued_before_retention().await;
             return ApiRouteRuntimeDrainReport {
                 operator_chat_process_ledger: None,
                 process_reclaim_quiesced: false,
@@ -552,9 +552,91 @@ mod coordinator_failure_tests {
         fixture.close().await;
     }
 
+    #[cfg(feature = "app-runtime")]
+    mod model_runtime_end {
+        use super::*;
+        use crate::backend_runtime::end_model_runtime;
+        #[cfg(feature = "os-keychain")]
+        use crate::backend_runtime::retire_enrollment;
+        use crate::llm::{CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile};
+        use crate::process_ledger::{ActiveProcessLifecycle, StopRecordOutcome};
+
+        /// A model runtime with a real reserved STOP. It ends in order, or it hangs before it can.
+        struct ModelRuntimeClient { profile: ModelProfile, lifecycle: ActiveProcessLifecycle, hangs: bool }
+
+        #[async_trait::async_trait]
+        impl LlmClient for ModelRuntimeClient {
+            async fn completion(&self, _request: CompletionRequest) -> Result<CompletionResponse, LlmError> {
+                Err(LlmError::ProviderError("this test asks for no completion".to_owned()))
+            }
+            fn profile(&self) -> &ModelProfile { &self.profile }
+            fn leave_open_for_reconciliation(&self) { self.lifecycle.leave_open_for_reconciliation(); }
+            async fn shutdown_gracefully(&self) -> Result<(), LlmError> {
+                if self.hangs { std::future::pending::<()>().await; }
+                self.lifecycle.stop(Some(0), "llm-client-shutdown").map(|_| ())
+                    .map_err(|error| LlmError::ProviderError(error.to_string()))
+            }
+        }
+
+        impl Fixture {
+            fn model_runtime(&self, hangs: bool) -> (Arc<ModelRuntimeClient>, Uuid) {
+                let start = ProcessStart::new(ProcessEngineKind::LlamaCpp, "handshake-embedded-default", None);
+                let process_uuid = start.process_uuid;
+                let lifecycle = self.ledger.ledger().try_reserve_lifecycles(1).expect("capacity for one lifecycle")
+                    .pop().expect("one lifecycle").begin(start).expect("the START of the model is accepted");
+                let profile = ModelProfile::new(process_uuid.to_string(), 1);
+                (Arc::new(ModelRuntimeClient { profile, lifecycle, hangs }), process_uuid)
+            }
+        }
+
+        /// Red if the model runtime is only left open, as before this change. Red without the second flush too, because
+        /// the ledger writer does not flush by itself here.
+        #[cfg(feature = "os-keychain")]
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn a_failed_enrollment_still_ends_the_model_runtime_and_stores_its_stop() {
+            let fixture = Fixture::with_factory(IdleFactory { settled: true }).await;
+            fixture.target.open.add_permits(1);
+            let (client, model) = fixture.model_runtime(false);
+            retire_enrollment(async { false }, Duration::from_secs(30), Some(&fixture.runtime)).await
+                .expect_err("the enrollment did not end");
+            let started = vec![fixture.started(), (model, LedgerEventKind::Start)];
+            assert_eq!(fixture.target.stored(), (1, started.clone()), "stored before the model runtime is asked");
+
+            let ending: Arc<dyn LlmClient> = client;
+            end_model_runtime(&fixture.runtime, &ending, Duration::from_secs(30)).await;
+            assert_eq!(fixture.target.stored(), (1, [started, vec![(model, LedgerEventKind::Stop)]].concat()));
+            UdpSocket::bind(fixture.lease_address).expect_err("the lease is still held");
+            drop(ending);
+            fixture.close().await;
+        }
+
+        /// Red without the limit, and red if a model runtime without a proven end gets a STOP.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn a_model_runtime_that_hangs_does_not_hold_the_failed_shutdown() {
+            let fixture = Fixture::open().await;
+            fixture.target.open.add_permits(1);
+            let (client, model) = fixture.model_runtime(true);
+            fixture.runtime.quiesce_swarm(Duration::from_secs(30)).await.expect_err("the coordinator does not stop");
+            fixture.runtime.store_queued_before_retention().await;
+
+            let ending: Arc<dyn LlmClient> = client.clone();
+            let began = Instant::now();
+            tokio::time::timeout(
+                Duration::from_secs(20), end_model_runtime(&fixture.runtime, &ending, Duration::from_secs(1)),
+            ).await.expect("the end stays inside its limit");
+            assert!(began.elapsed() >= Duration::from_secs(1), "the model runtime got its time");
+            let late = client.lifecycle.stop(Some(0), "too late").expect("the lifecycle answers");
+            assert_eq!(late, StopRecordOutcome::LeftOpenForReconciliation);
+            assert!(fixture.ledger.flush_queued(Duration::from_secs(10)).await);
+            assert_eq!(fixture.target.stored().1, [fixture.started(), (model, LedgerEventKind::Start)], "no STOP");
+            drop((client, ending));
+            fixture.close().await;
+        }
+    }
+
     /// Red at the state before this change: the runtime was retained without a word to its coordinator, and nothing
     /// was stored.
-    #[cfg(feature = "os-keychain")]
+    #[cfg(all(feature = "app-runtime", feature = "os-keychain"))]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_enrollment_that_stays_unsettled_leaves_no_waiting_event_or_row_unstored() {
         use crate::backend_runtime::retire_enrollment;

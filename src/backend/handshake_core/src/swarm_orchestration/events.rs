@@ -493,7 +493,9 @@ pub struct DurableSwarmFrDrain {
 
 impl DurableSwarmFrDrain {
     /// Records the events that wait, within `timeout`, and leaves the bridge open: its producer may still
-    /// emit. The worker goes on after the timeout. True: every event so far is recorded.
+    /// emit. The worker goes on after the timeout. True: every event so far is recorded, or it is a terminal event
+    /// that the recorder refused for good and that stays in the outbox. A bridge that only has the outbox
+    /// answers false while rows wait there, although they are stored.
     pub async fn flush_queued(&self, timeout: Duration) -> bool {
         let (done, answer) = tokio::sync::oneshot::channel();
         self.bridge.flush_tx.send(done).is_ok()

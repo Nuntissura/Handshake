@@ -609,12 +609,15 @@ mod original_invitation_writer {
         finish_binding(runtime, account, custody, attempt, started, descriptor)
     }
 
-    #[cfg(all(test, feature = "runtime-full"))]
+    #[cfg(all(test, windows, feature = "runtime-full"))]
     mod tests {
         use super::*;
         use crate::storage::surreal::resource_authority::{test_original_invitation, UNREADABLE_NAMESPACE_LENGTH};
 
         /// Red if a read without an answer always counts as unproven, and if it never does.
+        ///
+        /// Needs the credential store of Windows and therefore a process of its own: the unit tests of
+        /// `secrets_vault` replace the store of the whole process with a mock that answers such a read.
         #[test]
         fn a_read_without_an_answer_is_unproven_only_after_the_put() {
             let namespace = "n".repeat(UNREADABLE_NAMESPACE_LENGTH);

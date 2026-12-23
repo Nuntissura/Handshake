@@ -7351,6 +7351,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
 mod producer_authority_tests;
 #[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
+#[cfg(windows)]
 pub(crate) use settled_failure_tests::{original as test_original_invitation, UNREADABLE_NAMESPACE_LENGTH};
 
 // NEW Source027 private Account-to-schema binding consumer.
@@ -14324,7 +14325,9 @@ mod settled_failure_tests {
         lost.await.expect_err("the worker was aborted")
     }
 
-    /// The Windows credential store refuses such a name before it reads or writes anything.
+    /// The Windows credential store refuses such a name before it reads or writes anything. A test that uses it needs a
+    /// process of its own: the unit tests of `secrets_vault` replace the store of the whole process with a mock.
+    #[cfg(windows)]
     pub(crate) const UNREADABLE_NAMESPACE_LENGTH: usize = 40_000;
 
     pub(crate) fn original(namespace: &str, lifetime: Duration) -> OriginalSubmission {
@@ -14470,12 +14473,15 @@ mod settled_failure_tests {
             assert!(matches!(&late, Err(error @ InvitationAdmissionError::Closed { .. }) if error.settled_for_shutdown()));
         }
         // The claim would be unsettled here, so this row also proves that the read stopped the writer.
-        let unreadable = Writers { namespace: "n".repeat(UNREADABLE_NAMESPACE_LENGTH), ..Writers::new() };
-        let lifecycle = InvitationLifecycle::new();
-        unreadable.admit(&lifecycle, original(&unreadable.namespace, Duration::from_secs(30)), Account {
-            reserve: Reserve::Reserved, settled: false,
-        }).ok().expect("the writer is admitted").drain().await;
-        assert!(lifecycle.drain().await, "a credential store that cannot be read before the put");
+        #[cfg(windows)]
+        {
+            let unreadable = Writers { namespace: "n".repeat(UNREADABLE_NAMESPACE_LENGTH), ..Writers::new() };
+            let lifecycle = InvitationLifecycle::new();
+            unreadable.admit(&lifecycle, original(&unreadable.namespace, Duration::from_secs(30)), Account {
+                reserve: Reserve::Reserved, settled: false,
+            }).ok().expect("the writer is admitted").drain().await;
+            assert!(lifecycle.drain().await, "a credential store that cannot be read before the put");
+        }
         assert!(!InvitationAdmissionError::<std::io::Error>::RegistryPoisoned {
             original: original(&writers.namespace, Duration::ZERO),
         }.settled_for_shutdown());
