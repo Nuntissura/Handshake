@@ -42961,5 +42961,56 @@
     ],
     "time_estimate": "Builds about 2.5 h plus about 45 min of checks before stage a; tests about 18 h, range 9 to 29 h, mostly estimated; failures not included.",
     "space_risk": "Stage g fits only in the low case (0.57 GB room, high case 0.39 GB too much). A solution without deletions is to be proposed; the total after stage d shows which case applies."
+  },
+  "host_lead_20261223_startup_reclaim_order_decision": {
+    "recorded_at_utc": "2026-12-23T00:25:03.485943+00:00",
+    "refines": "host_lead_20261223_startup_reclaim_order_finding",
+    "independent_judgement": "a6b0cac3c7533c6be: BLOCKS MT-172, caused by MT-172's own recorded work; no present harm to a user found",
+    "decision": "REPAIR within MT-172. A session with an open process row is not rescheduled; the check is repeated inside the rescheduling transaction; boot continues; the held session is visible in log and report. Whether a second resume pass is added is decided on a672583d's design.",
+    "forbidden": [
+      "widening the old claim to owned rows",
+      "setting the dead-owner gap to zero",
+      "waiting for the second look inside the boot bound"
+    ],
+    "proof": [
+      "production startup function or real program without the test bridge: owned orphan, first start holds, after STOP resumed exactly once",
+      "failed kill: boot continues, session held"
+    ],
+    "limit_for_patch_30_v2": "Its restart test uses a test-private bridge with a zero gap and does not show that production startup reclaims an owned orphan.",
+    "correction": "For this file 34fb6f34 counts as MT-172's own work: MT-172 was claimed on 2026-10-10 and its record describes the change."
+  },
+  "host_lead_20261223_six_older_library_failures": {
+    "recorded_at_utc": "2026-12-23T00:25:03.485943+00:00",
+    "refines": "host_lead_20261223_unplanned_tests_classified",
+    "examined_by": "aae5c5a0251ecda21, source and logs only",
+    "mt109_c3_and_mt153_route_matrix": "REPAIRED by 8e4c8638; planned, need a run.",
+    "workspace_delete_two_tests": "MT-172 MUST FIX. The conflict retry of 8e04e243 (MT-172) is limited to the default 2000 ms, so a slower first attempt is never repeated and the user gets 403. No partial write.",
+    "mt264_embedding": "OTHER OWNER, MT-174 proposed; intermittent, not planned as proof.",
+    "cascade_graph": "OUTDATED TEST helper in workspaces.rs, not from an MT-172 commit; MT-173 proposed. By an offline check the guards in the schema are complete. Not changed here."
+  },
+  "host_lead_20261223_waiver_workspace_delete_retry": {
+    "recorded_at_utc": "2026-12-23T00:25:03.485943+00:00",
+    "rule": "HBR-STOP-005 / GLOBAL-SCOPE-005",
+    "authority": "packet.json#/operator_delegation_20261221 (waivers decided autonomously, each recorded). The waiver of 2026-12-13 ends at b5b03d61 and does not cover this edit.",
+    "file": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "scope": "Only the retry context of the workspace delete in delete_account_workspace_unfenced, and one test for it. No other line, not the delete query, not retry.rs.",
+    "why": "Completes MT-172's own repair 8e04e243.",
+    "for_the_operator": "Goes on the final list of files outside the allowed paths."
+  },
+  "host_lead_20261223_patches_29b_33_received": {
+    "recorded_at_utc": "2026-12-23T00:25:03.485943+00:00",
+    "29b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/29b-registry-and-settings-assertions.patch",
+      "sha256": "250ceaa4614c3688718d07458929849b6528135407af54a5c4c7d7e666354370"
+    },
+    "33": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/33-activation-route.patch",
+      "sha256": "ac13a273b322a0356768e9347dba012fb3008a4bebc9fa0c6642bcedc58007a9",
+      "tree": "4fe4a4dabcc5c46b43eea1029cc032b2866f18aa"
+    },
+    "base": "995b45d0199ec388e7a76790491924a8a7957101, tree 7dfc41a0cd41c3902f00f5c19361ba1ceb26a1f0; replaces bd4695fc, messages corrected, trees unchanged",
+    "tree_29_29b_33": "d680a82ced4c9c9e00450c608675e7d7e89f9926",
+    "state": "In review, not committed, not compiled, not run.",
+    "settings_receipt_rule": "By source fn::mt120_workspace_state_receipt does not compare the row's own owner, person and access space; the table rule and the final check stop such a save and roll it back. No schema change in MT-172; limit for the final validator."
   }
 }
