@@ -55485,5 +55485,25 @@
       "table": "closeout-drafts/tests-that-cannot-fail.tsv, by a6b0cac3c7533c6be"
     },
     "finding": "migration_version() returns the constant SCHEMA_REVISION; atelier_source_evidence_tests.rs 648-652 and mt136_database_surface_proof_a.rs 121 compare it with itself, /health reports it; none of them is proof of the stored schema version"
+  },
+  "host_lead_20261223_rows_43_and_52_settled": {
+    "recorded_at_utc": "2026-12-23T07:50:20.902865+00:00",
+    "by": "a672583dc5aa3fd19, source and git history only",
+    "43": {
+      "judgement": "open condition of MT-174, as in host_lead_20261223_spec_router_owner",
+      "worse_since": "9044e6fc, 2026-10-20, names no MT",
+      "conflict_for_the_final_validator": "some records treat 9044e6fc as work of MT-172; by commit the loss would block, by file it belongs to MT-174",
+      "facts": [
+        "only jobs of kind SpecRouter",
+        "the job stops, the event says blocked instead of poisoned, the job is later marked Stalled and can be resumed",
+        "in workflows.rs only the input switch force_prompt_injection raises it, before anything is made"
+      ],
+      "not_traced": "another ACE error after a partial publication"
+    },
+    "52": {
+      "judgement": "withdrawn, no loss",
+      "why": "on the account path only a human account can create a workspace"
+    },
+    "table_correction": "doubtful-rows-repair.tsv still says better before for row 52; this record corrects it"
   }
 }
