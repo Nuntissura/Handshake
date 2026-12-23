@@ -71,6 +71,10 @@ mod reclaim_lifecycle;
 mod chat_capture;
 #[path = "knowledge_crdt_lease_recovery_tests.rs"]
 mod lease_recovery;
+#[path = "mt_cancellation_tests.rs"]
+mod mt_cancel;
+#[path = "mt_executor_integration_tests.rs"]
+mod mt_exec;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
