@@ -1706,6 +1706,137 @@ async fn failed_duplicate_cleanup_retains_permit_and_memory_until_retry_succeeds
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_orphan_holds_back_neither_an_expired_lease_nor_the_other_orphans() {
+    const OTHER_ORPHANS: usize = 6;
+    let (ledger, _ledger_drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(
+            RunBudget::defaulted(16)
+                .with_concurrency(16)
+                .with_lifetime_spawns(16),
+        )
+        .with_lease_ttl(Duration::from_secs(60))
+        .with_reaper_scan_interval(Duration::from_millis(10)),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+
+    let winner = instance(208);
+    coordinator
+        .spawn_session(spawn_req(winner))
+        .await
+        .expect("the winner of every duplicate insert");
+
+    // Each orphan fails its first teardown. Afterwards the stuck one never ends a teardown again and
+    // the others succeed.
+    let stuck_attempts = Arc::new(AtomicUsize::new(0));
+    for index in 0..=OTHER_ORPHANS {
+        let stuck = index == 0;
+        let request = spawn_req(winner);
+        let mut loser = factory
+            .create(&request)
+            .await
+            .expect("the loser crosses the factory boundary");
+        let teardown = loser.teardown.clone();
+        let attempts = if stuck {
+            Arc::clone(&stuck_attempts)
+        } else {
+            Arc::new(AtomicUsize::new(0))
+        };
+        loser.teardown = Arc::new(move || {
+            let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+            let teardown = teardown.clone();
+            Box::pin(async move {
+                if attempt == 0 {
+                    return Err(SwarmError::Internal("injected first failure".into()));
+                }
+                if stuck {
+                    std::future::pending::<()>().await;
+                }
+                teardown().await
+            })
+        });
+        coordinator
+            .duplicate_insert_after_factory_create_for_test(request, loser)
+            .await
+            .expect_err("the first teardown of every orphan fails");
+    }
+    let timed = instance(209);
+    coordinator
+        .spawn_session(spawn_req(timed).with_time_box(Duration::from_millis(30)))
+        .await
+        .expect("the session whose lease expires");
+    assert_eq!(
+        coordinator.remaining().concurrency_permits_available,
+        16 - 2 - 1 - OTHER_ORPHANS
+    );
+
+    // One attempt of the stuck orphan lasts five seconds, so whatever waits for it is too late here.
+    coordinator.start_reaper();
+    let ended = tokio::time::timeout(Duration::from_secs(4), async {
+        while coordinator.session_state(timed).is_some()
+            || coordinator.remaining().concurrency_permits_available != 16 - 2
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    coordinator.stop_reaper();
+    assert!(
+        ended.is_ok(),
+        "the lease and the other orphans must end while one orphan is stuck: lease open {}, permits {}",
+        coordinator.session_state(timed).is_some(),
+        coordinator.remaining().concurrency_permits_available
+    );
+    assert_eq!(
+        stuck_attempts.load(Ordering::SeqCst),
+        2,
+        "the stuck orphan was in its second attempt all the time"
+    );
+    assert!(
+        coordinator.session_state(winner).is_some(),
+        "a session with a valid lease stays"
+    );
+}
+
+#[tokio::test]
+async fn the_withdrawal_of_a_validator_login_is_bounded_and_can_be_repeated() {
+    use super::coordinator::await_session_revocation;
+
+    let bound = Duration::from_millis(20);
+    let hanging = std::future::pending::<Result<(), &str>>();
+    let late = tokio::time::timeout(
+        Duration::from_secs(10),
+        await_session_revocation(bound, hanging),
+    )
+    .await
+    .expect("the wait ends at its limit")
+    .expect_err("a withdrawal without an answer keeps the clean-up open");
+    assert!(
+        late.to_string().contains("exceeded 20ms and remains pending"),
+        "{late}"
+    );
+
+    let bound = Duration::from_secs(10);
+    let refused = await_session_revocation(bound, async { Err("refused") })
+        .await
+        .expect_err("a failed withdrawal keeps the clean-up open");
+    assert!(
+        refused.to_string().contains("revocation remains pending"),
+        "{refused}"
+    );
+    await_session_revocation(bound, async { Ok::<(), &str>(()) })
+        .await
+        .expect("the repeat closes it");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn successful_insert_transfers_capacity_before_spawn_future_cancellation() {
     let (ledger, _ledger_drain) = ledger_pair();
     let factory = Arc::new(ControllableFactory::new(

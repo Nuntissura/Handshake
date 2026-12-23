@@ -2283,6 +2283,8 @@ struct PendingOrphanCleanup {
     stop_succeeded: bool,
     owner_generation: u64,
     in_progress: bool,
+    /// Failed attempts of the reaper. They space out its warnings.
+    failed_retries: u32,
     eviction_event_id: uuid::Uuid,
 }
 
@@ -2780,15 +2782,28 @@ impl SwarmCoordinator {
         let inner = self.inner.clone();
         let interval = inner.config.reaper_scan_interval;
         let handle = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(interval.max(Duration::from_millis(1)));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                if let Err(error) = retry_pending_orphan_cleanups(&inner).await {
-                    tracing::warn!(error = %error, "reaper orphan cleanup retry remains pending");
+            let ticker = || {
+                let mut ticker = tokio::time::interval(interval.max(Duration::from_millis(1)));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticker
+            };
+            // Two loops, because a stuck orphan can use up its whole time limit in every pass and
+            // an expired lease must not wait for that.
+            let leases = async {
+                let mut ticker = ticker();
+                loop {
+                    ticker.tick().await;
+                    reap_expired(&inner).await;
                 }
-                reap_expired(&inner).await;
-            }
+            };
+            let orphans = async {
+                let mut ticker = ticker();
+                loop {
+                    ticker.tick().await;
+                    reap_orphans(&inner).await;
+                }
+            };
+            tokio::join!(leases, orphans);
         });
         *guard = Some(handle);
     }
@@ -3359,7 +3374,7 @@ impl SwarmCoordinator {
                 instance_id: request.instance_id, live, _permit: permit, _checkout_lease: checkout_lease, committed_memory_bytes: memory.bytes,
                 start: None, stop: None, lifecycle_attempted: false, last_stop_outcome: None,
                 teardown_succeeded: false, stop_succeeded: false, owner_generation: 0,
-                in_progress: false, eviction_event_id: cleanup_id,
+                in_progress: false, failed_retries: 0, eviction_event_id: cleanup_id,
             });
         memory.disarm();
         retry_orphan_cleanup(&self.inner, cleanup_id).await
@@ -10298,9 +10313,11 @@ impl SwarmCoordinator {
                 .and_then(|handle| handle.validator_producer.clone())
         };
         if let Some(producer) = producer {
-            producer.authorization.revoke().await.map_err(|_| {
-                SwarmError::LedgerFailed("delegated runtime session revocation remains pending".into())
-            })?;
+            await_session_revocation(
+                self.inner.config.teardown_timeout,
+                producer.authorization.revoke(),
+            )
+            .await?;
         }
         self.record_cleanup_receipt(
             &receipt_owner,
@@ -10985,16 +11002,71 @@ impl Inner {
     }
 }
 
-/// One reaper pass: reclaim every session whose lease has expired. Reclamation
-/// cancels + unloads the session, writes the ledger stop, evicts it, and emits
-/// LeaseExpired. A per-instance respawn counter (anti-storm) is incremented so
-/// a flapping session is eventually abandoned rather than respawned forever.
+/// Waits at most `bound` for the withdrawal of a validator login. The storage runs the withdrawal in
+/// a task of its own, so it may still land after the limit. The clean-up stays open until a repeat
+/// succeeds, and withdrawing the same login again is not an error.
+pub(super) async fn await_session_revocation<E>(
+    bound: Duration,
+    revocation: impl std::future::Future<Output = Result<(), E>>,
+) -> SwarmResult<()> {
+    tokio::time::timeout(bound, revocation)
+        .await
+        .map_err(|_| {
+            SwarmError::LedgerFailed(format!(
+                "delegated runtime session revocation exceeded {bound:?} and remains pending"
+            ))
+        })?
+        .map_err(|_| {
+            SwarmError::LedgerFailed("delegated runtime session revocation remains pending".into())
+        })
+}
+
+/// One reaper pass over the orphans. They are tried side by side, so every orphan gets an attempt in
+/// every pass, whatever the others do. A stuck orphan is reported on its 1st, 2nd, 4th, 8th ...
+/// failure.
+async fn reap_orphans(inner: &Arc<Inner>) {
+    let pending: Vec<_> = inner
+        .orphan_cleanups
+        .lock()
+        .expect("orphan cleanups poisoned")
+        .iter()
+        .filter(|(_, cleanup)| !cleanup.in_progress)
+        .map(|(cleanup_id, cleanup)| (*cleanup_id, cleanup.instance_id))
+        .collect();
+    futures::future::join_all(pending.into_iter().map(
+        |(cleanup_id, instance_id)| async move {
+            let Err(error) = retry_orphan_cleanup(inner, cleanup_id).await else {
+                return;
+            };
+            let failed_retries = {
+                let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
+                let Some(cleanup) = cleanups.get_mut(&cleanup_id) else {
+                    return;
+                };
+                cleanup.failed_retries = cleanup.failed_retries.saturating_add(1);
+                cleanup.failed_retries
+            };
+            if failed_retries.is_power_of_two() {
+                tracing::warn!(
+                    target: "handshake_core::swarm_orchestration",
+                    %cleanup_id,
+                    %instance_id,
+                    failed_retries,
+                    %error,
+                    "reaper orphan cleanup retry remains pending"
+                );
+            }
+        },
+    ))
+    .await;
+}
+
 async fn retry_pending_orphan_cleanups(inner: &Arc<Inner>) -> SwarmResult<()> {
     let pending: Vec<_> = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").keys().copied().collect();
-    let mut errors = Vec::new();
-    for cleanup_id in pending {
-        if let Err(error) = retry_orphan_cleanup(inner, cleanup_id).await { errors.push(error.to_string()); }
-    }
+    let attempts = pending.into_iter().map(|cleanup_id| retry_orphan_cleanup(inner, cleanup_id));
+    let errors: Vec<_> = futures::future::join_all(attempts).await.into_iter()
+        .filter_map(|attempt| attempt.err().map(|error| error.to_string()))
+        .collect();
     if errors.is_empty() { Ok(()) } else { Err(SwarmError::LedgerFailed(errors.join(" | "))) }
 }
 
@@ -11102,6 +11174,10 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
     Ok(())
 }
 
+/// One reaper pass: reclaim every session whose lease has expired. Reclamation
+/// cancels + unloads the session, writes the ledger stop, evicts it, and emits
+/// LeaseExpired. A per-instance respawn counter (anti-storm) is incremented so
+/// a flapping session is eventually abandoned rather than respawned forever.
 async fn reap_expired(inner: &Arc<Inner>) {
     let now = Utc::now();
     let expired: Vec<(ModelInstanceId, u64, String, ModelSessionState, String, i32)> = {
