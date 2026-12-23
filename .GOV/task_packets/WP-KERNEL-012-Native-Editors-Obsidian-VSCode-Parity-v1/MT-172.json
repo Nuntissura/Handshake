@@ -64701,5 +64701,21 @@
     "recorded_at_utc": "2026-12-23T13:56:44.971798+00:00",
     "by": "a7712e22ec5e7484e, by reading: GO, no change; with af19d44964f4edc04 both sides accepted",
     "open": "that the nested futures are Send only the compiler can prove, core check 7"
+  },
+  "host_lead_20261223_watcher_h2_files": {
+    "recorded_at_utc": "2026-12-23T13:57:21.145948+00:00",
+    "path_exceptions_on_the_delegation": [
+      "src/frontend/handshake_native/src/diagnostics/panel.rs: a record without a signed report says that it cannot be checked",
+      "src/frontend/handshake_native/src/diagnostics/survivor_forward.rs: the reader of signed and imported records",
+      "manual_content_editors.rs only if a sentence on the forwarding of records becomes false"
+    ],
+    "h1_and_tests_behind_features": "h1 touches none; neither h1 nor h2 adds a test to palmistry_control_protocol; the answer for g comes with h2"
+  },
+  "host_lead_20261223_core_check_7_closed_list": {
+    "recorded_at_utc": "2026-12-23T13:57:21.145948+00:00",
+    "list": "r52/closeout-work/core-check-7-patches.txt 5c8f759ac4e44ea2b3ef15a52fb26ae543f9a8746ff149b947ce831bbc220ca2, 46 patches",
+    "end_tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "takes_the_place_of": "273ffcb8",
+    "state": "NOT released"
   }
 }
