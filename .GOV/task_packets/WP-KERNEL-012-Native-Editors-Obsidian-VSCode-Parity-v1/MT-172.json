@@ -59193,5 +59193,61 @@
     "since": "route, writer and rule stand together at 34fb6f34~1; the route is absent at 98efa4d0",
     "judgement": "older than MT-172 and in no clause of its contract: open condition of the whole WP, MT-140 proposed, together with host_lead_20261223_code_index_keeps_old_spans",
     "order": "a database probe is proposed by the same author; nothing is released"
+  },
+  "host_lead_20261223_release_14": {
+    "recorded_at_utc": "2026-12-23T09:31:52.250713+00:00",
+    "decision": "RELEASED for commit in r52/c2 only; no push, no build, no run",
+    "parent": "fa3e396b45f99b7e18a3a74340294733d3b3c1fa",
+    "parent_tree": "23c486a7c2a84c7084c79a2467a34e01d8a29af9",
+    "patches_in_order": [
+      "221",
+      "221b",
+      "226",
+      "224-v2"
+    ],
+    "list": "r14-with-221b.json",
+    "list_sha256": "a718dd031aa91bda56d03cd08da4886e882d855d8e61ece63bf68f26869418e1",
+    "script_sha256": "a932186577f7a75db7a411f395a095e2eb1d98b0cb2f8d97d2148e181619b585",
+    "end_tree": "7488bbb3b1b67c9103e4bd099e3826f96b483579",
+    "author_of_the_commits": "af7b957f013b5deab",
+    "checked_by_host_lead": [
+      "every patch hash, message hash and tree replayed with a script of my own",
+      "restore to revision 171 EQUAL",
+      "2151 function calls, 0 wrong",
+      "messages read"
+    ],
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_probe_15": {
+    "recorded_at_utc": "2026-12-23T09:31:52.250713+00:00",
+    "run_log_sha256": "18546c59eae020ba19a45f7fcb17b0f2f3cb3e6f00328c149d0d9c18c23e7491",
+    "result": "SAME 61 DIFFERENT 15 PROVES NOTHING 7",
+    "parts_as_expected": [
+      "I",
+      "S",
+      "C"
+    ],
+    "part_R": "all 22 lines; the made-up ledger rows of the probe have no event_type, so the read rule of the ledger stops every search with an error, also in the counterexamples with the old text; no finding for or against 197a",
+    "decision": "no second run of this file; the author a2539380c15b9591e writes 15b with whole ledger rows, reader aae5c5a0251ecda21, own release",
+    "open": "whether the search reads the ledger row by row instead of by its unique index on idempotency_key; 15b shows the plan of the engine; UNVERIFIED",
+    "limit": "in-memory engine, no product proof"
+  },
+  "host_lead_20261223_native_chat_longer_than_15_s": {
+    "recorded_at_utc": "2026-12-23T09:31:52.250713+00:00",
+    "found_by": "af7b957f013b5deab",
+    "basis": "source reading only",
+    "finding": "the native app waits 15 s for the answer of a chat launch, and the answer comes after the whole turn; a turn of a local model that takes longer ends as failed for the user, and since 213-v2 the backend ends its session properly instead of leaving it unfinished",
+    "since": "the limit of 15 s stood at 98efa4d0",
+    "judgement": "no loss, no repair in MT-172: the files of the native app are outside; open condition of the whole WP, MT-212 proposed; the manual says it with patch 81"
+  },
+  "host_lead_20261223_manual_texts_draft_1": {
+    "recorded_at_utc": "2026-12-23T09:31:52.250713+00:00",
+    "author": "af7b957f013b5deab",
+    "files": {
+      "81-manual-texts-DRAFT-1.patch": "fa595607a6bf35afa970d80e8c9727a0a9fca922942fa0dbc1a38b93605ada69",
+      "81-jobs-sentence-DRAFT-1-only-after-229.patch": "e2c5f35b62429856db2ad0211f646e74a45a736770cc42d015021b052bb3a805"
+    },
+    "corrects": "the sentence ordered for jobs.create: doc_id alone counts only when job_inputs is absent",
+    "state": "draft, not reviewed"
   }
 }
