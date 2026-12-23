@@ -43169,5 +43169,20 @@
     "effect_of_35": "By reading: up to 8 attempts within one statement timeout, 300 s by default; the writer gate stays held during that time, so repeated slow conflicts can delay other authority writes for up to 300 s.",
     "limit": "If the budget ends during an attempt the outcome is unknown and the fence stays.",
     "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_producer_tests_and_sign_in_probe": {
+    "recorded_at_utc": "2026-12-23T00:32:43.826056+00:00",
+    "refines": "host_lead_20261223_seven_older_library_failures",
+    "correction": "producer_authority_tests.rs IS an MT-172 write path: execution/allowed_write_paths, WP012-MT172-PROTECTED-BINDINGS-WAIVER-20261127. The host had checked only scope. Its proposed owner MT-187 is withdrawn.",
+    "producer_tests": {
+      "decision": "Patch 39 repairs the fixture of producer_source_capture_keeps_ordered_real_grants_and_rejects_invalid_pairs (second workspace registered as active, as production does). It, ..._serializes_revocation_without_widening_other_grants and ..._revalidates_real_grant_expiry_without_mutating_held_authority are planned.",
+      "why": "By the author's reading no planned test shows that a revocation waits while a capture is held, a lock the product relies on, nor the refusals of an empty request list, a foreign token, two workspaces in one capture and an empty candidate list."
+    },
+    "logout": "Logout, refusal afterwards and a second logout are covered over HTTP by planned tests in api::authority::local_account_http_tests, by reading.",
+    "sign_in_probe": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed/main-6.rs",
+      "sha256": "411ea4e8e0c0edcd630ec19d12d07275e56f10d058a918d6cada7159a2c754d0",
+      "state": "Expected values and the meaning of each result are fixed in the source before the run. To be reviewed; released only after the Operator hold ends."
+    }
   }
 }
