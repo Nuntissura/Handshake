@@ -46405,5 +46405,51 @@
       "production INFO after applying the function to an existing store"
     ],
     "expected_definitions": "23 instead of 22, if the design is approved"
+  },
+  "host_lead_20261223_patches_68_70_committed": {
+    "recorded_at_utc": "2026-12-23T02:59:55.668332+00:00",
+    "commits": {
+      "68": "9c09d82011b063f827554175ff2f743ec0d1eb88",
+      "70": "899e1736d016e0bd98996ade22f9a374966fd7a3"
+    },
+    "tree": "4de9d5f6f020852068b84aaabaaefcebc94ff327",
+    "verified_by": "host lead",
+    "65b": "GO by a6b0cac3c7533c6be; committed after 59b"
+  },
+  "host_lead_20261223_single_run_consent_design_decided": {
+    "recorded_at_utc": "2026-12-23T02:59:55.668332+00:00",
+    "refines": "host_lead_20261223_single_run_consent_design_received",
+    "reviews": {
+      "af19d44964f4edc04": "GO with changes R1 to R4",
+      "a6b0cac3c7533c6be": "GO with changes, three must-fix points"
+    },
+    "basis": "source reading only",
+    "decided": [
+      "Option 2: the server fills the bindings; Rust and the database each demand exactly one match in all six fields.",
+      "R1: the binding holds the bare adapter_id; the fan_out check adds the prefix and compares as a multiset.",
+      "R2: exhaustive match on the scope without a general Ok; the database rule names both scopes positively and demands an array, a non-empty binding list and non-empty lane_ids.",
+      "R3: the existing cloud_run row is accepted only with equal, present plan and consent references, equal engine_profile and no failstate_code.",
+      "R4: scope_hash and all binding checks stand in grant_single_run_cloud_consent itself, after every contract override.",
+      "Three operations in sequence for the second cloud lane, with the conditions of a6b0cac3c7533c6be.",
+      "The Update authority of the same login is obtained before the first factory call, otherwise the launch is refused; the revocation after a failed batch or a refused preflight runs under it.",
+      "Batch, clean-up and revocation run in one owned task, so a dropped request leaves no lane running unnoticed.",
+      "Clean-up failures reach the caller in a field or code of their own and the log; the original error comes first.",
+      "The validity window of a SingleRun consent gets the same working-day limit as SingleLane.",
+      "The answer returns the stored bindings; the manual says that sending the request is the approval.",
+      "A routing stage with a SingleRun consent is refused with a clear reason before the start.",
+      "Old consents without bindings stay readable and revocable and never launch."
+    ],
+    "fifth_obstacle": "The checkout lease is exclusive per session, so two cloud lanes in one checkout always conflict after the first program has started (coordinator.rs 3922, checkout_lease.rs).",
+    "checkout_decision": "No general exemption. One lease covers the whole approved batch and is shared only by its lanes that start no local program; it stays exclusive against every other session and is released after the last of these lanes has written its STOP. Lanes that start a local program, such as the official CLI, are never shared: a conflict among the lanes of one request is refused before the grant.",
+    "open_condition_owner_UNASSIGNED": "payload_sha256, redaction_summary and source references of a SingleRun consent come from the caller; SingleLane computes the payload hash.",
+    "tests": "the 19 of the design, the ten of a6b0cac3c7533c6be and cases a to j of af19d44964f4edc04, merged where one test proves several",
+    "release": "Writing of patch 69 is released to a672583dc5aa3fd19, split into 69a (product, schema, manual) and 69b (tests). Not released: commit, compile, engine probe."
+  },
+  "host_lead_20261223_schema_writer_guard_red": {
+    "recorded_at_utc": "2026-12-23T02:59:55.668332+00:00",
+    "found_by": "af19d44964f4edc04 by a port of the scan at 308d1fd4 and db3a4c14; no test run",
+    "test": "schema_writer_field_guard_tests::database_writers_only_write_fields_the_composed_schema_defines",
+    "cause": "Our test a_failed_engine_transaction_names_its_statement_without_the_value (storage/surreal.rs, commit 5414317b) contains CREATE person:one SET name twice.",
+    "decision": "Patch 74 by af7b957f013b5deab: split the keyword in the two test strings as the guard's own probes do. The guard and its list stay unchanged. Reviewer af19d44964f4edc04."
   }
 }
