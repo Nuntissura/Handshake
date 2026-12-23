@@ -54357,5 +54357,26 @@
       "the manual search needs one query per page and is not one transaction",
       "model_lane_launch_surreal_tests now needs test-utils, which Cargo.toml does not declare; every planned command passes it"
     ]
+  },
+  "host_lead_20261223_reviews_sixty_second_round": {
+    "recorded_at_utc": "2026-12-23T07:27:50.027430+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "162-v2": "ACCEPT WITH CONDITIONS: two texts, ordered as 162-v3",
+      "165 (df34b498)": "ACCEPT, needs 151-v3"
+    },
+    "open": {
+      "162-v3": "a7712e22ec5e7484e, texts by af19d44964f4edc04",
+      "165": "a6b0cac3c7533c6be"
+    },
+    "limits_162": [
+      "a receipt works again after a restart of the lane under the same id, as at 98efa4d0",
+      "a receipt of another coordinator works in the same store and scope, as at 98efa4d0"
+    ],
+    "limits_165": [
+      "a hidden lane that nothing names is not noticed",
+      "a message bound to a CRDT update is refused as a scope denial without the kind"
+    ],
+    "open_condition": "the output of a helper agent may carry the authority of an operator decision or validator verdict if it has the required reference text; the store forbids that only for cloud lanes; the reviewer calls it not new; owner UNASSIGNED"
   }
 }
