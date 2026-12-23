@@ -1528,6 +1528,330 @@ async fn mt172_a_pending_stop_is_asked_again_and_a_running_process_is_killed_fir
     fixture.close().await;
 }
 
+/// A process with an adapter and an owner, stored as its START.
+async fn claimable_start(fixture: &SurrealFixture) -> ProcessStart {
+    let start = start_event(&fixture.scope, "kernel_builder", "WP-KERNEL-004")
+        .with_sandbox_adapter_id("sandbox-adapter-owner-stop")
+        .with_runtime_owner(test_runtime_owner());
+    let internal = start.process_uuid.to_string();
+    let start = start.with_sandbox_internal_id(internal);
+    fixture
+        .store
+        .write_batch(vec![LedgerEvent::Start(start.clone())])
+        .await
+        .expect("persist the process row");
+    start
+}
+
+/// The STOP of the exact owner ends an open row with its own exit code and reason, whatever a claim
+/// has reached and whether its lease lasts or has run out. Another owner is refused. The reclaimer
+/// that comes back afterwards changes nothing, and there is one end only.
+#[tokio::test]
+async fn mt172_the_stop_of_the_owner_ends_a_claimed_row_with_its_own_code() {
+    let fixture = SurrealFixture::open().await;
+    let session_id = "SR-PROCESS-LEDGER-TEST";
+    let mut events = 0;
+    for state in ["claimed", "kill_in_progress", "kill_succeeded_pending_stop"] {
+        for lease_expired in [false, true] {
+            let case = format!("{state}, lease expired: {lease_expired}");
+            let start = claimable_start(&fixture).await;
+            let process_uuid = start.process_uuid;
+            let claimed = fixture
+                .store
+                .active_process_for_session(&fixture.scope, session_id, process_uuid)
+                .await
+                .expect("claim the row")
+                .expect("the row is claimable");
+            let claim = claimed.reclaim_claim.clone();
+            if state != "claimed" {
+                fixture
+                    .store
+                    .mark_reclaim_kill_started(&claimed, &claim)
+                    .await
+                    .expect("mark kill started");
+            }
+            if state == "kill_succeeded_pending_stop" {
+                fixture
+                    .store
+                    .mark_reclaim_kill_succeeded(&claimed, &claimed.reclaim_stop(-1), &claim)
+                    .await
+                    .expect("record the kill as succeeded");
+            }
+            if lease_expired {
+                assert_eq!(fixture.age_claim(process_uuid).await, 1, "{case}");
+            }
+            let before = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+                .await
+                .expect("the claimed row");
+            assert_eq!(before.reclaim_state.as_deref(), Some(state), "{case}");
+            assert_eq!(
+                before.reclaim_lease_expires_at_unix_ms.expect("a lease")
+                    < Utc::now().timestamp_millis(),
+                lease_expired,
+                "{case}"
+            );
+
+            let stop = ProcessStop::from_start(&start, Some(3)).with_stop_reason("own end");
+            let mut foreign = stop.clone();
+            foreign.runtime_owner = Some(test_runtime_owner());
+            let error = fixture
+                .store
+                .write_batch(vec![LedgerEvent::Stop(foreign)])
+                .await
+                .expect_err("another owner cannot end the row");
+            assert!(
+                matches!(&error, ProcessLedgerError::StopIdentityConflict { process_uuid: refused, .. }
+                    if *refused == process_uuid),
+                "{case}: {error:?}"
+            );
+            assert_eq!(
+                reclaim_probe(&fixture.storage, &fixture.scope, process_uuid).await,
+                Some(before),
+                "{case}"
+            );
+
+            // The writer sends a batch again when the answer was lost.
+            for _ in 0..2 {
+                fixture
+                    .store
+                    .write_batch(vec![LedgerEvent::Stop(stop.clone())])
+                    .await
+                    .expect("the owner ends its process");
+            }
+            let ended = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+                .await
+                .expect("the ended row");
+            assert!(ended.stopped_at.is_some(), "{case}");
+            assert_eq!(ended.stop_reason.as_deref(), Some("own end"), "{case}");
+            assert_eq!(ended.metadata, stop.metadata_jsonb, "{case}");
+            assert!(
+                ended.reclaim_state.is_none()
+                    && ended.reclaim_claimant_uuid.is_none()
+                    && ended.reclaim_kill_operation_uuid.is_none()
+                    && ended.reclaim_claimed_at_unix_ms.is_none()
+                    && ended.reclaim_lease_expires_at_unix_ms.is_none(),
+                "{case}: {ended:?}"
+            );
+
+            let store = &fixture.store;
+            let late_stop = claimed.reclaim_stop(-1);
+            store
+                .renew_reclaim_claim(&claimed, &claim)
+                .await
+                .expect_err("no claim to renew");
+            store
+                .mark_reclaim_kill_started(&claimed, &claim)
+                .await
+                .expect_err("no kill to start");
+            store
+                .mark_reclaim_kill_succeeded(&claimed, &late_stop, &claim)
+                .await
+                .expect_err("no kill to record");
+            store
+                .release_reclaim_claim(&claimed, &claim)
+                .await
+                .expect_err("no claim to release");
+            let error = store
+                .write_batch(vec![LedgerEvent::Stop(late_stop)])
+                .await
+                .expect_err("no second end");
+            assert!(
+                matches!(&error, ProcessLedgerError::StopIdentityConflict { process_uuid: refused, .. }
+                    if *refused == process_uuid),
+                "{case}: {error:?}"
+            );
+            assert!(
+                store
+                    .active_process_for_session(&fixture.scope, session_id, process_uuid)
+                    .await
+                    .expect("look for the row again")
+                    .is_none(),
+                "{case}"
+            );
+            assert_eq!(
+                reclaim_probe(&fixture.storage, &fixture.scope, process_uuid).await,
+                Some(ended),
+                "{case}"
+            );
+            let row = fixture
+                .lifecycle(process_uuid, &fixture.scope)
+                .await
+                .expect("the ended row");
+            assert_eq!(row.exit_code, Some(3), "{case}");
+            events += 2;
+            assert_eq!(fixture.process_event_count(&fixture.scope).await, events, "{case}");
+        }
+    }
+    fixture.close().await;
+}
+
+/// The owner reports the end while the kill still runs.
+struct OwnerEndsDuringKill {
+    store: Arc<SurrealProcessLedgerStore>,
+    stop: ProcessStop,
+}
+
+#[async_trait::async_trait]
+impl ScopedSandboxKill for OwnerEndsDuringKill {
+    async fn kill(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        _kill_operation_uuid: Uuid,
+    ) -> Result<(), KillError> {
+        self.store
+            .write_batch(vec![LedgerEvent::Stop(self.stop.clone())])
+            .await
+            .expect("the owner ends its process");
+        Ok(())
+    }
+
+    async fn kill_operation_status(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        _kill_operation_uuid: Uuid,
+    ) -> Result<ReclaimKillOperationStatus, KillError> {
+        Ok(ReclaimKillOperationStatus::Succeeded)
+    }
+}
+
+/// The pass that lost its claim to the owner's STOP says that its own end was not stored. The next
+/// pass finds nothing to do.
+#[tokio::test]
+async fn mt172_a_reclaimer_overtaken_by_the_owner_reports_it_and_changes_nothing() {
+    let fixture = SurrealFixture::open().await;
+    let session_id = "SR-PROCESS-LEDGER-TEST";
+    let start = claimable_start(&fixture).await;
+    let process_uuid = start.process_uuid;
+    let (ledger, writer) = LedgerBatcher::spawn(
+        fixture.store.clone(),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let reclaim = ScopedReclaim::new(
+        fixture.store.clone(),
+        Arc::new(OwnerEndsDuringKill {
+            store: fixture.store.clone(),
+            stop: ProcessStop::from_start(&start, Some(3)).with_stop_reason("own end"),
+        }),
+        Arc::new(ledger.clone()),
+    );
+    let report = reclaim
+        .run_process(&fixture.scope, session_id, process_uuid, ScopedReclaimTrigger::Stale)
+        .await
+        .expect("the overtaken pass completes");
+    assert_eq!(report.processes_reclaimed.len(), 1);
+    assert!(
+        matches!(
+            &report.processes_reclaimed[0].kill_result,
+            ScopedKillOutcome::KilledPendingStop { error }
+                if error.contains("pending-stop marker failed")
+                    && error.contains("STOP durability failed")
+        ),
+        "{report:?}"
+    );
+    assert_eq!(report.processes_reclaimed[0].stop_event_kind, None);
+    let report = reclaim
+        .run_process(&fixture.scope, session_id, process_uuid, ScopedReclaimTrigger::Stale)
+        .await
+        .expect("the next pass completes");
+    assert!(report.processes_reclaimed.is_empty(), "{report:?}");
+    let row = fixture
+        .lifecycle(process_uuid, &fixture.scope)
+        .await
+        .expect("the ended row");
+    assert_eq!(row.exit_code, Some(3));
+    let probe = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+        .await
+        .expect("the ended row");
+    assert_eq!(probe.stop_reason.as_deref(), Some("own end"));
+    assert_eq!(fixture.process_event_count(&fixture.scope).await, 2);
+
+    drop(reclaim);
+    let outcome = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await;
+    assert!(
+        matches!(
+            &outcome,
+            LedgerDrainJoinOutcome::WriterError(ProcessLedgerError::StopIdentityConflict {
+                process_uuid: refused,
+                ..
+            }) if *refused == process_uuid
+        ),
+        "{outcome:?}"
+    );
+    fixture.close().await;
+}
+
+/// A kill that is found to have succeeded after a crash is stored with the time of that finding.
+#[tokio::test]
+async fn mt172_a_recovered_kill_is_stored_with_its_time() {
+    let fixture = SurrealFixture::open().await;
+    let session_id = "SR-PROCESS-LEDGER-TEST";
+    let process_uuid = claimable_start(&fixture).await.process_uuid;
+    let store = &fixture.store;
+    let claimed = store
+        .active_process_for_session(&fixture.scope, session_id, process_uuid)
+        .await
+        .expect("claim the row")
+        .expect("the row is claimable");
+    let claim = claimed.reclaim_claim.clone();
+    store
+        .mark_reclaim_kill_started(&claimed, &claim)
+        .await
+        .expect("mark kill started");
+    let self_instance = Uuid::now_v7();
+    let recovered = store
+        .claimed_recovery_process_for_session(
+            &fixture.scope,
+            session_id,
+            self_instance,
+            &[process_uuid],
+            process_uuid,
+            claim.kill_operation_uuid,
+        )
+        .await
+        .expect("read the operation")
+        .expect("the operation is in progress");
+    let earliest = Utc::now().timestamp_millis();
+    store
+        .resolve_reclaim_kill_operation(
+            &recovered,
+            &[process_uuid],
+            Some(self_instance),
+            ReclaimKillOperationStatus::Succeeded,
+        )
+        .await
+        .expect("record the kill as succeeded");
+    let latest = Utc::now().timestamp_millis();
+    let row = reclaim_probe(&fixture.storage, &fixture.scope, process_uuid)
+        .await
+        .expect("the pending row");
+    assert!(row.stopped_at.is_none());
+    assert_eq!(row.stop_reason.as_deref(), Some("kill_succeeded_pending_stop"));
+    let mut operation = row.metadata["reclaim_last_kill_operation"].clone();
+    let recorded = operation
+        .as_object_mut()
+        .and_then(|operation| operation.remove("recorded_at_unix_ms"))
+        .and_then(|recorded| recorded.as_i64())
+        .expect("the time is stored");
+    assert!((earliest..=latest).contains(&recorded), "{recorded}");
+    assert_eq!(
+        operation,
+        json!({"kill_operation_uuid": claim.kill_operation_uuid, "status": "succeeded"})
+    );
+    // Everything else is what the recovered STOP carries, so that STOP still ends the row.
+    let stop = recovered.reclaim_stop(-1);
+    for key in ["reclaim_claim", "reclaim_pending_stop", "owner_account_id"] {
+        assert_eq!(row.metadata[key], stop.metadata_jsonb[key], "{key}");
+    }
+    store
+        .write_batch(vec![LedgerEvent::Stop(stop)])
+        .await
+        .expect("the recovered STOP ends the row");
+    fixture.close().await;
+}
+
 /// Stores the first batch and then reports a failure, like a store whose answer is lost.
 struct LostAnswerStore {
     inner: Arc<SurrealProcessLedgerStore>,
@@ -2489,6 +2813,25 @@ impl SurrealFixture {
             .expect("tamper exact-scope lifecycle fixture") as i64
     }
 
+    /// A minute passes for the claim: its lease of 30 seconds ends, and it stays well-formed.
+    async fn age_claim(&self, process_uuid: Uuid) -> usize {
+        let bindings = ExactRecordBindings::new(
+            &self.scope,
+            RecordId::new(PROCESS_LEDGER_TABLE_NAME, process_uuid.to_string()),
+        );
+        self.storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<surrealdb::types::Value, _>(AGE_EXACT_CLAIM, bindings)
+                        .await
+                        .map(|rows| rows.len())
+                })
+            })
+            .await
+            .expect("age the claim")
+    }
+
     async fn lifecycle_count(&self, process_uuid: Uuid, scope: &ReclaimResourceScope) -> i64 {
         let bindings = ProcessCountBindings::new(scope, process_uuid);
         self.storage
@@ -2727,6 +3070,20 @@ GROUP ALL;
 
 const TAMPER_EXACT_LIFECYCLE: &str = r#"
 UPDATE $record SET metadata.verification_tamper = true
+WHERE owner_account_id = $owner_account_id
+    AND actor_principal_id = $actor_principal_id
+    AND authenticated_session_id = $authenticated_session_id
+    AND access_space_id = $access_space_id
+    AND workspace_id = $workspace_id
+RETURN AFTER;
+"#;
+
+const AGE_EXACT_CLAIM: &str = r#"
+UPDATE $record SET
+    reclaim_claimed_at_unix_ms = reclaim_claimed_at_unix_ms - 60000,
+    reclaim_lease_expires_at_unix_ms = reclaim_lease_expires_at_unix_ms - 60000,
+    metadata.reclaim_claim.claimed_at_unix_ms = metadata.reclaim_claim.claimed_at_unix_ms - 60000,
+    metadata.reclaim_claim.lease_expires_at_unix_ms = metadata.reclaim_claim.lease_expires_at_unix_ms - 60000
 WHERE owner_account_id = $owner_account_id
     AND actor_principal_id = $actor_principal_id
     AND authenticated_session_id = $authenticated_session_id

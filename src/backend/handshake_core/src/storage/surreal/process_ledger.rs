@@ -2553,15 +2553,17 @@ FOR $item IN $items {
                 OR ($existing.stopped_at != NONE AND $existing.metadata != $item.incoming.metadata)
             { THROW $item.identity_conflict_marker; };
         } ELSE {
-            IF $existing.reclaim_claimant_uuid != NONE
+            -- A claim does not hold back the STOP of the exact owner of an open row: only that STOP
+            -- knows the true exit code and reason. A row that a reclaimer has ended stays as it is.
+            IF $existing.stopped_at != NONE AND (
+                $existing.reclaim_claimant_uuid != NONE
                 OR $existing.reclaim_kill_operation_uuid != NONE
                 OR $existing.reclaim_state != NONE
                 OR $existing.reclaim_claimed_at_unix_ms != NONE
                 OR $existing.reclaim_lease_expires_at_unix_ms != NONE
                 OR $existing.metadata.reclaim_claim != NONE
                 OR $existing.metadata.reclaim_pending_stop != NONE
-                OR $existing.stop_reason IN ['reclaim_claimed', 'reclaim_kill_in_progress', 'kill_succeeded_pending_stop']
-            { THROW $item.identity_conflict_marker; };
+            ) { THROW $item.identity_conflict_marker; };
         };
     };
     IF $item.is_start {
@@ -2678,6 +2680,19 @@ FOR $item IN $items {
                 AND authenticated_session_id = $item.incoming.authenticated_session_id
                 AND access_space_id = $item.incoming.access_space_id
                 AND workspace_id = $item.incoming.workspace_id;
+            -- The owner's STOP ends a claim too, as a release does, so its holder changes nothing more.
+            IF $item.incoming.reclaim_claimant_uuid = NONE {
+                UPDATE $item.record SET reclaim_state = NONE,
+                    reclaim_claimant_uuid = NONE,
+                    reclaim_kill_operation_uuid = NONE,
+                    reclaim_claimed_at_unix_ms = NONE,
+                    reclaim_lease_expires_at_unix_ms = NONE
+                WHERE owner_account_id = $item.incoming.owner_account_id
+                    AND actor_principal_id = $item.incoming.actor_principal_id
+                    AND authenticated_session_id = $item.incoming.authenticated_session_id
+                    AND access_space_id = $item.incoming.access_space_id
+                    AND workspace_id = $item.incoming.workspace_id;
+            };
         };
     };
 
@@ -3404,7 +3419,11 @@ const RESOLVE_KILL_SUCCEEDED: &str = r#"
 UPDATE kernel_process_lifecycle SET
     stop_reason = 'kill_succeeded_pending_stop',
     reclaim_state = 'kill_succeeded_pending_stop',
-    metadata = $metadata
+    metadata = object::extend($metadata, {
+        reclaim_last_kill_operation: object::extend($metadata.reclaim_last_kill_operation, {
+            recorded_at_unix_ms: $now_unix_ms
+        })
+    })
 WHERE process_uuid = $process_uuid AND stopped_at = NONE
     AND owner_account_id = $owner_account_id
     AND actor_principal_id = $actor_principal_id

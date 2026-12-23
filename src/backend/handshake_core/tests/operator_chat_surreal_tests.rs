@@ -3420,13 +3420,14 @@ async fn cleanup_receipt_versions(
 }
 
 /// The session is gone, each of its end events was sent once and its receipt was completed once.
-async fn assert_ended_once(
+/// Returns the versions of the receipt.
+async fn assert_one_end(
     storage: &SurrealStorage,
     store: &ModelLaneStore,
     harness: &DurableServiceHarness,
     instance_id: ModelInstanceId,
     process_uuid: Uuid,
-) {
+) -> Vec<Value> {
     assert_eq!(harness.coordinator.live_session_count(), 0);
     assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 2);
     assert!(
@@ -3454,7 +3455,19 @@ async fn assert_ended_once(
         .filter(|receipt| receipt["status"] == json!("completed"))
         .count();
     assert_eq!(completed, 1, "{versions:?}");
-    // The receipt history says that the stored STOP is not the acknowledged STOP of this session.
+    versions
+}
+
+/// As `assert_one_end`, and the receipt history says that the stored STOP is not the acknowledged STOP
+/// of this session.
+async fn assert_ended_once(
+    storage: &SurrealStorage,
+    store: &ModelLaneStore,
+    harness: &DurableServiceHarness,
+    instance_id: ModelInstanceId,
+    process_uuid: Uuid,
+) {
+    let versions = assert_one_end(storage, store, harness, instance_id, process_uuid).await;
     assert!(
         versions.iter().any(|receipt| {
             receipt["status"] == json!("teardown_succeeded")
@@ -3547,9 +3560,10 @@ async fn operator_chat_surreal_cleanup_accepts_the_stop_of_a_late_reclaimer() {
     cleanup_scope(isolated, storage).await;
 }
 
-/// The reclaimer claimed the process and its STOP was lost. The row is open, so nothing has ended.
+/// The reclaimer claimed the process and its STOP was lost. The session's own STOP ends the open row,
+/// with its own exit code and reason, while the claim still stands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn operator_chat_surreal_cleanup_stays_pending_while_the_claimed_process_is_open() {
+async fn operator_chat_surreal_cleanup_ends_a_claimed_open_process_with_its_own_stop() {
     let (isolated, storage, process_scope, process_store, fixture) =
         open_authenticated_scope("claimed-open").await;
     let store = fixture.store();
@@ -3565,13 +3579,29 @@ async fn operator_chat_surreal_cleanup_stays_pending_while_the_claimed_process_i
         LateStop::Lost,
     )
     .await;
-    assert_retry_stays_pending(&store, &harness, instance_id).await;
     assert_eq!(
         stored_stop_reason(&process_store, &process_scope, process_uuid).await,
         (false, Some("kill_succeeded_pending_stop".to_owned()))
     );
+    harness
+        .coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect("the session's own STOP ends it");
+    assert_one_end(&storage, &store, &harness, instance_id, process_uuid).await;
+    let process = process_store
+        .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
+        .await
+        .expect("inspect the process")
+        .expect("the process has a ledger row");
+    assert!(process.stopped_at.is_some());
+    assert_eq!(process.exit_code, Some(-1));
+    assert_eq!(
+        process.stop_reason.as_deref(),
+        Some("operator-cancel-late-reclaim")
+    );
 
-    close_after_refused_stop(&mut harness, process_uuid).await;
+    flush_durable(&mut harness, "the STOP of the claimed process").await;
     drop(harness);
     drop(store);
     drop(process_store);
@@ -3671,7 +3701,8 @@ async fn operator_chat_surreal_cleanup_stays_pending_when_the_closure_read_fails
 }
 
 /// A cleanup that was refused several times ends as soon as the reclaimer closes the process. The
-/// teardown is not run again, and each end event exists once.
+/// teardown is not run again, and each end event exists once. The session's own STOP is refused while
+/// the open row names another owner role.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_cleanup_ends_once_after_repeated_refusals() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -3689,8 +3720,34 @@ async fn operator_chat_surreal_cleanup_ends_once_after_repeated_refusals() {
         LateStop::Lost,
     )
     .await;
+    let owner_role = process_store
+        .inspect_ownership_by_process_uuid(&process_scope, process_uuid)
+        .await
+        .expect("inspect the process")
+        .expect("the process has a ledger row")
+        .owner_role;
+    let set_owner_role = |role: String| {
+        let (process_store, process_scope) = (process_store.clone(), process_scope.clone());
+        async move {
+            process_store
+                .test_set_inspection_identity_field(
+                    &process_scope,
+                    process_uuid,
+                    "owner_role",
+                    Some(&role),
+                )
+                .await
+                .expect("set the owner role of the row");
+        }
+    };
+    set_owner_role(format!("{owner_role}-other")).await;
     assert_retry_stays_pending(&store, &harness, instance_id).await;
     assert_retry_stays_pending(&store, &harness, instance_id).await;
+    set_owner_role(owner_role).await;
+    assert_eq!(
+        stored_stop_reason(&process_store, &process_scope, process_uuid).await,
+        (false, Some("kill_succeeded_pending_stop".to_owned()))
+    );
     reclaim_again(&harness, &process_store, &process_scope, process_uuid).await;
     // The second pass finds nothing left to do.
     for _ in 0..2 {
