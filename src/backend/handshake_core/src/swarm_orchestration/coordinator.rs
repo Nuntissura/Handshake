@@ -6696,6 +6696,16 @@ impl SwarmCoordinator {
         }
     }
 
+    /// The longest time that one call of a model may take.
+    pub(crate) fn provider_invocation_timeout(&self) -> Duration {
+        self.inner.config.provider_invocation_timeout
+    }
+
+    /// When the lease of a session ends. `None` when the session is gone.
+    pub(crate) fn session_lease_end(&self, instance_id: ModelInstanceId) -> Option<DateTime<Utc>> {
+        self.inner.registry.lock().expect("registry poisoned").get(&instance_id).map(|handle| handle.lease.expires_at)
+    }
+
     pub fn max_concurrent(&self) -> usize {
         // Reconciles first so a GET after sessions drained reports the cap that
         // is actually in force, not the stale value from request time.

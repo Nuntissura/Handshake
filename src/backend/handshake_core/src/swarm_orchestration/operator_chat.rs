@@ -935,6 +935,9 @@ pub enum OperatorChatError {
     ValidatorDesignationIdsUsed,
     #[error("the operation id belongs to another artifact approval")]
     ArtifactApprovalIdUsed,
+    /// Nothing was started and nothing was stored. `needed` and `available` are seconds or sessions, as `code` says.
+    #[error("no validator runner was started: {code}")]
+    ValidatorRunnerRefused { code: &'static str, needed: Option<u64>, available: Option<u64> },
     #[error("validator association readback failed: {0}")]
     ValidatorAssociationReadback(crate::storage::surreal::resource_authority::ResourceAuthorityError),
     #[error("validator association reservation rejected")]
@@ -2435,6 +2438,31 @@ fn subagent_launch_request(selection: &OperatorChatSelection) -> DexterityLaunch
         truncation_warning_ref: None,
         rejection_reason_refs: vec![],
     }
+}
+
+/// What a person needs beside the three calls: to designate, to start and to ask for the review, and the time in
+/// which the model of the candidate loads. Chosen, not measured.
+#[cfg(feature = "runtime-full")]
+const VALIDATOR_RUNNER_SPARE_TIME: std::time::Duration = std::time::Duration::from_secs(900);
+
+/// How long a validator runner lives. Never longer than the login, and never shorter than `needed`.
+#[cfg(feature = "runtime-full")]
+fn validator_runner_lifetime(
+    needed: std::time::Duration,
+    asked_seconds: Option<u64>,
+    login_left: std::time::Duration,
+) -> Result<std::time::Duration, OperatorChatError> {
+    let asked = asked_seconds.map_or(
+        needed.saturating_add(VALIDATOR_RUNNER_SPARE_TIME), std::time::Duration::from_secs,
+    );
+    for (code, available) in [("lifetime_too_short", asked), ("login_ends_too_early", login_left)] {
+        if available < needed {
+            return Err(OperatorChatError::ValidatorRunnerRefused {
+                code, needed: Some(needed.as_secs()), available: Some(available.as_secs()),
+            });
+        }
+    }
+    Ok(asked.min(login_left))
 }
 
 /// The lane of a validator runner on a run that exists. All facts of the run are those of `run`.
@@ -4274,6 +4302,78 @@ impl OperatorChatLaunchService {
         })).await
     }
 
+    /// Starts the session that shall review the artifact of `run_id`, on that run, and leaves it running: it ends with
+    /// its lifetime, with a cancel, or when its review is over. Only the workspace Owner may start one.
+    ///
+    /// Everything that can be known before is asked before the model is loaded: the reviews and the candidate between
+    /// them need three calls and two sessions.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn launch_validator_runner(
+        &self,
+        mut selection: OperatorChatSelection,
+        scope: &ExactResourceScopeAttribution,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        run_id: &str,
+        lifetime_seconds: Option<u64>,
+    ) -> Result<Value, OperatorChatError> {
+        let refused = |code| OperatorChatError::ValidatorRunnerRefused { code, needed: None, available: None };
+        let store = self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid("a validator runner requires canonical storage".into())
+        })?;
+        bootstrap.surreal.authorize_validator_delegation_parent(
+            &bootstrap.capability_registry, authentication.clone(), scope,
+        ).await.map_err(OperatorChatError::ValidatorAssociationReadback)?;
+        let sessions = self.coordinator.max_concurrent();
+        if sessions < 2 {
+            return Err(OperatorChatError::ValidatorRunnerRefused {
+                code: "too_few_sessions_allowed", needed: Some(2), available: Some(sessions as u64),
+            });
+        }
+        let login_ends_at = crate::storage::surreal::SurrealModelLaneStore::initialize(bootstrap.surreal.clone())
+            .await.map_err(ModelLaneError::from)?
+            .login_ends_at(&scope.authenticated_session_id.to_string()).await.map_err(ModelLaneError::from)?
+            .ok_or_else(|| refused("login_ends_too_early"))?;
+        let needed = self.coordinator.provider_invocation_timeout().saturating_mul(3);
+        let lifetime = validator_runner_lifetime(
+            needed, lifetime_seconds, (login_ends_at - Utc::now()).to_std().unwrap_or_default(),
+        )?;
+        let run = match Box::pin(bootstrap.surreal.read_owner_model_lane_replay(
+            bootstrap, authentication.clone(), &store, run_id,
+        )).await {
+            Ok(replay) => replay.run,
+            Err(ModelLaneError::NotFound(_)) => return Err(refused("run_unknown")),
+            Err(error) => return Err(error.into()),
+        };
+        if run.engine_profile.is_some() {
+            return Err(refused("run_has_an_engine_profile"));
+        }
+        selection.work_packet_id = selection.work_packet_id.or_else(|| run.work_packet_id.clone());
+        selection.micro_task_id = selection.micro_task_id.or_else(|| run.micro_task_id.clone());
+        if run.owner_session != selection.owner_session
+            || run.coordinator_session_id != selection.parent_session_id
+            || run.work_packet_id.as_deref() != Some(selection.work_packet())
+            || run.micro_task_id.as_deref() != Some(selection.micro_task())
+        {
+            return Err(refused("run_of_another_session_or_task"));
+        }
+        let instance = Box::pin(self.prepare_validator_runtime(
+            &selection, scope, bootstrap, authentication, &run, Some(lifetime),
+        )).await?;
+        let registered = self.coordinator.registered_validator_instance(instance)?;
+        let lane_id = self.coordinator.original_operator_chat_launch(&registered, scope)?
+            .launch_contract().map(|launch| launch.lane_id.clone());
+        Ok(json!({
+            "runner": self.validator_runner_runtime_selection(instance)?,
+            "run_id": run.run_id,
+            "lane_id": lane_id,
+            "working_dir": selection.working_dir,
+            "ends_at_utc": self.coordinator.session_lease_end(instance).map(|end| end.to_rfc3339()),
+            "lifetime_seconds": lifetime.as_secs(),
+            "needed_for_start_seconds": needed.as_secs(),
+        }))
+    }
+
     #[cfg(feature = "runtime-full")]
     pub(crate) async fn prepare_designated_validator_runtime(
         &self,
@@ -4282,6 +4382,22 @@ impl OperatorChatLaunchService {
         bootstrap: &crate::AccountBootstrapState,
         authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         candidate_run: &ModelLaneRunRecord,
+    ) -> Result<super::ModelInstanceId, OperatorChatError> {
+        self.prepare_validator_runtime(
+            selection, request_scope, bootstrap, authentication, candidate_run, None,
+        ).await
+    }
+
+    /// Without `lifetime` the session has the default lease of the coordinator.
+    #[cfg(feature = "runtime-full")]
+    async fn prepare_validator_runtime(
+        &self,
+        selection: &OperatorChatSelection,
+        request_scope: &ExactResourceScopeAttribution,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        candidate_run: &ModelLaneRunRecord,
+        lifetime: Option<std::time::Duration>,
     ) -> Result<super::ModelInstanceId, OperatorChatError> {
         let denied = || OperatorChatError::Invalid("validator runtime preparation authority unavailable".into());
         let store = self.coordinator.model_lane_store().ok_or_else(denied)?;
@@ -4322,6 +4438,8 @@ impl OperatorChatLaunchService {
                 external_id: request_scope.workspace_id.to_string(),
             }, async {
         let mut request = self.build_spawn_request(selection)?;
+        // Before the original launch is captured: the captured request must equal the one that starts.
+        request.time_box = lifetime;
         let contract = request.dexterity_launch.as_mut().ok_or_else(denied)?;
         contract.run_id = candidate_run.run_id.clone();
         contract.trace_id = candidate_run.trace_id.clone();

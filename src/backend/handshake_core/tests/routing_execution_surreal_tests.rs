@@ -4113,6 +4113,104 @@ mod stage_launch {
         ModelCatalog::from_registry(Arc::new(registry))
     }
 
+    /// The Owner starts a validator runner that lives long enough for both reviews and the candidate. A request that is
+    /// not exactly that starts nothing, and a spawned agent may not start one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_validator_runner_starts_on_its_run_for_the_owner_only() {
+        use handshake_core::storage::{ModelSession, ModelSessionState as StoredSessionState};
+        use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
+
+        let launch = StageLaunch::create("validator-runner", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let owner = &launch.seeded.authority;
+        let run = &launch.plan.run;
+        let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
+        for (session_id, parent, depth) in [(&run.coordinator_session_id, None, 0),
+            (&run.owner_session, Some(run.coordinator_session_id.clone()), 1)] {
+            registry.upsert_session(ModelSession {
+                engine_profile_binding: None, session_id: session_id.clone(), parent_session_id: parent, spawn_depth: depth,
+                state: StoredSessionState::Active, model_id: "operator-chat-test-model".into(), backend: "embedded".into(),
+                parameter_class: "standard".into(), role: "CODER".into(), wp_id: Some(WP_ID.into()),
+                mt_id: Some(MT_ID.into()), work_profile_id: None, execution_mode: "delegated".into(),
+                memory_policy: "SESSION_SCOPED".into(), consent_receipt_id: None, capability_grants: Vec::new(),
+                capability_token_ids: None, job_id: None, checkpoint_artifact_id: None, last_checkpoint_at: None,
+                checkpoint_count: 0, merge_back_artifact: None, agent: None, purpose: None, close_reason: None,
+                closed_by_actor: None, closed_at: None, created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(),
+            }).await;
+        }
+        let route = |login: &AuthenticatedModelLaneFixture, service: &Arc<OperatorChatLaunchService>| {
+            let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(login.storage.clone()));
+            operator_chat::scoped_routes(operator_chat::OperatorChatState::production()
+                .with_account_bootstrap(AccountBootstrapState::new(database, login.storage.clone(), login.capabilities.clone()))
+                .with_catalog(launch.catalog.clone()).with_session_registry(registry.clone())
+                .with_launch_service(service.clone()))
+                .layer(Extension(ProductLocalResourceScope::from_exact(login.identity.exact.clone())
+                    .expect("mount the exact scope of the login")))
+                .layer(Extension(login.lifecycle.clone()))
+        };
+        let request = json!({
+            "lane_kind": "local", "model_id": launch.plan.model_id, "working_dir": launch.checkout.path(),
+            "prompt": "Wait for the review.", "owner_session_id": run.owner_session,
+            "validator_runner": { "run_id": run.run_id },
+        });
+        let send = |router: &Router, login: &AuthenticatedModelLaneFixture, body: &Value| {
+            let request = Request::post("/operator-chat/launch")
+                .header("content-type", "application/json")
+                .header("x-hsk-session-token", &login.identity.session_token)
+                .header("x-hsk-channel-binding-token", &launch.channel.token)
+                .body(Body::from(body.to_string())).expect("launch request");
+            let router = router.clone();
+            async move {
+                let response = Box::pin(router.oneshot(request)).await.expect("dispatch the mounted launch route");
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 1024 * 1024).await.expect("bounded launch response");
+                (status, serde_json::from_slice::<Value>(&body).unwrap_or_default())
+            }
+        };
+
+        let agent = owner.agent("runner-agent").await.expect("a spawned agent");
+        owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
+            &[ResourceAction::Create, ResourceAction::Read]).await.expect("let the agent read and create");
+        let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(agent.storage.clone()));
+        let agent_app = StageLaunch::mount(&agent,
+            AccountBootstrapState::new(database, agent.storage.clone(), agent.capabilities.clone()), &agent.store(),
+            &launch.catalog, LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(),
+                end: End::AtOnce, probe: launch.probe.clone() });
+        assert_eq!(send(&route(&agent, &agent_app.1), &agent, &request).await,
+            (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
+        drop(agent_app);
+
+        let app = route(owner, &launch.service);
+        let with = |field: &str, value: Value| {
+            let mut body = request.clone();
+            body[field] = value;
+            body
+        };
+        let mut misspelt = request.clone();
+        misspelt["validator_runer"] = misspelt.as_object_mut().expect("the body").remove("validator_runner").expect("the field");
+        for body in [misspelt, with("validator_runner", Value::Null)] {
+            assert_eq!(send(&app, owner, &body).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        }
+        let refused = |code: &str, needed: Value, available: Value| (StatusCode::CONFLICT, json!({
+            "error": "validator_runner_refused", "code": code, "needed": needed, "available": available }));
+        assert_eq!(send(&app, owner, &with("lane_kind", "cloud".into())).await,
+            refused("no_consent_covers_the_review_texts", Value::Null, Value::Null));
+        assert_eq!(send(&app, owner, &with("validator_runner", json!({ "run_id": run.run_id, "lifetime_seconds": 899 }))).await,
+            refused("lifetime_too_short", 900.into(), 899.into()));
+        assert!(launch.probe.instances.lock().expect("instance probe").is_empty(), "nothing was started");
+
+        let (status, started) = send(&app, owner, &request).await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        let instances = launch.probe.instances.lock().expect("instance probe").clone();
+        let [instance] = instances.as_slice() else { panic!("one session: {instances:?}") };
+        assert_eq!(started["runner"]["instance_ref"], json!(instance.to_string()));
+        assert_eq!(launch.coordinator.session_state(*instance), Some(ModelSessionState::Ready), "it waits for its review");
+        assert_eq!((&started["run_id"], &started["lifetime_seconds"]), (&json!(run.run_id), &json!(1_800)));
+        let ends_at = chrono::DateTime::parse_from_rfc3339(started["ends_at_utc"].as_str().expect("the end")).expect("a time");
+        assert!((ends_at.to_utc() - chrono::Utc::now()).num_seconds() > 1_700, "{started}");
+        drop(app); drop(agent);
+        launch.finish().await;
+    }
+
     /// What `POST /operator-chat/artifact-approval` answers to `login` on `router`.
     async fn approve_artifact(launch: &StageLaunch, router: &Router, login: &AuthenticatedModelLaneFixture,
         request: &Value) -> (StatusCode, Value) {

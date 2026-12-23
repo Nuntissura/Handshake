@@ -1467,6 +1467,12 @@ struct RoleEvidenceLookupBindings {
 
 #[cfg(feature = "runtime-full")]
 #[derive(SurrealValue)]
+struct LoginBindings {
+    session_id: String,
+}
+
+#[cfg(feature = "runtime-full")]
+#[derive(SurrealValue)]
 struct DesignationIdBindings {
     operation_id: String,
     action_id: String,
@@ -9192,6 +9198,15 @@ COMMIT TRANSACTION;
             subject: input.subject.clone(), expected: input.expected.clone(), retention: input.retention.clone(),
         }).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "invalid Owner designation binding" })?;
         Ok(())
+    }
+
+    /// When the signed-in session `session_id` ends. `None` when there is no such session.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn login_ends_at(&self, session_id: &str) -> Result<Option<DateTime<Utc>>, SurrealStorageError> {
+        ModelLaneQuery::Storage(&self.storage).query_first::<DateTime<Utc>, _>(
+            "SELECT VALUE expires_at FROM type::record('authenticated_sessions', $session_id) WHERE revoked_at = NONE;",
+            LoginBindings { session_id: session_id.to_owned() },
+        ).await
     }
 
     /// Whether this login already stored another designation, or its producer association, under an id of `input`.

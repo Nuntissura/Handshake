@@ -53,9 +53,62 @@ use crate::workflows::{SessionRegistry, SessionSchedulerConfig};
 
 type ApiError = (StatusCode, Json<Value>);
 #[derive(Deserialize)]
+#[serde(from = "OperatorChatLaunchBody")]
 struct ScopedOperatorChatLaunchRequest {
-    #[serde(flatten)] request: OperatorChatLaunchRequest,
+    request: OperatorChatLaunchRequest,
+    local_execution_revisions: Option<(i64, i64)>,
+    validator_runner: Option<ValidatorRunnerLaunch>,
+}
+
+/// The fields of [`OperatorChatLaunchRequest`] and of the route. An unknown field is refused, because a misspelt
+/// `validator_runner` would start an ordinary session; serde cannot do that together with `flatten`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OperatorChatLaunchBody {
+    #[serde(default)] engine_profile: Option<crate::model_runtime::EngineProfileSnapshotV1>,
+    lane_kind: OperatorChatLaneKind,
+    model_id: String,
+    #[serde(default)] cloud_provider: Option<String>,
+    #[serde(default)] cli_provider: Option<String>,
+    working_dir: String,
+    #[serde(default)] worktree_id: Option<String>,
+    prompt: String,
+    owner_session_id: String,
+    #[serde(default)] work_packet_id: Option<String>,
+    #[serde(default)] micro_task_id: Option<String>,
     #[serde(default)] local_execution_revisions: Option<(i64, i64)>,
+    #[serde(default, deserialize_with = "given")] validator_runner: Option<ValidatorRunnerLaunch>,
+}
+
+/// Starts the session as the validator runner of the run `run_id`, not as a chat.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+struct ValidatorRunnerLaunch {
+    run_id: String,
+    #[serde(default)] lifetime_seconds: Option<u64>,
+}
+
+impl From<OperatorChatLaunchBody> for ScopedOperatorChatLaunchRequest {
+    fn from(body: OperatorChatLaunchBody) -> Self {
+        Self {
+            request: OperatorChatLaunchRequest {
+                engine_profile: body.engine_profile,
+                lane_kind: body.lane_kind,
+                model_id: body.model_id,
+                cloud_provider: body.cloud_provider,
+                cli_provider: body.cli_provider,
+                working_dir: body.working_dir,
+                worktree_id: body.worktree_id,
+                prompt: body.prompt,
+                owner_session_id: body.owner_session_id,
+                work_packet_id: body.work_packet_id,
+                micro_task_id: body.micro_task_id,
+            },
+            local_execution_revisions: body.local_execution_revisions,
+            validator_runner: body.validator_runner,
+        }
+    }
 }
 
 /// Dedicated router state for the operator chat/launch surface.
@@ -537,8 +590,12 @@ async fn scoped_launch_session(
         let authentication = crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
             session.session_token, session.channel_binding_hash,
         );
+        let Json(mut input) = request;
+        if let Some(runner) = input.validator_runner.take() {
+            return launch_validator_runner(&state, input, runner, scope.exact(), &bootstrap, authentication).await;
+        }
         launch_session_for_scope(
-            state, request, Some(scope.exact()),
+            state, Json(input), Some(scope.exact()),
             Some((bootstrap, authentication, caller.record_user_scope)),
         ).await
     }
@@ -1419,6 +1476,57 @@ async fn model_session_is_readable(
     }
 }
 
+/// The branch of the launch route for a validator runner. A chat with a local model needs an engine profile; a runner
+/// must not have one, because it joins a run without a profile.
+#[cfg(feature = "runtime-full")]
+async fn launch_validator_runner(
+    state: &OperatorChatState,
+    input: ScopedOperatorChatLaunchRequest,
+    runner: ValidatorRunnerLaunch,
+    scope: &ExactResourceScopeAttribution,
+    bootstrap: &crate::AccountBootstrapState,
+    authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+) -> Result<Json<Value>, ApiError> {
+    let refused = |code| launch_api_error(
+        OperatorChatError::ValidatorRunnerRefused { code, needed: None, available: None },
+    );
+    let service = routing_service(state)?;
+    let request = input.request;
+    if request.engine_profile.is_some() || input.local_execution_revisions.is_some() {
+        return Err(refused("runner_takes_no_engine_profile"));
+    }
+    match request.lane_kind {
+        OperatorChatLaneKind::Local | OperatorChatLaneKind::Cli => {}
+        // The consent of such a session covers the text of its launch, not the texts that it is to review.
+        OperatorChatLaneKind::Cloud => return Err(refused("no_consent_covers_the_review_texts")),
+        OperatorChatLaneKind::Subagent => return Err(refused("runner_needs_a_model")),
+    }
+    let inventory = enumerate_inventory(state).await;
+    validate_launch_request_against_inventory(&request, &inventory).map_err(|code| (
+        StatusCode::CONFLICT,
+        Json(json!({"error": "model_selection_unavailable", "code": code})),
+    ))?;
+    if request.lane_kind == OperatorChatLaneKind::Local
+        && inventory.local.iter().any(|row| row.model_id == request.model_id && row.runtime_binding == "genie_x")
+    {
+        return Err(refused("model_needs_an_engine_profile"));
+    }
+    let lineage = resolve_operator_chat_lineage(&state.session_registry, &request.owner_session_id)
+        .await
+        .map_err(|code| (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_owner_session", "code": code})),
+        ))?;
+    let selection = request.into_governed_selection(lineage.owner_session_id, lineage.parent_session_id);
+    // Type-erased, because the nested futures are too deep for the compiler to prove `Send`.
+    let launch: std::pin::Pin<Box<
+        dyn std::future::Future<Output = Result<Value, OperatorChatError>> + Send + '_,
+    >> = Box::pin(service.launch_validator_runner(
+        selection, scope, bootstrap, authentication, &runner.run_id, runner.lifetime_seconds,
+    ));
+    launch.await.map(Json).map_err(designation_api_error)
+}
+
 async fn launch_session_for_scope(
     State(state): State<OperatorChatState>,
     Json(input): Json<ScopedOperatorChatLaunchRequest>,
@@ -1430,6 +1538,10 @@ async fn launch_session_for_scope(
         crate::storage::surreal::resource_authority::RecordUserScope,
     )>,
 ) -> Result<Json<Value>, ApiError> {
+    // Only the scoped route starts a validator runner, and it has taken the field out.
+    if input.validator_runner.is_some() {
+        return Err((StatusCode::FORBIDDEN, Json(json!({"error": "resource_scope_unavailable"}))));
+    }
     let request = input.request;
     let local_execution_revisions = input.local_execution_revisions;
     let Some(service) = state.launch_service.clone() else {
@@ -1625,6 +1737,12 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
         OperatorChatError::ValidatorDesignationIdsUsed => (
             StatusCode::CONFLICT,
             Json(json!({"error": "validator_designation_ids_used"})),
+        ),
+        OperatorChatError::ValidatorRunnerRefused { code, needed, available } => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "validator_runner_refused", "code": code, "needed": needed, "available": available,
+            })),
         ),
         OperatorChatError::ArtifactApprovalIdUsed => (
             StatusCode::CONFLICT,
