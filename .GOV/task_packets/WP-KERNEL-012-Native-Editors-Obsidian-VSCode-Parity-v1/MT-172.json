@@ -60986,5 +60986,26 @@
       "fill failstate_code, reason_ref and recovery_hint_ref"
     ],
     "table_steps_a_rule_refuses": "40 samples, main statement holds in all; six actor labels wrong, results right"
+  },
+  "host_lead_20261223_review_a6b0_of_design_101_v2": {
+    "recorded_at_utc": "2026-12-23T11:38:19.273962+00:00",
+    "verdict": "NOT READY as a whole; part a can go on",
+    "second_reviewer_open": "a7712e22ec5e7484e",
+    "blocking": [
+      "after a restart of the backend alone a registered watcher can never be attached again",
+      "with the owner columns filled, the periodic clean-up would end the watcher or close its row about 30 s after an app crash; the exclusion belongs into the same patch",
+      "a new version of the watcher schema stops every existing database without an upgrade branch"
+    ],
+    "decisions": {
+      "limit_of_30_s_in_part_a": "left out; the contract fixes min(statement timeout, 300 s), taken once",
+      "work_profile": "not the profile selected at registration; the selection that was valid at the start time of the watcher, read from preference_change_receipts, refused when there was none; my reading of spec 4.3.7.1 and ADOPT-021/034, to be judged by the final validator",
+      "legacy_start_answer": "stays as the approved MT-175 contract says; no 400",
+      "draft_S1_old_grant": "left out until the Operator has answered"
+    },
+    "open": [
+      "no screen of the native app writes a work profile, so registration would be refused for a normal user",
+      "nobody is named who supplies HANDSHAKE_WATCHER_ADMISSION_INSTALLER_*, and nothing in the native app starts the backend program",
+      "a yes of the Operator also needs a new spec clause: ADOPT-015, 017 and 020 forbid a new grant for an existing custodian"
+    ]
   }
 }
