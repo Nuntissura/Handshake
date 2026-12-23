@@ -42703,5 +42703,24 @@
       "cloud_official_cli_bridge_tests": "not affected: by a672583d the four MT-172 commits change test code and two fixture programs only; no run was found",
       "kernel_crdt_snapshot_surreal_tests, two other tests": "reuse: by a672583d green in M/r07/batch-11/runs/crdts"
     }
+  },
+  "host_lead_20261223_patch_30_v2_received": {
+    "recorded_at_utc": "2026-12-23T00:11:30.942754+00:00",
+    "refines": "host_lead_20261223_patch_30_first_version",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/30-v2-restart-tests-and-stale-head.patch",
+      "sha256": "7cf50a890594623da156effcf3000f3978eca1a5ca17df60e2f15f44c1c93e97",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "tree": "4aac7db834df0ea8dbac446eaee361ca1ab92bc5"
+    },
+    "tree_with_patch_29": "d169f8ce0567400acfa7fac4fa9ff05223925575",
+    "first_version": "moved to r52/patches/dropped",
+    "content": "Both decisions applied; signed-in read of the four receipts added. Tests only, four files.",
+    "limits": [
+      "false red of the boot-bound case on a machine too slow to reach the kill in 10 s: no run beside other load",
+      "payload content of the receipts is read as store owner only, because the navigation read refuses it",
+      "creation over HTTP, logout route and recorder wiring of the old CRDT test stay unproven"
+    ],
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
