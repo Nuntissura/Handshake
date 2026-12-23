@@ -55271,5 +55271,31 @@
     "script_sha256": "2850c1f1a4657b777150a4dbccce6d02998817bbe4fd05cf715678d9345f8202",
     "input_sha256": "983acb6cb68f7eb1d50170ae5636f1040e2280c20ce2493e64f6c92af2ff90ba",
     "state": "NOT RELEASED, waits for the end of compile check 5"
+  },
+  "host_lead_20261223_review_175_change": {
+    "recorded_at_utc": "2026-12-23T07:46:37.004200+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "patch_sha256_prefix": "e78603ca",
+    "verdict": "CHANGE",
+    "finding": "fn::wp012_model_lane_navigation_document_read is called with 26 arguments and takes 11; navigation of the artifact of a CRDT handoff would fail",
+    "otherwise": "no wider permission for a wrong reader found, nesting not measured",
+    "ordered": [
+      "175-v2",
+      "a script that counts the arguments of every fn:: call as a standing check",
+      "probe 14 reaches that line"
+    ]
+  },
+  "host_lead_20261223_patch_81a_v3": {
+    "recorded_at_utc": "2026-12-23T07:46:37.004200+00:00",
+    "author": "af7b957f013b5deab",
+    "sha256": "131b40e805be5fa36b23718f23dc77d4c574425208a269122be4e2b659dc016e",
+    "base_tree": "3ab64cbad9848c675bb558dd03342509c686a96e",
+    "tree": "1d660db9de4b1b43c89c2ce2abb066d16dcc5c15",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a37e1919321a7c901"
+    ],
+    "order": "after 166-v2 and 173",
+    "list_draft_11": "still calls the GenieX question open; corrected in draft-12"
   }
 }
