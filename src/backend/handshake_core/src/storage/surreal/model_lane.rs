@@ -13573,6 +13573,15 @@ LET $ledger = CREATE type::record('kernel_event_ledger', $transition.event_id) C
 UPDATE type::record('model_lane_profile_admission_state', $state_record)
     SET generation = $expected_generation + 1, status = $next_status, receipt_id = type::record('kernel_event_ledger', $transition.event_id)
     WHERE generation = $expected_generation AND status = $expected_status RETURN generation;
+LET $stored_transition = CREATE type::record('model_lane_authority', $transition.record_id) CONTENT {
+    record_kind: $transition.record_kind, aggregate_id: $transition.aggregate_id, run_id: $transition.run_id,
+    idempotency_key: $transition.idempotency_key, record_json: $transition.record_json, search_terms: $transition.search_terms,
+    event_id: $transition.event_id, event_ledger_event_id: type::record('kernel_event_ledger', $transition.event_id),
+    event_seq: $ledger[0].event_sequence, event_stream_version: 1, transaction_seq: $ledger[0].event_sequence,
+    owner_account_id: $transition.owner_account_id, actor_principal_id: $transition.actor_principal_id,
+    authenticated_session_id: $transition.authenticated_session_id, access_space_id: $transition.access_space_id, workspace_id: $transition.workspace_id
+};
+IF array::len($stored_transition) != 1 { THROW 'PROFILE_ADMISSION_TRANSITION_ROW_REFUSED'; };
 "#;
 
 #[cfg(test)]

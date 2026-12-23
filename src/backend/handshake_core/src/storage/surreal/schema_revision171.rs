@@ -5609,6 +5609,40 @@ THEN {
     };
 };"#),
     ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_engine_profile_row(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_engine_profile_row($row: object, $write: bool) {
+    LET $event = $row.receipt_id;
+    RETURN fn::wp012_engine_profile_current_owner($row.owner_account_id,
+        $row.actor_principal_id, $row.access_space_id, record::id($row.workspace_id), false)
+        AND $event != NONE AND $event.event_type = 'ENGINE_PROFILE_MUTATION_RECORDED'
+        AND $event.source_component = 'engine_profiles'
+        AND $event.aggregate_type = 'engine_profile_registry'
+        AND $event.aggregate_id = record::id($row.id)
+        AND $event.owner_account_id = $row.owner_account_id
+        AND $event.actor_principal_id = $row.actor_principal_id
+        AND $event.authenticated_session_id = $row.authenticated_session_id
+        AND $event.access_space_id = $row.access_space_id
+        AND $event.workspace_id = record::id($row.workspace_id)
+        AND $event.payload.owner_account_id = $row.owner_account_id
+        AND $event.payload.actor_principal_id = $row.actor_principal_id
+        AND $event.payload.authenticated_session_id = $row.authenticated_session_id
+        AND $event.payload.access_space_id = $row.access_space_id
+        AND $event.payload.workspace_id = record::id($row.workspace_id)
+        AND $event.payload.after = $row.data
+        AND crypto::sha256(encoding::json::encode($event.payload)) = $event.payload_hash
+        AND fn::wp012_engine_profile_ledger_read($event)
+        AND IF $write {
+            $row.authenticated_session_id = record::id($auth.id)
+            AND $event.authority_session_id = $auth.id
+            AND fn::mt109_ledger_access($event.authority_resource_id, $event.authority_session_id,
+                $event.authority_capability_id, $event.authority_action)
+            AND fn::mt109_has_workspace_access(record::id($row.workspace_id), 'update', 'fs.write')
+        } ELSE {
+            fn::mt109_has_workspace_access(record::id($row.workspace_id), 'read', 'fs.read')
+        };
+};"#),
+    ),
 ];
 
 // DX-172-FN-ISOLATED-VARS-01: the cloud module state table permission passes explicit binding parameters.

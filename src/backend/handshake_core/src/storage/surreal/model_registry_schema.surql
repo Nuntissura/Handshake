@@ -387,7 +387,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_engine_profile_row($row: object, $write: boo
         AND $event.payload.workspace_id = record::id($row.workspace_id)
         AND $event.payload.after = $row.data
         AND crypto::sha256(encoding::json::encode($event.payload)) = $event.payload_hash
-        AND fn::wp012_engine_profile_ledger_read($event)
+        AND fn::wp012_engine_profile_ledger_read($event.*)
         AND IF $write {
             $row.authenticated_session_id = record::id($auth.id)
             AND $event.authority_session_id = $auth.id

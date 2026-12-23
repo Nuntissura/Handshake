@@ -2575,8 +2575,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
                 AND (!$write OR fn::wp012_profile_admission_origin_piece($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id));
         };
         IF !$write { RETURN $row.record_kind IN ['run', 'launch_admission', 'selection_audit', 'launch_admission_transition', 'lane']; };
-        RETURN $row.record_kind = 'launch_admission_transition'
-            AND record::tb($row.id) = 'kernel_event_ledger' AND fn::wp012_profile_admission_transition_record($row, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+        IF $row.record_kind != 'launch_admission_transition' { RETURN false; };
+        IF record::tb($row.id) = 'kernel_event_ledger' { RETURN fn::wp012_profile_admission_transition_record($row, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
+        -- The authority row of a transition follows its receipt and the state that this receipt moved, in one transaction.
+        IF record::tb($row.id) != 'model_lane_authority'
+            OR !fn::wp012_profile_admission_transition_record($row, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+        LET $transition = encoding::json::decode($row.record_json);
+        LET $state_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'launch_admission', $transition.run_id,
+            $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
+        LET $states = SELECT * FROM type::record('model_lane_profile_admission_state', $state_key);
+        RETURN array::len($states) = 1 AND $states[0].receipt_id = $row.event_ledger_event_id
+            AND $states[0].generation = $transition.after.generation AND $states[0].status = $transition.after.status
+            AND $row.idempotency_key = $row.aggregate_id AND array::len($row.search_terms) = 0;
     };
     IF $wp012_original_purpose = 'navigation_read' {
         IF $write OR $navigation_selection = NONE OR !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
@@ -2606,7 +2616,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
             AND !fn::wp012_profile_checkpoint_runtime($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
         IF $write {
             RETURN $row.record_kind = 'recovery_event'
-                AND ($body.lane_id = NONE OR fn::wp012_context_coordination_fence($row, 'lane', $body.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences));
+                AND ($body.lane_id = NONE OR $body.lane_id = NULL OR fn::wp012_context_coordination_fence($row, 'lane', $body.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences));
         };
         RETURN $row.record_kind IN ['run', 'lane', 'message', 'context_artifact',
             'recovery_checkpoint', 'recovery_event', 'lease', 'mt_runtime_status', 'launch_admission_transition'];
@@ -2929,6 +2939,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_record($row: object, $
     LET $scope = $binding.original_scope;
     LET $record = encoding::json::decode($binding.record_json);
     LET $ledger = $row.event_ledger_event_id;
+    LET $ledger_row = $ledger.*;
     RETURN $row.record_kind = 'producer_association' AND record::id($row.id) = $binding.record_id
         AND $row.aggregate_id = $binding.operation_id AND $row.idempotency_key = $record.association.idempotency_key
         AND $row.run_id = $record.run_id AND $row.record_json = $binding.record_json
@@ -2936,7 +2947,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_validator_association_record($row: object, $
         AND $row.authenticated_session_id = $scope.authenticated_session_id
         AND $row.access_space_id = $scope.access_space_id AND $row.workspace_id = $scope.workspace_id
         AND $row.event_id = $binding.event_id AND $ledger = type::record('kernel_event_ledger', $binding.event_id)
-        AND fn::wp012_validator_association_ledger($ledger, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association)
+        AND $ledger_row != NONE AND fn::wp012_validator_association_ledger($ledger_row, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_validator_association)
         AND $row.event_seq = $ledger.event_sequence AND $row.transaction_seq = $row.event_seq
         AND $row.event_stream_version = 1;
 };
@@ -3837,7 +3848,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: ob
         OR $record.transition_id != string::concat($origin.run_id, ':', <string>$record.after.generation) { RETURN false; };
     IF !$write { RETURN true; };
     IF $wp012_original_purpose = 'profile_admission_finalization'
-        AND ($record.after.status NOT IN ['expired', 'cancelled', 'failed'] OR $record.attached_lane_event_id != NONE) { RETURN false; };
+        AND ($record.after.status NOT IN ['expired', 'cancelled', 'failed'] OR ($record.attached_lane_event_id != NONE AND $record.attached_lane_event_id != NULL)) { RETURN false; };
     LET $states = SELECT * FROM type::record('model_lane_profile_admission_state', $origin_key);
     IF array::len($states) != 1 OR $states[0].generation != $record.before.generation
         OR $states[0].status != $record.before.status { RETURN false; };
@@ -3861,14 +3872,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: ob
         IF array::len($lanes) != 1 OR !fn::wp012_model_lane_source_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
         LET $lane = encoding::json::decode($lanes[0].record_json);
         RETURN $lane.run_id = $origin.run_id AND $lane.model_session_id = $origin.model_session_id
-            AND $lane.engine_profile = $origin.engine_profile AND $lane.process_ownership_ref != NONE
-            AND $lane.no_os_process_reason_ref = NONE AND $record.attached_lane_event_id = $lanes[0].event_id;
+            AND $lane.engine_profile = $origin.engine_profile
+            AND $lane.process_ownership_ref != NONE AND $lane.process_ownership_ref != NULL
+            AND ($lane.no_os_process_reason_ref = NONE OR $lane.no_os_process_reason_ref = NULL)
+            AND $record.attached_lane_event_id = $lanes[0].event_id;
     };
     RETURN true;
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_state_access($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
-    LET $origin = $row.origin_id;
+    LET $origin = $row.origin_id.*;
     IF $origin = NONE OR $origin.record_kind != 'launch_admission'
         OR record::id($row.id) != record::id($origin.id)
         OR !fn::wp012_model_lane_original_operation($origin, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
@@ -3891,7 +3904,7 @@ DEFINE EVENT OVERWRITE profile_admission_state_preimage_guard ON TABLE model_lan
             IF $wp012_original_purpose != 'profile_admission_create' OR $after.generation != 1 OR $after.status != 'staged'
                 OR $after.receipt_id != $after.origin_id.event_ledger_event_id { THROW 'PROFILE_ADMISSION_INITIAL_STATE_INVALID'; };
         } ELSE {
-            LET $receipt = $after.receipt_id;
+            LET $receipt = $after.receipt_id.*;
             LET $record = encoding::json::decode($receipt.payload.event_payload_json).record;
             IF $wp012_original_purpose NOT IN ['profile_admission_transition', 'profile_admission_finalization'] OR $before.origin_id != $after.origin_id
                 OR $before.generation >= 9223372036854775807 OR $after.generation != $before.generation + 1
@@ -3926,8 +3939,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_checkpoint_runtime($row: object, $wp
     IF array::len($lanes) != 1 OR !fn::wp012_model_lane_canonical_record_identity($lanes[0], $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     LET $lane = encoding::json::decode($lanes[0].record_json);
     RETURN $lane.run_id = $run.run_id AND $lane.engine_profile = $run.engine_profile
-        AND $lane.process_ownership_ref != NONE AND string::trim($lane.process_ownership_ref) != ''
-        AND $lane.no_os_process_reason_ref = NONE
+        AND $lane.process_ownership_ref != NONE AND $lane.process_ownership_ref != NULL
+        AND string::trim($lane.process_ownership_ref) != ''
+        AND ($lane.no_os_process_reason_ref = NONE OR $lane.no_os_process_reason_ref = NULL)
         AND $transition.attached_lane_event_id = $lanes[0].event_id
         AND $lane.locus_binding.model_session_id = $run.locus_binding.model_session_id;
 };
