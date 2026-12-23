@@ -23,24 +23,34 @@ const SETTINGS_SHAPE_ERROR: &str =
     "workspace settings_state must match hsk.workspace_settings_state@1 shape";
 const KEYBINDING_ACTION_IDS: [&str; 2] = ["app.quick_switcher.open", "app.command_palette.open"];
 
-const READ_EXACT_SCOPE: &str = "\
+/// The newest settings of this person in this account, access space and workspace, from whichever login. Each row
+/// still has to agree with its own receipt. The select rule of the table leaves out the login in the same way; the
+/// header of the schema file still says five dimensions, because the restore to revision 171 compares its text.
+const READ_NEWEST: &str = "\
 SELECT workspace_id, settings_state, generation, updated_at, record::id(event_ledger_event_id) AS event_ledger_event_id \
 FROM workspace_settings_authority \
 WHERE owner_account_id = $owner_account_id \
   AND actor_principal_id = $actor_principal_id \
-  AND authenticated_session_id = $authenticated_session_id \
   AND access_space_id = $access_space_id \
   AND workspace_id = $workspace_id \
   AND storage_authority = 'embedded_surrealdb' \
   AND event_ledger_event_id.owner_account_id = $owner_account_id \
   AND event_ledger_event_id.actor_principal_id = $actor_principal_id \
-  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id \
+  AND event_ledger_event_id.authenticated_session_id = authenticated_session_id \
   AND event_ledger_event_id.access_space_id = $access_space_id \
   AND event_ledger_event_id.workspace_id = $workspace_id \
   AND event_ledger_event_id.aggregate_type = 'workspace_settings_state' \
   AND event_ledger_event_id.event_type = 'KNOWLEDGE_WORKSPACE_SETTINGS_STATE_RECORDED' \
-LIMIT 2;";
+ORDER BY updated_at DESC, generation DESC LIMIT 1;";
 
+/// Writes only the row of the present login. The generation continues from the newest row that [`READ_NEWEST`] gives,
+/// so a save that expects an older one is stale, whichever login wrote in between.
+///
+/// Two logins write two different rows, which the engine would commit side by side. Both also create the receipt, and
+/// its record id names the person, the workspace and the new generation but not the login. So of two saves at the same
+/// moment one fails with a commit conflict, runs again and then reads the generation of the other.
+///
+/// `updated_at` never falls behind the newest row. Otherwise a clock that was set back would hide the newest settings.
 const WRITE_EXACT_SCOPE: &str = r#"
 BEGIN TRANSACTION;
 LET $current = (
@@ -84,13 +94,32 @@ IF array::len($current) > 1 OR array::len($prior) > 1 {
     };
     RETURN { outcome: 'already_applied', actual_generation: IF array::len($current) = 0 { 0 } ELSE { $current[0].generation }, record: IF array::len($current) = 0 { NONE } ELSE { $current[0] } };
 } ELSE {
-    LET $actual_generation = IF array::len($current) = 0 { 0 } ELSE { $current[0].generation };
+    LET $newest = (
+        SELECT generation, updated_at FROM workspace_settings_authority
+        WHERE owner_account_id = $owner_account_id
+          AND actor_principal_id = $actor_principal_id
+          AND access_space_id = $access_space_id
+          AND workspace_id = $workspace_id
+          AND storage_authority = 'embedded_surrealdb'
+          AND event_ledger_event_id.owner_account_id = $owner_account_id
+          AND event_ledger_event_id.actor_principal_id = $actor_principal_id
+          AND event_ledger_event_id.authenticated_session_id = authenticated_session_id
+          AND event_ledger_event_id.access_space_id = $access_space_id
+          AND event_ledger_event_id.workspace_id = $workspace_id
+          AND event_ledger_event_id.aggregate_type = 'workspace_settings_state'
+          AND event_ledger_event_id.event_type = 'KNOWLEDGE_WORKSPACE_SETTINGS_STATE_RECORDED'
+        ORDER BY updated_at DESC, generation DESC LIMIT 1
+    );
+    LET $actual_generation = IF array::len($newest) = 0 { 0 } ELSE { $newest[0].generation };
     IF $expected_generation >= 0 AND $expected_generation != $actual_generation {
         RETURN { outcome: 'stale', actual_generation: $actual_generation, record: NONE };
     };
     LET $next_generation = $actual_generation + 1;
+    LET $event_record_id = string::concat($receipt_prefix, '-', type::string($next_generation));
+    LET $now = time::now();
+    LET $updated_at = IF array::len($newest) = 1 AND $newest[0].updated_at >= $now { $newest[0].updated_at + 1ns } ELSE { $now };
     LET $ledger = CREATE type::record('kernel_event_ledger', $event_record_id) CONTENT {
-        event_id: $event_id,
+        event_id: $event_record_id,
         event_version: 'kernel_event_v1',
         kernel_task_run_id: $kernel_task_run_id,
         session_run_id: $authenticated_session_id,
@@ -132,7 +161,7 @@ IF array::len($current) > 1 OR array::len($prior) > 1 {
             workspace_id: $workspace_id,
             settings_state: $settings_state,
             generation: $next_generation,
-            updated_at: time::now(),
+            updated_at: $updated_at,
             event_ledger_event_id: type::record('kernel_event_ledger', $event_record_id),
             storage_authority: 'embedded_surrealdb'
         }
@@ -145,7 +174,7 @@ IF array::len($current) > 1 OR array::len($prior) > 1 {
             workspace_id: $workspace_id,
             settings_state: $settings_state,
             generation: $next_generation,
-            updated_at: time::now(),
+            updated_at: $updated_at,
             event_ledger_event_id: type::record('kernel_event_ledger', $event_record_id),
             storage_authority: 'embedded_surrealdb'
         }
@@ -229,11 +258,10 @@ struct ScopeBindings {
     workspace_id: String,
 }
 
-#[derive(Debug, SurrealValue)]
+#[derive(Clone, Debug, SurrealValue)]
 struct WriteBindings {
     record_id: String,
-    event_record_id: String,
-    event_id: String,
+    receipt_prefix: String,
     kernel_task_run_id: String,
     idempotency_key: String,
     settings_state_sha256: String,
@@ -381,16 +409,12 @@ impl SurrealWorkspaceSettingsStore {
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
-                        .query_values::<StoredStateValue, _>(READ_EXACT_SCOPE, bindings)
+                        .query_values::<StoredStateValue, _>(READ_NEWEST, bindings)
                         .await
                 })
             })
             .await?;
-        match rows.len() {
-            0 => Ok(None),
-            1 => Ok(rows.into_iter().next().map(Into::into)),
-            _ => Err(SurrealWorkspaceSettingsError::CorruptAuthority),
-        }
+        Ok(rows.into_iter().next().map(Into::into))
     }
 
     pub async fn save(
@@ -424,15 +448,16 @@ impl SurrealWorkspaceSettingsStore {
             .map_err(|_| SurrealWorkspaceSettingsError::Validation(SETTINGS_SHAPE_ERROR))?;
         let settings_state_sha256 = format!("{:x}", Sha256::digest(state_bytes));
         let record_id = stable_scope_id(&scope_bindings);
-        let event_record_id = stable_event_id(&scope_bindings, &write.idempotency_key);
-        let event_id = event_record_id.clone();
-        let idempotency_key = format!("workspace-settings:{event_record_id}");
+        let receipt_prefix = stable_receipt_prefix(&scope_bindings);
+        let idempotency_key = format!(
+            "workspace-settings:{}",
+            stable_event_id(&scope_bindings, &write.idempotency_key)
+        );
         let kernel_task_run_id = format!("WORKSPACE-SETTINGS-{workspace_id}");
         let expected_generation = write.expected_generation.unwrap_or(-1);
         let bindings = WriteBindings {
             record_id,
-            event_record_id,
-            event_id,
+            receipt_prefix,
             kernel_task_run_id,
             idempotency_key,
             settings_state_sha256,
@@ -448,16 +473,22 @@ impl SurrealWorkspaceSettingsStore {
             authority_capability_id: authority.capability_id.clone(),
             authority_action: authority.action.as_str().to_owned(),
         };
-        let mut results = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values_at::<MutationResult, _>(WRITE_EXACT_SCOPE, bindings, 3)
-                        .await
+        // A commit conflict wrote nothing. The next attempt reads what the other save committed.
+        let mut results = super::retry::retry_transaction_conflicts(
+            &self.storage,
+            bindings.idempotency_key.clone(),
+            || {
+                let bindings = bindings.clone();
+                self.storage.with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values_at::<MutationResult, _>(WRITE_EXACT_SCOPE, bindings, 3)
+                            .await
+                    })
                 })
-            })
-            .await?;
+            },
+        )
+        .await?;
         let result = results
             .pop()
             .ok_or(SurrealWorkspaceSettingsError::CorruptAuthority)?;
@@ -507,6 +538,22 @@ fn stable_scope_id(scope: &ScopeBindings) -> String {
         hasher.update(value.as_bytes());
     }
     format!("scope-{:x}", hasher.finalize())
+}
+
+/// The start of the record id of every settings receipt of this person in this workspace, without the login.
+fn stable_receipt_prefix(scope: &ScopeBindings) -> String {
+    let mut hasher = Sha256::new();
+    for value in [
+        "workspace-settings-generation",
+        scope.owner_account_id.as_str(),
+        scope.actor_principal_id.as_str(),
+        scope.access_space_id.as_str(),
+        scope.workspace_id.as_str(),
+    ] {
+        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(value.as_bytes());
+    }
+    format!("event-{:x}", hasher.finalize())
 }
 
 fn stable_event_id(scope: &ScopeBindings, idempotency_key: &str) -> String {

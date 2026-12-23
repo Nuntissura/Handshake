@@ -330,7 +330,16 @@ async fn every_single_scope_field_mismatch_fails_closed_without_identifier_leaka
     let mut access_space = scope.clone();
     access_space.access_space = Some(AccessSpaceRef::from_uuid(Uuid::now_v7()));
 
-    for mismatch in [&owner, &actor, &session, &access_space] {
+    // Reading does not ask for the login that wrote the row, so another login id finds the same settings. Saving
+    // does: see `save_without_the_signed_in_user_of_this_scope_is_refused_and_writes_nothing`.
+    for found in [
+        store.get(&session, workspace_id).await,
+        store.inner.get(&session, workspace_id).await,
+    ] {
+        assert_eq!(found.expect("read from another login").expect("the same settings").generation, 1);
+    }
+
+    for mismatch in [&owner, &actor, &access_space] {
         assert!(store
             .get(mismatch, workspace_id)
             .await
@@ -371,6 +380,154 @@ async fn every_single_scope_field_mismatch_fails_closed_without_identifier_leaka
             .expect("event count"),
         1
     );
+    storage.shutdown().await.expect("shutdown");
+}
+
+#[test]
+fn a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them() {
+    run_on_large_stack("a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them", Flavor::CurrentThread, a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them_body);
+}
+
+/// Red at the state before this change: a new login read no settings and its first save started at generation 1. The
+/// checks on the other person and on the withdrawn right go red if the read rule lost more than the login.
+async fn a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them_body() {
+    const ROWS: &str = "SELECT * FROM workspace_settings_authority;";
+    const GENERATIONS: &str = "SELECT VALUE generation FROM workspace_settings_authority ORDER BY generation;";
+    async fn save(
+        store: &SignedInStore, theme: &str, expected: i64, key: &str,
+    ) -> SettingsResult<SurrealWorkspaceSettingsState> {
+        store.save(&store.identity().scope, &store.identity().workspace_id, SurrealWorkspaceSettingsWrite {
+            settings_state: settings(theme),
+            expected_generation: Some(expected),
+            idempotency_key: key.to_owned(),
+        }).await
+    }
+    async fn read(store: &SignedInStore) -> Option<(i64, Value)> {
+        store.get(&store.identity().scope, &store.identity().workspace_id).await.expect("read the settings")
+            .map(|state| (state.generation, state.settings_state["theme"].clone()))
+    }
+
+    let directory = TempDir::new().expect("tempdir");
+    let (_, storage, first) = open_store(&directory).await;
+    save(&first, "dark", 0, "first").await.expect("first save");
+    save(&first, "light", 1, "second").await.expect("second save");
+
+    let second = SignedInStore {
+        inner: first.inner.clone(),
+        fixture: first.fixture.log_in_again().await.expect("logout and login"),
+    };
+    assert_ne!(second.identity().session_id, first.identity().session_id);
+    assert_eq!(read(&second).await, Some((2, json!("light"))), "the settings of the earlier login");
+    assert!(matches!(
+        save(&second, "dark", 0, "from-zero").await,
+        Err(SurrealWorkspaceSettingsError::StaleGeneration { expected: 0, actual: 2 })
+    ));
+    assert_eq!(save(&second, "dark", 2, "third").await.expect("the first save of the new login").generation, 3);
+    assert_eq!(read(&second).await, Some((3, json!("dark"))));
+    assert_eq!(
+        owner_query(&storage, GENERATIONS).await,
+        [2_i64, 3].map(surrealdb::types::SurrealValue::into_value),
+        "the row of the earlier login stays as it was"
+    );
+
+    let third = SignedInStore {
+        inner: first.inner.clone(),
+        fixture: second.fixture.log_in_again().await.expect("logout and login"),
+    };
+    assert_eq!(read(&third).await, Some((3, json!("dark"))), "the newest of two earlier rows");
+
+    // Another person of the same account and access space, who may read and update the same workspace.
+    let other = SignedInStore {
+        inner: first.inner.clone(),
+        fixture: third.fixture.colleague("colleague").await.expect("second person"),
+    };
+    third.fixture
+        .grant_to(&other.fixture, ResourceKind::Workspace, &third.identity().workspace_id,
+            &[ResourceAction::Read, ResourceAction::Update])
+        .await
+        .expect("the colleague may read and update the workspace");
+    assert_eq!(read(&other).await, None);
+    assert!(signed_in_query(&storage, &other.fixture, ROWS).await.is_empty());
+    assert_eq!(save(&other, "light", 0, "own").await.expect("the colleague's own settings").generation, 1);
+    assert_eq!(read(&other).await, Some((1, json!("light"))));
+    assert_eq!(read(&third).await, Some((3, json!("dark"))), "untouched by the colleague");
+
+    // Every right to read the workspace ends; the right to update it stays, so the operation below still runs.
+    let narrowed = owner_query(
+        &storage,
+        "UPDATE resource_grants SET actions = ['update'] WHERE resource_id.resource_kind = 'workspace' RETURN VALUE id;",
+    )
+    .await;
+    assert!(narrowed.len() >= 2, "both people held a right");
+    let hidden = third
+        .with_update(third.inner.get(&third.identity().scope, &third.identity().workspace_id))
+        .await
+        .expect("the read runs");
+    assert!(hidden.is_none(), "without the right to read, the own settings are hidden too");
+    storage.shutdown().await.expect("shutdown");
+}
+
+#[test]
+fn two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read() {
+    run_on_large_stack("two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read", Flavor::CurrentThread, two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read_body);
+}
+
+/// The first part goes red if the save compares only with the row of its own login. The second part goes red if two
+/// saves that overlap both commit; whether they overlap is up to the scheduler, the outcome must be the same.
+async fn two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read_body() {
+    fn write(theme: &str, expected: i64, key: &str) -> SurrealWorkspaceSettingsWrite {
+        SurrealWorkspaceSettingsWrite {
+            settings_state: settings(theme),
+            expected_generation: Some(expected),
+            idempotency_key: key.to_owned(),
+        }
+    }
+    async fn save(
+        store: &SignedInStore, theme: &str, expected: i64, key: &str,
+    ) -> SettingsResult<SurrealWorkspaceSettingsState> {
+        store.save(&store.identity().scope, &store.identity().workspace_id, write(theme, expected, key)).await
+    }
+    async fn read(store: &SignedInStore) -> (i64, Value) {
+        let state = store.get(&store.identity().scope, &store.identity().workspace_id).await
+            .expect("read the settings").expect("stored settings");
+        (state.generation, state.settings_state["theme"].clone())
+    }
+
+    let directory = TempDir::new().expect("tempdir");
+    let (_, storage, a) = open_store(&directory).await;
+    let b = SignedInStore {
+        inner: a.inner.clone(),
+        fixture: a.fixture.another_login().await.expect("second login beside the first"),
+    };
+    assert_ne!(a.identity().session_id, b.identity().session_id);
+    save(&a, "dark", 0, "seed").await.expect("seed");
+    // Login B gets a row of its own, so that later saves update two different rows.
+    save(&b, "dark", 1, "seed").await.expect("seed of the other login");
+    assert_eq!(read(&a).await, (2, json!("dark")));
+    assert_eq!(read(&b).await, (2, json!("dark")));
+
+    save(&a, "light", 2, "a").await.expect("login A saves first");
+    assert!(matches!(
+        save(&b, "dark", 2, "b").await,
+        Err(SurrealWorkspaceSettingsError::StaleGeneration { expected: 2, actual: 3 })
+    ));
+    assert_eq!(read(&b).await, (3, json!("light")), "the save of login A stays");
+    assert_eq!(save(&b, "dark", 3, "b-again").await.expect("after reading again").generation, 4);
+    assert_eq!(read(&a).await, (4, json!("dark")));
+
+    let (from_a, from_b) = tokio::join!(save(&a, "light", 4, "race"), save(&b, "dark", 4, "race"));
+    let winner = match (&from_a, &from_b) {
+        (Ok(stored), Err(SurrealWorkspaceSettingsError::StaleGeneration { expected: 4, actual: 5 }))
+        | (Err(SurrealWorkspaceSettingsError::StaleGeneration { expected: 4, actual: 5 }), Ok(stored)) => {
+            (stored.generation, stored.settings_state["theme"].clone())
+        }
+        outcomes => panic!("one save wins and the other is stale: {outcomes:?}"),
+    };
+    assert_eq!(winner.0, 5);
+    assert_eq!(read(&a).await, winner);
+    assert_eq!(read(&b).await, winner);
+    let receipts = "SELECT * FROM kernel_event_ledger WHERE source_component = 'workspace_settings_state';";
+    assert_eq!(owner_query(&storage, receipts).await.len(), 5, "one receipt per accepted save");
     storage.shutdown().await.expect("shutdown");
 }
 

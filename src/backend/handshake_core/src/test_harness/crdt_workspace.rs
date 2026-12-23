@@ -404,6 +404,12 @@ impl AuthenticatedModelLaneFixture {
         let identity = &self.identity;
         let ended = self.storage.authenticate_local_session(&identity.session_token, &identity.channel_binding_hash).await?;
         self.storage.logout_local_account(&ended).await?;
+        self.another_login().await
+    }
+
+    /// Logs the same person in once more. This login stays valid.
+    pub async fn another_login(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        let identity = &self.identity;
         let credential = self.storage.provision_session_credential(
             &crate::storage::surreal::resource_authority::ProvisionedIdentity {
                 account_id: identity.account_id.clone(), principal_id: identity.principal_id.clone(),

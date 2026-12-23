@@ -948,9 +948,11 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  Loom folders, wiki projections/overlays, collections, AI suggestions, \
                  quick-switcher recents, media tiers, assets and debugger breakpoints.\n\
                  - Workspace settings (`/workspaces/:workspace_id/settings`, MT-172) live in \
-                 `workspace_settings_authority` rows. The signed-in record user reads and writes only \
-                 rows stamped with its own account, principal, session and access space on a \
-                 workspace it may read (`fs.read`) or update (`fs.write`); the stamped identity and \
+                 `workspace_settings_authority` rows. The signed-in record user reads only rows stamped \
+                 with its own account, principal and access space on a workspace it may read \
+                 (`fs.read`), and sees the newest one, also from an earlier login. It writes only the \
+                 row of its present session, on a workspace it may update (`fs.write`); the first save \
+                 of a new login continues from the generation it read. The stamped identity and \
                  workspace fields are READONLY and the record user never deletes a settings row.\n\
                  - The canonical `external_resource_id` of a protected resource is readable only to \
                  the live signed-in caller that holds an active, unexpired, unrevoked `fs.read` grant \

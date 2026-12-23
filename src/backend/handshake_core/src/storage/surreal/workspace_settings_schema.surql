@@ -8,7 +8,7 @@ DEFINE FIELD IF NOT EXISTS schema_revision ON TABLE workspace_settings_schema_st
 DEFINE FIELD IF NOT EXISTS apply_state ON TABLE workspace_settings_schema_state TYPE string;
 
 DEFINE TABLE OVERWRITE workspace_settings_authority SCHEMAFULL
-    PERMISSIONS FOR select WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'read', 'fs.read')
+    PERMISSIONS FOR select WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'read', 'fs.read')
                 FOR create WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'update', 'fs.write')
                 FOR update WHERE owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND fn::mt109_has_workspace_access(workspace_id, 'update', 'fs.write')
                 FOR delete NONE;
