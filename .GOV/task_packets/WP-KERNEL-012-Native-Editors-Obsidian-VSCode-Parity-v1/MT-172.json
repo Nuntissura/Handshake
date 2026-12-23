@@ -48662,5 +48662,24 @@
     ],
     "proof_before_go": "probe 11, released separately by record",
     "pin_effect": "the record of expected changes counts 361 production declarations and names fn::wp012_model_lane_launch_event as new"
+  },
+  "host_lead_20261223_patch_86_draft_2": {
+    "recorded_at_utc": "2026-12-23T04:21:36.612313+00:00",
+    "refines": "host_lead_20261223_patch_86_draft",
+    "author": "aae5c5a0251ecda21",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/86-draft-2-ended-profile-lanes.patch",
+      "sha256": "148ac9eb31f7bbabe468dd080ea20a57fab33cea9cdb684a8556190425d0c347"
+    },
+    "trees": {
+      "on 4e881d8d": "133efd682a5b16763ca8df2be3b0ee4a857f68f7",
+      "on 82b (728441cb)": "9858ed4f8d2e6193172f0fa71b8c9b5840a6f4c3"
+    },
+    "changes": [
+      "recovery sees an admission state only with its fitting proof; a damaged state is not visible and the ordinary checks refuse the run",
+      "a checkpoint for a run that never attached a runtime is refused with its own reason"
+    ],
+    "decision": "A real error in one run ends the boot recovery for the runs after it, as before. That stays: 86 does not change it, and the function has no product caller. Whoever adds the call at start (MT-174) must decide whether the other runs go on.",
+    "state": "in review, not compiled, not run"
   }
 }
