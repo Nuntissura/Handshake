@@ -57021,5 +57021,25 @@
       "the closed-store part of the engine profiles test",
       "the two diagnostics tests with 503"
     ]
+  },
+  "host_lead_20261223_reviews_ninetieth_round": {
+    "recorded_at_utc": "2026-12-23T08:26:29.145277+00:00",
+    "basis": "source reading and text scripts only",
+    "af19d44964f4edc04": {
+      "197a-v2 with entry and count patch": "ACCEPT, count 370 confirmed by an own counter",
+      "192": "ACCEPT, only together with 191",
+      "184c": "ACCEPT WITH ONE CONDITION"
+    },
+    "open": {
+      "197a": "v3 with the repaired test, the difference is to be read by both",
+      "192": "a7712e22ec5e7484e",
+      "184c": "184c-v2: the client id is the 8 hex digits after the prefix of site_id, read as a hexadecimal number; the text as written leads to a wrong id and refused pushes"
+    },
+    "limits_192": [
+      "a login that ends during the call gives Failed for every remaining run",
+      "the routing output path stores its payload without a cause until 206"
+    ],
+    "to_run_192": "causation_id is readable under the recovery purpose",
+    "not_recounted": "89 and 206"
   }
 }
