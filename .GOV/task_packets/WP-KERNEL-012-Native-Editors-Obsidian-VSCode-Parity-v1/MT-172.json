@@ -52688,5 +52688,19 @@
       "the header comment of workspace_settings_schema.surql still names five fields, a correction would break the restore to revision 171"
     ],
     "known_red_addition": "tests/kernel_crdt_snapshot_surreal_tests.rs document test needs the full production schema after 140b"
+  },
+  "host_lead_20261223_reviews_forty_third_round": {
+    "recorded_at_utc": "2026-12-23T06:42:32.621006+00:00",
+    "basis": "source reading only",
+    "124h-v2": {
+      "sha256": "004e9136960a467083f4fa1d7fe402d3bc4095caec218b9596ccb5a8185a1a0b",
+      "replaces_the_hash": "fec61d4edc39b133cde1343a4b9dd5acbb913305aef608a2f0823122ceba2c76 recorded earlier today under the same file name",
+      "still_lost": "the request id in the texts for 124, 125 and 126"
+    },
+    "144": "GO a6addd25ecae27ab8; a6b0cac3c7533c6be open",
+    "145": "its terms hold after 138b (tree 4edc47090f36c668f60ab49cf3b4eadcca7aa856)",
+    "126c": "one change needed: a pass can report success although a kill failed in the sweep; 126c-v2 ordered with the manual sentence",
+    "106b": "GO a37e1919321a7c901 as reported by the author; 106b-v2 ordered with short labels, because AppContainer names of 76 and 68 characters pass the documented limit of 64",
+    "question_ordered": "can the product itself build an AppContainer name longer than 64 characters and then fail to delete the profile"
   }
 }
