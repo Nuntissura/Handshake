@@ -66325,5 +66325,21 @@
     "ui_5_pictures": "dfc23f28e5c4df04a390147ae4d239cb4b1d09c35eb2e7b7f737d41a27039ae1 by a2539380c15b9591e, tests only, tree 9ff728d07d908f5e36a5c1a507fb4c223a2dd875, review a7712e22ec5e7484e open",
     "pictures_script": "ad1ca30f2ac10807d: two blockers and further faults, in repair; every start logs out before it ends, number of Windows credentials equal before and after",
     "manual_81": "draft 3 0a43e2802d4b1f9871fee7165eb8f256738cad75119c927584b4506bd3098a65, tree 253aefbd92be2d50c377cda49a199bb0d21a5b94, difference with a7712e22ec5e7484e; it also corrects two false statements on a start without a model and on a failed reconciliation"
+  },
+  "host_lead_20261223_credential_entries": {
+    "recorded_at_utc": "2026-12-23T15:40:45.225813+00:00",
+    "found_by": "a668e1b86ce6575e9, by reading 62e3039e",
+    "test_that_leaves_two_entries": "foreign_scope_run_and_lane_cannot_manufacture_message_append_authority (PT010): recipient key and invitation; it would stop the round at the count of 50",
+    "repair": "test only, ac958711ea80ac78b, review a6addd25ecae27ab8; needed for the one test round",
+    "pictures": "the run removes exactly the one key entry that it made itself, by its full computed name, only if it was not there before; every other difference is FAILED; script pictures.py 0372df8ae9d50641e4dc3f295d3bae0ad4054ae4daad81b89c8fe13ee3ba6971 with ad1ca30f2ac10807d",
+    "start_cmd": "usable-app-shortest-way.md 7664d1ee007bcc7babac030e012f5a00d7bc0cedd842cc1d1773bc39f72b4969: the line for the survivor folder is removed, because the backend imports only from the diagnostics folder",
+    "folder_cannot_be_moved": "OI224-17 in MT-224; named to the Operator"
+  },
+  "host_lead_20261223_reviews_of_the_evening": {
+    "recorded_at_utc": "2026-12-23T15:40:45.225813+00:00",
+    "ui_5_pictures": "GO of a7712e22ec5e7484e, tree 9ff728d07d908f5e36a5c1a507fb4c223a2dd875",
+    "manual_81": "draft 4 0ca42311d831a4c3eaebe300e8a2fb59a46fc8d1762a5b2b58e524a066e4b941, GO of a7712e22ec5e7484e, on 62e3039e gives 5bc2241b38f0bac1210a670b42a8f1f96070eb7e; placed as patch 81 after the native check",
+    "native_check_3": "scripts -d read by ad1ca30f2ac10807d without a fault; handshake_core may be left out only with a COMPILED result of check 2 and no change in what it reads; not released",
+    "native_check_2": "running; palmistry and palmistry_launch ended with 0 errors"
   }
 }

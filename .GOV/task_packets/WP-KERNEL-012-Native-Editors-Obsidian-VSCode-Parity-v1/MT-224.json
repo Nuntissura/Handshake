@@ -959,6 +959,10 @@
     {
       "id": "OI224-16",
       "item": "Recorded 2026-12-23 by the host lead, found by a668e1b86ce6575e9 by reading: without HANDSHAKE_HOST_SCOPE_ID the backend starts, answers /health and takes the sign-in, and then ends itself with exit code 1 when a workspace is opened (backend_runtime/mod.rs 526, handshake_runtime_instance/src/lease.rs 90-111); the person only sees that the backend is gone. The same requirement stood at 98efa4d0: a gap, not a loss. Until then start.cmd makes a fixed value per computer. Wanted: the backend makes and keeps a value for this computer in its data folder and the app gets the same one, or it refuses at the start with a sentence that says what is missing."
+    },
+    {
+      "id": "OI224-17",
+      "item": "Recorded 2026-12-23 by the host lead, found by a668e1b86ce6575e9 by reading, not tried: after the first start the data folder cannot be moved or renamed. The backend keeps the member recipient key in the Windows credential store under a hash of the store path (secrets_vault.rs 645 and 754, backend_runtime/mod.rs 314). At another path it ends at the start with 'member recipient initialization failed; backend owner retained'; the app shows only 'Backend: Disconnected', and the real reason is dropped at mod.rs 321. Moving it back helps. The key first appears in commit fb5624af (2026-10-22, WP-KERNEL-012); 98efa4d0 had none, so this restriction came with WP-KERNEL-012. It breaks the rule that a project can be moved (GLOBAL-PORTABILITY-002, 003). Wanted: a moved folder starts again on the same computer without weakening the protection of the key, and a sentence that names the folder when it cannot. WP-KERNEL-012 must not close without a repair or a decision of the Operator. Also seen: no code removes this key when a data folder is given up."
     }
   ],
   "hbr_delta_20261221": {
