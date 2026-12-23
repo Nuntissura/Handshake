@@ -49142,5 +49142,24 @@
     "found_by": "af7b957f013b5deab",
     "finding": "Most real runtimes end a cancelled generation with a last token Cancelled and a normal end of the stream, so cut-off text could be stored as a finished output; already so before 88.",
     "decision": "a generation that ended as cancelled takes the branch of a stream error, whoever cancelled; the last change to 88"
+  },
+  "host_lead_20261223_lost_behaviour_first_results": {
+    "recorded_at_utc": "2026-12-23T04:40:38.817297+00:00",
+    "refines": "host_lead_20261223_boundary_strict_additions",
+    "found_by": "af19d44964f4edc04, source reading at 4e881d8d; owners read by the host lead in WP-KERNEL-012-phase-01-source-reconciliation-v1.json",
+    "blocking": {
+      "100 cloud login in the live console": "api/model_access.rs launch_cli_login no longer publishes the CloudAccess line; removed by eba6c403 (2026-10-14). The source map gives this file to MT-172. Rule 1; author ad1ca30f2ac10807d, reviewer af19d44964f4edc04"
+    },
+    "owner_named_by_the_contract": {
+      "MT-175": [
+        "palette command usermanual.search does not focus the search field",
+        "no setting to switch resource sampling off",
+        "no setting for swarm actions per frame; the fixed cap of 16 remains",
+        "no settings to open the lane diagnostics and Operator Chat panes at start, and no settings shortcuts to Model Runtime, Operator Chat and Problems"
+      ],
+      "why": "app.rs, internal_diagnostics.rs, user_manual_pane.rs, settings_dialog.rs and workspace_settings.rs of the native app stand in the source map under MT-175; open conditions of the work packet, not blocking for MT-172"
+    },
+    "open_condition_mt_154": "a refused silent canvas edit leaves no diagnostic; removed from api/canvases.rs by 9538d2fc of MT-154. The guard can by inference no longer fire. The file is not in the source map of MT-172.",
+    "rule_clarified": "98efa4d0 counts for every file that the source map gives to MT-172, although it is no ancestor of this branch. For a file that the map gives to another MT, that MT is the named owner."
   }
 }
