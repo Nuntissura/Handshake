@@ -55189,5 +55189,35 @@
     "judgement": "no loss, no patch 180",
     "limit": "the database has no second line of defence for candidate_path, decision_id, repo_relative_path and relative_path; product writers normalise",
     "proposed_owner": "MT-173, together with project_ref and folder_ref"
+  },
+  "host_lead_20261223_patches_172_and_176": {
+    "recorded_at_utc": "2026-12-23T07:45:24.799084+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "172": {
+      "sha256": "defe365e21ff08cbbb51a045156d466f8d06ad27be596fef63ad48c4822c9f9f",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a6addd25ecae27ab8"
+      ],
+      "limits": [
+        "the waiting queue is bounded only by max_tokens",
+        "the worker thread stays until the reader reads, cancels or drops the stream",
+        "gen_eval_ms no longer contains the waiting time of the reader"
+      ]
+    },
+    "176": {
+      "sha256": "ca412856a177ecb34df0946b8ebd58ee9adcfb22a3f94803d6f1a7ffc94fc753",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ],
+      "path_exception": "kernel_crdt_store.rs as recorded in host_lead_20261223_exceptions_turned_into_repairs; the Operator has not said yes yet, the file stays on the final list",
+      "limits": [
+        "event allowed and update denied for a signed-in account has no test",
+        "that the create permission sees the event of the same transaction needs a run",
+        "an event left by an old crash is reused only with equal content"
+      ]
+    },
+    "state": "not reviewed, not compiled, not run, not in c2"
   }
 }
