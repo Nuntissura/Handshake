@@ -51851,5 +51851,19 @@
       "model_lane_promotion_surreal_tests.rs near 3123 does not know the text missed its deadline and labels it shutdown_other"
     ],
     "warm_vm_runtime": "the gap of 50 ms after a cancel is older: the file is the same at 98efa4d0, at 34fb6f34~1 and now. Open condition, no exception for a patch."
+  },
+  "host_lead_20261223_gap_read_d": {
+    "recorded_at_utc": "2026-12-23T06:11:24.588375+00:00",
+    "by": "a7712e22ec5e7484e, by reading and script",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-d.tsv",
+    "sha256": "51a43d0868d4da540930210362cd66eac303c25a013c24e0498a336d5fe43d72",
+    "covers": "schema, routers and routes, main.rs with start and shutdown, Cargo.toml",
+    "result": "526 rows: no loss 183, protection 313, known 29, not read 1; no new loss",
+    "for_design_140": "cloud_model_lane.rs 462-600 demands the exact login, so own ended cloud lanes of an earlier login are hidden; consent and approvals stay bound to the login",
+    "still_to_read": [
+      "whether a lease or proposal row that no longer blocks the deletion of its ledger event can lose that event",
+      "the 12 gone and 3 changed functions of api/mod.rs",
+      "the 216 test entries of Cargo.toml belong to part E"
+    ]
   }
 }
