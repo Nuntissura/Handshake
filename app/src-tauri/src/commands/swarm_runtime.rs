@@ -2620,6 +2620,17 @@ fn resolve_chat_target(
     Ok((iid, runtime, model_id, provider))
 }
 
+/// The local candidate of an escalation. A session of another provider is refused before it can
+/// generate: its output leaves this machine and needs the receipt of the cloud step.
+fn resolve_local_chat_target(
+    instance_id: &str,
+    state: &SwarmRuntimeState,
+) -> Result<(ModelInstanceId, Arc<dyn ModelRuntime>, ModelId), String> {
+    let (iid, runtime, model_id, provider) = resolve_chat_target(instance_id, state)?;
+    require_local_direct_chat(provider)?;
+    Ok((iid, runtime, model_id))
+}
+
 async fn chat_generate_resolved_inner(
     iid: ModelInstanceId,
     runtime: Arc<dyn ModelRuntime>,
@@ -2747,8 +2758,8 @@ async fn chat_generate_with_cloud_escalation_inner(
         request.task_class,
         Some(SwarmEscalationTaskClassIpc::ForceLocal)
     ) {
-        let (local_iid, local_runtime, local_model_id, _) =
-            match resolve_chat_target(&request.local_instance_id, state) {
+        let (local_iid, local_runtime, local_model_id) =
+            match resolve_local_chat_target(&request.local_instance_id, state) {
                 Ok(target) => target,
                 Err(local_error) => {
                     return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
@@ -2819,8 +2830,8 @@ async fn chat_generate_with_cloud_escalation_inner(
         .await;
     }
 
-    let (local_iid, local_runtime, local_model_id, _) =
-        match resolve_chat_target(&request.local_instance_id, state) {
+    let (local_iid, local_runtime, local_model_id) =
+        match resolve_local_chat_target(&request.local_instance_id, state) {
             Ok(target) => target,
             Err(local_error) => {
                 return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
@@ -4594,6 +4605,7 @@ mod tests {
     struct StaticCloudBuilder {
         provider: ProviderKind,
         builds: Arc<Mutex<Vec<Option<String>>>>,
+        generations: Arc<Mutex<usize>>,
         responses: Arc<Mutex<VecDeque<StaticGenerateResponse>>>,
         fallback: StaticGenerateResponse,
     }
@@ -4604,6 +4616,7 @@ mod tests {
             Self {
                 provider: ProviderKind::ByokCloud,
                 builds: Arc::new(Mutex::new(Vec::new())),
+                generations: Arc::new(Mutex::new(0)),
                 responses: Arc::new(Mutex::new(VecDeque::new())),
                 fallback: response,
             }
@@ -4617,6 +4630,7 @@ mod tests {
             Self {
                 provider: ProviderKind::ByokCloud,
                 builds: Arc::new(Mutex::new(Vec::new())),
+                generations: Arc::new(Mutex::new(0)),
                 responses: Arc::new(Mutex::new(VecDeque::from(responses))),
                 fallback,
             }
@@ -4624,6 +4638,10 @@ mod tests {
 
         fn build_count(&self) -> usize {
             self.builds.lock().expect("static builder lock").len()
+        }
+
+        fn generation_count(&self) -> usize {
+            *self.generations.lock().expect("static builder lock")
         }
 
         fn next_response(&self) -> StaticGenerateResponse {
@@ -4654,6 +4672,7 @@ mod tests {
             Ok(CloudLiveRuntime {
                 runtime: Arc::new(StaticTokenRuntime {
                     response: self.next_response(),
+                    generations: Arc::clone(&self.generations),
                 }),
                 model_id: ModelId::new_v7(),
             })
@@ -4662,6 +4681,7 @@ mod tests {
 
     struct StaticTokenRuntime {
         response: StaticGenerateResponse,
+        generations: Arc<Mutex<usize>>,
     }
 
     #[async_trait]
@@ -4679,6 +4699,7 @@ mod tests {
         }
 
         fn generate(&self, _req: GenerateRequest) -> TokenStream {
+            *self.generations.lock().expect("static runtime lock") += 1;
             match &self.response {
                 StaticGenerateResponse::Text(text) => {
                     Box::pin(futures_util::stream::iter(vec![Ok(GeneratedToken {
@@ -5086,6 +5107,158 @@ mod tests {
             "force_local must not even spawn the explicit cloud request"
         );
         assert_eq!(state.coordinator().live_session_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn chat_generate_force_local_rejects_cloud_backed_local_instance_without_generation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai(
+            "cloud-backed-output-must-not-appear",
+        ));
+        let state = state_with_static_openai_cloud(builder.clone(), tmp.path());
+        let mut cloud_backed_candidate = cloud_request("gpt-4o");
+        cloud_backed_candidate.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let cloud_backed_instance = spawn_session_inner(cloud_backed_candidate, &state)
+            .await
+            .expect("cloud-backed candidate live");
+        assert_eq!(builder.build_count(), 1);
+        assert_eq!(builder.generation_count(), 0);
+
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let response = chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: cloud_backed_instance.composite.clone(),
+                prompt: "must remain local".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::ForceLocal),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt: None,
+            },
+            &state,
+        )
+        .await
+        .expect("command result");
+
+        assert_eq!(response.selected, None);
+        assert!(!response.escalated);
+        assert!(response.local.is_none());
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(
+            response
+                .local_error
+                .as_deref()
+                .is_some_and(|error| error.contains("receipt-gated cloud escalation")),
+            "local_error: {:?}",
+            response.local_error
+        );
+        assert!(
+            response
+                .cloud_error
+                .as_deref()
+                .is_some_and(|error| error.contains("force_local")),
+            "cloud_error: {:?}",
+            response.cloud_error
+        );
+        assert_eq!(
+            builder.build_count(),
+            1,
+            "force_local must not spawn another cloud session"
+        );
+        assert_eq!(
+            builder.generation_count(),
+            0,
+            "cloud-backed local_instance_id must not generate output"
+        );
+
+        state
+            .coordinator()
+            .cancel_session(
+                parse_instance_id(&cloud_backed_instance.composite).expect("parse cloud id"),
+                "test_cancel",
+            )
+            .await
+            .expect("cancel cloud-backed candidate");
+    }
+
+    #[tokio::test]
+    async fn chat_generate_routine_rejects_cloud_backed_local_instance_without_generation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai(
+            "cloud-backed-output-must-not-appear",
+        ));
+        let state = state_with_static_openai_cloud(builder.clone(), tmp.path());
+        let mut cloud_backed_candidate = cloud_request("gpt-4o");
+        cloud_backed_candidate.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let cloud_backed_instance = spawn_session_inner(cloud_backed_candidate, &state)
+            .await
+            .expect("cloud-backed candidate live");
+        assert_eq!(builder.build_count(), 1);
+        assert_eq!(builder.generation_count(), 0);
+
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        let response = chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: cloud_backed_instance.composite.clone(),
+                prompt: "routine local attempt".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::Routine),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt: None,
+            },
+            &state,
+        )
+        .await
+        .expect("command result");
+
+        assert_eq!(response.selected, None);
+        assert!(!response.escalated);
+        assert!(response.local.is_none());
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(
+            response
+                .local_error
+                .as_deref()
+                .is_some_and(|error| error.contains("receipt-gated cloud escalation")),
+            "local_error: {:?}",
+            response.local_error
+        );
+        assert!(
+            response
+                .cloud_error
+                .as_deref()
+                .is_some_and(|error| error.contains("live local session attempt")),
+            "cloud_error: {:?}",
+            response.cloud_error
+        );
+        assert_eq!(
+            builder.build_count(),
+            1,
+            "routine rejection must not spawn an escalation session"
+        );
+        assert_eq!(
+            builder.generation_count(),
+            0,
+            "cloud-backed local_instance_id must not generate output"
+        );
+
+        state
+            .coordinator()
+            .cancel_session(
+                parse_instance_id(&cloud_backed_instance.composite).expect("parse cloud id"),
+                "test_cancel",
+            )
+            .await
+            .expect("cancel cloud-backed candidate");
     }
 
     #[tokio::test]
@@ -6019,6 +6192,7 @@ mod tests {
                 model_id: iid.model_id,
                 runtime: Arc::new(StaticTokenRuntime {
                     response: StaticGenerateResponse::Text("warm".to_string()),
+                    generations: Arc::new(Mutex::new(0)),
                 }),
                 runtime_binding: RuntimeBinding::LlamaCpp,
                 provider: ProviderKind::Local,
@@ -6070,6 +6244,7 @@ mod tests {
                 model_id: iid.model_id,
                 runtime: Arc::new(StaticTokenRuntime {
                     response: StaticGenerateResponse::Text("warm".to_string()),
+                    generations: Arc::new(Mutex::new(0)),
                 }),
                 runtime_binding: RuntimeBinding::LlamaCpp,
                 provider: ProviderKind::Local,
