@@ -49642,5 +49642,34 @@
     "v2_ordered": "The product must not choose and run a program from the home folder of another user. The step that takes the only /home/*/handshake-sandbox is removed; the refusal may name such a folder, so that the user can set HANDSHAKE_SANDBOX_ROOT.",
     "for_the_live_test": "HANDSHAKE_SANDBOX_ROOT must be set when the default user of WSL is not the owner of the installation",
     "open_condition": "sandbox/gvisor/adapter.rs 41 and 46 hold the same personal path as default; the same at 98efa4d0 and each value can be set, so it does not block; its default user is root, so a change needs its own design; owner UNASSIGNED"
+  },
+  "host_lead_20261223_patches_85_v2_103_received": {
+    "recorded_at_utc": "2026-12-23T04:56:15.922067+00:00",
+    "author": "aae5c5a0251ecda21",
+    "basis": "source reading; not compiled",
+    "85_v2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/85-v2-genie-x-child-ledger.patch",
+      "sha256": "bab09adebd8f0e46b6cef5bb971c27caffeb7fca2f9c01a054b5a95477ee85ca",
+      "tree_on_daa3a902": "733133bb7f98d9399d68a5221a548e7e8b145a53",
+      "change": "one limit of 10 seconds for the whole drain of the factory",
+      "limit": "a clean-up that needs longer on a very slow store is now reported as held",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6b0cac3c7533c6be"
+      ]
+    },
+    "103": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/103-one-id-per-generation-end.patch",
+      "sha256": "d7858bcc07a507271178d5089c67da4ac27af59e25aefdf879d3302b9dcc812d",
+      "reviewer": "a6b0cac3c7533c6be"
+    },
+    "stack": "86, 86b-v2, 95, 88-v6, 61c-2-v4, 85-v2, 90-v2, 99, 100, 96, 89, 94, 91, 105, 97, 103 apply in this order on daa3a902; tree 74c159ef350dc96da91dac664834c1229f68db4b",
+    "fenced_events": "A terminal event sent while the producer is fenced counts as dropped for good, and the shutdown then reports not flushed even if the event is stored later. The same at 98efa4d0 (events.rs 746-748 and 560; today 708-710 and 499). Not blocking, no repair in MT-172; open condition, owner UNASSIGNED.",
+    "session_failed": "Two places send SessionFailed without a stable id (coordinator.rs 4457 and 10971); not covered by 103; already an open condition."
+  },
+  "host_lead_20261223_expected_values_check": {
+    "recorded_at_utc": "2026-12-23T04:56:15.922067+00:00",
+    "reason": "host_lead_20261223_test_of_88_v6_is_wrong",
+    "decision": "Before the early diagnosis build someone who did not write them reads the expected values of the new tests against the code that writes them: 69b-v4, 82b and 86b-v2 by aae5c5a0251ecda21. A test that cannot pass costs a build."
   }
 }
