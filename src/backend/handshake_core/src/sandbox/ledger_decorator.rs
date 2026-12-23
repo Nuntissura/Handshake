@@ -93,21 +93,64 @@ impl LedgerDecorator {
         event
     }
 
+    /// Records the START of a process that the adapter just started. When the ledger does not
+    /// take it, exactly this process is ended: without its START nobody could end it later.
+    async fn record_started(
+        &self,
+        handle: ProcessHandle,
+        start: ProcessStart,
+        during: &str,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        let refused = match self.ledger.record_start_lossless(start.clone()) {
+            Ok(()) => {
+                self.starts
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(handle.id, start);
+                return Ok(handle);
+            }
+            Err(error) => error,
+        };
+        let end = match self.inner.kill(&handle, Signal::Kill).await {
+            Ok(()) => "the process was ended".to_string(),
+            Err(error) => format!("ending the process failed, it may still run: {error}"),
+        };
+        tracing::error!(
+            target: "handshake_core::process_ledger",
+            process_uuid = %handle.id,
+            sandbox_internal_id = %handle.sandbox_internal_id,
+            os_pid = handle.pid,
+            error = %refused,
+            %end,
+            "the process ledger did not take the START of a sandbox process"
+        );
+        Err(SandboxAdapterError::SpawnFailed {
+            adapter_id: handle.adapter_id.clone(),
+            reason: format!(
+                "process ledger START write failed{during} for {}: {refused}; {end}",
+                handle.sandbox_internal_id
+            ),
+        })
+    }
+
+    /// A STOP that the ledger does not take is an error and does not count as recorded: the
+    /// next call for this process writes it.
     fn record_stop_once(
         &self,
         handle: &ProcessHandle,
         exit_code: Option<i32>,
         stop_reason: impl Into<String>,
     ) -> Result<(), SandboxAdapterError> {
-        if !self
-            .stopped
-            .lock()
-            .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-                adapter_id: handle.adapter_id.clone(),
-                reason: format!("ledger decorator state poisoned: {error}"),
-            })?
-            .insert(handle.id)
-        {
+        // Held until the ledger has answered, so that no other call takes a refused STOP for a
+        // recorded one.
+        let mut stopped =
+            self.stopped
+                .lock()
+                .map_err(|error| SandboxAdapterError::AdapterUnavailable {
+                    adapter_id: handle.adapter_id.clone(),
+                    reason: format!("ledger decorator state poisoned: {error}"),
+                })?;
+        if stopped.contains(&handle.id) {
             return Ok(());
         }
 
@@ -131,11 +174,13 @@ impl LedgerDecorator {
             });
         let stop = ProcessStop::from_start(&start, exit_code).with_stop_reason(stop_reason.into());
         self.ledger
-            .record_stop(stop)
+            .record_stop_lossless(stop)
             .map_err(|error| SandboxAdapterError::AdapterUnavailable {
                 adapter_id: handle.adapter_id.clone(),
                 reason: format!("process ledger STOP write failed: {error}"),
-            })
+            })?;
+        stopped.insert(handle.id);
+        Ok(())
     }
 
     /// Records the STOP of a process that the adapter reports as ended.
@@ -195,20 +240,7 @@ impl SandboxAdapter for LedgerDecorator {
     ) -> Result<ProcessHandle, SandboxAdapterError> {
         let handle = self.inner.spawn_planned(spec.clone(), planned).await?;
         let start = self.start_event(&spec, &handle);
-        self.ledger.record_start(start.clone()).map_err(|error| {
-            SandboxAdapterError::SpawnFailed {
-                adapter_id: handle.adapter_id.clone(),
-                reason: format!("process ledger START write failed: {error}"),
-            }
-        })?;
-        self.starts
-            .lock()
-            .map_err(|error| SandboxAdapterError::SpawnFailed {
-                adapter_id: handle.adapter_id.clone(),
-                reason: format!("ledger decorator state poisoned: {error}"),
-            })?
-            .insert(handle.id, start);
-        Ok(handle)
+        self.record_started(handle, start, "").await
     }
 
     async fn spawn_attached(
@@ -380,20 +412,7 @@ impl SandboxAdapter for LedgerDecorator {
             .with_sandbox_adapter_id(handle.adapter_id.as_str().to_string())
             .with_sandbox_internal_id(handle.sandbox_internal_id.clone())
             .with_sandbox_capabilities_snapshot(capabilities_snapshot(&self.inner.capabilities()));
-        self.ledger.record_start(start.clone()).map_err(|error| {
-            SandboxAdapterError::SpawnFailed {
-                adapter_id: handle.adapter_id.clone(),
-                reason: format!("process ledger START write failed (restore): {error}"),
-            }
-        })?;
-        self.starts
-            .lock()
-            .map_err(|error| SandboxAdapterError::SpawnFailed {
-                adapter_id: handle.adapter_id.clone(),
-                reason: format!("ledger decorator state poisoned: {error}"),
-            })?
-            .insert(handle.id, start);
-        Ok(handle)
+        self.record_started(handle, start, " (restore)").await
     }
 
     async fn delete_snapshot(&self, snapshot: &SnapshotRef) -> Result<(), SandboxAdapterError> {
@@ -446,6 +465,8 @@ mod tests {
     struct RecordingCopyAdapter {
         copied_in: Mutex<Vec<(Uuid, PathBuf, PathBuf)>>,
         copied_out: Mutex<Vec<(Uuid, PathBuf, PathBuf)>>,
+        killed: Mutex<Vec<(Uuid, Signal)>>,
+        refuses_kill: bool,
     }
 
     impl RecordingCopyAdapter {
@@ -568,10 +589,17 @@ mod tests {
 
         async fn kill(
             &self,
-            _handle: &ProcessHandle,
-            _signal: Signal,
+            handle: &ProcessHandle,
+            signal: Signal,
         ) -> Result<(), SandboxAdapterError> {
-            Err(self.unavailable())
+            self.killed
+                .lock()
+                .expect("kill call ledger")
+                .push((handle.id, signal));
+            if self.refuses_kill {
+                return Err(self.unavailable());
+            }
+            Ok(())
         }
 
         async fn status(
@@ -658,6 +686,151 @@ mod tests {
         );
     }
 
+    fn idle_spec() -> ProcessSpec {
+        ProcessSpec {
+            id: AdapterId::new("copy-capable"),
+            image_or_root: ImageRef::new("idle"),
+            cmd: vec![],
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: vec![],
+            net_policy: NetPolicy::DenyAll,
+            resource_limits: ResourceLimits::default(),
+            idle_timeout_ms: None,
+            required_capabilities: Default::default(),
+            trust_class: TrustClass::UntrustedAgent,
+            metadata: BTreeMap::new(),
+        }
+    }
+
+    /// A decorator whose ledger queue holds one row.
+    fn one_row_decorator(
+        inner: Arc<RecordingCopyAdapter>,
+    ) -> (LedgerDecorator, crate::process_ledger::ProcessLedgerDrain) {
+        let (batcher, drain) = LedgerBatcher::manual_for_tests(
+            LedgerBatcherConfig {
+                capacity: 1,
+                batch_size: 1,
+                ..LedgerBatcherConfig::default()
+            },
+            Arc::new(NoopOverflowSink),
+        )
+        .expect("manual ledger batcher");
+        (LedgerDecorator::new(inner, batcher), drain)
+    }
+
+    /// The rows that wait in the queue, as kind and process.
+    async fn drained(drain: &crate::process_ledger::ProcessLedgerDrain) -> Vec<(&'static str, Uuid)> {
+        let store = Arc::new(StoredEvents::default());
+        drain
+            .drain_available_to(store.clone())
+            .await
+            .expect("drain the ledger");
+        let events = store.0.lock().expect("stored events");
+        events
+            .iter()
+            .map(|event| match event {
+                LedgerEvent::Start(start) => ("start", start.process_uuid),
+                LedgerEvent::Stop(stop) => ("stop", stop.process_uuid),
+            })
+            .collect()
+    }
+
+    /// Red when the decorator uses `record_start`: a full queue then counts as stored.
+    #[tokio::test]
+    async fn mt172_a_start_that_a_full_ledger_refuses_ends_only_its_own_process() {
+        let inner = Arc::new(RecordingCopyAdapter::default());
+        let (adapter, drain) = one_row_decorator(inner.clone());
+        let snapshot = SnapshotRef::new(AdapterId::new("copy-capable"), "/snap");
+        let planned = |snapshot| adapter.plan_start(snapshot).expect("a planned start").handle;
+        let (recorded, spawned, restored) =
+            (planned(None), planned(None), planned(Some(&snapshot)));
+
+        adapter
+            .spawn_planned(idle_spec(), Some(&recorded))
+            .await
+            .expect("the first START fills the queue");
+        for error in [
+            adapter
+                .spawn_planned(idle_spec(), Some(&spawned))
+                .await
+                .expect_err("a refused START is no started process"),
+            adapter
+                .restore_planned(&snapshot, Some(&restored))
+                .await
+                .expect_err("a refused START is no restored process"),
+        ] {
+            let text = error.to_string();
+            assert!(text.contains("START write failed"), "{text}");
+            assert!(text.contains("the process was ended"), "{text}");
+        }
+        assert_eq!(
+            *inner.killed.lock().expect("kill calls"),
+            [(spawned.id, Signal::Kill), (restored.id, Signal::Kill)],
+            "the recorded process goes on"
+        );
+        assert_eq!(drained(&drain).await, [("start", recorded.id)]);
+
+        // The refused processes have no START, so nothing writes a STOP for them.
+        for handle in [&spawned, &restored] {
+            adapter
+                .reclaim_planned(handle)
+                .await
+                .expect("the adapter ends what is left");
+        }
+        assert!(drained(&drain).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mt172_a_refused_start_names_a_process_that_could_not_be_ended() {
+        let inner = Arc::new(RecordingCopyAdapter {
+            refuses_kill: true,
+            ..RecordingCopyAdapter::default()
+        });
+        let (adapter, drain) = one_row_decorator(inner.clone());
+        // No writer takes any row.
+        drop(drain);
+        let planned = adapter.plan_start(None).expect("a planned start").handle;
+        let text = adapter
+            .spawn_planned(idle_spec(), Some(&planned))
+            .await
+            .expect_err("a closed ledger takes no START")
+            .to_string();
+        assert!(text.contains(&planned.sandbox_internal_id), "{text}");
+        assert!(text.contains("it may still run"), "{text}");
+        assert_eq!(
+            *inner.killed.lock().expect("kill calls"),
+            [(planned.id, Signal::Kill)]
+        );
+    }
+
+    /// Red when the decorator uses `record_stop`: the STOP is lost and never written again.
+    #[tokio::test]
+    async fn mt172_a_stop_that_a_full_ledger_refuses_is_an_error_and_is_written_later() {
+        let (adapter, drain) = one_row_decorator(Arc::new(RecordingCopyAdapter::default()));
+        let handle = adapter.plan_start(None).expect("a planned start").handle;
+        adapter
+            .spawn_planned(idle_spec(), Some(&handle))
+            .await
+            .expect("the START fills the queue");
+
+        let text = adapter
+            .kill(&handle, Signal::Kill)
+            .await
+            .expect_err("a refused STOP is not recorded")
+            .to_string();
+        assert!(text.contains("STOP write failed"), "{text}");
+        assert_eq!(drained(&drain).await, [("start", handle.id)]);
+
+        for _ in 0..2 {
+            adapter
+                .kill(&handle, Signal::Kill)
+                .await
+                .expect("the queue has room again");
+        }
+        assert_eq!(drained(&drain).await, [("stop", handle.id)]);
+    }
+
     #[derive(Default)]
     struct StoredEvents(Mutex<Vec<LedgerEvent>>);
 
@@ -726,20 +899,7 @@ mod tests {
         )
         .expect("manual ledger batcher");
         let adapter = LedgerDecorator::new(Arc::new(RecordingCopyAdapter::default()), batcher);
-        let spec = ProcessSpec {
-            id: AdapterId::new("copy-capable"),
-            image_or_root: ImageRef::new("idle"),
-            cmd: vec![],
-            env: BTreeMap::new(),
-            cwd: None,
-            binds: vec![],
-            net_policy: NetPolicy::DenyAll,
-            resource_limits: ResourceLimits::default(),
-            idle_timeout_ms: None,
-            required_capabilities: Default::default(),
-            trust_class: TrustClass::UntrustedAgent,
-            metadata: BTreeMap::new(),
-        };
+        let spec = idle_spec();
         let snapshot = SnapshotRef::new(AdapterId::new("copy-capable"), "/snap");
 
         let spawned = adapter.plan_start(None).expect("a planned start").handle;
