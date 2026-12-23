@@ -530,9 +530,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_access($row: object, 
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object, $write: bool, $operation: object) {
     IF $row.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
-        -- A document claim and the change of a lease carry the document, not the workspace. Only for them the receipt is bound
+        -- A document claim, the change of a lease and a proposal carry the document, not the workspace. Only for them the receipt is bound
         -- through the workspace that holds its own resource; the document itself is checked by the operation below.
-        LET $of_document = $operation.subject_kind = 'rich_document' AND $operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry'];
+        LET $of_document = $operation.subject_kind = 'rich_document' AND $operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry', 'proposal_record'];
         IF (!$of_document AND ($operation.subject_kind != 'workspace' OR $operation.subject_id != $row.workspace_id))
             OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
             OR $row.source_component != 'model_lane' OR $row.aggregate_type != 'lane' OR $row.payload.record_kind != 'lane'
@@ -570,7 +570,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                     AND fn::wp012_context_coordination_fence($row, 'run', $row.kernel_task_run_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences))
                 OR ($operation.purpose = 'guarded_message' AND $operation.action = 'create' AND $operation.capability = 'fs.write')
                 OR ((($operation.purpose IN ['workspace_claim', 'index_run_claim'] AND $operation.action = 'create')
-                        OR ($operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry'] AND $operation.action = 'update'))
+                        OR ($operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry', 'proposal_record'] AND $operation.action = 'update'))
                     AND $operation.capability = 'fs.write'
                     AND fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
             OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id) { RETURN false; };
@@ -825,7 +825,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection($row: obje
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_runs($row: object, $lane_id: any, $session: any, $operation: object) {
-    -- Whether a lane may start new work: a message, a claim or a lease. An ended lane may not. A replaced lane may only when its row is
+    -- Whether a lane may start new work: a message, a claim, a lease or a proposal. An ended lane may not. A replaced lane may only when its row is
     -- the one of its newest receipt and that receipt is a checked restart, so a receipt that was changed afterwards does not count.
     -- With a session given, that session must still be the one of the lane: a lease from before a restart is not carried on.
     IF !type::is_string($lane_id) OR string::trim($lane_id) = '' { RETURN false; };

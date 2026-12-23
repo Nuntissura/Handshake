@@ -4057,12 +4057,12 @@ impl Harness {
         released
     }
 
-    /// The numbers of stored lane records, leases on documents and receipts.
-    async fn written(&self) -> [u64; 3] {
+    /// The numbers of stored lane records, leases on documents, proposals and receipts.
+    async fn written(&self) -> [u64; 4] {
         let inspector = self.storage.test_inspector();
-        let mut counts = [0; 3];
-        for (count, table) in counts.iter_mut()
-            .zip(["model_lane_authority", "knowledge_crdt_agent_lane_leases", "kernel_event_ledger"]) {
+        let mut counts = [0; 4];
+        for (count, table) in counts.iter_mut().zip(["model_lane_authority", "knowledge_crdt_agent_lane_leases",
+            "knowledge_crdt_ai_edit_proposals", "kernel_event_ledger"]) {
             let table = inspector.table_selector(table).await.expect("cataloged table");
             *count = inspector.row_count(&table, handshake_core::storage::surreal::RowFilter::All)
                 .await.expect("count the rows");
@@ -4336,6 +4336,154 @@ async fn a_lease_from_before_the_end_is_only_given_up_or_expires_and_only_by_its
     let next = harness.launch(&run, &source, "lane-next", &ModelId::new_v7()).await;
     claimed(harness.claim(claim_of(&posture, &next, "lease-next", 3600), document).await);
     drop((store, on_document, other));
+    harness.cleanup().await;
+}
+
+/// A lane that has ended records no proposal for a change of the document, also not with a lease that it still holds. Its
+/// next generation does, with its own lease. The reviewer approves that proposal, its change is applied, a message of the
+/// lane names it, and it is promoted.
+#[tokio::test]
+async fn a_restarted_lane_records_a_proposal_that_is_approved_applied_sent_and_promoted() {
+    use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneCrdtProposalDecision, ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtProposal,
+        NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
+    };
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+    let harness = Harness::create("proposal-again").await;
+    let posture = harness.posture("proposal-again").await;
+    harness.release(&posture.lease.lease_id).await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let workspace = harness.scope.workspace.as_ref().expect("workspace").as_str();
+    let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
+    let site = derive_knowledge_site_id(workspace, &posture.crdt_document_id, &actor);
+
+    // A proposal needs one snapshot of the document at its base: the base text of the posture and its one change.
+    let state = Doc::with_client_id(u64::from(site.yjs_client_id));
+    let text = state.get_or_insert_text("mt018-shared-document");
+    text.insert(&mut state.transact_mut(), 0, "[proposal-again-base]");
+    let change = Update::decode_v1(&posture.yjs_update_bytes).expect("stored Yjs update");
+    state.transact_mut().apply_update(change).expect("apply the stored Yjs update");
+    let snapshot_bytes = state.transact().encode_state_as_update_v1(&StateVector::default());
+    let snapshot = harness.on_document(harness.store.append_crdt_snapshot(NewModelLaneCrdtSnapshot {
+        schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
+        snapshot_id: "snapshot-of-the-base".into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        covered_update_seq: 2,
+        state_vector: posture.update.state_vector_after.clone(),
+        snapshot_bytes,
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        promotion_evidence_update_ids: vec![posture.update.update_id.clone()],
+        session_id: posture.session_id.clone(),
+        kernel_task_run_id: run.run_id.clone(),
+        idempotency_key: "snapshot-of-the-base".into(),
+    })).await.expect("snapshot at the base of the proposals");
+    let proposal_of = |lane: &ModelLaneRecord, lease_id: &str, proposal_id: &str| NewModelLaneCrdtProposal {
+        proposal_id: proposal_id.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        base_update_seq: 2,
+        base_state_vector: posture.update.state_vector_after.clone(),
+        proposed_diff: json!({"op": "append_text", "path": ["mt018-shared-document"], "value": "[again]"}),
+        source_span_citations: vec![format!("span://{proposal_id}/source")],
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: lane.session_id.clone(),
+        correlation_id: posture.trace_id.clone(),
+        lease_id: lease_id.into(),
+        kernel_task_run_id: run.run_id.clone(),
+        idempotency_key: format!("record-{proposal_id}"),
+    };
+
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-again", &planned).await;
+    claimed(harness.claim(claim_of(&posture, &first, "lease-old", 3600), KnowledgeLeaseScopeKind::Document).await);
+    harness.end_lane("lane-again", ModelLaneStatus::Failed).await;
+    let written = harness.written().await;
+    let late = harness.on_document(harness.store.record_crdt_proposal(proposal_of(&first, "lease-old", "late"))).await;
+    assert!(late.is_err(), "an ended lane records no proposal: {late:?}");
+    assert_eq!(harness.written().await, written, "nothing is stored for the ended lane");
+    let lane = harness.restart(&first, &planned).await;
+    let written = harness.written().await;
+    let late = harness.on_document(harness.store.record_crdt_proposal(proposal_of(&first, "lease-old", "late"))).await;
+    assert!(late.is_err(), "the lease from before the restart carries no proposal: {late:?}");
+    assert_eq!(harness.written().await, written, "nothing is stored for the earlier generation");
+
+    harness.release("lease-old").await;
+    claimed(harness.claim(claim_of(&posture, &lane, "lease-again", 3600), KnowledgeLeaseScopeKind::Document).await);
+    let input = proposal_of(&lane, "lease-again", "proposal-again");
+    let recorded = harness.on_document(harness.store.record_crdt_proposal(input.clone())).await
+        .expect("the restarted lane records a proposal");
+    assert_eq!((recorded.review_state.as_str(), &recorded.session_id), ("proposed", &lane.session_id));
+    let written = harness.written().await;
+    let repeated = harness.on_document(harness.store.record_crdt_proposal(input)).await;
+    assert_eq!(repeated.expect("the repeated proposal"), recorded);
+    assert_eq!(harness.written().await, written, "the repeated proposal stores nothing");
+
+    let (reviewer, review_session) = harness.on_document(harness.store.authenticated_crdt_proposal_reviewer()).await
+        .expect("authenticated reviewer");
+    let approved = harness.on_document(harness.store.decide_crdt_proposal("proposal-again",
+        ModelLaneCrdtProposalDecision::Approved, &reviewer, Some("reviewed".into()), &run.run_id, &review_session,
+        "approve-again")).await.expect("approve the proposal").expect("a stored proposal");
+    assert_eq!(approved.review_state, "approved");
+
+    let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+    let before = vector.encode();
+    vector.increment(&site.site_id);
+    let update = match harness.on_document(harness.store.append_crdt_update(NewModelLaneCrdtUpdate {
+        schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: "update-again".into(),
+        update_seq: 3,
+        update_bytes: posture.next_yjs_update_bytes("[again]").expect("the approved Yjs update"),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: lane.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: before,
+        state_vector_after: vector.encode(),
+        replay_order_key: "0003-again".into(),
+        dependency_update_ids: vec![posture.update.update_id.clone()],
+        site_id: site.site_id,
+        kernel_task_run_id: run.run_id.clone(),
+        idempotency_key: "update-again".into(),
+    })).await.expect("append the approved change") {
+        ModelLaneCrdtUpdateAppendOutcome::Stored(update) => update,
+        other => panic!("a new update: {other:?}"),
+    };
+    let applied = harness.on_document(harness.store.bind_crdt_proposal_update(
+        "proposal-again", &update.update_id, &run.run_id, "apply-again")).await
+        .expect("apply the proposal").expect("a stored proposal");
+    assert_eq!(applied.applied_update_id.as_deref(), Some("update-again"));
+
+    let mut message = posture.message.clone();
+    message.message_id = "message-of-the-proposal".into();
+    message.message_span_id = "span-message-of-the-proposal".into();
+    message.idempotency_key = "message-of-the-proposal".into();
+    message.replay_order_key = "0004-again".into();
+    message.promotion_gate_ref = Some("promotion-gate://model-lane-message/message-of-the-proposal".into());
+    message.from_lane_id = lane.lane_id.clone();
+    message.crdt_base_snapshot_ref = Some(snapshot.snapshot_bytes_ref.clone());
+    message.crdt_update_ref = Some(update.update_bytes_ref.clone());
+    message.crdt_state_vector = Some(update.state_vector_after.clone());
+    message.crdt_proposal_ref = Some("crdt-proposal://proposal-again".into());
+    let stored = harness.create_record(harness.store.record_message(message)).await
+        .expect("the message names the proposal");
+    let binding = stored.crdt_authority_binding.as_ref().expect("the message is bound to the change");
+    assert_eq!((binding.lane_id.as_str(), &binding.lane_session_id, binding.lease_id.as_str()),
+        ("lane-again", &lane.session_id, "lease-again"));
+
+    let promoted = harness.on_document(harness.store.decide_crdt_proposal("proposal-again",
+        ModelLaneCrdtProposalDecision::Promoted, &reviewer, Some("reviewed".into()), &run.run_id, &review_session,
+        "promote-again")).await.expect("promote the proposal").expect("a stored proposal");
+    assert_eq!(promoted.review_state, "promoted");
     harness.cleanup().await;
 }
 
