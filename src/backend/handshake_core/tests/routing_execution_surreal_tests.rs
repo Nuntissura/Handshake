@@ -4334,7 +4334,7 @@ mod stage_launch {
         assert_eq!(stage.state, ModelLaneRoutingStageStateKind::Failed);
         let detail = stage.detail.as_deref().expect("failure detail");
         assert!(detail.contains(FAILURE), "{detail}");
-        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Cancelled, 0).await;
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Failed, 0).await;
         launch.finish().await;
     }
 
@@ -5530,7 +5530,7 @@ mod stage_launch {
             (ModelLaneRoutingExecutionStatus::Running, ModelLaneRoutingStageStateKind::Failed));
         launch.assert_cancel_ends(&failed).await;
         launch.assert_only_local_attempts(1).await;
-        launch.assert_lanes(1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Cancelled, 0)]).await;
+        launch.assert_lanes(1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Failed, 0)]).await;
         launch.finish().await;
     }
 
