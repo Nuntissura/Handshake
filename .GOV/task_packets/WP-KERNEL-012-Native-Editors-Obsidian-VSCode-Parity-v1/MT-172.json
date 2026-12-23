@@ -51138,5 +51138,21 @@
   "host_lead_20261223_review_of_118_v2": {
     "recorded_at_utc": "2026-12-23T05:45:12.054632+00:00",
     "verdict": "GO a2539380c15b9591e by reading; only the difference to 118-v3 is left for it"
+  },
+  "host_lead_20261223_patch_123_received": {
+    "recorded_at_utc": "2026-12-23T05:45:53.494466+00:00",
+    "author": "a672583dc5aa3fd19",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/123-lost-behaviour-restored.patch",
+    "sha256": "32d1381a547d4ebd77f4840042464468a0faa86c41fae77024c0b0663c6e827d",
+    "state": "written, reviewers af19d44964f4edc04 and a6b0cac3c7533c6be; nothing compiled or run",
+    "checked_by_host_lead": "hash, files; applies on the whole stack, tree a3f598cec5d50eb2bf8e6fc547b82fba6acba7d0",
+    "schema_definitions": [
+      "fn::wp012_model_lane_navigation_source_input",
+      "EVENT wp012_run_attachment_update"
+    ],
+    "limits": [
+      "inside an authorised run attachment an update of the derived value alone would pass; it can only store the value that the field derives itself, no test",
+      "a store already at revision 172 is not refreshed; a development store of an earlier build of 172 is refused because its hash differs"
+    ]
   }
 }
