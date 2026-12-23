@@ -44514,5 +44514,36 @@
       "a table per owned path with old blob, final blob and reason; removed tests with their counterparts"
     ],
     "owner": "af7b957f013b5deab prepares, a7712e22ec5e7484e checks; final only on the final head. A gap is reported, not explained away."
+  },
+  "host_lead_20261223_patch_41_authority_review": {
+    "recorded_at_utc": "2026-12-23T01:33:53.848240+00:00",
+    "refines": "host_lead_20261223_patch_41_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": {
+      "41a": "GO",
+      "41b": "GO",
+      "41c": "GO"
+    },
+    "still_open": "behaviour review by a6b0cac3c7533c6be; not released for commit before it",
+    "accepted": "A microVM START is written with the scope read before the VM existed, also if access ends during the load: it names truthfully who started the process and grants nothing.",
+    "low_findings_not_repaired": [
+      "the STOP of a running lifecycle is not checked again at the queue; a reserved stop reason passed by a later caller would fail in the batch and hold back others; not reachable in the paths followed",
+      "log_cli_launch_failure can include database error text; no provider output or credential seen",
+      "enqueue returns Ok when the queue is full and the overflow sink takes the row; older"
+    ]
+  },
+  "host_lead_20261223_draft_8_script_review": {
+    "recorded_at_utc": "2026-12-23T01:33:53.848240+00:00",
+    "refines": "host_lead_20261223_draft_8_after_review",
+    "reviewer": "af19d44964f4edc04, reading and comparison only",
+    "verdict": "ACCEPT the script changes with one must-fix in make-stage.py",
+    "must_fix": {
+      "M1": "make-stage.py holds a fixed list with exactly known-red-ledger-replay and known-red-ledger-restart and refuses a measurement on any other step",
+      "M2": "lib-low-1, lib-low-5 and lib-low-7 contain tests with a real store and leave the steps without a store",
+      "M3": "the console tests that open a store after 43 leave manual-knowledge-plain-2",
+      "M4": "left-out-targets.json follows the decisions on the navigation api test and the fems guard tests",
+      "M5": "the two measured tests are never part of a reported number of passed tests"
+    },
+    "note": "The follow_up of a red step in stage b is free text; the host checks that it names a task and an owner."
   }
 }
