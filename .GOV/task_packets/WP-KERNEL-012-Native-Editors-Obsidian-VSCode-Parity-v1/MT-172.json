@@ -65272,5 +65272,20 @@
     "101_h1_c2": "GO of a7712e22ec5e7484e",
     "closes_only_when": "app check 3 has ended",
     "state": "NOT released"
+  },
+  "host_lead_20261223_101_c_c1": {
+    "recorded_at_utc": "2026-12-23T14:26:18.528009+00:00",
+    "patch": "r52/patches/101-c-c1-v2-registration-of-a-running-watcher-behind-the-import.patch 0b7c39efc7c9c2b9653ae9527b50ad4e524dc5e92aa566b5572892a8e64fd934",
+    "replaces": "101-c 112c3ee7; the file without v2 is not to be taken",
+    "by": "abdb3223ddf00424f",
+    "replayed_by_the_host_lead": "behind 101-h1-c2 gives e3c155ebfb6c94b379b93a4ff19efc2a7183573c; restore check, arguments and names checked",
+    "schema_text": "none",
+    "unused_permit": "by its author the last write of the transaction checks the end of the permit again; the reviewers confirm it",
+    "start_without_mode": "decided: the mounted product route answers 400 before any effect (MT-175, 12 November, about the mounted route); the older route function, which the product does not mount, keeps its complete behaviour (MT-175, 18 October)",
+    "reviews_open": [
+      "a6addd25ecae27ab8 (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
   }
 }
