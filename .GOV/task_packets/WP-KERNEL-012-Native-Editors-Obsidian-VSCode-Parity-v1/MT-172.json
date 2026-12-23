@@ -57407,5 +57407,15 @@
   "host_lead_20261223_consent_gap_of_cli_stages": {
     "recorded_at_utc": "2026-12-23T08:34:31.066880+00:00",
     "decision": "the hold on further work by af7b957f013b5deab is closed: 93-v2 and 153 refuse a withdrawn, expired or earlier-login consent; an unknown consent name still starts such a step, the same at 98efa4d0, and stays a question to the Operator in the final list"
+  },
+  "host_lead_20261223_reviews_ninety_fifth_round": {
+    "recorded_at_utc": "2026-12-23T08:35:08.814328+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "208": "CHANGE for row 203, GO for rows 229 and 252",
+      "210": "GO with one correction of the header, row 114"
+    },
+    "208_row_203": "the route has no login check at all; the test would fix the open hole of MT-154 as expected behaviour; 208-v2 tests the quiet row and limit 0 at the store and names MT-154",
+    "a7712e22ec5e7484e": "30 of 40 sampled judgements of gone tests stand, two evidence texts corrected"
   }
 }
