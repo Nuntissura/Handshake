@@ -48047,5 +48047,24 @@
       "an integer above the signed 64-bit range reaches the engine as a decimal; its hash cannot match, as today"
     ],
     "open_condition": "one more place of the same kind: model_registry.rs fingerprint (line 2100) against schema.surql, with free text in the request; joins the open condition on canonical_json.rs, not in 84"
+  },
+  "host_lead_20261223_never_run_part_3": {
+    "recorded_at_utc": "2026-12-23T04:02:39.547556+00:00",
+    "refines": "host_lead_20261223_never_run_paths",
+    "author": "a6b0cac3c7533c6be",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/never-run-paths-part-3.tsv",
+    "sha256": "34b8851b6d2aa46f7a384bb082a98b55dec677fad3da9a9af60f95183b3d04cf",
+    "paths": 36,
+    "without_a_recorded_green_run": 23,
+    "basis": "source reading and the run records",
+    "searches": "links handed to object parameters: five places, a second independent search with the same result; null against NONE: only the places already in 82",
+    "fault_named_again": "the recovery event without a lane is already recorded in host_lead_20261223_orphan_recovery_null and belongs to 82",
+    "test_ordered": "local_first: the local stage fails and the cloud escalation completes; with 61c part 2, by af7b957f013b5deab",
+    "open_condition": "run_teardown_bounded drops the result of a teardown that finishes exactly at the time limit; for a local Candle or llama.cpp model the repeat then fails with 'model is not loaded' and the cleanup can stay pending. Very small window, origin 34fb6f34 (2026-10-11), owner UNASSIGNED.",
+    "not_read": [
+      "create_genie_x",
+      "how no-OS and operator subagent lanes end",
+      "cleanup receipts after a boot have no caller"
+    ]
   }
 }
