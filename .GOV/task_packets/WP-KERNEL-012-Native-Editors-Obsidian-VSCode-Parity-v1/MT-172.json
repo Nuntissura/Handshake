@@ -51367,5 +51367,21 @@
     },
     "small_loss": "empty behavior_id, tier or mt_id in the navigation diagnostics gave 200 with the run at 98efa4d0 and gives 400 today; goes into 123b",
     "limit": "129: the same end state repeated with the old claim is now a conflict"
+  },
+  "host_lead_20261223_review_of_112_and_127": {
+    "recorded_at_utc": "2026-12-23T05:54:47.452433+00:00",
+    "by": "af19d44964f4edc04",
+    "basis": "source reading only; the host lead read the error texts in both patches",
+    "112a-v2_and_112b": {
+      "verdict": "ACCEPT WITH ONE CONDITION",
+      "condition": "the error of another start names the open start, with its model name and a stage text that can hold a folder path, although it may belong to somebody else. The error of another caller says only that an earlier start is open, since when and in which step; the full text stays in the log and in the error of the start's own caller.",
+      "ordered": "new versions of both patches by ad1ca30f2ac10807d; a6b0cac3c7533c6be reviews those",
+      "limit": "without a completed drain a running GenieX child is ended by the closing of its job handle at the end of the backend, and its row stays open for the recovery"
+    },
+    "127": {
+      "verdict": "ACCEPT, complete with the GO of a7712e22ec5e7484e",
+      "added_to_127-v2": "a repeated launch may take up a watcher whose kill failed and that never became ready, and answers with a successful receipt; reattach_durable_launch has to check that the watcher is ready",
+      "limit": "the wait after a kill blocks a runtime thread for at most 5 seconds"
+    }
   }
 }
