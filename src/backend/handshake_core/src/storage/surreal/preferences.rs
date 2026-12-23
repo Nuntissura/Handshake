@@ -907,6 +907,30 @@ fn invalid_authority(reason: &'static str) -> SurrealStorageError {
     SurrealStorageError::InvalidPreferenceRecord { reason }
 }
 
+/// The choice must be made for exactly this version of the profile list and name a profile and a role in it.
+fn require_selection_fits(
+    registry: &crate::kernel::work_profiles::WorkProfileRegistryV1, registry_revision: i64, selection: &crate::preferences::WorkProfileSelectionV1,
+) -> Result<(), SurrealStorageError> {
+    if selection.registry_revision != registry_revision || registry.selected_profile_id != selection.profile_id
+        || !registry.profiles.iter().any(|profile| profile.profile_id == selection.profile_id && profile.profile_version == selection.profile_version
+            && profile.role_routes.iter().any(|route| route.role_id == selection.role_id)) {
+        return Err(invalid_authority("work profile selection is stale or route missing"));
+    }
+    Ok(())
+}
+
+/// The work profile of a Workspace at a past moment, from the receipts of its two settings.
+pub(crate) enum WorkProfileAt {
+    /// Nobody had chosen one.
+    None,
+    /// The two settings do not fit together, or a receipt does not fit its event.
+    Invalid,
+    Selected {
+        profile_id: String, registry_revision: i64, selection_revision: i64,
+        registry_receipt_id: String, selection_receipt_id: String,
+    },
+}
+
 #[derive(SurrealValue)]
 struct WorkProfileIdentity { owner_account_id: String, actor_principal_id: String, actor_id: String }
 
@@ -932,8 +956,15 @@ impl SurrealDataContext<'_> {
             || receipt.before_revision.unwrap_or(0) != record.revision - 1 {
             return Err(invalid_authority("canonical work profile receipt mismatch"));
         }
+        let record_id = RecordId::new(PREFERENCE_RECORDS_TABLE, preference_record_key(&scope, &record.preference_id));
+        self.verify_work_profile_event(&receipt, Some(record_id), identity).await?;
+        Ok(receipt)
+    }
+
+    /// The receipt and its event belong to this account and to this person. With `record` the setting does too.
+    async fn verify_work_profile_event(&self, receipt: &PreferenceChangeReceipt, record: Option<RecordId>, identity: &WorkProfileIdentity) -> Result<(), SurrealStorageError> {
         let mut response = self.client.query(r#"
-RETURN array::len((SELECT id FROM preference_records WHERE id = $record AND owner_account_id = $owner)) = 1
+RETURN ($record = NONE OR array::len((SELECT id FROM preference_records WHERE id = $record AND owner_account_id = $owner)) = 1)
     AND array::len((SELECT id FROM preference_change_receipts WHERE id = $receipt AND owner_account_id = $owner)) = 1
     AND array::len((SELECT id FROM kernel_event_ledger WHERE id = $event AND event_id = $event_id
         AND event_type = 'PREFERENCE_RECORD_CHANGED' AND source_component = 'preferences' AND actor_kind = 'operator' AND actor_id = $actor
@@ -946,23 +977,66 @@ RETURN array::len((SELECT id FROM preference_records WHERE id = $record AND owne
         AND payload.actor = $actor AND payload.revision = $revision AND payload.source = $source
         AND payload.before_revision = $before_revision
         AND payload.new_value_ref = $value)) = 1;
-"#).bind(("record", RecordId::new(PREFERENCE_RECORDS_TABLE, preference_record_key(&scope, &record.preference_id))))
+"#).bind(("record", record))
             .bind(("receipt", RecordId::new(PREFERENCE_CHANGE_RECEIPTS_TABLE, receipt.receipt_id.clone())))
             .bind(("owner", RecordId::new("local_accounts", identity.owner_account_id.clone())))
             .bind(("event", RecordId::new(KERNEL_EVENT_LEDGER_TABLE, receipt.event_ledger_event_id.clone())))
             .bind(("event_id", receipt.event_ledger_event_id.clone())).bind(("actor", receipt.actor.clone()))
-            .bind(("aggregate", format!("workspace:{}:{}", record.scope_ref, record.preference_id)))
-            .bind(("workspace", record.scope_ref.clone())).bind(("receipt_id", receipt.receipt_id.clone()))
-            .bind(("preference_id", record.preference_id.clone())).bind(("revision", record.revision))
-            .bind(("source", record.source.clone())).bind(("before_revision", serde_json::json!(receipt.before_revision)))
-            .bind(("value", record.value.clone())).await?.check()?;
+            .bind(("aggregate", format!("workspace:{}:{}", receipt.scope_ref, receipt.preference_id)))
+            .bind(("workspace", receipt.scope_ref.clone())).bind(("receipt_id", receipt.receipt_id.clone()))
+            .bind(("preference_id", receipt.preference_id.clone())).bind(("revision", receipt.after_revision))
+            .bind(("source", receipt.source.clone())).bind(("before_revision", serde_json::json!(receipt.before_revision)))
+            .bind(("value", receipt.new_value.clone())).await?.check()?;
         let valid: Option<bool> = response.take(0)?;
         if valid != Some(true) { return Err(invalid_authority("canonical work profile event or ownership mismatch")); }
-        Ok(receipt)
+        Ok(())
+    }
+
+    /// The newest receipt of the setting that existed at `at`.
+    async fn work_profile_receipt_at(&self, workspace_id: &str, preference_id: &str, at: Datetime) -> Result<Option<PreferenceChangeReceipt>, SurrealStorageError> {
+        let mut response = self.client.query("SELECT * FROM preference_change_receipts WHERE preference_id = $preference_id AND scope_kind = 'workspace' AND scope_ref = $workspace AND created_at <= $at ORDER BY after_revision DESC LIMIT 1;")
+            .bind(("preference_id", preference_id.to_owned())).bind(("workspace", workspace_id.to_owned())).bind(("at", at))
+            .await?.check()?;
+        let row: Option<PreferenceReceiptRow> = response.take(0)?;
+        row.map(TryInto::try_into).transpose()
+    }
+
+    async fn work_profile_at(&self, workspace_id: &str, at: Datetime) -> Result<WorkProfileAt, SurrealStorageError> {
+        use crate::preferences::*;
+        let identity = self.work_profile_identity(workspace_id).await?;
+        let registry_receipt = self.work_profile_receipt_at(workspace_id, PREF_WORK_PROFILE_REGISTRY, at.clone()).await?;
+        let selection_receipt = self.work_profile_receipt_at(workspace_id, PREF_WORK_PROFILE_SELECTION, at).await?;
+        let (Some(registry_receipt), Some(selection_receipt)) = (registry_receipt, selection_receipt) else { return Ok(WorkProfileAt::None); };
+        for receipt in [&registry_receipt, &selection_receipt] {
+            let entry = work_profile_preference_entry(&receipt.preference_id).ok_or_else(|| invalid_authority("work profile setting unknown"))?;
+            // Back at its default, or not set by a person: nobody has chosen a profile.
+            if receipt.new_value == entry.default_value || receipt.source != PreferenceSource::Operator.as_str() { return Ok(WorkProfileAt::None); }
+            entry.validate(&receipt.new_value).map_err(|_| invalid_authority("work profile domain validation failed"))?;
+        }
+        let registry: crate::kernel::work_profiles::WorkProfileRegistryV1 = serde_json::from_value(registry_receipt.new_value.clone()).map_err(|_| invalid_authority("invalid registry"))?;
+        let selection: WorkProfileSelectionV1 = serde_json::from_value(selection_receipt.new_value.clone()).map_err(|_| invalid_authority("invalid selection"))?;
+        require_selection_fits(&registry, registry_receipt.after_revision, &selection)?;
+        self.verify_work_profile_event(&registry_receipt, None, &identity).await?;
+        self.verify_work_profile_event(&selection_receipt, None, &identity).await?;
+        Ok(WorkProfileAt::Selected {
+            profile_id: selection.profile_id,
+            registry_revision: registry_receipt.after_revision, selection_revision: selection_receipt.after_revision,
+            registry_receipt_id: registry_receipt.receipt_id, selection_receipt_id: selection_receipt.receipt_id,
+        })
     }
 }
 
 impl SurrealStorage {
+    /// Reads under the login of the caller and takes no lock. The transaction that uses the answer asks for the ids of
+    /// the two receipts again.
+    pub(crate) async fn work_profile_selected_at(&self, workspace_id: &str, at: chrono::DateTime<Utc>) -> Result<WorkProfileAt, SurrealStorageError> {
+        let (workspace_id, at) = (workspace_id.to_owned(), Datetime::from(at));
+        match self.with_data_operation(move |database| Box::pin(async move { database.work_profile_at(&workspace_id, at).await })).await {
+            Err(SurrealStorageError::InvalidPreferenceRecord { .. }) => Ok(WorkProfileAt::Invalid),
+            answer => answer,
+        }
+    }
+
     pub async fn local_execution_authority_snapshot(&self, request: &crate::preferences::LocalExecutionAuthorityRequest)
         -> StorageResult<crate::preferences::LocalExecutionAuthorityLease> {
         use crate::preferences::*;
@@ -990,11 +1064,7 @@ impl SurrealStorage {
             }
             let registry: crate::kernel::work_profiles::WorkProfileRegistryV1 = serde_json::from_value(registry_record.value.clone()).map_err(|_| invalid_authority("invalid registry"))?;
             let selection: WorkProfileSelectionV1 = serde_json::from_value(selection_record.value.clone()).map_err(|_| invalid_authority("invalid selection"))?;
-            if selection.registry_revision != registry_record.revision || registry.selected_profile_id != selection.profile_id
-                || !registry.profiles.iter().any(|profile| profile.profile_id == selection.profile_id && profile.profile_version == selection.profile_version
-                    && profile.role_routes.iter().any(|route| route.role_id == selection.role_id)) {
-                return Err(invalid_authority("work profile selection is stale or route missing"));
-            }
+            require_selection_fits(&registry, registry_record.revision, &selection)?;
             let registry_receipt = database.verified_work_profile_receipt(&registry_record, &identity).await?;
             let selection_receipt = database.verified_work_profile_receipt(&selection_record, &identity).await?;
             Ok(LocalExecutionAuthoritySnapshot { registry_record, selection_record, registry, selection, registry_receipt, selection_receipt,

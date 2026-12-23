@@ -166,12 +166,13 @@ pub(crate) fn prepare_watcher_admission(
     if authority.watcher_id() != verifier.process_uuid || authority.operation_id().is_nil() {
         return Err(SurrealPalmistryError::InvalidInput);
     }
+    let purpose = authority.purpose();
     let bindings = SurrealPalmistryStore::watcher_adoption_bindings_for_scope(authority.exact_scope(), authority, &input)?;
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "schema_id": "handshake.palmistry.watcher-admission-manifest", "schema_version": 1,
-        "purpose": "adopt", "operation_id": authority.operation_id(),
+        "purpose": purpose.as_str(), "operation_id": authority.operation_id(),
         "input_hash": bindings.input_hash, "event_payload": bindings.event_payload,
-        "adoption_record_id": bindings.adoption_record_id, "ledger_record_id": bindings.ledger_record_id,
+        "ledger_record_id": bindings.ledger_record_id,
         "start_record_id": bindings.start_record_id, "original_start_hash": bindings.original_start_hash,
         "parent_resource_id": authority.workspace_parent().id.to_sql(),
         "owner_account_id": authority.exact_scope().owner_account_id.to_string(),
@@ -193,9 +194,20 @@ pub(crate) fn prepare_watcher_admission(
         "custodian_registration_id": input.custodian_registration_id,
         "signed_native_evidence": input.signed_native_evidence,
     });
+    match purpose {
+        WatcherAdmissionPurpose::Adopt => body["adoption_record_id"] = bindings.adoption_record_id.into(),
+        // The rows that this registration makes, and the right on the Workspace that allows it.
+        WatcherAdmissionPurpose::Register => {
+            let (parent_grant, ends) = authority.registration_grant();
+            body["custodian_record_id"] = input.custodian_registration_id.as_str().into();
+            body["verifier_record_id"] = format!("palmistry-verifier-{}", authority.operation_id()).into();
+            body["parent_grant_id"] = parent_grant.into();
+            body["grant_expires_at"] = ends.to_rfc3339().into();
+        }
+    }
     let hash = sha256_hex(&serde_json::to_vec(&body).map_err(|_| SurrealPalmistryError::InvalidInput)?);
     let prepared = Arc::new(PalmistryWatcherPreparedAdmission {
-        manifest: PalmistryWatcherAdmissionManifest { purpose: WatcherAdmissionPurpose::Adopt,
+        manifest: PalmistryWatcherAdmissionManifest { purpose,
             operation_id: authority.operation_id(), body, hash },
         authorization, input, witness, deadline,
     });
@@ -997,12 +1009,12 @@ impl SurrealPalmistryStore {
         }
         let bindings = SummaryBindings { operation_id, watcher: authority.watcher_id(), purpose: purpose.as_str().into() };
         // A finished registration of the watcher comes before every adoption, so it does not stand in the way of one.
-        // Neither does the permit of another adoption that was installed and never used, once its time is over: the
+        // Neither does the permit of another operation that was installed and never used, once its time is over: the
         // rules of the database refuse every step under it. Every other permit of the watcher that this login may
         // read does. An adoption whose commit is still under way is seen by `retain_watcher_admission_uncertainty`.
         let rows = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<Summary, _>(r#"RETURN [{
-                permits: (SELECT purpose, manifest, manifest_hash, state FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id OR (manifest.verifier.process_uuid = <string>$watcher AND !($purpose = 'adopt' AND ((purpose = 'register' AND state = 'finalized') OR (purpose = 'adopt' AND state = 'issued' AND expires_at <= time::now())))) LIMIT 2),
+                permits: (SELECT purpose, manifest, manifest_hash, state FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id OR (manifest.verifier.process_uuid = <string>$watcher AND !($purpose = 'adopt' AND purpose = 'register' AND state = 'finalized') AND !(state = 'issued' AND expires_at <= time::now())) LIMIT 2),
                 custodians: array::len(SELECT VALUE id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id OR ($purpose = 'register' AND process_uuid = $watcher) LIMIT 2),
                 adoptions: array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id OR process_uuid = $watcher LIMIT 2),
                 verifiers: array::len(SELECT VALUE id FROM palmistry_durable_verifier WHERE process_uuid = $watcher LIMIT 2),
@@ -1011,15 +1023,15 @@ impl SurrealPalmistryStore {
                     + array::len(SELECT VALUE id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id LIMIT 1)
                     + array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id LIMIT 1)
                     + array::len(SELECT VALUE id FROM kernel_event_ledger WHERE id = type::record('kernel_event_ledger', 'evt-palmistry-adopt-' + <string>$operation_id) OR (source_component = 'palmistry' AND payload.operation_id = <string>$operation_id) LIMIT 1),
-                endless: array::len(SELECT VALUE id FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND !(purpose = 'register' AND state = 'finalized') AND !(purpose = 'adopt' AND state = 'issued') LIMIT 1),
-                last_end: array::max((SELECT VALUE expires_at FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND purpose = 'adopt' AND state = 'issued'))
+                endless: array::len(SELECT VALUE id FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND !(purpose = 'register' AND state = 'finalized') AND state != 'issued' LIMIT 1),
+                last_end: array::max((SELECT VALUE expires_at FROM palmistry_watcher_operation_permit WHERE manifest.verifier.process_uuid = <string>$watcher AND state = 'issued'))
             }];"#, bindings).await
         })).await?;
         let mut rows = rows.into_iter();
         let summary = rows.next().ok_or(SurrealPalmistryError::CorruptAuthority)?;
         if rows.next().is_some() { return Err(SurrealPalmistryError::CorruptAuthority); }
-        // So a registration leaves the way free only if it also wrote no verifier row and no event with the source
-        // 'palmistry' for the watcher. `register` writes both today: a watcher of the ordinary launch still blocks.
+        // A registration writes no verifier row and no event with the source 'palmistry', so it leaves the way free. The
+        // ordinary launch writes both: its watcher still blocks.
         if summary.permits.is_empty() && summary.custodians == 0 && summary.adoptions == 0 && summary.verifiers == 0 && summary.events == 0 {
             return Ok(super::WatcherAdmissionInspection::NoPriorRelevantAdmission);
         }
@@ -1140,6 +1152,89 @@ impl SurrealPalmistryStore {
         }).await
     }
 
+    /// Runs the one transaction of a prepared admission. The inner `Err`: nobody knows its result here.
+    async fn execute_admission(
+        &self,
+        purpose: WatcherAdmissionPurpose,
+        authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
+        prepared: &Arc<PalmistryWatcherPreparedAdmission>,
+        recheck: &PalmistryWatcherOsRecheck,
+    ) -> Result<Result<PalmistryWatcherAdoptionReceipt, PalmistryWatcherAdoptionResult>, SurrealPalmistryError> {
+        if !Arc::ptr_eq(authority, prepared.authorization.authority()) || authority.exact_scope() != &self.scope
+            || prepared.manifest.purpose != purpose {
+            return Err(SurrealPalmistryError::PermissionDenied);
+        }
+        prepared.validate_binding()?;
+        self.storage.revalidate_palmistry_watcher_adoption_authority(authority).await?;
+        recheck().map_err(|_| SurrealPalmistryError::PermissionDenied)?;
+        let uncertain = |diagnostic: &str| PalmistryWatcherAdoptionResult::Uncertain {
+            operation_id: authority.operation_id(), canonical_receipt: None, diagnostic: diagnostic.into(),
+        };
+        let rows = match self.storage.execute_watcher_admission(Arc::clone(prepared)).await {
+            Ok(rows) => rows,
+            Err(error @ (SurrealPalmistryError::OriginalCallback { .. } | SurrealPalmistryError::AnotherWatcherAdmission)) =>
+                return Err(error),
+            Err(_) => return Ok(Err(uncertain("watcher admission controller outcome uncertain"))),
+        };
+        Ok(match rows.as_slice() {
+            [receipt] => Ok(receipt.clone()),
+            _ => Err(uncertain("watcher admission canonical receipt unavailable")),
+        })
+    }
+
+    /// Registers a running watcher that nobody has registered: its resource, the right of this login to adopt it, its
+    /// custodian and the receipt, all in one transaction. It writes no START and no verifier and activates nothing.
+    pub(crate) async fn register_watcher(
+        &self,
+        authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
+        prepared: Arc<PalmistryWatcherPreparedAdmission>,
+        recheck: PalmistryWatcherOsRecheck,
+    ) -> Result<PalmistryWatcherAdoptionResult, SurrealPalmistryError> {
+        let receipt = match self.execute_admission(WatcherAdmissionPurpose::Register, authority, &prepared, &recheck).await? {
+            Ok(receipt) => receipt,
+            Err(uncertain) => return Ok(uncertain),
+        };
+        let stored = self.stored_watcher_registration(
+            authority, &prepared.input.verifier, prepared.input.parent_creation_time_100ns,
+        ).await;
+        Ok(match stored {
+            Ok(WatcherRegistration::Own(stored)) if stored == receipt => PalmistryWatcherAdoptionResult::Applied(receipt),
+            _ => PalmistryWatcherAdoptionResult::Uncertain {
+                operation_id: authority.operation_id(), canonical_receipt: Some(receipt),
+                diagnostic: "watcher registration readback uncertain".into(),
+            },
+        })
+    }
+
+    /// Who has registered the watcher. The store looks as the program whether anybody has; whose registration that is
+    /// does not leave this function. The receipt itself is read under the login of `authority`.
+    pub(crate) async fn stored_watcher_registration(
+        &self,
+        authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
+        verifier: &SurrealPalmistryVerifier,
+        parent_creation_time_100ns: i64,
+    ) -> Result<WatcherRegistration, SurrealPalmistryError> {
+        if authority.purpose() != WatcherAdmissionPurpose::Register || authority.exact_scope() != &self.scope
+            || authority.watcher_id() != verifier.process_uuid {
+            return Err(SurrealPalmistryError::PermissionDenied);
+        }
+        let Some(resource) = self.storage.canonical_resource_locator(
+            super::resource_authority::ResourceKind::PalmistryWatcher, &verifier.process_uuid.to_string(),
+        ).await? else { return Ok(WatcherRegistration::Nobody); };
+        if resource.id != *authority.resource() { return Ok(WatcherRegistration::Another); }
+        let bindings = WatcherRegistrationBindings::new(authority, verifier, parent_creation_time_100ns);
+        let read = async { self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<PalmistryWatcherAdoptionReceipt, _>(WATCHER_REGISTRATION_READ_SQL, bindings).await
+        })).await.map_err(SurrealPalmistryError::from) };
+        self.storage.with_palmistry_watcher_adoption_readback(authority, read, |rows| {
+            let mut rows = rows.into_iter();
+            // A registration of another login, or one of this operation with other facts of the watcher.
+            let Some(receipt) = rows.next() else { return Ok(WatcherRegistration::Another); };
+            if rows.next().is_some() { return Err(SurrealPalmistryError::CorruptAuthority); }
+            Ok(WatcherRegistration::Own(receipt))
+        }).await
+    }
+
     pub(crate) async fn adopt_existing_watcher<P>(
         &self,
         authority: &Arc<super::resource_authority::PalmistryWatcherAdoptionAuthority>,
@@ -1150,28 +1245,12 @@ impl SurrealPalmistryStore {
     where
         P: FnOnce(&SurrealPalmistryVerifier) -> Result<(), String> + Send,
     {
-        if !Arc::ptr_eq(authority, prepared.authorization.authority()) || authority.exact_scope() != &self.scope {
-            return Err(SurrealPalmistryError::PermissionDenied);
-        }
-        prepared.validate_binding()?;
         let bindings = self.watcher_adoption_bindings(authority, &prepared.input)?;
-        self.storage.revalidate_palmistry_watcher_adoption_authority(authority).await?;
-        recheck().map_err(|_| SurrealPalmistryError::PermissionDenied)?;
         let operation_id = authority.operation_id();
-        let rows = match self.storage.execute_watcher_admission(Arc::clone(&prepared)).await {
-            Ok(rows) => rows,
-            Err(error @ (SurrealPalmistryError::OriginalCallback { .. } | SurrealPalmistryError::AnotherWatcherAdmission)) =>
-                return Err(error),
-            Err(_) => return Ok(PalmistryWatcherAdoptionResult::Uncertain {
-                operation_id, canonical_receipt: None, diagnostic: "watcher admission controller outcome uncertain".into(),
-            }),
+        let receipt = match self.execute_admission(WatcherAdmissionPurpose::Adopt, authority, &prepared, &recheck).await? {
+            Ok(receipt) => receipt,
+            Err(uncertain) => return Ok(uncertain),
         };
-        let [receipt] = rows.as_slice() else {
-            return Ok(PalmistryWatcherAdoptionResult::Uncertain {
-                operation_id, canonical_receipt: None, diagnostic: "watcher admission canonical receipt unavailable".into(),
-            });
-        };
-        let receipt = receipt.clone();
         let publication = self.storage.with_palmistry_watcher_adoption_readback(authority,
             self.read_watcher_adoption(bindings), |canonical| {
                 if canonical.receipt != receipt { return Err(SurrealPalmistryError::CorruptAuthority); }
@@ -1235,6 +1314,8 @@ impl SurrealPalmistryStore {
         Self::watcher_adoption_bindings_for_scope(&self.scope, authority, input)
     }
 
+    /// Checks the facts of the START before anything is sent, for a registration and for an adoption, and gives the
+    /// values of the statement. A registration uses of them the payload of its receipt and the hashes.
     fn watcher_adoption_bindings_for_scope(
         scope: &ExactResourceScopeAttribution,
         authority: &super::resource_authority::PalmistryWatcherAdoptionAuthority,
@@ -1269,7 +1350,10 @@ impl SurrealPalmistryStore {
             || start.metadata_jsonb.get("os_creation_time_100ns").and_then(Value::as_i64) != Some(verifier.watcher_creation_time_100ns)
             || start.metadata_jsonb.get("executable_sha256").and_then(Value::as_str) != Some(verifier.executable_sha256.as_str())
         { return Err(SurrealPalmistryError::InvalidInput); }
-        let original_start = serde_json::to_value(start).map_err(|_| SurrealPalmistryError::InvalidInput)?;
+        let mut original_start = serde_json::to_value(start).map_err(|_| SurrealPalmistryError::InvalidInput)?;
+        // The database gives the keys of an object back in sorted order. The hash of a START that was read from it must
+        // equal the one from its registration.
+        original_start.sort_all_objects();
         let original_start_hash = sha256_hex(serde_json::to_vec(&original_start).map_err(|_| SurrealPalmistryError::InvalidInput)?.as_slice());
         let start_engine_kind = serde_json::to_value(start.engine_kind.clone()).map_err(|_| SurrealPalmistryError::InvalidInput)?.as_str().ok_or(SurrealPalmistryError::InvalidInput)?.to_owned();
         let operation_id = authority.operation_id();
@@ -1288,7 +1372,7 @@ impl SurrealPalmistryStore {
         Ok(WatcherAdoptionBindings {
             permit_id: None, manifest_hash: None,
             operation_id, adoption_record_id: format!("palmistry-adopt-{operation_id}"),
-            ledger_record_id: format!("evt-palmistry-adopt-{operation_id}"),
+            ledger_record_id: format!("evt-palmistry-{}-{operation_id}", authority.purpose().as_str()),
             start_record_id: verifier.process_uuid.to_string(),
             custodian_registration_id: input.custodian_registration_id.clone(),
             process_uuid: verifier.process_uuid, session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
@@ -1328,17 +1412,103 @@ pub(crate) async fn execute_prepared_watcher_admission_transaction(
     permit.validate(&prepared)?;
     let authority = prepared.authorization.authority();
     authority.revalidate_in_transaction(storage, &transaction).await?;
-    let mut bindings = SurrealPalmistryStore::watcher_adoption_bindings_for_scope(
-        prepared.authorization.exact_scope(), authority, &prepared.input,
-    )?;
-    bindings.permit_id = Some(permit.permit_id);
-    bindings.manifest_hash = Some(prepared.manifest.hash.clone());
-    let rows = transaction.query_values_at::<WatcherAdoptionRow, _>(WATCHER_ADOPTION_SQL, bindings, 0).await?;
+    let rows = match prepared.manifest.purpose {
+        WatcherAdmissionPurpose::Adopt => {
+            let mut bindings = SurrealPalmistryStore::watcher_adoption_bindings_for_scope(
+                prepared.authorization.exact_scope(), authority, &prepared.input,
+            )?;
+            bindings.permit_id = Some(permit.permit_id);
+            bindings.manifest_hash = Some(prepared.manifest.hash.clone());
+            transaction.query_values_at::<WatcherAdoptionRow, _>(WATCHER_ADOPTION_SQL, bindings, 0).await?
+        }
+        WatcherAdmissionPurpose::Register => {
+            let mut bindings = WatcherRegistrationBindings::new(
+                authority, &prepared.input.verifier, prepared.input.parent_creation_time_100ns,
+            );
+            bindings.permit_id = Some(permit.permit_id);
+            bindings.manifest_hash = Some(prepared.manifest.hash.clone());
+            transaction.query_values_at::<WatcherAdoptionRow, _>(WATCHER_REGISTRATION_SQL, bindings, 0).await?
+        }
+    };
     authority.revalidate_in_transaction(storage, &transaction).await?;
     prepared.validate_binding()?;
     if rows.len() != 1 { return Err(SurrealPalmistryError::CorruptAuthority); }
     Ok(rows.into_iter().map(|row| row.receipt).collect())
 }
+
+/// What the store knows about the registration of a watcher.
+pub(crate) enum WatcherRegistration {
+    Nobody,
+    /// This operation, by this login and with the same facts of the watcher.
+    Own(PalmistryWatcherAdoptionReceipt),
+    Another,
+}
+
+#[derive(SurrealValue)]
+struct WatcherRegistrationBindings {
+    permit_id: Option<String>, manifest_hash: Option<String>,
+    operation_id: Uuid, process_uuid: Uuid, session_id: Uuid, launch_nonce: Uuid,
+    parent_pid: i64, watcher_pid: i64, parent_birth: i64, watcher_birth: i64,
+    executable_sha256: String, verifying_key_hex: String,
+    resource: surrealdb::types::RecordId, parent: surrealdb::types::RecordId, authenticated_session_id: String,
+    registry_preference: String, selection_preference: String,
+}
+
+impl WatcherRegistrationBindings {
+    fn new(
+        authority: &super::resource_authority::PalmistryWatcherAdoptionAuthority,
+        verifier: &SurrealPalmistryVerifier, parent_creation_time_100ns: i64,
+    ) -> Self {
+        Self {
+            permit_id: None, manifest_hash: None, operation_id: authority.operation_id(),
+            process_uuid: verifier.process_uuid, session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
+            parent_pid: verifier.parent_pid, watcher_pid: verifier.watcher_pid,
+            parent_birth: parent_creation_time_100ns, watcher_birth: verifier.watcher_creation_time_100ns,
+            executable_sha256: verifier.executable_sha256.clone(), verifying_key_hex: verifier.verifying_key_hex.clone(),
+            resource: authority.resource().clone(), parent: authority.workspace_parent().id.clone(),
+            authenticated_session_id: authority.exact_scope().authenticated_session_id.to_string(),
+            registry_preference: crate::preferences::PREF_WORK_PROFILE_REGISTRY.to_owned(),
+            selection_preference: crate::preferences::PREF_WORK_PROFILE_SELECTION.to_owned(),
+        }
+    }
+}
+
+/// The receipt of a registration from its custodian and its event. The reader sees both only as the login that
+/// registered. Used in the transaction itself and for every later look.
+macro_rules! watcher_registration_receipt {
+    () => { r#"SELECT registration_operation_id AS operation_id, process_uuid, diagnostic_session_id, <string>original_started_at AS original_started_at, record::id(id) AS custodian_registration_id, verifier_record_id, <string>process_uuid AS start_record_id, 'evt-palmistry-register-' + <string>registration_operation_id AS event_ledger_event_id, type::record('kernel_event_ledger', 'evt-palmistry-register-' + <string>registration_operation_id).payload_hash AS input_hash FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id AND process_uuid = $process_uuid AND diagnostic_session_id = $session_id AND launch_nonce = $launch_nonce AND parent_pid = $parent_pid AND watcher_pid = $watcher_pid AND parent_creation_time_100ns = $parent_birth AND watcher_creation_time_100ns = $watcher_birth AND executable_sha256 = $executable_sha256 AND verifying_key_hex = $verifying_key_hex AND authenticated_session_id = $authenticated_session_id AND authority_resource_id = $resource AND authority_parent_resource_id = $parent AND array::len(SELECT VALUE id FROM kernel_event_ledger WHERE id = type::record('kernel_event_ledger', 'evt-palmistry-register-' + <string>$operation_id) AND source_component = 'palmistry_registration' AND payload.operation_id = <string>$operation_id AND payload.process_uuid = <string>$process_uuid LIMIT 2) = 1"# };
+}
+
+const WATCHER_REGISTRATION_READ_SQL: &str = concat!(
+    watcher_registration_receipt!(),
+    " AND array::len(SELECT VALUE id FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id AND purpose = 'register' AND state = 'finalized' AND authority_resource_id = $resource LIMIT 2) = 1 LIMIT 2;"
+);
+
+// Runs in the private login of the permit. Every value of a row comes from the permit, which the rules of the database
+// compare with it. A denied CREATE stores nothing and gives no error, so the rows are read back before the end.
+const WATCHER_REGISTRATION_SQL: &str = concat!(r#"RETURN {
+    LET $permits = SELECT * FROM type::record('palmistry_watcher_operation_permit', $permit_id) WHERE state = 'issued' AND purpose = 'register' AND operation_id = $operation_id AND manifest_hash = $manifest_hash AND fn::wp012_palmistry_admission_actual_identity($this) LIMIT 2;
+    IF array::len($permits) != 1 { THROW 'HSK-403-WATCHER-PERMIT'; };
+    LET $reserved = UPDATE type::record('palmistry_watcher_operation_permit', $permit_id) SET state = 'consuming' WHERE state = 'issued' AND operation_id = $operation_id AND manifest_hash = $manifest_hash RETURN AFTER;
+    IF array::len($reserved) != 1 { THROW 'HSK-403-WATCHER-PERMIT'; };
+    LET $permit = $permits[0];
+    LET $m = $permit.manifest;
+    LET $native = $m.verifier;
+    LET $start = $m.original_start;
+    LET $chosen = $start.metadata_jsonb.work_profile_source;
+    LET $registry_receipts = SELECT record::id(id) AS receipt, after_revision FROM preference_change_receipts WHERE preference_id = $registry_preference AND scope_kind = 'workspace' AND scope_ref = $permit.workspace_id AND created_at <= type::datetime($start.started_at) ORDER BY after_revision DESC LIMIT 1;
+    LET $selection_receipts = SELECT record::id(id) AS receipt, after_revision FROM preference_change_receipts WHERE preference_id = $selection_preference AND scope_kind = 'workspace' AND scope_ref = $permit.workspace_id AND created_at <= type::datetime($start.started_at) ORDER BY after_revision DESC LIMIT 1;
+    IF array::len($registry_receipts) != 1 OR array::len($selection_receipts) != 1 OR $registry_receipts[0].receipt != $chosen.registry_receipt_id OR $selection_receipts[0].receipt != $chosen.selection_receipt_id { THROW 'HSK-409-WATCHER-WORK-PROFILE'; };
+    CREATE type::record('protected_resources', record::id($permit.authority_resource_id)) SET resource_kind = 'palmistry_watcher', external_resource_id = $native.process_uuid, owner_account_id = $auth.account_id, created_by_principal_id = $auth.principal_id, created_in_session_id = $auth.id, access_space_id = $auth.access_space_id, parent_resource_id = $permit.authority_parent_resource_id, creator_grant_id = $permit.authority_grant_id, schema_version = 1, lifecycle_state = 'active', policy_version = $auth.policy_version, classification = 'account_private', storage_locator_hash = crypto::sha256('palmistry_watcher:' + $native.process_uuid), created_at = time::now(), updated_at = time::now() RETURN NONE;
+    CREATE type::record('resource_grants', record::id($permit.authority_grant_id)) SET account_id = $auth.account_id, principal_id = $auth.principal_id, access_space_id = $auth.access_space_id, resource_id = $permit.authority_resource_id, actions = ['reconcile'], capability_ids = ['diagnostics.watcher.adopt_existing'], delegation_chain = $auth.delegation_chain, status = 'active', grant_version = 1, policy_version = $auth.policy_version, expires_at = type::datetime($m.grant_expires_at), created_at = time::now(), updated_at = time::now() RETURN NONE;
+    CREATE type::record('kernel_event_ledger', $m.ledger_record_id) SET event_id = $m.ledger_record_id, event_version = '1', kernel_task_run_id = $m.operation_id, session_run_id = $native.session_id, aggregate_type = 'palmistry_watcher_registration', aggregate_id = $native.process_uuid, idempotency_key = 'palmistry-register:' + $m.operation_id, event_type = 'PALMISTRY_WATCHER_REGISTERED', actor_kind = $auth.principal_id.actor_kind, actor_id = $auth.principal_id.actor_id, payload_hash = $m.input_hash, source_component = 'palmistry_registration', payload = $m.event_payload, wsids = [$permit.workspace_id], owner_account_id = $permit.owner_account_id, actor_principal_id = $permit.actor_principal_id, authenticated_session_id = $permit.authenticated_session_id, access_space_id = $permit.access_space_id, workspace_id = $permit.workspace_id, authority_resource_id = $permit.authority_resource_id, authority_parent_resource_id = $permit.authority_parent_resource_id, authority_grant_id = $permit.authority_grant_id, authority_session_id = $auth.id, authority_capability_id = 'diagnostics.watcher.adopt_existing', authority_action = 'create' RETURN NONE;
+    CREATE type::record('palmistry_watcher_custodian', $m.custodian_record_id) SET registration_operation_id = $permit.operation_id, process_uuid = type::uuid($native.process_uuid), diagnostic_session_id = type::uuid($native.session_id), launch_nonce = type::uuid($native.launch_nonce), parent_pid = $native.parent_pid, watcher_pid = $native.watcher_pid, parent_creation_time_100ns = $m.parent_creation_time_100ns, watcher_creation_time_100ns = $native.watcher_creation_time_100ns, executable_sha256 = $native.executable_sha256, verifying_key_hex = $native.verifying_key_hex, original_started_at = type::datetime($start.started_at), original_start_hash = $m.original_start_hash, verifier_record_id = $m.verifier_record_id, owner_account_id = $permit.owner_account_id, actor_principal_id = $permit.actor_principal_id, authenticated_session_id = $permit.authenticated_session_id, access_space_id = $permit.access_space_id, workspace_id = $permit.workspace_id, authority_resource_id = $permit.authority_resource_id, authority_parent_resource_id = $permit.authority_parent_resource_id, original_start = $start, signed_native_registration_evidence = $m.signed_native_evidence RETURN NONE;
+    LET $stored = ("#, watcher_registration_receipt!(), r#" LIMIT 2);
+    IF array::len($stored) != 1 OR $stored[0].input_hash != $m.input_hash OR !fn::wp012_palmistry_watcher_grant($permit.authority_resource_id, $permit.authority_parent_resource_id, $permit.authority_grant_id, $auth.id) { THROW 'HSK-403-WATCHER-GRAPH'; };
+    LET $finalized = UPDATE type::record('palmistry_watcher_operation_permit', $permit_id) SET state = 'finalized' WHERE state = 'consuming' AND operation_id = $operation_id AND manifest_hash = $manifest_hash AND fn::wp012_palmistry_admission_actual_identity($this) RETURN AFTER;
+    IF array::len($finalized) != 1 { THROW 'HSK-403-WATCHER-PERMIT'; };
+    RETURN [{ already_applied: false, receipt: $stored[0] }];
+};"#);
 
 const WATCHER_ADOPTION_SQL: &str = r#"RETURN {
     LET $permits = SELECT * FROM type::record('palmistry_watcher_operation_permit', $permit_id) WHERE state = 'issued' AND purpose = 'adopt' AND operation_id = $operation_id AND manifest_hash = $manifest_hash AND fn::wp012_palmistry_admission_actual_identity($this) LIMIT 2;

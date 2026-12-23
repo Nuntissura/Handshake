@@ -552,9 +552,15 @@ impl RoutingOriginalSources {
 
 const PALMISTRY_WATCHER_ADOPT_CAPABILITY: &str = "diagnostics.watcher.adopt_existing";
 
-/// Current adoption authority only. Original watcher custody is verified by its registration owner.
+/// The current rights of one login to adopt a registered watcher, or to register a new one in its Workspace.
+/// Original watcher custody is verified by its registration owner.
 pub struct PalmistryWatcherAdoptionAuthority {
+    purpose: super::WatcherAdmissionPurpose,
     capture: ProducerSourceFactsCapture,
+    /// The watcher and the right to it. A registration makes both, so their ids come from its operation id.
+    resource: RecordId,
+    grant: RecordId,
+    grant_version: i64,
     watcher_id: Uuid,
     parent: CanonicalResourceLocator,
     exact: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
@@ -1051,9 +1057,9 @@ impl PalmistryWatcherAdmissionAuthorization {
     pub(crate) fn exact_scope(&self) -> &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution {
         self.authority.exact_scope()
     }
-    pub(crate) fn resource_id(&self) -> &RecordId { &self.authority.capture.sources[0].authority.resource_id }
-    pub(crate) fn grant_id(&self) -> &RecordId { &self.authority.capture.sources[0].authority.grant_id }
-    pub(crate) fn grant_version(&self) -> i64 { self.authority.capture.sources[0].authority.grant_version }
+    pub(crate) fn resource_id(&self) -> &RecordId { &self.authority.resource }
+    pub(crate) fn grant_id(&self) -> &RecordId { &self.authority.grant }
+    pub(crate) fn grant_version(&self) -> i64 { self.authority.grant_version }
     pub(crate) fn policy_versions(&self) -> &[i64] { &self.authority.capture.sources[0].authority.policy_versions }
     pub(crate) fn revocation_epochs(&self) -> &[i64] { &self.authority.capture.sources[0].authority.revocation_epochs }
     pub(crate) fn delegation_chain(&self) -> &[String] { &self.authority.capture.sources[0].authority.delegation_chain }
@@ -1085,7 +1091,59 @@ struct PalmistryWatcherParentBindings {
     policy: i64,
 }
 
+/// The key of a row that the registration `operation_id` makes. The same operation always names the same rows.
+fn watcher_registration_row(table: &'static str, operation_id: Uuid) -> RecordId {
+    let digest = Sha256::digest(format!("handshake-watcher-registration-v1|{table}|{operation_id}"));
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    RecordId::new(table, uuid::Builder::from_random_bytes(bytes).into_uuid().to_string())
+}
+
 impl PalmistryWatcherAdoptionAuthority {
+    pub(crate) fn purpose(&self) -> super::WatcherAdmissionPurpose { self.purpose }
+    pub(crate) fn resource(&self) -> &RecordId { &self.resource }
+
+    /// The grant on the Workspace that lets this login register the watcher, and the end of the new right: the
+    /// earlier one of this login and of that grant.
+    pub(crate) fn registration_grant(&self) -> (String, DateTime<Utc>) {
+        let source = &self.capture.sources[0];
+        let login_ends = source.authority.session_expires_at.clone().into_inner();
+        let ends = source.authority.grant_expires_at.clone()
+            .map_or(login_ends, |grant_ends| login_ends.min(grant_ends.into_inner()));
+        (source.decision.grant_id.clone(), ends)
+    }
+
+    /// Whether these rights carry the purpose: `reconcile` on the watcher itself, or `create` in its Workspace by a
+    /// login that may adopt watchers.
+    fn rights_fit(
+        &self, source: &ProducerSourceFacts, parent: &CanonicalResourceLocator,
+        registry: &crate::capabilities::CapabilityRegistry,
+    ) -> bool {
+        let may_adopt = |capabilities: &[String]| {
+            capabilities.iter().any(|capability| capability == PALMISTRY_WATCHER_ADOPT_CAPABILITY)
+        };
+        let (request, facts) = (&source.request, &source.authority);
+        let purpose_fits = match self.purpose {
+            super::WatcherAdmissionPurpose::Adopt => request.resource_kind == ResourceKind::PalmistryWatcher
+                && request.external_resource_id == self.watcher_id.to_string()
+                && request.action == ResourceAction::Reconcile
+                && request.capability_id == PALMISTRY_WATCHER_ADOPT_CAPABILITY
+                && may_adopt(&facts.capability_ids),
+            super::WatcherAdmissionPurpose::Register => request.resource_kind == ResourceKind::Workspace
+                && request.external_resource_id == self.exact.workspace_id.as_str()
+                && request.action == ResourceAction::Create
+                && request.capability_id == "fs.write"
+                && parent.id == facts.resource_id
+                && may_adopt(&facts.session_capabilities) && may_adopt(&facts.principal_capabilities),
+        };
+        purpose_fits && facts.capability_profile_id == "Operator"
+            && registry.profile_can("Operator", PALMISTRY_WATCHER_ADOPT_CAPABILITY).unwrap_or(false)
+            && parent.owner_account_id == facts.account_id
+            && parent.access_space_id == facts.access_space_id
+            && parent.lifecycle_state == "active"
+            && facts.policy_versions.first().is_some_and(|policy| parent.policy_version <= *policy)
+    }
+
     pub(crate) fn operation_id(&self) -> Uuid { self.capture.operation_id }
     pub(crate) fn watcher_id(&self) -> Uuid { self.watcher_id }
     pub(crate) fn exact_scope(&self) -> &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution {
@@ -1110,20 +1168,10 @@ impl PalmistryWatcherAdoptionAuthority {
     fn require_current_binding(&self, storage: &SurrealStorage) -> Result<(), ResourceAuthorityError> {
         let source = &self.capture.sources[0];
         let denied = || ResourceAuthorityError::Denied { decision_id: source.decision.decision_id.clone() };
-        let grant_policy = source.authority.policy_versions.first().ok_or_else(denied)?;
         if self.capture.lifecycle != storage.resource_access_lifecycle()
             || self.namespace != storage.config().namespace() || self.database != storage.config().database()
             || self.capture.operation_id.is_nil() || self.watcher_id.is_nil()
-            || source.request.resource_kind != ResourceKind::PalmistryWatcher
-            || source.request.external_resource_id != self.watcher_id.to_string()
-            || source.request.action != ResourceAction::Reconcile
-            || source.request.capability_id != PALMISTRY_WATCHER_ADOPT_CAPABILITY
-            || source.authority.capability_profile_id != "Operator"
-            || !self.capture.registry.profile_can("Operator", PALMISTRY_WATCHER_ADOPT_CAPABILITY).unwrap_or(false)
-            || !source.authority.capability_ids.iter().any(|capability| capability == PALMISTRY_WATCHER_ADOPT_CAPABILITY)
-            || self.parent.owner_account_id != source.authority.account_id
-            || self.parent.access_space_id != source.authority.access_space_id
-            || self.parent.lifecycle_state != "active" || self.parent.policy_version > *grant_policy
+            || !self.rights_fit(source, &self.parent, &self.capture.registry)
         {
             return Err(denied());
         }
@@ -1155,15 +1203,18 @@ impl PalmistryWatcherAdoptionAuthority {
             }, 0,
         ).await?;
         if rows.as_slice() != std::slice::from_ref(&source.authority) { return Err(denied()); }
-        let parents: Vec<RecordId> = transaction.query_values_at(
-            "SELECT VALUE parent_resource_id FROM protected_resources WHERE id = $resource AND resource_kind = 'palmistry_watcher' AND lifecycle_state = 'active' AND parent_resource_id = $parent AND parent_resource_id.resource_kind = 'workspace' AND parent_resource_id.lifecycle_state = 'active' AND parent_resource_id.owner_account_id = $account AND parent_resource_id.access_space_id = $space AND parent_resource_id.policy_version = $policy LIMIT 2;",
-            PalmistryWatcherParentBindings {
-                resource: source.authority.resource_id.clone(), parent: self.parent.id.clone(),
-                account: source.authority.account_id.clone(), space: source.authority.access_space_id.clone(),
-                policy: self.parent.policy_version,
-            }, 0,
-        ).await?;
-        if parents.as_slice() != std::slice::from_ref(&self.parent.id) { return Err(denied()); }
+        // The rows above are those of the Workspace when a watcher is registered. The watcher itself is new.
+        if self.purpose == super::WatcherAdmissionPurpose::Adopt {
+            let parents: Vec<RecordId> = transaction.query_values_at(
+                "SELECT VALUE parent_resource_id FROM protected_resources WHERE id = $resource AND resource_kind = 'palmistry_watcher' AND lifecycle_state = 'active' AND parent_resource_id = $parent AND parent_resource_id.resource_kind = 'workspace' AND parent_resource_id.lifecycle_state = 'active' AND parent_resource_id.owner_account_id = $account AND parent_resource_id.access_space_id = $space AND parent_resource_id.policy_version = $policy LIMIT 2;",
+                PalmistryWatcherParentBindings {
+                    resource: source.authority.resource_id.clone(), parent: self.parent.id.clone(),
+                    account: source.authority.account_id.clone(), space: source.authority.access_space_id.clone(),
+                    policy: self.parent.policy_version,
+                }, 0,
+            ).await?;
+            if parents.as_slice() != std::slice::from_ref(&self.parent.id) { return Err(denied()); }
+        }
         CanonicalNavigationPublicationAuthority {
             grant_expires_at: source.authority.grant_expires_at.clone(),
             session_expires_at: source.authority.session_expires_at.clone(),
@@ -1578,6 +1629,18 @@ impl SurrealStorage {
         ).await.map(|(result, _authority)| result)
     }
 
+    /// The Workspace of the watcher as it is now. A watcher that is not registered yet has none of its own.
+    async fn current_watcher_workspace(
+        &self, authority: &PalmistryWatcherAdoptionAuthority,
+    ) -> Result<Option<CanonicalResourceLocator>, ResourceAuthorityError> {
+        match authority.purpose {
+            super::WatcherAdmissionPurpose::Adopt =>
+                self.canonical_watcher_workspace_parent(authority.watcher_id).await,
+            super::WatcherAdmissionPurpose::Register =>
+                self.canonical_resource_locator(ResourceKind::Workspace, authority.exact.workspace_id.as_str()).await,
+        }
+    }
+
     async fn current_watcher_admission_read_facts(
         &self, retained: &std::sync::Arc<PalmistryWatcherAdoptionAuthority>,
         registry: &crate::capabilities::CapabilityRegistry, incoming: &RoleAuthorityAuthInput,
@@ -1599,19 +1662,12 @@ impl SurrealStorage {
         {
             return Err(denied());
         }
-        let request = AuthorizationRequest {
-            session_token: incoming.session_token.clone(),
-            channel_binding_hash: Some(incoming.channel_binding_hash.clone()),
-            capability_id: PALMISTRY_WATCHER_ADOPT_CAPABILITY.to_owned(),
-            resource_kind: ResourceKind::PalmistryWatcher,
-            external_resource_id: retained.watcher_id.to_string(),
-            action: ResourceAction::Reconcile,
-        };
+        let mut request = retained.capture.sources[0].request.clone();
+        request.session_token = incoming.session_token.clone();
+        request.channel_binding_hash = Some(incoming.channel_binding_hash.clone());
         let source = self.read_producer_source_facts(request, &session, registry).await?;
-        let parent = self.canonical_watcher_workspace_parent(retained.watcher_id).await?.ok_or_else(denied)?;
-        if source.authority.capability_profile_id != "Operator"
-            || !registry.profile_can("Operator", PALMISTRY_WATCHER_ADOPT_CAPABILITY).unwrap_or(false)
-            || !source.authority.capability_ids.iter().any(|id| id == PALMISTRY_WATCHER_ADOPT_CAPABILITY)
+        let parent = self.current_watcher_workspace(retained).await?.ok_or_else(denied)?;
+        if !retained.rights_fit(&source, &parent, registry)
             || source.decision.session_id != original.session_id
             || source.decision.account_id != original.account_id
             || source.decision.principal_id != original.principal_id
@@ -1619,10 +1675,6 @@ impl SurrealStorage {
             || source.decision.resource_id != original.resource_id
             || parent.id != retained.parent.id
             || parent.external_resource_id != retained.exact.workspace_id.as_str()
-            || parent.owner_account_id != source.authority.account_id
-            || parent.access_space_id != source.authority.access_space_id
-            || parent.lifecycle_state != "active"
-            || source.authority.policy_versions.first().is_none_or(|policy| parent.policy_version > *policy)
         {
             return Err(denied());
         }
@@ -1700,8 +1752,6 @@ impl SurrealStorage {
         &self, operation_id: Uuid, registry: &crate::capabilities::CapabilityRegistry,
         credentials: RoleAuthorityAuthInput, watcher_id: Uuid, canonical_workspace_parent: CanonicalResourceLocator,
     ) -> Result<std::sync::Arc<PalmistryWatcherAdoptionAuthority>, ResourceAuthorityError> {
-        use crate::swarm_orchestration::resource_scope::{AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef,
-            ExactResourceScopeAttribution, OwnerAccountId, WorkspaceScopeRef};
         if watcher_id.is_nil() { return Err(ResourceAuthorityError::InvalidInput("watcher UUID is required")); }
         let request = AuthorizationRequest {
             session_token: credentials.session_token.clone(), channel_binding_hash: Some(credentials.channel_binding_hash.clone()),
@@ -1714,6 +1764,42 @@ impl SurrealStorage {
         if parent != canonical_workspace_parent {
             return Err(ResourceAuthorityError::InvalidInput("watcher Workspace parent differs"));
         }
+        let facts = &capture.sources[0].authority;
+        let (resource, grant, grant_version) =
+            (facts.resource_id.clone(), facts.grant_id.clone(), facts.grant_version);
+        self.palmistry_watcher_authority(
+            super::WatcherAdmissionPurpose::Adopt, capture, watcher_id, parent, resource, grant, grant_version,
+        ).await
+    }
+
+    /// The rights to register a watcher that nobody has registered: `create` with `fs.write` in the Workspace, by a
+    /// login that may adopt watchers. Holds the authority publication lock as long as it lives.
+    pub(crate) async fn capture_palmistry_watcher_registration_authority(
+        &self, operation_id: Uuid, registry: &crate::capabilities::CapabilityRegistry,
+        credentials: RoleAuthorityAuthInput, watcher_id: Uuid, workspace_id: &str,
+    ) -> Result<std::sync::Arc<PalmistryWatcherAdoptionAuthority>, ResourceAuthorityError> {
+        if watcher_id.is_nil() { return Err(ResourceAuthorityError::InvalidInput("watcher UUID is required")); }
+        let request = AuthorizationRequest {
+            session_token: credentials.session_token.clone(), channel_binding_hash: Some(credentials.channel_binding_hash.clone()),
+            capability_id: "fs.write".to_owned(), resource_kind: ResourceKind::Workspace,
+            external_resource_id: workspace_id.to_owned(), action: ResourceAction::Create,
+        };
+        let capture = self.capture_producer_source_facts(operation_id, registry, credentials, vec![request]).await?;
+        let parent = self.canonical_resource_locator(ResourceKind::Workspace, workspace_id).await?
+            .ok_or(ResourceAuthorityError::InvalidInput("canonical Workspace unavailable"))?;
+        self.palmistry_watcher_authority(
+            super::WatcherAdmissionPurpose::Register, capture, watcher_id, parent,
+            watcher_registration_row("protected_resources", operation_id),
+            watcher_registration_row("resource_grants", operation_id), 1,
+        ).await
+    }
+
+    async fn palmistry_watcher_authority(
+        &self, purpose: super::WatcherAdmissionPurpose, capture: ProducerSourceFactsCapture, watcher_id: Uuid,
+        parent: CanonicalResourceLocator, resource: RecordId, grant: RecordId, grant_version: i64,
+    ) -> Result<std::sync::Arc<PalmistryWatcherAdoptionAuthority>, ResourceAuthorityError> {
+        use crate::swarm_orchestration::resource_scope::{AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef,
+            ExactResourceScopeAttribution, OwnerAccountId, WorkspaceScopeRef};
         let decision = &capture.sources[0].decision;
         let parse = |value: &str| Uuid::parse_str(value)
             .map_err(|_| ResourceAuthorityError::InvalidInput("invalid canonical watcher authority UUID"));
@@ -1726,7 +1812,7 @@ impl SurrealStorage {
                 .map_err(|_| ResourceAuthorityError::InvalidInput("invalid watcher Workspace parent"))?,
         };
         let authority = std::sync::Arc::new(PalmistryWatcherAdoptionAuthority {
-            capture, watcher_id, parent, exact,
+            purpose, capture, resource, grant, grant_version, watcher_id, parent, exact,
             namespace: self.config().namespace().to_owned(), database: self.config().database().to_owned(),
         });
         self.revalidate_palmistry_watcher_adoption_authority(&authority).await?;
@@ -1758,7 +1844,7 @@ impl SurrealStorage {
     ) -> Result<(), ResourceAuthorityError> {
         authority.require_current_binding(self)?;
         self.revalidate_producer_source_facts(&authority.capture).await?;
-        let parent = self.canonical_watcher_workspace_parent(authority.watcher_id).await?
+        let parent = self.current_watcher_workspace(authority).await?
             .ok_or(ResourceAuthorityError::InvalidInput("watcher Workspace parent unavailable"))?;
         if parent != authority.parent {
             return Err(ResourceAuthorityError::InvalidInput("watcher Workspace parent changed"));
@@ -6394,6 +6480,9 @@ impl SurrealStorage {
         if resource_kind == ResourceKind::AccountAdministration {
             return Err(ResourceAuthorityError::InvalidInput("explicit authorized administration lifetime required"));
         }
+        if resource_kind == ResourceKind::PalmistryWatcher {
+            return Err(ResourceAuthorityError::InvalidInput("a crash watcher is only made by its registration"));
+        }
         validate_uuid(&owner.account_id)?;
         validate_uuid(&owner.principal_id)?;
         validate_uuid(&owner.access_space_id)?;
@@ -6509,7 +6598,9 @@ impl SurrealStorage {
                     .await?;
                 authority
                     .query(
-                        "CREATE $grant SET account_id = $account, principal_id = $principal, access_space_id = $space, resource_id = $resource, actions = $actions, capability_ids = $capabilities, delegation_chain = $delegation_chain, status = 'active', grant_version = 1, policy_version = math::max([$account.policy_version, $principal.policy_version, $space.policy_version, $resource.policy_version]), expires_at = $expires_at, revoked_at = NONE, created_at = $now, updated_at = $now;",
+                        // The right to a crash watcher is only made by its registration. One statement, so the refusal
+                        // keeps the row from being written.
+                        "IF $resource.resource_kind = 'palmistry_watcher' { THROW 'HSK-403-WATCHER-GRANT'; } ELSE { CREATE $grant SET account_id = $account, principal_id = $principal, access_space_id = $space, resource_id = $resource, actions = $actions, capability_ids = $capabilities, delegation_chain = $delegation_chain, status = 'active', grant_version = 1, policy_version = math::max([$account.policy_version, $principal.policy_version, $space.policy_version, $resource.policy_version]), expires_at = $expires_at, revoked_at = NONE, created_at = $now, updated_at = $now; };",
                     )
                     .bind(("grant", grant))
                     .bind(("account", account))

@@ -145,8 +145,9 @@ pub(crate) use palmistry::{
     PalmistryWatcherOsRecheck,
     PalmistryWatcherAdmissionManifest, PalmistryWatcherPreparedAdmission,
     PalmistryWatcherAdmissionIdentity, PalmistryWatcherInstalledPermit,
-    WatcherAdmissionDeadline, WatcherAdmissionPurpose, prepare_watcher_admission,
+    WatcherAdmissionDeadline, WatcherAdmissionPurpose, WatcherRegistration, prepare_watcher_admission,
 };
+pub(crate) use preferences::WorkProfileAt;
 pub use process_ledger::{
     ProcessOwnershipInspection, SurrealModelLaneStaleSessionSource, SurrealProcessLedgerStore,
 };
@@ -745,7 +746,9 @@ fn watcher_admission_signin_params(
         },
         resource: prepared.authorization().resource_id().clone(),
         parent: prepared.authorization().authority().workspace_parent().id.clone(),
-        grant: prepared.authorization().grant_id().clone(),
+        // The grant that this login has now: on the watcher for an adoption, on the Workspace for a registration.
+        grant: surrealdb::types::RecordId::new("resource_grants",
+            original.grant_id.clone().ok_or_else(watcher_admission_controller_error)?),
         token_hash: hex::encode(sha2::Sha256::digest(original.session_token.as_bytes())),
         channel_binding_hash: original.channel_binding_hash.clone()
             .ok_or_else(watcher_admission_controller_error)?,
@@ -3430,7 +3433,8 @@ impl SurrealStorage {
                     admission.state.lock().await.installer_client = None;
                     if storage.is_closed().await { return; }
                 } else if Instant::now() >= next_look {
-                    match storage.watcher_admission_has_committed(operation_id).await {
+                    let purpose = admission.prepared.manifest().purpose();
+                    match storage.watcher_admission_has_committed(operation_id, purpose).await {
                         Ok(committed) => {
                             storage.close_watcher_admission(&admission, committed);
                             return;
@@ -3446,8 +3450,10 @@ impl SurrealStorage {
         }
     }
 
-    /// Reads as the system. All rows of an adoption stand in one transaction.
-    async fn watcher_admission_has_committed(&self, operation_id: uuid::Uuid) -> Result<bool, SurrealStorageError> {
+    /// Reads as the system. All rows of an adoption, or of a registration, stand in one transaction.
+    async fn watcher_admission_has_committed(
+        &self, operation_id: uuid::Uuid, purpose: WatcherAdmissionPurpose,
+    ) -> Result<bool, SurrealStorageError> {
         #[cfg(test)]
         if matches!(engine_fault(Some(operation_id)), Some(
             EngineFault::LostCommitAnswer { looks_fail: true, .. } | EngineFault::PanicAfterCommit { looks_fail: true },
@@ -3457,9 +3463,13 @@ impl SurrealStorage {
         #[derive(surrealdb::types::SurrealValue)]
         struct Look { operation_id: uuid::Uuid }
         self.with_transaction(move |transaction| Box::pin(async move {
-            let found: Vec<uuid::Uuid> = transaction.query_values_at(
-                "SELECT VALUE operation_id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id LIMIT 1;",
-                Look { operation_id }, 0).await?;
+            let statement = match purpose {
+                WatcherAdmissionPurpose::Adopt =>
+                    "SELECT VALUE operation_id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id LIMIT 1;",
+                WatcherAdmissionPurpose::Register =>
+                    "SELECT VALUE registration_operation_id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id LIMIT 1;",
+            };
+            let found: Vec<uuid::Uuid> = transaction.query_values_at(statement, Look { operation_id }, 0).await?;
             Ok::<_, SurrealStorageError>(!found.is_empty())
         })).await
     }
@@ -3548,7 +3558,6 @@ impl SurrealStorage {
     }
 
     /// `None`: there is no entry. `Some(None)`: it is open. Otherwise whether it committed.
-    #[cfg(test)]
     pub(crate) fn watcher_admission_end(&self, operation_id: uuid::Uuid) -> Option<Option<bool>> {
         self.inner.watcher_admissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&operation_id).map(|entry| match entry {
