@@ -37,6 +37,9 @@ use tokio::net::TcpListener;
 use tower_http::cors::{Any, CorsLayer};
 
 const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longer than the 60 seconds that the engine allows one write.
+#[cfg(feature = "os-keychain")]
+const ENROLLMENT_DRAIN_TIMEOUT: Duration = Duration::from_secs(75);
 
 mod configuration;
 mod genie_x;
@@ -281,15 +284,22 @@ async fn run(
                 recipient_lifecycle.begin_shutdown();
                 invitation_lifecycle.begin_shutdown();
                 revocation_lifecycle.begin_shutdown();
-                let http_settled = member_enrollment_http_lifecycle.drain().await;
-                let (recipient_settled, invitations_settled, revocations_settled, sessions_settled) = tokio::join!(
-                    recipient_lifecycle.drain(), invitation_lifecycle.drain(), revocation_lifecycle.drain(),
-                    member_session_lifecycle.drain(),
-                );
-                if !http_settled || !recipient_settled || !invitations_settled || !revocations_settled || !sessions_settled {
-                    retain_failed_runtime_with_consumer(
-                        &terminal, "member enrollment retirement remains unproven; backend owner retained", $consumer_error,
-                    ).await;
+                // Giving up the wait leaves the workers with their retained owners.
+                let settled = tokio::time::timeout(ENROLLMENT_DRAIN_TIMEOUT, async {
+                    let http_settled = member_enrollment_http_lifecycle.drain().await;
+                    let (recipient_settled, invitations_settled, revocations_settled, sessions_settled) = tokio::join!(
+                        recipient_lifecycle.drain(), invitation_lifecycle.drain(), revocation_lifecycle.drain(),
+                        member_session_lifecycle.drain(),
+                    );
+                    http_settled && recipient_settled && invitations_settled && revocations_settled && sessions_settled
+                }).await;
+                let failure = match settled {
+                    Ok(true) => None,
+                    Ok(false) => Some("member enrollment retirement remains unproven; backend owner retained"),
+                    Err(_) => Some("member enrollment retirement missed its deadline; backend owner retained"),
+                };
+                if let Some(reason) = failure {
+                    retain_failed_runtime_with_consumer(&terminal, reason, $consumer_error).await;
                 }
             }
         }};
