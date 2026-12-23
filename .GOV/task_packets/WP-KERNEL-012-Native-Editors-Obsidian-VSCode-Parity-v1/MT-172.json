@@ -42666,5 +42666,24 @@
     "decision_bounded_kill": "The bound of the blocking-kill case in restart_resume_boot_bound_surreal_tests.rs rises from 100 ms to 10 s. This corrects the host's earlier instruction against a longer bound. Reason: the fault reclaimer blocks until it is cancelled, so the pass can only end at the bound, and the entered assertion stays; too short a bound gives a false red, a longer one cannot give a false green. It stays below the 30 s kill timeout. Rejected: tokio test-util (Cargo.toml not allowed, dependencies rebuild), a product hook.",
     "decision_orphan": "The orphan stays on the resumed session, as in the original scenario. The cursor is compared with the exact last event of that session read from the store before the replay, instead of the literal 2 that ignored its own process receipts.",
     "old_crdt_snapshot_test": "By the author it contradicts the current product at two places (applied_event_id, schema id) and stays red as written; file not allowed. Unproven after patch 30: creation over HTTP, logout route, recorder wiring, reading these receipts as the signed-in user."
+  },
+  "host_lead_20261223_patch_29_received": {
+    "recorded_at_utc": "2026-12-23T00:08:53.844534+00:00",
+    "refines": "host_lead_20261223_unlisted_tests_decision",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/29-registry-and-settings-fixtures.patch",
+      "sha256": "56cbdfb713c692aabc884cfb504ec60f8c3f6cb2c937fb077f5d4d7de1faccf1",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "tree": "3e824d58ca035a3e223feeb0d066e9fd2e36eb12"
+    },
+    "content": "Tests only, allowed paths: production bootstrap for the registry tests, signed-in fixture for the workspace settings tests, one new refusal test, both files mounted in model_lane_promotion_surreal_tests.",
+    "state": "In test and security review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_settings_write_conflict": {
+    "recorded_at_utc": "2026-12-23T00:08:53.844534+00:00",
+    "source": "aae5c5a0251ecda21 by source reading; origin checked by the host",
+    "finding": "SurrealWorkspaceSettingsStore::save has no retry on a transaction conflict. Two truly overlapping saves can give the loser a storage error (HTTP 500 by the author's reading) instead of the stale answer (409). No lost or doubled data is claimed.",
+    "origin": "Not from MT-172 commit ecde19da: its diff adds the authority check and the receipt fields only. src/storage/surreal/workspace_settings.rs is not an allowed path of MT-172.",
+    "disposition": "Not repaired here. The concurrent test is planned with its assertion unweakened. A red result with exactly this storage error is then assessed under the scope boundary and shown to the final validator; any other red result is an MT-172 finding. On the Operator list with owner MT-173 proposed."
   }
 }
