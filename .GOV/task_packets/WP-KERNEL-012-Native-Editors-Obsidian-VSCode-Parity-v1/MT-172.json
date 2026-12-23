@@ -63242,5 +63242,25 @@
     },
     "assembly": "af7b957f013b5deab combines the schema patches of the second round; only shared counts and lists, each result a patch of its own, read by a6addd25ecae27ab8",
     "direct_chats": "a6b0cac3c7533c6be: no schema change needed; a helper agent start has never had a model turn; the person check holds only for the three returning kinds, the start of a local model by an agent under its own grant stays as it is"
+  },
+  "host_lead_20261223_kvm_likely_cause": {
+    "recorded_at_utc": "2026-12-23T13:17:05.036332+00:00",
+    "by": "ac958711ea80ac78b, reading only",
+    "likely_cause": "Windows runs with a cumulative update that still waits for a restart (KB5132061, 15 November); the start of 6 December followed a crash",
+    "state": "NOT PROVEN",
+    "step": "a normal restart of the PC by the Operator, with the update if Windows offers it, then check /dev/kvm and the svm flag",
+    "when": "at a natural break, when no compile, probe or test runs and the state of all agents is saved; not before the Operator is told"
+  },
+  "host_lead_20261223_n10_n6_v2": {
+    "recorded_at_utc": "2026-12-23T13:17:05.036332+00:00",
+    "n10": "188a0130d0a7a5110e739791f84d2276ad0c812db25bc45507af9257ce52ddea, by a2539380c15b9591e, in review, not compiled; no test of its own, the run through belongs to N8 and N11",
+    "n6_v2": "082bde9ca934202495ac8841474daf203d355c3068681a570fa245c0768c9d4d, refuses to sign a report with a blocking finding, in review",
+    "replayed_by_host": "fb7cb0a6 + N10 = 916fc5d96f444487839d6fec39b7f3a7a66096f3",
+    "hash_question": "by reading of ad1ca30f2ac10807d the hash is equal in Rust and database for every valid report"
+  },
+  "host_lead_20261223_probes_21c_23": {
+    "recorded_at_utc": "2026-12-23T13:17:05.036332+00:00",
+    "21c": "main-21c.rs c4bda690..., reviewed, HELD: B0 adds the state person; a new version follows with the text of B0",
+    "23": "one finding of ac958711ea80ac78b: count the three ledger rows, so that a receipt that was never stored cannot read as SAME; with ad1ca30f2ac10807d"
   }
 }
