@@ -49020,5 +49020,43 @@
       "a6b0cac3c7533c6be"
     ],
     "pin_effect": "the three functions join the record of expected changes"
+  },
+  "host_lead_20261223_patch_96_exception": {
+    "recorded_at_utc": "2026-12-23T04:36:11.184475+00:00",
+    "refines": "host_lead_20261223_strict_rule_third_results",
+    "asked_by": "a672583dc5aa3fd19",
+    "file": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane.rs",
+    "only": "function consent_overlay_matches_base, the one statement `let receipt_hash = sha256_hex(&canonical_json_bytes(&Value::Object(body)));` (line 728 at daa3a902), which then uses database_json_sha256",
+    "reason": "This function computes the receipt hash of a withdrawal again and compares it. Without the change the database would accept a withdrawal with a control character and this comparison would refuse it. Read by the host lead at daa3a902, together with cloud_model_lane_schema.surql 184-193.",
+    "stays": "the statement for revocation_input_hash above it; the database does not compute that hash",
+    "basis": "packet.json#/operator_delegation_20261221",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_patches_88_v4_61c2_received": {
+    "recorded_at_utc": "2026-12-23T04:36:11.184475+00:00",
+    "refines": "host_lead_20261223_patch_88_v4_ordered",
+    "patch_88_v4": {
+      "sha256": "21fd419942c04d192f22ca3c9270267d36af32a8ce836af0b1f61721e9e39608",
+      "tree_on_86_draft_3": "749ec889a09090bfa75fd9132e6ba7633c65cf32"
+    },
+    "v5_ordered": "a shutdown during generation leaves the stage in flight too; a cancel by the operator still wins; no further widening",
+    "patch_61c_part_2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/61c-part-2-missing-proofs.patch",
+      "sha256": "9fc5f4f7fc77f5e641ca63f587644be583619221e77804354e67c1ad02397215",
+      "tree_on_749ec889": "6225169bb2ff905196ff93508e2c65cf629f27bc",
+      "reviewer": "a7712e22ec5e7484e"
+    },
+    "replayed_by": "host lead, same trees",
+    "patch_90_v2": "eleven points of af19d44964f4edc04 and the fault found by a6b0cac3c7533c6be",
+    "patch_90b": "adds the start limit, the wait for /dev/kvm and the reason of a failed start, evidence by a6b0cac3c7533c6be; rule 1"
+  },
+  "host_lead_20261223_probe_11_received": {
+    "recorded_at_utc": "2026-12-23T04:36:11.184475+00:00",
+    "source_sha256": "f33279d13b5cfd478e52cbefc0bf523b07b25800895b4282a27ac1e2326fc7a2",
+    "author": "aae5c5a0251ecda21",
+    "state": "with a668e1b86ce6575e9 for the second reading; NOT released"
   }
 }
