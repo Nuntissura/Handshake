@@ -46829,5 +46829,43 @@
       "the original purposes stay closed for writing"
     ],
     "why_not_seen": "no test in model_lane_recovery_surreal_tests ends a lane and then recovers"
+  },
+  "host_lead_20261223_attachment_event_derived_field": {
+    "recorded_at_utc": "2026-12-23T03:18:24.915977+00:00",
+    "refines": "host_lead_20261223_navigation_of_extended_run",
+    "found_by": "aae5c5a0251ecda21",
+    "verified_by": "host lead, source reading of model_lane_schema.surql 1436-1489, 1567-1569 and 4580-4612",
+    "status": "by reading, to be decided by an engine probe",
+    "finding": "Event wp012_run_attachment_update compares every field outside its list $mutable before and after. The derived field navigation_source_input is not in that list, but its value changes when a run is extended and when a lane fails, is cancelled or restarts. By reading the event then refuses the write with HSK-403-RUN-ATTACHMENT or HSK-403-LANE-TRANSITION. A completed lane does not change it.",
+    "origin": "f96d076e for runs, 232bc32e for lanes, both MT-172",
+    "decision": "BLOCKING if the probe confirms it. The one name joins $mutable in patch 77. The field stays guarded by its own ASSERT, which forces the derived value; record_json and event_id are compared separately.",
+    "probe": "engine probe 8 by aae5c5a0251ecda21: the derived field with this event for a run extension and for a completed, failed, cancelled and restarted lane, each with the old and the new list, a forged value that must stay refused, and what the reader sees at the depth limit",
+    "ended_lanes_in_navigation": "belongs to patch 78; its three places are named by aae5c5a0251ecda21",
+    "patch_77_scope": "extended run, plus this one name"
+  },
+  "host_lead_20261223_early_diagnosis_place": {
+    "recorded_at_utc": "2026-12-23T03:18:24.915977+00:00",
+    "proposal_by": "a668e1b86ce6575e9",
+    "decision": "The early diagnostic build runs on C, in the warm target, not on D.",
+    "reason": "HBR-DEVICE-001: link-heavy steps run on the fastest device, slow devices receive check-only builds. WP use on C is 180.7 GB, so about 7.9 GB more stays far below the limit now.",
+    "conditions": [
+      "the files that the build adds or replaces are listed by name, size and hash from a listing before and after",
+      "before stage f that list goes to the Operator if the room is needed; nothing is removed without that approval",
+      "a668e1b86ce6575e9 states whether R48's handshake_core.exe is still needed as proof and, if so, how it is preserved before the build",
+      "results are DIAGNOSIS with GREEN, RED or NO_RESULT and never count for the final head"
+    ],
+    "head": "the commit that holds 75, 76, 77, 78 and 69a with 69b",
+    "reviewer_of_the_scripts": "a7712e22ec5e7484e",
+    "state": "scripts ordered, build NOT released"
+  },
+  "host_lead_20261223_patch_76_received": {
+    "recorded_at_utc": "2026-12-23T03:18:24.915977+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "8280a392df8995638cc15f0e1130d9ccb4e84e1812370c642d61c80e4ab528ad",
+    "base": "5544c8c4",
+    "tree": "b0d1a5d5c071fb80e3245cdf66ccc873bd581563",
+    "tests_only": true,
+    "reviewer": "a7712e22ec5e7484e",
+    "stage_f_mount": "accepted: the mount stands where its program is built anyway, as a668e1b86ce6575e9 advised"
   }
 }
