@@ -606,6 +606,8 @@ fn native_consumes_backend_generated_schema_v3_projection_artifact() {
         .checked_add(std::time::Duration::from_secs(30 * 60))
         .expect("joint operation deadline must be representable");
     let artifact_owner = {
+    let configured_root = configured_artifact_root().expect("usable HANDSHAKE_ARTIFACTS_ROOT");
+    let artifact_root = configured_root.unwrap_or_else(|| {
     let artifact_root = std::env::var("HANDSHAKE_ARTIFACTS_DIR")
         .expect("backend diagnostics proof must provide HANDSHAKE_ARTIFACTS_DIR");
     let artifact_root = std::fs::canonicalize(artifact_root)
@@ -628,6 +630,8 @@ fn native_consumes_backend_generated_schema_v3_projection_artifact() {
         artifact_root, expected_root,
         "native consumer must read the canonical sibling Handshake_Artifacts directory"
     );
+    artifact_root
+    });
     let artifact = artifact_root
         .join("handshake-test")
         .join("wp1-final-audit")

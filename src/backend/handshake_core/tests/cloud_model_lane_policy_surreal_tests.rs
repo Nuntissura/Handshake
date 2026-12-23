@@ -2,6 +2,8 @@
 
 mod cloud_model_lane_surreal_support;
 mod large_stack_support;
+#[path = "model_lane_launch_tests.rs"]
+mod lane_launch;
 
 use std::future::Future;
 use std::path::PathBuf;

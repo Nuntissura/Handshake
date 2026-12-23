@@ -117,6 +117,12 @@ mod atelier_loom_projection;
 mod mt016_loom_search;
 #[path = "atelier_facial_api_tests.rs"]
 mod facial_api;
+#[path = "micro_task_executor_tests.rs"]
+mod micro_task;
+#[path = "observability_fr_integration_tests.rs"]
+mod fr_events;
+#[path = "operator_chat_route_tests.rs"]
+mod chat_route;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,

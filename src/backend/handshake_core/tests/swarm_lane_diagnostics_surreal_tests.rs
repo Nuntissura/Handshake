@@ -1667,6 +1667,8 @@ mod routing_conservation {
         assert_eq!(unique, receipts, "receipt queries cannot duplicate an event");
         receipts
     }
+    /// The product gives this one reason to every execution with a failed terminal stage. The stage says why it failed.
+    const FAILED_STAGE_REASON: &str = "canonical routing terminal stage failed";
     fn assert_three_routing_families(
         projection: &ModelLaneDiagnosticsProjection,
         execution_ids: &[String],
@@ -1676,7 +1678,12 @@ mod routing_conservation {
         let failed = projection.routing_executions.iter().find(|row| row.execution_id == execution_ids[0])
             .expect("actual authority failure is projected");
         assert_eq!(failed.status, "failed");
-        assert!(failed.failure_reason.as_deref().is_some_and(|reason| reason.contains("authority")));
+        assert_eq!(failed.failure_reason.as_deref(), Some(FAILED_STAGE_REASON));
+        let refused = failed.stages.iter().find(|stage| stage.stage_id == "validator-verdict")
+            .expect("the failed authority stage is projected");
+        assert_eq!(refused.state, "failed");
+        assert!(refused.detail.as_deref().is_some_and(|detail| detail.starts_with("authority lane ")
+            && detail.ends_with(" does not match Validator")), "{refused:?}");
         let cancelled = projection.routing_executions.iter().find(|row| row.execution_id == execution_ids[1])
             .expect("actual cancellation is projected");
         assert_eq!(cancelled.status, "cancelled");
@@ -2416,7 +2423,9 @@ mod routing_conservation {
                     }).await.expect("independently authorized Update resumes actual local generation and routing");
                     if case == "authority-failed" {
                         assert_eq!(driven.execution.status, ModelLaneRoutingExecutionStatus::Failed);
-                        assert!(driven.execution.failure_reason.as_deref().is_some_and(|reason| reason.contains("authority")));
+                        assert_eq!(driven.execution.failure_reason.as_deref(), Some(FAILED_STAGE_REASON));
+                        assert_eq!(driven.execution.stages["validator-verdict"].detail,
+                            Some(format!("authority lane {} does not match Validator", input.lane.lane_id)));
                     } else {
                         assert_eq!(driven.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
                     }
@@ -2601,9 +2610,17 @@ mod backend_projection {
     const BY_ID: &str = "/swarm/model-lanes/diagnostics/run-mt008-diag";
     const LATEST: &str = "/swarm/model-lanes/diagnostics/latest";
 
-    /// The native proof reads from `HANDSHAKE_ARTIFACTS_DIR` and accepts only the folder beside the worktree.
-    /// [`emit_completed_projection`] must write into the same one.
+    /// The native proof accepts only the folder that `HANDSHAKE_ARTIFACTS_ROOT` names, or without that variable the
+    /// one beside the worktree. [`emit_completed_projection`] must write into the same one.
     pub(super) fn assert_canonical_artifact_root() {
+        let written = std::fs::canonicalize(
+            surreal_test_store_support::canonical_artifacts_root_for_proof().expect("verified artifact root"),
+        ).expect("resolve the artifact root of the producer");
+        if let Some(root) = std::env::var_os("HANDSHAKE_ARTIFACTS_ROOT").filter(|root| !root.is_empty()) {
+            let root = std::fs::canonicalize(root).expect("HANDSHAKE_ARTIFACTS_ROOT must resolve to an existing directory");
+            assert_eq!(written, root, "the projection must be written where the native proof reads it");
+            return;
+        }
         let configured = std::env::var("HANDSHAKE_ARTIFACTS_DIR")
             .expect("HANDSHAKE_ARTIFACTS_DIR must point at the Handshake_Artifacts directory");
         let configured = std::fs::canonicalize(configured)
@@ -2614,9 +2631,6 @@ mod backend_projection {
             worktree.parent().expect("the worktree has a parent").join("Handshake_Artifacts"),
         ).expect("canonical sibling Handshake_Artifacts directory must exist");
         assert_eq!(configured, sibling, "artifact root must be the canonical sibling Handshake_Artifacts directory");
-        let written = std::fs::canonicalize(
-            surreal_test_store_support::canonical_artifacts_root_for_proof().expect("verified artifact root"),
-        ).expect("resolve the artifact root of the producer");
         assert_eq!(written, sibling, "the projection must be written where the native proof reads it");
     }
 

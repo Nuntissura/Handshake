@@ -700,6 +700,19 @@ pub fn validate_joint_projection_pair(
     Ok(projection)
 }
 
+/// The artifact root that `HANDSHAKE_ARTIFACTS_ROOT` names, `None` without that variable.
+pub fn configured_artifact_root() -> Result<Option<std::path::PathBuf>, String> {
+    let Some(root) = std::env::var_os("HANDSHAKE_ARTIFACTS_ROOT").filter(|root| !root.is_empty()) else {
+        return Ok(None);
+    };
+    let root = std::path::PathBuf::from(root);
+    if !root.is_absolute() {
+        return Err("HANDSHAKE_ARTIFACTS_ROOT must be absolute".into());
+    }
+    std::fs::canonicalize(root).map(Some)
+        .map_err(|error| format!("HANDSHAKE_ARTIFACTS_ROOT must resolve to an existing directory: {error}"))
+}
+
 pub fn consume_joint_projection_pair(
     artifact_owner: &std::path::Path,
     expected_nonce: &str,
@@ -710,9 +723,12 @@ pub fn consume_joint_projection_pair(
         .map_err(|error| format!("joint manifest directory: {error}"))?;
     let worktree_root = manifest_dir.parent().and_then(std::path::Path::parent)
         .and_then(std::path::Path::parent).ok_or("joint native worktree root missing")?;
+    let artifact_root = match configured_artifact_root()? {
+        Some(root) => root,
+        None => worktree_root.parent().ok_or("joint worktree parent missing")?.join("Handshake_Artifacts"),
+    };
     let canonical_owner = std::fs::canonicalize(
-        worktree_root.parent().ok_or("joint worktree parent missing")?
-            .join("Handshake_Artifacts").join("handshake-test").join("wp1-final-audit"),
+        artifact_root.join("handshake-test").join("wp1-final-audit"),
     ).map_err(|error| format!("joint canonical artifact owner: {error}"))?;
     let supplied_owner = std::fs::canonicalize(artifact_owner)
         .map_err(|error| format!("joint supplied artifact owner: {error}"))?;
