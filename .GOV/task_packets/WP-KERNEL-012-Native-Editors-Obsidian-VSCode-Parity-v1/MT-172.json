@@ -67881,5 +67881,17 @@
     "tests_of_this_version": "none run yet, MT-172 has not passed",
     "trial_copy": "The Operator asked to open it when built. A small patch for the trial copy only (r52/patches/trial-fix.patch, ef0fbfad) opens notes from the project tree, pinned notes and Notes Search; not part of this head.",
     "later_owner_MT_212": "documents in the project tree, bookmarks and Notes Search hits open a placeholder page (app.rs 26005, 26018, 39698 at this head); a gap already at 98efa4d0"
+  },
+  "host_lead_20261223_stage_a_flag_accepted": {
+    "recorded_at_utc": "2026-12-23T20:11:03.426931+00:00",
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "stage": "a",
+    "decision": "ACCEPT_FLAGGED_STAGE",
+    "flags": [
+      "peak_above_cap"
+    ],
+    "outer_sha256": "f36801275813edade2373001a989d1e6dbd1bae5e85abf521f30fcad63dba10d",
+    "build_sha256": "3e8ac412e6c37faecf3a278b9143d835dcb00549240f9b3960b08cde84f260ff",
+    "reason": "Free space on C: fell by 6,529,433,600 bytes, 29 MB over the planned 6,500,000,000; that number counts all programs. Own files grew by 6,247,209,636 bytes. 313 GB were free at the lowest point and no resource failure was recorded."
   }
 }
