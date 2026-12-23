@@ -57528,5 +57528,56 @@
     "end_tree": "ab81e8f6236adac43882b8f7cd929a6988ade166",
     "checked_by_host_lead": "own replay of 18 patch files gives the same end tree, script read, 17 messages with trailer",
     "state": "NOT RELEASED, waits for the end of compile check 6"
+  },
+  "host_lead_20261223_reviews_ninety_seventh_round": {
+    "recorded_at_utc": "2026-12-23T08:40:53.610203+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": "GO for 190-v2, 208-v2, 210-v2 and 211",
+    "a7712e22ec5e7484e": "GO for 211",
+    "both_reviewers_have_accepted": [
+      "190-v2",
+      "208-v2",
+      "211 after 199-v2"
+    ],
+    "open": {
+      "210-v2": "a6addd25ecae27ab8"
+    },
+    "190-v2": "joins release 11 as the last patch, expected end tree df5b979af213872d0011ecfd5b9cca2c91f911ea"
+  },
+  "host_lead_20261223_schema_texts_read_ahead": {
+    "recorded_at_utc": "2026-12-23T08:40:53.610203+00:00",
+    "by": "a7712e22ec5e7484e, scripts and source reading",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/texts-read-445f4ec4.tsv",
+    "sha256": "f58ed836b35bd646014ca743c310093fe3591d9e081d8f91e81eb9c76f42c9ff",
+    "from_to": "f01cb7df to 445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+    "result": "13 definitions differ, each line named by a patch, all in the revision 171 lists, no fault found",
+    "patches": [
+      "148",
+      "149",
+      "140c-v2",
+      "140h-v2",
+      "166-v2",
+      "175-v2",
+      "191a",
+      "197a-v3"
+    ],
+    "gap_was_in": "the list given with the order, not in the code: 148, 149, 140c-v2 and 140h-v2 are ordered and committed",
+    "open": "the difference of patch 81"
+  },
+  "host_lead_20261223_validator_exceptions_table_v6": {
+    "recorded_at_utc": "2026-12-23T08:40:53.610203+00:00",
+    "by": "a37e1919321a7c901",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v6.tsv",
+    "sha256": "6160be33ff27640ea4131fdb0eec3d83f892ac70763250dec4de6bfebbf98d57",
+    "rows": 505,
+    "for_v7": [
+      "212 with its limit and path exception",
+      "213 and 214"
+    ]
+  },
+  "host_lead_20261223_gone_tests_sample_complete": {
+    "recorded_at_utc": "2026-12-23T08:40:53.610203+00:00",
+    "by": "a7712e22ec5e7484e",
+    "result": "40 of 40 sampled judgements of parts 1 and 2 stand, evidence of rows 113, 155 and 276 to be corrected; part 3 not sampled"
   }
 }
