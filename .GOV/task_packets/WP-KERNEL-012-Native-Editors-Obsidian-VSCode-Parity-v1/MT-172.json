@@ -64115,5 +64115,50 @@
     "decision": "sessions of other persons in the same workspace follow the rule of GET /jobs, no extra condition",
     "all_other_routes": "under the login, limited by their own filter, or no store read; earlier chats are repaired by 259b",
     "not_here": "GET /kernel/dcc_projection stays with MT-154"
+  },
+  "host_lead_20261223_watcher_g_and_259b": {
+    "recorded_at_utc": "2026-12-23T13:42:55.546971+00:00",
+    "g": {
+      "patch": "101-g 3d8a21d490710ea1b0d68e1309bdeb1990e6056c244b398fcf6d91c1237c012c",
+      "by": "a37e1919321a7c901",
+      "content": "the watcher writes a signed report into the app's own folder; the panel reads the new and the old folder",
+      "limits": [
+        "a signed report only on Windows, as designed",
+        "a report in another folder named by the variable stays on disk and is not imported",
+        "the new shell host keeps the default folder"
+      ],
+      "also_needs_a_path_exception": "src/frontend/handshake_native/tests/test_three_tier_privacy_allowlist.rs: granted, the scan must know the two new files",
+      "order": "h1 and h2 only together in one release: today's import moves a refused report to rejected/, and h1 makes that code run"
+    },
+    "259b": {
+      "patch": "259b 0c9f24c3b863aa2671877ac9fb6ae2624310cb7c310535fc502a78b16e3d6dec",
+      "by": "aae5c5a0251ecda21",
+      "content": "both reads of earlier chats run under the login and the right that the guard checked; the two list functions refuse without a login",
+      "side_effects": [
+        "a damaged own run gives 404 instead of 500",
+        "each statement signs in, so a long transcript needs more sign-ins"
+      ],
+      "B1": "does not have the fault"
+    },
+    "tree_on_the_whole_chain": "72f2c61c2fc3b4367a4fa4f13349c429c932867e (17182027, 101-b-v2, A2b-c1, 101-g, 259b); restore EQUAL, 366 functions, 0 wrong",
+    "reviews": "g with a7712e22ec5e7484e and af19d44964f4edc04, 259b with ac958711ea80ac78b and af19d44964f4edc04; all open",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_spec_v02231_written": {
+    "recorded_at_utc": "2026-12-23T13:42:55.546971+00:00",
+    "by": "aae5c5a0251ecda21",
+    "approval": "operator_approval_20261223_specification_change",
+    "folders_untracked_until_checked": [
+      ".GOV/spec/master-spec-v02.231",
+      ".GOV/spec/spec_archive/master-spec-v02.230 (equal to v02.230)"
+    ],
+    "manifest_sha256": "45fc07e23d7440cf9f5093fcb74ab956577f4dfb1261e6de8b1579eee84a4dc3",
+    "scripts": [
+      "closeout-work/check-spec-v02231.py 16f887779e7ad9f86adb91f73e31e723ee689d4b418d10c0904d242370a2137a",
+      "closeout-work/apply-spec-v02231-records.py 6b7cbd7ec319b5fb7a92acc995bb8a21e6a26f811a8a279f88b5844b6b51479e"
+    ],
+    "host_lead_ran": "the check: RESULT PASS; the second script without --apply: nothing written; v02.230 has no change",
+    "independent_check": "a2539380c15b9591e, open",
+    "then": "--apply, check again, commit by the host lead"
   }
 }
