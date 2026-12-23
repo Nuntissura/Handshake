@@ -63806,5 +63806,33 @@
       "registry.rs near 1447",
       "seed.rs near 5188, 5355 to 5364, 6545, 6677"
     ]
+  },
+  "host_lead_20261223_probe_24_and_one_schema_probe": {
+    "recorded_at_utc": "2026-12-23T13:35:17.628422+00:00",
+    "proposed": {
+      "main-24.rs": "605f646aeab2d4a363d4cebcf2801bf2b11b2ed07aa73aae3492ed54e17bac66",
+      "main-23-n9.rs": "a86ff933a2e08b3a24645f6227190cd0f7c3862fe333bb071d5bdaa83c09d3e3"
+    },
+    "author": "ad1ca30f2ac10807d",
+    "decision": "neither runs on a half-finished schema. The questions of both are put together into one probe on the complete combined schema, after the watcher's b and the schema part of e, before the pins; it takes the place of a second run for each patch",
+    "reviewer": "a6addd25ecae27ab8",
+    "state": "NOT released",
+    "unproven_until_then": "no engine has parsed the schema of N7 and N9; the validator branch of N9 is proven only by the run of N12"
+  },
+  "host_lead_20261223_watcher_split_2": {
+    "recorded_at_utc": "2026-12-23T13:35:17.628422+00:00",
+    "a2539380c15b9591e": "Rust part of e",
+    "abdb3223ddf00424f": [
+      "b",
+      "schema part of e",
+      "c",
+      "d2"
+    ],
+    "a37e1919321a7c901": [
+      "f1-c1",
+      "g",
+      "h1",
+      "h2"
+    ]
   }
 }
