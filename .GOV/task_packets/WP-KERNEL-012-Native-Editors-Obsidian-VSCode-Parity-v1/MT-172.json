@@ -57721,5 +57721,15 @@
     "effect": "the session keeps its slot and the exclusive lock of its folder, the next chat in that folder is refused until the backend restarts",
     "since": "the first and the third existed at 98efa4d0, the second is worse than there",
     "decision": "213 closes all three at one place, local and cloud; author a3a61f433a76b1283, reviewers a7712e22ec5e7484e and af19d44964f4edc04"
+  },
+  "host_lead_20261223_reviews_hundredth_round": {
+    "recorded_at_utc": "2026-12-23T08:46:10.824868+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "ACCEPT for 212; REJECT for 197c: it binds a variable named session, a name SurrealDB 3.2.0 refuses, so the reading of older views would always fail and stop the run; the design of the rights is sound",
+    "both_reviewers_have_accepted": [
+      "212"
+    ],
+    "197c": "v2 with the variable renamed, two limits added, by ad1ca30f2ac10807d",
+    "standing_check": "no query of a candidate head binds access, auth, token or session"
   }
 }
