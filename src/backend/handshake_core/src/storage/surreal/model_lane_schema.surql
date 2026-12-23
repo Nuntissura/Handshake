@@ -17,9 +17,12 @@ DEFINE TABLE IF NOT EXISTS model_lane_authority SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS record_kind ON model_lane_authority TYPE string;
 DEFINE FIELD IF NOT EXISTS aggregate_id ON model_lane_authority TYPE string;
 DEFINE FIELD IF NOT EXISTS run_id ON model_lane_authority TYPE string;
-DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
-DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
-DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT [] PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
+DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
+DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
+DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
 DEFINE FIELD IF NOT EXISTS event_id ON model_lane_authority TYPE string;
 DEFINE FIELD OVERWRITE event_ledger_event_id ON model_lane_authority TYPE record<kernel_event_ledger> ASSERT record::exists($value) REFERENCE ON DELETE REJECT PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;
 DEFINE FIELD IF NOT EXISTS event_seq ON model_lane_authority TYPE int;
@@ -2224,12 +2227,6 @@ DEFINE FIELD OVERWRITE grant_version ON TABLE resource_grants TYPE int ASSERT $v
 
 -- Field restrictions run on the original row before output reduction. No raw
 -- child bytes or hash evidence are projected under the workspace navigation grant.
-DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
-DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
-DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read') AND ($wp012_original_purpose != 'lane_cleanup' OR fn::wp012_cleanup_content($this));
 DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND (($wp012_original_purpose != 'navigation_read' OR ($this.source_component = 'model_lane_crdt' AND fn::wp012_model_lane_crdt_own_ledger_read($this, 'navigation_read', $wp012_original_workspace))) AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint', 'launch_admission_transition'])));
 DEFINE FIELD OVERWRITE payload ON kernel_event_ledger TYPE object FLEXIBLE

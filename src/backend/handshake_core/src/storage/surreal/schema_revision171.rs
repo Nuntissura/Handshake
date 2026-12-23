@@ -1831,10 +1831,17 @@ const USER_MANUAL_DECLARATIONS: &[(&str, Inverse)] = &[
 ];
 
 const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
+    // Revision 171 defined record_json, search_terms and idempotency_key a second time, right before payload_hash.
     // DX-172-NAV-PAYLOAD-HASH-01: payload_hash selectable under navigation_read for an own-tuple model_lane_crdt row.
     (
         "DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger ",
-        Inverse::Previous(r#"DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
+    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');
+DEFINE FIELD OVERWRITE payload_hash ON kernel_event_ledger TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_recovery_head_only != true AND ($wp012_original_purpose != 'navigation_read' AND ($wp012_original_purpose != 'recovery_checkpoint_record' OR $this.aggregate_type IN ['run', 'lane', 'recovery_checkpoint'])));"#),
     ),
     // MT-172 round 52: the checkpoint of a profile run reads the receipt that attached its lane.
@@ -1933,18 +1940,15 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
     ("DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_row(", Inverse::Added),
     (
         "DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string\n",
-        Inverse::Previous(r#"DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE record_json ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;"#),
     ),
     (
         "DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []\n",
-        Inverse::Previous(r#"DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT []
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE search_terms ON model_lane_authority TYPE array<string> DEFAULT [] PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;"#),
     ),
     (
         "DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string\n",
-        Inverse::Previous(r#"DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
-    PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
+        Inverse::Previous(r#"DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true FOR create, update FULL;"#),
     ),
     // MT-172 part B0: the list of earlier runs of a person.
     ("DEFINE TABLE OVERWRITE model_lane_run_summary ", Inverse::Added),
