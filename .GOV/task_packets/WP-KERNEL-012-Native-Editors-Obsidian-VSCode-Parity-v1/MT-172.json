@@ -50492,5 +50492,17 @@
     "corrected": "The order said that invalid input was 400 and that the cause is written nowhere. By the author the one 400 at 98efa4d0 was an unknown actor kind, which present tests send as operator; it does not come back. And the worker does log.",
     "silent_edit": "98efa4d0 refused a creation that is marked as made by an AI without job and workflow and recorded it; today the mark is ignored and the row is stored as HUMAN. The refusal and its diagnostic come back in api/workspaces.rs, patch 115b. That an AI creation with job and workflow is stored as HUMAN lies in the file of MT-173 and is a named limit.",
     "model_list": "local models without a profile are listed; first the author follows whether the routing really runs one. If it does, ready keeps the true state of the runtime and a separate field names the missing profile; if not, ready is false. A profile read that fails as a whole leaves the other models in the answer with a note."
+  },
+  "host_lead_20261223_table_3_corrected_and_change_7": {
+    "recorded_at_utc": "2026-12-23T05:26:16.036534+00:00",
+    "by": "a6b0cac3c7533c6be, by reading",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour-read-3.tsv",
+      "sha256": "2e0f2144271221051f39026add4db71e20647413be19715dd8136c92bc544c35",
+      "replaces": "9c17ca8d; 42 rows without a loss, 9 with one, the ninth is lock_target_identity in patch 112"
+    },
+    "open_point": "whether a junction as bound folder or as parent is refused; the two reviewers differ, the author of 112 settles it with a test",
+    "change_7_of_edit_scripts": "GO; it can cost a build, it cannot hide a missing or skipped test. input.json must not change after the diagnosis build, because the guard compares with the head that is named there.",
+    "unverified": "whether a change in a file of test modules makes Cargo build the library again"
   }
 }
