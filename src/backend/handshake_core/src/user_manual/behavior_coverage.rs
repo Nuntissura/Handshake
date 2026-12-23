@@ -3116,7 +3116,7 @@ pub fn model_runtime_registry_behavior_coverage_matrix(
     const EVENTLEDGER_PATH: &str = "eventledger://kernel/MODEL_RUNTIME_SELECTION_RECORDED";
     const RECOVERY: &str =
         "Restore the current migration chain/database authority and restore configuration to the persisted SHA/binding.";
-    const DIAGNOSTIC_REASON: &str = "internal_diagnostics and Palmistry are wired through the native diagnostics ring, authenticated Palmistry watcher, Problems projection, and survivor recovery importer.";
+    const DIAGNOSTIC_REASON: &str = "internal_diagnostics is wired through the native diagnostics ring and Problems projection. Palmistry is wired as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.";
 
     let selection_event_type = KernelEventType::ModelRuntimeSelectionRecorded.as_str();
     let row = |behavior_id,

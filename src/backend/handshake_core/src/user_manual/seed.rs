@@ -1295,9 +1295,9 @@ fn page_editor_preferences() -> NewUserManualPage {
                  `PREFERENCE_RECORD_CHANGED` receipt is durable EventLedger evidence in the kernel event \
                  ledger, appended in the same embedded SurrealDB transaction as the record write, and recoverable \
                  via the kernel aggregate endpoint above rather than the FR `/events` projection). Tier 2 \
-                 internal_diagnostics and Tier 3 Palmistry = DEFERRED (not yet shipped in this worktree; \
-                 preference reads/writes surface through the standard backend request diagnostics until \
-                 they land).",
+                 internal_diagnostics and Tier 3 Palmistry = DEFERRED for this surface (neither has a \
+                 preference-specific event; preference reads/writes surface through the standard backend \
+                 request diagnostics).",
             ),
         ],
         anchors: vec![
@@ -3725,7 +3725,8 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  through the production Argus socket it clicks `settings.popout`, waits for `popout-settings`, \
                  reads and captures the detached window, clicks `settings.redock` and waits until that window is \
                  gone. It is ignored by default because it opens native windows and needs the backend, Palmistry, \
-                 `HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1` and a shared `HANDSHAKE_DIAGNOSTICS_DIR`. No test covers \
+                 `HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1` and a shared `HANDSHAKE_DIAGNOSTICS_DIR`. It cannot pass yet, \
+                 because it demands durable Argus receipts and those are not written yet. No test covers \
                  a native title-bar close.",
             ),
         ],
@@ -4215,7 +4216,7 @@ fn page_model_lane_schema() -> NewUserManualPage {
                  and messages ordered by `event_ledger_seq`; inspect `recovery_state`, \
                  failstate refs, lease/reclaim fields, and Locus ownership before relaunch. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger is WIRED through \
-                 `dexterity_model_lane` EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer and must observe these records without becoming \
+                 `dexterity_model_lane` EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read these records and is not \
                  Dexterity authority.",
             ),
             section(
@@ -4348,8 +4349,8 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  persisted SHA/binding rather than editing durable rows or revisions. HBR-INT-009 \
                  posture is explicit here: embedded SurrealDB/EventLedger plus Tier-1 Flight Recorder are \
                  WIRED; native `internal_diagnostics` is WIRED through its producer and Problems \
-                 projection; Palmistry is WIRED through its authenticated watcher and survivor \
-                 recovery importer.",
+                 projection; Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash \
+                 records on this computer, but they are not yet imported into Handshake.",
             ),
         ],
         anchors: vec![
@@ -4639,8 +4640,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  ownership. Expect a retained-lease log line naming the open-row count on shutdown; \
                  that is correct behaviour, not a leak to fix. \
                  HBR-INT-009 posture: Flight Recorder / EventLedger is WIRED (ProcessOwnershipLedger \
-                  rows + per-call Flight Recorder events); internal_diagnostics is WIRED and Palmistry is WIRED through the native diagnostics and survivor-recovery paths; they observe these records without becoming their \
-                 authority).",
+                  rows + per-call Flight Recorder events); internal_diagnostics is WIRED through the native diagnostics path. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Neither is the authority for these \
+                 records).",
             ),
             section(
                 "safety",
@@ -4754,7 +4755,7 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
             section(
                 "failure_modes",
                 "Fallback and recovery",
-                "If no READY 768-dimensional embedding-capable registration exists, LoomSearchV2 degrades to keyword/trigram search with `semantic_available=false` and `SemanticUnavailableReason::NoModel`; it does not call the chat model as an embedding fallback. If a selected embedding runtime returns a vector whose length is not 768, LoomSearchV2 emits `FR-EVT-LOOM-SEMANTIC-DEGRADED`, returns keyword/trigram results, and surfaces `SemanticUnavailableReason::DimMismatch`. Repair by configuring a model whose declared and actual embedding dimension are both 768, then reindex affected blocks. HBR-INT-009 posture: Tier-1 Flight Recorder/EventLedger is WIRED through the `data_embedding_computed` and `FR-EVT-LOOM-SEMANTIC-DEGRADED` events plus the `loom_block_search_index.embedding_model` provenance path. Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection. Tier-3 Palmistry is WIRED through the authenticated watcher and survivor recovery importer; internal_diagnostics and Palmistry are wired observers of the selected-model receipts without becoming their authority (correlation `palmistry://wp1/dedicated-embedding-model/selected-model-receipts`).",
+                "If no READY 768-dimensional embedding-capable registration exists, LoomSearchV2 degrades to keyword/trigram search with `semantic_available=false` and `SemanticUnavailableReason::NoModel`; it does not call the chat model as an embedding fallback. If a selected embedding runtime returns a vector whose length is not 768, LoomSearchV2 emits `FR-EVT-LOOM-SEMANTIC-DEGRADED`, returns keyword/trigram results, and surfaces `SemanticUnavailableReason::DimMismatch`. Repair by configuring a model whose declared and actual embedding dimension are both 768, then reindex affected blocks. HBR-INT-009 posture: Tier-1 Flight Recorder/EventLedger is WIRED through the `data_embedding_computed` and `FR-EVT-LOOM-SEMANTIC-DEGRADED` events plus the `loom_block_search_index.embedding_model` provenance path. Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection. Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Palmistry does not read the selected-model receipts, and neither tier is their authority (correlation `palmistry://wp1/dedicated-embedding-model/selected-model-receipts`).",
             ),
             section(
                 "run_commands",
@@ -4976,9 +4977,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  through a process factory is a failure. HBR-INT-009 posture: Tier-1 Flight Recorder / \
                  EventLedger is WIRED (agent-activity events + ModelLaneMessage authority + the \
                  selection-decision event); Tier-2 internal_diagnostics is WIRED through the native \
-                 producer and Problems projection, and Tier-3 Palmistry is WIRED through the \
-                 authenticated watcher and survivor recovery importer; both observe these records \
-                 without becoming their authority.",
+                 producer and Problems projection, and Tier-3 Palmistry is WIRED as a local \
+                 watcher: the app starts it and it keeps freeze and crash records on this computer, but \
+                 they are not yet imported into Handshake. Neither tier is the authority for these records.",
             ),
             section_with_json(
                 "workflows",
@@ -5391,8 +5392,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  exact-owner EventLedger authority. Full cross-lane \
                  tool execution and projection fanout remain in later MTs. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger is WIRED through \
-                  `dexterity_model_lane` rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer and observes these records without \
-                 becoming launch authority.",
+                  `dexterity_model_lane` rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read these records and is \
+                 not launch authority.",
             ),
             section(
                 "run_commands",
@@ -5623,7 +5624,7 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  `promoted_artifact_ref`, `promoted_artifact_sha256`, \
                  `promoted_artifact_version`, and message routing fields. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger authority is WIRED through \
-                  `dexterity_model_lane` promotion-decision rows, but direct Flight Recorder event emission for promotion decisions is DEFERRED-with-reason to the FR-EVT-DEXTERITY follow-on wiring (promotion writes durable EventLedger rows + evidence refs today; a dedicated FlightRecorderEvent stream is not yet emitted). internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer and must observe promotion rows without becoming \
+                  `dexterity_model_lane` promotion-decision rows, but direct Flight Recorder event emission for promotion decisions is DEFERRED-with-reason to the FR-EVT-DEXTERITY follow-on wiring (promotion writes durable EventLedger rows + evidence refs today; a dedicated FlightRecorderEvent stream is not yet emitted). internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read promotion rows and is not their \
                  authority.",
             ),
             section(
@@ -5920,7 +5921,7 @@ fn page_model_lane_context_bundle_handoff() -> NewUserManualPage {
                  `CONTEXT_BUNDLE_RECORDED` rows. Flight Recorder/EventLedger recovery for MT-005 \
                  uses those EventLedger rows plus `flight_recorder_evidence_ref` fields; direct \
                  Flight Recorder event emission is DEFERRED-with-reason until the MT-008 \
-                  diagnostics surface. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer and must observe handoff rows without becoming authority.",
+                  diagnostics surface. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read handoff rows and is not their authority.",
             ),
             section(
                 "run_commands",
@@ -6226,8 +6227,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                 "EventLedger is WIRED through embedded SurrealDB `model_lane_cloud_event_ledger` rows for projection, \
                  consent, denial, advisory cloud output, and revocation terminal state. Direct \
                  Flight Recorder event emission is DEFERRED-with-reason until the FR-EVT-CLOUD \
-                  emitter is wired to these EventLedger rows. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer; it joins by `run_id`, `lane_id`, \
-                 `model_session_id`, and EventLedger refs without becoming launch authority.",
+                  emitter is wired to these EventLedger rows. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Its records hold no `run_id`, `lane_id`, \
+                 `model_session_id` or EventLedger ref, and it is not launch authority.",
             ),
             section(
                 "run_commands",
@@ -6367,16 +6368,15 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                 "Diagnostics and operators",
                 "HBR-INT-009 is represented by `ModelLaneDiagnosticTierStatusRecord` with \
                  `behavior_id`, tier, state, reason, `follow_up_ref`, and `evidence_ref`. \
-                  Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. Operator-facing recovery \
+                  Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Operator-facing recovery \
                  should inspect this page, \
                  the model_lane_recovery_surreal_tests target, and the native diagnostic surface from MT-008.",
             ),
             section(
                 "safety",
                 "HBR-INT-009 run-level posture",
-                "The native internal_diagnostics producer and the authenticated \
-                 Palmistry watcher emit ONE correlated three-tier HBR-INT-009 \
-                 envelope per ModelLaneRun (a single Flight Recorder + \
+                "Each ModelLaneRun has ONE correlated three-tier HBR-INT-009 \
+                 envelope (a single Flight Recorder + \
                  internal_diagnostics + Palmistry triplet), recorded in \
                  `model_lane_diagnostic_tier_statuses` under \
                  `behavior_id = HBR-INT-009` and validated by \
@@ -6384,14 +6384,18 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  against durable `internal-diagnostics://session/` and \
                  `palmistry-observation://session/` evidence refs. \
                  internal_diagnostics is WIRED through the native producer and \
-                 Problems projection. Palmistry is WIRED through the authenticated \
-                 watcher and survivor recovery importer. The producers are real, \
-                 but they do NOT fabricate a separate observation for each of the \
+                 Problems projection. Palmistry is WIRED as a local watcher: the app \
+                 starts it and it keeps freeze and crash records on this computer, \
+                 but they are not yet imported into Handshake. The connection that \
+                 would add their two run-level observations is not active yet: for a \
+                 run started in Operator Chat, Handshake records Flight Recorder as \
+                 WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
+                 that way. There is no separate observation for each of the \
                  24 wp1.model_lane.* behaviors: every per-behavior UserManual \
                  coverage row references that single run-level envelope (coverage \
                  posture RUN_LEVEL_WIRED), and `verify_model_lane_behavior_evidence` \
-                 holds only when the run's durable run-level records exist — absent \
-                 or Flight-Recorder-only evidence fails closed. A tier that is \
+                 holds only when the run's durable run-level records exist — absent, \
+                 deferred or Flight-Recorder-only evidence fails closed. A tier that is \
                  genuinely unavailable in a worktree is instead recorded as \
                  NOT_APPLICABLE-with-reason or DEFERRED-with-reason with a \
                  follow_up_ref, never silently skipped.",
@@ -6552,8 +6556,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  source location, at most 128 hashed backtrace lines, and at most 32 recent typed \
                  mechanical events; raw panic payloads, source paths, stack text, prompts, keys, and \
                  project content are not fields in that record. Tier-3 Palmistry is WIRED as a quiet separate process \
-                 with authenticated readiness, freeze/exit observation, durable survivor records, \
-                 idempotent recovery into Flight Recorder, and a projection in the Problems pane.",
+                 that the app starts. It observes freezes and unexpected exits and keeps its records on this \
+                 computer. They are not yet imported into Flight Recorder; Settings -> Diagnostics shows them.",
             ),
             section(
                 "recovery",
@@ -6561,22 +6565,26 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                 "Open the Problems pane from the `Problems` tab of `MAIN`, `CKC`, `INGEST` or `STAGE`, from \
                  `Open Problems` in the context menu of the health item in the status bar, or with the Settings \
                  feature button `settings.feature.open.problems`, to inspect the live internal_diagnostics heartbeat, frame \
-                 and resource counters, recent typed events, and recovered Palmistry records. \
-                 Palmistry writes only mechanical survivor metadata locally. Production startup \
-                 requires a release SHA-256 pin compiled into the launcher; the adjacent sidecar \
-                 and `HANDSHAKE_PALMISTRY_SHA256` override are accepted only by development builds. \
-                 Unsigned ZIPs are development-only and are not production installers. The backend \
-                 durably stores the watcher Ed25519 public verifier while the \
-                 private key reaches only that watcher over a one-shot inherited pipe. Handshake \
-                 processes a bounded survivor recovery page at startup and once per second, verifies \
-                 their signatures, sends a sanitized summary through \
-                 POST /internal-diagnostics/palmistry/recover, records a deterministic Diagnostic \
-                 Flight Recorder event keyed by the survivor record UUID, then writes a durable \
-                 local acknowledgement. A pending marker means the backend was unavailable or the \
-                 durable import did not complete; restart Handshake after restoring the backend. \
-                 Each recovered row exposes stable Problems-pane author IDs for hung-window probe, \
-                 minidump status, and Flight Recorder import status. Minidumps remain local and are \
-                 never part of the recovery payload. \
+                 and resource counters and recent typed events. Its list `Recovered Palmistry records` does not \
+                 show the records of the watcher described here.\n\n\
+                 The app starts the Palmistry watcher as a separate process without a window, before its own \
+                 window opens. It runs `palmistry.exe` from the folder of the app, or the file named in \
+                 `HANDSHAKE_PALMISTRY_EXE`. If the watcher cannot start, the app runs without it. After a normal \
+                 exit the app asks the watcher to stop, and no crash is recorded. The signing key of the watcher \
+                 reaches only that watcher, over a one-shot inherited pipe. Unsigned ZIPs are development-only and \
+                 are not production installers.\n\n\
+                 When the app freezes, ends unexpectedly, or a watched child process stalls, the watcher writes a \
+                 JSON record to `handshake/palmistry/survivors` in the local application data folder of the user \
+                 (on Windows under `%LOCALAPPDATA%`), or to the folder named in \
+                 `HANDSHAKE_PALMISTRY_SURVIVOR_DIR`. A record holds numbers, typed codes, times and local paths, no \
+                 project content. For each app session it keeps the latest freeze and the latest crash.\n\n\
+                 These records are NOT yet imported into Handshake: nothing sends them to the backend or to Flight \
+                 Recorder, and a restart does not change that. To read them, open Settings -> Diagnostics \
+                 (`settings.section.diagnostics`) and look at the group `diagnostics_palmistry`. It lists the \
+                 newest record first with its kind, how long a freeze lasted when it was confirmed, the exit code \
+                 of a crash, the path of the minidump if one was written, and the recorded events. The label \
+                 `pending` means not imported; it stays, and there is nothing to repair. You can also open the JSON \
+                 files and the minidump yourself. Everything stays on this computer.\n\n\
                  The diagnostic ring supports `PresentStalled` (code 14), but the current heartbeat \
                  producer still uses `SlowFrame`. For a compatible reader, `Degraded/Warn` marks a \
                  presentation stall and `Recovered/Info` marks its end. Check the thread ID, event \
@@ -6591,8 +6599,7 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  emission before rolling back readers and keep the original records and a \
                  compatible reader for recovery. \
                  For code 14, FLIGHT_RECORDER is NOT_APPLICABLE because presentation timing is \
-                 mechanical and carries no business authority. The Flight Recorder/EventLedger \
-                 import above documents the recovery of a survivor record. \
+                 mechanical and carries no business authority. \
                  INTERNAL_DIAGNOSTICS is DEFERRED because the standalone check covers typed \
                  mapped read-back only. MT-215 must wire and verify the live producer. \
                  PALMISTRY is DEFERRED because a record eligible for a survivor snapshot still \
@@ -6602,9 +6609,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
             section(
                 "safety",
                 "HBR-INT-009 run-level posture",
-                "The native internal_diagnostics producer and the authenticated \
-                 Palmistry watcher emit ONE correlated three-tier HBR-INT-009 \
-                 envelope per ModelLaneRun (a single Flight Recorder + \
+                "Each ModelLaneRun has ONE correlated three-tier HBR-INT-009 \
+                 envelope (a single Flight Recorder + \
                  internal_diagnostics + Palmistry triplet), recorded in \
                  `model_lane_diagnostic_tier_statuses` under \
                  `behavior_id = HBR-INT-009` and validated by \
@@ -6612,15 +6618,19 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  against durable `internal-diagnostics://session/` and \
                  `palmistry-observation://session/` evidence refs. \
                  internal_diagnostics is WIRED through the native producer and \
-                 Problems projection. Palmistry is WIRED through the authenticated \
-                 watcher and survivor recovery importer. These producers are real \
-                 and exercised end-to-end, but they do NOT fabricate a separate \
+                 Problems projection. Palmistry is WIRED as a local watcher: the app \
+                 starts it and it keeps freeze and crash records on this computer, \
+                 but they are not yet imported into Handshake. The connection that \
+                 would add their two run-level observations is not active yet: for a \
+                 run started in Operator Chat, Handshake records Flight Recorder as \
+                 WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
+                 that way. There is no separate \
                  observation for each of the 24 wp1.model_lane.* behaviors: every \
                  per-behavior UserManual coverage row references that single \
                  run-level envelope (coverage posture RUN_LEVEL_WIRED), and \
                  `verify_model_lane_behavior_evidence` holds only when the run's \
-                 durable run-level records exist — absent or Flight-Recorder-only \
-                 evidence fails closed. A tier that is genuinely unavailable in a \
+                 durable run-level records exist — absent, deferred or \
+                 Flight-Recorder-only evidence fails closed. A tier that is genuinely unavailable in a \
                  worktree is instead recorded as NOT_APPLICABLE-with-reason or \
                  DEFERRED-with-reason with a follow_up_ref, never silently skipped.",
             ),
@@ -6670,12 +6680,13 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  after the exact target handler acknowledges that action ID and a newer render revision \
                  is published; target removal or unrelated semantic drift is never success evidence. A \
                  non-secret SetValue requires its exact requested value in the newer target snapshot. \
-                 The action result is independent from evidence durability: \
-                 POST `/internal-diagnostics/argus/action-receipt` appends the sanitized EventLedger \
-                 receipt and best-effort mirrors its reference into Flight Recorder, while append \
-                 failure remains visible in `durability_error` and does not rewrite an observed UI \
-                 result. Action values, errors, prompts, and content are excluded from the route's \
-                 closed request shape. MT-008 uses the \
+                 The action result is independent from evidence durability. \
+                 Durable receipts for Argus actions are NOT available yet: the route \
+                 POST `/internal-diagnostics/argus/action-receipt` exists, but it accepts a receipt only for \
+                 a registered Palmistry watcher, and nothing registers one yet. So an action can be applied \
+                 while its result carries a `durability_error`, and no EventLedger receipt or Flight Recorder \
+                 copy is written for it. The error does not change the observed UI result. Action values, \
+                 errors, prompts, and content are excluded from the route's closed request shape. MT-008 uses the \
                  EventLedger event ID as the FlightRecorder correlation alias for the lane \
                  diagnostics projection. Locus/Loom/FEMS refs \
                  keep model messages connected to workspace locality, artifact libraries, \
@@ -6854,7 +6865,7 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  readable Loom block is named by handoffs of several runs, \
                  embedded SurrealDB is unavailable, or diagnostics detects mutable \
                   projection drift against EventLedger authority. Treat empty `event_ledger_refs` \
-                  as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer. None of \
+                  as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. None of \
                  these gaps permits inference from chat history.\n\n\
                  Foreign callers (MT-172): a navigation read whose signed-in caller's exact five-ID \
                  scope has no ModelLane scope registry row (for example another account's record \
@@ -7020,7 +7031,7 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                     "computed_consistency": "BehaviorCoverageRow::self_consistency_result -> Result<BehaviorConsistencyProof, Vec<BehaviorCoverageError>>",
                     "runtime_anchor_registry": "compiled internal Rust function/type anchors plus wp009_surface_registry route anchors",
                     "required_tiers": ["flight_recorder", "internal_diagnostics", "palmistry"],
-                    "palmistry_policy": "WIRED through the authenticated watcher and survivor recovery importer; follow_up_ref remains a stable diagnostic correlation URI",
+                    "palmistry_policy": "WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake; follow_up_ref remains a stable diagnostic correlation URI",
                     "authority_inputs": [
                         "ModelLaneStore::schema_registry_rows",
                         "UserManualStore::list_pages",
@@ -7151,7 +7162,7 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                   CRDT failures, lock and replay the cited append-only \
                   snapshot plus contiguous dependency-resolved updates, then compare the durable \
                   authority binding, derived vector, materialized projection hash, and EventLedger \
-                  identity/payload/hash evidence before promotion. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer.",
+                  identity/payload/hash evidence before promotion. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.",
             ),
         ],
         anchors: vec![
@@ -8290,7 +8301,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Run migrations against the active embedded SurrealDB authority.".into(),
             "Replay by event_ledger_seq and compare ModelLane records to EventLedger rows.".into(),
             "Reuse the same idempotency_key only when payload_sha256 is unchanged.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_tool_hash,
@@ -8385,7 +8396,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For cloud lanes, provide explicit BYOK provider, projection_plan_ref, and consent_receipt_ref.".into(),
             "For no-OS lanes, authorize from a live Ready/Generating authority session and record no_os_process_reason_ref instead of faking a process.".into(),
             "If terminal lane persistence fails, retry the terminal action while the live handle still exists; terminal writes serialize by lane_id.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_launch_tool_hash,
@@ -8498,7 +8509,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For aggregate version denials, read the current kernel_event_ledger aggregate version and rebuild the decision input.".into(),
             "For input-ref denials, verify every model-lane-message:// ref exists in the same run, is advisory or promotion_candidate, and carries selected CRDT state.".into(),
             "Never write ModelLaneAuthority::Promoted directly; first record an approved ModelLanePromotionDecision with matching promotion_decision_id, promotion_gate_ref, promotion_receipt_ref, promoted_artifact_ref, promoted_artifact_sha256, and promoted_artifact_version.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_promotion_tool_hash,
@@ -8676,7 +8687,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For cloud handoff failures, use explicit reviewed MemoryPack refs with memory_pack_hash, scope_tag, classification, projection_ref, evidence_ref, cloud_safe = true, and classification other than local_only_context.".into(),
             "For CRDT failures, copy update_bytes_ref, state_vector, and base_snapshot_ref from the source ModelLaneMessage CRDT fields and keep authority_effect = advisory_only until PromotionGate approval.".into(),
             "For Loom failures, include workspace/block refs plus EventLedger and Flight Recorder evidence refs before retry.".into(),
-            "For HBR-INT-009, inspect EventLedger rows and Flight Recorder evidence refs; direct Flight Recorder event emission is DEFERRED-with-reason to MT-008, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, inspect EventLedger rows and Flight Recorder evidence refs; direct Flight Recorder event emission is DEFERRED-with-reason to MT-008, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_context_bundle_tool_hash,
@@ -8780,7 +8791,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For CX-MM-007 denials, inspect model_lane_cloud_consent_denial payloads and confirm provider_call_attempted = false before retrying with a new valid receipt.".into(),
             "For revocations, call SwarmCoordinator::revoke_cloud_consent_receipt and replay the affected run to confirm Cancelled lanes with failstate_code CX-MM-007.".into(),
             "For cloud outputs, keep ModelLaneAuthority::Advisory until a PromotionGate decision exists; never write ModelLaneAuthority::Promoted directly.".into(),
-            "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: cloud_model_lane_policy_tool_hash,
@@ -8937,7 +8948,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For CX-MM-006, create or repair a model_lane_context_bundle_artifacts row whose artifact_ref/artifact_payload_ref matches the message payload ref and whose kernel_event_ledger row matches.".into(),
             "For stale CRDT, replay the advisory ModelLaneMessage CRDT base_snapshot_ref and state_vector before retrying recovery.".into(),
             "For orphaned subagents, compare the latest EventLedger-backed current lease authority and lease_expires_at_utc before takeover; do not widen checkpoint replay to discover post-checkpoint leases; use CX-MM-009 for unrecoverable orphan paths.".into(),
-            "For HBR-INT-009, require EventLedger/Flight Recorder; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED through the authenticated watcher and survivor recovery importer.".into(),
+            "For HBR-INT-009, require EventLedger/Flight Recorder; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_recovery_tool_hash,
@@ -8982,7 +8993,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Exact Rust proof targets for the Dexterity Lane Diagnostics native pane, backend diagnostics projection, module-tab and Settings paths, five-dimensional privacy scope and metadata-safe denial posture, docked/edge/main-while-detached/constrained-detached visual matrix, renderer/runtime scan, and HBR-INT-009 posture."
                 .into(),
         expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE."
+            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE. That proof cannot pass yet, because it demands durable Argus receipts and those are not written yet."
                 .into(),
         expected_output:
             "A native_swarm_lane_diagnostics projection from ModelLaneStore::diagnostics_projection; GET /swarm/model-lanes/diagnostics/latest and GET /swarm/model-lanes/diagnostics/{run_id}; stable AccessKit author IDs, each ending in .pane.<pane token>, for swarm-lane-diagnostics.surface, run/lane/message filters, payload and promotion drilldowns, visible active-account/Principal/session/AccessSpace/workspace backend-process-keyed fingerprint rows, explicit exact-scope visibility and metadata-safe denial posture. Fingerprints are stable only within one backend process, preventing offline guessing and persistent cross-run correlation. The production-socket proof publishes a nonce-scoped ten-file bundle: main.png, edge-empty.png, main-detached.png, popout.png, transcript_commitment.json, backend_commitment.json, provenance.json with typed action-id/method/window/target/evidence bindings, evidence_chain.json, visual_inspection.json, and renderer_error_scan.json. Raw scope identifiers remain absent from Argus transcript and capture-bound UI evidence. Lanes and messages remain linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS, context bundle, memory pack, artifact, HBR-INT-009 tier, and MT runtime status refs."
@@ -9048,7 +9059,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "If author IDs are missing, repair the native Rust pane row/drilldown construction before relying on Argus inspection.".into(),
             "If EventLedger or FlightRecorder refs are missing, repair the model lane event linkage instead of treating UI rows as authority.".into(),
             "If HBR posture is suspected to be FlightRecorder-only, run cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact before trusting the diagnostics pane; this test explicitly rejects FlightRecorder-only posture. This instruction is not a recorded passing verdict.".into(),
-            "internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED through the authenticated watcher and survivor recovery importer; do not silently skip HBR-INT-009.".into(),
+            "internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake; do not silently skip HBR-INT-009.".into(),
             "The HBR-INT-009 envelope is emitted once per ModelLaneRun (run-level, coverage posture RUN_LEVEL_WIRED, proven by verify_model_lane_behavior_evidence against the run's durable records), not per behavior; a tier that is genuinely unavailable is recorded as NOT_APPLICABLE-with-reason or DEFERRED-with-reason with a follow_up_ref, never fabricated per behavior.".into(),
             "If the production-socket proof cannot start, first verify the embedded-SurrealDB-backed handshake_core is listening on 127.0.0.1:37501, Palmistry readiness is present, and HANDSHAKE_DIAGNOSTICS_DIR names the same absolute directory used by the backend and native child; do not replace this with a mock backend.".into(),
             "If proof publication rejects the nonce, set HANDSHAKE_MT008_ARGUS_PROOF_NONCE to a new single-use value and rerun the exact ignored test; never overwrite or reuse a published nonce-scoped bundle.".into(),
@@ -9808,7 +9819,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "HBR-INT-009 posture: embedded SurrealDB/EventLedger authority and Tier-1 Flight Recorder events ",
         "are WIRED for durable adapter selection inspection, interactive selection, semantic ",
         "degrade, and provider_ref migration; Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection; ",
-        "Tier-3 Palmistry is WIRED through the authenticated watcher and survivor recovery importer.",
+        "Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.",
         " The coverage validator checks this typed-event and WIRED declaration against ",
         "compiled canonical anchors and the deployed UserManual row; it does not claim to query ",
         "live EventLedger or diagnostic-tier rows.",
