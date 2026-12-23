@@ -61894,5 +61894,28 @@
     "basis": "operator_delegation_20261221, read by host lead as covering recorded exceptions; the file goes on the Operator list by name",
     "reason": "without it the person does not find the stored answer in the pane, so the loss made by 213-v2 would stay",
     "condition": "valid only with both reviews"
+  },
+  "host_lead_20261223_tests_without_import": {
+    "recorded_at_utc": "2026-12-23T12:17:12.504411+00:00",
+    "found_by": "a668e1b86ce6575e9 in core-check-5",
+    "finding": "E0405 in tests/mt_cancellation_tests.rs 1424, mounted in user_manual_knowledge_surreal_tests; the trait SurrealValue is not in scope since fba4e21d (patch 210); by reading the same in tests/observability_fr_integration_tests.rs 598, 603, 608",
+    "search": "168 files of src and tests with this derive scanned by host lead; no third file without an import of its own or of its parent module",
+    "order_256": "a6b0cac3c7533c6be adds the imports and reads the three programs that did not compile for faults the compiler could not reach; reviewer a6addd25ecae27ab8",
+    "library": "compiled in core-check-5 as reported by a668e1b86ce6575e9; the run has not ended",
+    "release_19": "254 accepted; 256 is added as the last patch; tree without 256 is 9e203c361c44e1ae7f5e03e57b41cb4d511fe00b"
+  },
+  "host_lead_20261223_sample_of_dropped_writes": {
+    "recorded_at_utc": "2026-12-23T12:17:12.504411+00:00",
+    "by": "a6b0cac3c7533c6be, more than 75 of 143 rows, reading only",
+    "result": "for one person with all rights no further lost write; with several persons in one workspace one more: rebuilding the backlinks of a document answers 200 while the counters of a linked note stay old when the person may read but not update that note",
+    "decision_on_backlinks": "NAMED LIMIT for shared workspaces, like row 4 of silent-writes-v3, which wrongly named only the markdown import: replace_backlinks_attempt and BACKLINK_WRITE_STATEMENTS are the same text at 00caecea, 34fb6f34 and now, and the update rule of loom_blocks existed at 00caecea; the links themselves are stored, the counters are not; whole-WP condition, owner proposed MT-155, UNASSIGNED; the final validator reads it by name",
+    "wrong_labels": "lines 455, 162, 137, 153, 164, 201, 202, 154, 76 to 80 and 228 are corrected in version 2 of the table by ad1ca30f2ac10807d",
+    "not_read": "lines 107, 111, 114 to 117, 121 to 124, 128 to 135; the 39 doubtful rows"
+  },
+  "host_lead_20261223_verifier_rows_readable": {
+    "recorded_at_utc": "2026-12-23T12:17:12.504411+00:00",
+    "finding": "the select rule of palmistry_durable_verifier begins with fn::wp012_palmistry_watcher_verifier, which never compares with the login, so every signed-in person could read every row (public key, process ids, hash, ids of account and login; no secret)",
+    "today": "by reading no product path creates a custodian, so nothing is exposed",
+    "decision": "closed in part b of design 101, before part c; condition of the GO for b; second schema round"
   }
 }
