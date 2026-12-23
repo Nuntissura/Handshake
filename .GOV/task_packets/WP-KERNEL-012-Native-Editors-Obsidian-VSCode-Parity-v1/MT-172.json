@@ -57873,5 +57873,16 @@
       "src/storage/surreal/schema_revision171.rs": "the entry of this function"
     },
     "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+  },
+  "host_lead_20261223_tests_with_the_same_assertions": {
+    "recorded_at_utc": "2026-12-23T08:51:47.512952+00:00",
+    "by": "a672583dc5aa3fd19, script and source reading only",
+    "files": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-same-assertions-read-or-unread.tsv": "2fb6d5dfe0bd70e49c2d2cca1b7845f58d0d31eb48ce4c3ddaca36362b040237",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-weaker-outside-owners.tsv": "7fbfd12b516d38291c4ce758e47dde401a7798e9871b6387c19b7efd2efc291f"
+    },
+    "result": "of 846 tests 284 are in the path lists, 24 selected, 20 read and 4 partly read, one weaker; 822 are named as unread, 260 of them in the path lists",
+    "owners_of_the_37": "5 MT-171, 32 UNASSIGNED",
+    "decision": "219, tests only, author a672583dc5aa3fd19, reviewers a37e1919321a7c901 and aae5c5a0251ecda21: mt194_sections_ordered_and_tampered_children_heal gets its old damage back; other tests in the path lists that weakened their damage with the outdated reason that no direct write exists get it back too; the third held commit in operator_chat_surreal_tests.rs gets the limit of 60 s"
   }
 }
