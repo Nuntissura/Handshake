@@ -57595,5 +57595,21 @@
       "a7712e22ec5e7484e",
       "af19d44964f4edc04"
     ]
+  },
+  "host_lead_20261223_patch_211b": {
+    "recorded_at_utc": "2026-12-23T08:41:27.812613+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "sha256": "bf05f0ae9e5d0c0e6609560d2e98330bd4f8e8e22c545c1ba6e78bcc662f015d",
+    "trees": [
+      "6ed62fa97070e22c2d14a7b535c9bf87663ef06f",
+      "77ee45be9bdab724112a6efa629905e56d212ca8"
+    ],
+    "checked_by_host_lead": "read: setup and each new workspace send their own opt-in, the operation is authorized with the configured registry, no assertion changes",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a37e1919321a7c901"
+    ],
+    "order": "199-v2, 211, 211b",
+    "addition_to_host_lead_20261223_old_row_61": "new stop at test file line 2450: the test damages an outbox row as a signed-in user and the database rightly refuses; the likely repair is to damage it as the store owner; it belongs to that row and is decided with it"
   }
 }
