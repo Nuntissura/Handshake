@@ -64281,5 +64281,19 @@
     "to_reaped_session": "The clean-up may end an open lane without the Create grant of its launch, only (1) with a stored STOP of exactly the process of that lane, (2) with the owning program recorded as seen dead, (3) while the acting login is live, not delegated, and holds a live Create with fs.write on that workspace, and (4) with an end that is marked as written by the clean-up. Without this proof the lane stays open and is named in the log. It may finish a clean-up receipt that has no open lane under the same proof and grant; that changes no lane. It may not continue, restart or complete a cloud run, and may not use a consent, lease, claim or approval of the earlier login.",
     "to_reaped_session_open": "Answered for the same person and workspace. For other persons it stays open.",
     "rest": "Everything else stays under the two decisions."
+  },
+  "host_lead_20261223_spec_v02231_active": {
+    "recorded_at_utc": "2026-12-23T13:47:55.963701+00:00",
+    "commit": "5e8db032a06725f65df3d8395652d8ef7f03e7b9",
+    "approval": "operator_approval_20261223_specification_change",
+    "independent_check": "a2539380c15b9591e: GO; the bundle equals v02.230 plus the nine texts of the package byte for byte, except version fields and hashes; the six points in the changelog equal the approved ones",
+    "done_by_host_lead": [
+      "apply-spec-v02231-records.py --apply: five files written and read back equal",
+      "check-spec-v02231.py before and after: RESULT PASS",
+      "BUILD_ORDER.md, the one line SPEC_TARGET, by hand as that file demands",
+      "the stored bytes in git equal the files"
+    ],
+    "old_version": "v02.230 stays where it was, unchanged, and is also in spec_archive",
+    "reading_note": "in B1 the answer on own earlier chats quotes the recommendation of the host lead before the words '* approved'; only 'approved' is the Operator's own word"
   }
 }
