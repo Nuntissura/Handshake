@@ -63185,5 +63185,18 @@
       "pt004_failure_reason": "settled before the build",
       "pt026": "the contract demands genuine configured models, so configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail joins with the TinyLlama file; this ends the earlier decision to leave it out"
     }
+  },
+  "host_lead_20261223_cli_configuration_missing": {
+    "recorded_at_utc": "2026-12-23T13:12:38.196304+00:00",
+    "corrects": "decisions.pt004_cli in host_lead_20261223_small_plan_draft_12",
+    "finding": "M/shared-compile-preparation-20261025-01 does not exist any more, so the prepared official CLI configuration 0d826c10... is gone; when and by whom it was removed is not known",
+    "still_valid": "the Operator's selection of provider and model of 2026-11-08",
+    "decision": "a668e1b86ce6575e9 prepares a new configuration from that selection and the installed Codex program, read by a second agent, run only with its own release"
+  },
+  "host_lead_20261223_n6_accepted_with_one_line": {
+    "recorded_at_utc": "2026-12-23T13:12:38.196304+00:00",
+    "n6": "307162caa2a7d297a7993efa6cc9feb705b89a7b7162d4b7c9836c8ce20ef087, GO by a7712e22ec5e7484e by reading",
+    "change_ordered": "a report with recommend_accept and a blocking finding is not signed; new version by a37e1919321a7c901",
+    "open": "a6addd25ecae27ab8"
   }
 }
