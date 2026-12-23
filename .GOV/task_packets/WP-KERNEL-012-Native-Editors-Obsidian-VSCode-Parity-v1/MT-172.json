@@ -45647,5 +45647,26 @@
     ],
     "same_finding_twice": "The new time in a repeated terminal event was found by a7712e22ec5e7484e and af19d44964f4edc04 separately; the judgement is with a6b0cac3c7533c6be.",
     "manual": "The entry near user_manual/seed.rs:8741 lists nine test_names for a target that holds one test. All such lists are being checked."
+  },
+  "host_lead_20261223_precheck_full_ad048915": {
+    "recorded_at_utc": "2026-12-23T02:24:16.887281+00:00",
+    "decision": "RELEASED, one run",
+    "head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+    "tree": "0c8474e724ecb1c42bf3c53280bdb38f78c5b167",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "run_by": "a668e1b86ce6575e9 with r51/precheck-full-1/start.sh",
+    "clone": "r52/check-f2cb32af",
+    "script_sha256": {
+      "precheck.py": "758fcc696318eb3f72c07a63f548ab420567ef9f453c6a8b321db3fe5691a163",
+      "input.json": "ad9b4eed21b242ead70511f8471336edf4b1a4e7d16a2dca0612aafbc4ed6e5c",
+      "start.sh": "8d2b7ccc071ab6f5b1e5d214d0284501b574a896e6776f784a5fd1a6868a500f"
+    },
+    "conditions": [
+      "six D: queue readings of at most 2 over at least 300 s, taken by start.sh",
+      "no unchanged retry",
+      "a compile failure is a result: all errors go to the host lead"
+    ],
+    "limit": "Not a B7 and no proof for the final head; no test runs; app/src-tauri is not compiled.",
+    "c2": "The check uses its own clone, so the freeze of c2 ends; nobody writes in check-f2cb32af until it has ended."
   }
 }
