@@ -3933,6 +3933,230 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    async fn mt172_search(
+        state: &AppState,
+        headers: &HeaderMap,
+        ws: &str,
+        query: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (status, found) = owned_route_json(
+            crate::api::loom::routes(state.clone()),
+            "POST",
+            &format!("/workspaces/{ws}/loom/search-v2"),
+            headers,
+            Some(json!({"query": query})),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "search -> {found}");
+        Ok(())
+    }
+
+    async fn mt172_note(
+        state: &AppState,
+        headers: &HeaderMap,
+        ws: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (status, note) = owned_route_json(
+            crate::api::loom::routes(state.clone()),
+            "POST",
+            &format!("/workspaces/{ws}/loom/blocks"),
+            headers,
+            Some(json!({"content_type": "note", "title": "Quasarfield note"})),
+        )
+        .await?;
+        assert!(status.is_success(), "create note -> {status}: {note}");
+        Ok(())
+    }
+
+    async fn mt172_delete_rows(
+        state: &AppState,
+        ws: &str,
+    ) -> Result<Value, Box<dyn std::error::Error>> {
+        let mut rows = state
+            .surreal
+            .test_admin_query_bound(
+                "LET $ws = type::record('workspaces', $workspace_id); \
+                 RETURN { \
+                   workspace: array::len(SELECT VALUE id FROM $ws), \
+                   traces: array::len(SELECT VALUE id FROM knowledge_retrieval_traces WHERE workspace_id = $ws), \
+                   result_sets: array::len(SELECT VALUE id FROM loom_search_result_sets WHERE workspace_id = $ws), \
+                   results: array::len(SELECT VALUE id FROM loom_search_results WHERE workspace_id = $ws), \
+                   receipts: array::len(SELECT VALUE id FROM kernel_event_ledger WHERE workspace_id = $workspace_id \
+                     AND source_component = 'loom_search::surreal_search'), \
+                   artifacts: array::len(SELECT VALUE id FROM protected_resources WHERE resource_kind = 'artifact' \
+                     AND lifecycle_state = 'active' AND parent_resource_id.external_resource_id = $workspace_id) \
+                 };"
+                .to_owned(),
+                json!({"workspace_id": ws}),
+            )
+            .await?
+            .check()?;
+        rows.take::<Option<Value>>(1)?
+            .ok_or_else(|| "MT-172 delete row snapshot missing".into())
+    }
+
+    /// The row that a job registers for a stored artifact: child of the workspace, no grant.
+    async fn mt172_job_artifact(
+        state: &AppState,
+        ws: &str,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let artifact = Uuid::now_v7().to_string();
+        state
+            .surreal
+            .test_admin_query_bound(
+                "LET $parent = (SELECT * FROM protected_resources WHERE resource_kind = 'workspace' \
+                   AND external_resource_id = $workspace_id)[0]; \
+                 CREATE type::record('protected_resources', $artifact) SET resource_kind = 'artifact', \
+                   external_resource_id = $artifact, owner_account_id = $parent.owner_account_id, \
+                   created_by_principal_id = $parent.created_by_principal_id, \
+                   access_space_id = $parent.access_space_id, parent_resource_id = $parent.id, schema_version = 1, \
+                   lifecycle_state = 'active', policy_version = 1, classification = 'high', \
+                   storage_locator_hash = $locator_hash, created_at = time::now(), updated_at = time::now();"
+                    .to_owned(),
+                json!({
+                    "workspace_id": ws,
+                    "locator_hash": sha256_hex(artifact.as_bytes()),
+                    "artifact": artifact,
+                }),
+            )
+            .await?
+            .check()?;
+        Ok(artifact)
+    }
+
+    /// MT-172: every search stores a trace, a result set and its results. They go with the workspace of the
+    /// owner, the receipts in the ledger stay, and nothing of another workspace is touched.
+    #[tokio::test]
+    async fn mt172_owner_deletes_a_searched_workspace(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "mt172-search-owner").await?;
+        let (_other, other_headers) =
+            workspace_test_principal(&state, &binding, "mt172-search-other").await?;
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        let kept = create_owned_test_workspace(&state, &headers).await?.id;
+        for workspace in [&ws, &kept] {
+            mt172_note(&state, &headers, workspace).await?;
+            mt172_search(&state, &headers, workspace, "Quasarfield").await?;
+            mt172_search(&state, &headers, workspace, "zzyzxunmatched").await?;
+        }
+        let before = mt172_delete_rows(&state, &ws).await?;
+        assert_eq!(before["traces"], json!(2), "{before}");
+        assert_eq!(before["result_sets"], json!(2), "{before}");
+        assert!(before["results"].as_i64().unwrap_or(0) >= 1, "{before}");
+        assert_eq!(before["receipts"], json!(2), "{before}");
+        let kept_before = mt172_delete_rows(&state, &kept).await?;
+
+        let denied = delete_workspace(State(state.clone()), Path(ws.clone()), other_headers)
+            .await
+            .expect_err("a foreign person cannot delete");
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        assert_eq!(mt172_delete_rows(&state, &ws).await?, before);
+
+        let status = delete_workspace(State(state.clone()), Path(ws.clone()), headers.clone())
+            .await
+            .map_err(|(status, Json(body))| format!("owner delete: {status} {}", body.error))?;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            mt172_delete_rows(&state, &ws).await?,
+            json!({"workspace": 0, "traces": 0, "result_sets": 0, "results": 0, "receipts": 2, "artifacts": 0})
+        );
+        assert_eq!(mt172_delete_rows(&state, &kept).await?, kept_before);
+        Ok(())
+    }
+
+    /// MT-172: a trace that is not from the search of this account still stops the delete.
+    #[tokio::test]
+    async fn mt172_other_traces_still_refuse_the_workspace_delete(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "mt172-trace-owner").await?;
+        for change in [
+            "CREATE type::record('knowledge_retrieval_traces', $trace) SET trace_id = $trace, \
+               workspace_id = type::record('workspaces', $workspace_id), retrieval_mode = 'direct_load', \
+               mode_reason = 'mt172 trace of another writer', decisions = [];",
+            "UPDATE knowledge_retrieval_traces SET owner_account_id = $trace \
+               WHERE workspace_id = type::record('workspaces', $workspace_id);",
+        ] {
+            let ws = create_owned_test_workspace(&state, &headers).await?.id;
+            mt172_note(&state, &headers, &ws).await?;
+            mt172_search(&state, &headers, &ws, "Quasarfield").await?;
+            state
+                .surreal
+                .test_admin_query_bound(
+                    change.to_owned(),
+                    json!({"workspace_id": ws, "trace": Uuid::now_v7().to_string()}),
+                )
+                .await?
+                .check()?;
+            let before = mt172_delete_rows(&state, &ws).await?;
+            let denied = delete_workspace(State(state.clone()), Path(ws.clone()), headers.clone())
+                .await
+                .expect_err("the other trace stops the delete");
+            assert_eq!(denied.0, StatusCode::FORBIDDEN);
+            assert_eq!(mt172_delete_rows(&state, &ws).await?, before);
+        }
+        Ok(())
+    }
+
+    /// MT-172: an artifact that a job stored without any grant does not stop the owner. A grant of anybody on
+    /// it does, and a foreign person is refused.
+    #[tokio::test]
+    async fn mt172_owner_deletes_a_workspace_with_a_job_artifact(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "mt172-artifact-owner").await?;
+        let (other, other_headers) =
+            workspace_test_principal(&state, &binding, "mt172-artifact-other").await?;
+
+        let shared = create_owned_test_workspace(&state, &headers).await?.id;
+        let artifact = mt172_job_artifact(&state, &shared).await?;
+        state
+            .surreal
+            .grant_resource(
+                &other.identity.account_id,
+                &other.identity.access_space_id,
+                ResourceGrantSpec {
+                    principal_id: other.identity.principal_id.clone(),
+                    resource_id: artifact,
+                    actions: vec![ResourceAction::Read],
+                    capability_ids: vec!["fs.read".to_owned()],
+                    expires_at: None,
+                    delegation_chain: Vec::new(),
+                },
+            )
+            .await?;
+        let before = mt172_delete_rows(&state, &shared).await?;
+        assert_eq!(before["artifacts"], json!(1), "{before}");
+        let denied = delete_workspace(State(state.clone()), Path(shared.clone()), headers.clone())
+            .await
+            .expect_err("a grant of somebody else on the artifact stops the delete");
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        assert_eq!(mt172_delete_rows(&state, &shared).await?, before);
+
+        let ws = create_owned_test_workspace(&state, &headers).await?.id;
+        mt172_job_artifact(&state, &ws).await?;
+        let denied = delete_workspace(State(state.clone()), Path(ws.clone()), other_headers)
+            .await
+            .expect_err("a foreign person cannot delete");
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        let status = delete_workspace(State(state.clone()), Path(ws.clone()), headers.clone())
+            .await
+            .map_err(|(status, Json(body))| format!("owner delete: {status} {}", body.error))?;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let after = mt172_delete_rows(&state, &ws).await?;
+        assert_eq!(after["workspace"], json!(0), "{after}");
+        assert_eq!(after["artifacts"], json!(1), "the resource row stays as for every kind: {after}");
+        Ok(())
+    }
+
     /// DX-172-SETTLEMENT-RECONCILE-01 negative: when the canonical reread cannot prove that the
     /// failed delete did not commit (the workspace row is gone, as after a commit), the writer
     /// fence is kept and every retry is refused; uncertainty is never resolved as no-commit.

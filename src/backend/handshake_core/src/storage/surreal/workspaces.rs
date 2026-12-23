@@ -135,6 +135,12 @@ fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
         let scope = scopes.get(table).ok_or_else(|| {
             SurrealStorageError::TransactionWorker("unresolved cascade provenance".to_owned())
         })?;
+        // MT-172: the traces that the search wrote go with the workspace; every other trace refuses the delete.
+        let scope = if table == "knowledge_retrieval_traces" {
+            format!("{scope} AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true")
+        } else {
+            scope.clone()
+        };
         if !supported.contains(table.as_str()) {
             sql.push_str(&format!("IF array::len(SELECT id FROM {table} WHERE {scope}) > 0 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }};\n"));
         }
@@ -438,13 +444,18 @@ IF array::len(UPDATE $principal SET authorization_touch_nonce = (authorization_t
 IF array::len(UPDATE $space SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 IF array::len(UPDATE $resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 IF array::len(UPDATE $grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
-LET $direct_children = (SELECT id, resource_kind FROM protected_resources WHERE parent_resource_id = $resource);
+LET $direct_children = (SELECT id, resource_kind, creator_grant_id FROM protected_resources WHERE parent_resource_id = $resource);
 LET $direct_child_ids = $direct_children.id;
 LET $children = array::concat($direct_children, (SELECT id, resource_kind FROM protected_resources WHERE parent_resource_id IN $direct_child_ids));
 FOR $child IN $children {
     LET $child_action = IF $child.resource_kind = 'flight_recorder' { 'read' } ELSE { 'delete' };
     LET $child_capability = IF $child.resource_kind = 'flight_recorder' { 'fr.read' } ELSE { 'fs.write' };
     LET $child_id = $child.id;
+    -- MT-172: a job makes no grant on the artifact that it stores. The signed-in user sees only the own grants here;
+    -- fn::mt120_workspace_delete sees all of them and refuses the delete of the workspace if anybody has one.
+    IF $child.resource_kind = 'artifact' AND $child_id IN $direct_child_ids AND $child.creator_grant_id = NONE
+        AND array::len(SELECT VALUE id FROM resource_grants WHERE account_id = $account AND principal_id = $principal
+            AND access_space_id = $space AND resource_id = $child_id) = 0 { CONTINUE; };
     LET $child_grant = (SELECT VALUE id FROM (SELECT * FROM resource_grants WHERE account_id = $account
         AND principal_id = $principal AND access_space_id = $space AND resource_id = $child_id)
         WHERE status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())

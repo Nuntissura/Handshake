@@ -1259,6 +1259,19 @@ async fn micro_task_executor_spec_router_creates_locus_work_packet_when_routing_
         ).await?;
         assert!(is_routed_child(&child), "owner read back a different Locus operation");
 
+        // MT-172: the artifacts that the job stored have no grant and do not stop the owner's delete.
+        let request = Request::delete(format!("/workspaces/{workspace_id}"))
+            .header("x-hsk-channel-binding-token", &task_binding)
+            .header("x-hsk-session-token", &task_token)
+            .body(Body::empty())
+            .map_err(|error| error.to_string())?;
+        let response = task_router
+            .clone()
+            .oneshot(request)
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(response.status().as_u16(), 204, "owner deletes the workspace after the job");
+
         Ok::<(), String>(())
     }).await;
     let session_token = session_custody.lock().expect("session custody mutex").clone();

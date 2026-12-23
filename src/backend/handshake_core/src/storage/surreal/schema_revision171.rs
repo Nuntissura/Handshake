@@ -118,6 +118,8 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE decided_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
     "DEFINE FIELD OVERWRITE promotion_requested_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
     "DEFINE FIELD OVERWRITE promotion_accepted_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
+    // MT-172: the workspace delete, neither in the pre-Argus nor in the pre-member cohort.
+    "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -987,6 +989,30 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     VALUE fn::wp012_model_lane_navigation_memory_membership($this.pack)
     ASSERT $value = fn::wp012_model_lane_navigation_memory_membership($this.pack)
     PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_metadata_access($this);"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
+        Inverse::Fragments(&[(r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+    -- MT-172: a job stores its artifact directly under the workspace and makes no grant on it, so nobody could delete
+    -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
+    -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
+LET $job_artifacts = $child_resources[WHERE resource_kind = 'artifact' AND creator_grant_id = NONE].id;
+LET $granted_artifacts = IF array::len($job_artifacts) = 0 { [] } ELSE { (SELECT VALUE resource_id FROM resource_grants WHERE resource_id IN $job_artifacts) };
+LET $ungranted_artifacts = array::complement($job_artifacts, $granted_artifacts);
+FOR $owned IN $resources {
+"#, r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+FOR $owned IN $resources {
+"#), (r#"    IF $owned.resource_kind != 'flight_recorder' AND $owned_id NOT IN $ungranted_artifacts {
+        LET $child_grant_candidates"#, r#"    IF $owned.resource_kind != 'flight_recorder' {
+        LET $child_grant_candidates"#), (r#"        IF array::len($child_grants) = 0 { RETURN false; };
+    } ELSE IF $owned.resource_kind = 'flight_recorder' {
+"#, r#"        IF array::len($child_grants) = 0 { RETURN false; };
+    } ELSE {
+"#), (r#"    -- MT-172: every search stores a trace with its result set and results. They belong to the workspace and go with it.
+    -- A trace of any other writer, account or access space still refuses. The receipts in the ledger stay.
+IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true) > 0 { RETURN false; };
+"#, r#"IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace) > 0 { RETURN false; };
+"#)]),
     ),
     (
         "DEFINE FIELD OVERWRITE navigation_memory_source_membership.*.* ON TABLE fems_memory_packs ",

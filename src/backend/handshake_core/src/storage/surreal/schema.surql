@@ -9601,12 +9601,18 @@ LET $child_resources = SELECT * FROM protected_resources WHERE parent_resource_i
 LET $child_resource_ids = $child_resources.id;
 LET $resources = array::concat(array::concat((SELECT * FROM $resource), $child_resources),
     (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+    -- MT-172: a job stores its artifact directly under the workspace and makes no grant on it, so nobody could delete
+    -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
+    -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
+LET $job_artifacts = $child_resources[WHERE resource_kind = 'artifact' AND creator_grant_id = NONE].id;
+LET $granted_artifacts = IF array::len($job_artifacts) = 0 { [] } ELSE { (SELECT VALUE resource_id FROM resource_grants WHERE resource_id IN $job_artifacts) };
+LET $ungranted_artifacts = array::complement($job_artifacts, $granted_artifacts);
 FOR $owned IN $resources {
     LET $owned_id = $owned.id;
     IF $owned.owner_account_id != $account OR $owned.access_space_id != $space { RETURN false; };
     IF $owned.policy_version > $live.policy_version OR $owned.created_by_principal_id.status != 'enabled'
         OR $owned.lifecycle_state != 'active' { RETURN false; };
-    IF $owned.resource_kind != 'flight_recorder' {
+    IF $owned.resource_kind != 'flight_recorder' AND $owned_id NOT IN $ungranted_artifacts {
         LET $child_grant_candidates = SELECT * FROM resource_grants WHERE account_id = $account
             AND principal_id = $principal AND access_space_id = $space AND resource_id = $owned_id;
         LET $now = time::now();
@@ -9614,7 +9620,7 @@ FOR $owned IN $resources {
             AND (expires_at = NONE OR expires_at > $now) AND delegation_chain = $live.delegation_chain
             AND actions CONTAINS 'delete' AND capability_ids CONTAINS 'fs.write' AND resource_id.policy_version <= policy_version AND policy_version <= $live.policy_version];
         IF array::len($child_grants) = 0 { RETURN false; };
-    } ELSE {
+    } ELSE IF $owned.resource_kind = 'flight_recorder' {
         IF $owned.parent_resource_id != $resource OR $owned.external_resource_id != $external { RETURN false; };
     };
 
@@ -9681,7 +9687,9 @@ IF array::len(SELECT id FROM knowledge_memory_ontology_aliases WHERE workspace_i
 IF array::len(SELECT id FROM knowledge_memory_ontology_terms WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_memory_passages WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_passage_evidence WHERE passage_id IN (SELECT VALUE id FROM knowledge_memory_passages WHERE workspace_id = $workspace)) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace) > 0 { RETURN false; };
+    -- MT-172: every search stores a trace with its result set and results. They belong to the workspace and go with it.
+    -- A trace of any other writer, account or access space still refuses. The receipts in the ledger stay.
+IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_semantic_catalog_entries WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_boards WHERE (workspace_id = $workspace OR block_id.workspace_id = $workspace) AND (workspace_id = $workspace AND block_id.workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_placements WHERE (workspace_id = $workspace OR canvas_block_id.workspace_id = $workspace OR placed_block_id.workspace_id = $workspace) AND (workspace_id = $workspace AND canvas_block_id.workspace_id = $workspace AND placed_block_id.workspace_id = $workspace) != true) > 0 { RETURN false; };

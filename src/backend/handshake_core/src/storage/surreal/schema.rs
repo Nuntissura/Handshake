@@ -15447,7 +15447,8 @@ mod tests {
         // (loom_search_results).
         // MT-172 round 52: +2 production declarations that were not counted when they came (model_registry_prior_selection,
         // engine_profile_row).
-        assert_eq!(changed.len(), if production { 370 } else { 163 });
+        // MT-172 round 52: +1 shared declaration (fn::mt120_workspace_delete).
+        assert_eq!(changed.len(), if production { 371 } else { 164 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
