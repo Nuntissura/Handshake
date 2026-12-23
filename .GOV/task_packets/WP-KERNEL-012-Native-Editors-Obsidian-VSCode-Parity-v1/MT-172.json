@@ -56203,5 +56203,19 @@
     ],
     "finding": "since 035ea8f6 a closed storage answers the registry GET with 403 instead of 503, no reason found",
     "ordered": "200, author aae5c5a0251ecda21, reviewers a7712e22ec5e7484e and af19d44964f4edc04"
+  },
+  "host_lead_20261223_patch_198": {
+    "recorded_at_utc": "2026-12-23T08:08:05.151367+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "4d0ca940bd81730dd1ff9f667ee8feef7a87e599f685790ef8da3283920fe8f5",
+    "a7712e22ec5e7484e": "GO, source reading only",
+    "open": "a37e1919321a7c901",
+    "changed_on_purpose": "an empty or unreadable review ends the validator session as failed, before it was stored as the review",
+    "limit": "max_output_bytes counts the whole event log, older than 198",
+    "to_run": [
+      "the new test",
+      "the other managed_generation tests",
+      "the AC9 role production tests"
+    ]
   }
 }
