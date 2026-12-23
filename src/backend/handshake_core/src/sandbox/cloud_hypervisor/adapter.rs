@@ -776,8 +776,8 @@ struct HandleState {
     /// Ephemeral model: the root of every exec whose VM is not proven to have
     /// ended, with the memory committed to it.
     exec_vms: HashMap<String, u32>,
-    /// Ephemeral model: the execs whose future still lives.
-    running_execs: usize,
+    /// Ephemeral model: the roots of the execs whose future still lives.
+    running_execs: HashSet<String>,
     /// Tells those execs to give up their VM.
     stop_execs: watch::Sender<bool>,
 }
@@ -787,7 +787,7 @@ impl HandleState {
     fn without_exec_vm(&self) -> ProcessStatus {
         match &self.status {
             // The VM of this exec only starts, or its end is not reported yet.
-            _ if self.running_execs > 0 => ProcessStatus::Running,
+            _ if !self.running_execs.is_empty() => ProcessStatus::Running,
             ProcessStatus::Killed { .. } => self.status.clone(),
             _ if self.killed => ProcessStatus::Ended,
             status => status.clone(),
@@ -795,10 +795,11 @@ impl HandleState {
     }
 }
 
-/// Counts one exec for as long as its future lives.
+/// Registers one exec for as long as its future lives.
 struct RunningExec {
     handles: Arc<Mutex<HashMap<Uuid, HandleState>>>,
     handle_id: Uuid,
+    exec_root: String,
 }
 
 impl Drop for RunningExec {
@@ -808,7 +809,7 @@ impl Drop for RunningExec {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(state) = handles.get_mut(&self.handle_id) {
-            state.running_execs -= 1;
+            state.running_execs.remove(&self.exec_root);
         }
     }
 }
@@ -829,7 +830,7 @@ impl Default for HandleState {
             restored_from: None,
             committed_memory_mib: 0,
             exec_vms: HashMap::new(),
-            running_execs: 0,
+            running_execs: HashSet::new(),
             stop_execs: watch::channel(false).0,
         }
     }
@@ -1599,6 +1600,22 @@ impl CloudHypervisorAdapter {
         })
     }
 
+    /// Whether the budget has no room for `memory_mib` more.
+    fn committed_memory_is_short_of(&self, memory_mib: u32) -> bool {
+        let (Some(budget_mib), Some(registry)) = (
+            self.config.committed_memory_budget_mib,
+            COMMITTED_MEMORY_REGISTRY.get(),
+        ) else {
+            return false;
+        };
+        let used_mib = registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&self.committed_memory_registry_key())
+            .map_or(0, |state| state.used_mib);
+        used_mib.saturating_add(u64::from(memory_mib.max(1))) > u64::from(budget_mib)
+    }
+
     fn release_committed_memory_mib(&self, memory_mib: u32) {
         if memory_mib == 0 || self.config.committed_memory_budget_mib.is_none() {
             return;
@@ -1760,7 +1777,7 @@ impl CloudHypervisorAdapter {
             if state.killed {
                 return None;
             }
-            state.running_execs += 1;
+            state.running_execs.insert(exec_root.to_string());
             state.exec_vms.insert(exec_root.to_string(), 0);
             Some(state.stop_execs.subscribe())
         })?;
@@ -1768,6 +1785,7 @@ impl CloudHypervisorAdapter {
             let running = RunningExec {
                 handles: Arc::clone(&self.handles),
                 handle_id: handle.id,
+                exec_root: exec_root.to_string(),
             };
             (running, stop)
         });
@@ -1805,6 +1823,59 @@ impl CloudHypervisorAdapter {
         Ok(())
     }
 
+    /// Before an admission of `memory_mib` that would be refused: ends the VMs that
+    /// earlier execs left behind, because their end was not proven at the time.
+    async fn make_room_for_memory_mib(&self, memory_mib: u32) {
+        self.end_leftover_exec_vms(memory_mib, |exec_root| async move {
+            self.reclaim_detached_vm_root(&exec_root, Signal::Kill, None)
+                .await
+        })
+        .await;
+    }
+
+    async fn end_leftover_exec_vms<F, E>(&self, memory_mib: u32, end_vm: F)
+    where
+        F: Fn(String) -> E + Send + Sync,
+        E: Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
+    {
+        if !self.committed_memory_is_short_of(memory_mib) {
+            return;
+        }
+        // The VM of an exec whose future still lives is no leftover.
+        let leftovers: Vec<(Uuid, String)> = self
+            .handles
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .flat_map(|(handle_id, state)| {
+                state
+                    .exec_vms
+                    .iter()
+                    .filter(move |(root, memory_mib)| {
+                        **memory_mib > 0 && !state.running_execs.contains(*root)
+                    })
+                    .map(move |(root, _)| (*handle_id, root.clone()))
+            })
+            .collect();
+        let ends = leftovers.into_iter().map(|(handle_id, exec_root)| {
+            let end_vm = end_vm(exec_root.clone());
+            async move {
+                if let Err(error) = end_vm.await {
+                    tracing::warn!(vm_root = %exec_root, %error, "a leftover exec VM keeps its memory");
+                    return;
+                }
+                let memory_mib = self
+                    .handles
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get_mut(&handle_id)
+                    .and_then(|state| state.exec_vms.remove(&exec_root));
+                self.release_committed_memory_mib(memory_mib.unwrap_or(0));
+            }
+        });
+        futures::future::join_all(ends).await;
+    }
+
     /// Reports how an exec ended. After a kill that is never an ordinary exit.
     fn finish_exec(
         &self,
@@ -1839,13 +1910,13 @@ impl CloudHypervisorAdapter {
         E: Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
     {
         // From here on no exec starts. The running ones drop their host command
-        // first, so that none of them starts a VM behind the search.
+        // first, so that none of them asks for a VM behind the search.
         self.with_state(handle, |state| {
             state.killed = true;
             state.stop_execs.send_replace(true);
         })?;
         let limit = Instant::now() + EXEC_STOP_LIMIT;
-        while self.with_state(handle, |state| state.running_execs)? > 0 {
+        while self.with_state(handle, |state| !state.running_execs.is_empty())? {
             if Instant::now() >= limit {
                 let exec_roots: Vec<String> =
                     self.with_state(handle, |state| state.exec_vms.keys().cloned().collect())?;
@@ -2145,6 +2216,7 @@ impl CloudHypervisorAdapter {
         let ch_log = format!("{vm_root}/cloud-hypervisor.log");
         let idle_cpio = format!("{vm_root}/idle.cpio");
         let memory_mib = memory_mib_from_limits(&resource_limits, self.config.memory_mib);
+        self.make_room_for_memory_mib(memory_mib).await;
         let mut memory_reservation = self.reserve_committed_memory_mib(memory_mib)?;
         // Armed before the first scratch-root operation; dropping this future at
         // any await below rolls back the handle, child and VM root.
@@ -2521,6 +2593,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             create_owned_vm_root(&self.config, &exec_root, &self.owner_token).await?;
             // Build the per-exec initramfs (busybox + init + baked binds) inside WSL.
             build_per_exec_initramfs(&self.config, &exec_root, &binds).await?;
+            self.make_room_for_memory_mib(memory_mib).await;
             self.commit_exec_memory(handle, &exec_root, memory_mib)?;
             let boot_args = self.boot_args(
                 &command_b64,
@@ -3103,6 +3176,9 @@ impl SandboxAdapter for CloudHypervisorAdapter {
                     || self.config.committed_memory_budget_config_error.is_some(),
             )?
         };
+
+        // Before the reservation below, which a dropped future would leave behind.
+        self.make_room_for_memory_mib(restore_memory_mib).await;
 
         // Snapshot-clone uniqueness gate: refuse to resume a snapshot that is
         // ALREADY live in another VM. CH resume preserves the guest's in-memory
@@ -7938,7 +8014,7 @@ done
         };
         let ended = Mutex::new(Vec::new());
         let kill = adapter.kill_exec_vms(&handle, |root| {
-            let running = adapter.with_state(&handle, |state| state.running_execs);
+            let running = adapter.with_state(&handle, |state| state.running_execs.len());
             assert_eq!(running.expect("held"), 0, "the search comes last");
             assert_eq!(adapter.committed_memory_used_mib_for_test(), 384);
             let proven = root == "/w/exec-2";
@@ -8050,7 +8126,7 @@ done
         };
         let dropped = tokio::time::timeout(Duration::from_millis(10), exec).await;
         assert!(dropped.is_err(), "the VM does not end by itself");
-        let running = adapter.with_state(&handle, |state| state.running_execs);
+        let running = adapter.with_state(&handle, |state| state.running_execs.len());
         assert_eq!(running.expect("held"), 0);
 
         let failed = adapter.end_exec_vm(&handle, root, end_of_vm(false)).await;
@@ -8064,6 +8140,44 @@ done
             .await
             .expect("the VM ended");
         assert_eq!(adapter.committed_memory_used_mib_for_test(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_leftover_exec_vm_is_ended_again_before_memory_is_refused() {
+        let (adapter, handle) = ephemeral_adapter();
+        // One exec is over but the end of its VM was not proven, another one runs.
+        let leftover = "/w/exec-1";
+        drop(adapter.begin_exec(&handle, leftover).expect("started"));
+        adapter
+            .commit_exec_memory(&handle, leftover, 256)
+            .expect("budget");
+        let running = "/w/exec-2";
+        let _running = adapter.begin_exec(&handle, running).expect("started");
+        adapter
+            .commit_exec_memory(&handle, running, 128)
+            .expect("budget");
+
+        adapter
+            .end_leftover_exec_vms(128, |root| {
+                assert!(root.is_empty(), "there is room, so `{root}` is left alone");
+                end_of_vm(true)
+            })
+            .await;
+        for proven in [false, true] {
+            adapter
+                .end_leftover_exec_vms(256, |root| {
+                    assert_eq!(root, leftover, "a running exec keeps its VM");
+                    end_of_vm(proven)
+                })
+                .await;
+            let next = adapter.reserve_committed_memory_mib(256);
+            assert_eq!(next.is_ok(), proven, "only a proven end frees memory");
+        }
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 128);
+        let roots = adapter.with_state(&handle, |state| {
+            state.exec_vms.keys().cloned().collect::<Vec<_>>()
+        });
+        assert_eq!(roots.expect("held"), [running]);
     }
 
     #[test]
