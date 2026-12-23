@@ -58447,5 +58447,28 @@
     "limit_218": "a revoked or expired grant on a job artifact still stops the delete, as before",
     "dropped_requests_v2_final_sha256": "bc21ced7b338f98449145a5eb21f59616f750f721452ef1660f5e23cb97ae764",
     "schema_round": "218 is the last planned schema change; the round closes only after the reading of the other deletes by a2539380c15b9591e"
+  },
+  "host_lead_20261223_path_exception_for_214": {
+    "recorded_at_utc": "2026-12-23T09:10:24.684886+00:00",
+    "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+    "only": "one new read-only function that reads the login row and the launch grant by named fields and tells whether each has ended, with a time limit",
+    "basis": "delegation of the Operator of 2026-12-21, my interpretation; goes to the Operator by name"
+  },
+  "host_lead_20261223_checks_without_a_target": {
+    "recorded_at_utc": "2026-12-23T09:10:24.684886+00:00",
+    "by": "af7b957f013b5deab, source reading only",
+    "files": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac2-checks-without-a-target.tsv": "0fe8b6e65f3f3aff2f60d8fed28d9d36d4b224b6adaa8cebb4296740773b8ee5",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/proof-table-rows-without-a-test.tsv": "780a5affab0efc3eb40678688268bace9e73867e55000c674df9c4de503c90ac"
+    },
+    "result": "39 checks: 26 renamed, moved or covered by others, 5 covered in part, 1 only by a real model, 6 covered by nothing (1, 2, 11, 73, 110, 129); of 23 proof rows 14 have a planned test, 5 in part, 3 none, 1 needs a virtual machine",
+    "ordered": [
+      "three tests that stand in no step join the plan",
+      "the uncovered checks are sorted with the demanded runs"
+    ],
+    "operator_list": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-12.txt",
+      "sha256": "5a78a6cbc2d7ee557187de220bc73693f8c777bcbdafe0dad75620027e483748"
+    }
   }
 }
