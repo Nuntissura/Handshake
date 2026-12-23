@@ -1477,6 +1477,23 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             });
             (status, Json(body))
         }
+        // What failed is only logged. The ids are the sessions of this execution whose cleanup failed, also of an
+        // earlier attempt.
+        OperatorChatError::Swarm(
+            crate::swarm_orchestration::error::SwarmError::RoutingCancelCleanupIncomplete {
+                cancelled,
+                instance_ids,
+                ..
+            },
+        ) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "error": "routing_cancel_cleanup_incomplete",
+                "cancelled": cancelled,
+                "cleanup_pending_instance_ids":
+                    instance_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            })),
+        ),
         // Fail-closed launches (absent ModelLaneStore / bypass) surface here as a
         // SwarmError::LedgerFailed — a hard 500, never a partial success.
         OperatorChatError::Swarm(_)
@@ -1772,6 +1789,25 @@ mod client_safety_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body, json!({"error": "bad_request"}));
         assert!(!body.to_string().contains(canary));
+    }
+
+    #[test]
+    fn an_incomplete_cancel_names_its_sessions_and_the_stored_end_but_not_what_failed() {
+        use crate::swarm_orchestration::{error::SwarmError, ids::ModelInstanceId};
+        let instance_id = ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 3);
+        for cancelled in [true, false] {
+            let error = SwarmError::RoutingCancelCleanupIncomplete {
+                cancelled,
+                instance_ids: vec![instance_id],
+                detail: "canary-store-text".to_owned(),
+            };
+            let (status, Json(body)) = launch_api_error(OperatorChatError::Swarm(error));
+
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            // The whole body, so it holds no other text.
+            assert_eq!(body, json!({ "error": "routing_cancel_cleanup_incomplete", "cancelled": cancelled,
+                "cleanup_pending_instance_ids": [instance_id.to_string()] }));
+        }
     }
 }
 

@@ -83,6 +83,16 @@ pub enum SwarmError {
     #[error("SWARM_EVENT_SINK_FAILED: {0}")]
     EventSinkFailed(String),
 
+    /// A routing cancel is stored, but the cleanup of these sessions of the execution failed, so they may still run.
+    /// The same cancel again retries it. `cancelled` is false when the execution already had another end, which a
+    /// cancel keeps. A session that was not registered yet is never named, see `cancel_routing_execution`.
+    #[error("SWARM_ROUTING_CANCEL_CLEANUP_INCOMPLETE: {detail}")]
+    RoutingCancelCleanupIncomplete {
+        cancelled: bool,
+        instance_ids: Vec<ModelInstanceId>,
+        detail: String,
+    },
+
     #[error("SWARM_CANCELLED")]
     Cancelled,
 
@@ -109,7 +119,9 @@ impl SwarmError {
             Self::FactoryFailed(_) => SwarmErrorClass::FactoryFailed,
             Self::ProviderNotConfigured { .. } => SwarmErrorClass::ProviderNotConfigured,
             Self::ReclaimFailed(_) => SwarmErrorClass::ReclaimFailed,
-            Self::LedgerFailed(_) => SwarmErrorClass::LedgerFailed,
+            Self::LedgerFailed(_) | Self::RoutingCancelCleanupIncomplete { .. } => {
+                SwarmErrorClass::LedgerFailed
+            }
             Self::EventSinkFailed(_) => SwarmErrorClass::EventSinkFailed,
             Self::Cancelled => SwarmErrorClass::Cancelled,
             Self::Internal(_) => SwarmErrorClass::Internal,
@@ -128,7 +140,8 @@ impl SwarmError {
             | Self::EventSinkFailed(m)
             | Self::Internal(m) => m,
             Self::BudgetExhausted { dimension } => dimension,
-            Self::ProviderNotConfigured { detail, .. } => detail,
+            Self::ProviderNotConfigured { detail, .. }
+            | Self::RoutingCancelCleanupIncomplete { detail, .. } => detail,
             _ => "",
         }
     }

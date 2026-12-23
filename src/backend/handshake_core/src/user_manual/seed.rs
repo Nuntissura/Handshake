@@ -5273,7 +5273,16 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  call. Posting the same lifecycle request again also resumes it, and runs wave after wave until \
                  the execution waits for authority or has ended, or until no stage can be claimed. `/routing/authority` \
                  supplies the Operator approval for the exact execution, stage and message and resumes; and \
-                 `/routing/cancel` cancels with a durable reason. Each stage request binds \
+                 `/routing/cancel` cancels with a durable reason. It answers 500 with \
+                 `routing_cancel_cleanup_incomplete` when the end of the execution is stored but the cleanup of the \
+                 sessions in `cleanup_pending_instance_ids` failed; send the same cancel again until it answers 200. \
+                 A 200 does not prove that every session has ended. A start that was refused, or that was cancelled \
+                 before its session was registered, is closed on its own, and no answer names it when that fails. A \
+                 session of an earlier attempt that still runs is left to its own worker, and one that another call is \
+                 closing at that moment is left to that call; neither is named. \
+                 `cancelled` is false when the execution had already succeeded or failed, which a cancel does not \
+                 change. If the login or the right of the launch has been withdrawn, a repeated cancel cannot close \
+                 the session; a shutdown of the backend does. Each stage request binds \
                  `stage_id`, optional `lane_id` plus model `selection`, and optional \
                  `authority_lane_id`. The lifecycle request binds `execution_id`, \
                  `selecting_decision_id`, three independent authority refs, canonical run context, \
@@ -5712,8 +5721,14 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  cannot abandon teardown. Once a routing stage or execution is stored as Succeeded, \
                  Failed or Cancelled, a session cleanup that fails does not change that outcome: the \
                  failure is logged, a returned stage names `session cleanup pending` in its detail, \
-                 and the session stays `Cancelling`. A routing cancel that answers `Cancelled` therefore \
-                 does not prove that the session has ended: repeat the cancel or check the session. \
+                 and the session stays `Cancelling`. The answer of a routing start, recover or authority call \
+                 lists such sessions of the execution in `cleanup_pending_instance_ids`, also one that another call \
+                 is closing at that moment, and also when its stage ran in an earlier wave or another call; without \
+                 such a session the field is absent. Send a recover to retry the cleanup; if it fails again, the recover \
+                 answers with an error and without this list. It does not retry a session that was closed because its \
+                 cloud consent was withdrawn; a cancel does. A cancel names those that \
+                 it could not close in its error, see `/routing/cancel`. No answer names a start that was \
+                 refused, or cancelled before its session was registered, not even when closing it fails. \
                  An error from a routing execute or recover does not prove that nothing was stored: \
                  read the execution under the login session that started it to see its true \
                  state. When your own login or its grant is withdrawn while a stage generates, the \

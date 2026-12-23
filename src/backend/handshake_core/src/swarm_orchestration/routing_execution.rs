@@ -208,6 +208,12 @@ pub struct ModelLaneRoutingStageDispatch {
 pub struct ModelLaneRoutingDispatchBatch {
     pub execution: ModelLaneRoutingExecutionState,
     pub dispatched: Vec<ModelLaneRoutingStageDispatch>,
+    /// The registered sessions of the execution whose cleanup has begun and is not finished, so they may still run: it
+    /// failed and waits for a retry, or another caller is trying it at this moment. Also one whose stage is not in
+    /// `dispatched`, because an earlier wave or another call ran it. A start that was refused or cancelled before its
+    /// session was registered is not named when its cleanup fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleanup_pending_instance_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -7237,7 +7237,8 @@ mod stage_enrollment {
         ModelLaneRoutingAuthority, ModelLaneRoutingDispatchTarget, ModelLaneRoutingGraph, ModelLaneRoutingStageLaunchPlan,
     };
     use crate::swarm_orchestration::routing_execution::{
-        ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionStatus, ModelLaneRoutingExecutionStore,
+        ModelLaneRoutingDispatchBatch, ModelLaneRoutingExecutionContext, ModelLaneRoutingExecutionState,
+        ModelLaneRoutingExecutionStatus, ModelLaneRoutingExecutionStore, ModelLaneRoutingStageClaim,
         ModelLaneRoutingStageStateKind,
     };
     use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
@@ -7898,6 +7899,263 @@ mod stage_enrollment {
         drop(store);
         drop(authority);
         isolated.cleanup().await.expect("close and clean the launch database");
+    }
+
+    /// A debate whose sessions run without the workers of their stages: the test claims the stages and binds the
+    /// sessions to them.
+    struct DebateSessions {
+        enrollment: Enrollment,
+        execution: &'static str,
+        claims: Vec<ModelLaneRoutingStageClaim>,
+        coordinator: SwarmCoordinator,
+        ledger_drain: PumpedProcessLedgerDrain,
+        teardowns: Arc<AtomicUsize>,
+        unloads: Arc<AtomicUsize>,
+        failing_teardowns: Arc<AtomicUsize>,
+        hold_teardown: Arc<AtomicBool>,
+    }
+
+    impl DebateSessions {
+        /// Both root stages are claimed, with a lease of `lease_ms`. No session runs.
+        async fn begin(execution: &'static str, lease_ms: u64) -> Self {
+            let enrollment = Enrollment::create(execution).await;
+            let (decision, authority, context) = enrollment.select_routing(ModelLaneRoutingPolicy::ParallelDebate, None).await;
+            let executor = ModelLaneRoutingExecutionStore::with_lease(enrollment.store.clone(), "stage-worker", lease_ms);
+            signed_in(&enrollment.authority, ResourceAction::Create, async {
+                executor.begin_execution(execution, &decision, &authority, context).await.map_err(ModelLaneError::InvalidInput)
+            }).await.expect("create the execution under Create");
+            let (mut claims, _) = signed_in(&enrollment.authority, ResourceAction::Update, async {
+                executor.claim_ready(execution, &[]).await.map_err(ModelLaneError::InvalidInput)
+            }).await.expect("claim both root stages");
+            claims.sort_by(|left, right| left.stage_id.cmp(&right.stage_id));
+            assert_eq!(claims.iter().map(|claim| claim.stage_id.as_str()).collect::<Vec<_>>(), ["debate-cloud", "debate-local"]);
+
+            let (ledger, ledger_drain) = ledger_pair();
+            let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger.clone());
+            let (teardowns, unloads) = (factory.teardown_invocations.clone(), factory.unload_invocations.clone());
+            let failing_teardowns = factory.fail_teardown_remaining.clone();
+            let hold_teardown = factory.hold_teardown.clone();
+            let config = SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600))
+                .with_teardown_timeout(Duration::from_secs(60));
+            let coordinator = SwarmCoordinator::new_with_model_lane_store(config, Arc::new(factory),
+                Arc::new(RecordingSwarmSink::new()), ledger, enrollment.store.clone());
+            Self { enrollment, execution, claims, coordinator, ledger_drain, teardowns, unloads, failing_teardowns,
+                hold_teardown }
+        }
+        /// Starts a session for a claimed stage, which is then in flight with a lease of ten minutes.
+        async fn start(&self, claim: &ModelLaneRoutingStageClaim, number: u32) -> ModelInstanceId {
+            let instance_id = instance(number);
+            let executor = ModelLaneRoutingExecutionStore::with_lease(self.enrollment.store.clone(), "stage-worker", 600_000);
+            signed_in(&self.enrollment.authority, ResourceAction::Update, async {
+                executor.record_transition(claim, ModelLaneRoutingStageStateKind::InFlight, Some(instance_id.to_string()),
+                    Some("the session runs".into())).await.map_err(ModelLaneError::InvalidInput)
+            }).await.expect("the stage is in flight");
+            self.spawn(claim, instance_id).await;
+            instance_id
+        }
+        /// Starts a session that counts as the attempt of `claim`. The stored stage does not name it.
+        async fn spawn(&self, claim: &ModelLaneRoutingStageClaim, instance_id: ModelInstanceId) {
+            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance_id),
+                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            signed_in(&self.enrollment.authority, ResourceAction::Create, Box::pin(async {
+                Ok(self.coordinator.spawn_session(request).await)
+            })).await.expect("sign in for the launch").expect("spawn the session");
+            self.coordinator.set_session_routing_stage_for_test(instance_id, self.execution, &claim.stage_id, claim.attempt);
+        }
+        /// Ends one session, as its worker does.
+        async fn end(&self, instance_id: ModelInstanceId) -> Result<(), SwarmError> {
+            signed_in(&self.enrollment.authority, ResourceAction::Update, Box::pin(async {
+                Ok(self.coordinator.cancel_session(instance_id, "its worker ended").await)
+            })).await.expect("sign in for the end of the session")
+        }
+        async fn cancel(&self, reason: &str) -> Result<ModelLaneRoutingExecutionState, SwarmError> {
+            let cancel = signed_in(&self.enrollment.authority, ResourceAction::Update, Box::pin(async {
+                Ok(self.coordinator.cancel_routing_execution(self.execution, reason).await)
+            }));
+            tokio::time::timeout(Duration::from_secs(60), cancel).await.expect("the cancel is bounded")
+                .expect("sign in for the cancel")
+        }
+        /// A recovery without a launch for any stage.
+        async fn recover(&self) -> ModelLaneRoutingDispatchBatch {
+            signed_in(&self.enrollment.authority, ResourceAction::Update, Box::pin(async {
+                Ok(self.coordinator.recover_routing_execution(self.execution, Vec::new()).await)
+            })).await.expect("sign in for the recovery").expect("recover the execution")
+        }
+        async fn snapshot(&self) -> ModelLaneRoutingExecutionState {
+            signed_in(&self.enrollment.authority, ResourceAction::Read,
+                self.enrollment.store.routing_execution_snapshot(self.execution)).await
+                .expect("signed-in routing snapshot").expect("the stored execution")
+        }
+        /// Session, status, end and error of each stored cleanup receipt.
+        async fn receipts(&self) -> Vec<(String, String, String, Option<String>)> {
+            let mut receipts = self.enrollment.store.test_cleanup_receipts_bounded(8).await.expect("read the cleanup receipts")
+                .into_iter().map(|receipt| (receipt.instance_id, receipt.status, receipt.terminal_state, receipt.last_error))
+                .collect::<Vec<_>>();
+            receipts.sort();
+            receipts
+        }
+        async fn execution_events(&self) -> usize {
+            self.enrollment.stored("kernel_event_ledger", &["aggregate_type"]).await.into_iter()
+                .filter(|receipt| receipt[0] == "model_lane_routing_execution").count()
+        }
+        /// Teardowns that were tried, those that unloaded the runtime, and sessions that still hold their slot.
+        fn counts(&self) -> (usize, usize, usize) {
+            (self.teardowns.load(Ordering::SeqCst), self.unloads.load(Ordering::SeqCst), self.coordinator.live_session_count())
+        }
+        async fn cleanup(self) {
+            let Self { enrollment, coordinator, .. } = self;
+            drop(coordinator);
+            enrollment.cleanup().await;
+        }
+    }
+
+    /// One failed cleanup does not keep the cancel from the other session, and the answer shows it. When the cancel
+    /// answers, the cleanup receipt of the failed session is stored as `cleanup_pending`, with the end `Cancelled` and
+    /// the error. A repeated cancel ends the session and changes nothing in the stored execution.
+    ///
+    /// Before the move to the embedded store this test ran with the workers of both stages. They are now part of the
+    /// HTTP test `a_cancel_ends_the_other_sibling_after_a_failed_unload_and_a_repeated_cancel_ends_both`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ac9_cancel_attempts_every_live_sibling_after_first_cleanup_error() {
+        const REASON: &str = "operator AC-9 cancellation with one cleanup failure";
+        let debate = DebateSessions::begin("cancel-cleanup-error", 600_000).await;
+        let sessions = [debate.start(&debate.claims[0], 71).await, debate.start(&debate.claims[1], 72).await];
+        assert_eq!(debate.counts(), (0, 0, 2));
+        let expected = |open: Option<ModelInstanceId>| {
+            let mut expected = sessions.map(|instance_id| {
+                let (status, error) = if open == Some(instance_id) {
+                    ("cleanup_pending", Some("SWARM_INTERNAL: injected retryable teardown failure".to_owned()))
+                } else {
+                    ("completed", None)
+                };
+                (instance_id.to_string(), status.to_owned(), "Cancelled".to_owned(), error)
+            });
+            expected.sort();
+            expected
+        };
+
+        debate.failing_teardowns.store(1, Ordering::SeqCst);
+        let first_error = debate.cancel(REASON).await
+            .expect_err("one failed cleanup must keep cancellation observably incomplete");
+        assert!(first_error.to_string().contains("injected retryable teardown failure"),
+            "the returned error must retain the cleanup failure: {first_error}");
+        let SwarmError::RoutingCancelCleanupIncomplete { cancelled: true, instance_ids, .. } = &first_error else {
+            panic!("{first_error:?}");
+        };
+        let [open] = instance_ids.as_slice() else { panic!("one session is left: {instance_ids:?}") };
+        assert_eq!(debate.counts(), (2, 1, 1), "both teardowns are tried, and only the failed one keeps its session");
+        assert_eq!(debate.coordinator.session_state(*open), Some(ModelSessionState::Cancelling));
+        assert_eq!(debate.receipts().await, expected(Some(*open)));
+
+        let cancelled = debate.snapshot().await;
+        assert_eq!((cancelled.status, cancelled.cancel_reason.as_deref(), cancelled.stages.len()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some(REASON), 2));
+        for stage in cancelled.stages.values() {
+            assert_eq!(stage.state, ModelLaneRoutingStageStateKind::Cancelled, "{}", stage.stage_id);
+        }
+        let events = debate.execution_events().await;
+
+        let retried = debate.cancel("operator retry must not rewrite the first cancellation intent").await
+            .expect("a repeated cancel must finish the retained cleanup");
+        assert_eq!(retried, cancelled, "the first cancellation intent must remain canonical on retry");
+        assert_eq!(debate.snapshot().await, cancelled, "a retry must not revise the stored execution");
+        assert_eq!(debate.execution_events().await, events, "a retry must not append a second cancellation event");
+        assert_eq!(debate.counts(), (3, 2, 0));
+        assert_eq!(debate.receipts().await, expected(None));
+        let stops = drain(&debate.ledger_drain, Arc::new(InMemoryStore::default())).await.iter()
+            .filter(|event| matches!(event, LedgerEvent::Stop(_))).count();
+        assert_eq!(stops, 2, "one STOP for each session");
+        debate.cleanup().await;
+    }
+
+    /// The local stage was started by an earlier call, so the recovery that fails the cloud stage does not name it. The
+    /// cleanup of its session fails when the recovery cancels it. The failed execution and the cancelled stage stay
+    /// stored, and the answer names the session. The next recovery ends it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_recovery_names_a_sibling_session_of_an_earlier_wave_whose_cleanup_failed() {
+        // The local claim must still hold when its session is recorded, also on a loaded computer. The test then waits
+        // until the cloud claim has run out.
+        let debate = DebateSessions::begin("sibling-cleanup-error", 30_000).await;
+        let [cloud, local] = debate.claims.as_slice() else { panic!("two claims") };
+        let session = debate.start(local, 73).await;
+        while chrono::Utc::now().timestamp_millis() as u64 <= cloud.lease_expires_at_unix_ms {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        debate.failing_teardowns.store(1, Ordering::SeqCst);
+        let batch = debate.recover().await;
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state, stage.detail.as_deref()))
+            .collect::<Vec<_>>(), [("debate-cloud", ModelLaneRoutingStageStateKind::Failed,
+                Some("ready model stage debate-cloud has no launch contract"))]);
+        assert_eq!(batch.cleanup_pending_instance_ids, [session.to_string()]);
+        assert_eq!(debate.counts(), (1, 0, 1));
+        let ended = debate.snapshot().await;
+        assert_eq!((ended.status, ended.stages["debate-local"].state),
+            (ModelLaneRoutingExecutionStatus::Failed, ModelLaneRoutingStageStateKind::Cancelled));
+        assert_eq!(batch.execution, ended);
+
+        let batch = debate.recover().await;
+        assert!(batch.dispatched.is_empty() && batch.cleanup_pending_instance_ids.is_empty(), "{batch:?}");
+        assert_eq!(batch.execution, ended);
+        assert_eq!(debate.counts(), (2, 1, 0));
+        debate.cleanup().await;
+    }
+
+    /// Two sessions of an earlier attempt are left when both stages are at their second attempt, so the stored execution
+    /// names neither. The cleanup of the first one has failed and waits: the cancel tries it again, names the session when
+    /// that fails, and ends it when it is repeated. The second one still runs and is left alone, also while its worker is
+    /// closing it. Only a recovery names it then.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_retries_the_waiting_cleanup_of_an_earlier_attempt_and_leaves_the_others_to_their_workers() {
+        let debate = DebateSessions::begin("earlier-attempt-cleanup", 1).await;
+        let [waiting, running] = [instance(74), instance(75)];
+        for (claim, session) in debate.claims.iter().zip([waiting, running]) {
+            debate.spawn(claim, session).await;
+        }
+        let running_state = debate.coordinator.session_state(running);
+        debate.failing_teardowns.store(1, Ordering::SeqCst);
+        debate.end(waiting).await.expect_err("the cleanup of the first session fails");
+        assert_eq!(debate.counts(), (1, 0, 2));
+
+        let executor = ModelLaneRoutingExecutionStore::with_lease(debate.enrollment.store.clone(), "stage-worker", 1);
+        signed_in(&debate.enrollment.authority, ResourceAction::Update, async {
+            executor.recover_expired_claims(debate.execution).await.map_err(ModelLaneError::InvalidInput)
+        }).await.expect("schedule the second attempts");
+        for stage in debate.snapshot().await.stages.values() {
+            assert_eq!((stage.state, stage.attempt, stage.instance_id.as_deref()),
+                (ModelLaneRoutingStageStateKind::Scheduled, 2, None), "{}", stage.stage_id);
+        }
+
+        debate.failing_teardowns.store(1, Ordering::SeqCst);
+        let error = debate.cancel("operator stop").await.expect_err("the cleanup of the first session fails again");
+        let SwarmError::RoutingCancelCleanupIncomplete { cancelled: true, instance_ids, .. } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(instance_ids.as_slice(), [waiting]);
+        assert_eq!(debate.counts(), (2, 0, 2), "tried once, and the running session is not touched");
+        let cancelled = debate.snapshot().await;
+        assert_eq!(cancelled.status, ModelLaneRoutingExecutionStatus::Cancelled);
+        assert_eq!(debate.cancel("operator stop again").await.expect("the cleanup succeeds"), cancelled);
+        assert_eq!(debate.counts(), (3, 1, 1));
+        assert_eq!((debate.coordinator.session_state(waiting), debate.coordinator.session_state(running)), (None, running_state));
+
+        debate.hold_teardown.store(true, Ordering::SeqCst);
+        let during = async {
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while debate.counts().0 < 4 { tokio::time::sleep(Duration::from_millis(5)).await; }
+            }).await.expect("the worker closes the second session");
+            // The answers come while the teardown is held, so neither call waits for it.
+            let cancel = debate.cancel("operator stop once more").await;
+            let batch = debate.recover().await;
+            debate.hold_teardown.store(false, Ordering::SeqCst);
+            (cancel, batch)
+        };
+        let (ended, (cancel, batch)) = tokio::join!(debate.end(running), during);
+        ended.expect("the worker ends the second session");
+        assert_eq!(cancel.expect("nothing failed"), cancelled);
+        assert_eq!(batch.cleanup_pending_instance_ids, [running.to_string()]);
+        assert_eq!(debate.counts(), (4, 2, 0));
+        debate.cleanup().await;
     }
 
     /// Only the own row of a login counts as proof that its access has ended. In each case the access has really ended,

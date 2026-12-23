@@ -3914,6 +3914,21 @@ mod stage_launch {
                 && !statuses.contains(&ModelLaneStatus::Cancelled), "{statuses:?}");
         }
 
+        /// The only session that the coordinator still has.
+        fn open_sessions(&self) -> Vec<String> {
+            let instances = self.probe.instances.lock().expect("instance probe").clone();
+            let open: Vec<_> = instances.into_iter()
+                .filter(|instance_id| self.coordinator.session_state(*instance_id).is_some())
+                .map(|instance_id| instance_id.to_string()).collect();
+            assert_eq!(open.len(), 1, "one session is left");
+            open
+        }
+        /// The answer to a cancel that is stored but could not end that session.
+        fn cancel_incomplete(&self) -> (StatusCode, Value) {
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "routing_cancel_cleanup_incomplete", "cancelled": true,
+                "cleanup_pending_instance_ids": self.open_sessions() }))
+        }
+
         /// Ends the writer, checks that every started process has its STOP stored, and closes the database.
         async fn finish(self) {
             let Self { seeded, router, service, coordinator, ledger, writer, processes, process_scope, probe,
@@ -4170,11 +4185,13 @@ mod stage_launch {
         launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
         assert_eq!((batch.dispatched[0].state, batch.dispatched[0].detail.as_deref()),
             (ModelLaneRoutingStageStateKind::Succeeded, Some("session cleanup pending")));
+        assert_eq!(batch.cleanup_pending_instance_ids, launch.open_sessions());
         assert_eq!(launch.probe.unloads.load(Ordering::SeqCst), 0);
 
         // A recovery first retries the cleanups of its own execution, which has nothing left to dispatch.
         let recovered = launch.dispatch("recover").await;
         assert_eq!((recovered.dispatched.len(), recovered.execution), (0, batch.execution));
+        assert!(recovered.cleanup_pending_instance_ids.is_empty(), "{:?}", recovered.cleanup_pending_instance_ids);
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
     }
@@ -4910,12 +4927,13 @@ mod stage_launch {
         assert_eq!(launch.post("recover", payload).await, refused);
         launch.assert_held().await;
 
-        let (status, cancelled) = launch.post("cancel",
-            json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await;
-        assert_eq!(status, StatusCode::OK, "{cancelled}");
-        let cancelled: ModelLaneRoutingExecutionState = serde_json::from_value(cancelled).expect("typed cancelled execution");
-        assert_eq!(cancelled.status, ModelLaneRoutingExecutionStatus::Cancelled);
-        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), cancelled);
+        // The cancel is stored. Its answer names the candidate, which it could not end either.
+        assert_eq!(launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await,
+            launch.cancel_incomplete());
+        let cancelled = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!((cancelled.status, cancelled.cancel_reason.as_deref()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some("operator stop")));
         launch.assert_held().await;
         launch.finish_held().await;
     }
@@ -5377,25 +5395,19 @@ mod stage_launch {
         launch.finish().await;
     }
 
-    /// The unload of one of two cancelled sessions fails. The cancel ends the other one all the same, and a repeated
-    /// cancel ends the first one too. The generations never end by themselves, so only a cancel can end a session here.
+    /// The unload of one of two cancelled sessions fails. The cancel ends the other one all the same, and its answer
+    /// names the session that is left. A repeated cancel ends that one too. The generations never end by themselves, so
+    /// only a cancel can end a session here.
     ///
-    /// It replaces `ac9_cancel_attempts_every_live_sibling_after_first_cleanup_error`, whose first cancel answered with
-    /// the cleanup error. Now the stored cancel is the answer and the error is only logged. The test does not prove
-    /// which of the two unloads fails, nor that the error is logged.
+    /// `ac9_cancel_attempts_every_live_sibling_after_first_cleanup_error` asks the coordinator the same, and there also
+    /// for the cleanup receipts. Neither test proves that the error is logged.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cancel_ends_the_other_sibling_after_a_failed_unload_and_a_repeated_cancel_ends_both() {
         let launch = StageLaunch::create("stage-cancel-unload", ModelLaneRoutingPolicy::ParallelDebate, End::Never).await;
         let held = launch.hold_spawn_of(DEBATE_CLOUD);
         let sessions = || (launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count());
-        let cancel = |reason: &str| {
-            let answer = launch.post("cancel", json!({ "execution_id": launch.plan.request.execution_id, "reason": reason }));
-            async move {
-                let (status, body) = answer.await;
-                assert_eq!(status, StatusCode::OK, "{body}");
-                serde_json::from_value::<ModelLaneRoutingExecutionState>(body).expect("typed cancelled execution")
-            }
-        };
+        let cancel = |reason: &str|
+            launch.post("cancel", json!({ "execution_id": launch.plan.request.execution_id, "reason": reason }));
         let order = async {
             let start = held.await;
             launch.wait_for_generation_of(DEBATE_LOCAL).await;
@@ -5404,9 +5416,14 @@ mod stage_launch {
             launch.wait_for_generation().await;
             assert_eq!(sessions(), (0, 2), "both sessions run");
             launch.probe.refuse_next_unload.store(true, Ordering::SeqCst);
-            let cancelled = cancel("operator stop").await;
+            let incomplete = cancel("operator stop").await;
             assert_eq!(sessions(), (1, 1), "the other session has ended");
-            assert_eq!(cancel("operator stop again").await, cancelled, "the first cancel stays stored");
+            assert_eq!(incomplete, launch.cancel_incomplete());
+            let cancelled = launch.seeded.snapshot().await.expect("the stored execution");
+            let (status, repeated) = cancel("operator stop again").await;
+            assert_eq!(status, StatusCode::OK, "{repeated}");
+            assert_eq!(serde_json::from_value::<ModelLaneRoutingExecutionState>(repeated).expect("typed cancelled execution"),
+                cancelled, "the first cancel stays stored");
             assert_eq!(sessions(), (2, 0), "both sessions have ended");
             cancelled
         };
@@ -6257,6 +6274,41 @@ mod stage_launch {
         assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&ended));
         launch.assert_lanes(2, &[(cloud, ModelLaneStatus::Cancelled, 0)]).await;
         assert_eq!((launch.lane_events_of(cloud).await, launch.lane_events().await), (cloud_events, events));
+        creates.launch.finish().await;
+    }
+
+    /// As above, but the unload of the sibling fails. The end of the refused execution is stored all the same, so nothing
+    /// ends the sessions of the wave once more. Red when the refused launch takes the open cleanup for an end that was
+    /// not stored: that pass closes the sibling before the answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_restart_counts_its_end_as_stored_although_the_unload_of_the_sibling_failed() {
+        let creates = TwoCreates::create_debate("stage-refused-unload", End::OnCancel).await;
+        let launch = &creates.launch;
+        let held = launch.hold_spawn_of(DEBATE_LOCAL);
+        let unload = Probe::hold(&launch.probe.hold_unload);
+        let withdraw = async {
+            let start = held.await;
+            launch.wait_for_generation_of(DEBATE_CLOUD).await;
+            creates.withdraw_bound().await;
+            launch.assert_lease_of(DEBATE_LOCAL).await;
+            start.notify_one();
+            // The refused session is unloaded first. The next unload is that of its sibling, by the cancel.
+            unload.reached("unload").await;
+            launch.probe.refuse_next_unload.store(true, Ordering::SeqCst);
+            unload.release.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), withdraw);
+        assert_eq!(response, failed_closed());
+        assert_eq!((launch.probe.unloads.load(Ordering::SeqCst), launch.coordinator.live_session_count()), (1, 1));
+        let ended = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!(ended.status, ModelLaneRoutingExecutionStatus::Cancelled);
+        assert_refusal(&ended.cancel_reason);
+
+        let (status, cancelled) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "operator stop" })).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        assert_eq!(serde_json::from_value::<ModelLaneRoutingExecutionState>(cancelled).expect("typed cancelled execution"), ended);
+        launch.assert_lanes(2, &[(launch.plan.lane_of(DEBATE_CLOUD), ModelLaneStatus::Cancelled, 0)]).await;
         creates.launch.finish().await;
     }
 
