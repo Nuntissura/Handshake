@@ -447,7 +447,20 @@ pub(crate) struct RoutingAuthorityCaptureInputs {
     artifact: ModelLaneContextBundleArtifactBindingRecord,
 }
 
+/// Whether the stored artifact is exactly the answer that a validator runner has signed.
+fn artifact_is_signed_answer(
+    artifact: &ModelLaneContextBundleArtifactBindingRecord,
+    answer: &handshake_role_authority::domain::ArtifactSubject,
+) -> bool {
+    artifact.artifact_ref == answer.artifact_ref && artifact.artifact_manifest_ref == answer.manifest_ref
+        && artifact.artifact_sha256 == answer.sha256.to_hex()
+        && artifact.event_stream_version.to_string() == answer.version
+}
+
 impl RoutingAuthorityCaptureInputs {
+    pub(crate) fn answers_with(&self, answer: &handshake_role_authority::domain::ArtifactSubject) -> bool {
+        artifact_is_signed_answer(&self.artifact, answer)
+    }
     pub(crate) fn execution(&self) -> &super::routing_execution::ModelLaneRoutingExecutionState { &self.execution }
     pub(crate) fn run(&self) -> &ModelLaneRunRecord { &self.run }
     pub(crate) fn request(&self) -> &ModelLaneMessageRecord { &self.request }
@@ -4199,9 +4212,9 @@ impl ModelLaneStore {
         &self,
         transaction: &crate::storage::surreal::SurrealTransactionContext<'_>,
         seal: &crate::storage::surreal::resource_authority::CurrentConsumerSeal<'_>,
-        prior: &crate::storage::surreal::TxCheckedRoleEvidence<'_>,
-        acknowledgement: &crate::storage::surreal::TxCheckedRoleEvidence<'_>,
+        evidence: crate::storage::surreal::resource_authority::RoutingStageEvidence<'_, '_>,
     ) -> ModelLaneResult<RoutingAuthorityCommitReadback> {
+        use crate::storage::surreal::resource_authority::RoutingStageEvidence;
         use handshake_role_authority::domain::{Purpose, Role};
         let RoleConsumptionCommand::AcknowledgeRoutingStage {
             selector, execution_id, stage_id, message_id, acknowledgement: intent, ..
@@ -4210,14 +4223,34 @@ impl ModelLaneStore {
         };
         if !seal.matches_transaction(transaction)
             || self.access.exact_read_scope() != Some(seal.current_scope())
-            || prior.consumer_scope() != seal.current_scope()
-            || acknowledgement.consumer_scope() != seal.current_scope()
-            || intent.claimed_scope() != seal.current_scope()
         {
             return Err(ModelLaneError::AuthorityDenied("routing acknowledgement transaction or current consumer differs".into()));
         }
-        prior.require_matches(transaction, seal.operation_id(), selector)?;
-        acknowledgement.require_stage_ack(transaction, seal.operation_id(), selector, intent)?;
+        // `answer` is the signed answer of a validator stage. An operator stage has none.
+        let (prior, acknowledgement, answer) = match &evidence {
+            RoutingStageEvidence::Operator { prior, acknowledgement } => {
+                if prior.consumer_scope() != seal.current_scope()
+                    || acknowledgement.consumer_scope() != seal.current_scope()
+                    || intent.claimed_scope() != seal.current_scope()
+                {
+                    return Err(ModelLaneError::AuthorityDenied("routing acknowledgement transaction or current consumer differs".into()));
+                }
+                prior.require_matches(transaction, seal.operation_id(), selector)?;
+                acknowledgement.require_stage_ack(transaction, seal.operation_id(), selector, intent)?;
+                (prior.receipt(), acknowledgement.receipt(), None)
+            },
+            RoutingStageEvidence::Validator(review) => {
+                let (Some(signed), Some(stage)) = (review.signed_stage(), review.stage()) else {
+                    return Err(ModelLaneError::AuthorityDenied("the validator runner has not signed this stage".into()));
+                };
+                if review.delegating_scope() != seal.current_scope()
+                    || !matches!(intent, RoutingStageAcknowledgementIntent::Validator(intent) if intent == stage.acknowledgement())
+                {
+                    return Err(ModelLaneError::AuthorityDenied("the signed validator review belongs to another login or stage".into()));
+                }
+                (signed.prior, signed.acknowledgement, Some(signed.answer))
+            },
+        };
         let scope = self.surreal_write_scope("protected routing authority completion")?;
         let provider = self.promotion_provider(Some(transaction)).await?;
         let execution = self.routing_execution_snapshot_with_transaction(execution_id, Some(transaction)).await?
@@ -4241,16 +4274,25 @@ impl ModelLaneStore {
         let artifact = artifacts.pop().expect("one canonical routing authority artifact");
         provider.validate_event_link_in_transaction(transaction, SurrealRecordKind::ContextArtifact, &artifact, &scope).await?;
         let artifact = surreal_context_bundle_artifact_record(artifact)?;
-        let body = &acknowledgement.receipt().body;
+        let body = &acknowledgement.body;
         let Purpose::StageAcknowledgement(stage_ack) = &body.purpose else {
             return Err(ModelLaneError::AuthorityDenied("routing authority evidence is not a stage acknowledgement".into()));
         };
         let stage = execution.stages.get(stage_id)
             .ok_or_else(|| ModelLaneError::NotFound("canonical routing authority stage".into()))?;
         let role_matches = match message.authority {
-            ModelLaneAuthority::OperatorDecision => body.role == Role::Operator,
-            ModelLaneAuthority::ValidatorVerdict => body.role == Role::Validator,
+            ModelLaneAuthority::OperatorDecision => body.role == Role::Operator && answer.is_none(),
+            ModelLaneAuthority::ValidatorVerdict => body.role == Role::Validator && answer.is_some(),
             _ => false,
+        };
+        // The operator signs about the artifact of the answer. The runner signed the answer itself.
+        let artifact_matches = match answer {
+            Some(answer) => artifact_is_signed_answer(&artifact, answer),
+            None => body.subject.artifact_ref == artifact.artifact_ref
+                && body.subject.manifest_ref == artifact.artifact_manifest_ref
+                && body.subject.sha256.to_hex() == artifact.artifact_sha256
+                && artifact.payload_json.get("artifact_version").and_then(Value::as_str)
+                    .filter(|version| !version.is_empty()) == Some(body.subject.version.as_str()),
         };
         if !role_matches || stage_ack.execution_id != *execution_id || stage_ack.stage_id != *stage_id
             || stage_ack.lane_id != message.from_lane_id
@@ -4262,22 +4304,18 @@ impl ModelLaneStore {
             || body.run.work_packet_id != execution.work_packet_id
             || execution.micro_task_id.as_deref() != Some(body.run.micro_task_id.as_str())
             || body.run.task_board_id != execution.task_board_id
-            || body.expected.aggregate_id != prior.receipt().body.expected.aggregate_id
-            || body.expected.schema_id != prior.receipt().body.expected.schema_id
-            || body.expected.base_ref != prior.receipt().body.expected.base_ref
-            || body.expected.base_vector_ref != prior.receipt().body.expected.base_vector_ref
-            || body.subject.artifact_ref != artifact.artifact_ref
-            || body.subject.manifest_ref != artifact.artifact_manifest_ref
-            || body.subject.sha256.to_hex() != artifact.artifact_sha256
-            || artifact.payload_json.get("artifact_version").and_then(Value::as_str)
-                .filter(|version| !version.is_empty()) != Some(body.subject.version.as_str())
+            || body.expected.aggregate_id != prior.body.expected.aggregate_id
+            || body.expected.schema_id != prior.body.expected.schema_id
+            || body.expected.base_ref != prior.body.expected.base_ref
+            || body.expected.base_vector_ref != prior.body.expected.base_vector_ref
+            || !artifact_matches
         {
             return Err(ModelLaneError::AuthorityDenied("routing acknowledgement evidence differs from its canonical stage, run or subject".into()));
         }
         seal.require_routing_execution_fence(&execution, stage_id, message_id)?;
         let projection = super::routing_execution::ModelLaneRoutingExecutionStore::project_authority_completion(
             &execution, stage_id, message_id, &message, &artifact)?;
-        let (_, _, _, committed) = seal.with_routing_ack(prior, acknowledgement,
+        let (_, _, _, committed) = seal.with_routing_ack(&evidence,
             &projection.claim, projection.expected_revision, message_id,
             &execution.event_ledger_event_id, &stage.event_ledger_event_id,
             self.commit_routing_atomic_with_transaction(

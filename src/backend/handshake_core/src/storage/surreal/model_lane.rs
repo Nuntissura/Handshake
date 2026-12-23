@@ -9823,12 +9823,9 @@ COMMIT TRANSACTION;
         acknowledgement: &handshake_role_authority::domain::AcknowledgeValidatorStage,
     ) -> Result<TxCheckedRoleEvidence<'tx>, SurrealStorageError> {
         let intent = crate::swarm_orchestration::model_lane::RoutingStageAcknowledgementIntent::Validator(acknowledgement.clone());
-        let selector = match consumer.command() {
-            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::AcknowledgeRoutingStage { selector, .. } => selector,
-            crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion { issuance, .. } =>
-                issuance.stage().ok_or(SurrealStorageError::TransactionAuthorityRequired)?.selector(),
-            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
-        };
+        let crate::swarm_orchestration::model_lane::RoleConsumptionCommand::RecordReviewCompletion { issuance, .. } =
+            consumer.command() else { return Err(SurrealStorageError::TransactionAuthorityRequired); };
+        let selector = issuance.stage().ok_or(SurrealStorageError::TransactionAuthorityRequired)?.selector();
         prior.require_matches(transaction, consumer.operation_id(), selector)?;
         let previous = &prior.receipt().body;
         if !consumer.matches_transaction(transaction)

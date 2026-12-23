@@ -1332,6 +1332,20 @@ impl ModelLaneRoutingExecutionStore {
         {
             return Err(ModelLaneError::IntegrityViolation("authority payload differs from its canonical artifact binding".into()));
         }
+        // The report of a validator is the text that its runner has signed. It alone chooses the end of the stage.
+        let recommendation = if stage.dispatch_target == ModelLaneRoutingDispatchTarget::Validator {
+            let report = payload.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
+            match report.as_ref().and_then(|report| report.get("recommendation")).and_then(Value::as_str) {
+                Some(value @ ("recommend_accept" | "recommend_changes")) => Some(value.to_owned()),
+                _ => return Err(ModelLaneError::AuthorityDenied(
+                    "validator answer recommends neither acceptance nor changes".into())),
+            }
+        } else { None };
+        let (state, detail) = if recommendation.as_deref() == Some("recommend_changes") {
+            (ModelLaneRoutingStageStateKind::Failed, Some("the validator recommends changes".to_owned()))
+        } else { (ModelLaneRoutingStageStateKind::Succeeded, None) };
+        let verdict = recommendation.map(Value::String).or_else(||
+            payload.pointer("/diagnostic_payload/verdict").or_else(|| payload.get("verdict")).cloned());
         let claim = ModelLaneRoutingStageClaim {
             execution_id: execution.execution_id.clone(),
             stage_id: stage_id.to_owned(),
@@ -1349,7 +1363,7 @@ impl ModelLaneRoutingExecutionStore {
             expected_provider: stage.expected_provider,
         };
         let (next_execution, changed_attempt) = Self::transition_with_lease(
-            execution, &claim, ModelLaneRoutingStageStateKind::Succeeded,
+            execution, &claim, state,
             stage.instance_id.clone(), stage.lane_id.clone(),
             stage.authority_request_message_ref.clone(), stage.input_refs.clone(),
             Some(message.payload_ref.clone()), Some(message.message_id.clone()), Some(hash.clone()),
@@ -1360,9 +1374,9 @@ impl ModelLaneRoutingExecutionStore {
                 "artifact_sha256": hash,
                 "typed_output": {
                     "schema_id": "hsk.model_lane_routing_authority_response_metadata@1",
-                    "verdict": payload.pointer("/diagnostic_payload/verdict").or_else(|| payload.get("verdict")),
+                    "verdict": verdict,
                 },
-            })), None, None,
+            })), detail, None,
         ).map_err(ModelLaneError::InvalidInput)?;
         let events = events(&next_execution, &changed_attempt, "acked", "transition")
             .map_err(ModelLaneError::InvalidInput)?;
@@ -2563,35 +2577,35 @@ mod cancel_step_tests {
         stage.fencing_token = Some("fence-2".into());
         stage.lease_expires_at_unix_ms = Some(now_ms() + 600_000);
 
-        let payload = json!({"verdict": "accept"});
-        let hash = canonical_sha256(&payload).expect("payload hash");
-        let artifact: ModelLaneContextBundleArtifactBindingRecord = serde_json::from_value(json!({
-            "artifact_binding_id": "binding",
-            "run_id": "run",
-            "trace_id": "trace",
-            "artifact_ref": "artifact://answer",
-            "artifact_sha256": hash,
-            "content_hash": hash,
-            "artifact_kind": "model_lane_message_payload",
-            "artifact_manifest_ref": "artifact-manifest://answer",
-            "artifact_payload_ref": "artifact://answer",
-            "payload_json": payload,
-            "event_ledger_stream_id": "stream",
-            "work_packet_id": "packet",
-            "micro_task_id": "microtask",
-            "task_board_id": "board",
-            "owner_session": "owner",
-            "idempotency_key": "binding",
-            "created_at_utc": "2026-12-23T00:00:00Z",
-            "diagnostic_payload": {},
-            "artifact_binding_hash": hash,
-            "event_ledger_event_id": "event-binding",
-            "event_ledger_seq": 2,
-            "event_stream_version": 1,
-            "transaction_seq": 2,
-        }))
-        .expect("the stored payload");
-        let complete = |request: &str| {
+        let complete = |request: &str, recommendation: &str| {
+            let payload = Value::String(json!({"recommendation": recommendation}).to_string());
+            let hash = canonical_sha256(&payload).expect("payload hash");
+            let artifact: ModelLaneContextBundleArtifactBindingRecord = serde_json::from_value(json!({
+                "artifact_binding_id": "binding",
+                "run_id": "run",
+                "trace_id": "trace",
+                "artifact_ref": "artifact://answer",
+                "artifact_sha256": hash,
+                "content_hash": hash,
+                "artifact_kind": "model_lane_message_payload",
+                "artifact_manifest_ref": "artifact-manifest://answer",
+                "artifact_payload_ref": "artifact://answer",
+                "payload_json": payload,
+                "event_ledger_stream_id": "stream",
+                "work_packet_id": "packet",
+                "micro_task_id": "microtask",
+                "task_board_id": "board",
+                "owner_session": "owner",
+                "idempotency_key": "binding",
+                "created_at_utc": "2026-12-23T00:00:00Z",
+                "diagnostic_payload": {},
+                "artifact_binding_hash": hash,
+                "event_ledger_event_id": "event-binding",
+                "event_ledger_seq": 2,
+                "event_stream_version": 1,
+                "transaction_seq": 2,
+            }))
+            .expect("the stored payload");
             let answer: ModelLaneMessageRecord = serde_json::from_value(json!({
                 "message_id": "answer",
                 "run_id": "run",
@@ -2634,13 +2648,13 @@ mod cancel_step_tests {
             )
         };
 
-        let late = complete("request-1").map(|_| ()).expect_err("a late answer");
+        let late = complete("request-1", "recommend_accept").map(|_| ()).expect_err("a late answer");
         assert_eq!(
             late.to_string(),
             "model lane authority denied: authority message is not bound to its stage, run, owner, \
              task and causal request"
         );
-        let current = complete("request-2").expect("the answer to the current request");
+        let current = complete("request-2", "recommend_accept").expect("the answer to the current request");
         assert_eq!(current.expected_revision, waiting.revision);
         assert_eq!(
             (current.claim.attempt, current.claim.fencing_token.as_str()),
@@ -2653,6 +2667,14 @@ mod cancel_step_tests {
             current.next_execution.status,
             ModelLaneRoutingExecutionStatus::Succeeded
         );
+
+        // The same answer with the other recommendation ends the stage and the execution as failed.
+        let changes = complete("request-2", "recommend_changes").expect("a request for changes is an answer");
+        assert_eq!(changes.changed_attempt.state, State::Failed);
+        assert_eq!(changes.next_execution.status, ModelLaneRoutingExecutionStatus::Failed);
+        assert_eq!(changes.changed_attempt.detail.as_deref(), Some("the validator recommends changes"));
+        assert_eq!(changes.changed_attempt.output_payload.expect("output")["typed_output"]["verdict"], "recommend_changes");
+        assert!(complete("request-2", "unable_to_review").is_err());
     }
 
     /// The HTTP request cannot name another model identity than the plan, so only this check sees one.

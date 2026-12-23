@@ -2746,6 +2746,8 @@ struct RoutingAckBinding {
     execution_id: String, stage_id: String, message_id: String, attempt: i64,
     lease_owner: String, fencing_token: String, lease_expires_at_unix_ms: i64,
     observed_revision: i64, observed_execution_event_id: String, observed_attempt_event_id: String,
+    // Only for a validator stage.
+    protected_event_id: Option<String>, verdict_event_id: Option<String>,
 }
 
 #[derive(Clone, SurrealValue)]
@@ -2928,6 +2930,27 @@ impl ValidatorStageReview {
     pub(crate) fn acknowledgement(&self) -> &handshake_role_authority::domain::AcknowledgeValidatorStage { &self.acknowledgement }
 }
 
+/// What a login needs to end the stage: the receipts of its runner and the event of the protected record. The login may
+/// not read those rows, so they come from the runner's own transaction. `fn::wp012_routing_ack_fence` reads them again by
+/// these event ids and decides.
+pub(crate) struct SignedValidatorStage<'a> {
+    pub(crate) prior: &'a handshake_role_authority::domain::RoleReceipt,
+    pub(crate) verdict: &'a handshake_role_authority::domain::RoleReceipt,
+    pub(crate) acknowledgement: &'a handshake_role_authority::domain::RoleReceipt,
+    pub(crate) answer: &'a handshake_role_authority::domain::ArtifactSubject,
+    protected_event_id: &'a str,
+}
+
+/// An operator stage ends with a receipt that the same transaction writes, a validator stage with the receipts that the
+/// runner has signed before.
+pub(crate) enum RoutingStageEvidence<'a, 'tx> {
+    Operator {
+        prior: &'a super::model_lane::TxCheckedRoleEvidence<'tx>,
+        acknowledgement: &'a super::model_lane::TxCheckedRoleEvidence<'tx>,
+    },
+    Validator(&'a InitialValidatorIssuance),
+}
+
 fn validator_producer_binding(
     producer: &crate::swarm_orchestration::coordinator::ValidatorProducerKey,
 ) -> crate::swarm_orchestration::model_lane::ValidatorRunnerRegistrationBinding {
@@ -2953,6 +2976,15 @@ impl InitialValidatorIssuance {
         validator_producer_binding(&self.producer)
     }
     pub(crate) fn stage(&self) -> Option<&ValidatorStageReview> { self.stage.as_ref() }
+    /// `None` until the runner has signed both receipts.
+    pub(crate) fn signed_stage(&self) -> Option<SignedValidatorStage<'_>> {
+        let stage = self.stage.as_ref()?;
+        Some(SignedValidatorStage {
+            prior: &stage.prior, verdict: self.issued_receipt.get()?, acknowledgement: stage.acknowledged.get()?,
+            answer: &self.verdict.execution.verdict_artifact,
+            protected_event_id: self.protected_consumption.get()?.event_id.as_str(),
+        })
+    }
     // The protected record keeps what the designation names, also when the verdict is about the candidate of a stage.
     fn designated_subject(&self) -> &handshake_role_authority::domain::ArtifactSubject {
         self.stage.as_ref().map_or(&self.verdict.subject, |stage| &stage.prior.body.subject)
@@ -3353,6 +3385,8 @@ struct OwnedRoutingCapture {
     storage: SurrealStorage,
     registry: std::sync::Arc<crate::capabilities::CapabilityRegistry>,
     request: RoutingCaptureRequest,
+    /// The signed review of the runner. Only for a validator stage.
+    review: Option<std::sync::Arc<InitialValidatorIssuance>>,
     execution_fence: std::sync::OnceLock<crate::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionState>,
     command: std::sync::OnceLock<crate::swarm_orchestration::model_lane::RoleConsumptionCommand>,
 }
@@ -3400,6 +3434,11 @@ impl OwnedRoleTransaction {
                 capture.source_create.revalidate_in_transaction(transaction, registry)).await?;
             capture.storage.with_record_user_scope(capture.owner_read.record_user_scope(),
                 capture.owner_read.revalidate_in_transaction(transaction, registry)).await?;
+            if let Some(review) = &capture.review {
+                review.require_current_registry()?;
+                review.owner_read.require_unexpired()?;
+                review.child_read.require_unexpired()?;
+            }
         }
         Ok(())
     }
@@ -3417,6 +3456,7 @@ impl OwnedRoleTransaction {
         if let Self::RoutingCapture(capture) = self {
             capture.source_create.revalidate_for_publication(storage, registry).await?;
             capture.owner_read.revalidate_for_publication(storage, registry).await?;
+            if let Some(review) = &capture.review { review.revalidate(storage).await?; }
         }
         Ok(())
     }
@@ -3616,6 +3656,8 @@ enum OperatorConsumptionReadback {
         acknowledgement: super::model_lane::RoleEvidenceReadback,
         routing: crate::swarm_orchestration::model_lane::RoutingAuthorityCommitReadback,
     },
+    /// The runner read its receipts back when it signed.
+    ValidatorRouting(crate::swarm_orchestration::model_lane::RoutingAuthorityCommitReadback),
 }
 
 /// The running request of one role operation. Every clone of the retention that the request holds shares it; the entry
@@ -3738,7 +3780,8 @@ pub(crate) struct RoleAuthorityPublicationCompletion {
 
 pub(crate) struct RoutingPriorEvidenceReadback {
     receipt: handshake_role_authority::domain::RoleReceipt,
-    issuance_operation_id: Uuid,
+    /// `None` for the prior of a validator stage, which the login may not read.
+    issuance_operation_id: Option<Uuid>,
 }
 
 pub(crate) struct RoutingAuthorityCapturePayload {
@@ -3815,25 +3858,37 @@ impl RoutingAuthorityCaptureTransaction {
             ModelLaneRoutingDispatchTarget::Validator => Role::Validator,
             _ => return Err(ModelLaneError::AuthorityDenied("routing stage has no role acknowledgement".into())),
         };
-        let seal = RoutingAuthorityCaptureReadSeal {
-            stage_id: &capture.request.stage_id,
-            auth: &capture.auth, transaction, _fence: &self.retention.fence,
+        let prior = if let Some(review) = &capture.review {
+            let signed = review.signed_stage().ok_or_else(||
+                ModelLaneError::AuthorityDenied("the validator runner has not signed this stage".into()))?;
+            if expected_role != Role::Validator || review.delegating_scope() != &capture.auth.exact
+                || signed.acknowledgement.body.purpose != handshake_role_authority::domain::Purpose::StageAcknowledgement(stage)
+                || !inputs.answers_with(signed.answer)
+            {
+                return Err(ModelLaneError::AuthorityDenied("the signed validator review belongs to another stage or answer".into()));
+            }
+            RoutingPriorEvidenceReadback { receipt: signed.prior.clone(), issuance_operation_id: None }
+        } else {
+            let seal = RoutingAuthorityCaptureReadSeal {
+                stage_id: &capture.request.stage_id,
+                auth: &capture.auth, transaction, _fence: &self.retention.fence,
+            };
+            let selected = capture.sources.with_execution_origin(inputs.execution().run_id.clone(),
+                inputs.execution().selecting_decision_id.clone(), inputs.execution().initial_input_ref.clone())?;
+            let prior_event_id = stage.prior_receipt_ref.as_str().strip_prefix("eventledger://role-authority/")
+                .ok_or_else(|| ModelLaneError::AuthorityDenied("canonical prior reference malformed".into()))?;
+            let (receipt, issuance_operation_id) = with_routing_original_sources(selected,
+                with_routing_prior_read(capture, &inputs.execution().run_id, &capture.request.stage_id, prior_event_id,
+                    self.provider.read_routing_prior_in_transaction(transaction, &seal, &stage.prior_receipt_ref))).await?;
+            if receipt.body.scope != capture.owner_read.exact {
+                return Err(ModelLaneError::AuthorityDenied(
+                    "routing prior issuer requires separate protected Read/delegation authority".into()));
+            }
+            if receipt.body.role != expected_role || receipt.body.subject != inputs.subject()? {
+                return Err(ModelLaneError::IntegrityViolation("canonical routing prior role or subject differs from stage".into()));
+            }
+            RoutingPriorEvidenceReadback { receipt, issuance_operation_id: Some(issuance_operation_id) }
         };
-        let selected = capture.sources.with_execution_origin(inputs.execution().run_id.clone(),
-            inputs.execution().selecting_decision_id.clone(), inputs.execution().initial_input_ref.clone())?;
-        let prior_event_id = stage.prior_receipt_ref.as_str().strip_prefix("eventledger://role-authority/")
-            .ok_or_else(|| ModelLaneError::AuthorityDenied("canonical prior reference malformed".into()))?;
-        let (receipt, issuance_operation_id) = with_routing_original_sources(selected,
-            with_routing_prior_read(capture, &inputs.execution().run_id, &capture.request.stage_id, prior_event_id,
-                self.provider.read_routing_prior_in_transaction(transaction, &seal, &stage.prior_receipt_ref))).await?;
-        if receipt.body.scope != capture.owner_read.exact {
-            return Err(ModelLaneError::AuthorityDenied(
-                "routing prior issuer requires separate protected Read/delegation authority".into()));
-        }
-        if receipt.body.role != expected_role || receipt.body.subject != inputs.subject()? {
-            return Err(ModelLaneError::IntegrityViolation("canonical routing prior role or subject differs from stage".into()));
-        }
-        let prior = RoutingPriorEvidenceReadback { receipt, issuance_operation_id };
         let run = inputs.run().clone();
         validate_routing_capture_basis(&self.retention, &inputs, &run, &prior)?;
         self.retention.owner.revalidate_in_transaction(transaction, &capture.registry).await?;
@@ -3893,7 +3948,13 @@ impl RoutingAuthorityCaptureFinalization {
             return Err(ModelLaneError::IntegrityViolation("routing finalization requires acknowledgement".into()));
         };
         let prior = &self.prior.receipt.body;
-        if *operation_id != capture.operation_id || acknowledgement.claimed_scope() != &capture.auth.exact
+        // An operator signs here. For a validator stage its runner has signed, in its own scope.
+        let (signer, subject) = match (&capture.review, acknowledgement) {
+            (None, RoutingStageAcknowledgementIntent::Operator(_)) => (&capture.auth.exact, self.inputs.subject()?),
+            (Some(review), RoutingStageAcknowledgementIntent::Validator(_)) => (&review.verdict.scope, prior.subject.clone()),
+            _ => return Err(ModelLaneError::IntegrityViolation("routing acknowledgement has another role than its capture".into())),
+        };
+        if *operation_id != capture.operation_id || acknowledgement.claimed_scope() != signer
             || execution_id != &capture.request.execution_id || stage_id != &capture.request.stage_id
             || message_id != &capture.request.response_message_id
             || acknowledgement.stage() != &self.inputs.stage_ack_key()?
@@ -3926,7 +3987,7 @@ impl RoutingAuthorityCaptureFinalization {
             RoutingStageAcknowledgementIntent::Validator(intent) =>
                 handshake_role_authority::canonical::prepare_validator_ack(intent),
         }.map_err(|error| ModelLaneError::IntegrityViolation(error.to_string()))?;
-        if prepared.run() != &prior.run || prepared.subject() != &self.inputs.subject()?
+        if prepared.run() != &prior.run || prepared.subject() != &subject
             || prepared.expected() != &prior.expected || prepared.retention() != &prior.retention
         {
             return Err(ModelLaneError::IntegrityViolation("routing acknowledgement canonical basis changed".into()));
@@ -3952,7 +4013,7 @@ fn validate_routing_capture_basis(
     };
     let stage = inputs.stage_ack_key()?;
     let body = &prior.receipt.body;
-    if capture.operation_id.is_nil() || prior.issuance_operation_id.is_nil()
+    if capture.operation_id.is_nil() || prior.issuance_operation_id.is_some_and(|id| id.is_nil())
         || stage.execution_id != capture.request.execution_id || stage.stage_id != capture.request.stage_id
         || inputs.response().message_id != capture.request.response_message_id
         || inputs.execution().run_id != run.run_id || inputs.run().run_id != run.run_id
@@ -4311,8 +4372,7 @@ impl CurrentConsumerSeal<'_> {
     }
 
     pub(crate) async fn with_routing_ack<T, F>(
-        &self, prior: &super::model_lane::TxCheckedRoleEvidence<'_>,
-        acknowledgement: &super::model_lane::TxCheckedRoleEvidence<'_>,
+        &self, evidence: &RoutingStageEvidence<'_, '_>,
         claim: &crate::swarm_orchestration::routing_execution::ModelLaneRoutingStageClaim,
         revision: u64, message_id: &str, observed_execution_event_id: &str,
         observed_attempt_event_id: &str, operation: F,
@@ -4338,17 +4398,34 @@ impl CurrentConsumerSeal<'_> {
             || attempt.lease_expires_at_unix_ms != Some(claim.lease_expires_at_unix_ms) {
             return Err(ModelLaneError::AuthorityDenied("routing acknowledgement original claim or receipt differs".into()));
         }
-        prior.require_matches(self.transaction, self.operation_id(), selector)?;
-        acknowledgement.require_stage_ack(self.transaction, self.operation_id(), selector, intent)?;
+        let (prior, acknowledgement, protected_event_id, verdict_event_id) = match evidence {
+            RoutingStageEvidence::Operator { prior, acknowledgement } => {
+                prior.require_matches(self.transaction, self.operation_id(), selector)?;
+                acknowledgement.require_stage_ack(self.transaction, self.operation_id(), selector, intent)?;
+                (prior.receipt(), acknowledgement.receipt(), None, None)
+            },
+            RoutingStageEvidence::Validator(review) => {
+                let signed = review.signed_stage().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+                if !capture.review.as_ref().is_some_and(|captured| std::ptr::eq(captured.as_ref(), *review)) {
+                    return Err(SurrealStorageError::TransactionAuthorityRequired.into());
+                }
+                (signed.prior, signed.acknowledgement, Some(signed.protected_event_id.to_owned()),
+                    Some(signed.verdict.event.event_id.clone()))
+            },
+        };
         let integer = |value| i64::try_from(value).map_err(|_| ModelLaneError::InvalidInput("routing ACK durable integer overflow".into()));
         ROUTING_ACK_BINDING.scope(RoutingAckBinding {
-            operation_id: self.operation_id().to_string(), acknowledgement_event_id: acknowledgement.receipt().event.event_id.clone(),
-            prior_event_id: prior.receipt().event.event_id.clone(), execution_id: execution_id.clone(), stage_id: stage_id.clone(),
+            operation_id: self.operation_id().to_string(), acknowledgement_event_id: acknowledgement.event.event_id.clone(),
+            prior_event_id: prior.event.event_id.clone(), execution_id: execution_id.clone(), stage_id: stage_id.clone(),
             message_id: message_id.to_owned(), attempt: i64::from(claim.attempt), lease_owner: claim.lease_owner.clone(),
             fencing_token: claim.fencing_token.clone(), lease_expires_at_unix_ms: integer(claim.lease_expires_at_unix_ms)?,
             observed_revision: integer(revision)?, observed_execution_event_id: observed_execution_event_id.to_owned(),
-            observed_attempt_event_id: observed_attempt_event_id.to_owned(),
+            observed_attempt_event_id: observed_attempt_event_id.to_owned(), protected_event_id, verdict_event_id,
         }, operation).await
+    }
+    pub(crate) fn signed_validator_review(&self) -> Option<&InitialValidatorIssuance> {
+        let OwnedRoleTransaction::RoutingCapture(capture) = self.owner else { return None; };
+        capture.review.as_deref()
     }
 
     pub(crate) async fn with_protected_role_authority_creation<T, F>(
@@ -4470,26 +4547,20 @@ impl SurrealStorage {
                             let acknowledgement = worker_provider.put_operator_stage_ack(
                                 &transaction, &seal, &prior, intent,
                             ).await?;
-                            let routing = worker_store.complete_routing_authority_in_transaction(
-                                &transaction, &seal, &prior, &acknowledgement,
-                            ).await?;
+                            let routing = worker_store.complete_routing_authority_in_transaction(&transaction, &seal,
+                                RoutingStageEvidence::Operator { prior: &prior, acknowledgement: &acknowledgement }).await?;
                             OperatorConsumptionReadback::Routing {
                                 prior: prior.into_readback(), acknowledgement: acknowledgement.into_readback(), routing,
                             }
                         },
+                        // The runner has signed before, so the login writes no receipt here.
                         RoleConsumptionCommand::AcknowledgeRoutingStage {
-                            selector, acknowledgement: RoutingStageAcknowledgementIntent::Validator(intent), ..
+                            acknowledgement: RoutingStageAcknowledgementIntent::Validator(_), ..
                         } => {
-                            let prior = worker_provider.resolve_role_evidence(&transaction, &seal, selector).await?;
-                            let acknowledgement = worker_provider.put_validator_stage_ack(
-                                &transaction, &seal, &prior, intent,
-                            ).await?;
-                            let routing = worker_store.complete_routing_authority_in_transaction(
-                                &transaction, &seal, &prior, &acknowledgement,
-                            ).await?;
-                            OperatorConsumptionReadback::Routing {
-                                prior: prior.into_readback(), acknowledgement: acknowledgement.into_readback(), routing,
-                            }
+                            let review = seal.signed_validator_review().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+                            let routing = worker_store.complete_routing_authority_in_transaction(&transaction, &seal,
+                                RoutingStageEvidence::Validator(review)).await?;
+                            OperatorConsumptionReadback::ValidatorRouting(routing)
                         },
                         RoleConsumptionCommand::RecordReviewCompletion { issuance, .. } => {
                             let stage = issuance.stage().ok_or_else(||
@@ -4565,6 +4636,10 @@ impl SurrealStorage {
                     let execution = store.readback_routing_authority_commit(&guard, routing).await?;
                     Ok(RoleConsumptionResult::RoutingStageAcknowledgement(execution))
                 },
+                OperatorConsumptionReadback::ValidatorRouting(routing) => {
+                    let execution = store.readback_routing_authority_commit(&guard, routing).await?;
+                    Ok(RoleConsumptionResult::RoutingStageAcknowledgement(execution))
+                },
             }
         })).await?;
         retention.owner.revalidate_for_publication(self, registry).await?;
@@ -4630,6 +4705,38 @@ impl SurrealStorage {
         })
     }
 
+    /// The same step for a validator stage. The login signs nothing: the acknowledgement is the one of its runner.
+    pub(crate) async fn finalize_validator_routing_authority_capture(
+        &self,
+        read: RoutingAuthorityCaptureRead,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<RoutingAuthorityCaptureFinalization> {
+        use crate::swarm_orchestration::model_lane::{ModelLaneAuthority, ModelLaneError, RoleConsumptionCommand,
+            RoutingStageAcknowledgementIntent};
+        validate_routing_capture_basis(&read.retention, &read.inputs, &read.run, &read.prior)?;
+        let OwnedRoleTransaction::RoutingCapture(capture) = read.retention.owner.as_ref() else {
+            return Err(ModelLaneError::IntegrityViolation("Validator finalization requires original capture custody".into()));
+        };
+        let stage = capture.review.as_ref().and_then(|review| review.stage()).ok_or_else(||
+            ModelLaneError::AuthorityDenied("Validator finalization requires the signed review of its runner".into()))?;
+        if self.resource_access_lifecycle() != read.storage.resource_access_lifecycle()
+            || read.inputs.response().authority != ModelLaneAuthority::ValidatorVerdict
+        {
+            return Err(ModelLaneError::AuthorityDenied("Validator finalization requires its canonical answer".into()));
+        }
+        read.retention.owner.revalidate_for_publication(self, &capture.registry).await?;
+        let command = RoleConsumptionCommand::AcknowledgeRoutingStage {
+            operation_id: capture.operation_id, selector: stage.selector.clone(),
+            execution_id: capture.request.execution_id.clone(), stage_id: capture.request.stage_id.clone(),
+            message_id: capture.request.response_message_id.clone(),
+            acknowledgement: RoutingStageAcknowledgementIntent::Validator(stage.acknowledgement.clone()),
+        };
+        capture.auth.require_unexpired()?;
+        Ok(RoutingAuthorityCaptureFinalization {
+            storage: read.storage, retention: read.retention, inputs: read.inputs,
+            run: read.run, prior: read.prior, command,
+        })
+    }
+
     async fn read_routing_capture_inputs_in_transaction<'tx>(
         &self,
         transaction: &'tx super::SurrealTransactionContext<'tx>,
@@ -4666,6 +4773,23 @@ impl SurrealStorage {
         stage_id: &str,
         response_message_id: &str,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<RoutingAuthorityCaptureTransaction> {
+        self.capture_reviewed_routing_authority_transaction(
+            bootstrap, credentials, store, execution_id, stage_id, response_message_id, None,
+        ).await
+    }
+
+    /// `review` is the signed review of the runner for a validator stage, and `None` for an operator stage.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn capture_reviewed_routing_authority_transaction(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        credentials: RoleAuthorityAuthInput,
+        store: crate::swarm_orchestration::model_lane::ModelLaneStore,
+        execution_id: &str,
+        stage_id: &str,
+        response_message_id: &str,
+        review: Option<std::sync::Arc<InitialValidatorIssuance>>,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<RoutingAuthorityCaptureTransaction> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
         let workspace_id = store.access().exact_read_scope()
             .ok_or_else(|| ModelLaneError::AuthorityDenied("routing capture requires configured current scope".into()))?
@@ -4678,10 +4802,11 @@ impl SurrealStorage {
         };
         self.capture_routing_authority_transaction_with_request(
             bootstrap, credentials, request, store, execution_id.to_owned(), stage_id.to_owned(),
-            response_message_id.to_owned(),
+            response_message_id.to_owned(), review,
         ).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn capture_routing_authority_transaction_with_request(
         &self,
         bootstrap: &crate::AccountBootstrapState,
@@ -4691,6 +4816,7 @@ impl SurrealStorage {
         execution_id: String,
         stage_id: String,
         response_message_id: String,
+        review: Option<std::sync::Arc<InitialValidatorIssuance>>,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<RoutingAuthorityCaptureTransaction> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
         if execution_id.is_empty() || stage_id.is_empty() || response_message_id.is_empty()
@@ -4752,7 +4878,7 @@ impl SurrealStorage {
         let retention = RoleAuthorityTransactionRetention::for_request(self,
             OwnedRoleTransaction::RoutingCapture(OwnedRoutingCapture {
                 operation_id, auth, source_create, owner_read, sources, storage: self.clone(), registry: bootstrap.capability_registry.clone(),
-                request: RoutingCaptureRequest { execution_id, stage_id, response_message_id },
+                request: RoutingCaptureRequest { execution_id, stage_id, response_message_id }, review,
                 execution_fence: std::sync::OnceLock::new(),
                 command: std::sync::OnceLock::new(),
             }), fence);

@@ -1550,6 +1550,26 @@ fn operator_answer_message(
 ) -> Option<NewModelLaneMessage> {
     let input_id = execution.initial_input_ref.as_deref()?.strip_prefix("model-lane-message://")?;
     let input = replay.messages.iter().find(|message| message.message_id == input_id)?;
+    routing_answer_message(message_id, execution, stage, request, replay, ModelLaneAuthority::OperatorDecision,
+        (input.payload_ref.clone(), input.payload_sha256.clone()))
+}
+
+/// The answer to the `request` of a waiting authority stage, from the lane of that stage, with `payload` as its artifact.
+#[cfg(feature = "runtime-full")]
+fn routing_answer_message(
+    message_id: String,
+    execution: &ModelLaneRoutingExecutionState,
+    stage: &super::routing_execution::ModelLaneRoutingStageState,
+    request: &super::model_lane::ModelLaneMessageRecord,
+    replay: &super::model_lane::ModelLaneReplay,
+    authority: ModelLaneAuthority,
+    (payload_ref, payload_sha256): (String, String),
+) -> Option<NewModelLaneMessage> {
+    let authority_ref = stage.authority_ref.clone()?;
+    let (summary, validator_verdict_ref, operator_decision_ref) = match authority {
+        ModelLaneAuthority::ValidatorVerdict => ("validator verdict", Some(authority_ref), None),
+        _ => ("operator approval", None, Some(authority_ref)),
+    };
     let lane = replay.lanes.iter().find(|lane| Some(&lane.lane_id) == stage.lane_id.as_ref())?;
     let (execution_id, stage_id) = (&execution.execution_id, &stage.stage_id);
     Some(NewModelLaneMessage {
@@ -1568,16 +1588,16 @@ fn operator_answer_message(
             ack_for: Some(request.message_id.clone()),
         }),
         kind: ModelLaneMessageKind::Status,
-        payload_ref: input.payload_ref.clone(),
-        payload_sha256: input.payload_sha256.clone(),
+        payload_ref,
+        payload_sha256,
         event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
-        summary: format!("operator approval for routing stage {stage_id}"),
-        authority: ModelLaneAuthority::OperatorDecision,
+        summary: format!("{summary} for routing stage {stage_id}"),
+        authority,
         promotion_decision_id: None,
         promotion_gate_ref: None,
         promotion_receipt_ref: None,
-        validator_verdict_ref: None,
-        operator_decision_ref: Some(stage.authority_ref.clone()?),
+        validator_verdict_ref,
+        operator_decision_ref,
         promoted_artifact_ref: None,
         promoted_artifact_sha256: None,
         promoted_artifact_version: None,
@@ -3673,6 +3693,69 @@ impl OperatorChatLaunchService {
         Ok(Box::pin(store.record_message(answer)).await?.message_id.clone())
     }
 
+    /// The answer of the validator stage that `review` was signed for: stored, missing, or used when the stage has ended
+    /// with it. Stores nothing. The id names the review, so a second review of the same attempt gets its own answer.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn validator_routing_answer(
+        &self,
+        execution_id: &str,
+        stage_id: &str,
+        review: &crate::storage::surreal::resource_authority::InitialValidatorIssuance,
+    ) -> Result<OperatorRoutingAnswer, OperatorChatError> {
+        use super::routing_execution::ModelLaneRoutingStageStateKind as State;
+        let refused = |reason: &str| OperatorChatError::Invalid(format!(
+            "no validator answer is stored for routing stage {stage_id}: {reason}"));
+        let signed = review.signed_stage().ok_or_else(|| refused("its runner has not signed"))?;
+        let store = self.coordinator.routing_execution_store()
+            .ok_or_else(|| refused("authority completion requires a scoped ModelLaneStore"))?;
+        let (execution, replay) = Box::pin(store.transition_snapshot_with_replay(execution_id)).await
+            .map_err(SwarmError::LedgerFailed)?
+            .ok_or_else(|| refused("the execution is unknown"))?;
+        let stage = execution.stages.get(stage_id).ok_or_else(|| refused("the execution has no such stage"))?;
+        let message_id = format!("routing-authority-response:{execution_id}:{stage_id}:{}:{}", stage.attempt,
+            signed.verdict.body.action.action_id);
+        if matches!(stage.state, State::Succeeded | State::Failed)
+            && stage.output_message_ref.as_ref() == Some(&message_id)
+        {
+            return Ok(OperatorRoutingAnswer::Used);
+        }
+        let request = replay.messages.iter()
+            .find(|message| Some(&message.message_id) == stage.authority_request_message_ref.as_ref())
+            .ok_or_else(|| refused("its request is missing"))?;
+        // The completion would refuse all of this too, but only after the answer is stored.
+        if stage.state != State::AwaitingAuthority
+            || !matches!(&signed.acknowledgement.body.purpose,
+                handshake_role_authority::domain::Purpose::StageAcknowledgement(key)
+                    if key.execution_id == execution_id && key.stage_id == stage_id
+                        && key.authority_request_message_ref == request.message_id)
+        {
+            return Err(refused("it does not wait for this review"));
+        }
+        let now = u64::try_from(Utc::now().timestamp_millis()).unwrap_or_default();
+        if stage.lease_expires_at_unix_ms.is_none_or(|ends| ends <= now) {
+            return Err(refused("its lease has ended"));
+        }
+        if replay.messages.iter().any(|message| message.message_id == message_id) {
+            return Ok(OperatorRoutingAnswer::Stored(message_id, execution.revision));
+        }
+        routing_answer_message(message_id, &execution, stage, request, &replay, ModelLaneAuthority::ValidatorVerdict,
+            (signed.answer.artifact_ref.clone(), signed.answer.sha256.to_hex()))
+            .map(|message| OperatorRoutingAnswer::Missing(Box::new(message), execution.revision))
+            .ok_or_else(|| refused("its lane or its authority is missing"))
+    }
+
+    /// Ends the validator stage with the stored answer of `review`: accepted or failed, as the signed report says.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn complete_validator_routing(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        request: OperatorChatRoutingAuthorityRequest,
+        review: Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>,
+    ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
+        self.complete_reviewed_routing_authority(bootstrap, authentication, request, Some(review)).await
+    }
+
     #[cfg(feature = "runtime-full")]
     pub(crate) async fn complete_routing_authority(
         &self,
@@ -3680,6 +3763,18 @@ impl OperatorChatLaunchService {
         authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         request: OperatorChatRoutingAuthorityRequest,
     ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
+        self.complete_reviewed_routing_authority(bootstrap, authentication, request, None).await
+    }
+
+    #[cfg(feature = "runtime-full")]
+    async fn complete_reviewed_routing_authority(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        request: OperatorChatRoutingAuthorityRequest,
+        review: Option<Arc<crate::storage::surreal::resource_authority::InitialValidatorIssuance>>,
+    ) -> Result<ModelLaneRoutingDispatchBatch, OperatorChatError> {
+        let validated = review.is_some();
         if request.execution_id != request.routing_request.execution_id {
             return Err(OperatorChatError::Invalid(
                 "authority execution_id differs from routing request; no mutation performed".into(),
@@ -3692,19 +3787,19 @@ impl OperatorChatLaunchService {
         })?;
         let storage = &bootstrap.surreal;
         // Boxed: large debug state machines stay on the heap (MT-172 r07 diag-stack-01).
-        let capture = Box::pin(storage
-            .capture_routing_authority_transaction(
-                bootstrap,
-                authentication,
-                store,
-                &request.execution_id,
-                &request.stage_id,
-                &request.message_id,
-            ))
-            .await?;
+        let capture = match review {
+            None => Box::pin(storage.capture_routing_authority_transaction(bootstrap, authentication, store,
+                &request.execution_id, &request.stage_id, &request.message_id)).await?,
+            review => Box::pin(storage.capture_reviewed_routing_authority_transaction(bootstrap, authentication, store,
+                &request.execution_id, &request.stage_id, &request.message_id, review)).await?,
+        };
         let continuation = capture.continuation_sources();
         let read = Box::pin(storage.read_owned_routing_authority_capture(capture)).await?;
-        let finalization = Box::pin(storage.finalize_operator_routing_authority_capture(read)).await?;
+        let finalization = if validated {
+            Box::pin(storage.finalize_validator_routing_authority_capture(read)).await?
+        } else {
+            Box::pin(storage.finalize_operator_routing_authority_capture(read)).await?
+        };
         let prepared = storage.prepare_owned_routing_authority_capture(finalization)?;
         let launches = match self.routing_launches_from_canonical_run(
             &request.routing_request,
