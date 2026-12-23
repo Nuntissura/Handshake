@@ -54492,5 +54492,23 @@
       ],
       "limit": "tasks that want the mutex of sessions or generations block their worker threads meanwhile, as at 98efa4d0"
     }
+  },
+  "host_lead_20261223_patches_162_v3_and_161b": {
+    "recorded_at_utc": "2026-12-23T07:29:51.767172+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "162-v3": {
+      "sha256": "79cd2061504986dc788aab829b1d0b6188f4efd3faa2a23c878cd908cc2e9d55",
+      "difference": "texts only, read by the host lead",
+      "open": "af19d44964f4edc04 confirms the texts, a7712e22ec5e7484e the difference"
+    },
+    "161b": {
+      "sha256": "dd4a87cd68a6753e64c0996c8b1e8a350eeaf217368cb9b32b3f7382af41ce94",
+      "what": "page links are selected before any limit, a loss since 98efa4d0",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "a7712e22ec5e7484e"
+      ]
+    },
+    "no_loss": "sections_for and the other limits of 500 in store.rs were the same at 98efa4d0"
   }
 }
