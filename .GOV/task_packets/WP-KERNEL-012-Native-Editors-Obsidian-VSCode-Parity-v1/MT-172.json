@@ -59249,5 +59249,139 @@
     },
     "corrects": "the sentence ordered for jobs.create: doc_id alone counts only when job_inputs is absent",
     "state": "draft, not reviewed"
+  },
+  "host_lead_20261223_release_14_committed": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "head": "ee8461a9b8a6373e816bd339349045c4f1f29922",
+    "tree": "7488bbb3b1b67c9103e4bd099e3826f96b483579",
+    "commits_after_a26f58ef": 112,
+    "checked_by_host_lead": "head, tree, count and clean work tree read",
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "basis": "source reading only",
+    "214": {
+      "sha256": "272abc5afda1ee6f85f2e2ba3d49aadb05a4f4f72d78071cf11bdeab241f0ace",
+      "af19d44964f4edc04": "ACCEPT",
+      "a2539380c15b9591e": "ACCEPT"
+    },
+    "230-v2": {
+      "sha256": "ea4943dc62d272b3d0e3d5d267f080e1b24d00cee543f5faf89d863505303f18",
+      "a7712e22ec5e7484e": "GO",
+      "a37e1919321a7c901": "GO"
+    },
+    "222e-v2": {
+      "sha256": "75a073c0c479d2794b5a1132ccca2472fc58a7ee86c914dcdd2f27eb0d643212",
+      "abdb3223ddf00424f": "ACCEPT",
+      "a672583dc5aa3fd19": "open"
+    },
+    "222f": {
+      "sha256": "97a8883d7b6d8549915c08a13be6710b263515b385c8d170825cc961aa78c52a",
+      "abdb3223ddf00424f": "ACCEPT",
+      "a672583dc5aa3fd19": "open"
+    },
+    "both_reviewers_have_accepted": [
+      "214",
+      "229",
+      "230-v2"
+    ],
+    "not_to_be_used": [
+      "230 cc2e2322, never released"
+    ]
+  },
+  "host_lead_20261223_patch_230_v2": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "schema": "fn::wp012_first_owner_workspace_receipt accepts HUMAN and SYSTEM; AI is left out because an AI needs a readable job and a job is readable only in a workspace that the account already owns, and then no first claim is possible",
+    "limits": [
+      "workspaces created between 456dc63a and this patch by the system or an AI keep the wrong author; the rows do not show which ones, so no repair",
+      "a repeated diagnostics request id with another mark returns the existing workspace and writes nothing, as before",
+      "no test reads the author after a creation with diagnostics"
+    ],
+    "tests_required_green": [
+      "workspace_creation_refuses_a_silent_ai_and_an_empty_name",
+      "every_workspace_of_the_first_owner_keeps_the_kind_of_its_author"
+    ],
+    "tree_after_7488bbb3_229_214": "c989c7600e992f86d18a5a9131526e6191ff1f81"
+  },
+  "host_lead_20261223_patch_214b": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "author": "a3a61f433a76b1283",
+    "sha256": "62ec472b3b84a78a2da8ed011dfffc82b2d477cbe269006e955a5d83d48f4ffe",
+    "decision": "the helper keep_launch_operation_again_for_test in coordinator.rs is accepted: it is compiled for unit tests only and the file is in both path lists",
+    "change_ordered": "214b-v2 also repairs the timing of SessionExpired in the test of 214 (wait for the real expires_at of the issued session plus a margin, not for a time taken before the issue) and adds the negative half: an unreadable, missing or foreign row is no proof that access has ended",
+    "condition_of_214": "met by reading: the routing tests already log out while a session of a routing execution is live and drain it afterwards; the new unit test shows that no routing source is kept",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a672583dc5aa3fd19"
+    ]
+  },
+  "host_lead_20261223_plan_tests_read_part_2": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "by": "ad1ca30f2ac10807d, source reading only",
+    "table_sha256": "1665c2f0fd96447e442cf11e34b6b91b7e88b585fc76ccc3f3a149c24f54aca4",
+    "rows": 396,
+    "nothing_found": 369,
+    "doubtful": 8,
+    "will_stop": 4,
+    "not_judged": 15,
+    "orders": {
+      "model_lane_launch_surreal_tests.rs 2451": "test repair, a672583dc5aa3fd19",
+      "production_factory.rs 6272": "test repair, a672583dc5aa3fd19"
+    },
+    "ac9_lifecycle_1234_and_ac9_policy_559": "stay as they are: files of MT-225, already recorded as not to be cited; no path is added",
+    "warm_agent_package": "the start of wsl.exe without the no-window flag and the wslpath call without a time limit are byte for byte the same file as at 98efa4d0: no loss, open condition of the whole WP (HBR-QUIET), UNASSIGNED"
+  },
+  "host_lead_20261223_deletes_and_ordinary_actions": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "basis": "source reading only",
+    "deletes-that-stop.tsv": "f8eb3dbc7f8e4c6ffd06ea6acfc09224c8c0aaeb951d7874489da32ae0570e9b",
+    "deletes_result": "26 deletes, no new blocking one",
+    "ordinary-actions-compared.tsv": "9f27fab8d54a1496a9c81684da093bb8376d51a88b0008094860b20da141dbdb",
+    "ordinary_result": "43 rows; no further loss found, but the table had missed the lost author kind and is no proof of completeness",
+    "asset_without_bytes": "a file whose stored bytes are gone cannot be imported again and answers 500; 98efa4d0 answered success with a file that could not be opened; limit, UNASSIGNED",
+    "screenshot_route": "POST /kernel/product_screenshot_capture/execute answers 403 to everyone because no profile holds its capability; question D-155-1 of MT-155 is open; goes on the Operator list"
+  },
+  "host_lead_20261223_early_run_cases_reread": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "table": "early-run-cases-reread-v2.tsv",
+    "sha256": "67e484f99155cbe57aaf58963d3dd25272f53fb294a6d6e1d240e3b28f235f6d",
+    "result": "all 59 cases exist and their expectations are right by reading; no new cause for red seen",
+    "tree_read": "74e047c589bcbc288043f186f4c663f6beef6b26",
+    "tree_of_the_run": "the final tree with 214, 222e-v2, 222f, 229, 230-v2, 81 and the pins; changes after 74e047c5 are read again",
+    "correction": "model_lane_authority_recovery_order is no unique index; only the counter prevents a repeated number, and it cannot be refused while its event passes; no repair"
+  },
+  "host_lead_20261223_exceptions_v8": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "file": "validator-exceptions-v8.tsv",
+    "sha256": "f19b7040a4627aee3a90eaff632321e69e03167540f5fb37c9af56173fae97df",
+    "rows": 575,
+    "blockers": 23,
+    "replaces": "v7",
+    "to_correct_in_the_next_version": [
+      "line 62 names the first 230 file; valid is 230-v2",
+      "line 508: 214 has both acceptances"
+    ]
+  },
+  "host_lead_20261223_order_release_15": {
+    "recorded_at_utc": "2026-12-23T09:37:50.429350+00:00",
+    "parent": "ee8461a9b8a6373e816bd339349045c4f1f29922",
+    "order": [
+      "229",
+      "214",
+      "222e-v2",
+      "222f",
+      "230-v2",
+      "214b-v2"
+    ],
+    "trees_replayed_by_host_lead": {
+      "229": "4ccc9b14343f0616d208d111b4afb5ff76065dbf",
+      "214": "c02968fc0dd3d428785acb09637ccbd6d421a419",
+      "222e-v2": "41a6bc768e3f10ddda1f0363150958483d3de9a5",
+      "222f": "f61410245f4bb248a2fb4dc9bf80c15b78f3dd5c",
+      "230-v2": "f02bab38898fee194e53e3928ea4ef938cec2519"
+    },
+    "state": "NOT RELEASED"
   }
 }
