@@ -57274,5 +57274,17 @@
     "decision": "knowledge_crdt_bridge_api_tests.rs is mounted in user_manual_knowledge_surreal_tests, because release 10 changed it and no plan step builds it",
     "author": "a668e1b86ce6575e9",
     "reviewer": "af19d44964f4edc04"
+  },
+  "host_lead_20261223_review_184c_v2": {
+    "recorded_at_utc": "2026-12-23T08:32:28.421369+00:00",
+    "basis": "source reading only",
+    "a672583dc5aa3fd19": "CHANGE: true in every sentence, but a model without prior knowledge cannot get a push accepted with it",
+    "missing": [
+      "how site_id is made",
+      "the format of the state vector",
+      "six required fields of the envelope",
+      "the client id before the first edit"
+    ],
+    "ordered": "184c-v3 from ad1ca30f2ac10807d, texts and if possible a test against the constants"
   }
 }
