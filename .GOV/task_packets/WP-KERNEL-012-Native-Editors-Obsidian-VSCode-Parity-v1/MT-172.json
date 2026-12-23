@@ -53474,5 +53474,58 @@
       "the tests of 143a-v2 with the over-long credential name need their own process and Windows",
       "exit code -1 in the chat test of 156"
     ]
+  },
+  "host_lead_20261223_reviews_fifty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T07:06:38.146862+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "GO": [
+        "152-v2",
+        "143a-v2",
+        "143b-v2",
+        "143c-v2",
+        "152b",
+        "140i-2-v2",
+        "messages of the 28 commits 3899e660..a26f58ef"
+      ]
+    },
+    "abdb3223ddf00424f": {
+      "compile_reading": "140b-v2, 154, 126c-v2, 156: no fault found",
+      "98efa4d0": "a failed artifact write left files, no reader used an artifact without a manifest, and one leftover L3 folder stopped every prune pass of retention.rs; removing them at once is no loss"
+    },
+    "both_reviewers_have_accepted": [
+      "152-v2",
+      "143a-v2",
+      "143b-v2",
+      "143c-v2",
+      "152b"
+    ],
+    "limits": {
+      "140i-2": [
+        "a kill dropped halfway leaves its handle not marked killed and its memory reserved until the process ends",
+        "a VM of a refused start can run on until the next start of the same worktree if the process ends during the rollback"
+      ]
+    }
+  },
+  "host_lead_20261223_model_unload_after_failed_shutdown_steps": {
+    "recorded_at_utc": "2026-12-23T07:06:38.146862+00:00",
+    "found_by": "ad1ca30f2ac10807d and a7712e22ec5e7484e",
+    "basis": "source reading only",
+    "finding": "at 98efa4d0 the model runtime always got its orderly end; today not after a failed enrollment drain or a failed coordinator",
+    "decision": "loss, blocks; ordered in 152c with a limit of its own"
+  },
+  "host_lead_20261223_draft_11_on_61d579de": {
+    "recorded_at_utc": "2026-12-23T07:06:38.146862+00:00",
+    "author": "a668e1b86ce6575e9",
+    "steps": 450,
+    "tests": 2261,
+    "double": 0,
+    "refused": 0,
+    "mounts": [
+      "mounts-3.patch",
+      "mounts-4.patch"
+    ],
+    "estimate_hours": "30, between 15 and 56, without waiting",
+    "rule": "180 s is a reporting threshold, the runner ends no test"
   }
 }
