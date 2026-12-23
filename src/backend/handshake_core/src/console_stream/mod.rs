@@ -215,10 +215,22 @@ pub struct ConsoleRecentSnapshotGate {
 
 #[cfg(feature = "test-utils")]
 impl ConsoleRecentSnapshotGate {
+    /// How long [`Self::wait_until_blocked`] waits before it fails the test.
+    const REACH_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
     pub fn wait_until_blocked(&self) {
-        let mut state = self.inner.state.lock().expect("console gate state");
-        while !state.0 {
-            state = self.inner.changed.wait(state).expect("console gate wait");
+        let state = self.inner.state.lock().expect("console gate state");
+        let (mut state, waited) = self
+            .inner
+            .changed
+            .wait_timeout_while(state, Self::REACH_LIMIT, |state| !state.0)
+            .expect("console gate wait");
+        if waited.timed_out() {
+            // Released first: a route that arrives later would otherwise block its worker thread
+            // for good, and the test runtime waits for that thread when it is dropped.
+            state.1 = true;
+            drop(state);
+            panic!("console recent-snapshot gate: no route reached it within {:?}", Self::REACH_LIMIT);
         }
     }
 
