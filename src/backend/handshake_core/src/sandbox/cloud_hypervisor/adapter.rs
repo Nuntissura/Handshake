@@ -3439,15 +3439,9 @@ enum PrerequisiteState {
 
 fn prerequisite_state(exit_code: i32, stdout: &str) -> PrerequisiteState {
     let has_marker = |marker: &str| stdout.lines().any(|line| line.trim() == marker);
-    let static_ready = [
-        "CH_BIN=1",
-        "CH_KERNEL=1",
-        "CH_INITRAMFS=1",
-        "CH_PGREP=1",
-        "CH_PKILL=1",
-    ]
-    .into_iter()
-    .all(has_marker);
+    let static_ready = ["CH_BIN=1", "CH_KERNEL=1", "CH_INITRAMFS=1"]
+        .into_iter()
+        .all(has_marker);
     if exit_code != 0 || !static_ready {
         PrerequisiteState::Missing
     } else if has_marker("CH_KVM_READ=1") && has_marker("CH_KVM_WRITE=1") {
@@ -3552,7 +3546,7 @@ async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxA
     // 1. wsl.exe + distro registered.
     verify_distro(config).await?;
 
-    // 2. ch binary, kernel, initramfs and tools all exist inside WSL, and 3.
+    // 2. ch binary, kernel and initramfs all exist inside WSL, and 3.
     // /dev/kvm is readable+writable. One WSL call, but one marker per
     // prerequisite: a short-circuit `test` chain cannot name what is missing.
     let availability_timeout_ms = config.boot_timeout_ms();
@@ -3560,8 +3554,6 @@ async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxA
         "if test -x {bin}; then echo CH_BIN=1; else echo CH_BIN=0; fi; \
          if test -f {kernel}; then echo CH_KERNEL=1; else echo CH_KERNEL=0; fi; \
          if test -f {initramfs}; then echo CH_INITRAMFS=1; else echo CH_INITRAMFS=0; fi; \
-         if command -v pgrep >/dev/null 2>&1; then echo CH_PGREP=1; else echo CH_PGREP=0; fi; \
-         if command -v pkill >/dev/null 2>&1; then echo CH_PKILL=1; else echo CH_PKILL=0; fi; \
          if test -r /dev/kvm; then echo CH_KVM_READ=1; else echo CH_KVM_READ=0; fi; \
          if test -w /dev/kvm; then echo CH_KVM_WRITE=1; else echo CH_KVM_WRITE=0; fi; \
          id; ls -ln /dev/kvm 2>&1 || true",
@@ -3599,7 +3591,7 @@ async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxA
             }
             PrerequisiteState::KvmPending | PrerequisiteState::Missing => {
                 return Err(unavailable(format!(
-                    "Cloud Hypervisor prerequisites missing in WSL distro `{}` (ch_bin={}, kernel={}, initramfs={}, /dev/kvm rw, pgrep, pkill; paths follow {SANDBOX_ROOT_ENV} or HANDSHAKE_CH_*): attempts={attempts}, elapsed_ms={elapsed_ms}, exit_code={}, stdout={probe_stdout:?}, stderr={}",
+                    "Cloud Hypervisor prerequisites missing in WSL distro `{}` (ch_bin={}, kernel={}, initramfs={}, /dev/kvm rw; paths follow {SANDBOX_ROOT_ENV} or HANDSHAKE_CH_*): attempts={attempts}, elapsed_ms={elapsed_ms}, exit_code={}, stdout={probe_stdout:?}, stderr={}",
                     config.distro(),
                     config.ch_bin(),
                     config.kernel(),
@@ -7981,7 +7973,7 @@ done
 
     #[test]
     fn only_a_late_kvm_device_is_asked_for_again() {
-        const ALL: &str = "CH_BIN=1\nCH_KERNEL=1\nCH_INITRAMFS=1\nCH_PGREP=1\nCH_PKILL=1\n\
+        const ALL: &str = "CH_BIN=1\nCH_KERNEL=1\nCH_INITRAMFS=1\n\
                            CH_KVM_READ=1\nCH_KVM_WRITE=1\nuid=1000\n";
         assert_eq!(prerequisite_state(0, ALL), PrerequisiteState::Ready);
         for late in ["CH_KVM_READ", "CH_KVM_WRITE"] {
@@ -7989,13 +7981,7 @@ done
             assert_eq!(prerequisite_state(0, &probe), PrerequisiteState::KvmPending);
             assert_eq!(prerequisite_state(1, &probe), PrerequisiteState::Missing);
         }
-        for artifact in [
-            "CH_BIN",
-            "CH_KERNEL",
-            "CH_INITRAMFS",
-            "CH_PGREP",
-            "CH_PKILL",
-        ] {
+        for artifact in ["CH_BIN", "CH_KERNEL", "CH_INITRAMFS"] {
             let missing = ALL.replace(&format!("{artifact}=1"), &format!("{artifact}=0"));
             let both = missing.replace("CH_KVM_READ=1", "CH_KVM_READ=0");
             for probe in [missing, both] {

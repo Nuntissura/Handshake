@@ -421,8 +421,7 @@ impl SandboxAdapter for GvisorAdapter {
                 process_id: handle.id,
             });
         }
-        let pattern = process_match_pattern(&handle.sandbox_internal_id);
-        let script = restart_cleanup_script(&pattern);
+        let script = restart_cleanup_script(&handle.sandbox_internal_id);
         let output = run_host_command(
             self.config.wsl_exe(),
             &[
@@ -536,13 +535,6 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// `pgrep -f`/`pkill -f` pattern that matches the literal durable token without
-/// matching the cleanup command's own argv (which contains the bracket form).
-fn process_match_pattern(value: &str) -> String {
-    debug_assert!(is_valid_durable_sandbox_id(value));
-    format!("[h]{}", escape_posix_ere_literal(&value[1..]))
-}
-
 fn is_valid_durable_sandbox_id(value: &str) -> bool {
     value.strip_prefix("hsk-gvisor-").is_some_and(|suffix| {
         suffix.len() == 32
@@ -552,36 +544,72 @@ fn is_valid_durable_sandbox_id(value: &str) -> bool {
     })
 }
 
-fn escape_posix_ere_literal(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        if matches!(
-            character,
-            '.' | '[' | ']' | '\\' | '*' | '^' | '$' | '+' | '?' | '{' | '}' | '|' | '(' | ')'
-        ) {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    escaped
-}
-
-fn restart_cleanup_script(pattern: &str) -> String {
-    let quoted = shell_quote(pattern);
+/// Ends what an earlier boot left of one sandbox. The programs are found through
+/// `/proc`, so the host needs no `pgrep` or `pkill`.
+///
+/// A program is ours only when its arguments hold `do sh -c` followed by the
+/// marker that [`GvisorAdapter::exec_args`] writes for exactly this id; that is
+/// checked again directly before the signal. Any other program that names the id
+/// is left alone, but the sandbox is then not reported as gone (exit 78).
+///
+/// The script holds the id only in two pieces, so it never finds itself or a
+/// second clean-up of the same sandbox.
+fn restart_cleanup_script(sandbox_id: &str) -> String {
+    debug_assert!(is_valid_durable_sandbox_id(sandbox_id));
+    let (head, tail) = sandbox_id.split_at(sandbox_id.len().min(4));
     format!(
-        "command -v pgrep >/dev/null 2>&1 || exit 74; \
-         command -v pkill >/dev/null 2>&1 || exit 75; \
-         pgrep -f -- {quoted} >/dev/null 2>&1; probe_rc=$?; \
-         if [ \"$probe_rc\" -eq 0 ]; then \
-           pkill -KILL -f -- {quoted} >/dev/null 2>&1 || true; \
-           pgrep -f -- {quoted} >/dev/null 2>&1; verify_rc=$?; \
-           if [ \"$verify_rc\" -eq 0 ]; then exit 73; \
-           elif [ \"$verify_rc\" -eq 1 ]; then echo HSK_RESTART_TERMINATED; \
-           else exit 76; fi; \
-         elif [ \"$probe_rc\" -eq 1 ]; then echo HSK_RESTART_ABSENT; \
-         else exit 77; fi"
+        "id={head}''{tail}; {RESTART_CLEANUP_SEARCH}\
+         search; found=$ours; \
+         for pid in $ours; do \
+           if is_ours \"$pid\"; then kill -KILL \"$pid\" 2>/dev/null || true; fi; \
+         done; \
+         left=20; \
+         while [ \"$left\" -gt 0 ]; do \
+           alive=0; for pid in $ours $others; do if names_id \"$pid\"; then alive=1; fi; done; \
+           [ \"$alive\" -eq 1 ] || break; \
+           left=$((left-1)); sleep 0.1; \
+         done; \
+         search; \
+         if [ -n \"$ours\" ]; then echo \"still running:$ours\" >&2; exit 73; fi; \
+         if [ -n \"$others\" ]; then \
+           echo \"not started by this adapter, but naming the sandbox:$others\" >&2; exit 78; \
+         fi; \
+         if [ -n \"$found\" ]; then echo HSK_RESTART_TERMINATED; else echo HSK_RESTART_ABSENT; fi"
     )
 }
+
+/// Shell functions of [`restart_cleanup_script`]; they expect `id`. `args` holds
+/// one argument per line. The script first has to find itself: without a usable
+/// `/proc` or `tr` every program would look absent.
+const RESTART_CLEANUP_SEARCH: &str = "\
+    nl=$(printf '\\nx'); nl=${nl%x}; \
+    read_args() { args=$(tr '\\n\\000' ' \\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
+    names_id() { \
+      if ! read_args \"$1\" && ! read_args \"$1\"; then \
+        [ -r \"/proc/$1/cmdline\" ] || return 1; \
+        echo \"process $1 cannot be read\" >&2; exit 76; \
+      fi; \
+      case \"$args\" in *\"$id\"*) return 0;; esac; \
+      return 1; \
+    }; \
+    is_ours() { \
+      names_id \"$1\" || return 1; \
+      case \"$nl$args\" in \
+        *\"${nl}do${nl}sh${nl}-c${nl}HSK_SANDBOX_ID=$id; export HSK_SANDBOX_ID;\"*) return 0;; \
+      esac; \
+      return 1; \
+    }; \
+    search() { \
+      ours=''; others=''; \
+      for proc in /proc/[0-9]*; do \
+        pid=${proc#/proc/}; names_id \"$pid\" || continue; \
+        if is_ours \"$pid\"; then ours=\"$ours $pid\"; else others=\"$others $pid\"; fi; \
+      done; \
+    }; \
+    read_args \"$$\"; \
+    case \"$args\" in *HSK_RESTART_ABSENT*) ;; \
+      *) echo 'the running programs cannot be read from /proc' >&2; exit 74;; \
+    esac; ";
 
 async fn verify_available(config: &GvisorConfig) -> Result<(), SandboxAdapterError> {
     // 1. wsl.exe + distro registered.
@@ -624,10 +652,7 @@ async fn verify_available(config: &GvisorConfig) -> Result<(), SandboxAdapterErr
             "-e".to_string(),
             "sh".to_string(),
             "-c".to_string(),
-            format!(
-                "test -x '{}' && command -v pgrep >/dev/null 2>&1 && command -v pkill >/dev/null 2>&1 && echo RUNSC_PRESENT",
-                config.runsc_bin()
-            ),
+            format!("test -x '{}' && echo RUNSC_PRESENT", config.runsc_bin()),
         ],
         None,
         Some(PROBE_TIMEOUT_MS),
@@ -639,7 +664,7 @@ async fn verify_available(config: &GvisorConfig) -> Result<(), SandboxAdapterErr
         || !String::from_utf8_lossy(&bin_probe.stdout).contains("RUNSC_PRESENT")
     {
         return Err(unavailable(format!(
-            "runsc, pgrep, or pkill unavailable in WSL distro `{}` (runsc path `{}`): {}",
+            "runsc unavailable in WSL distro `{}` (runsc path `{}`): {}",
             config.distro(),
             config.runsc_bin(),
             bin_probe.stderr_text()
@@ -907,16 +932,45 @@ mod tests {
             args.last().unwrap(),
             "HSK_SANDBOX_ID=hsk-gvisor-0123456789abcdef0123456789abcdef; export HSK_SANDBOX_ID; echo hi"
         );
-        assert_eq!(
-            process_match_pattern(sandbox_id),
-            "[h]sk-gvisor-0123456789abcdef0123456789abcdef"
+        // The clean-up looks for exactly the arguments that are written here.
+        let tail = args[args.len() - 4..].join("${nl}");
+        let marker = tail.replace(sandbox_id, "$id").replace(" echo hi", "");
+        assert!(restart_cleanup_script(sandbox_id).contains(&format!("*\"${{nl}}{marker}\"*)")));
+    }
+
+    #[test]
+    fn restart_cleanup_signals_only_a_program_whose_arguments_it_just_checked() {
+        let sandbox_id = "hsk-gvisor-0123456789abcdef0123456789abcdef";
+        let script = restart_cleanup_script(sandbox_id);
+        assert!(!script.contains('\n'), "the script is one argv element");
+        // The id is whole for the shell, but not in the arguments of the script itself.
+        assert!(script.starts_with("id=hsk-''gvisor-0123456789abcdef0123456789abcdef; "));
+        assert!(
+            !script.contains(sandbox_id),
+            "the clean-up would find itself"
         );
-        let cleanup = restart_cleanup_script(&process_match_pattern(sandbox_id));
-        assert!(cleanup.contains("command -v pgrep"));
-        assert!(cleanup.contains("command -v pkill"));
-        assert!(cleanup.contains("probe_rc"));
-        assert!(cleanup.contains("verify_rc"));
-        assert!(cleanup.contains("elif [ \"$probe_rc\" -eq 1 ]"));
+        for tool in ["pgrep", "pkill", "killall", "pidof"] {
+            assert!(
+                !script.contains(tool),
+                "never search or signal by pattern: {tool}"
+            );
+        }
+        assert_eq!(script.matches("kill ").count(), 1);
+        assert!(script.contains("if is_ours \"$pid\"; then kill -KILL \"$pid\""));
+
+        let at = |text: &str| {
+            script
+                .rfind(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        // Without a readable /proc nothing is searched, signalled or reported as gone.
+        assert!(at("read_args \"$$\"") < at("exit 74"));
+        assert!(at("exit 74") < script.find("search; found=").expect("first search"));
+        // The end is read anew after the signal, and an unknown program is no absence.
+        assert!(at("kill -KILL") < at("search; if [ -n \"$ours\" ]"));
+        assert!(at("search; if [ -n \"$ours\" ]") < at("exit 73"));
+        assert!(at("exit 73") < at("exit 78"));
+        assert!(at("exit 78") < at("echo HSK_RESTART_TERMINATED"));
     }
 
     #[test]
@@ -934,17 +988,9 @@ mod tests {
         ] {
             assert!(
                 !is_valid_durable_sandbox_id(invalid),
-                "invalid durable id must be rejected before invoking pgrep/pkill: {invalid:?}"
+                "invalid durable id must be rejected before any search: {invalid:?}"
             );
         }
-    }
-
-    #[test]
-    fn posix_ere_literal_escaping_covers_process_match_metacharacters() {
-        assert_eq!(
-            escape_posix_ere_literal("a.*[b](c){2}+?$^|\\z"),
-            "a\\.\\*\\[b\\]\\(c\\)\\{2\\}\\+\\?\\$\\^\\|\\\\z"
-        );
     }
 
     #[test]
