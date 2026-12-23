@@ -15,8 +15,9 @@ use crate::process_ledger::{
 
 use super::{
     AdapterCapabilities, AttachedNetworkMode, AttachedProcessSpec, AttachedSandboxProcess,
-    AttachedStdioContract, BindMode, Command, ExecResult, NetPolicy, OwnedAttachedSpawnError,
-    ProcessHandle, ProcessSpec, ProcessStatus, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
+    AttachedStdioContract, BindMode, Command, DetachedProcessIdentity, ExecResult, NetPolicy,
+    OwnedAttachedSpawnError, ProcessHandle, ProcessSpec, ProcessStatus, SandboxAdapter,
+    SandboxAdapterError, Signal, SnapshotRef,
 };
 
 #[derive(Clone)]
@@ -136,6 +137,33 @@ impl LedgerDecorator {
                 reason: format!("process ledger STOP write failed: {error}"),
             })
     }
+
+    /// Records the STOP of a process that the adapter reports as ended.
+    fn record_end(
+        &self,
+        handle: &ProcessHandle,
+        status: &ProcessStatus,
+    ) -> Result<(), SandboxAdapterError> {
+        match status {
+            ProcessStatus::Exited { code } => {
+                self.record_stop_once(handle, Some(*code), "status:exited")?;
+            }
+            ProcessStatus::Killed { by_signal } => {
+                self.record_stop_once(
+                    handle,
+                    None,
+                    format!("status:killed:{}", signal_name(*by_signal)),
+                )?;
+            }
+            ProcessStatus::Ended => {
+                self.record_stop_once(handle, None, "status:ended")?;
+            }
+            ProcessStatus::Running
+            | ProcessStatus::Orphaned
+            | ProcessStatus::FailedToStart { .. } => {}
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -248,23 +276,28 @@ impl SandboxAdapter for LedgerDecorator {
 
     async fn status(&self, handle: &ProcessHandle) -> Result<ProcessStatus, SandboxAdapterError> {
         let status = self.inner.status(handle).await?;
-        match status {
-            ProcessStatus::Exited { code } => {
-                self.record_stop_once(handle, Some(code), "status:exited")?;
-            }
-            ProcessStatus::Killed { by_signal } => {
-                self.record_stop_once(
-                    handle,
-                    None,
-                    format!("status:killed:{}", signal_name(by_signal)),
-                )?;
-            }
-            ProcessStatus::Ended => {
-                self.record_stop_once(handle, None, "status:ended")?;
-            }
-            ProcessStatus::Running
-            | ProcessStatus::Orphaned
-            | ProcessStatus::FailedToStart { .. } => {}
+        self.record_end(handle, &status)?;
+        Ok(status)
+    }
+
+    /// Only the wrapped adapter can answer for a process of an earlier backend. This
+    /// decorator records the end of its own processes alone: a STOP for a process
+    /// whose START it never saw would be a row without an owner.
+    async fn detached_status(
+        &self,
+        identity: &DetachedProcessIdentity,
+    ) -> Result<ProcessStatus, SandboxAdapterError> {
+        let status = self.inner.detached_status(identity).await?;
+        let started_here = self
+            .starts
+            .lock()
+            .map_err(|error| SandboxAdapterError::AdapterUnavailable {
+                adapter_id: identity.handle.adapter_id.clone(),
+                reason: format!("ledger decorator state poisoned: {error}"),
+            })?
+            .contains_key(&identity.handle.id);
+        if started_here {
+            self.record_end(&identity.handle, &status)?;
         }
         Ok(status)
     }
@@ -347,7 +380,9 @@ fn capabilities_snapshot(capabilities: &AdapterCapabilities) -> serde_json::Valu
 mod tests {
     use std::sync::Mutex;
 
-    use crate::process_ledger::{LedgerBatcherConfig, NoopOverflowSink};
+    use crate::process_ledger::{
+        LedgerBatcherConfig, LedgerEvent, NoopOverflowSink, ProcessLedgerError, ProcessLedgerStore,
+    };
 
     use super::*;
     use crate::sandbox::{
@@ -442,6 +477,14 @@ mod tests {
             Err(self.unavailable())
         }
 
+        /// Unlike `status`, this also knows a process of an earlier backend.
+        async fn detached_status(
+            &self,
+            _identity: &DetachedProcessIdentity,
+        ) -> Result<ProcessStatus, SandboxAdapterError> {
+            Ok(ProcessStatus::Ended)
+        }
+
         async fn exit_code(
             &self,
             _handle: &ProcessHandle,
@@ -508,6 +551,66 @@ mod tests {
                 PathBuf::from("/guest/output.txt"),
                 PathBuf::from("fixtures/output.txt")
             )]
+        );
+    }
+
+    #[derive(Default)]
+    struct StoredEvents(Mutex<Vec<LedgerEvent>>);
+
+    #[async_trait]
+    impl ProcessLedgerStore for StoredEvents {
+        async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+            self.0.lock().expect("stored events").extend(events);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn detached_status_asks_the_adapter_and_records_only_own_processes() {
+        let (batcher, drain) = LedgerBatcher::manual_for_tests(
+            LedgerBatcherConfig::default(),
+            Arc::new(NoopOverflowSink),
+        )
+        .expect("manual ledger batcher");
+        let adapter = LedgerDecorator::new(Arc::new(RecordingCopyAdapter::default()), batcher);
+        let identity = |label: &str| {
+            let handle = ProcessHandle::new(AdapterId::new("copy-capable"), None, label);
+            DetachedProcessIdentity {
+                process_uuid: handle.id,
+                handle,
+                executable_sha256: None,
+                os_creation_time_100ns: None,
+            }
+        };
+        let earlier = identity("earlier-backend");
+        let own = identity("own-process");
+        adapter.starts.lock().expect("starts").insert(
+            own.handle.id,
+            ProcessStart::new(ProcessEngineKind::SandboxContainer, "KERNEL_BUILDER", None)
+                .with_process_uuid(own.handle.id),
+        );
+
+        for identity in [&earlier, &own, &own] {
+            assert!(adapter.status(&identity.handle).await.is_err());
+            assert_eq!(
+                adapter
+                    .detached_status(identity)
+                    .await
+                    .expect("the adapter answers"),
+                ProcessStatus::Ended
+            );
+        }
+
+        let store = Arc::new(StoredEvents::default());
+        drain
+            .drain_available_to(store.clone())
+            .await
+            .expect("drain the ledger");
+        let events = store.0.lock().expect("stored events");
+        assert!(
+            matches!(events.as_slice(), [LedgerEvent::Stop(stop)]
+                if stop.process_uuid == own.handle.id),
+            "one STOP, for the own process: {events:?}"
         );
     }
 }

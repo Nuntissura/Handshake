@@ -7550,7 +7550,10 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  scope (`owner_account_id`, `actor_principal_id`, `authenticated_session_id`, \
                  `access_space_id`, and `workspace_id`) plus `worktree_id` to the adapter handle, \
                  snapshot, lifecycle state, and generation in embedded SurrealDB. Reads and mutations \
-                 re-check the same scope.\n\
+                 re-check the same scope. One exception: after a new login the same person, in \
+                 the same access space and workspace, may start a new VM for the worktree or \
+                 restore their own snapshot, but only once the end of the earlier VM is proven. \
+                 Without that proof the request is refused.\n\
                  - Launch path: `ModelLaneStore -> SwarmCoordinator -> \
                  ProductionModelSessionFactory -> WorktreeVmRegistry -> \
                  CloudHypervisorAdapter -> hsk-warm-agent -> llama-server`. The worktree never \
