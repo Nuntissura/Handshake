@@ -116,6 +116,8 @@ pub(crate) use model_lane::{install_message_admission_tamper, message_admission_
 pub use model_lane::{reconcile_model_lane_schema_registry_for_test, refresh_model_lane_derived_inputs_for_test};
 #[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+pub(crate) use model_lane::fill_run_summary as fill_run_summary_for_test;
 pub(crate) use model_lane::{
     bootstrap_model_lane_schema, database_json_sha256, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
     RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
@@ -171,7 +173,7 @@ pub async fn bootstrap_production_schemas(
     storage: &SurrealStorage,
 ) -> Result<SchemaBootstrapReport, SurrealStorageError> {
     static COMPOSITION_MUTEX: Mutex<()> = Mutex::const_new(());
-    schema::bounded_bootstrap(schema::BOOTSTRAP_WATCHDOG, async {
+    let report = schema::bounded_bootstrap(schema::BOOTSTRAP_WATCHDOG, async {
         let _composition_guard = COMPOSITION_MUTEX.lock().await;
         let report = schema::bootstrap_schema(storage).await?;
         if schema::is_production_report(&report) {
@@ -181,7 +183,22 @@ pub async fn bootstrap_production_schemas(
         schema::begin_production_schema(storage).await?;
         install_production_module_schemas(storage).await?;
         schema::finish_production_schema(storage, report.outcome).await
-    }).await
+    }).await?;
+    fill_run_summary(storage).await;
+    Ok(report)
+}
+
+/// Completes the list of earlier runs. The product also starts without it; then `run_summary_filled` stays false and a
+/// route that reads the list must say so.
+async fn fill_run_summary(storage: &SurrealStorage) {
+    const LIMIT: Duration = Duration::from_secs(120);
+    let filled = tokio::time::timeout(LIMIT, model_lane::fill_run_summary(storage)).await;
+    match &filled {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => tracing::error!(%error, "the list of earlier runs is not complete"),
+        Err(_) => tracing::error!("the list of earlier runs was not completed in time"),
+    }
+    storage.inner.run_summary_filled.store(matches!(filled, Ok(Ok(_))), Ordering::Release);
 }
 
 // One ordered installation body for production and the existing direct Mem proof.
@@ -3047,6 +3064,7 @@ struct SurrealStorageInner {
     recovery_run_gate: keyed_lock::KeyedLockRegistry,
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
     watcher_admission_configured: AtomicBool,
+    run_summary_filled: AtomicBool,
     watcher_admission_bootstrap_failure: StdMutex<Option<WatcherAdmissionBootstrapFailure>>,
     watcher_admissions: StdMutex<BTreeMap<uuid::Uuid, WatcherAdmissionEntry>>,
     resource_access_lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry,
@@ -3762,6 +3780,7 @@ impl SurrealStorage {
                 watcher_admission_credentials: load_watcher_admission_credentials_from_environment().ok().map(Arc::new),
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
                 watcher_admission_configured: AtomicBool::new(false),
+                run_summary_filled: AtomicBool::new(false),
                 watcher_admission_bootstrap_failure: StdMutex::new(None),
                 resource_access_lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry::new(),
                 config,

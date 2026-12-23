@@ -23970,4 +23970,103 @@ mod ended_lane_write_tests {
         case.claim(&live, "claim-live").await.expect("the document is still free for a running lane");
         case.close().await;
     }
+
+    /// The state of each lane in the list of earlier runs.
+    async fn listed(case: &Case) -> std::collections::BTreeMap<String, String> {
+        let text = |row: &ProjectedRow, field: &str| row.values[field].as_str().expect("a text").to_owned();
+        table_rows(&case.fixture.storage, "model_lane_run_summary").await.iter()
+            .filter(|row| row.values["record_kind"] == "lane")
+            .map(|row| (text(row, "aggregate_id"), text(row, "state")))
+            .collect()
+    }
+
+    async fn as_root(case: &Case, statement: &str, bindings: surrealdb::types::Object) -> surrealdb::IndexedResults {
+        case.fixture.storage.test_admin_query_bound(statement.to_owned(), bindings).await.expect("a statement of the test")
+    }
+
+    #[tokio::test]
+    async fn the_list_of_earlier_runs_follows_each_lane_and_is_completed_at_the_start() {
+        use crate::storage::surreal::fill_run_summary_for_test as fill;
+        use surrealdb::types::Object;
+        let case = Case::open("run-summary").await;
+        let storage = &case.fixture.storage;
+        let first = case.posture.lane_id.clone();
+        case.launch("lane-worker").await;
+        assert_eq!(listed(&case).await[&first], "open");
+        case.create
+            .run(case.store.record_lane_terminal_status("lane-worker", ModelLaneStatus::Failed, "the worker stopped"))
+            .await
+            .expect("a lane still ends while the event writes the list");
+        assert_eq!(listed(&case).await["lane-worker"], "ended");
+
+        // The step at the start writes the rows of an older store as the event does, and nothing the second time.
+        let written = table_rows(storage, "model_lane_run_summary").await;
+        as_root(&case, "DELETE model_lane_run_summary;", Object::new()).await;
+        assert_eq!(fill(storage).await.expect("complete an empty list"), written.len());
+        assert_eq!(table_rows(storage, "model_lane_run_summary").await, written);
+        assert_eq!(fill(storage).await.expect("a complete list"), 0);
+
+        as_root(&case, "DELETE model_lane_authority WHERE aggregate_id = 'lane-worker';", Object::new()).await;
+        assert!(!listed(&case).await.contains_key("lane-worker"), "the row goes with its lane");
+        as_root(&case, "OPTION IMPORT; DELETE model_lane_authority WHERE record_kind = 'lane';", Object::new()).await;
+        assert_eq!(fill(storage).await.expect("drop the row without a lane"), 1);
+        assert!(listed(&case).await.is_empty());
+        case.close().await;
+    }
+
+    /// An import writes a row without its event, so the test can store records that no writer of the product stores.
+    #[tokio::test]
+    async fn the_step_at_the_start_reads_each_record_as_the_event_does() {
+        use crate::storage::surreal::fill_run_summary_for_test as fill;
+        use surrealdb::types::Object;
+        let case = Case::open("run-summary-records").await;
+        let storage = &case.fixture.storage;
+        let lane = case.posture.lane_id.clone();
+        let sound: Value = serde_json::from_str(&case.lane_row(&lane).await.record_json).expect("a stored lane");
+        let with = |field: &str, value: &str| {
+            let mut record = sound.clone();
+            record[field] = json!(value);
+            record.to_string()
+        };
+        let mark = json!({ "closed_by": { "by": "session_clean_up", "cause": "end_not_recorded", "exit_code": null,
+            "stop_reason": "other", "stopped_at": "2026-12-23T12:00:00Z" } });
+        let process = with("process_ownership_ref", "process-ledger://0190f5fe-7c00-7a00-8000-0000000000aa");
+        for (record, marked, state) in [
+            (with("status", "reclaimable"), false, "open"),
+            (process, false, "open"),
+            (with("kind", "human_operator"), false, "person"),
+            (with("status", "cancelled"), false, "ended"),
+            (with("status", "unknown"), false, "damaged"),
+            ("[]".to_owned(), false, "damaged"),
+            (with("status", "failed"), true, "closed_by_clean_up"),
+            ("x".to_owned(), true, "damaged"),
+        ] {
+            let mut bindings = Object::new();
+            bindings.insert("lane", lane.clone());
+            bindings.insert("record", record.clone());
+            bindings.insert("payload", mark.to_string());
+            as_root(&case, "OPTION IMPORT; UPDATE model_lane_authority SET record_json = $record, event_seq = event_seq + 1
+                WHERE record_kind = 'lane' AND aggregate_id = $lane;", bindings.clone()).await;
+            if marked {
+                as_root(&case, "OPTION IMPORT; UPDATE kernel_event_ledger SET event_type = 'MODEL_LANE_AUTHORITY_REPLACED',
+                    authority_session_id = NONE, authority_resource_id = NONE, authority_grant_id = NONE, authority_action = NONE,
+                    authority_capability_id = NONE, payload.event_payload_json = $payload
+                    WHERE aggregate_type = 'lane' AND aggregate_id = $lane;", bindings.clone()).await;
+            }
+            assert_eq!(fill(storage).await.expect("a record of any kind does not stop the step"), 1, "{record}");
+            assert_eq!(listed(&case).await[&lane], state, "{record}");
+            assert_eq!(fill(storage).await.expect("a complete list"), 0, "{record}");
+            if record == "x" {
+                continue; // The function of the event is never called for a text that is no JSON.
+            }
+            let same: Option<bool> = as_root(&case, "LET $row = (SELECT * FROM model_lane_authority WHERE record_kind = 'lane' AND aggregate_id = $lane)[0];
+                LET $kept = (SELECT * FROM model_lane_run_summary WHERE record_kind = 'lane' AND aggregate_id = $lane)[0];
+                LET $made = fn::wp012_run_summary($row, true);
+                RETURN $kept.state = $made.state AND $kept.process_uuid = $made.process_uuid
+                    AND $kept.shown = object::from_entries(array::filter(object::entries($made.shown), |$entry| $entry[1] != NONE));", bindings)
+                .await.take(3).expect("the answer of the comparison");
+            assert_eq!(same, Some(true), "{record}");
+        }
+        case.close().await;
+    }
 }

@@ -4641,6 +4641,185 @@ pub(super) async fn verify_schema_receipt(
     Ok(())
 }
 
+#[derive(SurrealValue)]
+struct RunSummarySource {
+    key: String,
+    event_seq: i64,
+}
+
+#[derive(SurrealValue)]
+struct StoredRunSummary {
+    key: String,
+    event_seq: i64,
+    state: String,
+}
+
+/// A record of `model_lane_authority` and what its receipt says about an end that the clean-up wrote.
+#[derive(SurrealValue)]
+struct RunSummaryRecord {
+    record_kind: String,
+    aggregate_id: String,
+    run_id: String,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+    event_seq: i64,
+    created_at: DateTime<Utc>,
+    record_json: String,
+    event_type: Option<String>,
+    event_created_at: Option<DateTime<Utc>>,
+    event_payload_json: Option<String>,
+    without_right: bool,
+}
+
+struct RunSummary {
+    state: String,
+    process_uuid: Option<String>,
+    shown: surrealdb::types::Object,
+}
+
+fn shown_fields(from: &Value, names: &[&str]) -> surrealdb::types::Object {
+    let mut shown = surrealdb::types::Object::new();
+    for name in names {
+        if let Some(value) = from.get(name) {
+            shown.insert(*name, value.clone());
+        }
+    }
+    shown
+}
+
+impl RunSummaryRecord {
+    /// What `fn::wp012_run_summary` makes of a record, or `None` for a record that cannot be read.
+    fn summary(&self) -> Option<RunSummary> {
+        let whole = |state: &str, shown| RunSummary { state: state.to_owned(), process_uuid: None, shown };
+        if !matches!(self.record_kind.as_str(), "run" | "lane") {
+            return Some(whole(&self.record_kind, surrealdb::types::Object::new()));
+        }
+        let body = serde_json::from_str::<Value>(&self.record_json).ok().filter(Value::is_object)?;
+        if self.record_kind == "run" {
+            return Some(whole("run", shown_fields(&body, &["work_packet_id", "micro_task_id"])));
+        }
+        let text = |name: &str| body.get(name).and_then(Value::as_str);
+        if text("kind") == Some("human_operator") {
+            return Some(whole("person", surrealdb::types::Object::new()));
+        }
+        let mark = self.clean_up_mark();
+        let state = match text("status")? {
+            "planned" | "ready" | "running" | "waiting" | "reclaimable" => "open",
+            "failed" | "completed" | "cancelled" if mark.is_some() => "closed_by_clean_up",
+            "failed" | "completed" | "cancelled" => "ended",
+            _ => return None,
+        };
+        let mut shown = shown_fields(&body, &["kind", "provider_kind", "model_id", "status", "recovery_state",
+            "failstate_code", "reason_ref", "recovery_hint_ref"]);
+        if let Some(mark) = mark.filter(|_| state == "closed_by_clean_up") {
+            let mut closed = shown_fields(&mark, &["stopped_at", "cause", "stop_reason", "exit_code"]);
+            closed.insert("at", self.event_created_at);
+            shown.insert("closed", closed);
+        }
+        let process_uuid = text("process_ownership_ref")
+            .and_then(|reference| reference.strip_prefix("process-ledger://"))
+            .filter(|id| uuid::Uuid::try_parse(id).is_ok_and(|uuid| uuid.hyphenated().to_string() == **id))
+            .map(str::to_owned);
+        Some(RunSummary { state: state.to_owned(), process_uuid, shown })
+    }
+
+    fn clean_up_mark(&self) -> Option<Value> {
+        if self.event_type.as_deref() != Some("MODEL_LANE_AUTHORITY_REPLACED") || !self.without_right {
+            return None;
+        }
+        let payload = serde_json::from_str::<Value>(self.event_payload_json.as_deref()?).ok()?;
+        payload.get("closed_by").filter(|mark| mark.get("by").and_then(Value::as_str) == Some("session_clean_up")).cloned()
+    }
+
+    /// The row that the event `wp012_run_summary_follow` writes for this record.
+    fn into_row(self, summary: RunSummary) -> surrealdb::types::Object {
+        let run_key = sha256_hex([
+            self.owner_account_id.as_str(), &self.actor_principal_id, &self.authenticated_session_id,
+            &self.access_space_id, &self.workspace_id, &self.run_id,
+        ].join("\u{1f}").as_bytes());
+        let mut row = surrealdb::types::Object::new();
+        row.insert("record_kind", self.record_kind);
+        row.insert("aggregate_id", self.aggregate_id);
+        row.insert("owner_account_id", self.owner_account_id);
+        row.insert("actor_principal_id", self.actor_principal_id);
+        row.insert("access_space_id", self.access_space_id);
+        row.insert("workspace_id", self.workspace_id);
+        row.insert("earlier_session_id", self.authenticated_session_id);
+        row.insert("process_uuid", summary.process_uuid);
+        row.insert("run_key", run_key);
+        row.insert("state", summary.state);
+        row.insert("event_seq", self.event_seq);
+        row.insert("created_at", self.created_at);
+        row.insert("shown", summary.shown);
+        row
+    }
+}
+
+/// Completes `model_lane_run_summary`. An event on `model_lane_authority` keeps that table right; this step adds what the
+/// event never saw, as in a store of an older revision or after an import. It runs at each start, before the product
+/// serves, and writes nothing when nothing is missing. The records are parsed here and not in the database, so that a
+/// damaged one cannot stop the step. It changes no record. The answer is the number of rows that it wrote or removed.
+pub(crate) async fn fill_run_summary(storage: &SurrealStorage) -> Result<usize, SurrealStorageError> {
+    storage
+        .with_admin_operation(|database| Box::pin(async move {
+            let mut response = database.query(
+                "SELECT record::id(id) AS key, event_seq FROM model_lane_authority
+                     WHERE record_kind IN ['run', 'lane', 'recovery_checkpoint'];
+                 SELECT record::id(id) AS key, event_seq, state FROM model_lane_run_summary;",
+            ).await?;
+            let sources: Vec<RunSummarySource> = response.take(0)?;
+            let stored: Vec<StoredRunSummary> = response.take(1)?;
+            let mut stored = stored.into_iter().map(|row| (row.key, (row.event_seq, row.state))).collect::<BTreeMap<_, _>>();
+            let mut changed = 0;
+            for source in sources {
+                let current = stored.remove(&source.key).filter(|(event_seq, _)| *event_seq == source.event_seq);
+                // The event also calls a sound record damaged when its write derived no navigation input.
+                if current.as_ref().is_some_and(|(_, state)| state != "damaged") {
+                    continue;
+                }
+                let mut bindings = surrealdb::types::Object::new();
+                bindings.insert("key", source.key.clone());
+                let mut response = database.query_bound(
+                    "SELECT record_kind, aggregate_id, run_id, owner_account_id, actor_principal_id, authenticated_session_id,
+                        access_space_id, workspace_id, event_seq, created_at, record_json,
+                        event_ledger_event_id.event_type AS event_type, event_ledger_event_id.created_at AS event_created_at,
+                        event_ledger_event_id.payload.event_payload_json AS event_payload_json,
+                        (event_ledger_event_id.authority_session_id = NONE AND event_ledger_event_id.authority_resource_id = NONE
+                            AND event_ledger_event_id.authority_grant_id = NONE AND event_ledger_event_id.authority_action = NONE
+                            AND event_ledger_event_id.authority_capability_id = NONE) AS without_right
+                     FROM type::record('model_lane_authority', $key);",
+                    bindings,
+                ).await?;
+                let Some(record) = response.take::<Vec<RunSummaryRecord>>(0)?.pop() else { continue };
+                let summary = record.summary();
+                if summary.is_none() && current.is_some() {
+                    continue;
+                }
+                let summary = summary.unwrap_or_else(|| {
+                    let mut shown = surrealdb::types::Object::new();
+                    shown.insert("damaged", true);
+                    RunSummary { state: "damaged".to_owned(), process_uuid: None, shown }
+                });
+                let mut bindings = surrealdb::types::Object::new();
+                bindings.insert("key", source.key);
+                bindings.insert("row", record.into_row(summary));
+                database.query_bound("UPSERT type::record('model_lane_run_summary', $key) CONTENT $row;", bindings).await?;
+                changed += 1;
+            }
+            for key in stored.into_keys() {
+                let mut bindings = surrealdb::types::Object::new();
+                bindings.insert("key", key);
+                database.query_bound("DELETE type::record('model_lane_run_summary', $key);", bindings).await?;
+                changed += 1;
+            }
+            Ok(changed)
+        }))
+        .await
+}
+
 pub(crate) async fn bootstrap_model_lane_schema(
     storage: &SurrealStorage,
 ) -> Result<(), SurrealStorageError> {

@@ -7945,6 +7945,30 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     // MT-172 round 52: the database writes the hits of a search and asks for all of them at once.
     "event:loom_search_result_sets:wp012_search_result_set_hits",
     "function:fn::wp012_search_hits_stored",
+    // MT-172 part B0: the list of earlier runs of a person.
+    "table:model_lane_run_summary",
+    "field:model_lane_run_summary:record_kind",
+    "field:model_lane_run_summary:aggregate_id",
+    "field:model_lane_run_summary:owner_account_id",
+    "field:model_lane_run_summary:actor_principal_id",
+    "field:model_lane_run_summary:access_space_id",
+    "field:model_lane_run_summary:workspace_id",
+    "field:model_lane_run_summary:earlier_session_id",
+    "field:model_lane_run_summary:process_uuid",
+    "field:model_lane_run_summary:run_key",
+    "field:model_lane_run_summary:state",
+    "field:model_lane_run_summary:event_seq",
+    "field:model_lane_run_summary:created_at",
+    "field:model_lane_run_summary:shown",
+    "index:model_lane_run_summary:model_lane_run_summary_person",
+    "index:model_lane_run_summary:model_lane_run_summary_run",
+    "function:fn::wp012_run_summary",
+    "function:fn::wp012_own_earlier_row",
+    "function:fn::wp012_cut_off_access",
+    "function:fn::wp012_run_cut_off",
+    "function:fn::wp012_lane_cut_off",
+    "function:fn::wp012_earlier_chat_summary",
+    "event:model_lane_authority:wp012_run_summary_follow",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15488,7 +15512,9 @@ mod tests {
         // and the rules of record_json, search_terms and idempotency_key).
         // MT-172 round 52: +2 shared declarations (fn::wp012_search_evidence, fn::wp012_search_block_read) and +3 production
         // declarations (fn::wp012_search_hits_stored, the event of loom_search_result_sets and that table).
-        assert_eq!(changed.len(), if production { 414 } else { 179 });
+        // MT-172 part B0: +23 production declarations (the list of earlier runs: a table, 13 fields, two indexes, six functions
+        // and an event).
+        assert_eq!(changed.len(), if production { 437 } else { 179 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

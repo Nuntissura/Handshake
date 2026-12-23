@@ -3592,6 +3592,137 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cleanup_row($row: object, $mode: string, $op
             string::concat('status=', $body.status)];
 };
 
+DEFINE TABLE OVERWRITE model_lane_run_summary SCHEMAFULL
+    PERMISSIONS FOR select WHERE fn::wp012_cut_off_access($this, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) OR fn::wp012_earlier_chat_summary($this, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }) FOR create, update, delete NONE;
+
+DEFINE FIELD OVERWRITE record_kind ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE aggregate_id ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE owner_account_id ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE actor_principal_id ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE access_space_id ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE workspace_id ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE earlier_session_id ON model_lane_run_summary TYPE string PERMISSIONS FOR select NONE;
+
+DEFINE FIELD OVERWRITE process_uuid ON model_lane_run_summary TYPE option<string> PERMISSIONS FOR select NONE;
+
+DEFINE FIELD OVERWRITE run_key ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE state ON model_lane_run_summary TYPE string;
+
+DEFINE FIELD OVERWRITE event_seq ON model_lane_run_summary TYPE int;
+
+DEFINE FIELD OVERWRITE created_at ON model_lane_run_summary TYPE datetime;
+
+DEFINE FIELD OVERWRITE shown ON model_lane_run_summary TYPE object FLEXIBLE;
+
+DEFINE INDEX OVERWRITE model_lane_run_summary_person ON model_lane_run_summary FIELDS owner_account_id, actor_principal_id, access_space_id, workspace_id, state, event_seq;
+
+DEFINE INDEX OVERWRITE model_lane_run_summary_run ON model_lane_run_summary FIELDS run_key, state;
+
+DEFINE FUNCTION OVERWRITE fn::wp012_run_summary($row: object, $updated: bool) {
+    -- What the list of own cut-off runs may show of one row. It must never raise an error, because the event that calls it
+    -- would take the write of the row with it. So it decodes only what the same write has decoded before it:
+    -- navigation_source_input of a run or a lane holds an object only after its VALUE clause decoded this record_json.
+    IF $row.record_kind NOT IN ['run', 'lane'] { RETURN { state: $row.record_kind, shown: {} }; };
+    IF !type::is_object($row.navigation_source_input) { RETURN { state: 'damaged', shown: { damaged: true } }; };
+    LET $body = encoding::json::decode($row.record_json);
+    IF !type::is_object($body) { RETURN { state: 'damaged', shown: { damaged: true } }; };
+    IF $row.record_kind = 'run' {
+        RETURN { state: 'run', shown: { work_packet_id: $body.work_packet_id, micro_task_id: $body.micro_task_id } };
+    };
+    -- The lane of the person in a chat. It has no program and no model, so the list shows nothing of it.
+    IF $body.kind = 'human_operator' { RETURN { state: 'person', shown: {} }; };
+    -- The mark of the clean-up. Every UPDATE of a lane passes wp012_run_attachment_update, which decodes the same payload
+    -- or refuses the write. A CREATE never ends a lane, so its payload is not decoded.
+    LET $event = IF $updated { (SELECT * FROM ONLY $row.event_ledger_event_id) } ELSE { NONE };
+    LET $mark = IF $event != NONE AND $event.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' AND $event.authority_session_id = NONE
+        AND $event.authority_resource_id = NONE AND $event.authority_grant_id = NONE AND $event.authority_action = NONE
+        AND $event.authority_capability_id = NONE { encoding::json::decode($event.payload.event_payload_json).closed_by } ELSE { NONE };
+    LET $state = IF $body.status IN ['planned', 'ready', 'running', 'waiting', 'reclaimable'] { 'open' }
+        ELSE IF $body.status NOT IN ['failed', 'completed', 'cancelled'] { 'damaged' }
+        ELSE IF type::is_object($mark) AND $mark.by = 'session_clean_up' { 'closed_by_clean_up' } ELSE { 'ended' };
+    IF $state = 'damaged' { RETURN { state: 'damaged', shown: { damaged: true } }; };
+    LET $reference = $body.process_ownership_ref;
+    LET $process = IF type::is_string($reference) AND string::matches($reference, '^process-ledger://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { string::slice($reference, 17) } ELSE { NONE };
+    LET $closed = IF $state = 'closed_by_clean_up' { { at: $event.created_at, stopped_at: $mark.stopped_at, cause: $mark.cause,
+        stop_reason: $mark.stop_reason, exit_code: $mark.exit_code } } ELSE { NONE };
+    RETURN { state: $state, process_uuid: $process, shown: {
+        kind: $body.kind, provider_kind: $body.provider_kind, model_id: $body.model_id, status: $body.status,
+        recovery_state: $body.recovery_state, failstate_code: $body.failstate_code, reason_ref: $body.reason_ref,
+        recovery_hint_ref: $body.recovery_hint_ref, closed: $closed } };
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_own_earlier_row($row: object, $earlier: any, $operation: object, $purpose: string, $capability: string) {
+    -- A row that another login of the same person wrote in the same workspace. For reading only, with the live right of today.
+    IF !fn::mt109_live_session() OR $operation.purpose != $purpose OR $operation.action != 'read' OR $operation.capability != $capability
+        OR ($operation.subject_kind ?? 'workspace') != 'workspace' OR ($operation.subject_id ?? $row.workspace_id) != $row.workspace_id
+        OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
+        OR !type::is_string($operation.resource_id) OR !type::is_string($operation.grant_id)
+        OR $auth.authentication_strength = 'local_delegated_opaque' OR $auth.parent_session_id != NONE
+        OR $row.owner_account_id != record::id($auth.account_id) OR $row.actor_principal_id != record::id($auth.principal_id)
+        OR $row.access_space_id != record::id($auth.access_space_id)
+        OR !type::is_string($earlier) OR $earlier = record::id($auth.id) { RETURN false; };
+    LET $resource = type::record('protected_resources', $operation.resource_id);
+    LET $grant = type::record('resource_grants', $operation.grant_id);
+    RETURN fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, 'workspace', $row.workspace_id) != NONE
+        AND fn::wp012_model_lane_original_grant($resource, $grant, $capability, 'read')
+        AND fn::mt109_has_workspace_access($row.workspace_id, 'read', $capability);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_cut_off_access($row: object, $operation: object) {
+    -- One row of the list of own cut-off runs: another login of the same person wrote it, and the run was cut off.
+    RETURN fn::wp012_own_earlier_row($row, $row.earlier_session_id, $operation, 'navigation_read', 'model_lane.navigation.read')
+        AND (fn::wp012_lane_cut_off($row) OR fn::wp012_run_cut_off($row.run_key));
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_run_cut_off($run_key: string) {
+    LET $lanes = SELECT * FROM model_lane_run_summary WHERE run_key = $run_key AND state IN ['open', 'closed_by_clean_up'];
+    FOR $lane IN $lanes { IF fn::wp012_lane_cut_off($lane) { RETURN true; }; };
+    RETURN false;
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_lane_cut_off($lane: object) {
+    -- Ended by the clean-up, or open while no running program owns it. An open lane without any recorded program
+    -- counts only when its login is over.
+    IF $lane.state = 'closed_by_clean_up' {
+        LET $source = (SELECT * FROM ONLY type::record('model_lane_authority', record::id($lane.id)));
+        IF $source = NONE { RETURN false; };
+        LET $event = (SELECT * FROM ONLY $source.event_ledger_event_id);
+        RETURN $event != NONE AND fn::wp012_model_lane_cleanup_end($event) != NONE;
+    };
+    IF $lane.state != 'open' { RETURN false; };
+    LET $rows = IF $lane.process_uuid = NONE { [] } ELSE { (SELECT * FROM kernel_process_lifecycle
+        WHERE process_uuid = type::uuid($lane.process_uuid)
+        AND owner_account_id = $lane.owner_account_id AND actor_principal_id = $lane.actor_principal_id
+        AND authenticated_session_id = $lane.earlier_session_id
+        AND access_space_id = $lane.access_space_id AND workspace_id = $lane.workspace_id LIMIT 1) };
+    IF array::len($rows) = 1 AND $rows[0].owner_runtime_instance_id != NONE AND $rows[0].owner_host_scope_id != NONE {
+        LET $dead = (SELECT * FROM ONLY type::record('wp012_runtime_instance_seen_dead', <string>$rows[0].owner_runtime_instance_id));
+        RETURN $dead != NONE AND $dead.host_scope_sha256 = crypto::sha256($rows[0].owner_host_scope_id);
+    };
+    RETURN !fn::mt109_session_live(type::record('authenticated_sessions', $lane.earlier_session_id));
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_summary($row: object, $operation: object) {
+    -- A row about a chat that the same person had under another login, for the list of these chats. The lane of the person shows
+    -- that the run is a chat. While that login still lives, a chat that is not over stays hidden, as its text does.
+    IF !fn::wp012_own_earlier_row($row, $row.earlier_session_id, $operation, 'earlier_chat_read', 'fs.read') { RETURN false; };
+    LET $chat_key = $row.run_key;
+    LET $chat_lanes = SELECT aggregate_id, state FROM model_lane_run_summary WHERE run_key = $chat_key AND record_kind = 'lane';
+    IF array::len(array::filter($chat_lanes, |$lane| $lane.state = 'person'
+        AND string::starts_with($lane.aggregate_id, 'dexterity-lane-human-operator-'))) = 0 { RETURN false; };
+    IF !fn::mt109_session_live(type::record('authenticated_sessions', $row.earlier_session_id)) { RETURN true; };
+    LET $chat_models = array::filter($chat_lanes, |$lane| $lane.state != 'person');
+    RETURN array::len($chat_models) > 0
+        AND array::len(array::filter($chat_models, |$lane| $lane.state NOT IN ['ended', 'closed_by_clean_up'])) = 0;
+};
+
 DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
     PERMISSIONS FOR select WHERE IF $wp012_original_purpose = 'lane_cleanup' {
         fn::wp012_cleanup_row($this, 'read', { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane })
@@ -5393,6 +5524,24 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
     RETURN $payload.record = $after AND $row.idempotency_key = $before.idempotency_key
         AND fn::wp012_run_attachment_merge($before, $payload.run_attachment_run, $payload.run_attachment_lane, $after);
 };
+DEFINE EVENT OVERWRITE wp012_run_summary_follow ON TABLE model_lane_authority
+    WHEN ($after.record_kind ?? $before.record_kind) IN ['run', 'lane', 'recovery_checkpoint'] THEN {
+        IF $event = 'DELETE' {
+            DELETE type::record('model_lane_run_summary', record::id($before.id));
+        } ELSE {
+            LET $made = fn::wp012_run_summary($after, $event = 'UPDATE');
+            UPSERT type::record('model_lane_run_summary', record::id($after.id)) CONTENT {
+                record_kind: $after.record_kind, aggregate_id: $after.aggregate_id,
+                owner_account_id: $after.owner_account_id, actor_principal_id: $after.actor_principal_id,
+                access_space_id: $after.access_space_id, workspace_id: $after.workspace_id,
+                earlier_session_id: $after.authenticated_session_id, process_uuid: $made.process_uuid,
+                run_key: crypto::sha256(array::join([$after.owner_account_id, $after.actor_principal_id, $after.authenticated_session_id,
+                    $after.access_space_id, $after.workspace_id, $after.run_id], '\u001F')),
+                state: $made.state, event_seq: $after.event_seq, created_at: $after.created_at, shown: $made.shown
+            };
+        };
+    };
+
 DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
     WHEN $event = 'UPDATE' AND ($before.record_kind IN ['run', 'lane'] OR $after.record_kind IN ['run', 'lane']
         OR ($auth != NONE AND $wp012_original_purpose = 'lane_cleanup')) THEN {

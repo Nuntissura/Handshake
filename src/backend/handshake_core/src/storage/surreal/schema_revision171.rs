@@ -1847,6 +1847,29 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
         Inverse::Previous(r#"DEFINE FIELD OVERWRITE idempotency_key ON model_lane_authority TYPE string
     PERMISSIONS FOR select WHERE $wp012_recovery_discovery_only != true AND ($wp012_original_purpose != 'navigation_read');"#),
     ),
+    // MT-172 part B0: the list of earlier runs of a person.
+    ("DEFINE TABLE OVERWRITE model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE record_kind ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE aggregate_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE owner_account_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE actor_principal_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE access_space_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE workspace_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE earlier_session_id ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE process_uuid ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE run_key ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE state ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE event_seq ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE created_at ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FIELD OVERWRITE shown ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE INDEX OVERWRITE model_lane_run_summary_person ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE INDEX OVERWRITE model_lane_run_summary_run ON model_lane_run_summary ", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_run_summary(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_own_earlier_row(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_cut_off_access(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_run_cut_off(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_lane_cut_off(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_summary(", Inverse::Added),
     (
         "DEFINE TABLE OVERWRITE model_lane_authority ",
         Inverse::Previous(r#"DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
@@ -4726,6 +4749,7 @@ THEN {
         AND fn::wp012_run_attachment_merge($before, $payload.run_attachment_run, $payload.run_attachment_lane, $after);
 };"#),
     ),
+    ("DEFINE EVENT OVERWRITE wp012_run_summary_follow ", Inverse::Added),
     (
         "DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority\n",
         Inverse::Previous(r#"DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
