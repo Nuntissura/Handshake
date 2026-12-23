@@ -49689,5 +49689,35 @@
     "author": "af7b957f013b5deab",
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/92-restarted-lane-writes.patch",
     "state": "written, last reading by the author open; no review before the final hash; 102 comes first"
+  },
+  "host_lead_20261223_reviews_seventh_round": {
+    "recorded_at_utc": "2026-12-23T04:58:07.407419+00:00",
+    "basis": "source reading",
+    "patch_94": "a6b0cac3c7533c6be GO; a7712e22ec5e7484e open",
+    "patch_85_v2": "a6b0cac3c7533c6be GO; a7712e22ec5e7484e open",
+    "patch_103": "a6b0cac3c7533c6be GO; complete. Limit: it repairs the double end and the refusal that was never settled. A session that fails right after a refused end may still make the shutdown answer not flushed, as at 98efa4d0.",
+    "design_101_98": "a6b0cac3c7533c6be GO as a basis for the decision of the Operator; line lists of the manual section, the schema draft as accepted text and the MT-175 lines not inspected",
+    "patch_91": {
+      "finding": "Found by a7712e22ec5e7484e and a6b0cac3c7533c6be independently, read again by the host lead. fn::wp012_cloud_checkpoint_dependency_read looks for the stored lane by run and lane name without the scope. The unique index model_lane_authority_aggregate and the record key include the scope, so another login may hold the same names. Then every checkpoint of the own run is refused, and the refusal shows that the names are used elsewhere. 98efa4d0 looked only in the own scope.",
+      "reach": "record_recovery_checkpoint has no caller in the product outside tests, by reading of a6b0cac3c7533c6be",
+      "corrects": "the order of the host lead that a lane under another scope is an error",
+      "decision": "91-v2: read the lane by its recomputed key and compare the row with the own scope. A lane of another login has another key and is not looked at. Probe 12 changes with it; the old probe 12 is not run."
+    }
+  },
+  "host_lead_20261223_patch_90b_v2_received": {
+    "recorded_at_utc": "2026-12-23T04:58:07.407419+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/90b-v2-cloud-hypervisor-start-limits-and-root.patch",
+    "sha256": "9d8871cc0dd5062eb4c48b06c57e06fde673708d9135ce0099f5bf53c8adaf64",
+    "author": "ac958711ea80ac78b",
+    "tree_on_the_stack_with_103": "ca7631cc045aa287236885e58735bf26f3475dac",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "limit": "when the default user of WSL does not own the sandbox folder, the adapter stays off until HANDSHAKE_SANDBOX_ROOT is set; who the default user is here is not checked"
+  },
+  "host_lead_20261223_patch_105_reviewer": {
+    "recorded_at_utc": "2026-12-23T04:58:07.407419+00:00",
+    "reviewer": "a6b0cac3c7533c6be"
   }
 }
