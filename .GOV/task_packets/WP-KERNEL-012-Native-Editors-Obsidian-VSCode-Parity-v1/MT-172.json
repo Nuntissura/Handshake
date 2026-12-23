@@ -54562,5 +54562,12 @@
       "the two tests of 151-v3 again with 165",
       "the drain test in a LocalSet, a_write_can_wait_inside_a_local_set, a_write_that_waits_does_not_stop_the_other_tasks_of_the_runtime"
     ]
+  },
+  "host_lead_20261223_manual_limits_read": {
+    "recorded_at_utc": "2026-12-23T07:30:43.752118+00:00",
+    "by": "ad1ca30f2ac10807d",
+    "basis": "source reading only",
+    "judgement": "no loss, no patch",
+    "limit": "The check for unreachable manual pages reads at most 500 anchors per page, and the removal of surplus manual pages looks at the first 500 stored pages; today's manual has about 45 pages and far fewer than 500 anchors on any page, and 98efa4d0 cut the links at 500 for the whole manual and removed no surplus pages."
   }
 }
