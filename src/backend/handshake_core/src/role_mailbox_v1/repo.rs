@@ -1421,3 +1421,77 @@ fn parse_executor_kind(s: &str) -> Option<ExecutorKind> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::surreal::retry::is_unique_index_violation;
+    use crate::storage::tests::embedded_test_backend;
+
+    /// The unique index must prevent a second active lease at the database level, for a writer that
+    /// does not go through [`RoleMailboxRepository::acquire_lease`]. That function reads the current
+    /// holder first, so a test that calls it twice stays green when the index is dropped.
+    #[tokio::test]
+    async fn mt_180_surreal_active_lease_unique_index_blocks_direct_insert() {
+        let backend = embedded_test_backend().await.expect("open embedded store");
+        let repo = RoleMailboxRepository::new(backend.storage.clone());
+
+        let thread = RoleMailboxThread::open(
+            "mt-180-direct-insert".to_string(),
+            LinkedRecordKind::Wp,
+            Some("WP-KERNEL-004".to_string()),
+            vec![ExecutorKind::LocalSmallModel],
+            ClaimMode::Exclusive,
+            TakeoverPolicy::Never,
+            ResponseAuthorityScope::LeaseHolder,
+        );
+        let thread_id = thread.thread_id;
+        repo.create_thread(thread).await.expect("create");
+        repo.acquire_lease(
+            thread_id,
+            LeaseRequest {
+                executor_kind: ExecutorKind::LocalSmallModel,
+                role_id: RoleId::Coder,
+                session_id: Uuid::now_v7(),
+                lease_duration_secs: 120,
+            },
+        )
+        .await
+        .expect("first acquire");
+
+        let now = Utc::now();
+        let second = RoleMailboxClaimLeaseV1 {
+            lease_id: Uuid::now_v7(),
+            thread_id: thread_id.as_uuid(),
+            holder_executor_kind: ExecutorKind::LocalSmallModel,
+            holder_role_id: RoleId::Coder,
+            holder_session_id: Uuid::now_v7(),
+            acquired_at_utc: now,
+            expires_at_utc: now + chrono::Duration::seconds(60),
+            released_at_utc: None,
+            takeover_of: None,
+            takeover_reason: None,
+        };
+        let direct: Result<Vec<LeaseRow>, SurrealStorageError> = repo
+            .query(
+                CREATE_LEASE_QUERY,
+                CreateBindings::new(lease_record(second.lease_id), lease_row(&second)),
+            )
+            .await;
+
+        match direct {
+            Err(error) => assert_eq!(
+                is_unique_index_violation(&error.to_string()).as_deref(),
+                Some("idx_role_mailbox_claim_lease_active"),
+                "direct insert must fail on the unique index for active leases, got {error}"
+            ),
+            Ok(_) => panic!("direct second active insert must fail with a database error"),
+        }
+
+        drop(repo);
+        backend
+            .close_and_remove()
+            .await
+            .expect("remove embedded store");
+    }
+}

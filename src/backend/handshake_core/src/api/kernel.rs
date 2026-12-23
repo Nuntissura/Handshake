@@ -1202,3 +1202,162 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "surreal-test-support")]
+mod dashboard_projection_store_tests {
+    use super::*;
+    use crate::storage::surreal::{RowFilter, SurrealStorage};
+    use crate::storage::tests::embedded_test_backend;
+    use crate::swarm_orchestration::state_recovery::{
+        ClaimScope, QuietBackgroundPolicy, QuietBackgroundWorkKind, QuietBackgroundWorkRequest,
+        WorkClaimRequest,
+    };
+    use uuid::Uuid;
+
+    /// Row counts of every table the dashboard reads: the rows of one workspace where the table
+    /// names it, all rows, and the receipts of the state-recovery component.
+    async fn source_counts(
+        storage: &SurrealStorage,
+        workspace_id: &str,
+    ) -> Vec<(&'static str, u64)> {
+        let inspector = storage.test_inspector();
+        let mut counts = Vec::new();
+        for (name, names_workspace) in [
+            ("knowledge_agent_worktree_claims", true),
+            ("knowledge_agent_role_mailbox_handoffs", false),
+            ("knowledge_agent_state_recovery_checkpoints", true),
+            ("knowledge_agent_recovery_receipts", false),
+            ("knowledge_parallel_indexing_lease_queue", true),
+            ("knowledge_agent_quiet_background_work", true),
+        ] {
+            let table = inspector.table_selector(name).await.expect("source table");
+            if names_workspace {
+                let filter = RowFilter::FieldEquals {
+                    field: table.field("workspace_id").expect("workspace field"),
+                    value: workspace_id.into(),
+                };
+                let count = inspector.row_count(&table, filter).await;
+                counts.push((name, count.expect("count workspace rows")));
+            }
+            let count = inspector.row_count(&table, RowFilter::All).await;
+            counts.push((name, count.expect("count all rows")));
+        }
+        let ledger = inspector
+            .table_selector("kernel_event_ledger")
+            .await
+            .expect("ledger table");
+        let filter = RowFilter::FieldEquals {
+            field: ledger.field("source_component").expect("component field"),
+            value: "parallel_swarm_state_recovery".into(),
+        };
+        let count = inspector.row_count(&ledger, filter).await;
+        counts.push(("kernel_event_ledger", count.expect("count receipts")));
+        counts
+    }
+
+    #[tokio::test]
+    async fn swarm_dashboard_projection_shows_quiet_work_and_refuses_a_zero_limit() {
+        let backend = embedded_test_backend().await.expect("open embedded store");
+        let store = ParallelSwarmStateRecoveryStore::new(backend.storage.clone());
+        let workspace_id = format!("workspace-dashboard-quiet-{}", Uuid::now_v7());
+        let local = AgentLaneIdentity::new(
+            "lane-dashboard-quiet",
+            "actor-dashboard-quiet",
+            AgentLaneKind::Local,
+            LocalCloudAttribution::local("test-runtime", "test-model-dashboard-quiet"),
+        )
+        .expect("valid lane");
+        let claim = store
+            .claim_work_surface(WorkClaimRequest {
+                workspace_id: workspace_id.clone(),
+                wp_id: "WP-KERNEL-009".to_string(),
+                mt_id: Some("MT-220".to_string()),
+                scope: ClaimScope::Workspace {
+                    workspace_id: workspace_id.clone(),
+                },
+                lane: local.clone(),
+                session_id: "session-dashboard-quiet-claim".to_string(),
+                ttl_seconds: 600,
+                reason: "seed dashboard claim".to_string(),
+            })
+            .await
+            .expect("seed dashboard claim");
+        let quiet = store
+            .record_quiet_background_work(QuietBackgroundWorkRequest {
+                lane: local,
+                workspace_id: workspace_id.clone(),
+                wp_id: "WP-KERNEL-009".to_string(),
+                mt_id: "MT-220".to_string(),
+                work_kind: QuietBackgroundWorkKind::BackendNavigation,
+                subject_id: format!("dashboard-quiet-nav-{}", Uuid::now_v7()),
+                session_id: "session-dashboard-quiet-quiet".to_string(),
+                policy: QuietBackgroundPolicy::quiet_for(
+                    QuietBackgroundWorkKind::BackendNavigation,
+                ),
+                evidence_ref: "test://kernel/parallel_swarm/dashboard_projection".to_string(),
+            })
+            .await
+            .expect("seed dashboard quiet receipt");
+
+        let request = SwarmDashboardProjectionRequest {
+            lane: AgentLaneIdentity::new(
+                "lane-dashboard-validator",
+                "actor-dashboard-validator",
+                AgentLaneKind::Validator,
+                LocalCloudAttribution::local("test-runtime", "test-model-dashboard-validator"),
+            )
+            .expect("valid reader lane"),
+            workspace_id: workspace_id.clone(),
+            wp_id: Some("WP-KERNEL-009".to_string()),
+            mt_id: Some("MT-220".to_string()),
+            limit: 25,
+        };
+        let before = source_counts(&backend.storage, &workspace_id).await;
+
+        let projection = store
+            .project_swarm_dashboard(request.clone())
+            .await
+            .expect("dashboard projection");
+        validate_swarm_dashboard_projection(&projection).expect("projection validates");
+        assert_eq!(projection.workspace_id, workspace_id);
+        assert!(projection.projection_contract.projection_only);
+        assert_eq!(projection.totals.claims, 1);
+        assert_eq!(projection.totals.quiet_background_work, 1);
+        assert!(projection
+            .claims
+            .iter()
+            .any(|row| row.claim_id == claim.claim_id));
+        assert!(projection
+            .quiet_background_work
+            .iter()
+            .any(|row| row.receipt_id == quiet.receipt_id));
+        assert_eq!(
+            source_counts(&backend.storage, &workspace_id).await,
+            before,
+            "the dashboard must add or remove no row in a source table or the EventLedger"
+        );
+
+        let refused = store
+            .project_swarm_dashboard(SwarmDashboardProjectionRequest {
+                limit: 0,
+                ..request
+            })
+            .await;
+        assert!(
+            matches!(refused, Err(StateRecoveryError::InvalidInput(_))),
+            "limit 0 must be refused as invalid input, got {refused:?}"
+        );
+        assert_eq!(
+            source_counts(&backend.storage, &workspace_id).await,
+            before,
+            "a refused dashboard request must add or remove no row either"
+        );
+
+        drop(store);
+        backend
+            .close_and_remove()
+            .await
+            .expect("remove embedded store");
+    }
+}

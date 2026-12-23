@@ -464,3 +464,162 @@ fn map_error(err: SourceControlError) -> (StatusCode, Json<Value>) {
         })),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::tests::embedded_test_backend;
+    use std::process::Command;
+
+    fn git(path: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(["-c", "core.longpaths=true"])
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {:?} failed\nstdout:\n{}\nstderr:\n{}",
+            args,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).to_string()
+    }
+
+    /// Drives stage and commit through the recorder that [`routes`] uses and reads the receipts back
+    /// from the embedded store. `source_control_api_tests` keeps them only in memory.
+    #[tokio::test]
+    async fn source_control_stage_and_commit_append_real_event_ledger_receipts() {
+        let backend = embedded_test_backend().await.expect("open embedded store");
+        let db = backend.database.clone();
+
+        // Real temp git repo with a committed file plus a pending modification.
+        let repo_dir = tempfile::tempdir().expect("temp git repo");
+        git(repo_dir.path(), &["init", "-b", "main"]);
+        git(repo_dir.path(), &["config", "user.name", "Handshake MT253"]);
+        git(
+            repo_dir.path(),
+            &["config", "user.email", "mt253@handshake.invalid"],
+        );
+        git(repo_dir.path(), &["config", "core.autocrlf", "false"]);
+        let tracked = repo_dir.path().join("tracked.txt");
+        std::fs::write(&tracked, "alpha\n").expect("write fixture");
+        git(repo_dir.path(), &["add", "tracked.txt"]);
+        git(repo_dir.path(), &["commit", "-m", "seed commit"]);
+        std::fs::write(&tracked, "alpha\nbeta\n").expect("write fixture");
+
+        let repo = SourceControlRepository::open(repo_dir.path()).expect("open repo");
+        let repo_root = repo_root_id(repo.root());
+
+        let app = routes_with_event_recorder(kernel_event_recorder(db.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let base = format!("http://{}", listener.local_addr().expect("server addr"));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("serve source control api");
+        });
+        let http = reqwest::Client::new();
+        let repo_path = repo_dir.path().to_string_lossy();
+
+        let stage: Value = http
+            .post(format!("{base}/source-control/stage"))
+            .json(&json!({"repo_path": repo_path.as_ref(), "paths": ["tracked.txt"]}))
+            .send()
+            .await
+            .expect("stage request")
+            .error_for_status()
+            .expect("stage response")
+            .json()
+            .await
+            .expect("stage json");
+        let stage_receipt_id = stage["event_ledger_event_id"]
+            .as_str()
+            .expect("stage receipt id")
+            .to_string();
+        assert!(stage_receipt_id.starts_with("KE-"), "got {stage_receipt_id}");
+
+        let commit: Value = http
+            .post(format!("{base}/source-control/commit"))
+            .json(&json!({"repo_path": repo_path.as_ref(), "message": "mt253 receipt commit"}))
+            .send()
+            .await
+            .expect("commit request")
+            .error_for_status()
+            .expect("commit response")
+            .json()
+            .await
+            .expect("commit json");
+        let commit_receipt_id = commit["event_ledger_event_id"]
+            .as_str()
+            .expect("commit receipt id")
+            .to_string();
+        let commit_sha = commit["id"].as_str().expect("commit sha").to_string();
+        assert_eq!(commit_sha.len(), 40);
+
+        // Read the appended kernel events back from the embedded store by aggregate.
+        let events = db
+            .list_kernel_events_for_aggregate("source_control_repo", &repo_root)
+            .await
+            .expect("list source-control kernel events");
+        let operations: Vec<String> = events
+            .iter()
+            .filter_map(|event| {
+                event
+                    .payload
+                    .get("operation")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        assert_eq!(operations, ["stage", "commit"]);
+
+        // The receipt ids returned to the API caller must match the durable events.
+        let durable_ids: Vec<String> = events.iter().map(|event| event.event_id.clone()).collect();
+        assert!(
+            durable_ids.contains(&stage_receipt_id),
+            "stage receipt {stage_receipt_id} not durable in EventLedger: {durable_ids:?}"
+        );
+        assert!(
+            durable_ids.contains(&commit_receipt_id),
+            "commit receipt {commit_receipt_id} not durable in EventLedger: {durable_ids:?}"
+        );
+
+        let commit_event = events
+            .iter()
+            .find(|event| event.event_id == commit_receipt_id)
+            .expect("commit event present");
+        assert_eq!(
+            commit_event.event_type.as_str(),
+            "SOURCE_CONTROL_OPERATION_RECORDED"
+        );
+        assert_eq!(commit_event.payload["operation"], "commit");
+        assert_eq!(
+            commit_event.payload["commit_message"],
+            "mt253 receipt commit"
+        );
+        assert_eq!(commit_event.payload["phase"], "pre_git_write");
+        assert_eq!(
+            commit_event.payload["authority_source"],
+            "surreal_event_ledger"
+        );
+
+        // The commit truly landed in real git log with the correct message.
+        let head_message = git(repo_dir.path(), &["log", "-1", "--pretty=%s"]);
+        assert_eq!(head_message.trim(), "mt253 receipt commit");
+        let head_sha = git(repo_dir.path(), &["rev-parse", "HEAD"]);
+        assert_eq!(head_sha.trim(), commit_sha);
+
+        server.abort();
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("remove embedded store");
+    }
+}
