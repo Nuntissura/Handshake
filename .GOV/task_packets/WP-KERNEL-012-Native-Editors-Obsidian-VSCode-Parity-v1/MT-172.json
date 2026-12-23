@@ -58128,5 +58128,29 @@
     "both_reviewers_have_accepted": [
       "184c-v3"
     ]
+  },
+  "host_lead_20261223_memory_proposal_from_own_document": {
+    "recorded_at_utc": "2026-12-23T09:00:29.310960+00:00",
+    "found_by": "abdb3223ddf00424f",
+    "basis": "source reading only, no run",
+    "finding": "a proposal to memory from an own document or Loom block is stored, but the select rule of fems_memory_proposals asks for a memory right on the document that no product path grants: the request ends with an error and no list shows the proposal; proposals from an indexed code file are not affected",
+    "since": "the same rule at 34fb6f34~1; at 98efa4d0 the route did not exist",
+    "judgement": "older than MT-172 and no loss against 98efa4d0, so it does not block MT-172; open condition of the whole WP, because packet.json#/scope/acceptance_criteria/10 asks for exactly this",
+    "owner": "UNASSIGNED, MT-064 (memory write proposal from the editor) proposed",
+    "possible_repair": "the select rule also accepts the right to read the document or block, together with the right on the proposal; a schema change, no wider grant"
+  },
+  "host_lead_20261223_review_216_first": {
+    "recorded_at_utc": "2026-12-23T09:00:29.310960+00:00",
+    "aae5c5a0251ecda21": "PASS, source reading only",
+    "open": "a7712e22ec5e7484e",
+    "condition": "never without 215: with two navigation grants the first request of the new test gives 403",
+    "unverified": "how the engine evaluates a hidden field in WHERE; the statement is right in both cases"
+  },
+  "host_lead_20261223_review_191c_v3_second": {
+    "recorded_at_utc": "2026-12-23T09:00:29.310960+00:00",
+    "a7712e22ec5e7484e": "GO, source reading only",
+    "both_reviewers_have_accepted": [
+      "191c-v3"
+    ]
   }
 }
