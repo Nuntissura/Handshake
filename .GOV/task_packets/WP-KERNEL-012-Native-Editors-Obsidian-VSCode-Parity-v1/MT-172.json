@@ -46022,5 +46022,21 @@
       "a7712e22ec5e7484e"
     ],
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_manual_corrections": {
+    "recorded_at_utc": "2026-12-23T02:38:37.520028+00:00",
+    "refines": "host_lead_20261223_gui_tests_and_manual",
+    "by": "a7712e22ec5e7484e at ad048915, source reading only",
+    "files": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/manual-test-names.tsv": "de1603ad9ed742937885a32fc409f8f9d355bc41da7c7a83f70048cdcc6a21f4",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/manual-ui-names.tsv": "ee9fd62c5246c3b1d4a8033348a077c82bcc8b3ab88e9720067131c4d7615368"
+    },
+    "finding": "Of 175 test names in the manual 27 exist nowhere (44 mentions); the coverage guards compare the manual only with itself. 19 rows name menus, settings or automatic retries that do not exist or do not happen. Most of it predates MT-172.",
+    "decision": "One correction, patch 64 by aae5c5a0251ecda21, manual version raised once; reviewer a7712e22ec5e7484e.",
+    "missing_proof": {
+      "tests_ordered": "Patch 66 by af7b957f013b5deab, tests only: a self-issued approver is refused (model_lane.rs ~17711), and the cloud factory refuses a launch without a scope before the builder. Both are access rules under AC1.",
+      "open_condition": "No test was found for: audience wider than the targets and a receipt the plan does not name at the store; capability drift, adapter drift, duplicate SHA, missing stored row and uncommitted READY id in the registry API; a changed display name or path keeps the revision; a selection during an integrity fault. The rules stand in the source. Owner UNASSIGNED."
+    },
+    "tests_that_cannot_pass": "Three native window tests named by the manual click a MODELS menu that does not exist; outside MT-172's lists, with the row 11 condition."
   }
 }
