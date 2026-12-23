@@ -53942,5 +53942,28 @@
       "160": "bfa87a6cae198d9baec90784b01a82ad86da027f",
       "restore_check": "EQUAL"
     }
+  },
+  "host_lead_20261223_patch_151_v3_received": {
+    "recorded_at_utc": "2026-12-23T07:17:14.875488+00:00",
+    "author": "a2539380c15b9591e",
+    "sha256": "48ede3322974029b87be86c5cf683e4003d4219d0c33a0f035ac8966efb335c5",
+    "replaces": "151-v2",
+    "state": "not reviewed, not compiled, not run",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "144-v3": "stays, needs 151-v3",
+    "tests": "the run cases would also be green without the patch; they guard the rule",
+    "manual_sentence_for_81": "The diagnostics read returns an integrity error that names the kind and the run when a recorded lane, message, lease, diagnostic tier or MT runtime status of a readable run is not readable or damaged. A run whose own row is missing, damaged or not attributed to the reader answers like a run that does not exist; if its first receipt is still readable, the server log has one warning with the run id."
+  },
+  "host_lead_20261223_lineage_tamper_step": {
+    "recorded_at_utc": "2026-12-23T07:17:14.875488+00:00",
+    "basis": "source reading only",
+    "finding": "assert_lineage_tamper_fails_without_partial_projection never worked since eaeaace1: it changes a receipt as a signed-in user, which the ledger table refuses; everything after it in native_consumes_backend_generated_schema_v3_projection_artifact is unproven",
+    "ordered": "164: damage as store owner, expect the same NotFound as for an absent run",
+    "path_exception": "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs, only this step",
+    "for_the_final_validator": "a changed expected answer, named; the copy in tests/swarm_lane_diagnostics_surreal_tests.rs has no caller and stays",
+    "open_question": "a damaged receipt of a lane hides receipt and row together; being read"
   }
 }
