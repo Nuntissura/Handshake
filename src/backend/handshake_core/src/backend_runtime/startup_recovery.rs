@@ -41,11 +41,14 @@ pub(super) fn record_startup_recovery_report(
     restart_report: &crate::session_checkpoint::ResumeReport,
 ) -> Result<(), Box<dyn std::error::Error>> {
     write_startup_recovery_report(restart_report)?;
+    let held = crate::process_ledger::restart_resume::held_session_reasons(restart_report);
     tracing::info!(
         target: "handshake_core::restart_resume",
         sessions_examined = restart_report.sessions_examined,
         sessions_resumed = restart_report.sessions_resumed.len(),
-        sessions_recovery_failed = restart_report.sessions_recovery_failed.len(),
+        sessions_recovery_failed = restart_report.sessions_recovery_failed.len() - held.len(),
+        sessions_held = held.len(),
+        sessions_held_reasons = ?held,
         "startup restart-resume outcome recorded against embedded SurrealDB"
     );
     Ok(())
@@ -69,11 +72,14 @@ fn write_startup_recovery_report(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let held = crate::process_ledger::restart_resume::held_session_reasons(report);
     let payload = serde_json::json!({
         "report_id": report.report_id,
         "sessions_examined": report.sessions_examined,
         "sessions_resumed": report.sessions_resumed.len(),
-        "sessions_recovery_failed": report.sessions_recovery_failed.len(),
+        "sessions_recovery_failed": report.sessions_recovery_failed.len() - held.len(),
+        "sessions_held": held.len(),
+        "sessions_held_reasons": held,
         "fr_events_emitted": report.fr_events_emitted,
     });
     std::fs::write(path, serde_json::to_vec_pretty(&payload)?)?;

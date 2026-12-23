@@ -58,14 +58,14 @@ pub struct SeededRecoveryEvidence {
 pub struct ProductStartupRecoveryEvidence {
     pub status: std::process::ExitStatus,
     pub report_file: PathBuf,
+    pub stderr_tail: String,
 }
 
 pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
     let data_dir = root.join("surreal-store");
     let ready_file = root.join("child-ready.json");
     let stdout = File::create(root.join("child-stdout.log")).expect("create child stdout");
-    let stderr_file = root.join("child-stderr.log");
-    let stderr = File::create(&stderr_file).expect("create child stderr");
+    let stderr = File::create(root.join("child-stderr.log")).expect("create child stderr");
     let mut command = Command::new(std::env::current_exe().expect("resolve current test binary"));
     command
         .arg("--exact")
@@ -87,9 +87,10 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
         if let Some(status) = child.try_wait().expect("poll MT-195 child") {
             panic!(
                 "MT-195 child exited before readiness after {:.1} seconds: {status:?}\n\
-                 end of child-stderr.log:\n{}",
+                 end of child-stderr.log:\n{}\nend of child-stdout.log:\n{}",
                 started.elapsed().as_secs_f64(),
-                child_stderr_tail(&stderr_file)
+                log_tail(root, "child-stderr.log"),
+                log_tail(root, "child-stdout.log")
             );
         }
         thread::sleep(Duration::from_millis(25));
@@ -102,7 +103,7 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
             "MT-195 child did not publish readiness within 120 seconds, waited {:.1} seconds\n\
              end of child-stderr.log:\n{}",
             waited.as_secs_f64(),
-            child_stderr_tail(&stderr_file)
+            log_tail(root, "child-stderr.log")
         );
     }
     let ready: ChildReadyEvidence =
@@ -127,8 +128,8 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
 }
 
 /// The last 4,000 characters: the log lies in a temporary folder that goes away with the test.
-fn child_stderr_tail(path: &Path) -> String {
-    match std::fs::read(path) {
+fn log_tail(root: &Path, name: &str) -> String {
+    match std::fs::read(root.join(name)) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
             let start = text
@@ -138,7 +139,7 @@ fn child_stderr_tail(path: &Path) -> String {
                 .map_or(0, |(index, _)| index);
             text[start..].to_owned()
         }
-        Err(error) => format!("child-stderr.log could not be read: {error}"),
+        Err(error) => format!("{name} could not be read: {error}"),
     }
 }
 
@@ -682,6 +683,7 @@ pub fn run_real_handshake_core_startup_recovery(
     ProductStartupRecoveryEvidence {
         status,
         report_file,
+        stderr_tail: log_tail(root, "handshake-core-stderr.log"),
     }
 }
 
@@ -765,7 +767,11 @@ async fn run_child_entrypoint_from_env() {
     .with_parent_session_id(&session_run_id)
     // The scoped claim takes only processes that an adapter owns.
     .with_sandbox_adapter_id("mt195-runtime-child")
-    .with_mt_id("MT-195");
+    .with_mt_id("MT-195")
+    // A scoped STOP is accepted only when the metadata names the same exact scope.
+    .with_metadata_jsonb(
+        serde_json::to_value(&original_scope).expect("encode original process scope"),
+    );
     let process_uuid = process.process_uuid;
     seed_original_process(&storage, &original_scope, &process).await;
     verify_original_seed_rows(
@@ -784,10 +790,14 @@ async fn run_child_entrypoint_from_env() {
         process_uuid,
         os_pid: std::process::id(),
     };
-    let mut file = File::create(&ready_file).expect("create MT-195 readiness file");
+    // The parent reads the file as soon as it exists, so it appears only when complete.
+    let partial_file = ready_file.with_extension("partial");
+    let mut file = File::create(&partial_file).expect("create MT-195 readiness file");
     serde_json::to_writer(&mut file, &ready).expect("write MT-195 readiness JSON");
     file.write_all(b"\n").expect("finish readiness JSON");
     file.sync_all().expect("sync MT-195 readiness evidence");
+    drop(file);
+    std::fs::rename(&partial_file, &ready_file).expect("publish MT-195 readiness evidence");
 
     std::future::pending::<()>().await;
 }

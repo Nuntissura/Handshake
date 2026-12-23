@@ -15,7 +15,10 @@ use handshake_core::{
             RestartOrphanReclaimer, RestartReclaimStore, RestartResumeDbBackoffPolicy,
             RestartResumeRuntimeError, StartupProcessCleanup, SurrealRestartResumeRunner,
         },
-        ScopedReclaimProcessStore,
+        KillError, LedgerEvent, ProcessLedgerError, ProcessLedgerStore, ProcessStop,
+        ReclaimKillOperationStatus, ScopedKillOutcome, ScopedReclaim, ScopedReclaimProcessStore,
+        ScopedReclaimStopReservation, ScopedReclaimStopWriter, ScopedReclaimTrigger,
+        ScopedSandboxKill, SurrealProcessLedgerStore,
     },
     session_checkpoint::ResumeReport,
     storage::surreal::{
@@ -232,6 +235,101 @@ fn claimed_view(
         reclaim_expected_killed_reason: "kill_succeeded_pending_stop".to_owned(),
         reclaim_cleanup_completed: process.kill_succeeded_pending_stop,
     }
+}
+
+/// Accepts only the child that this test killed and awaited. It never kills a PID.
+struct ReapedChildKill {
+    scope: handshake_core::process_ledger::ReclaimResourceScope,
+    process_uuid: uuid::Uuid,
+}
+
+#[async_trait]
+impl ScopedSandboxKill for ReapedChildKill {
+    async fn kill(
+        &self,
+        scope: &handshake_core::process_ledger::ReclaimResourceScope,
+        process_uuid: uuid::Uuid,
+        _kill_operation_uuid: uuid::Uuid,
+    ) -> Result<(), KillError> {
+        if *scope == self.scope && process_uuid == self.process_uuid {
+            Ok(())
+        } else {
+            Err(KillError::new("not the reaped child of this test"))
+        }
+    }
+
+    async fn kill_operation_status(
+        &self,
+        _scope: &handshake_core::process_ledger::ReclaimResourceScope,
+        _process_uuid: uuid::Uuid,
+        _kill_operation_uuid: uuid::Uuid,
+    ) -> Result<ReclaimKillOperationStatus, KillError> {
+        Ok(ReclaimKillOperationStatus::Unknown)
+    }
+}
+
+#[derive(Clone)]
+struct DirectStopWriter(Arc<SurrealProcessLedgerStore>);
+
+impl ScopedReclaimStopWriter for DirectStopWriter {
+    fn reserve_reclaim_stop(
+        &self,
+    ) -> Result<Box<dyn ScopedReclaimStopReservation>, ProcessLedgerError> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+#[async_trait]
+impl ScopedReclaimStopReservation for DirectStopWriter {
+    async fn persist(
+        self: Box<Self>,
+        stop: ProcessStop,
+        _timeout: Duration,
+    ) -> Result<(), ProcessLedgerError> {
+        self.0.write_batch(vec![LedgerEvent::Stop(stop)]).await
+    }
+}
+
+/// Startup recovery holds a session while its process row is open. The production scoped
+/// reclaim closes the row of the killed child first; its STOP takes the next event number.
+async fn close_reaped_child_process(
+    storage: &SurrealStorage,
+    killed: &crate::runtime_child::KilledChildEvidence,
+) {
+    assert!(!killed.exit_status.success(), "the child was killed and awaited");
+    let scope = handshake_core::process_ledger::ReclaimResourceScope::from_exact(
+        &killed.ready.original_scope,
+    )
+    .expect("killed child attribution is an exact reclaim scope");
+    let store = Arc::new(SurrealProcessLedgerStore::new(storage.clone()));
+    let report = ScopedReclaim::new(
+        Arc::clone(&store),
+        Arc::new(ReapedChildKill {
+            scope: scope.clone(),
+            process_uuid: killed.ready.process_uuid,
+        }),
+        Arc::new(DirectStopWriter(store)),
+    )
+    .run(
+        &scope,
+        &format!("SR-{}", killed.ready.session_id),
+        ScopedReclaimTrigger::Restart,
+    )
+    .await
+    .expect("scoped reclaim of the killed child");
+    assert_eq!(report.processes_reclaimed.len(), 1);
+    assert!(matches!(
+        report.processes_reclaimed[0].kill_result,
+        ScopedKillOutcome::Killed
+    ));
+    let process: ProcessProofRow = select_one(
+        storage,
+        "kernel_process_lifecycle",
+        killed.ready.process_uuid.to_string(),
+    )
+    .await
+    .expect("closed process row of the killed child");
+    assert!(process.stopped_at.is_some());
 }
 
 struct ObservedReclaimStore {
@@ -570,6 +668,7 @@ async fn mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_pro
     drop(process_store);
     drop(cleanup);
     drop(unowned);
+    close_reaped_child_process(&storage, &killed).await;
 
     let report = SurrealRestartResumeRunner::new(
         storage.clone(),
@@ -585,7 +684,8 @@ async fn mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_pro
     assert_eq!(report.sessions_examined, 1);
     assert_eq!(report.sessions_resumed.len(), 1);
     assert!(report.sessions_recovery_failed.is_empty());
-    assert_eq!(report.total_replay_events, 1);
+    // The replay event of the child (1) and the STOP of its process (2).
+    assert_eq!(report.total_replay_events, 2);
 
     let persisted_report: RestartReportProofRow = select_one(
         &storage,
@@ -666,7 +766,8 @@ async fn mt195_runtime_real_handshake_core_binary_runs_startup_recovery_and_pers
     );
     assert!(
         process.status.success(),
-        "real handshake_core startup recovery"
+        "real handshake_core startup recovery; end of handshake-core-stderr.log:\n{}",
+        process.stderr_tail
     );
     let diagnostic_file = if cfg!(all(feature = "test-utils", feature = "duckdb-flight-recorder")) {
         "handshake-core-stderr.log"
@@ -844,6 +945,7 @@ async fn mt195_runtime_event_gap_persists_failed_report_and_decision_evidence() 
         Some(killed.ready.process_uuid),
     )
     .await;
+    close_reaped_child_process(&storage, &killed).await;
     let runner = SurrealRestartResumeRunner::new(
         storage.clone(),
         handshake_core::process_ledger::ReclaimResourceScope::from_exact(
@@ -852,7 +954,8 @@ async fn mt195_runtime_event_gap_persists_failed_report_and_decision_evidence() 
         .expect("event-gap child attribution is an exact recovery scope"),
         owned_reclaimer(storage.clone(), &killed),
     );
-    assert_eq!(runner.consume_event_sequence_for_test().await.unwrap(), 2);
+    // 1 is the replay event of the child, 2 the STOP of its process; 3 stays unused.
+    assert_eq!(runner.consume_event_sequence_for_test().await.unwrap(), 3);
     let session_run_id = format!("SR-{}", killed.ready.session_id);
     let gap_tail = NewKernelEvent::builder(
         "KTR-MT195-HARD-KILL",
@@ -872,7 +975,7 @@ async fn mt195_runtime_event_gap_persists_failed_report_and_decision_evidence() 
         gap_tail,
     )
     .await;
-    assert_eq!(tail_sequence, 3);
+    assert_eq!(tail_sequence, 4);
     let report = runner.run().await.expect("run event-gap recovery");
     assert_failed_recovery_evidence(&storage, &report, killed.ready.session_id).await;
     storage.shutdown().await.expect("close event-gap store");
@@ -900,6 +1003,7 @@ async fn mt195_runtime_operator_cancel_persists_failed_report_and_decision_evide
         Some(killed.ready.process_uuid),
     )
     .await;
+    close_reaped_child_process(&storage, &killed).await;
     let runner = SurrealRestartResumeRunner::new(
         storage.clone(),
         handshake_core::process_ledger::ReclaimResourceScope::from_exact(
@@ -933,9 +1037,10 @@ async fn mt195_runtime_transient_embedded_unavailable_backs_off_and_resumes_afte
         {
             let attempts = Arc::clone(&attempts);
             let retained = Arc::clone(&retained);
-            let original = killed.ready.clone();
+            let original = killed.clone();
             move || {
-                let origin = original.clone();
+                let killed = original.clone();
+                let origin = killed.ready.clone();
                 let attempt = attempts.fetch_add(1, Ordering::SeqCst);
                 let data_dir = data_dir.clone();
                 let retained = Arc::clone(&retained);
@@ -960,6 +1065,7 @@ async fn mt195_runtime_transient_embedded_unavailable_backs_off_and_resumes_afte
                         Some(origin.process_uuid),
                     )
                     .await;
+                    close_reaped_child_process(&storage, &killed).await;
                     *retained.lock().expect("retain reopened storage") = Some(storage.clone());
                     Ok(storage)
                 }
@@ -1009,6 +1115,325 @@ async fn mt195_runtime_transient_embedded_unavailable_backs_off_and_resumes_afte
         .shutdown()
         .await
         .expect("close transient-return store");
+}
+
+/// The startup order of the real program: a session with an open process row of a previous
+/// runtime is held and visible, and is resumed exactly once after the row has its STOP.
+#[cfg(windows)]
+mod startup_hold {
+    use super::*;
+    use crate::runtime_child::{
+        run_real_handshake_core_startup_recovery, seed_closed_recovery_store,
+        SeededRecoveryEvidence,
+    };
+    use handshake_core::{
+        process_ledger::{
+            acquire_embedded_runtime_instance_lease, production_process_sandbox_registry_async,
+            reconcile_restart_orphans_at_boot, ProcessEngineKind, ProcessReclaimRuntime,
+            ProcessStart, ProductionSandboxKill, ReclaimResourceScope,
+            SurrealModelLaneStaleSessionSource,
+        },
+        sandbox::{process_creation_time_100ns, HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID},
+    };
+    use sha2::{Digest, Sha256};
+    use std::{
+        os::windows::process::CommandExt,
+        path::{Path, PathBuf},
+        process::{Child, Command, Stdio},
+        time::Instant,
+    };
+
+    /// The host scope that `run_real_handshake_core_startup_recovery` gives the program.
+    const HOST: &str = "mt195-startup-recovery-host";
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    struct ChildGuard(Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    async fn reopen(data_dir: &Path) -> SurrealStorage {
+        let storage = SurrealStorage::open(
+            SurrealStorageConfig::for_data_dir(data_dir)
+                .expect("configure startup-hold store")
+                .with_test_datastore_sync_durable(),
+        )
+        .await
+        .expect("reopen startup-hold store");
+        bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap startup-hold store");
+        storage
+    }
+
+    /// Writes the START of a process whose runtime owner is gone: its lease is dropped here.
+    async fn seed_orphan_start(
+        data_dir: &Path,
+        seeded: &SeededRecoveryEvidence,
+        adapter_id: &str,
+        os_pid: u32,
+        identity: serde_json::Value,
+    ) -> uuid::Uuid {
+        let storage = reopen(data_dir).await;
+        let process_uuid = uuid::Uuid::now_v7();
+        let mut metadata =
+            serde_json::to_value(&seeded.original_scope).expect("encode exact process scope");
+        let fields = metadata.as_object_mut().expect("scope is an object");
+        fields.extend(identity.as_object().expect("identity is an object").clone());
+        fields.insert("sandbox_handle_id".to_owned(), process_uuid.to_string().into());
+        let lease = acquire_embedded_runtime_instance_lease(uuid::Uuid::now_v7(), HOST)
+            .expect("acquire the lease of the previous runtime");
+        SurrealProcessLedgerStore::new(storage.clone())
+            .write_batch(vec![LedgerEvent::Start(
+                ProcessStart::new(ProcessEngineKind::OfficialCliBridge, "mt172-startup-hold", None)
+                    .with_process_uuid(process_uuid)
+                    .with_os_pid(os_pid)
+                    .with_parent_session_id(format!("SR-{}", seeded.session_id))
+                    .with_sandbox_adapter_id(adapter_id)
+                    .with_sandbox_internal_id(process_uuid.to_string())
+                    .with_runtime_owner(lease.descriptor().process_runtime_owner())
+                    .with_metadata_jsonb(metadata),
+            )])
+            .await
+            .expect("seed orphan START");
+        drop(lease);
+        storage.shutdown().await.expect("close orphan seed store");
+        process_uuid
+    }
+
+    /// Runs the real program once; returns its report file and its diagnostics.
+    fn start_program(
+        root: &Path,
+        data_dir: &Path,
+        seeded: &SeededRecoveryEvidence,
+    ) -> (serde_json::Value, String) {
+        let run = run_real_handshake_core_startup_recovery(root, data_dir, seeded);
+        assert!(
+            run.status.success(),
+            "startup must continue; end of handshake-core-stderr.log:\n{}",
+            run.stderr_tail
+        );
+        let report = serde_json::from_slice(
+            &std::fs::read(&run.report_file).expect("read product startup report"),
+        )
+        .expect("decode product startup report");
+        let diagnostics = ["handshake-core-stdout.log", "handshake-core-stderr.log"]
+            .map(|name| std::fs::read_to_string(root.join(name)).expect("read program log"))
+            .concat();
+        let ansi = regex::Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").expect("compile ANSI pattern");
+        (report, ansi.replace_all(&diagnostics, "").into_owned())
+    }
+
+    fn assert_counts(report: &serde_json::Value, examined: u64, resumed: u64, held: u64) {
+        assert_eq!(report["sessions_examined"], examined, "{report}");
+        assert_eq!(report["sessions_resumed"], resumed, "{report}");
+        assert_eq!(report["sessions_recovery_failed"], 0, "{report}");
+        assert_eq!(report["sessions_held"], held, "{report}");
+    }
+
+    fn assert_hold_visible(report: &serde_json::Value, diagnostics: &str) {
+        assert_counts(report, 1, 0, 1);
+        let reason = "waiting_for_reclaim: 1 open process rows; this run does not resume the session, a later start in the same signed-in session does after their STOP";
+        assert_eq!(report["sessions_held_reasons"], serde_json::json!([reason]));
+        let outcome = diagnostics
+            .lines()
+            .find(|line| line.contains("startup restart-resume outcome recorded"))
+            .expect("startup outcome is logged");
+        assert!(
+            outcome.contains("sessions_held=1") && outcome.contains(reason),
+            "{outcome}"
+        );
+    }
+
+    /// Queue state, checkpoint kinds of the session, and whether the process row is open.
+    async fn session_state(
+        data_dir: &Path,
+        seeded: &SeededRecoveryEvidence,
+        process_uuid: uuid::Uuid,
+    ) -> (String, Vec<String>, bool) {
+        let storage = reopen(data_dir).await;
+        let queue: QueueProofRow = select_one(
+            &storage,
+            "kernel_session_queue",
+            format!("SR-{}", seeded.session_id),
+        )
+        .await
+        .expect("queue row");
+        let process: ProcessProofRow =
+            select_one(&storage, "kernel_process_lifecycle", process_uuid.to_string())
+                .await
+                .expect("process row");
+        let inspector = storage.test_inspector();
+        let checkpoints = inspector
+            .table_selector("kernel_session_checkpoint")
+            .await
+            .expect("select checkpoints");
+        let state_kind = checkpoints.field("state_kind").expect("select checkpoint kind");
+        let mut kinds: Vec<String> = inspector
+            .project(&checkpoints, &[state_kind], RowFilter::All)
+            .await
+            .expect("project checkpoints")
+            .iter()
+            .map(|row| row.values["state_kind"].as_str().expect("kind").to_owned())
+            .collect();
+        kinds.sort();
+        storage.shutdown().await.expect("close inspected store");
+        (queue.state, kinds, process.stopped_at.is_none())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_real_startup_holds_session_with_owned_orphan_then_resumes_once_after_stop() {
+        let root = tempfile::tempdir().expect("create startup-hold root");
+        let data_dir = root.path().join("startup-hold-store");
+        let seeded = seed_closed_recovery_store(&data_dir).await;
+        let executable = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let mut orphan = ChildGuard(
+            Command::new(&executable)
+                .args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 600"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .expect("spawn orphan process"),
+        );
+        let identity = serde_json::json!({
+            "effective_executable_sha256": hex::encode(Sha256::digest(
+                std::fs::read(&executable).expect("read orphan executable"),
+            )),
+            "os_creation_time_100ns": process_creation_time_100ns(orphan.0.id())
+                .expect("read orphan creation time"),
+        });
+        let process_uuid = seed_orphan_start(
+            &data_dir,
+            &seeded,
+            HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
+            orphan.0.id(),
+            identity,
+        )
+        .await;
+
+        let (report, diagnostics) = start_program(root.path(), &data_dir, &seeded);
+        assert_hold_visible(&report, &diagnostics);
+        assert_eq!(
+            session_state(&data_dir, &seeded, process_uuid).await,
+            ("RUNNING".to_owned(), vec!["periodic".to_owned()], true),
+            "a held session is not changed"
+        );
+        assert!(orphan.0.try_wait().expect("query orphan").is_none());
+
+        // The production runtime with its real gap of 30 seconds between the two looks.
+        let storage = reopen(&data_dir).await;
+        let runtime = ProcessReclaimRuntime::production_with_lease(
+            storage.clone(),
+            ReclaimResourceScope::from_exact(&seeded.original_scope).expect("exact scope"),
+            None,
+            production_process_sandbox_registry_async()
+                .await
+                .expect("build the production adapter registry"),
+            acquire_embedded_runtime_instance_lease(uuid::Uuid::now_v7(), HOST)
+                .expect("acquire the lease of the next runtime"),
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("start the production reclaim runtime");
+        assert_eq!(runtime.boot_reconcile_report().processes_reclaimed, 0);
+        let started = Instant::now();
+        loop {
+            let process: ProcessProofRow =
+                select_one(&storage, "kernel_process_lifecycle", process_uuid.to_string())
+                    .await
+                    .expect("orphan process row");
+            // A claim or a pending kill leaves `stopped_at` empty; only the STOP sets it.
+            if process.stopped_at.is_some() {
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(90),
+                "the periodic reclaim must close the orphan after its second look"
+            );
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        assert!(orphan.0.wait().is_ok(), "the reclaim ended the orphan");
+        let drain = runtime.shutdown_and_drain(Duration::from_secs(10)).await;
+        assert!(drain.lease_released, "{drain:?}");
+        drop(runtime);
+        storage.shutdown().await.expect("close reclaim store");
+
+        let resumed = (
+            "RETRY_SCHEDULED".to_owned(),
+            vec!["periodic".to_owned(), "post_failure".to_owned()],
+            false,
+        );
+        let (report, _) = start_program(root.path(), &data_dir, &seeded);
+        assert_counts(&report, 1, 1, 0);
+        assert_eq!(session_state(&data_dir, &seeded, process_uuid).await, resumed);
+        let (report, _) = start_program(root.path(), &data_dir, &seeded);
+        assert_counts(&report, 0, 0, 0);
+        assert_eq!(
+            session_state(&data_dir, &seeded, process_uuid).await,
+            resumed,
+            "the session is resumed exactly once"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_real_startup_continues_and_holds_session_after_failed_kill() {
+        let root = tempfile::tempdir().expect("create failed-kill root");
+        let data_dir = root.path().join("failed-kill-store");
+        let seeded = seed_closed_recovery_store(&data_dir).await;
+        // No adapter with this name is registered, so the production kill refuses the row
+        // before it looks at any PID.
+        let process_uuid = seed_orphan_start(
+            &data_dir,
+            &seeded,
+            "mt172-unregistered-adapter",
+            u32::MAX,
+            serde_json::json!({}),
+        )
+        .await;
+
+        let storage = reopen(&data_dir).await;
+        let store = Arc::new(SurrealProcessLedgerStore::new(storage.clone()));
+        let killer = ProductionSandboxKill::with_registry(
+            storage.clone(),
+            production_process_sandbox_registry_async()
+                .await
+                .expect("build the production adapter registry"),
+        );
+        let lease = acquire_embedded_runtime_instance_lease(uuid::Uuid::now_v7(), HOST)
+            .expect("acquire the lease of the next runtime");
+        // The source alone looks without a gap; the process-wide setting stays untouched.
+        let source =
+            SurrealModelLaneStaleSessionSource::new(storage.clone(), lease.descriptor().clone())
+                .with_dead_owner_confirmation_gap(Duration::ZERO);
+        let boot = reconcile_restart_orphans_at_boot(
+            &ScopedReclaim::new(
+                Arc::clone(&store),
+                Arc::new(killer),
+                Arc::new(DirectStopWriter(Arc::clone(&store))),
+            ),
+            &source,
+        )
+        .await
+        .expect("a failed kill does not stop startup");
+        assert_eq!(boot.processes_kill_failed, 1);
+        assert_eq!(boot.processes_reclaimed, 0);
+        drop((source, store, lease));
+        storage.shutdown().await.expect("close failed-kill store");
+
+        let (report, diagnostics) = start_program(root.path(), &data_dir, &seeded);
+        assert_hold_visible(&report, &diagnostics);
+        assert_eq!(
+            session_state(&data_dir, &seeded, process_uuid).await,
+            ("RUNNING".to_owned(), vec!["periodic".to_owned()], true)
+        );
+    }
 }
 
 #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]

@@ -19,7 +19,8 @@ use crate::{
     flight_recorder::fr_event_registry::FrEventId,
     process_ledger::{
         LedgerEvent, ProcessLedgerStore, ReclaimProcessStore, ReclaimResourceScope,
-        ReclaimableProcess, SurrealProcessLedgerStore,
+        ReclaimableProcess, SurrealProcessLedgerStore, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
+        EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL,
     },
     role_mailbox::RoleId,
     role_mailbox_v1::{
@@ -727,6 +728,11 @@ impl SurrealRestartResumeRunner {
                 });
             }
 
+            if let Some(hold) = self.open_process_hold(&candidate).await? {
+                self.record_hold(&mut report, &candidate, hold).await;
+                continue;
+            }
+
             let Some(checkpoint) = candidate.checkpoint.clone() else {
                 self.record_failure(&mut report, &candidate, ResumeError::NoCheckpoint)
                     .await?;
@@ -764,7 +770,7 @@ impl SurrealRestartResumeRunner {
                         .await?;
                         continue;
                     }
-                    let resumed = self
+                    let outcome = self
                         .resume_candidate(
                             &candidate,
                             &checkpoint,
@@ -772,14 +778,28 @@ impl SurrealRestartResumeRunner {
                             result.final_seq,
                         )
                         .await?;
-                    if resumed {
-                        report.sessions_resumed.push(ResumedSessionInfo {
-                            session_id: candidate.session_id,
-                            events_applied: result.applied_count,
-                            final_seq: result.final_seq,
-                        });
-                        report.total_replay_events += result.applied_count as u64;
-                        emit_report_event(&mut report, FrEventId::RestartResumeSessionResumed);
+                    match outcome {
+                        ResumeCandidateOutcome::Resumed => {
+                            report.sessions_resumed.push(ResumedSessionInfo {
+                                session_id: candidate.session_id,
+                                events_applied: result.applied_count,
+                                final_seq: result.final_seq,
+                            });
+                            report.total_replay_events += result.applied_count as u64;
+                            emit_report_event(&mut report, FrEventId::RestartResumeSessionResumed);
+                        }
+                        ResumeCandidateOutcome::AlreadyApplied => {}
+                        ResumeCandidateOutcome::Held => {
+                            // The row may be closed again by now; the session then waits for
+                            // the next start with a count of zero.
+                            let hold = self.open_process_hold(&candidate).await?.unwrap_or(
+                                OpenProcessHold {
+                                    open_rows: 0,
+                                    reason: HoldReason::WaitingForReclaim,
+                                },
+                            );
+                            self.record_hold(&mut report, &candidate, hold).await;
+                        }
                     }
                 }
                 Err(error) => {
@@ -1010,6 +1030,94 @@ impl SurrealRestartResumeRunner {
             .await
     }
 
+    /// Why this session may not be recovered yet: a process row of the session is
+    /// still open. The read covers every scope, because a row with a foreign or
+    /// partial scope is an open process of this session too. Only the count and the
+    /// fixed reason leave this function.
+    async fn open_process_hold(
+        &self,
+        candidate: &ResumeCandidate,
+    ) -> Result<Option<OpenProcessHold>, RestartResumeRuntimeError> {
+        #[derive(SurrealValue)]
+        struct OpenProcessBindings {
+            session_run_id: String,
+        }
+
+        let bindings = OpenProcessBindings {
+            session_run_id: candidate.session_run_id.clone(),
+        };
+        let rows: Vec<OpenProcessRow> = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT stop_reason, sandbox_adapter_id, owner_account_id, actor_principal_id, \
+                             authenticated_session_id, access_space_id, workspace_id, \
+                             owner_runtime_instance_id, owner_host_scope_id, \
+                             owner_lease_schema_id, owner_lease_protocol, \
+                             owner_lease_address, owner_lease_port \
+                             FROM kernel_process_lifecycle \
+                             WHERE parent_session_id = $session_run_id AND stopped_at = NONE;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
+        Ok(OpenProcessHold::from_open_rows(&rows))
+    }
+
+    /// Reports a held session. Nothing of the session itself is written, so every
+    /// later start examines it again. A hold is never an error of the pass: startup
+    /// continues, also when the operator request cannot be stored.
+    async fn record_hold(
+        &self,
+        report: &mut ResumeReport,
+        candidate: &ResumeCandidate,
+        hold: OpenProcessHold,
+    ) {
+        tracing::warn!(
+            target: "handshake_core::restart_resume",
+            session_id = %candidate.session_id,
+            reason = hold.reason.as_str(),
+            open_process_rows = hold.open_rows,
+            "restart recovery holds a session because its process is still recorded as open; this run does not resume the session, a later start in the same signed-in session does after the STOP of its open process rows"
+        );
+        let error = ResumeError::OrphanProcessReclaim {
+            details: hold.details(),
+        };
+        report
+            .sessions_recovery_failed
+            .push((candidate.session_id, error.clone()));
+        if hold.reason != HoldReason::CannotBeClosedAutomatically {
+            return;
+        }
+        match self
+            .post_operator_decision(candidate, &error, Some(&hold))
+            .await
+        {
+            Ok(true) => report
+                .operator_decision_requests
+                .push(OperatorDecisionRequest {
+                    session_id: candidate.session_id,
+                    reason: error,
+                    options: hold_decision_options()
+                        .into_iter()
+                        .map(|option| option.option_id)
+                        .collect(),
+                    requested_at_utc: Utc::now(),
+                }),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(
+                target: "handshake_core::restart_resume",
+                session_id = %candidate.session_id,
+                error = %error,
+                "the operator request for a held session could not be stored; the next start tries again"
+            ),
+        }
+    }
+
     /// Requeues the session and appends the post-failure checkpoint.
     ///
     /// All writes and both idempotency claims run inside one atomic Surreal
@@ -1024,13 +1132,18 @@ impl SurrealRestartResumeRunner {
     /// out of scope) is never rescheduled (WP-1 98efa4d0
     /// process_ledger/restart_resume.rs:232-295). The new checkpoint is read
     /// back in scope before the statement commits.
+    ///
+    /// A process row of the session that is open when the statement runs, in any
+    /// scope, yields `Held` before the queue row is touched. It does not THROW: a
+    /// hold must not stop startup. The store detects only write-write conflicts, so
+    /// a START that commits during this statement is not seen.
     async fn resume_candidate(
         &self,
         candidate: &ResumeCandidate,
         checkpoint: &SessionCheckpoint,
         final_state: &Value,
         final_seq: i64,
-    ) -> Result<bool, RestartResumeRuntimeError> {
+    ) -> Result<ResumeCandidateOutcome, RestartResumeRuntimeError> {
         let queue_claim = recovery_store_write_key(candidate, final_seq, "kernel_session_queue");
         let checkpoint_claim =
             recovery_store_write_key(candidate, final_seq, "kernel_session_checkpoint");
@@ -1058,7 +1171,7 @@ impl SurrealRestartResumeRunner {
             schema_version: i64::from(checkpoint.schema_version),
         };
 
-        let applied: Option<bool> = self
+        let outcome: Option<String> = self
             .storage
             .with_data_operation(move |database| {
                 Box::pin(async move {
@@ -1068,7 +1181,10 @@ impl SurrealRestartResumeRunner {
                              LET $queue_claim = type::record('kernel_idempotency_ledger', $queue_claim_id); \
                              LET $checkpoint_claim = type::record('kernel_idempotency_ledger', $checkpoint_claim_id); \
                              IF record::exists($queue_claim) \
-                                AND record::exists($checkpoint_claim) { RETURN false; }; \
+                                AND record::exists($checkpoint_claim) { RETURN 'already_applied'; }; \
+                             LET $open_process = (SELECT VALUE id FROM kernel_process_lifecycle \
+                                 WHERE parent_session_id = $session_run_id AND stopped_at = NONE LIMIT 1); \
+                             IF array::len($open_process) != 0 { RETURN 'held'; }; \
                                  LET $resumed_queue = (UPDATE kernel_session_queue SET \
                                      state = 'RETRY_SCHEDULED', claimed_by = NONE, \
                                      lease_expires_at = NONE, available_at = time::now(), \
@@ -1127,7 +1243,7 @@ impl SurrealRestartResumeRunner {
                                  IF array::len($verified_checkpoint) != 1 { \
                                      THROW 'RESTART_RESUME_CHECKPOINT_VERIFICATION_MISMATCH'; \
                                  }; \
-                             RETURN true; \
+                             RETURN 'resumed'; \
                              };",
                             bindings,
                         )
@@ -1135,7 +1251,14 @@ impl SurrealRestartResumeRunner {
                 })
             })
             .await?;
-        Ok(applied.unwrap_or(false))
+        match outcome.as_deref() {
+            Some("resumed") => Ok(ResumeCandidateOutcome::Resumed),
+            Some("already_applied") => Ok(ResumeCandidateOutcome::AlreadyApplied),
+            Some("held") => Ok(ResumeCandidateOutcome::Held),
+            _ => Err(RestartResumeRuntimeError::Store(
+                "restart-resume transaction returned no known outcome".to_owned(),
+            )),
+        }
     }
 
     async fn record_failure(
@@ -1154,8 +1277,9 @@ impl SurrealRestartResumeRunner {
             failure_seq,
             "role_mailbox_message",
             || async {
-                self.post_operator_decision(candidate, &error)
+                self.post_operator_decision(candidate, &error, None)
                     .await
+                    .map(|_| ())
                     .map_err(|err| err.to_string())
             },
         )
@@ -1284,18 +1408,24 @@ impl SurrealRestartResumeRunner {
         Ok(())
     }
 
+    /// Stores the operator request of a failed recovery, or of a hold when `hold` is
+    /// given; `false` means that this session already has one of that kind. The two
+    /// kinds are looked up apart, so a hold never suppresses a later real failure.
     async fn post_operator_decision(
         &self,
         candidate: &ResumeCandidate,
         error: &ResumeError,
-    ) -> Result<(), RestartResumeRuntimeError> {
+        hold: Option<&OpenProcessHold>,
+    ) -> Result<bool, RestartResumeRuntimeError> {
         #[derive(SurrealValue)]
         struct ExistingDecisionBindings {
             linked_record_id: String,
             session_run_id: String,
+            hold_reason: Option<String>,
         }
 
         let bindings = ExistingDecisionBindings {
+            hold_reason: hold.map(|hold| hold.reason.as_str().to_owned()),
             linked_record_id: candidate.session_id.to_string(),
             session_run_id: candidate.session_run_id.clone(),
         };
@@ -1310,6 +1440,7 @@ impl SurrealRestartResumeRunner {
                             "SELECT VALUE message_id FROM role_mailbox_message \
                              WHERE message_type = 'decision_request' \
                              AND body.session_run_id = $session_run_id \
+                             AND body.hold_reason = $hold_reason \
                              AND thread_id.linked_record_id = $linked_record_id \
                              ORDER BY created_at_utc LIMIT 1;",
                             bindings,
@@ -1319,7 +1450,7 @@ impl SurrealRestartResumeRunner {
             })
             .await?;
         if existing.is_some() {
-            return Ok(());
+            return Ok(false);
         }
 
         let repo = RoleMailboxRepository::new(self.storage.clone());
@@ -1335,37 +1466,56 @@ impl SurrealRestartResumeRunner {
         let thread = repo.create_thread(thread).await?;
 
         let family = MessageFamily::DecisionRequest(DecisionRequestBody {
-            question: format!(
-                "Restart recovery failed for {}; choose recovery handling.",
-                candidate.session_run_id
-            ),
-            options: vec![
-                DecisionOption {
-                    option_id: "cancel_session".to_string(),
-                    label: "Cancel session".to_string(),
-                    detail: Some(
-                        "Mark the session cancelled and do not replay further.".to_string(),
-                    ),
-                },
-                DecisionOption {
-                    option_id: "manual_repair_then_retry".to_string(),
-                    label: "Repair then retry".to_string(),
-                    detail: Some(
-                        "Repair the authoritative rows, then retry restart recovery.".to_string(),
-                    ),
-                },
-                DecisionOption {
-                    option_id: "retry_recovery".to_string(),
-                    label: "Retry recovery".to_string(),
-                    detail: Some("Retry with the current authoritative rows.".to_string()),
-                },
-            ],
+            question: match hold {
+                Some(_) => format!(
+                    "Restart recovery of {} is waiting: a process of this session is still recorded as open and cannot be closed automatically. Choose how to continue.",
+                    candidate.session_run_id
+                ),
+                None => format!(
+                    "Restart recovery failed for {}; choose recovery handling.",
+                    candidate.session_run_id
+                ),
+            },
+            options: if hold.is_some() {
+                hold_decision_options()
+            } else {
+                vec![
+                    DecisionOption {
+                        option_id: "cancel_session".to_string(),
+                        label: "Cancel session".to_string(),
+                        detail: Some(
+                            "Mark the session cancelled and do not replay further.".to_string(),
+                        ),
+                    },
+                    DecisionOption {
+                        option_id: "manual_repair_then_retry".to_string(),
+                        label: "Repair then retry".to_string(),
+                        detail: Some(
+                            "Repair the authoritative rows, then retry restart recovery."
+                                .to_string(),
+                        ),
+                    },
+                    DecisionOption {
+                        option_id: "retry_recovery".to_string(),
+                        label: "Retry recovery".to_string(),
+                        detail: Some("Retry with the current authoritative rows.".to_string()),
+                    },
+                ]
+            },
             decision_authority_role: RoleId::Operator,
             deadline_utc: None,
         });
         let mut body = serde_json::to_value(family)?;
         if let Some(map) = body.as_object_mut() {
-            map.insert("resume_error".to_string(), serde_json::to_value(error)?);
+            match hold {
+                Some(hold) => {
+                    map.insert("hold_reason".to_string(), json!(hold.reason.as_str()));
+                    map.insert("open_process_rows".to_string(), json!(hold.open_rows));
+                }
+                None => {
+                    map.insert("resume_error".to_string(), serde_json::to_value(error)?);
+                }
+            }
             map.insert(
                 "session_run_id".to_string(),
                 Value::String(candidate.session_run_id.clone()),
@@ -1392,7 +1542,7 @@ impl SurrealRestartResumeRunner {
             body,
         )
         .await?;
-        Ok(())
+        Ok(true)
     }
 
     async fn apply_idempotent_store_write<F, Fut>(
@@ -1629,6 +1779,154 @@ struct ResumeCandidate {
     state: String,
     attempt_count: i64,
     checkpoint: Option<SessionCheckpoint>,
+}
+
+/// What the atomic resume statement did with one candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResumeCandidateOutcome {
+    Resumed,
+    AlreadyApplied,
+    Held,
+}
+
+/// Why an open process row keeps a session from being recovered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldReason {
+    /// Every open row carries what the scoped reclaim needs to close it.
+    WaitingForReclaim,
+    /// At least one open row lacks that, so no automatic path can close it.
+    CannotBeClosedAutomatically,
+}
+
+impl HoldReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::WaitingForReclaim => "waiting_for_reclaim",
+            Self::CannotBeClosedAutomatically => "cannot_be_closed_automatically",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OpenProcessHold {
+    open_rows: usize,
+    reason: HoldReason,
+}
+
+impl OpenProcessHold {
+    fn from_open_rows(rows: &[OpenProcessRow]) -> Option<Self> {
+        let scope = rows.first()?.complete_scope();
+        // The restart reclaim takes a session only when all its rows name one scope.
+        let reclaimable = scope.is_some()
+            && rows
+                .iter()
+                .all(|row| row.complete_scope() == scope && row.is_reclaimable());
+        Some(Self {
+            open_rows: rows.len(),
+            reason: if reclaimable {
+                HoldReason::WaitingForReclaim
+            } else {
+                HoldReason::CannotBeClosedAutomatically
+            },
+        })
+    }
+
+    /// Fixed text and a count: it is shown in the report and must name no record.
+    fn details(&self) -> String {
+        format!(
+            "{}: {} open process rows; this run does not resume the session, a later start in the same signed-in session does after their STOP",
+            self.reason.as_str(),
+            self.open_rows
+        )
+    }
+}
+
+/// One open `kernel_process_lifecycle` row of a candidate session, in any scope.
+#[derive(SurrealValue)]
+struct OpenProcessRow {
+    stop_reason: Option<String>,
+    sandbox_adapter_id: Option<String>,
+    owner_account_id: Option<String>,
+    actor_principal_id: Option<String>,
+    authenticated_session_id: Option<String>,
+    access_space_id: Option<String>,
+    workspace_id: Option<String>,
+    owner_runtime_instance_id: Option<Uuid>,
+    owner_host_scope_id: Option<String>,
+    owner_lease_schema_id: Option<String>,
+    owner_lease_protocol: Option<String>,
+    owner_lease_address: Option<String>,
+    owner_lease_port: Option<i64>,
+}
+
+impl OpenProcessRow {
+    fn complete_scope(&self) -> Option<[&str; 5]> {
+        Some([
+            self.owner_account_id.as_deref()?,
+            self.actor_principal_id.as_deref()?,
+            self.authenticated_session_id.as_deref()?,
+            self.access_space_id.as_deref()?,
+            self.workspace_id.as_deref()?,
+        ])
+    }
+
+    fn has_runtime_owner(&self) -> bool {
+        self.owner_runtime_instance_id.is_some()
+            && self.owner_host_scope_id.is_some()
+            && self.owner_lease_schema_id.as_deref() == Some(EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID)
+            && self.owner_lease_protocol.as_deref() == Some(EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL)
+            && self.owner_lease_address.is_some()
+            && self.owner_lease_port.is_some()
+    }
+
+    fn is_reclaimable(&self) -> bool {
+        // Any other stop reason on an open row matches no claim statement.
+        self.sandbox_adapter_id.is_some()
+            && self.has_runtime_owner()
+            && matches!(
+                self.stop_reason.as_deref(),
+                None | Some(
+                    "reclaim_claimed" | "reclaim_kill_in_progress" | "kill_succeeded_pending_stop"
+                )
+            )
+    }
+}
+
+/// The reasons of the sessions that a pass held back. They stand in
+/// `sessions_recovery_failed` of the report, but a held session has not failed, so
+/// log and report file count them apart.
+pub(crate) fn held_session_reasons(report: &ResumeReport) -> Vec<&str> {
+    report
+        .sessions_recovery_failed
+        .iter()
+        .filter_map(|(_, error)| match error {
+            ResumeError::OrphanProcessReclaim { details } => Some(details.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hold_decision_options() -> Vec<DecisionOption> {
+    vec![
+        DecisionOption {
+            option_id: "cancel_session".to_string(),
+            label: "Cancel session".to_string(),
+            detail: Some("Mark the session cancelled and do not replay it.".to_string()),
+        },
+        DecisionOption {
+            option_id: "manual_repair_then_retry".to_string(),
+            label: "Repair then retry".to_string(),
+            detail: Some(
+                "Make sure that the process has ended, repair its record, then start again."
+                    .to_string(),
+            ),
+        },
+        DecisionOption {
+            option_id: "retry_recovery".to_string(),
+            label: "Keep waiting".to_string(),
+            detail: Some("Change nothing; every start checks the session again.".to_string()),
+        },
+    ]
 }
 
 struct GlobalReplayResult {
@@ -2621,6 +2919,11 @@ mod tests {
                 .pop()
                 .expect("crash candidate exists");
             let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
+            // The seeded process row is open and would hold the session before the refusal.
+            assert_eq!(
+                runner.reclaim_orphans(&candidate).await.expect("close the seeded process"),
+                1
+            );
             mutate_queue_row(&storage, statement, &session_run_id, value).await;
             let (state_before, _, _) = resume_effects(&storage, session_id, &session_run_id).await;
 
@@ -2661,10 +2964,17 @@ mod tests {
             .pop()
             .expect("crash candidate exists");
         let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
-        assert!(runner
-            .resume_candidate(&candidate, &checkpoint, &checkpoint.compact_state, checkpoint.last_event_ledger_seq)
-            .await
-            .expect("scoped resumable row resumes"));
+        assert_eq!(
+            runner.reclaim_orphans(&candidate).await.expect("close the seeded process"),
+            1
+        );
+        assert_eq!(
+            runner
+                .resume_candidate(&candidate, &checkpoint, &checkpoint.compact_state, checkpoint.last_event_ledger_seq)
+                .await
+                .expect("scoped resumable row resumes"),
+            ResumeCandidateOutcome::Resumed
+        );
         let (state, post_failure_checkpoints, claims) =
             resume_effects(&storage, session_id, &session_run_id).await;
         assert_eq!(state, "RETRY_SCHEDULED");
@@ -2672,6 +2982,190 @@ mod tests {
         assert_eq!(claims, 2);
         drop(runner);
         storage.shutdown().await.expect("close positive-control store");
+    }
+
+    /// MT-172 startup reclaim order: the resume statement itself refuses to reschedule a
+    /// session while one of its process rows is open, writes nothing, and resumes it once
+    /// the row is closed.
+    #[tokio::test]
+    async fn mt172_resume_candidate_holds_when_a_process_row_is_open() {
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_initial_crash(&storage, session_id, Uuid::now_v7(), Uuid::now_v7()).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let candidate = runner
+            .load_candidates()
+            .await
+            .expect("load crash candidate")
+            .pop()
+            .expect("crash candidate exists");
+        let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
+        for (process, expected, effects) in [
+            ("open", ResumeCandidateOutcome::Held, ("RUNNING", 0, 0)),
+            ("closed", ResumeCandidateOutcome::Resumed, ("RETRY_SCHEDULED", 1, 2)),
+        ] {
+            if process == "closed" {
+                assert_eq!(
+                    runner.reclaim_orphans(&candidate).await.expect("close the seeded process"),
+                    1
+                );
+            }
+            let outcome = runner
+                .resume_candidate(
+                    &candidate,
+                    &checkpoint,
+                    &checkpoint.compact_state,
+                    checkpoint.last_event_ledger_seq,
+                )
+                .await
+                .expect("a hold is an outcome, not an error");
+            assert_eq!(outcome, expected, "{process} process row");
+            let (state, checkpoints, claims) =
+                resume_effects(&storage, session_id, &session_run_id).await;
+            assert_eq!((state.as_str(), checkpoints, claims), effects, "{process} process row");
+        }
+        drop(runner);
+        storage.shutdown().await.expect("close hold store");
+    }
+
+    /// MT-172 startup reclaim order: the shown reason follows what the automatic paths can
+    /// close; one row that they cannot close decides for the whole session.
+    #[test]
+    fn mt172_hold_reason_follows_what_can_be_closed() {
+        let row = |stop_reason: Option<&str>, adapter: Option<&str>, workspace: &str| {
+            OpenProcessRow {
+                stop_reason: stop_reason.map(str::to_owned),
+                sandbox_adapter_id: adapter.map(str::to_owned),
+                owner_account_id: Some("account".to_owned()),
+                actor_principal_id: Some("actor".to_owned()),
+                authenticated_session_id: Some("session".to_owned()),
+                access_space_id: Some("space".to_owned()),
+                workspace_id: Some(workspace.to_owned()),
+                owner_runtime_instance_id: Some(Uuid::now_v7()),
+                owner_host_scope_id: Some("host".to_owned()),
+                owner_lease_schema_id: Some(EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned()),
+                owner_lease_protocol: Some(EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned()),
+                owner_lease_address: Some("127.0.0.1".to_owned()),
+                owner_lease_port: Some(1),
+            }
+        };
+        let adapter = |stop_reason| row(stop_reason, Some("adapter"), "one");
+        let mut ownerless = adapter(None);
+        ownerless.owner_runtime_instance_id = None;
+        let mut unscoped = adapter(None);
+        unscoped.owner_account_id = None;
+        let waiting = HoldReason::WaitingForReclaim;
+        let unclosable = HoldReason::CannotBeClosedAutomatically;
+
+        assert_eq!(OpenProcessHold::from_open_rows(&[]), None);
+        for (case, second, reason) in [
+            ("unclaimed", adapter(None), waiting),
+            ("claimed", adapter(Some("reclaim_claimed")), waiting),
+            ("unknown stop reason", adapter(Some("other")), unclosable),
+            ("no adapter", row(None, None, "one"), unclosable),
+            ("second scope", row(None, Some("adapter"), "two"), unclosable),
+            ("no owner", ownerless, unclosable),
+            ("partial scope", unscoped, unclosable),
+        ] {
+            assert_eq!(
+                OpenProcessHold::from_open_rows(&[adapter(None), second]),
+                Some(OpenProcessHold {
+                    open_rows: 2,
+                    reason
+                }),
+                "{case}"
+            );
+        }
+    }
+
+    /// MT-172 startup reclaim order: a row that no automatic path can close holds the
+    /// session at every start, asks the operator once, and does not hide a later real failure.
+    #[tokio::test]
+    async fn mt172_unclosable_process_row_holds_session_and_asks_the_operator_once() {
+        async fn decision_bodies(storage: &SurrealStorage, session_run_id: &str) -> Vec<Value> {
+            let session_run_id = session_run_id.to_owned();
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values(
+                                "SELECT VALUE body FROM role_mailbox_message \
+                                 WHERE message_type = 'decision_request' \
+                                 AND body.session_run_id = $session_run_id;",
+                                RetryBindings { session_run_id },
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read operator requests")
+        }
+
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_initial_crash(&storage, session_id, Uuid::now_v7(), Uuid::now_v7()).await;
+        // A partial scope: neither the unscoped nor the scoped claim may take this row.
+        let foreign_account = Uuid::now_v7().to_string();
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_process_lifecycle SET owner_account_id = $value WHERE parent_session_id = $session_run_id;",
+            &session_run_id,
+            &foreign_account,
+        )
+        .await;
+        let kill = Arc::new(RecordingStartupKill::default());
+        let runner = test_runner(storage.clone(), Arc::clone(&kill));
+        for requests_in_report in [1, 0] {
+            let report = runner.run().await.expect("a hold does not stop startup");
+            assert_eq!(report.sessions_examined, 1);
+            assert!(report.sessions_resumed.is_empty());
+            assert_eq!(
+                held_session_reasons(&report),
+                ["cannot_be_closed_automatically: 1 open process rows; this run does not resume the session, a later start in the same signed-in session does after their STOP"]
+            );
+            assert_eq!(report.operator_decision_requests.len(), requests_in_report);
+            let (state, checkpoints, claims) =
+                resume_effects(&storage, session_id, &session_run_id).await;
+            assert_eq!((state.as_str(), checkpoints, claims), ("RUNNING", 0, 0));
+            let bodies = decision_bodies(&storage, &session_run_id).await;
+            assert_eq!(bodies.len(), 1, "one request, however often the program starts");
+            assert_eq!(bodies[0]["hold_reason"], "cannot_be_closed_automatically");
+            let text = bodies[0].to_string();
+            assert!(!text.contains("failed"), "a hold is not a failed recovery: {text}");
+            assert!(!text.contains(&foreign_account), "no id of another scope");
+        }
+        assert!(kill.killed().is_empty());
+
+        // The row is closed and the checkpoint is gone: a real failure has its own request.
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_process_lifecycle SET stopped_at = time::now(), stop_reason = $value WHERE parent_session_id = $session_run_id;",
+            &session_run_id,
+            "fixture-closed",
+        )
+        .await;
+        mutate_queue_row(
+            &storage,
+            "DELETE kernel_session_checkpoint RETURN BEFORE;",
+            &session_run_id,
+            "",
+        )
+        .await;
+        let report = runner.run().await.expect("record the real failure");
+        assert!(held_session_reasons(&report).is_empty());
+        assert_eq!(report.sessions_recovery_failed[0].1, ResumeError::NoCheckpoint);
+        let bodies = decision_bodies(&storage, &session_run_id).await;
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(
+            bodies.iter().filter(|body| body.get("resume_error").is_some()).count(),
+            1
+        );
+        drop(runner);
+        storage.shutdown().await.expect("close unclosable-row store");
     }
 
     #[tokio::test]
@@ -2726,8 +3220,8 @@ mod tests {
             0,
             "the same crash-attempt claim must deduplicate"
         );
-        assert!(
-            !first_runner
+        assert_eq!(
+            first_runner
                 .resume_candidate(
                     &first_attempt,
                     &first_checkpoint,
@@ -2736,6 +3230,7 @@ mod tests {
                 )
                 .await
                 .expect("replay first resume transaction"),
+            ResumeCandidateOutcome::AlreadyApplied,
             "the same crash-attempt resume must be a no-op"
         );
         drop(first_runner);
