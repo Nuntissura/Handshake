@@ -62227,5 +62227,25 @@
     "order_252d": "own patch in storage/surreal.rs: a guard that reports the end of an adoption worker that panics outside the transaction callback; today the open entry holds the authority lock until a restart",
     "limit": "an engine call that never returns keeps the authority lock until a restart; a time limit there could free the lock while a commit may still happen",
     "234i1_v2": "probe 20 asks the time limit of the engine and a TIMEOUT clause; that version 2 keeps the kind of the error for a cancelled statement and a disk fault rests on reading"
+  },
+  "host_lead_20261223_path_exception_234k1": {
+    "recorded_at_utc": "2026-12-23T12:30:15.978739+00:00",
+    "patch_sha256": "980e7f6927b0674d89ac550913cb350eb314dc189bf0166891f2eb30d5e45d28",
+    "file": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "covers": "only the read-back of the grant in DIAGNOSTICS_ISSUE: four names for single values and their use",
+    "valid": "with the GO of both reviewers; a6b0cac3c7533c6be has given it, a7712e22ec5e7484e is open",
+    "reason": "the read asks by $scope.x, which the engine does not turn into an index read; the approval keeps the narrow way that the Operator approved on 2026-12-21, checked by the reviewer",
+    "basis": "operator_delegation_20261221, as for the earlier exceptions; on the Operator list by name",
+    "note": "the counted statement numbers of the probe line HSK_MT172_DIAGNOSTICS move from 4 to 8 and from 5 to 9"
+  },
+  "host_lead_20261223_252b_go_both": {
+    "recorded_at_utc": "2026-12-23T12:30:15.978739+00:00",
+    "sha256": "03239260ce469f8f7e58b79f13849c9f9fb385b46bea83a522a47b9c374ef308",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a7712e22ec5e7484e"
+    ],
+    "moved_to_part_b": "two adoptions with a stored verifier and START through the product path, required",
+    "limit": "a watcher of the ordinary launch still blocks through its verifier row and event"
   }
 }
