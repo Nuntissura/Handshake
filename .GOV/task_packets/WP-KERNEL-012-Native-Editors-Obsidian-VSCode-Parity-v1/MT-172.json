@@ -60554,5 +60554,19 @@
     "tree_of_release_17_without_242b": "883d3d3ccc8eafa75bcd1d4531ab51435e88d4dc",
     "replayed_by_host_lead": true,
     "not_yet_released": "waits for 242b and its two reviews"
+  },
+  "host_lead_20261223_probe_16b_result": {
+    "recorded_at_utc": "2026-12-23T11:19:53.026582+00:00",
+    "run": "r52/engine-probe/run-16b",
+    "run_log_sha256": "67b5e1a2089cb379d009859472f454415d0dca86bbe126a26e760429b9458dd5",
+    "receipt_sha256": "24f982e32d7b845efaa5820827d2dcf2fc32c8552330427b5f5ebb35ddf057a2",
+    "result": "SAME 29 DIFFERENT 0 as expected; one run; engine only, no product proof",
+    "shown": [
+      "a write whose transaction opened before the logout is still stored",
+      "a result committed beside a workspace delete can stay behind without its workspace",
+      "a touch of the login row or of the workspace anchor makes the second commit a conflict",
+      "work opened after the logout or the delete stores nothing or is refused; a dropped row gives no error"
+    ],
+    "meaning": "the two limits are now measured in the engine and stay named for the final validator; no repair ordered by this result"
   }
 }
