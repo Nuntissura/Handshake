@@ -69,7 +69,8 @@ use handshake_core::distillation::swarm_trace::{
 };
 use handshake_core::flight_recorder::FlightRecorder;
 use handshake_core::model_runtime::cloud::{
-    CliBridgeConfig, CliSubprocessSpawner, LiveCliSpawner, SecretsVault,
+    AllowlistedCliBridgeConfig, CliModelAllowlist, CliSubprocessSpawner, LiveCliSpawner,
+    SecretsVault,
 };
 use handshake_core::model_runtime::registry::RuntimeBinding;
 use handshake_core::model_runtime::{
@@ -262,6 +263,10 @@ impl ModelSessionFactory for TrackingFactory {
         Ok(live)
     }
 
+    fn begin_shutdown(&self) {
+        ModelSessionFactory::begin_shutdown(&self.inner);
+    }
+
     async fn cancel_pending_create(&self, request: &SpawnRequest) -> SwarmResult<()> {
         ModelSessionFactory::cancel_pending_create(&self.inner, request).await
     }
@@ -342,19 +347,43 @@ impl std::fmt::Debug for SwarmRuntimeState {
 /// The `LiveCliSpawner` is built from the SAME `ledger` the swarm factory uses
 /// (`LiveCliSpawner::new` requires a `LedgerBatcher`), so every CLI-bridge
 /// subprocess START/STOP row is attributable + reclaimable in the live ledger.
+/// The spawner starts a CLI only through the sandbox registry and only with a model of
+/// the stored allowlist, so without a registry or with an empty list the lane stays `None`.
 fn load_official_cli_lane(
     app_data_root: &Path,
     ledger: &LedgerBatcher,
-) -> Option<(Arc<dyn CliSubprocessSpawner>, CliBridgeConfig)> {
+    sandbox_registry: Option<&Arc<SandboxAdapterRegistry>>,
+) -> Option<(Arc<dyn CliSubprocessSpawner>, AllowlistedCliBridgeConfig)> {
     let store = super::cli_bridge_store::CliBridgeConfigStore::new(app_data_root);
     let doc = store.load().ok()?;
     if !doc.configured {
         return None;
     }
-    let config = doc.to_cli_bridge_config().ok()?;
-    let spawner: Arc<dyn CliSubprocessSpawner> =
-        Arc::new(LiveCliSpawner::new(Arc::new(ledger.clone())));
+    let config = AllowlistedCliBridgeConfig::new(
+        doc.to_cli_bridge_config().ok()?,
+        CliModelAllowlist::new(doc.model_allowlist.clone()).ok()?,
+    );
+    let spawner: Arc<dyn CliSubprocessSpawner> = Arc::new(LiveCliSpawner::new(
+        Arc::new(ledger.clone()),
+        Arc::clone(sandbox_registry?),
+    ));
     Some((spawner, config))
+}
+
+/// Writes one swarm event to stderr, or says why it was not written. A window app without a
+/// console has no stderr on Windows, and the standard library reports success for a write there.
+fn write_swarm_event_to_stderr(payload: &serde_json::Value) -> Result<(), String> {
+    use std::io::Write;
+
+    let line = serde_json::to_string(payload)
+        .map_err(|error| format!("swarm event is not serializable: {error}"))?;
+    let mut stderr = std::io::stderr().lock();
+    #[cfg(windows)]
+    if std::os::windows::io::AsRawHandle::as_raw_handle(&stderr).is_null() {
+        return Err("swarm event not written: this process has no stderr".to_string());
+    }
+    writeln!(stderr, "{FR_EVT_SWARM_LIFECYCLE}: {line}")
+        .map_err(|error| format!("swarm event not written to stderr: {error}"))
 }
 
 fn committed_memory_ceiling_from_env() -> Option<u64> {
@@ -534,7 +563,8 @@ impl SwarmRuntimeState {
         // rows land in the live ledger (no throwaway, no unattributed process).
         // Missing/corrupt/unconfigured config => None => the lane stays an honest
         // ProviderNotConfigured.
-        let cloud = match load_official_cli_lane(app_data_root, &ledger) {
+        let cloud = match load_official_cli_lane(app_data_root, &ledger, sandbox_registry.as_ref())
+        {
             Some((spawner, config)) => {
                 // When a Flight Recorder is wired, thread it as cloud-lane
                 // observability so the CLI lane emits FR-EVT-LLM-INFER-* like the
@@ -594,17 +624,14 @@ impl SwarmRuntimeState {
                     let (bridge, drain) = DurableSwarmFrBridge::spawn(rec, 1024);
                     let sink: Arc<dyn SwarmEventSink> =
                         Arc::new(FlightRecorderSwarmSink::new(trace_id, move |fr_event| {
-                            bridge.emit(fr_event);
+                            bridge.emit(fr_event)
                         }));
                     (sink, Some(drain))
                 }
                 None => {
                     let sink: Arc<dyn SwarmEventSink> =
                         Arc::new(FlightRecorderSwarmSink::new(trace_id, |event| {
-                            eprintln!(
-                                "{FR_EVT_SWARM_LIFECYCLE}: {}",
-                                serde_json::to_string(&event.payload).unwrap_or_default()
-                            );
+                            write_swarm_event_to_stderr(&event.payload)
                         }));
                     (sink, None)
                 }
@@ -4163,12 +4190,13 @@ mod tests {
         async fn build_loaded(
             &self,
             _model_name: &str,
-            session_id: Option<String>,
+            invocation_context: Option<handshake_core::model_runtime::cloud::CliInvocationContext>,
+            _working_dir: Option<&str>,
         ) -> Result<CloudLiveRuntime, String> {
             self.builds
                 .lock()
                 .expect("static builder lock")
-                .push(session_id);
+                .push(invocation_context.and_then(|context| context.session_id));
             Ok(CloudLiveRuntime {
                 runtime: Arc::new(StaticTokenRuntime {
                     response: self.next_response(),
@@ -4276,6 +4304,7 @@ mod tests {
             anthropic: None,
             openai: Some(builder),
             official_cli: None,
+            official_cli_by_provider: HashMap::new(),
         })
         .with_spawn_template_store(SpawnTemplateStore::new(app_data_root))
         .with_cloud_assistance_recorder(recorder.clone());
@@ -4290,6 +4319,7 @@ mod tests {
             anthropic: None,
             openai: Some(builder),
             official_cli: None,
+            official_cli_by_provider: HashMap::new(),
         })
         .with_spawn_template_store(SpawnTemplateStore::new(app_data_root))
     }
@@ -4310,7 +4340,7 @@ mod tests {
     async fn configured_cloud_lane_builds_a_live_cloud_session() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key-do-not-log".to_string())
+            .put("anthropic", "sk-ant-test-key-do-not-log")
             .expect("store anthropic key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4370,7 +4400,7 @@ mod tests {
     async fn direct_chat_rejects_cloud_session_without_receipt_gate() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key-do-not-log".to_string())
+            .put("anthropic", "sk-ant-test-key-do-not-log")
             .expect("store anthropic key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4448,7 +4478,7 @@ mod tests {
     async fn configured_lane_rejects_non_allowlisted_model_honestly() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -4476,6 +4506,7 @@ mod tests {
                     anthropic: None,
                     openai: Some(builder.clone()),
                     official_cli: None,
+                    official_cli_by_provider: HashMap::new(),
                 },
                 None,
                 tmp.path(),
@@ -4518,7 +4549,7 @@ mod tests {
     async fn mixed_local_and_cloud_spawn_route_through_one_coordinator() {
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
@@ -5561,7 +5592,7 @@ mod tests {
         let store = SpawnTemplateStore::new(tmp.path());
         let vault = Arc::new(InMemorySecretsVault::default());
         vault
-            .put("anthropic", "sk-ant-test-key".to_string())
+            .put("anthropic", "sk-ant-test-key")
             .expect("store key");
         let state = SwarmRuntimeState::production_with_cloud_vault(
             vault,
