@@ -53577,5 +53577,23 @@
     "not_built": "a common owner for events without a workspace would give system events to one person",
     "correction_147c": "98efa4d0 showed the chat events on GET /flight_recorder only with all five scope fields in the payload, which they had not; 147c is an improvement, not the repair of a loss; the commit message says so",
     "ended_in_harnesses": "no weaker proof: Docker and Podman answered Orphaned there before 124b, which the harness did not accept either"
+  },
+  "host_lead_20261223_desktop_app_ten_faults": {
+    "recorded_at_utc": "2026-12-23T07:10:33.128202+00:00",
+    "found_by": "a6addd25ecae27ab8",
+    "basis": "source reading only; the app has not been compiled",
+    "review_156b": "GO by a6addd25ecae27ab8, both reviewers have accepted it",
+    "finding": "app/src-tauri has 10 compile faults against the core (6 program, 4 tests); in addition SwarmCoordinator::new refuses every start without a launch contract and a ModelLaneStore, so the app could start no model",
+    "authority": [
+      "source map: app/src-tauri is EXCLUDED_REFERENCE_ONLY, NO_LEGACY_UI_IMPORT, native equivalent or Operator decision required",
+      "MT-221 closure_unit: keep the legacy app available for the scopes and checks of WP-KERNEL-017",
+      "checks 32, 33, 34, 38: execute only if the owning consumed behaviour requires it and the target is valid"
+    ],
+    "decision": {
+      "158": "compile faults without a design choice; path exception to be widened after the file list is seen",
+      "159": "design sheet for the outbox scope and the model start, no code; then decided here or put to the Operator",
+      "causes": "a6addd25ecae27ab8 reads independently whether the app already did not fit at 00caecea"
+    },
+    "state": "OPEN"
   }
 }
