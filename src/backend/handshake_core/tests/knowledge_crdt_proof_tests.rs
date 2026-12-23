@@ -187,6 +187,93 @@ mod mt_077_promotion_e2e {
     use serde_json::json;
     use uuid::Uuid;
 
+    /// Two pushes on one base start together. Either may win; the other one must leave no event.
+    #[tokio::test]
+    async fn two_concurrent_pushes_on_one_base_store_one_update_and_one_event() {
+        use handshake_core::kernel::crdt::yjs_bridge::YjsPushDenialReasonV1;
+
+        let backend = embedded_backend_or_blocked().await;
+        let db = backend.database.clone();
+        let suffix = Uuid::now_v7().simple().to_string();
+        let ws = format!("ws-race-{suffix}");
+        let doc = format!("doc-race-{suffix}");
+        let crdt_doc = format!("crdt-race-{suffix}");
+        let base = KnowledgeStateVectorV1::new();
+        let push = |kind: KnowledgeActorKind, update_id: &str| {
+            let actor = KnowledgeActorIdV1::new(kind, "racer").expect("actor");
+            let site = derive_knowledge_site_id(&ws, &crdt_doc, &actor);
+            let mut after = base.clone();
+            after.increment(&site.site_id);
+            envelope(
+                &ws,
+                &doc,
+                &crdt_doc,
+                update_id,
+                &actor,
+                "sr-race",
+                update_id.as_bytes(),
+                &base,
+                &after,
+            )
+        };
+        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        let pushes = [
+            push(KnowledgeActorKind::Operator, "race-operator"),
+            push(KnowledgeActorKind::LocalModel, "race-model"),
+        ]
+        .map(|update| {
+            let (db, barrier) = (db.clone(), barrier.clone());
+            tokio::spawn(async move {
+                barrier.wait().await;
+                let outcome = push_yjs_update(db.as_ref(), &update).await.expect("push");
+                (update, outcome)
+            })
+        });
+        let mut stored = Vec::new();
+        let mut denied = Vec::new();
+        for task in pushes {
+            match task.await.expect("push task") {
+                (update, YjsPushOutcomeV1::Stored { update_seq, event_ledger_event_id, .. }) => {
+                    stored.push((update, update_seq, event_ledger_event_id));
+                }
+                (update, YjsPushOutcomeV1::Denied { denial }) => denied.push((update, denial)),
+                (_, other) => panic!("a new update is stored or denied, got {other:?}"),
+            }
+        }
+        assert_eq!((stored.len(), denied.len()), (1, 1), "{stored:?} {denied:?}");
+        let (winner, update_seq, event_id) = &stored[0];
+        let (loser, denial) = &denied[0];
+        assert_eq!(*update_seq, 1);
+        assert_eq!(denial.update_id, loser.update_id);
+        match &denial.reason {
+            YjsPushDenialReasonV1::StaleBase { head_update_seq, head_state_vector, .. } => {
+                assert_eq!(*head_update_seq, 1);
+                assert_eq!(head_state_vector, &winner.state_vector_after);
+            }
+            other => panic!("expected StaleBase, got {other:?}"),
+        }
+
+        let records = db
+            .list_kernel_crdt_updates(&ws, &doc, &crdt_doc)
+            .await
+            .expect("list updates");
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].update_id, winner.update_id);
+        assert_eq!(&records[0].event_ledger_event_id, event_id);
+        let events = db
+            .list_kernel_events_for_aggregate("knowledge_crdt_document", &crdt_doc)
+            .await
+            .expect("events");
+        assert_eq!(events.len(), 1, "the denied push leaves no event: {events:?}");
+        assert_eq!(&events[0].event_id, event_id);
+
+        drop(db);
+        backend
+            .close_and_remove()
+            .await
+            .expect("close and remove the embedded store");
+    }
+
     /// End-to-end battery: draft updates -> snapshot -> promotion ->
     /// EventLedger events -> replay reconstructs identical state;
     /// duplicate/stale idempotency rejections proven on every leg.

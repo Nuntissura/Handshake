@@ -1582,6 +1582,114 @@ async fn model_lane_schema_denies_incomplete_attribution_rows_without_grandfathe
     harness.cleanup().await;
 }
 
+/// A cancelled lane keeps its earlier messages. A late one leaves no row and no receipt, with or
+/// without a payload.
+#[tokio::test]
+async fn a_cancelled_lane_keeps_its_messages_and_refuses_late_ones() {
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneError, NewModelLaneContextBundleArtifactBinding,
+    };
+    use sha2::{Digest, Sha256};
+
+    let label = "late-message";
+    let harness = Harness::create(label).await;
+    let run = sample_run(label);
+    let lane_id = default_lane_id(label);
+    let with_payload = |id: &str| {
+        let payload_json = json!({"text": id});
+        let payload = serde_json::to_vec(&payload_json).expect("one-key payload");
+        let hash = hex::encode(Sha256::digest(payload));
+        let mut message = sample_message_with(label, id);
+        message.payload_sha256 = hash.clone();
+        let binding = NewModelLaneContextBundleArtifactBinding {
+            artifact_binding_id: format!("binding-{id}"),
+            run_id: message.run_id.clone(),
+            trace_id: message.trace_id.clone(),
+            artifact_ref: message.payload_ref.clone(),
+            artifact_sha256: hash.clone(),
+            content_hash: hash,
+            artifact_kind: "model_lane_message_payload".into(),
+            artifact_manifest_ref: format!("artifact-manifest://mt002/{label}/{id}"),
+            artifact_payload_ref: message.payload_ref.clone(),
+            payload_json,
+            event_ledger_stream_id: message.event_ledger_stream_id.clone(),
+            work_packet_id: WP_ID.into(),
+            micro_task_id: MT_ID.into(),
+            task_board_id: TASK_BOARD_ID.into(),
+            owner_session: message.owner_session.clone(),
+            idempotency_key: format!("binding-{id}"),
+            created_at_utc: message.created_at_utc.clone(),
+            diagnostic_payload: json!({}),
+        };
+        (message, binding)
+    };
+    let inspector = harness.inspector();
+    let row_counts = || async {
+        let mut counts = Vec::new();
+        for table in ["model_lane_authority", "kernel_event_ledger"] {
+            let table = inspector.table_selector(table).await.expect("cataloged table");
+            counts.push(inspector.row_count(&table, RowFilter::All).await.expect("count the rows"));
+        }
+        counts
+    };
+
+    harness
+        .as_create(harness.store.record_prepared_launch((run.clone(), sample_lane(label))))
+        .await
+        .expect("record the run and its lane");
+    let prefix = harness
+        .as_create(harness.store.record_message(sample_message_with(label, "prefix")))
+        .await
+        .expect("a message of the live lane");
+    let (message, binding) = with_payload("prefix-payload");
+    let prefix_payload = harness
+        .as_create(harness.store.record_message_with_payload_binding(message, binding))
+        .await
+        .expect("a message with a payload of the live lane");
+    let cancelled = harness
+        .as_create(harness.store.record_lane_terminal_status(
+            &lane_id, ModelLaneStatus::Cancelled, "cancelled midstream",
+        ))
+        .await
+        .expect("cancel the lane");
+    assert_eq!(cancelled.status, ModelLaneStatus::Cancelled);
+    let replay = harness.read.run(harness.store.replay_run(&run.run_id)).await
+        .expect("replay the cancelled run");
+    assert_eq!(replay.messages, vec![prefix.clone(), prefix_payload]);
+    let stored = row_counts().await;
+
+    let mut tool_request = sample_message_with(label, "late-tool-request");
+    tool_request.kind = ModelLaneMessageKind::ToolRequest;
+    let (late_message, late_binding) = with_payload("late-payload");
+    for (case, outcome) in [
+        ("message", harness.as_create(harness.store.record_message(
+            sample_message_with(label, "late-message"))).await),
+        ("tool request", harness.as_create(harness.store.record_message(tool_request)).await),
+        ("message with payload", harness.as_create(
+            harness.store.record_message_with_payload_binding(late_message, late_binding)).await),
+    ] {
+        let error = outcome.expect_err("a cancelled lane takes no message");
+        assert!(
+            matches!(&error, ModelLaneError::InvalidInput(reason) if *reason == format!(
+                "cannot append ModelLaneMessage for terminal source lane {lane_id} (cancelled)"
+            )),
+            "{case}: {error}"
+        );
+    }
+
+    let retried = harness
+        .as_create(harness.store.record_message(sample_message_with(label, "prefix")))
+        .await
+        .expect("a retry of an earlier message only reads it");
+    assert_eq!(retried, prefix);
+    assert_eq!(row_counts().await, stored, "no row and no receipt of a late message");
+    let after = harness.read.run(harness.store.replay_run(&run.run_id)).await
+        .expect("replay after the late messages");
+    assert_eq!(after, replay);
+    drop(inspector);
+    harness.cleanup().await;
+}
+
 /// `model_lane_resource_scope_surreal_tests` has the same test.
 #[tokio::test]
 async fn model_registry_reads_are_exact_five_scoped_for_every_field() {

@@ -2384,6 +2384,116 @@ mod cancel_step_tests {
         }
     }
 
+    /// The second attempt has its own request. Both answers are valid in every other field.
+    #[test]
+    fn an_answer_to_the_request_of_an_earlier_attempt_is_refused() {
+        use ModelLaneRoutingStageStateKind as State;
+        const VERDICT: &str = "validator-verdict";
+        let mut waiting = execution(
+            ModelLaneRoutingPolicy::ValidatorLane,
+            &[State::Succeeded, State::AwaitingAuthority],
+        );
+        let stage = waiting.stages.get_mut(VERDICT).expect("the verdict stage");
+        stage.attempt = 2;
+        stage.lane_id = Some("lane-validator".into());
+        stage.instance_id = Some("instance-validator".into());
+        stage.authority_request_message_ref = Some("request-2".into());
+        stage.lease_owner = Some("lease-owner".into());
+        stage.fencing_token = Some("fence-2".into());
+        stage.lease_expires_at_unix_ms = Some(now_ms() + 600_000);
+
+        let payload = json!({"verdict": "accept"});
+        let hash = canonical_sha256(&payload).expect("payload hash");
+        let artifact: ModelLaneContextBundleArtifactBindingRecord = serde_json::from_value(json!({
+            "artifact_binding_id": "binding",
+            "run_id": "run",
+            "trace_id": "trace",
+            "artifact_ref": "artifact://answer",
+            "artifact_sha256": hash,
+            "content_hash": hash,
+            "artifact_kind": "model_lane_message_payload",
+            "artifact_manifest_ref": "artifact-manifest://answer",
+            "artifact_payload_ref": "artifact://answer",
+            "payload_json": payload,
+            "event_ledger_stream_id": "stream",
+            "work_packet_id": "packet",
+            "micro_task_id": "microtask",
+            "task_board_id": "board",
+            "owner_session": "owner",
+            "idempotency_key": "binding",
+            "created_at_utc": "2026-12-23T00:00:00Z",
+            "diagnostic_payload": {},
+            "artifact_binding_hash": hash,
+            "event_ledger_event_id": "event-binding",
+            "event_ledger_seq": 2,
+            "event_stream_version": 1,
+            "transaction_seq": 2,
+        }))
+        .expect("the stored payload");
+        let complete = |request: &str| {
+            let answer: ModelLaneMessageRecord = serde_json::from_value(json!({
+                "message_id": "answer",
+                "run_id": "run",
+                "trace_id": "trace",
+                "message_span_id": "span-answer",
+                "linked_span_contexts": ["trace"],
+                "from_lane_id": "lane-validator",
+                "to_lane": {"target_kind": "coordinator"},
+                "routing": {
+                    "target_role": "coordinator",
+                    "target_session": "coordinator",
+                    "correlation_id": "correlation",
+                    "requires_ack": false,
+                    "ack_for": request,
+                },
+                "kind": "status",
+                "payload_ref": "artifact://answer",
+                "payload_sha256": hash,
+                "event_ledger_stream_id": "stream",
+                "summary": "the verdict",
+                "authority": "validator_verdict",
+                "validator_verdict_ref": "validator",
+                "tool_gate_decision_refs": [],
+                "coordinator_session_id": "coordinator",
+                "work_packet_id": "packet",
+                "task_board_id": "board",
+                "owner_session": "owner",
+                "idempotency_key": "answer",
+                "replay_order_key": "0001",
+                "created_at_utc": "2026-12-23T00:00:00Z",
+                "diagnostic_payload": {"execution_id": "execution", "stage_id": VERDICT},
+                "event_ledger_event_id": "event-answer",
+                "event_ledger_seq": 3,
+                "event_stream_version": 1,
+                "transaction_seq": 3,
+            }))
+            .expect("the stored answer");
+            ModelLaneRoutingExecutionStore::project_authority_completion(
+                &waiting, VERDICT, "answer", &answer, &artifact,
+            )
+        };
+
+        let late = complete("request-1").map(|_| ()).expect_err("a late answer");
+        assert_eq!(
+            late.to_string(),
+            "model lane authority denied: authority message is not bound to its stage, run, owner, \
+             task and causal request"
+        );
+        let current = complete("request-2").expect("the answer to the current request");
+        assert_eq!(current.expected_revision, waiting.revision);
+        assert_eq!(
+            (current.claim.attempt, current.claim.fencing_token.as_str()),
+            (2, "fence-2")
+        );
+        assert_eq!(current.changed_attempt.attempt, 2);
+        assert_eq!(current.changed_attempt.state, State::Succeeded);
+        assert_eq!(current.changed_attempt.output_message_ref.as_deref(), Some("answer"));
+        assert_eq!(
+            current.next_execution.status,
+            ModelLaneRoutingExecutionStatus::Succeeded
+        );
+    }
+
     /// The HTTP request cannot name another model identity than the plan, so only this check sees one.
     #[test]
     fn a_launch_that_differs_from_the_canonical_plan_is_refused() {
