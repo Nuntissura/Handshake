@@ -291,6 +291,7 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
         "{body}"
     );
     assert_eq!(run["work_packet_id"], json!(first_run.inner.work_packet_id));
+    assert_eq!(run["crash_report"], json!({"state": "none", "report": null}));
     assert_eq!(run["lanes"][0]["lane_id"], json!(posture.lane_id));
     assert_eq!(
         (&run["lanes"][0]["damaged"], &run["lanes"][0]["closed"]),

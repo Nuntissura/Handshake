@@ -10302,7 +10302,7 @@ COMMIT TRANSACTION;
         }
         let (run_keys, next) = earlier_run_page(places, cut_at, run_limit);
         if run_keys.is_empty() {
-            return Ok(EarlierRunsPage { runs: Vec::new(), lanes: Vec::new(), checkpoints: Vec::new(), next, lanes_cut: false });
+            return Ok(EarlierRunsPage { runs: Vec::new(), lanes: Vec::new(), checkpoints: Vec::new(), crash_reports: Vec::new(), next, lanes_cut: false });
         }
         let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
         let mut lanes = self.storage.with_data_operation(|database| Box::pin(async move {
@@ -10334,10 +10334,85 @@ COMMIT TRANSACTION;
         let runs = run_keys.into_iter().filter(|run_key| !shown_before(run_key)).map(|run_key| {
             let run = runs.iter().find(|run| run.run_key == run_key).cloned();
             (run_key, run)
-        }).collect();
+        }).collect::<Vec<_>>();
+        // The table permission let the caller read these runs, and no others are asked about.
+        let admitted = runs.iter().filter(|(_, run)| run.is_some()).map(|(run_key, _)| run_key.clone()).collect();
+        let crash_reports = self.earlier_run_crash_reports(admitted).await?;
         Ok(EarlierRunsPage {
-            runs, lanes, checkpoints: checkpoints.into_iter().map(|row| row.run_key).collect(), next, lanes_cut,
+            runs, lanes, checkpoints: checkpoints.into_iter().map(|row| row.run_key).collect(), crash_reports, next, lanes_cut,
         })
+    }
+
+    /// For each run of `run_keys` whether a crash watcher was connected when it began, whether its end is proven and whether a
+    /// report of it was imported, as one word, and the imported report itself. Watcher and run belong together by their login. A
+    /// report counts only when it was observed after the run began; it is no cause of the end of the run.
+    ///
+    /// Another login may not read a watcher that still runs, so the word is read with backend rights. `run_keys` must be runs
+    /// that the table permission has just shown to the caller. The report is read as the caller; without the right to it only
+    /// the word is known.
+    async fn earlier_run_crash_reports(&self, run_keys: Vec<String>) -> Result<Vec<EarlierRunCrash>, SurrealStorageError> {
+        if run_keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        // An operation with backend rights has no time limit of its own.
+        let limit = self.storage.effective_statement_timeout();
+        let read = self.storage.with_admin_operation(move |admin| Box::pin(async move {
+            let rows: Vec<EarlierRunCrashRow> = admin.query_bound(
+                "LET $runs = SELECT run_key, created_at, (SELECT process_uuid, <string>process_uuid AS name, watcher_pid,
+                         watcher_creation_time_100ns, original_start_hash, original_started_at FROM palmistry_watcher_custodian
+                     WHERE owner_account_id = $parent.owner_account_id AND actor_principal_id = $parent.actor_principal_id
+                       AND authenticated_session_id = $parent.earlier_session_id AND access_space_id = $parent.access_space_id
+                       AND workspace_id = $parent.workspace_id AND original_started_at <= $parent.created_at
+                     ORDER BY original_started_at DESC LIMIT 1)[0] AS watcher
+                     FROM model_lane_run_summary WHERE run_key IN $run_keys AND record_kind = 'run';
+                 LET $watchers = SELECT VALUE watcher.process_uuid FROM $runs WHERE watcher != NONE;
+                 LET $watcher_names = SELECT VALUE watcher.name FROM $runs WHERE watcher != NONE;
+                 LET $ended = SELECT process_uuid, os_pid, metadata.os_creation_time_100ns AS born,
+                         metadata.palmistry_original_start_hash AS start_hash FROM kernel_process_lifecycle
+                     WHERE process_uuid IN $watchers AND fn::wp012_process_end_proven($this);
+                 LET $imported = SELECT event_id, aggregate_id, payload.summary.observed_at_unix_ms AS observed
+                     FROM kernel_event_ledger
+                     WHERE aggregate_type = 'palmistry_watcher_recovery' AND aggregate_id IN $watcher_names;
+                 SELECT run_key, watcher != NONE AS connected,
+                     array::len((SELECT VALUE process_uuid FROM $ended WHERE process_uuid = $parent.watcher.process_uuid
+                         AND os_pid = $parent.watcher.watcher_pid AND born = $parent.watcher.watcher_creation_time_100ns
+                         AND start_hash = $parent.watcher.original_start_hash)) = 1 AS ended,
+                     (SELECT event_id, observed FROM $imported WHERE aggregate_id = $parent.watcher.name
+                         AND observed > time::millis($parent.created_at) ORDER BY observed DESC LIMIT 1)[0].event_id AS event_id
+                     FROM $runs;",
+                EarlierChatRunKeys { run_keys },
+            ).await?.check()?.take(5)?;
+            Ok(rows)
+        }));
+        let rows = tokio::time::timeout(limit, read).await.unwrap_or_else(|_| {
+            Err(SurrealStorageError::StatementTimeout { waited_ms: limit.as_millis() })
+        })?;
+        let states = rows.into_iter().map(|row| {
+            let (state, event_id) = match (row.connected, row.ended, row.event_id) {
+                (false, ..) => ("none", None),
+                (true, false, _) => ("watcher_not_proven_ended", None),
+                (true, true, None) => ("not_imported", None),
+                (true, true, event_id) => ("imported", event_id),
+            };
+            (row.run_key, state, event_id)
+        }).collect::<Vec<_>>();
+        let event_ids = states.iter().filter_map(|(_, _, event_id)| event_id.clone()).collect::<Vec<_>>();
+        let reports = if event_ids.is_empty() {
+            Vec::new()
+        } else {
+            let bindings = EarlierRunReportIds { event_ids };
+            self.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values::<EarlierRunReportRow, _>(
+                    "SELECT event_id, payload.summary AS summary FROM kernel_event_ledger
+                     WHERE event_id IN $event_ids AND aggregate_type = 'palmistry_watcher_recovery';", bindings,
+                ).await
+            })).await?
+        };
+        Ok(states.into_iter().map(|(run_key, state, event_id)| {
+            let summary = reports.iter().find(|report| Some(&report.event_id) == event_id.as_ref())
+                .map(|report| report.summary.clone());
+            EarlierRunCrash { run_key, state, summary }
+        }).collect())
     }
 
     /// How many runs of other logins of the person of `scope` have an open lane that no proof shows as cut off, at most 1001
@@ -12429,8 +12504,36 @@ pub(crate) struct EarlierRunsPage {
     pub(crate) lanes: Vec<EarlierRunRow>,
     /// The `run_key` of each run with a recovery checkpoint.
     pub(crate) checkpoints: Vec<String>,
+    pub(crate) crash_reports: Vec<EarlierRunCrash>,
     pub(crate) next: Option<i64>,
     pub(crate) lanes_cut: bool,
+}
+
+/// `summary` is the imported report, when the caller may read it.
+pub(crate) struct EarlierRunCrash {
+    pub(crate) run_key: String,
+    /// `none`, `watcher_not_proven_ended`, `not_imported` or `imported`.
+    pub(crate) state: &'static str,
+    pub(crate) summary: Option<Value>,
+}
+
+#[derive(SurrealValue)]
+struct EarlierRunCrashRow {
+    run_key: String,
+    connected: bool,
+    ended: bool,
+    event_id: Option<String>,
+}
+
+#[derive(SurrealValue)]
+struct EarlierRunReportIds {
+    event_ids: Vec<String>,
+}
+
+#[derive(SurrealValue)]
+struct EarlierRunReportRow {
+    event_id: String,
+    summary: Value,
 }
 
 /// What `model_lane_run_summary` holds of a run or a lane.

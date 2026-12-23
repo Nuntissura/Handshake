@@ -7401,7 +7401,12 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `GET /swarm/model-lanes/navigation/earlier-runs` lists them for the person who started them, \
                  the newest first, with `limit` from 1 to 50 and `before` for the next page. The list is for \
                  reading only. It holds only runs that are proven to be cut off. The others may still be working, \
-                 so `not_listed` gives only their number, and their lanes stand in the log.\n\n\
+                 so `not_listed` gives only their number, and their lanes stand in the log. `crash_report` says \
+                 what is known of a crash report from the login that began the run: `none` (no crash watcher was \
+                 connected when the run began), `watcher_not_proven_ended` (the watcher may still run), \
+                 `not_imported` (the watcher has ended, and no report from the time after the start of the run was \
+                 imported) or `imported`, with the id, kind and time of the newest report when the login may read \
+                 it. Such a report does not say that this crash ended the run.\n\n\
                  Handshake ends such sessions by itself. It begins about 35 seconds after a login opened the \
                  workspace, looks again every 30 seconds while a session waits, and stops after 10 minutes, at the \
                  logout or when the workspace closes. The next login goes on with the rest. It ends only sessions \

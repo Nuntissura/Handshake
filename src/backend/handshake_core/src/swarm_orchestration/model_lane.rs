@@ -15443,8 +15443,12 @@ fn earlier_runs_of(page: crate::storage::surreal::EarlierRunsPage, first_page: b
     let runs = page.runs.iter().map(|(run_key, run)| {
         let content = run.as_ref().filter(|run| run.state == "run").and_then(|run| {
             let shown = serde_json::from_value::<EarlierRunNames>(run.shown.clone()).ok()?;
+            let crash = page.crash_reports.iter().find(|crash| &crash.run_key == run_key)?;
             Some(EarlierRunContent {
                 started_at: run.created_at, names: shown, checkpoint: page.checkpoints.contains(run_key),
+                crash_report: EarlierRunCrashReport {
+                    state: crash.state, report: crash.summary.as_ref().and_then(earlier_run_report),
+                },
             })
         });
         EarlierRun {
@@ -15454,6 +15458,14 @@ fn earlier_runs_of(page: crate::storage::surreal::EarlierRunsPage, first_page: b
     }).collect::<Vec<_>>();
     let empty_because = (first_page && runs.is_empty()).then_some("none_found");
     EarlierRuns { runs, next: page.next, lanes_cut: page.lanes_cut, empty_because, not_listed }
+}
+
+fn earlier_run_report(summary: &Value) -> Option<EarlierRunReport> {
+    Some(EarlierRunReport {
+        record_id: summary["record_id"].as_str()?.to_owned(),
+        kind: summary["kind"].as_str()?.to_owned(),
+        observed_at: DateTime::from_timestamp_millis(summary["observed_at_unix_ms"].as_i64()?)?,
+    })
 }
 
 /// A value of another type than expected makes the lane damaged. Then only its id is shown.
@@ -15499,6 +15511,24 @@ pub struct EarlierRunContent {
     pub names: EarlierRunNames,
     /// Whether a recovery checkpoint of the run is stored.
     pub checkpoint: bool,
+    pub crash_report: EarlierRunCrashReport,
+}
+
+/// What is known of a crash report from the login that began the run. It is no cause of the end of the run.
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRunCrashReport {
+    /// `none`: no crash watcher was connected when the run began. `watcher_not_proven_ended`: it may still run.
+    /// `not_imported`: no report was imported that was observed after the run began. `imported`: one was.
+    pub state: &'static str,
+    /// The newest imported report; `null` in every other state, and when the login may not read it.
+    pub report: Option<EarlierRunReport>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRunReport {
+    pub record_id: String,
+    pub kind: String,
+    pub observed_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23956,15 +23986,20 @@ mod ended_lane_write_tests {
     impl Case {
         /// A run with one live lane whose lease on the document is given up, so that another lane can claim it.
         pub(super) async fn open(label: &str) -> Self {
-            Self::open_on_channel(label, None).await
+            Self::open_with(label, &[], None).await
         }
 
         /// As [`Self::open`], with the login bound to the native channel of this hash.
         pub(super) async fn open_on_channel(label: &str, channel: Option<&str>) -> Self {
+            Self::open_with(label, &[], channel).await
+        }
+
+        async fn open_with(label: &str, capabilities: &[&str], channel: Option<&str>) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated lane database");
-            let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(isolated.storage(), label, &[], channel)
-                .await
-                .expect("canonical authenticated ModelLane fixture");
+            let fixture =
+                AuthenticatedModelLaneFixture::create_with_channel_binding(isolated.storage(), label, capabilities, channel)
+                    .await
+                    .expect("canonical authenticated ModelLane fixture");
             let store = fixture.store();
             let document = fixture.create_document(label).await.expect("canonical document");
             let create = fixture.workspace_create().await.expect("workspace Create");
@@ -24294,6 +24329,89 @@ mod ended_lane_write_tests {
         as_root(&case, "OPTION IMPORT; DELETE model_lane_authority WHERE record_kind = 'lane';", Object::new()).await;
         assert_eq!(fill(storage).await.expect("drop the row without a lane"), 1);
         assert!(listed(&case).await.is_empty());
+        case.close().await;
+    }
+
+    /// Red when the list names a report of another login, of a watcher that was connected later or of the time before the run,
+    /// or when it says that a watcher has ended without a proof.
+    #[tokio::test]
+    async fn an_earlier_run_shows_what_is_known_of_its_crash_report() {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        const NAVIGATE: &str = "model_lane.navigation.read";
+        let rights = [NAVIGATE, "diagnostics.watcher.adopt_existing"];
+        let case = Case::open_with("run-crash-report", &rights, None).await;
+        let next = case.fixture.log_in_again().await.expect("logout and login");
+        let read = next
+            .operation(ResourceKind::Workspace, &next.identity.workspace_id, ResourceAction::Read, NAVIGATE)
+            .await
+            .expect("the next login may navigate");
+        let store = next.store();
+        let shown = async || {
+            let list = read.run(store.earlier_runs(None, 20)).await.expect("the list of earlier runs");
+            serde_json::to_value(&list).expect("the list as JSON")["runs"][0]["crash_report"].clone()
+        };
+        let state = |state: &str| json!({ "state": state, "report": null });
+        let watcher = async |name: &str, login: &str, started: &str| {
+            let mut bindings = surrealdb::types::Object::new();
+            for (key, value) in [("name", name), ("login", login), ("workspace", &next.identity.workspace_id),
+                ("account", &next.identity.account_id), ("person", &next.identity.principal_id),
+                ("space", &next.identity.access_space_id)] {
+                bindings.insert(key, value.to_owned());
+            }
+            as_root(&case, &format!("LET $resource = (SELECT VALUE id FROM protected_resources
+                    WHERE resource_kind = 'workspace' AND external_resource_id = $workspace)[0];
+                CREATE type::record('palmistry_watcher_custodian', $name) SET registration_operation_id = rand::uuid::v7(),
+                    process_uuid = rand::uuid::v7(), diagnostic_session_id = rand::uuid::v7(), launch_nonce = rand::uuid::v7(),
+                    parent_pid = 42, watcher_pid = 43, parent_creation_time_100ns = 1, watcher_creation_time_100ns = 2,
+                    executable_sha256 = 'program', verifying_key_hex = 'key', original_started_at = {started},
+                    original_start_hash = 'start', verifier_record_id = 'verifier', owner_account_id = $account,
+                    actor_principal_id = $person, authenticated_session_id = $login, access_space_id = $space,
+                    workspace_id = $workspace, authority_resource_id = $resource, authority_parent_resource_id = $resource,
+                    original_start = {{}}, signed_native_registration_evidence = {{}};"), bindings)
+                .await.check().expect("the watcher is stored");
+        };
+        let report = async |name: &str, observed: &str| {
+            let mut bindings = surrealdb::types::Object::new();
+            bindings.insert("name", name.to_owned());
+            as_root(&case, &format!("LET $c = (SELECT * FROM ONLY palmistry_watcher_custodian:own);
+                LET $event = 'evt-palmistry-recovery-' + <string>$c.process_uuid + '-' + $name;
+                CREATE type::record('kernel_event_ledger', $event) SET event_id = $event, event_version = '1',
+                    kernel_task_run_id = $name, session_run_id = <string>$c.diagnostic_session_id,
+                    aggregate_type = 'palmistry_watcher_recovery', aggregate_id = <string>$c.process_uuid,
+                    idempotency_key = 'palmistry-recovery:' + <string>$c.process_uuid + ':' + $name,
+                    event_type = 'PALMISTRY_WATCHER_REPORT_IMPORTED', actor_kind = 'operator', actor_id = 'test',
+                    payload_hash = 'hash', source_component = 'palmistry_recovery', wsids = [$c.workspace_id],
+                    payload = {{ record_id: $name, custodian_registration_id: 'own', summary: {{ record_id: $name,
+                        kind: 'unexpected_exit', observed_at_unix_ms: time::millis({observed}) }} }},
+                    owner_account_id = $c.owner_account_id, actor_principal_id = $c.actor_principal_id,
+                    authenticated_session_id = $c.authenticated_session_id, access_space_id = $c.access_space_id,
+                    workspace_id = $c.workspace_id, authority_resource_id = $c.authority_parent_resource_id,
+                    authority_capability_id = 'fs.write', authority_action = 'create';"), bindings)
+                .await.check().expect("the import is stored");
+        };
+        let first = &case.fixture.identity.session_id;
+
+        watcher("other", &next.identity.session_id, "time::now() - 1h").await;
+        watcher("later", first, "time::now() + 1h").await;
+        assert_eq!(shown().await, state("none"));
+        watcher("own", first, "time::now() - 1h").await;
+        as_root(&case, "LET $c = (SELECT * FROM ONLY palmistry_watcher_custodian:own);
+            CREATE kernel_process_lifecycle SET process_uuid = $c.process_uuid, os_pid = $c.watcher_pid,
+                sandbox_adapter_id = 'palmistry_watcher', engine_kind = 'helper_subprocess', owner_role = 'handshake-native',
+                started_at = $c.original_started_at, stopped_at = time::now(), stop_reason = 'reclaim_claimed',
+                metadata = { os_creation_time_100ns: 2, palmistry_original_start_hash: 'start' };",
+            surrealdb::types::Object::new()).await.check().expect("the process of the watcher is stored");
+        report("before-the-run", "time::now() - 30m").await;
+        assert_eq!(shown().await, state("watcher_not_proven_ended"));
+        as_root(&case, "UPDATE kernel_process_lifecycle SET stop_reason = 'observed_ended'
+            WHERE sandbox_adapter_id = 'palmistry_watcher';", surrealdb::types::Object::new())
+            .await.check().expect("the proven end is stored");
+        assert_eq!(shown().await, state("not_imported"));
+        report("after-the-run", "d'2030-01-02T03:04:05Z'").await;
+        assert_eq!(shown().await, json!({ "state": "imported", "report": {
+            "record_id": "after-the-run", "kind": "unexpected_exit", "observed_at": "2030-01-02T03:04:05Z" } }));
+
+        drop((read, store, next));
         case.close().await;
     }
 
