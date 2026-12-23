@@ -43269,5 +43269,18 @@
       "tests": "The version is part of the corpus hash: manual tests count only when run after the raise, including cloud_model_access_manual_coverage_tests and loom_graph_search_filters_tests."
     },
     "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_35b_review": {
+    "recorded_at_utc": "2026-12-23T00:39:07.305570+00:00",
+    "refines": "host_lead_20261223_patches_35b_38_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "NO-GO for 35b",
+    "must_fix": "The JSON no longer says that the workspace delete returns the last engine conflict without a retry code, while its exhaustion block gives 409 with codes. Prose is right.",
+    "ordered": [
+      "35b-v2 from aae5c5a0251ecda21, also saying that a 403 can hide an unknown outcome, so check before repeating",
+      "36b and 37b from a672583dc5aa3fd19: manual text on startup recovery that patches 36 and 37 make incomplete or untrue"
+    ],
+    "found_untrue_today": "By the reviewer's reading, seed.rs:4568-4573 advises running a recovery-only start twice; the first sighting of a dead owner is kept in memory only, so that does not complete the check. Being verified by the author of 36b.",
+    "older_text_kept": "'A conflict outcome wrote nothing' has one very rare exception, key+seq exists, which patch 38 excludes."
   }
 }
