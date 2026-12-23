@@ -63111,5 +63111,21 @@
     "probe_21b": "NOT RELEASED: main-21b.rs f3bfae73 would end with 47 of 49, because two walks order by id without selecting it, which the engine's parser refuses",
     "origin": "the list text of design-boot-cleanup-5; a3a61f433a76b1283 corrects it in B0, ac958711ea80ac78b in the probe under a new name; a6addd25ecae27ab8 reads only the difference",
     "for_the_cleanup_patches": "a product test for an UPDATE that ends a lane while the event of the list runs"
+  },
+  "host_lead_20261223_own_chats_patches_and_cleanup_split": {
+    "recorded_at_utc": "2026-12-23T13:06:53.650680+00:00",
+    "258": "89cdad2f73c85b0e3c4d71aa55ab8283431e08f205424f2f66c316b5868798a0, text of an own earlier chat",
+    "259": "dd6efa5d560f1e66b7204a869a867ce41b569a848f92c4987e8a43717f4245e9, list of own earlier chats",
+    "state": "written by aae5c5a0251ecda21, not compiled, not run; need B0 of the clean-up and a rebase under new names",
+    "limits": [
+      "a missing prompt, a missing last message and a text changed by hand are not noticed",
+      "after a crash a cut-off chat is hidden for up to 12 hours, until its login ends or the clean-up closes the lane",
+      "launches of several cloud lanes store no text"
+    ],
+    "split": {
+      "a3a61f433a76b1283": "A1, A2b, A3",
+      "aae5c5a0251ecda21": "B0 and B1, unless B0 is nearly finished"
+    },
+    "not_in_b1": "the own crash report, waits for the Operator"
   }
 }
