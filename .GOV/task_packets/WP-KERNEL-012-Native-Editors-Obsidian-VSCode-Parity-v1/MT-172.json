@@ -47602,5 +47602,13 @@
     "decision": "78b is withdrawn. It becomes an OPEN CONDITION, owner UNASSIGNED: the public Rust functions for messages, claims, lease renewal, release and expiry, handoff and consume refuse a lane that was restarted, and a lease taken before the lane ended can then neither be renewed nor released. They refuse; they lose nothing and admit nothing.",
     "unchanged": "78a stays, including consume and handoff with an ENDED SOURCE lane: a bundle handed over correctly stays consumable after its source lane has ended. No stage_launch case of the diagnosis needs 78b.",
     "effect": "81, the schema hash, follows directly after 78a and 80"
+  },
+  "host_lead_20261223_commit_69a_done": {
+    "recorded_at_utc": "2026-12-23T03:45:04.278100+00:00",
+    "refines": "host_lead_20261223_commit_release_69a",
+    "head": "4286b44963db9b75020198a5f320f93b8fda13f5",
+    "tree": "33c2f959fab46ba81cccf549630316af9e36fbd4",
+    "verified_by": "host lead: parent, tree and clean work tree",
+    "proof": "not compiled, not run"
   }
 }
