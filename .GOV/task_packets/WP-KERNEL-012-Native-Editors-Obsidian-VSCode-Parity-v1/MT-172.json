@@ -47004,5 +47004,36 @@
       "the watermark must include the receipt of the lane end"
     ],
     "judgement": "78a blocks. 78b blocks as well: a restart is MT-172's own feature, and a restarted lane that can neither send a message nor hold a lease does not work."
+  },
+  "host_lead_20261223_patch_75_review_af19": {
+    "recorded_at_utc": "2026-12-23T03:24:30.975690+00:00",
+    "refines": "host_lead_20261223_patch_75_received",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "GO, source reading only; the second review by a6b0cac3c7533c6be is still open",
+    "run_binding": "the new clause ties the row to its body through the promotion receipt, the ledger identity and the promotion frame",
+    "addition_ordered": "Patch 75c by af7b957f013b5deab: fn::wp012_promotion_receipt also demands that the run of the consumption is the run of the decision frame, and the clause in schema.surql moves there. New case: another run. Only Rust compares this today (model_lane.rs 301). One more expected definition: fn::wp012_promotion_receipt.",
+    "expected_red_until_pin_commit": "declarative_schema_catalog_is_complete_and_content_sensitive"
+  },
+  "host_lead_20261223_source_reading_tests": {
+    "recorded_at_utc": "2026-12-23T03:24:30.975690+00:00",
+    "author": "af19d44964f4edc04, own ports, no test run",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/source-reading-tests.tsv",
+    "sha256": "f1c6a60745b34306bbdd046dba058e0b1262a0f15df8344b2e22989aec709c6d",
+    "head": "c7c986849180c37c2290e205406eaebe3efd5652",
+    "result": {
+      "green": 19,
+      "red": 3,
+      "expected_pin_change": 8,
+      "static_part_green": 6,
+      "no_missing_manual_text_found": 36,
+      "not_decidable_without_run": 27
+    },
+    "red": [
+      "no_if_branch_in_the_crate_holds_only_a_select: patch 67",
+      "user_manual_literal_claims_resolve_against_real_product_source: patch 64",
+      "user_manual_named_surface_gate_fails_on_drift: patch 64"
+    ],
+    "disclosure": "The reviewer ran wsl.exe --version once during the review of 59b, against the order to run nothing. It printed the version only.",
+    "repeat": "on the final head with the ports in r52/projection/source-reading-ports"
   }
 }
