@@ -65844,5 +65844,26 @@
     "ui_4c_ordered": "after a log out and a new login in the same window no workspace can be opened: the request of the old login is carried over and blocks every new choice; found by aae5c5a0251ecda21, confirmed in the code by the host lead; older than MT-172",
     "why_it_joins": "clear screens (Operator): the sign-in cannot be used without it",
     "limit": "only requests whose account is no longer active are dropped"
+  },
+  "host_lead_20261223_ui_2": {
+    "recorded_at_utc": "2026-12-23T14:52:22.317032+00:00",
+    "patch": "ui-2-operator-chat-shows-waiting-work.patch 827c8387ee04f322c63a86d37f4354b84d3b94dc850506340cfdd51e640609f4",
+    "by": "a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind ui-0 gives ddfa7d8e7a59922406ab40ec8b8b11140efed6b4; operator_chat_pane.rs, backend_client.rs and two test files",
+    "needs": "ui-1 before it or with it",
+    "limit": "after the end of a run its work stays stored but can no longer be read in the app; the card says to copy it first",
+    "reviews_open": [
+      "a7712e22ec5e7484e (code)",
+      "af19d44964f4edc04 (rights of a2 and a4)"
+    ],
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_ui_4a_review": {
+    "recorded_at_utc": "2026-12-23T14:52:22.317032+00:00",
+    "by": "a7712e22ec5e7484e",
+    "ui_4a_c1": "GO",
+    "ui_4a": "one change, F1: after a second login no workspace can be opened, also after the end of the 12-hour session; confirms second_suspicion of host_lead_20261223_activation_after_a_backend_restart by reading",
+    "repair": "ui-4c by aae5c5a0251ecda21, together with F2 and F3 and the sentence 'If this stays, close Handshake and open it again.'",
+    "manual": "seed.rs line 507 names an old button, sent to af7b957f013b5deab"
   }
 }
