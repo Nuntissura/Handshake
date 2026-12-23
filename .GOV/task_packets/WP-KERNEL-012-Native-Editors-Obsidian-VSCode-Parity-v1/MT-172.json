@@ -58066,5 +58066,67 @@
       "whether five kinds of ids are stored as record ids",
       "whether the preference index counts when the character part is NONE"
     ]
+  },
+  "host_lead_20261223_patch_213": {
+    "recorded_at_utc": "2026-12-23T09:00:02.257270+00:00",
+    "author": "a3a61f433a76b1283",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/213-a-chat-launch-ends-its-session-when-its-caller-goes-away.patch",
+    "sha256": "0be3543df19647fe0ae9f32449f93e0bf69b8e144a018c85d54332b89e542a69",
+    "state": "not compiled, not run, in review",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "form": "the whole chat launch runs in its own task; when the caller goes away the session is asked to stop and ends through the one clean-up owner",
+    "routed_stages": "left out: the recovery after the lease takes them over",
+    "checked_by_host_lead": "on 446b2bd06981c8a5f6f20b8b72021d10a1fea705 it gives a25ccedc7d0d2a2738dc6c13d80300edc45abfe2, then 207-v2 e18f13cda5dca96b10178aaf82613c38aeaa6b28, then 191c-v3 a06e13cc42c2c1c140e8b86c219cda0f0a4565e3"
+  },
+  "host_lead_20261223_design_214": {
+    "recorded_at_utc": "2026-12-23T09:00:02.257270+00:00",
+    "author": "a3a61f433a76b1283",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/214-drain-after-login-end-design-1.txt",
+    "sha256": "14982fa0207e906b1f2c94a2345692f9abf5312e3473f8e93fad268c09b86215",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a2539380c15b9591e"
+    ],
+    "basis": "source reading only",
+    "wider_finding": "the drain has no Create, so it is refused in memory for every live lane, also under a valid login; the backend then ends with exit code 1",
+    "checked_by_host_lead": "record_lane_terminal_status refuses without a Create of the current task",
+    "blocks": "rule 1, at 98efa4d0 the drain stored this end",
+    "decisions": {
+      "A": "yes: the handle keeps the captured operation of its own launch, without routing sources, until the end is stored or the handle goes; every use signs in again, so it gives no new right; never in a log or a Debug text",
+      "B": "yes: for a login that is proven ended the drain does not write, names the lane in the log and leaves it open",
+      "revoked_grant": "counts the same when its own row proves it, as a separate named case; a grant that cannot be read proves nothing",
+      "open_lanes": "who closes them stays the open condition UNASSIGNED of host_lead_20261223_two_rule_decisions",
+      "exit_code": "every undecided end keeps exit code 1"
+    }
+  },
+  "host_lead_20261223_closeout_drafts_4": {
+    "recorded_at_utc": "2026-12-23T09:00:02.257270+00:00",
+    "by": "af7b957f013b5deab",
+    "files": {
+      "b1-final-draft-4.json": "7314ba8c3f4cc90b7c47f42269e1aed659a53655cf899fcf2febe1946bf2fac9",
+      "b2-final-draft-4.json": "4f66e225242e5d8eb681adda9e88286d987aa35034da8bdcfbd748a494bf6978",
+      "b6-final-draft-4.json": "dc03d3d495b8d24ab9bc0e05eb050055deaf2d9bec37b592473920ab9ff41f20"
+    },
+    "operator_list": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-12.txt",
+      "sha256": "159549b429bece14fc64a5a9a843d6214cdbad15af9ad0addf16687fe755caf7"
+    },
+    "open": [
+      "12 of the 157 AC2 checks name a file and 34 a test that was not found in the tree of release 11",
+      "23 of the 202 rows of the proof table name no test",
+      "10 or 11 live runs need a virtual machine"
+    ]
+  },
+  "host_lead_20261223_reviews_hundred_seventh_round": {
+    "recorded_at_utc": "2026-12-23T09:00:02.257270+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "ACCEPT for 184c-v3",
+    "a37e1919321a7c901": "GO for 191c-v3 (13c17f4647b37b6197c79356a7ebe0a5383f521bdd84d19b953fa49d5db02fd1)",
+    "both_reviewers_have_accepted": [
+      "184c-v3"
+    ]
   }
 }
