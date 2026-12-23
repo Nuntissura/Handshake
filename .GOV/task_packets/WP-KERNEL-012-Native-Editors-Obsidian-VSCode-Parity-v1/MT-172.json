@@ -62931,5 +62931,23 @@
     "n4_tests": "8c308840396d3b19fc9447212acb6b9a30eb31564f1bfad6a0717bdd4beb368e, tree 29cfcd3ebf2b8e54111403ba507682fd3a1f6f43 on 9f43af57, reviewer a37e1919321a7c901",
     "252d_third_limit": "a panic inside the engine's own commit call is not proven: the look could record nothing committed and free the lock too early; named in the patch header, GO stands",
     "test_list_10b": "new-tests-for-the-plan-10b.tsv, 8ff963e4c21b33aa4d58865f97bc105e5dea4ac842344051262b4da5251ef05d, 148 rows"
+  },
+  "host_lead_20261223_validator_lane_split": {
+    "recorded_at_utc": "2026-12-23T12:58:37.035360+00:00",
+    "refines": "host_lead_20261223_validator_design_3_decisions",
+    "authors": {
+      "N1, N3, N2, N8, N12": "a672583dc5aa3fd19",
+      "N6": "a37e1919321a7c901",
+      "N7 and N9 in one schema patch, then N10, N11": "a2539380c15b9591e"
+    },
+    "path_exceptions": {
+      "basis": "operator_delegation_20261221; the Operator kept the separate validator in MT-172",
+      "storage/surreal/resource_authority.rs": "N10 and N11 only, protected record and receipts of the validator stage",
+      "storage/surreal/schema_revision171.rs": "entries for the definitions that N7 and N9 change",
+      "handshake_core Cargo.toml and Cargo.lock": "N6 only, linking the crate handshake_validator_review that is already in the repository; no new outside package",
+      "schema_revision166_first_pin_tests.rs, test_harness/ac9_role_authority.rs, ac9 tests": "N6 only, each only if needed"
+    },
+    "later": "all files outside the lists go by name into the one final question to the Operator",
+    "argument_check": "the four calls the N4 author's own count reported are outside the live .surql files as far as looked up; engine-probe/fn_arguments.py gives 0 wrong on the live files"
   }
 }
