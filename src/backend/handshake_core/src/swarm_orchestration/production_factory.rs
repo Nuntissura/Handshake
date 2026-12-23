@@ -47,7 +47,7 @@ use crate::model_runtime::candle::{load_local_candle_model, LoadedCandleModel};
 use crate::model_runtime::registry::RuntimeBinding;
 use crate::model_runtime::{CancellationToken, ModelId, ModelRuntime, ProviderKind};
 use crate::process_ledger::{
-    record_spawn, ActiveProcessLifecycle, LedgerBatcher, ProcessEngineKind,
+    spawn_start, ActiveProcessLifecycle, LedgerBatcher, ProcessEngineKind,
     ProcessOwnershipRecordId, ProcessStart, ReservedProcessLifecycle, RetainedLedgerBatcher,
     SpawnMeta,
 };
@@ -1246,22 +1246,38 @@ impl ProductionModelSessionFactory {
     }
 
     fn require_cloud_resource_scope(&self) -> SwarmResult<ExactResourceScopeAttribution> {
-        let scope = self
-            .durable_worktree_vm_store
+        self.require_exact_resource_scope("cloud provider dispatch")
+    }
+
+    /// The complete scope of the server-owned access this factory is bound to. The
+    /// process ledger accepts no row without it, so a launch asks before it opens or
+    /// loads anything.
+    fn require_exact_resource_scope(
+        &self,
+        action: &str,
+    ) -> SwarmResult<ExactResourceScopeAttribution> {
+        self.durable_worktree_vm_store
             .as_ref()
             .and_then(|store| store.access.write_scope())
+            .and_then(|scope| ExactResourceScopeAttribution::try_from_resource_scope(scope).ok())
             .ok_or_else(|| {
-                SwarmError::FactoryFailed(
-                    "RESOURCE_SCOPE_EXACT_REQUIRED: cloud provider dispatch requires complete server-owned scope"
-                        .to_string(),
-                )
-            })?;
-        ExactResourceScopeAttribution::try_from_resource_scope(scope).map_err(|_| {
-            SwarmError::FactoryFailed(
-                "RESOURCE_SCOPE_EXACT_REQUIRED: cloud provider dispatch requires complete server-owned scope"
-                    .to_string(),
-            )
-        })
+                SwarmError::FactoryFailed(format!(
+                    "RESOURCE_SCOPE_EXACT_REQUIRED: {action} requires complete server-owned scope"
+                ))
+            })
+    }
+
+    /// The scope for the START of a microVM session, read before the VM exists so that
+    /// an access that ends during the load cannot leave the row without a scope. Only a
+    /// standalone factory without a ModelLane store has none; a ledger that checks the
+    /// scope then refuses the START.
+    fn sandbox_start_scope(&self) -> SwarmResult<Option<ExactResourceScopeAttribution>> {
+        match &self.durable_worktree_vm_store {
+            Some(_) => self
+                .require_exact_resource_scope("sandboxed model launch")
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
     fn worktree_vm_registry_for(
@@ -1330,10 +1346,12 @@ impl ProductionModelSessionFactory {
     /// Record a real process-ledger START row for an in-process model session,
     /// returning the record id the teardown STOP must match (C7). On a ledger
     /// failure returns a typed [`SwarmError::LedgerFailed`] so the spawn fails
-    /// loud rather than leaving a phantom session.
+    /// loud rather than leaving a phantom session. A full or closed queue is such a
+    /// failure. Success means that the ledger accepted the row, not that it is stored.
     fn record_start(
         &self,
         request: &SpawnRequest,
+        resource_scope: &ExactResourceScopeAttribution,
         model_id: ModelId,
         os_pid: u32,
         engine_kind: ProcessEngineKind,
@@ -1356,8 +1374,17 @@ impl ProductionModelSessionFactory {
             "checkout_lease_owner_instance_id": request.checkout_lease().map(|lease| lease.owner_instance_id.to_string()),
             "checkout_lease_worktree_id": request.checkout_lease().and_then(|lease| lease.worktree_id.clone()),
             "checkout_lease_canonical_working_dir": request.checkout_lease().and_then(|lease| lease.canonical_working_dir.clone()),
+            "owner_account_id": resource_scope.owner_account_id.as_uuid(),
+            "actor_principal_id": resource_scope.actor_principal_id.as_uuid(),
+            "authenticated_session_id": resource_scope.authenticated_session_id.as_uuid(),
+            "access_space_id": resource_scope.access_space_id.as_uuid(),
+            "workspace_id": resource_scope.workspace_id.as_str(),
         });
-        record_spawn(&self.ledger, meta).map_err(|e| SwarmError::LedgerFailed(e.to_string()))
+        let (record_id, start) = spawn_start(meta);
+        self.ledger
+            .record_start_lossless(start)
+            .map_err(|e| SwarmError::LedgerFailed(e.to_string()))?;
+        Ok(record_id)
     }
 
     async fn record_cloud_session_start(
@@ -1479,20 +1506,15 @@ impl ProductionModelSessionFactory {
         model_id: ModelId,
         engine_kind: ProcessEngineKind,
         handle: &crate::sandbox::ProcessHandle,
+        resource_scope: Option<&ExactResourceScopeAttribution>,
     ) -> SwarmResult<(ProcessOwnershipRecordId, ProcessStart)> {
         let record_id = ProcessOwnershipRecordId::new_v7();
-        let resource_scope = self
-            .durable_worktree_vm_store
-            .as_ref()
-            .and_then(|store| store.access.write_scope());
         let owner_account_id = resource_scope.map(|scope| scope.owner_account_id.as_uuid());
         let actor_principal_id = resource_scope.map(|scope| scope.actor_principal_id.as_uuid());
-        let authenticated_session_id = resource_scope
-            .and_then(|scope| scope.authenticated_session.map(|session| session.as_uuid()));
-        let access_space_id =
-            resource_scope.and_then(|scope| scope.access_space.map(|space| space.as_uuid()));
-        let workspace_id = resource_scope
-            .and_then(|scope| scope.workspace.as_ref().map(|workspace| workspace.as_str()));
+        let authenticated_session_id =
+            resource_scope.map(|scope| scope.authenticated_session_id.as_uuid());
+        let access_space_id = resource_scope.map(|scope| scope.access_space_id.as_uuid());
+        let workspace_id = resource_scope.map(|scope| scope.workspace_id.as_str());
         let mut start = ProcessStart::new(
             engine_kind,
             request.owner_role.clone(),
@@ -1678,6 +1700,7 @@ impl ProductionModelSessionFactory {
             guest_path: std::path::PathBuf::from(WARM_VM_WORKTREE_GUEST_ROOT),
             mode: BindMode::ReadOnly,
         });
+        let resource_scope = self.sandbox_start_scope()?;
         let worktree_vm_registry = self.worktree_vm_registry_for(Arc::clone(&adapter))?;
 
         let warm_cfg = WarmVmModelConfig::new(
@@ -1837,6 +1860,7 @@ impl ProductionModelSessionFactory {
             loaded_model_id,
             ProcessEngineKind::LlamaCpp,
             &handle,
+            resource_scope.as_ref(),
         ) {
             Ok(record_id) => record_id,
             Err(error) => {
@@ -1955,6 +1979,7 @@ impl ProductionModelSessionFactory {
         let adapter = select(registry, &spec, None)
             .map_err(|e| SwarmError::FactoryFailed(format!("sandbox selection failed: {e}")))?;
 
+        let resource_scope = self.sandbox_start_scope()?;
         // Build + load the runtime around the SELECTED adapter (mints the
         // ephemeral handle + binds the GGUF; honest typed error on failure).
         let mut runtime = SandboxModelRuntime::new(Arc::clone(&adapter), cfg);
@@ -1985,15 +2010,6 @@ impl ProductionModelSessionFactory {
         let teardown_adapter = runtime.adapter();
         let teardown_handle = runtime.handle().cloned();
 
-        let os_pid = self.synthetic_pid(request);
-        // Record the START only AFTER load succeeded (C7) with the sandbox fields.
-        let (record_id, ledger_start) = self.record_start_sandboxed(
-            request,
-            loaded_model_id,
-            ProcessEngineKind::LlamaCpp,
-            &ledger_handle,
-        )?;
-
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
@@ -2002,6 +2018,20 @@ impl ProductionModelSessionFactory {
         let cancel = CancellationToken::new();
         let teardown =
             sandboxed_runtime_teardown(owning, loaded_model_id, teardown_adapter, teardown_handle);
+
+        let os_pid = self.synthetic_pid(request);
+        // Record the START only AFTER load succeeded (C7) with the sandbox fields. A refused
+        // START leaves no owner for the microVM, so end it here.
+        let (record_id, ledger_start) = match self.record_start_sandboxed(
+            request,
+            loaded_model_id,
+            ProcessEngineKind::LlamaCpp,
+            &ledger_handle,
+            resource_scope.as_ref(),
+        ) {
+            Ok(recorded) => recorded,
+            Err(error) => return Err(end_unrecorded_runtime(error, &teardown).await),
+        };
 
         let live = LiveSession::new(shared, loaded_model_id, cancel, teardown, record_id, os_pid);
         Ok(if ledger_start.os_pid.is_some() {
@@ -2025,6 +2055,8 @@ impl ProductionModelSessionFactory {
             )
         })?;
 
+        let resource_scope = self.require_exact_resource_scope("local model launch")?;
+
         // REAL load via the exact shared helper the single-load IPC uses.
         let LoadedCandleModel {
             runtime,
@@ -2033,11 +2065,6 @@ impl ProductionModelSessionFactory {
         } = load_local_candle_model(artifact_path, sha256)
             .await
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
-
-        let os_pid = self.synthetic_pid(request);
-        // Record the START only AFTER the load succeeded so a load failure never
-        // leaves an orphan START (C7).
-        let record_id = self.record_start(request, model_id, os_pid, ProcessEngineKind::Candle)?;
 
         // Wrap the owning runtime in a shared Mutex so the coordinator's
         // `Arc<dyn ModelRuntime>` (used for cancel + the real generate path) and
@@ -2052,9 +2079,24 @@ impl ProductionModelSessionFactory {
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
 
-        Ok(LiveSession::new(
-            shared, model_id, cancel, teardown, record_id, os_pid,
-        ))
+        // Record the START only AFTER the load succeeded so a load failure never
+        // leaves an orphan START (C7).
+        let os_pid = self.synthetic_pid(request);
+        let record_id = match self.record_start(
+            request,
+            &resource_scope,
+            model_id,
+            os_pid,
+            ProcessEngineKind::Candle,
+        ) {
+            Ok(record_id) => record_id,
+            Err(error) => return Err(end_unrecorded_runtime(error, &teardown).await),
+        };
+        let mut live = LiveSession::new(shared, model_id, cancel, teardown, record_id, os_pid);
+        // The START carries no OS pid. The cleanup compares the two exactly and refuses the
+        // STOP of a session that claims one.
+        live.ledger_os_pid = None;
+        Ok(live)
     }
 
     async fn create_local_llama(&self, request: &SpawnRequest) -> SwarmResult<LiveSession> {
@@ -2073,6 +2115,8 @@ impl ProductionModelSessionFactory {
                     .to_string(),
             )
         })?;
+
+        let resource_scope = self.require_exact_resource_scope("local model launch")?;
 
         let spec = LoadSpec {
             artifact_path,
@@ -2094,10 +2138,6 @@ impl ProductionModelSessionFactory {
             .await
             .map_err(|e| SwarmError::FactoryFailed(e.to_string()))?;
 
-        let os_pid = self.synthetic_pid(request);
-        let record_id =
-            self.record_start(request, model_id, os_pid, ProcessEngineKind::LlamaCpp)?;
-
         let owning = Arc::new(tokio::sync::Mutex::new(runtime));
         let shared: Arc<dyn ModelRuntime> = Arc::new(SharedRuntimeHandle {
             inner: owning.clone(),
@@ -2106,9 +2146,24 @@ impl ProductionModelSessionFactory {
         let cancel = CancellationToken::new();
         let teardown = shared_runtime_teardown(owning, model_id);
 
-        Ok(LiveSession::new(
-            shared, model_id, cancel, teardown, record_id, os_pid,
-        ))
+        // Record the START only AFTER the load succeeded so a load failure never
+        // leaves an orphan START (C7).
+        let os_pid = self.synthetic_pid(request);
+        let record_id = match self.record_start(
+            request,
+            &resource_scope,
+            model_id,
+            os_pid,
+            ProcessEngineKind::LlamaCpp,
+        ) {
+            Ok(record_id) => record_id,
+            Err(error) => return Err(end_unrecorded_runtime(error, &teardown).await),
+        };
+        let mut live = LiveSession::new(shared, model_id, cancel, teardown, record_id, os_pid);
+        // The START carries no OS pid. The cleanup compares the two exactly and refuses the
+        // STOP of a session that claims one.
+        live.ledger_os_pid = None;
+        Ok(live)
     }
 
     async fn create_cloud(
@@ -2548,6 +2603,18 @@ where
     })
 }
 
+/// Ends a loaded runtime whose START the ledger did not accept. No session owns it, so
+/// nothing else would unload it. Returns the error for the caller of the launch.
+async fn end_unrecorded_runtime(error: SwarmError, teardown: &SessionTeardown) -> SwarmError {
+    match teardown().await {
+        Ok(()) => error,
+        Err(cleanup_error) => SwarmError::FactoryFailed(format!(
+            "ledger START failed and runtime cleanup failed; \
+             ledger_error={error}; cleanup_error={cleanup_error}"
+        )),
+    }
+}
+
 fn shared_runtime_teardown<R>(
     owning: Arc<tokio::sync::Mutex<R>>,
     model_id: ModelId,
@@ -2758,7 +2825,7 @@ impl<R: ModelRuntime + 'static> ModelRuntime for SharedRuntimeHandle<R> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model_runtime::ModelId;
     use crate::process_ledger::{
@@ -2895,7 +2962,7 @@ mod tests {
             .expect("open embedded test store")
     }
 
-    async fn scoped_test_model_lane_store() -> ModelLaneStore {
+    pub(crate) async fn scoped_test_model_lane_store() -> ModelLaneStore {
         use crate::swarm_orchestration::resource_scope::{
             AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef,
             ExactResourceScopeAttribution, OwnerAccountId, ResourceAccessLifecycleRegistry,
@@ -2961,7 +3028,7 @@ mod tests {
         store.events.lock().unwrap().clone()
     }
 
-    fn instance(i: u32) -> ModelInstanceId {
+    pub(crate) fn instance(i: u32) -> ModelInstanceId {
         ModelInstanceId::new(ModelId::new_v7(), i)
     }
 
@@ -3045,19 +3112,291 @@ mod tests {
         // START is recorded only AFTER a successful load — C7).
         let (ledger, drain) = ledger_pair();
         let store = Arc::new(InMemoryStore::default());
-        let factory = ProductionModelSessionFactory::local_only(ledger);
+        let factory = ProductionModelSessionFactory::local_only(ledger)
+            .with_durable_worktree_vm_store(&scoped_test_model_lane_store().await);
         let req = local_candle_req(
             instance(0),
             "D:/__handshake_no_such_swarm_model__/model.safetensors",
         );
         let err = create_err(&factory, &req).await;
-        assert!(matches!(err, SwarmError::FactoryFailed(_)), "got {err}");
+        assert!(
+            matches!(&err, SwarmError::FactoryFailed(detail)
+                if !detail.contains("RESOURCE_SCOPE_EXACT_REQUIRED")),
+            "the load itself must fail, not the scope check; got {err}"
+        );
         let rows = drained(&drain, store).await;
         assert!(
             rows.is_empty(),
             "a failed load must leave NO ledger START (got {} rows)",
             rows.len()
         );
+    }
+
+    #[tokio::test]
+    async fn local_launch_without_a_scope_fails_before_the_load() {
+        let (ledger, drain) = ledger_pair();
+        let store = Arc::new(InMemoryStore::default());
+        let factory = ProductionModelSessionFactory::local_only(ledger);
+        for (index, binding) in [RuntimeBinding::Candle, RuntimeBinding::LlamaCpp]
+            .into_iter()
+            .enumerate()
+        {
+            // The file does not exist: an attempted load would answer with its own error.
+            let request = SpawnRequest::new(
+                instance(index as u32),
+                binding,
+                "swarm_prod_test",
+                "parent-1",
+            )
+            .with_local_artifact("D:/__handshake_no_such_swarm_model__/model", "ab".repeat(32));
+            let error = create_err(&factory, &request).await;
+            assert!(
+                matches!(&error, SwarmError::FactoryFailed(detail)
+                    if detail.contains("RESOURCE_SCOPE_EXACT_REQUIRED: local model launch")),
+                "{binding:?} must be refused before its load; got {error}"
+            );
+        }
+        assert!(drained(&drain, store).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_runtime_without_an_accepted_start_is_unloaded() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let teardown = |result: Result<(), &'static str>| -> SessionTeardown {
+            let calls = Arc::clone(&calls);
+            Arc::new(move || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move { result.map_err(|e| SwarmError::Internal(e.to_string())) })
+            })
+        };
+        let refused = || SwarmError::LedgerFailed("refused START".to_string());
+
+        let error = end_unrecorded_runtime(refused(), &teardown(Ok(()))).await;
+        assert!(
+            matches!(&error, SwarmError::LedgerFailed(detail) if detail == "refused START"),
+            "got {error}"
+        );
+        let error = end_unrecorded_runtime(refused(), &teardown(Err("unload failed"))).await;
+        assert!(
+            matches!(&error, SwarmError::FactoryFailed(detail)
+                if detail.contains("refused START") && detail.contains("unload failed")),
+            "both causes reach the caller; got {error}"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// A START that the full queue drops must fail the launch. The older recording call
+    /// reports success for it.
+    #[cfg(feature = "candle-runtime-engine")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn local_launch_fails_when_the_ledger_queue_is_full() {
+        let (ledger, drain) = LedgerBatcher::manual_for_tests(
+            LedgerBatcherConfig {
+                capacity: 1,
+                ..LedgerBatcherConfig::default()
+            },
+            Arc::new(NoopOverflowSink),
+        )
+        .expect("one-slot ledger");
+        ledger
+            .record_start(ProcessStart::new(
+                ProcessEngineKind::HelperSubprocess,
+                "swarm_prod_test",
+                None,
+            ))
+            .expect("fill the queue");
+        let factory = ProductionModelSessionFactory::local_only(ledger)
+            .with_durable_worktree_vm_store(&scoped_test_model_lane_store().await);
+        let directory = tempfile::tempdir().expect("model directory");
+        let (artifact, sha256) = write_tiny_candle_model(directory.path());
+        let request =
+            SpawnRequest::new(instance(0), RuntimeBinding::Candle, "swarm_prod_test", "parent-1")
+                .with_local_artifact(&artifact, sha256);
+        let error = create_err(&factory, &request).await;
+        assert!(
+            matches!(&error, SwarmError::LedgerFailed(detail)
+                if detail.contains("ledger writer queue is full")),
+            "got {error}"
+        );
+        let rows = drained(&drain, Arc::new(InMemoryStore::default())).await;
+        assert_eq!(rows.len(), 1, "only the row that filled the queue");
+    }
+
+    /// The smallest model the Candle runtime loads: one RWKV v7 block, all weights
+    /// constant. Returns the artifact path and its digest.
+    #[cfg(feature = "candle-runtime-engine")]
+    pub(crate) fn write_tiny_candle_model(directory: &std::path::Path) -> (String, String) {
+        use candle_core::{DType, Device, Tensor};
+
+        let mut tensors = HashMap::new();
+        let mut put = |name: String, shape: &[usize], ones: bool| {
+            let tensor = if ones {
+                Tensor::ones(shape, DType::F32, &Device::Cpu)
+            } else {
+                Tensor::zeros(shape, DType::F32, &Device::Cpu)
+            };
+            tensors.insert(name, tensor.expect("tiny tensor"));
+        };
+        for name in ["emb.weight", "head.weight", "blocks.0.ffn.key.weight"] {
+            put(name.to_owned(), &[8, 4], false);
+        }
+        put("blocks.0.ffn.value.weight".to_owned(), &[4, 8], false);
+        for norm in [
+            "blocks.0.ln0",
+            "blocks.0.ln1",
+            "blocks.0.ln2",
+            "blocks.0.att.ln_x",
+            "ln_out",
+        ] {
+            put(format!("{norm}.weight"), &[4], true);
+            put(format!("{norm}.bias"), &[4], false);
+        }
+        for name in [
+            "att.x_r", "att.x_w", "att.x_k", "att.x_v", "att.x_a", "att.x_g", "att.w0", "att.a0",
+            "att.k_k", "att.k_a", "ffn.x_k",
+        ] {
+            put(format!("blocks.0.{name}"), &[1, 1, 4], false);
+        }
+        for name in ["w1", "a1", "v1", "g1"] {
+            put(format!("blocks.0.att.{name}"), &[4, 2], false);
+        }
+        for name in ["w2", "a2", "v2", "g2"] {
+            put(format!("blocks.0.att.{name}"), &[2, 4], false);
+        }
+        put("blocks.0.att.r_k".to_owned(), &[2, 2], false);
+        for name in ["receptance", "key", "value", "output"] {
+            put(format!("blocks.0.att.{name}.weight"), &[4, 4], false);
+        }
+        let artifact = directory.join("model.safetensors");
+        candle_core::safetensors::save(&tensors, &artifact).expect("write tiny model");
+        std::fs::write(
+            directory.join("config.json"),
+            json!({
+                "architectures": ["RWKV7ForCausalLM"],
+                "eos_token_id": 7,
+                "head_dim": 2,
+                "hidden_size": 4,
+                "intermediate_size": 8,
+                "model_type": "rwkv7",
+                "num_hidden_layers": 1,
+                "vocab_size": 8,
+            })
+            .to_string(),
+        )
+        .expect("write tiny model configuration");
+        let sha256 = crate::model_runtime::candle::adapter::sha256_file(&artifact)
+            .expect("digest of the tiny model");
+        (artifact.to_string_lossy().into_owned(), sha256)
+    }
+
+    /// A local launch against the ledger store production uses: it checks the scope of
+    /// every row, which no in-memory store does.
+    #[cfg(feature = "candle-runtime-engine")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn local_launch_leaves_a_scoped_start_and_its_stop_in_the_real_store() {
+        use crate::process_ledger::{
+            acquire_embedded_runtime_instance_lease, drain_and_join_ledger_writer,
+            LedgerDrainJoinOutcome, ReclaimResourceScope,
+        };
+        use crate::storage::surreal::{bootstrap_schema, SurrealProcessLedgerStore};
+
+        let model_lane_store = scoped_test_model_lane_store().await;
+        let storage = model_lane_store.surreal_storage().clone();
+        bootstrap_schema(&storage).await.expect("shared schema");
+        let process_store = SurrealProcessLedgerStore::open(storage)
+            .await
+            .expect("process ledger store");
+        let lease = acquire_embedded_runtime_instance_lease(
+            uuid::Uuid::now_v7(),
+            "local-launch-ledger-test",
+        )
+        .expect("runtime lease");
+        let owner = lease.descriptor().process_runtime_owner();
+        let (ledger, writer) = LedgerBatcher::spawn(
+            Arc::new(process_store.clone()),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let ledger = ledger.with_runtime_owner(owner.clone());
+        let factory = Arc::new(
+            ProductionModelSessionFactory::local_only(ledger.clone())
+                .with_durable_worktree_vm_store(&model_lane_store),
+        );
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            crate::swarm_orchestration::SwarmConfig::new(
+                RunBudget::defaulted(2).with_concurrency(2),
+            ),
+            factory,
+            Arc::new(RecordingSwarmSink::new()),
+            ledger.clone(),
+        );
+        let scope = ReclaimResourceScope::from_exact(
+            model_lane_store
+                .access()
+                .exact_read_scope()
+                .expect("complete scope of the test store"),
+        )
+        .expect("scope in ledger form");
+        let directory = tempfile::tempdir().expect("model directory");
+        let (artifact, sha256) = write_tiny_candle_model(directory.path());
+        let session = instance(0);
+        coordinator
+            .spawn_session(
+                SpawnRequest::new(session, RuntimeBinding::Candle, "swarm_prod_test", "parent-1")
+                    .with_local_artifact(&artifact, sha256.clone()),
+            )
+            .await
+            .expect("local launch");
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let started = loop {
+            if let Some(row) = process_store
+                .inspect_latest_ownership_by_artifact(&scope, &sha256)
+                .await
+                .expect("read the START")
+            {
+                break row;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the START never reached the store"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        assert_eq!(started.lifecycle_state, LedgerEventKind::Start);
+        assert_eq!(started.os_pid, None);
+        assert_eq!(started.sandbox_adapter_id, None);
+        assert_eq!(started.resource_scope, scope);
+        assert_eq!(started.runtime_owner.as_ref(), Some(&owner));
+        let accepted = ledger
+            .recorded_start(started.process_uuid)
+            .expect("the START awaits its STOP");
+        assert_eq!(accepted.parent_session_id.as_deref(), Some("parent-1"));
+        // Without this marker the next start cannot close the row after a crash.
+        assert!(crate::process_ledger::reclaim::ran_inside_its_runtime(
+            accepted.os_pid.map(i64::from),
+            &accepted.metadata_jsonb,
+        ));
+
+        coordinator
+            .complete_session(session)
+            .await
+            .expect("the session ends with its own STOP");
+        let stopped = process_store
+            .inspect_ownership_by_process_uuid(&scope, started.process_uuid)
+            .await
+            .expect("read the STOP")
+            .expect("the row stays in the store");
+        assert_eq!(stopped.lifecycle_state, LedgerEventKind::Stop);
+        assert_eq!(stopped.stop_reason.as_deref(), Some("completed"));
+        let outcome = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await;
+        assert!(
+            matches!(outcome, LedgerDrainJoinOutcome::Flushed),
+            "got {outcome:?}"
+        );
+        drop(lease);
     }
 
     /// Two admission stages of the same production wiring, in the order the
@@ -3133,11 +3472,14 @@ mod tests {
         let (ledger2, drain2) = ledger_pair();
         let store2 = Arc::new(InMemoryStore::default());
         let sink = Arc::new(RecordingSwarmSink::new());
-        let factory2 = Arc::new(ProductionModelSessionFactory::new(
-            ledger2.clone(),
-            CloudLaneFactoryConfig::unconfigured(),
-            None,
-        ));
+        let factory2 = Arc::new(
+            ProductionModelSessionFactory::new(
+                ledger2.clone(),
+                CloudLaneFactoryConfig::unconfigured(),
+                None,
+            )
+            .with_durable_worktree_vm_store(&scoped_test_model_lane_store().await),
+        );
         let dispatching = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
             crate::swarm_orchestration::SwarmConfig::new(
                 RunBudget::defaulted(2).with_concurrency(2),
@@ -3155,8 +3497,9 @@ mod tests {
             .await
             .expect_err("unloadable spawn");
         assert!(
-            matches!(err2, SwarmError::FactoryFailed(_)),
-            "the typed factory error propagates; got {err2}"
+            matches!(&err2, SwarmError::FactoryFailed(detail)
+                if !detail.contains("RESOURCE_SCOPE_EXACT_REQUIRED")),
+            "the typed error of the load propagates; got {err2}"
         );
         // No live session remains and the ledger has no orphan rows: the
         // factory stopped any START it recorded before returning.
@@ -3813,7 +4156,10 @@ mod tests {
         let (ledger, drain) = ledger_pair();
         let store = Arc::new(InMemoryStore::default());
         let sink = Arc::new(RecordingSwarmSink::new());
-        let factory = Arc::new(ProductionModelSessionFactory::local_only(ledger.clone()));
+        let factory = Arc::new(
+            ProductionModelSessionFactory::local_only(ledger.clone())
+                .with_durable_worktree_vm_store(&scoped_test_model_lane_store().await),
+        );
         let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
             crate::swarm_orchestration::SwarmConfig::new(
                 RunBudget::defaulted(4).with_concurrency(4),
@@ -5304,6 +5650,10 @@ mod tests {
                 ModelId::new_v7(),
                 ProcessEngineKind::LlamaCpp,
                 &handle,
+                factory
+                    .sandbox_start_scope()
+                    .expect("the bound store owns a complete scope")
+                    .as_ref(),
             )
             .expect("sandboxed START records scoped metadata");
         let stop = crate::process_ledger::ProcessStop::from_start(&start, Some(0))
@@ -6426,7 +6776,8 @@ mod tests {
             ledger,
             CloudLaneFactoryConfig::unconfigured(),
             Some(sandbox_registry_with_fake()),
-        );
+        )
+        .with_durable_worktree_vm_store(&scoped_test_model_lane_store().await);
         // No isolation_tier => the plain local llama path. A nonexistent GGUF
         // makes the REAL llama load fail (proving it did NOT take the sandbox
         // path, which would have succeeded against the fake adapter).
@@ -6439,8 +6790,9 @@ mod tests {
         .with_local_artifact("D:/__no_such_swarm_gguf__/model.gguf", "ab".repeat(32));
         let err = create_err(&factory, &req).await;
         assert!(
-            matches!(err, SwarmError::FactoryFailed(_)),
-            "non-Tier3 local llama stays on the in-process path (got {err})"
+            matches!(&err, SwarmError::FactoryFailed(detail)
+                if !detail.contains("RESOURCE_SCOPE_EXACT_REQUIRED")),
+            "non-Tier3 local llama stays on the in-process path and fails in its load (got {err})"
         );
         let rows = drained(&drain, store).await;
         assert!(rows.is_empty(), "failed local load leaves no ledger rows");

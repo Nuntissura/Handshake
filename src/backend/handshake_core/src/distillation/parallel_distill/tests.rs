@@ -664,7 +664,12 @@ async fn real_parallel_tinyllama_teacher_student_generates() {
     let (ledger, drain_h) = ledger_pair();
     let store = Arc::new(InMemoryStore::default());
     let sink = Arc::new(RecordingSwarmSink::new());
-    let prod_factory = Arc::new(ProductionModelSessionFactory::local_only(ledger.clone()));
+    let prod_factory = Arc::new(
+        ProductionModelSessionFactory::local_only(ledger.clone()).with_durable_worktree_vm_store(
+            &crate::swarm_orchestration::production_factory::tests::scoped_test_model_lane_store()
+                .await,
+        ),
+    );
     // A resolver over the production factory is the platform gap (the production
     // coordinator has no public runtime accessor). For the real proof we drive
     // the production FACTORY directly to obtain the two live runtimes, spawn the

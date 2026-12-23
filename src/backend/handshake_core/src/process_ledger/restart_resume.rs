@@ -2446,11 +2446,33 @@ mod tests {
         model_session_id: Uuid,
         process_uuid: Uuid,
     ) {
+        seed_running_session(storage, test_scope(), session_id, model_session_id).await;
+        let process_record_id = process_uuid.to_string();
+        let process = active_process(process_uuid, &format!("SR-{session_id}"), 13_701);
+        storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    let _: Option<TestProcessRow> = database
+                        .upsert_one("kernel_process_lifecycle", &process_record_id, process)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .await
+            .expect("seed the process of the first crashed attempt");
+    }
+
+    /// The queue row and the checkpoint of a running session, without a process row.
+    async fn seed_running_session(
+        storage: &SurrealStorage,
+        scope: ReclaimResourceScope,
+        session_id: Uuid,
+        model_session_id: Uuid,
+    ) {
         let session_run_id = format!("SR-{session_id}");
         let queue_record_id = session_run_id.clone();
         let checkpoint_id = Uuid::now_v7();
         let checkpoint_record_id = checkpoint_id.to_string();
-        let process_record_id = process_uuid.to_string();
         let now = Utc::now();
         let queue = TestQueueRow {
             session_run_id: session_run_id.clone(),
@@ -2476,7 +2498,6 @@ mod tests {
             created_by_process: 137,
             schema_version: 1,
         };
-        let process = active_process(process_uuid, &session_run_id, 13_701);
 
         storage
             .with_data_operation(move |database| {
@@ -2491,16 +2512,12 @@ mod tests {
                             checkpoint,
                         )
                         .await?;
-                    let _: Option<TestProcessRow> = database
-                        .upsert_one("kernel_process_lifecycle", &process_record_id, process)
-                        .await?;
                     #[derive(SurrealValue)]
                     struct FixtureScopeBindings {
                         session_run_id: String, session_id: Uuid,
                         owner_account_id: String, actor_principal_id: String,
                         authenticated_session_id: String, access_space_id: String, workspace_id: String,
                     }
-                    let scope = test_scope();
                     database.execute_returning(
                         "UPDATE kernel_session_queue SET owner_account_id=$owner_account_id, actor_principal_id=$actor_principal_id, authenticated_session_id=$authenticated_session_id, access_space_id=$access_space_id, workspace_id=$workspace_id WHERE session_run_id=$session_run_id; UPDATE kernel_session_checkpoint SET owner_account_id=$owner_account_id, actor_principal_id=$actor_principal_id, authenticated_session_id=$authenticated_session_id, access_space_id=$access_space_id, workspace_id=$workspace_id WHERE session_id=$session_id;",
                         FixtureScopeBindings { session_run_id, session_id,
@@ -3043,6 +3060,148 @@ mod tests {
         }
         drop(runner);
         storage.shutdown().await.expect("close hold store");
+    }
+
+    /// The row that the real local factory writes, after a crash: it holds the session, the
+    /// next start closes it without a kill, and the session is resumed.
+    #[cfg(feature = "candle-runtime-engine")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_crashed_local_launch_is_closed_and_resumed_at_the_next_start() {
+        use crate::model_runtime::{cloud::official_cli_bridge::LiveCliSpawner, RuntimeBinding};
+        use crate::process_ledger::{
+            acquire_embedded_runtime_instance_lease, drain_and_join_ledger_writer,
+            reconcile_restart_orphans_at_boot, LedgerBatcher, LedgerBatcherConfig,
+            LedgerDrainJoinOutcome, NoopOverflowSink, ProductionSandboxKill, ScopedReclaim,
+            SurrealModelLaneStaleSessionSource,
+        };
+        use crate::swarm_orchestration::{
+            production_factory::{
+                tests::{instance, scoped_test_model_lane_store, write_tiny_candle_model},
+                ProductionModelSessionFactory,
+            },
+            ModelSessionFactory, SpawnRequest,
+        };
+
+        const HOST: &str = "mt172-local-launch-host";
+        let lanes = scoped_test_model_lane_store().await;
+        let storage = lanes.surreal_storage().clone();
+        crate::storage::surreal::bootstrap_production_schemas(&storage)
+            .await
+            .expect("production schemas");
+        let scope = ReclaimResourceScope::from_exact(
+            lanes.access().exact_read_scope().expect("complete scope"),
+        )
+        .expect("scope in ledger form");
+        // Two stores, as in production: scoped rows go through the storage one, and startup
+        // recovery reclaims old rows without a scope through the one of this module.
+        let store = Arc::new(
+            crate::storage::surreal::SurrealProcessLedgerStore::open(storage.clone())
+                .await
+                .expect("scoped process ledger store"),
+        );
+        let unscoped_store = Arc::new(SurrealProcessLedgerStore::new(storage.clone()));
+        let ledger_of = |lease: &crate::process_ledger::EmbeddedRuntimeInstanceLease| {
+            let (ledger, writer) = LedgerBatcher::spawn(
+                store.clone(),
+                Arc::new(NoopOverflowSink),
+                LedgerBatcherConfig::default(),
+            );
+            let owner = lease.descriptor().process_runtime_owner();
+            (ledger.with_runtime_owner(owner), writer)
+        };
+
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_running_session(&storage, scope.clone(), session_id, Uuid::now_v7()).await;
+        let crashed = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), HOST)
+            .expect("lease of the runtime that crashes");
+        let (ledger, writer) = ledger_of(&crashed);
+        let directory = tempfile::tempdir().expect("model directory");
+        let (artifact, sha256) = write_tiny_candle_model(directory.path());
+        let live = ProductionModelSessionFactory::local_only(ledger.clone())
+            .with_durable_worktree_vm_store(&lanes)
+            .create(
+                &SpawnRequest::new(
+                    instance(0),
+                    RuntimeBinding::Candle,
+                    "mt172-local-launch",
+                    session_run_id.clone(),
+                )
+                .with_local_artifact(&artifact, sha256.clone()),
+            )
+            .await
+            .expect("local launch");
+        assert!(matches!(
+            drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await,
+            LedgerDrainJoinOutcome::Flushed
+        ));
+        // The crash: no teardown, no STOP, and the lease of the runtime is free.
+        drop(live);
+        drop(crashed);
+
+        let kill_spy = Arc::new(RecordingStartupKill::default());
+        let runner = SurrealRestartResumeRunner::new(
+            storage.clone(),
+            scope.clone(),
+            Arc::new(SurrealRestartOrphanReclaimer::new(unscoped_store, kill_spy.clone())),
+        );
+        let candidate = runner
+            .load_candidates()
+            .await
+            .expect("load the crashed session")
+            .pop()
+            .expect("the crashed session is a candidate");
+        let checkpoint = candidate.checkpoint.clone().expect("candidate checkpoint");
+        assert_eq!(
+            runner
+                .resume_candidate(
+                    &candidate,
+                    &checkpoint,
+                    &checkpoint.compact_state,
+                    checkpoint.last_event_ledger_seq,
+                )
+                .await
+                .expect("a hold is an outcome, not an error"),
+            ResumeCandidateOutcome::Held,
+            "the open row holds the session"
+        );
+
+        let next = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), HOST)
+            .expect("lease of the next start");
+        let (ledger, writer) = ledger_of(&next);
+        let reclaim = ScopedReclaim::new(
+            store.clone(),
+            Arc::new(ProductionSandboxKill::with_registry(
+                storage.clone(),
+                LiveCliSpawner::native_cli_registry(),
+            )),
+            Arc::new(ledger.clone()),
+        );
+        let source =
+            SurrealModelLaneStaleSessionSource::new(storage.clone(), next.descriptor().clone())
+                .with_dead_owner_confirmation_gap(Duration::ZERO);
+        reconcile_restart_orphans_at_boot(&reclaim, &source)
+            .await
+            .expect("the start closes the row");
+        let row = store
+            .inspect_latest_ownership_by_artifact(&scope, &sha256)
+            .await
+            .expect("read the row")
+            .expect("the row stays in the store");
+        assert_eq!(row.stop_reason.as_deref(), Some("in_process_runtime_ended"));
+
+        let report = runner.run().await.expect("startup recovery");
+        assert_eq!(report.sessions_resumed.len(), 1, "{report:?}");
+        assert_eq!(
+            resume_effects(&storage, session_id, &session_run_id).await.0,
+            "RETRY_SCHEDULED"
+        );
+        assert!(kill_spy.killed().is_empty(), "there is no process to kill");
+        assert!(matches!(
+            drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(10)).await,
+            LedgerDrainJoinOutcome::Flushed
+        ));
+        drop(next);
     }
 
     /// MT-172 startup reclaim order: the shown reason follows what the automatic paths can

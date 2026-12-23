@@ -184,6 +184,13 @@ pub fn record_spawn(
     ledger: &LedgerBatcher,
     meta: SpawnMeta,
 ) -> Result<ProcessOwnershipRecordId, ProcessLedgerError> {
+    let (record_id, start) = spawn_start(meta);
+    ledger.record_start(start)?;
+    Ok(record_id)
+}
+
+/// The START that [`record_spawn`] records, for a caller that queues it itself.
+pub(crate) fn spawn_start(meta: SpawnMeta) -> (ProcessOwnershipRecordId, ProcessStart) {
     let record_id = ProcessOwnershipRecordId::new_v7();
     let mut metadata = if meta.metadata_blob.is_object() {
         meta.metadata_blob.clone()
@@ -237,6 +244,5 @@ pub fn record_spawn(
         start = start.with_mt_id(mt_id);
     }
 
-    ledger.record_start(start)?;
-    Ok(record_id)
+    (record_id, start)
 }
