@@ -8534,7 +8534,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_first_owner_workspace_receipt(
         AND $row.first_workspace_original != NONE
         AND $workspace.edit_event_id = $row.first_workspace_original.edit
         AND $workspace.last_actor_id = $row.first_workspace_original.actor
-        AND $workspace.last_actor_kind = 'HUMAN'
+        AND $workspace.last_actor_kind IN ['HUMAN', 'SYSTEM']
         AND $row.setup_receipt.event_type = 'LOCAL_ACCOUNT_SETUP'
         AND $row.setup_receipt.event_sequence > 0 AND $row.setup_receipt.created_at = $row.created_at
         AND $row.setup_receipt.actor_kind = 'operator'

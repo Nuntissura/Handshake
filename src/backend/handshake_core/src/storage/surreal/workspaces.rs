@@ -340,6 +340,18 @@ impl SurrealStorage {
         self.begin_account_workspace_creation(context, scope, workspace).await?.workspace().await
     }
 
+    /// Like `create_account_workspace`, for a request that names the kind of its author and, for an AI, the job and
+    /// the workflow. The caller has checked these. The actor id is always the one of the login.
+    pub(crate) async fn create_account_workspace_by(
+        &self,
+        context: &super::local_accounts::LocalSessionContext,
+        scope: &super::resource_authority::RecordUserScope,
+        workspace: NewWorkspace,
+        author: &WriteContext,
+    ) -> Result<Workspace, super::resource_authority::ResourceAuthorityError> {
+        self.begin_workspace_original(context, scope, workspace, author, None).await?.workspace().await
+    }
+
     pub(crate) async fn delete_account_workspace(
         &self,
         scope: &super::resource_authority::RecordUserScope,
@@ -1229,6 +1241,7 @@ impl SurrealStorage {
         session_token: String,
         channel_hash: String,
         workspace: NewWorkspace,
+        author: &WriteContext,
         request_id: Uuid,
         registry: &crate::capabilities::CapabilityRegistry,
     ) -> Result<Workspace, ResourceAuthorityError> {
@@ -1405,7 +1418,7 @@ impl SurrealStorage {
         };
         #[cfg(feature = "test-utils")]
         probe.mark("create", "begin");
-        self.begin_workspace_original(context, &scope, workspace, Some(diagnostics))
+        self.begin_workspace_original(context, &scope, workspace, author, Some(diagnostics))
             .await?
             .workspace()
             .await
@@ -1454,6 +1467,8 @@ struct FirstOwnerWorkspaceOriginal {
     context: super::local_accounts::LocalSessionContext,
     operation_id: Uuid,
     bindings: WorkspaceCreationBindings,
+    /// The author of the request under the actor id of the login. It is not part of the stored original.
+    author: WriteContext,
     deadline: std::time::Instant,
     cancellation: Arc<super::ContextOperationCancellation>,
     expected: std::sync::OnceLock<Option<FirstOwnerWorkspaceReceipt>>,
@@ -1920,7 +1935,7 @@ impl SurrealStorage {
         &self, context: &super::local_accounts::LocalSessionContext,
         scope: &RecordUserScope, workspace: NewWorkspace,
     ) -> Result<Arc<FirstOwnerWorkspaceCreationOperation>, ResourceAuthorityError> {
-        self.begin_workspace_original(context, scope, workspace, None)
+        self.begin_workspace_original(context, scope, workspace, &WriteContext::human(None), None)
             .await
     }
 
@@ -1929,8 +1944,11 @@ impl SurrealStorage {
         context: &super::local_accounts::LocalSessionContext,
         scope: &RecordUserScope,
         workspace: NewWorkspace,
+        author: &WriteContext,
         diagnostics: Option<WorkspaceDiagnostics>,
     ) -> Result<Arc<FirstOwnerWorkspaceCreationOperation>, ResourceAuthorityError> {
+        // A request may name what made it, but never another person than the one of its login.
+        let author = WriteContext { actor_id: Some(context.actor_id.clone()), ..author.clone() };
         let id = scope.workspace_id.clone().ok_or_else(workspace_creation_denied)?;
         let operation_id = Uuid::parse_str(&id).map_err(|_| workspace_creation_denied())?;
         if scope.action != ResourceAction::Create || scope.capability_id != "fs.write"
@@ -1949,6 +1967,9 @@ impl SurrealStorage {
                         && owner.original.scope.session_id == scope.session_id
                         && owner.original.scope.workspace_id == scope.workspace_id
                         && owner.original.bindings.name == workspace.name
+                        && owner.original.author.actor_kind == author.actor_kind
+                        && owner.original.author.job_id == author.job_id
+                        && owner.original.author.workflow_id == author.workflow_id
                         && owner.original.context.identity.account_id == context.identity.account_id
                         && owner.original.context.identity.principal_id == context.identity.principal_id
                         && owner.original.context.identity.access_space_id == context.identity.access_space_id
@@ -1962,9 +1983,8 @@ impl SurrealStorage {
         let utc_deadline = chrono::Utc::now() + chrono::Duration::from_std(
             deadline.saturating_duration_since(std::time::Instant::now()),
         ).map_err(|_| workspace_creation_denied())?;
-        let metadata = self.inner.guard.validate_write(
-            &WriteContext::human(Some(context.actor_id.clone())), &id,
-        ).await.map_err(|_| workspace_creation_denied())?;
+        let metadata = self.inner.guard.validate_write(&author, &id)
+            .await.map_err(|_| workspace_creation_denied())?;
         let bindings = WorkspaceCreationBindings {
             account_session: RecordId::new("authenticated_sessions", context.session_id.clone()),
             account: RecordId::new("local_accounts", context.identity.account_id.clone()),
@@ -1986,7 +2006,7 @@ impl SurrealStorage {
         let original = Arc::new(FirstOwnerWorkspaceOriginal {
             diagnostics,
             storage: self.clone(), scope: scope.clone(), context: context.clone(), operation_id,
-            bindings, deadline, cancellation: super::ContextOperationCancellation::new(),
+            bindings, author, deadline, cancellation: super::ContextOperationCancellation::new(),
             expected: std::sync::OnceLock::new(),
             #[cfg(test)]
             receipt_scalar_probe: FIRST_OWNER_WORKSPACE_RECEIPT_SCALAR_PROBE.try_with(|_| ()).is_ok(),
@@ -2090,9 +2110,17 @@ impl SurrealStorage {
                     return Err(FirstOwnerWorkspaceFailure::invalid_input("receipt_scalar_probe_not_first_claim"));
                 }
                 let claim_write_error = |error| FirstOwnerWorkspaceFailure::at("claim_write")(SurrealStorageError::from(error));
+                // The receipt of a first claim (fn::wp012_first_owner_workspace_receipt) admits HUMAN and SYSTEM. An AI
+                // cannot make one: its job is readable only in a workspace that the account already owns, and the
+                // statement below refuses a first claim of such an account.
+                let author = &captured.author;
                 let response = tx.transaction.query(FIRST_OWNER_WORKSPACE_CREATE)
                     .bind(super::original_operation_bindings(write.clone().into_value()))
-                    .bind(("first_claim", first_claim)).await.map_err(|error| {
+                    .bind(("first_claim", first_claim))
+                    .bind(("author_kind", author.actor_kind.as_str().to_owned()))
+                    .bind(("author_job", author.job_id.map(|id| id.to_string())))
+                    .bind(("author_workflow", author.workflow_id.map(|id| id.to_string())))
+                    .await.map_err(|error| {
                         #[cfg(test)]
                         eprintln!(
                             "HSK_FIRST_OWNER_WORKSPACE_CLAIM_QUERY stage=await statement=none kind={}",
@@ -2336,7 +2364,8 @@ IF $first_claim {
 };
 LET $live = $auth;
 LET $granted = IF $live.delegated_capabilities CONTAINS '*' AND $live.principal_id.delegated_capabilities CONTAINS '*' { $capabilities } ELSE { array::filter($capabilities, |$capability| ($live.delegated_capabilities CONTAINS '*' OR $live.delegated_capabilities CONTAINS $capability) AND ($live.principal_id.delegated_capabilities CONTAINS '*' OR $live.principal_id.delegated_capabilities CONTAINS $capability)) };
-CREATE $workspace SET created_in_session_id = $account_session, name = $name, last_actor_id = $actor, last_actor_kind = 'HUMAN', edit_event_id = $edit RETURN NONE;
+CREATE $workspace SET created_in_session_id = $account_session, name = $name, last_actor_id = $actor, last_actor_kind = $author_kind,
+    last_job_id = $author_job, last_workflow_id = $author_workflow, edit_event_id = $edit RETURN NONE;
 CREATE $resource SET resource_kind = 'workspace', external_resource_id = $external, owner_account_id = $account,
     created_by_principal_id = $principal, created_in_session_id = $account_session, access_space_id = $space,
     creator_grant_id = $workspace_grant, parent_resource_id = NONE, schema_version = 1, lifecycle_state = 'active', policy_version = $live.policy_version,
@@ -2840,6 +2869,68 @@ mod further_workspace_creation_tests {
 
         drop((bootstrap, storage));
         backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red at the state before this change: both workspaces were stored as made by a HUMAN. Without the kind SYSTEM in
+    /// `fn::wp012_first_owner_workspace_receipt` the first creation ends at `transaction_receipt`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn every_workspace_of_the_first_owner_keeps_the_kind_of_its_author() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let owner = set_up_owner(&storage).await;
+        let system = WriteContext::system(Some("somebody else".to_owned()));
+        let mut operations = Vec::new();
+        for name in ["first", "second"] {
+            let scope = owner.creation_scope();
+            let workspace = || NewWorkspace { name: name.to_owned() };
+            let operation = storage.begin_workspace_original(&owner.context, &scope, workspace(), &system, None)
+                .await.expect("the operation starts");
+            let made = operation.workspace().await.expect("the creation succeeds");
+            let mut response = storage.test_admin_query(format!(
+                "SELECT VALUE [last_actor_kind, last_actor_id] FROM type::record('workspaces', '{}');", made.id,
+            )).await.expect("root statement runs").check().expect("root statement is accepted");
+            let stored: Vec<Vec<String>> = response.take(0).expect("the stored author");
+            assert_eq!(stored, [["SYSTEM".to_owned(), owner.context.actor_id.clone()]], "{name}");
+
+            // The same request again gets the same workspace; as the request of another author it is refused.
+            let again = storage.create_account_workspace_by(&owner.context, &scope, workspace(), &system).await;
+            assert_eq!(again.expect("the repeated request").id, made.id, "{name}");
+            let human = WriteContext::human(None);
+            assert!(storage.create_account_workspace_by(&owner.context, &scope, workspace(), &human).await.is_err(),
+                "{name}: another author got the workspace");
+            operations.push(operation);
+        }
+
+        // Only the first one has a receipt. The owner reads it again, and so does the strict read of the recovery,
+        // which the product runs without a signed-in user.
+        let first = operations[0].original.clone();
+        let receipt = first.expected.get().and_then(Option::as_ref).expect("the receipt of the first workspace");
+        assert!(operations[1].original.expected.get().is_some_and(Option::is_none), "a second receipt");
+        let read = first.bindings.receipt_read();
+        let seen: Vec<FirstOwnerWorkspaceReceipt> = storage.with_record_user_scope(first.scope.clone(),
+            storage.with_data_operation(move |database| Box::pin(async move {
+                database.query_values_at(FIRST_OWNER_WORKSPACE_READ, read, 0).await
+            })),
+        ).await.expect("the owner reads the receipt");
+        assert!(seen.as_slice() == std::slice::from_ref(receipt), "the owner reads another receipt");
+        assert!(strict_receipts(&storage, &first).await.as_slice() == std::slice::from_ref(receipt),
+            "the recovery reads another receipt");
+
+        // The receipt admits no kind that a first claim cannot store.
+        root(&storage, &format!("UPDATE type::record('workspaces', '{}') SET last_actor_kind = 'AI', \
+            last_job_id = 'job' RETURN NONE;", first.bindings.external)).await;
+        assert!(strict_receipts(&storage, &first).await.is_empty(), "the receipt admits an AI");
+
+        drop((operations, first, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    async fn strict_receipts(
+        storage: &SurrealStorage, original: &FirstOwnerWorkspaceOriginal,
+    ) -> Vec<FirstOwnerWorkspaceReceipt> {
+        storage.test_admin_query_bound(FIRST_OWNER_WORKSPACE_READ_STRICT.to_owned(), original.bindings.clone())
+            .await.expect("root statement runs").check().expect("root statement is accepted")
+            .take(0).expect("the receipts")
     }
 
     /// Red at the state before this change: the creation after the deletion ended at `transaction_receipt`, and the

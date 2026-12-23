@@ -425,7 +425,7 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_first_owner_workspace_receipt(",
         Inverse::Fragments(&[
-            (r#"        AND $workspace.last_actor_kind = 'HUMAN'
+            (r#"        AND $workspace.last_actor_kind IN ['HUMAN', 'SYSTEM']
         AND $row.setup_receipt.event_type = 'LOCAL_ACCOUNT_SETUP'
         AND $row.setup_receipt.event_sequence > 0 AND $row.setup_receipt.created_at = $row.created_at
 "#, r#"        AND $workspace.last_actor_kind = 'HUMAN'

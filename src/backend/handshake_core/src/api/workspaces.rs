@@ -713,18 +713,19 @@ fn workspace_store_error(
     )
 }
 
-/// The context of a creation marked as made by an AI. Every other mark, an unknown one included,
-/// has none and is accepted as before.
-fn ai_creation_context(headers: &HeaderMap) -> Option<WriteContext> {
-    let ai = parse_actor_kind(header_str(headers, HSK_HEADER_ACTOR_KIND))
-        .is_ok_and(|kind| kind == WriteActorKind::Ai);
-    ai.then(|| {
-        WriteContext::ai(
-            header_str(headers, HSK_HEADER_ACTOR_ID).map(ToOwned::to_owned),
+/// The author that a creation names. A missing mark is a human; an unknown one is accepted as before and
+/// is one too. The store replaces the actor id by the one of the login.
+fn creation_context(headers: &HeaderMap) -> WriteContext {
+    let actor_id = header_str(headers, HSK_HEADER_ACTOR_ID).map(ToOwned::to_owned);
+    match parse_actor_kind(header_str(headers, HSK_HEADER_ACTOR_KIND)) {
+        Ok(WriteActorKind::Ai) => WriteContext::ai(
+            actor_id,
             parse_uuid(header_str(headers, HSK_HEADER_JOB_ID)),
             parse_uuid(header_str(headers, HSK_HEADER_WORKFLOW_ID)),
-        )
-    })
+        ),
+        Ok(WriteActorKind::System) => WriteContext::system(actor_id),
+        Ok(WriteActorKind::Human) | Err(_) => WriteContext::human(actor_id),
+    }
 }
 
 /// A creation by an AI has to name its job and its workflow. The job is read as the record user of
@@ -797,9 +798,9 @@ async fn create_workspace<T: Into<CreationObject<WorkspaceCreationInput>> + Send
     .await;
     // Only this route has the store of the diagnostics; the account route can only log.
     if matches!(&created, Err((_, Json(body))) if body.error == "HSK-403-SILENT-EDIT") {
-        let context = ai_creation_context(&headers);
+        let context = creation_context(&headers);
         let refusal = StorageError::Guard("HSK-403-SILENT-EDIT");
-        let record = record_silent_edit_diagnostic(&state, &headers, None, context.as_ref(), &refusal, "/workspaces");
+        let record = record_silent_edit_diagnostic(&state, &headers, None, Some(&context), &refusal, "/workspaces");
         // The refusal proves the login of this request; under it the diagnostic belongs to the person.
         match crate::api::authority::authenticated_session_credentials(&state, &headers).await {
             Ok(login) => state.surreal.with_record_user_scope(creation_login_scope(&login), record).await,
@@ -838,8 +839,9 @@ async fn create_workspace_bootstrap(
         elapsed_ms = started.elapsed().as_millis(),
         "workspace create session authentication completed"
     );
-    if let Some(context) = ai_creation_context(&headers) {
-        if let Err(error) = require_ai_creation_job(&state, &credentials, &context).await {
+    let author = creation_context(&headers);
+    if author.actor_kind == WriteActorKind::Ai {
+        if let Err(error) = require_ai_creation_job(&state, &credentials, &author).await {
             if is_silent_edit(&error) {
                 tracing::warn!(target: "handshake_core", route = "/workspaces", code = "HSK-403-SILENT-EDIT",
                     "workspace creation by an AI without a valid job and workflow refused");
@@ -859,6 +861,7 @@ async fn create_workspace_bootstrap(
                 credentials.session_token,
                 credentials.channel_binding_hash,
                 NewWorkspace { name: payload.name },
+                &author,
                 request_id,
                 &state.capability_registry,
             )
@@ -878,10 +881,11 @@ async fn create_workspace_bootstrap(
 
         state
             .surreal
-            .create_account_workspace(
+            .create_account_workspace_by(
                 &credentials.context,
                 &scope,
                 NewWorkspace { name: payload.name },
+                &author,
             )
             .await
             .map_err(|error| {
@@ -2861,12 +2865,20 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    #[derive(Debug, PartialEq, SurrealValue)]
+    struct StoredAuthor {
+        last_actor_kind: String,
+        last_job_id: Option<String>,
+        last_workflow_id: Option<String>,
+        last_actor_id: Option<String>,
+    }
+
     #[tokio::test]
     async fn workspace_creation_refuses_a_silent_ai_and_an_empty_name(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let binding = WorkspaceBindingFixture::new()?;
         let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
+        let (owner, headers) =
             workspace_test_principal(&state, &binding, "workspace-silent-create").await?;
         let create = |marks: &[(&'static str, String)], name: &str| {
             let mut headers = headers.clone();
@@ -3008,9 +3020,39 @@ pub(crate) mod tests {
             assert_eq!(status, expected, "{body}");
         }
 
-        for marks in [vec![], vec![kind("operator")], vec![kind("HUMAN")], own.clone()] {
+        // The stored author is the one of the request, but under the actor id of the login: a mark cannot
+        // name another person. Only an AI has a job and a workflow; those of the other kinds are not stored.
+        let login = state.surreal
+            .authenticate_local_session(&owner.session.token, &sha256_hex(binding.token.as_bytes()))
+            .await?;
+        let actor = (HSK_HEADER_ACTOR_ID, "somebody-else".to_owned());
+        assert_ne!(login.actor_id, actor.1);
+        let (job, workflow) = (own[1].1.clone(), own[2].1.clone());
+        let made_by_ai = [Some(job), Some(workflow)];
+        for (marks, stored_kind, [job, workflow]) in [
+            (vec![], "HUMAN", [None, None]),
+            (vec![actor.clone()], "HUMAN", [None, None]),
+            (vec![kind("operator"), actor.clone()], "HUMAN", [None, None]),
+            (vec![kind("HUMAN"), actor.clone()], "HUMAN", [None, None]),
+            (vec![kind("HUMAN"), own[1].clone(), own[2].clone()], "HUMAN", [None, None]),
+            (vec![kind("system"), actor.clone()], "SYSTEM", [None, None]),
+            (own.iter().cloned().chain([actor]).collect(), "AI", made_by_ai),
+        ] {
             let created = create(&marks, "named").await;
-            assert!(created.is_ok(), "{marks:?}: {:?}", created.err().map(|(status, _)| status));
+            let (_, Json(created)) = created.map_err(|(status, _)| format!("{marks:?}: {status}"))?;
+            let mut response = state.surreal.test_admin_query_bound(
+                "SELECT last_actor_kind, last_job_id, last_workflow_id, last_actor_id \
+                 FROM type::record('workspaces', $id);".to_owned(),
+                json!({"id": created.id}),
+            ).await?.check()?;
+            let stored: Vec<StoredAuthor> = response.take(0)?;
+            let expected = StoredAuthor {
+                last_actor_kind: stored_kind.to_owned(),
+                last_job_id: job,
+                last_workflow_id: workflow,
+                last_actor_id: Some(login.actor_id.clone()),
+            };
+            assert_eq!(stored, [expected], "{marks:?}");
         }
         // The refused foreign job is a valid one: its own account creates with it.
         let mut owner_headers = other_headers.clone();
