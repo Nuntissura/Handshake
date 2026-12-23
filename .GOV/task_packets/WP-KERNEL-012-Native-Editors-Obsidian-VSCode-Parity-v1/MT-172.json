@@ -42860,5 +42860,40 @@
     "reach": "The examiner found no product path that enqueues or claims kernel_session_queue outside KernelProofRunner, which only tests use, and no reachable double start.",
     "examiner_verdict": "MT-172 MUST FIX",
     "state": "NOT DECIDED. Independent judgement by a6b0cac3 on whether it blocks under host_lead_20261222_r52_scope_boundary; design by a672583d in parallel, no product change before the decision."
+  },
+  "host_lead_20261223_seven_older_library_failures": {
+    "recorded_at_utc": "2026-12-23T00:21:16.978399+00:00",
+    "refines": "host_lead_20261223_unplanned_tests_classified",
+    "examined_by": "af7b957f013b5deab, source and logs only; none is repaired at 9fdfdb62",
+    "activation_observation": {
+      "verdict": "MT-172 MUST FIX, product fault",
+      "fault": "src/api/authority.rs:494 writes the route with braces, which axum 0.7 takes literally, so the durable activation outcome is never readable (404). Introduced by 15b6c7cd, 2026-10-15. Route text, library versions and origin checked by the host.",
+      "decision": "RELEASED as patch 33: only this route text changes to :workspace_id and :operation_id. authority.rs is an allowed path. The test is planned; everything behind its first request has never run."
+    },
+    "local_accounts_pair": {
+      "verdict": "CAUSE NOT FOUND",
+      "fact": "The signed-in owner's query on the own account does not return exactly one row; assertion added by 0b9e1b71, no green run found with it.",
+      "decision": "The file is not an allowed path and stays unchanged. The question goes into the engine probe, prepared now, run after the hold. The assertion is not weakened. Until answered it is an open sign-in question for MT-172."
+    },
+    "producer_source_capture": {
+      "verdict": "OUTDATED TEST by reading: the fixture never registers its second workspace as active",
+      "decision": "File outside the allowed paths, not changed; owner MT-187 proposed. Its coverage by planned tests is being checked before it is left out."
+    },
+    "llm_direct_stream": {
+      "verdict": "OUTDATED TEST, blocks its own single thread",
+      "owner": "MT-174 proposed",
+      "beside": "coordinator_owned_context_suppresses_duplicate_client_evidence waits the same way for no event and can be falsely green; never cited as proof."
+    },
+    "ac9_pair": {
+      "verdict": "unchanged, host_lead_20261222_ac9_library_pair_open stays",
+      "correction": "MT-225 scope.allowed_paths lists both files by the examiner, so an owner exists."
+    }
+  },
+  "host_lead_20261223_commits_30_v2_31_32": {
+    "recorded_at_utc": "2026-12-23T00:21:16.978399+00:00",
+    "head": "bd4695fc7a728e88055c018910560224535392ff",
+    "tree": "7dfc41a0cd41c3902f00f5c19361ba1ceb26a1f0",
+    "verified": "head, tree and clean status read by the host",
+    "to_do": "The messages of 31 and 32 are inaccurate and are rewritten with unchanged trees before anything is published; the new ids replace this head."
   }
 }
