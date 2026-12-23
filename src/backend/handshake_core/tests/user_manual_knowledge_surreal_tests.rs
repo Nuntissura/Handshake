@@ -65,6 +65,12 @@ mod model_access;
 mod cli_live;
 #[path = "cloud_local_parity_smoke.rs"]
 mod lane_parity;
+#[path = "process_reclaim_real_lifecycle_surreal_tests.rs"]
+mod reclaim_lifecycle;
+#[path = "operator_chat_capture_tests.rs"]
+mod chat_capture;
+#[path = "knowledge_crdt_lease_recovery_tests.rs"]
+mod lease_recovery;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
