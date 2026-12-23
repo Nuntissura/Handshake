@@ -46137,5 +46137,12 @@
     ],
     "extends_open_condition": "SessionFailed with event_id None (coordinator.rs 4420 and 10812) belongs with ModelInvocationFinished.",
     "watch": "a_cleanup_whose_completed_receipt_fails_finishes_on_the_next_pass is the least certain new test."
+  },
+  "operator_decision_20261223_single_run_consent_stays": {
+    "recorded_at_utc": "2026-12-23T02:42:58.162785+00:00",
+    "question": "Do you want me to move \"one permission for several cloud models\" out of MT-172 and into MT-224?",
+    "operator_answer_verbatim": "no",
+    "effect": "The finding 9b (a SingleRun consent for several cloud lanes is refused by the database) stays in MT-172 and blocks its PASS until it is repaired and proven. The question is not asked again.",
+    "not_decided_by_it": "No other scope change follows from this answer. Direct BYOK, CLI and subagent launches and routed BYOK stages stay as recorded."
   }
 }
