@@ -49829,5 +49829,29 @@
     "finding": "When a lane is already stored as ended but its teardown failed, revoke_cloud_consent_receipt (coordinator.rs) only notes the lane and goes on. Nothing drives the clean-up, the route answers success, and the session stays registered. By reading, its program may keep running until the reaper or a shutdown ends it. The manual (seed.rs 6132) tells the user to send retry_revocation until it succeeds. The test a_failed_cleanup_reaches_the_caller_and_a_retry_ends_the_lane_once of 69b-v4 cannot pass; its expected value is right.",
     "decision": "BLOCKING: a product path reaches it and the manual promises otherwise. Patch 111, author a672583dc5aa3fd19: a clean-up with a stored end of the lane that no owner is running is handed to finish_superseded_cleanup with its original intent. A running clean-up is still not waited for. Reviewers a7712e22ec5e7484e and a6b0cac3c7533c6be.",
     "patch_108": "the manual sentences go from a672583dc5aa3fd19 to abdb3223ddf00424f after the check of test values"
+  },
+  "host_lead_20261223_probe_11b_result": {
+    "recorded_at_utc": "2026-12-23T05:03:35.372531+00:00",
+    "refines": "host_lead_20261223_probe_11b_interim",
+    "run_by": "a668e1b86ce6575e9, once",
+    "result": "runner exit 1; SAME 612, DIFFERENT 26, two parts without a result (D in both forms); compile exit 0; R48 file list unchanged",
+    "log": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-11b/run.log",
+      "sha256": "1d882e17877c5a69d1beae404ddad8c48c2f953049d3c03dadd9b83cdb9e3d28"
+    },
+    "receipt_sha256": "5d483bbfad0380561ad7a6ed025342e5f48b5d9cbe72ea525aa9e5c96e09b64c",
+    "cause": "host_lead_20261223_checkpoint_of_a_profile_run; all 26 differences lie in part C",
+    "shown_for_86_on_the_in_memory_engine": [
+      "the launch event rule, the event and the ending statement",
+      "reading and closing the session of an ended lane",
+      "recovery sees the six states that never attached only with a fitting proof",
+      "under recovery_execute the head of an ended lane is read and damaged endings are refused"
+    ],
+    "not_shown": [
+      "a checkpoint of a profile lane is stored, its create rules refuse the forged cases, and it stays readable after the end (part C)",
+      "the reserve of nesting depth (part D)",
+      "the Rust side, schema.rs and schema_revision171.rs"
+    ],
+    "decision": "86 is not committed on this result. Probe 11c repeats C and D in both forms on 86 with 110. If patch 92 has both reviews by then, its text is added as a further form, so that no extra probe is needed for it."
   }
 }
