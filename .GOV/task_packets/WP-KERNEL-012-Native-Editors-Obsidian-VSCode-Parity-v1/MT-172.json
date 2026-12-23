@@ -50408,5 +50408,24 @@
     "found_by": "a7712e22ec5e7484e",
     "finding": "Without 90-v2 the clean-up at start ends virtual machines of a second Handshake process that shares the work folder; 98efa4d0 spared them.",
     "decision": "90-v2, 90b-v2 and 100 stay required"
+  },
+  "host_lead_20261223_lost_behaviour_read_3": {
+    "recorded_at_utc": "2026-12-23T05:21:58.579236+00:00",
+    "reader": "a6b0cac3c7533c6be",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour-read-3.tsv",
+    "sha256": "da52fdb729b47a287dc07b4950bd16b1a66b8171efe0c679c484eca30ed359bd",
+    "rows": "51, process_ledger, sandbox, flight_recorder and kernel: 44 no loss, 7 loss",
+    "state_of_the_losses": {
+      "latest_for_job, record_failure": "patch 121",
+      "record_flush_failure": "patch 109",
+      "grant_target_to_package, spawn_handshake_native_attached, launch_restricted_appcontainer_with_io": "patch 112",
+      "run_with_preface_events": "decided in host_lead_20261223_lost_behaviour_read_3_part_1, which crossed this report: exception requested"
+    },
+    "whole_reading": "With the tables 1, 2 and 3 all 216 rows that had to be read are read. The rows of patches written after these tables are checked by their reviewers.",
+    "limits": [
+      "five rows of cloud_hypervisor rest on the reading of af19d44964f4edc04",
+      "the commit of each change is not looked up in tables 1 and 3",
+      "two candidates in gvisor/adapter.rs and warm_agent_package.rs are still being settled"
+    ]
   }
 }
