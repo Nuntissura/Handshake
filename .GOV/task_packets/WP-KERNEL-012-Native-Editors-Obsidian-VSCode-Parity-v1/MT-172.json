@@ -67984,5 +67984,11 @@
     "ends": "with the large MT-172 compile or on the word of the host lead",
     "pin": "Kumihimo 0.2.0 (69c7c605) from the local clone, commit and tree to be compared with the published ones",
     "skip": "private-desktop attestation chains, per-run hash bundles and repeats of green S2 to S4; the eleven AC213 checks stay due once on the final program"
+  },
+  "host_lead_20261223_rich_formatting_asset_release": {
+    "at": "2026-12-23T21:43:23.474883+00:00",
+    "may": "Implementer of the asset handshake_rich_formatting compiles and tests only the asset's own crates, target C:/.temp/WP-KERNEL-012/MT-193-r02/target-r04-h, -j 4, below-normal priority, growth under 1 GB, no slot marker, beside the running store tests. Alternates with the small compiles of the Vulkan lane, never both at once.",
+    "why": "MT-194 findings of 2026-12-17 (typing over a selection, list off loses items) plus selections across different blocks. Repair in the asset, independent review, publication through the Asset Library, then the pin in the app. No workaround in the app.",
+    "ends": "with the large MT-172 compile or on the word of the host lead"
   }
 }
