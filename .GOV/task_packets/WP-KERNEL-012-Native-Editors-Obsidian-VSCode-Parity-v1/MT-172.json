@@ -44488,5 +44488,31 @@
       "44"
     ],
     "note": "The recorded trees of 41 belong to the old order and are recomputed before its commit; its patch files stay the same."
+  },
+  "host_lead_20261223_closeout_draft_3_review": {
+    "recorded_at_utc": "2026-12-23T01:33:31.484787+00:00",
+    "refines": "host_lead_20261223_closeout_draft_3_received",
+    "reviewer": "a7712e22ec5e7484e, reading and hash comparison only",
+    "verdict": "Good as a working draft, not as the final record.",
+    "met": "All must-fix points of draft-2, the wording on 54eb7067 included; 82 log and receipt hashes recomputed and equal.",
+    "must_fix": [
+      "18 of the 42 tests in the AC1 table stand with short names that select nothing with --exact; full selectors, targets and steps",
+      "rows 0, 20, 21 and 23 of B1 name a target from which their tests have moved",
+      "both readings of original history",
+      "final head, line numbers, commit states and a frozen plan",
+      "B6 names the last outside list",
+      "row 11, swarm_lane_diagnostics_argus_lists_filters_and_drills_down of MT-212: who runs it, or an explicit open condition"
+    ],
+    "every_ac1_test_runs_on_the_final_head": true
+  },
+  "host_lead_20261223_original_history_both_readings": {
+    "recorded_at_utc": "2026-12-23T01:33:31.484787+00:00",
+    "decision": "AC1 'original history' is proven in both readings, because its words name source paths and blobs: stored history by the tests of the AC1 table, contract and commit history by comparison of records and git.",
+    "proof_for_the_second_reading": [
+      "each original contract record of WP-KERNEL-012-phase-01-source-reconciliation-v1.json is unchanged since its first recorded version, original_verbatim equals its source contract, superseded contracts and verdicts are kept",
+      "accepted earlier heads are ancestors of the final head; for rebuilt commits old and new ids are recorded",
+      "a table per owned path with old blob, final blob and reason; removed tests with their counterparts"
+    ],
+    "owner": "af7b957f013b5deab prepares, a7712e22ec5e7484e checks; final only on the final head. A gap is reported, not explained away."
   }
 }
