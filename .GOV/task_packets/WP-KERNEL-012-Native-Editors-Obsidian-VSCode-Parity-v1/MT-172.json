@@ -56973,5 +56973,23 @@
     "repair": "197a-v3 ordered from ad1ca30f2ac10807d, the schema texts stay the same so that probe 15 stays valid",
     "to_settle": "whether another kind of block can be made again under its old id on a product path and then breaks a repeated search",
     "197b": "still GO, the Stage card has its grant at every place"
+  },
+  "host_lead_20261223_gone_tests_part_1": {
+    "recorded_at_utc": "2026-12-23T08:24:16.074009+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-1.tsv",
+    "sha256": "9685c47113660e31e397f486a6b219be7919f628fcb88692a78c3973fcdda753",
+    "rows": "1-190",
+    "loss_in_a_file_of_mt172": "none found",
+    "weak_basis": "56 of 65 rows called renamed rest on a text comparison of the assertions and not on reading",
+    "findings": [
+      "the stored memory trace went with 4f92cc25, no product caller found at 98efa4d0, no owner",
+      "five tests that prove nothing in mt_loop_control_tests.rs 728 and 738 and observability_span_repo_tests.rs, the rules stand in the schema",
+      "no test that deleting a job deletes its checkpoints",
+      "validator_first_pass.rs without test and caller",
+      "the same folder added twice overwrites the first entry silently, already so at 98efa4d0",
+      "coverage gaps in rows 81, 91-93, 113, 114, 167"
+    ],
+    "next": "210, tests only and only in files of the path lists of MT-172, author abdb3223ddf00424f; sample of part 2 by the same agent"
   }
 }
