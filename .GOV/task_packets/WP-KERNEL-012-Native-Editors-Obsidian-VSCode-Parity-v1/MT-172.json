@@ -56889,5 +56889,25 @@
       "261 an old session limit can overwrite the one on the server"
     ],
     "next": "lost assertions in test files of MT-172 are to be restored, 208"
+  },
+  "host_lead_20261223_commit_releases_9b_and_10_done": {
+    "recorded_at_utc": "2026-12-23T08:22:38.618757+00:00",
+    "by": "af7b957f013b5deab",
+    "head": "1617d1b21823cf54ab7c11464f6389f6d30d74ba",
+    "tree": "dceb5d4c255504416f26212425cc3936f48db5cd",
+    "end_of_9b": "f72aff1528d001905463c5b754847c63f9385d15",
+    "correction": "release 10 has 31 patches, the record of the release says 30; the released hashes and the end tree are right",
+    "state": "clean, not pushed, not compiled, not run"
+  },
+  "host_lead_20261223_review_191": {
+    "recorded_at_utc": "2026-12-23T08:22:38.618757+00:00",
+    "af19d44964f4edc04": "ACCEPT WITH CONDITIONS, source reading only",
+    "conditions_for_the_test_round": [
+      "the receipt of a hidden message stays visible to the checkpoint purpose",
+      "the text of the decode error",
+      "the cost of one checkpoint for a run with some hundred messages is measured once against the limit of 2 s; if it is too slow the head-only read is opened for this query"
+    ],
+    "goes_with": "192 in the same commit release, because recover_restartable_runs_at_boot stops at the first damaged run",
+    "open": "a7712e22ec5e7484e"
   }
 }
