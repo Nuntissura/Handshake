@@ -3241,6 +3241,11 @@ impl SwarmCoordinator {
         }
     }
 
+    /// How long the session of `request` may live: its own time box, otherwise the lease that every session gets.
+    pub(crate) fn launch_lifetime(&self, request: &SpawnRequest) -> Duration {
+        request.time_box.unwrap_or(self.inner.config.lease_ttl)
+    }
+
     /// Record token/cost usage against the run budget.
     pub fn record_usage(&self, tokens: u64, cost_micros: u64) {
         let mut acc = self.inner.accounting.lock().expect("accounting poisoned");
@@ -10216,8 +10221,6 @@ impl SwarmCoordinator {
         instance_id: ModelInstanceId,
         spawn_generation: u64,
     ) -> Option<&'static str> {
-        use crate::storage::surreal::resource_authority::EndedLaunchAccess;
-
         let store = self.inner.model_lane_store.as_ref()?;
         let (scope, launch_grant) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
@@ -10235,20 +10238,53 @@ impl SwarmCoordinator {
                 handle.dexterity_launch_grant.get().cloned(),
             )
         };
-        // The launch ran in the scope of this store. More than a logout ends that access.
-        if matches!(
+        // The launch ran in the scope of this store.
+        if let Some(ended) = Self::ended_lifecycle(store) {
+            return Some(ended);
+        }
+        self.stored_end_of_access(store, instance_id, &scope, launch_grant.as_deref())
+            .await
+    }
+
+    /// The same for a launch that runs in the current task without its caller. Its session may not be registered yet,
+    /// so the login and the grant are those of the task.
+    pub(crate) async fn ended_access_of_current_launch(
+        &self,
+        instance_id: ModelInstanceId,
+    ) -> Option<&'static str> {
+        use crate::storage::surreal::resource_authority::ResourceAction;
+
+        let store = self.inner.model_lane_store.as_ref()?;
+        if let Some(ended) = Self::ended_lifecycle(store) {
+            return Some(ended);
+        }
+        let current = Self::current_workspace_operation(store, ResourceAction::Create)?;
+        self.stored_end_of_access(store, instance_id, &current.scope, Some(&current.grant_id))
+            .await
+    }
+
+    /// More than a logout ends the access of a store.
+    fn ended_lifecycle(store: &ModelLaneStore) -> Option<&'static str> {
+        matches!(
             store.access().require_lifecycle_active(),
             Err(ScopeDenied::LifecycleRevoked | ScopeDenied::LifecycleStale)
-        ) {
-            return Some("the access of its login to this workspace has ended (logout, change of the access space, disabled account or deleted workspace)");
-        }
+        )
+        .then_some("the access of its login to this workspace has ended (logout, change of the access space, disabled account or deleted workspace)")
+    }
+
+    /// What the stored login and grant prove. A failed read proves nothing.
+    async fn stored_end_of_access(
+        &self,
+        store: &ModelLaneStore,
+        instance_id: ModelInstanceId,
+        scope: &ExactResourceScopeAttribution,
+        launch_grant: Option<&str>,
+    ) -> Option<&'static str> {
+        use crate::storage::surreal::resource_authority::EndedLaunchAccess;
+
         match store
             .surreal_storage()
-            .ended_launch_access(
-                &scope,
-                launch_grant.as_deref(),
-                self.inner.config.teardown_timeout,
-            )
+            .ended_launch_access(scope, launch_grant, self.inner.config.teardown_timeout)
             .await
         {
             Ok(ended) => ended.map(|ended| match ended {
@@ -10261,7 +10297,7 @@ impl SwarmCoordinator {
                     target: "handshake_core::swarm_orchestration",
                     %instance_id,
                     %error,
-                    "the shutdown could not read whether the access of this session's launch has ended"
+                    "could not read whether the access of this session's launch has ended"
                 );
                 None
             }

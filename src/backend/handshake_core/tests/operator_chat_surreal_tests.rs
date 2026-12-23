@@ -155,6 +155,8 @@ struct LaunchProbe {
     late_block: AtomicBool,
     /// While set, a generation that waits for its cancellation never ends.
     ignores_cancellation: AtomicBool,
+    /// While set, a generation that completes has not begun to answer yet.
+    answer_held: AtomicBool,
     /// While set, the prefix has no line end, so the launch stores it only after the generation ended.
     open_prefix: AtomicBool,
     /// Set once the caller asks for more after the prefix, so it has finished with the prefix.
@@ -338,7 +340,15 @@ impl ModelRuntime for ProofRuntime {
             finish_reason: None,
         };
         let tokens: TokenStream = match self.mode {
-            RuntimeMode::Complete => Box::pin(stream::iter(vec![Ok(prefix)])),
+            RuntimeMode::Complete => {
+                let probe = self.probe.clone();
+                Box::pin(stream::once(async move {
+                    while probe.answer_held.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Ok(prefix)
+                }))
+            }
             RuntimeMode::FailAfterPrefix => Box::pin(stream::iter(vec![
                 Ok(prefix),
                 Err(ModelRuntimeError::GenerateError(
@@ -5638,8 +5648,9 @@ async fn create_job_session(
 }
 
 /// One profile turn whose parent model session exists. `mode` decides how its generation ends; with
-/// `WaitForCancellation` the caller goes away while it runs. The proof runtime stands in for the native worker.
-async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
+/// `WaitForCancellation` only the end of its lifetime ends it. With `caller_leaves` the caller goes away while it
+/// generates, and the model answers only afterwards. The proof runtime stands in for the native worker.
+async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode, caller_leaves: bool) {
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
         .lock()
         .await;
@@ -5689,13 +5700,19 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
     assert_eq!(parent.session_id, profile_selection.parent_session_id);
 
     let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
-    let mut harness = build_service_durable(
+    let config = SwarmConfig::new(RunBudget::defaulted(8));
+    let mut harness = build_service_durable_configured(
+        match mode {
+            RuntimeMode::WaitForCancellation => config.with_lease_ttl(Duration::from_secs(20)),
+            RuntimeMode::Complete | RuntimeMode::FailAfterPrefix => config,
+        },
         store.clone(),
         process_scope.clone(),
         mode,
         catalog,
         process_store.clone(),
     );
+    harness.probe.answer_held.store(caller_leaves, Ordering::SeqCst);
     let idle = Arc::strong_count(&harness.coordinator);
     let turn = create.run_with_configured_registry(fixture.capabilities.clone(), async {
         Ok(harness
@@ -5703,11 +5720,10 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
             .launch_scoped(&profile_selection, &fixture.identity.exact)
             .await)
     });
-    let outcome = match mode {
-        RuntimeMode::Complete | RuntimeMode::FailAfterPrefix => turn.await,
-        // The server drops the request of a client that disconnects, and the launch with it.
-        RuntimeMode::WaitForCancellation => tokio::select! {
-            outcome = turn => outcome,
+    let outcome = if caller_leaves {
+        // The server drops the request of a client that disconnects.
+        tokio::select! {
+            outcome = turn => outcome.map(Some),
             () = async {
                 wait_for!(
                     "the profile turn generates",
@@ -5715,10 +5731,14 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
                         harness.coordinator.session_state(instance_id) == Some(SwarmSessionState::Generating)
                     })
                 )
-            } => Ok(Err(OperatorChatError::Invalid("the caller went away".into()))),
-        },
+            } => Ok(None),
+        }
+    } else {
+        turn.await.map(Some)
     }
     .expect("authenticate Workspace Create");
+    assert_eq!(outcome.is_none(), caller_leaves, "nobody waits for the turn of a caller that left");
+    harness.probe.answer_held.store(false, Ordering::SeqCst);
     wait_for!(
         "the launch is over",
         Arc::strong_count(&harness.coordinator) == idle
@@ -5726,8 +5746,10 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
 
     let (state, reason, lane_status) = match mode {
         RuntimeMode::Complete => {
-            let launched = outcome.expect("the profile turn completes and closes its model session");
-            assert_eq!(launched.captured_message_count, 1);
+            if let Some(outcome) = outcome {
+                let launched = outcome.expect("the profile turn completes and closes its model session");
+                assert_eq!(launched.captured_message_count, 1);
+            }
             (
                 ModelSessionState::Completed,
                 "completed",
@@ -5736,6 +5758,7 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
         }
         RuntimeMode::FailAfterPrefix => {
             let error = outcome
+                .expect("the caller waits for this turn")
                 .expect_err("the generation of this turn fails")
                 .to_string();
             assert!(
@@ -5748,15 +5771,11 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
                 ModelLaneStatus::Cancelled,
             )
         }
-        RuntimeMode::WaitForCancellation => {
-            let error = outcome.expect_err("nobody waits for this turn").to_string();
-            assert!(error.contains("the caller went away"), "{error}");
-            (
-                ModelSessionState::Failed,
-                "ordinary profile invocation failed",
-                ModelLaneStatus::Cancelled,
-            )
-        }
+        RuntimeMode::WaitForCancellation => (
+            ModelSessionState::Failed,
+            "ordinary profile invocation failed",
+            ModelLaneStatus::Cancelled,
+        ),
     };
 
     // Read by the test administrator: the row, not what the caller may see of it.
@@ -5793,6 +5812,9 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
         .find(|lane| lane.lane_id == lane_id)
         .expect("the profile lane is saved");
     assert_eq!(lane.status, lane_status);
+    if matches!(mode, RuntimeMode::Complete) {
+        assert_eq!(replay.messages.len(), 2, "the prompt and the answer are stored");
+    }
     let bound_lane_event = session
         .engine_profile_binding
         .as_ref()
@@ -5856,19 +5878,27 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
 /// A successful profile launch is reported as successful and leaves a completed model session.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_turn_with_parent_completes_and_closes_model_session() {
-    profile_turn_with_parent_session("profile-turn-complete", RuntimeMode::Complete).await;
+    profile_turn_with_parent_session("profile-turn-complete", RuntimeMode::Complete, false).await;
 }
 
 /// A failed profile turn returns its own error and leaves a failed, closed model session.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_turn_with_parent_failure_closes_model_session() {
-    profile_turn_with_parent_session("profile-turn-failure", RuntimeMode::FailAfterPrefix).await;
+    profile_turn_with_parent_session("profile-turn-failure", RuntimeMode::FailAfterPrefix, false).await;
 }
 
-/// A profile turn whose caller goes away ends its session and leaves a failed, closed model session.
+/// A profile turn whose caller goes away runs to its own end: its answer is stored and its model session completed.
+/// This is the local chat of the native app, which stops waiting long before a slow model has answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_turn_goes_on_without_its_caller_and_stores_its_answer() {
+    profile_turn_with_parent_session("profile-turn-goes-on", RuntimeMode::Complete, true).await;
+}
+
+/// A profile turn whose caller went away and whose lifetime is over ends its session and leaves a failed, closed
+/// model session.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_turn_without_its_caller_ends_and_closes_model_session() {
-    profile_turn_with_parent_session("profile-turn-gone", RuntimeMode::WaitForCancellation).await;
+    profile_turn_with_parent_session("profile-turn-gone", RuntimeMode::WaitForCancellation, true).await;
 }
 
 /// The session was torn down once, reported one end, and its process has its STOP.
@@ -5917,10 +5947,222 @@ async fn assert_folder_is_free(
     flush_durable(&mut next, "next process lifecycle").await;
 }
 
-/// A launch whose caller goes away ends its session once and frees its slot and its folder, wherever it
-/// is: while its lane is saved, also when the save outlasts the first limit of 5 s, while it generates, also
-/// with a provider that ignores the cancellation, and while it stores the last output of a generation that has
-/// ended.
+/// A launch whose caller goes away goes on as if the caller were there, wherever it is: while its lane is saved, while
+/// it generates, and while it stores the last output. The answer is stored, the lane is completed, the session ends
+/// once, and its slot and folder are free. Until then a second launch in the folder is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_launch_goes_on_without_its_caller_and_stores_its_answer() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("caller-gone-answer").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    for stretch in ["lane-save", "generation", "last-output"] {
+        let mut harness = build_service_durable(
+            store.clone(),
+            process_scope.clone(),
+            RuntimeMode::Complete,
+            ModelCatalog::empty(),
+            process_store.clone(),
+        );
+        let idle = Arc::strong_count(&harness.coordinator);
+        let (arrived, release) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        match stretch {
+            "lane-save" => harness
+                .coordinator
+                .set_lane_save_fault_for_test(LaneSaveFaultForTest::Pause {
+                    arrived: arrived.clone(),
+                    release: release.clone(),
+                }),
+            "generation" => harness.probe.answer_held.store(true, Ordering::SeqCst),
+            _ => {
+                harness.probe.open_prefix.store(true, Ordering::SeqCst);
+                harness.recorder.hold_model_activity.store(true, Ordering::SeqCst);
+            }
+        }
+        let launch = spawn_launch(
+            &fixture,
+            &create,
+            &harness.service,
+            &format!("owner-goes-on-{stretch}"),
+        );
+        let state = || {
+            harness
+                .probe
+                .instance_id()
+                .and_then(|instance_id| harness.coordinator.session_state(instance_id))
+        };
+        match stretch {
+            "lane-save" => tokio::time::timeout(Duration::from_secs(30), arrived.notified())
+                .await
+                .expect("the launch reaches the lane save"),
+            "generation" => wait_for!(
+                "the launch generates",
+                state() == Some(SwarmSessionState::Generating)
+            ),
+            _ => wait_for!(
+                "the launch stores the last output",
+                harness.recorder.model_activity_held.load(Ordering::SeqCst)
+            ),
+        }
+        launch.abort();
+        assert!(launch.await.expect_err("the caller went away").is_cancelled());
+
+        let instance_id = harness.probe.instance_id().expect("launched instance id");
+        let run_id = harness.probe.run_id().expect("launched run id");
+        let lane_id = harness.probe.lane_id().expect("launched lane id");
+        let refused = launch_authenticated(
+            &fixture,
+            &create,
+            &harness.service,
+            &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-second"),
+        )
+        .await
+        .expect_err("the folder is still in use");
+        assert!(
+            matches!(
+                refused,
+                OperatorChatError::Swarm(SwarmError::CheckoutLeaseConflict { .. })
+            ),
+            "{stretch}: {refused}"
+        );
+        assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 1, "{stretch}");
+
+        release.notify_one();
+        harness.probe.answer_held.store(false, Ordering::SeqCst);
+        harness.recorder.hold_model_activity.store(false, Ordering::SeqCst);
+        wait_for!(
+            "the launch is over",
+            Arc::strong_count(&harness.coordinator) == idle
+        );
+
+        assert_eq!(harness.coordinator.live_session_count(), 0, "{stretch}");
+        assert_session_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
+        assert_eq!(
+            lane_status(&read, &store, &run_id, &lane_id).await,
+            ModelLaneStatus::Completed,
+            "{stretch}"
+        );
+        // What the pane reads for a run: the prompt and the answer, which repeats it.
+        let transcript = read
+            .run(async { Ok(harness.service.fetch_transcript(&run_id).await) })
+            .await
+            .expect("authenticate Workspace Read")
+            .expect("read the transcript of the launch");
+        assert_eq!(transcript.len(), 2, "{stretch}");
+        flush_durable(&mut harness, "unattended process lifecycle").await;
+        assert_folder_is_free(&fixture, &create, &store, &process_store, &process_scope).await;
+    }
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A launch without its caller stops when its login is withdrawn, long before its lifetime is over: its process is
+/// ended. The end of its lane cannot be stored under that login, so its clean-up stays pending until it can.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_launch_without_its_caller_stops_when_its_login_is_withdrawn() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("caller-gone-revoked").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let session_id = fixture.identity.session_id.clone();
+    let session_expiry = storage
+        .test_session_expiry(&session_id)
+        .await
+        .expect("stored session expiry");
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope.clone(),
+        RuntimeMode::WaitForCancellation,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let idle = Arc::strong_count(&harness.coordinator);
+    let launch = spawn_launch(&fixture, &create, &harness.service, "owner-gone-revoked");
+    let state = || {
+        harness
+            .probe
+            .instance_id()
+            .and_then(|instance_id| harness.coordinator.session_state(instance_id))
+    };
+    wait_for!(
+        "the launch generates",
+        state() == Some(SwarmSessionState::Generating)
+    );
+    launch.abort();
+    assert!(launch.await.expect_err("the caller went away").is_cancelled());
+    // One check of the access is over by then, and the launch goes on.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(state(), Some(SwarmSessionState::Generating));
+
+    storage
+        .test_set_session_liveness(&session_id, &session_expiry, true)
+        .await
+        .expect("withdraw the login");
+    wait_for!(
+        "the launch is over",
+        Arc::strong_count(&harness.coordinator) == idle
+    );
+    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 1);
+    let instance_id = harness.probe.instance_id().expect("launched instance id");
+    let pending = cleanup_receipt(&store, instance_id).await;
+    assert_ne!(pending.status, "completed");
+    assert_stop_written(&process_store, &process_scope, &pending).await;
+
+    storage
+        .test_set_session_liveness(&session_id, &session_expiry, false)
+        .await
+        .expect("restore the login");
+    wait_for!("the clean-up ends once the login holds again", {
+        let _ = harness.coordinator.retry_pending_session_cleanups().await;
+        harness.coordinator.live_session_count() == 0
+    });
+    let run_id = harness.probe.run_id().expect("launched run id");
+    let lane_id = harness.probe.lane_id().expect("launched lane id");
+    assert_eq!(
+        lane_status(&read, &store, &run_id, &lane_id).await,
+        ModelLaneStatus::Cancelled
+    );
+    flush_durable(&mut harness, "withdrawn process lifecycle").await;
+    assert_folder_is_free(&fixture, &create, &store, &process_store, &process_scope).await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// Its lifetime is over at once, so nothing but its caller keeps such a launch going.
+fn without_lifetime() -> SwarmConfig {
+    SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_millis(1))
+}
+
+/// A launch whose lifetime is over when its caller goes away ends its session once and frees its slot and its
+/// folder, wherever it is: while its lane is saved, also when the save outlasts the first limit of 5 s, while it
+/// generates, also with a provider that ignores the cancellation, and while it stores the last output of a
+/// generation that has ended.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_launch_without_its_caller_ends_its_session_once() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -5941,7 +6183,8 @@ async fn operator_chat_surreal_launch_without_its_caller_ends_its_session_once()
         ("deaf-provider", RuntimeMode::WaitForCancellation),
         ("last-output", RuntimeMode::Complete),
     ] {
-        let mut harness = build_service_durable(
+        let mut harness = build_service_durable_configured(
+            without_lifetime(),
             store.clone(),
             process_scope.clone(),
             mode,
@@ -6030,8 +6273,9 @@ async fn operator_chat_surreal_launch_without_its_caller_ends_its_session_once()
     cleanup_scope(isolated, storage).await;
 }
 
-/// The session is registered only after the first limit of 5 s, when it was already cancelled in vain, and its
-/// lane save never finishes. The launch is dropped, and its session still ends once, without a lane.
+/// The lifetime of the launch is over when its caller goes away. The session is registered only after the first
+/// limit of 5 s, when it was already cancelled in vain, and its lane save never finishes. The launch is dropped,
+/// and its session still ends once, without a lane.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_session_registered_after_its_launch_was_abandoned_ends_once() {
     let (isolated, storage, process_scope, process_store, fixture) =
@@ -6041,7 +6285,8 @@ async fn operator_chat_surreal_session_registered_after_its_launch_was_abandoned
         .workspace_create()
         .await
         .expect("authorize canonical workspace Create");
-    let mut harness = build_service_durable(
+    let mut harness = build_service_durable_configured(
+        without_lifetime(),
         store.clone(),
         process_scope.clone(),
         RuntimeMode::Complete,

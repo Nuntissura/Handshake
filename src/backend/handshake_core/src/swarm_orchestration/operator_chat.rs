@@ -1112,7 +1112,9 @@ pub struct OperatorChatLaunched {
 /// stdout is drained), but the local/candle lanes honor it; a generous cap keeps
 /// a real turn from being truncated mid-answer.
 const OPERATOR_CHAT_MAX_TOKENS: u32 = 4096;
-/// How long a launch whose caller went away may take to end by itself before its session is cancelled.
+/// How often a launch without its caller asks whether its login and its right still hold.
+const UNATTENDED_LAUNCH_ACCESS_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a launch without its caller that has to stop may take to end by itself before its session is cancelled.
 const ABANDONED_LAUNCH_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long it may then still go on before it is dropped. Longer than the teardown limit of the coordinator: a
 /// start that ignores its cancellation is given up after that limit and compensated afterwards, inside the launch.
@@ -2333,15 +2335,18 @@ struct ChatLaunch {
     contract: DexterityLaunchContract,
     instance_id: ModelInstanceId,
     model_session_id: String,
-    /// Cancelled once nobody waits for the result any more.
-    caller_gone: CancellationToken,
+    /// When the launch began, before its model was loaded, and how long it may go on without its caller.
+    began: tokio::time::Instant,
+    lifetime: std::time::Duration,
+    /// Cancelled once a launch without its caller has to stop. That its caller went away does not stop it.
+    stopped: CancellationToken,
 }
 
 impl ChatLaunch {
-    fn caller_present(&self) -> Result<(), OperatorChatError> {
-        if self.caller_gone.is_cancelled() {
+    fn not_stopped(&self) -> Result<(), OperatorChatError> {
+        if self.stopped.is_cancelled() {
             return Err(OperatorChatError::Invalid(
-                "the caller of the launch went away".into(),
+                "the launch was stopped after its caller went away".into(),
             ));
         }
         Ok(())
@@ -4196,6 +4201,7 @@ impl OperatorChatLaunchService {
         if selection.lane_kind == OperatorChatLaneKind::Subagent {
             return self.launch_subagent(selection).await;
         }
+        let began = tokio::time::Instant::now();
         let mut request = self.build_spawn_request(selection)?;
         request.local_execution_authority = local_execution_authority;
         self.attach_cloud_launch_authority(selection, &mut request, request_scope)
@@ -4227,7 +4233,9 @@ impl OperatorChatLaunchService {
             contract,
             instance_id: request.instance_id,
             model_session_id: dexterity_spawn_model_session_id(&request),
-            caller_gone: CancellationToken::new(),
+            began,
+            lifetime: self.coordinator.launch_lifetime(&request),
+            stopped: CancellationToken::new(),
         };
         let Some(store) = self.coordinator.model_lane_store() else {
             // The coordinator refuses this launch before it starts anything.
@@ -4237,7 +4245,7 @@ impl OperatorChatLaunchService {
         };
 
         // The launch runs in its own task, under the login of this request: a caller that goes away must not
-        // drop it between the start and the end of its session.
+        // drop it between the start and the end of its session. Its answer is stored either way.
         let service = self.clone();
         let storage = store.surreal_storage().clone();
         drop(store);
@@ -4278,8 +4286,9 @@ impl OperatorChatLaunchService {
         })?
     }
 
-    /// Runs a launch to its settled end. When `caller_gone` resolves or the launch panics, its session ends
-    /// through the same path as a failed turn.
+    /// Runs a launch to its settled end. When `caller_gone` resolves, the launch goes on as if the caller were there,
+    /// until its lifetime is over or its login or right was withdrawn. Then, or when the launch panics, its session
+    /// ends through the same path as a failed turn.
     async fn run_launch_for_caller(
         &self,
         launch: &ChatLaunch,
@@ -4300,11 +4309,25 @@ impl OperatorChatLaunchService {
             () = caller_gone => None,
             outcome = &mut run => Some(outcome),
         };
-        let outcome = match finished {
-            Some(outcome) => outcome,
+        let finished = match finished {
+            Some(outcome) => Ok(outcome),
             None => {
-                const CALLER_GONE: &str = "the caller of the launch went away";
-                launch.caller_gone.cancel();
+                tracing::info!(
+                    target: "handshake_core::swarm_orchestration",
+                    instance_id = %launch.instance_id,
+                    "the caller of an operator-chat launch went away; the launch goes on without it"
+                );
+                tokio::select! {
+                    biased;
+                    reason = self.end_of_unattended_launch(launch) => Err(reason),
+                    outcome = &mut run => Ok(outcome),
+                }
+            }
+        };
+        let outcome = match finished {
+            Ok(outcome) => outcome,
+            Err(reason) => {
+                launch.stopped.cancel();
                 self.coordinator.request_session_stop(launch.instance_id);
                 match tokio::time::timeout(ABANDONED_LAUNCH_GRACE, &mut run).await {
                     Ok(outcome) => outcome,
@@ -4312,7 +4335,7 @@ impl OperatorChatLaunchService {
                     // for a lane save that is still running, and only the launch can finish that save.
                     Err(_) => {
                         let ((), finished) = tokio::join!(
-                            self.end_unfinished_launch(launch, CALLER_GONE),
+                            self.end_unfinished_launch(launch, &reason),
                             tokio::time::timeout(ABANDONED_LAUNCH_LIMIT, &mut run),
                         );
                         // An unfinished lane save counts as unconfirmed from here on, so the end below asks the
@@ -4320,7 +4343,7 @@ impl OperatorChatLaunchService {
                         drop(run);
                         // The session may have been registered after the first attempt, or that attempt failed.
                         if self.coordinator.session_state(launch.instance_id).is_some() {
-                            self.end_unfinished_launch(launch, CALLER_GONE).await;
+                            self.end_unfinished_launch(launch, &reason).await;
                             tracing::warn!(
                                 target: "handshake_core::swarm_orchestration",
                                 instance_id = %launch.instance_id,
@@ -4345,6 +4368,22 @@ impl OperatorChatLaunchService {
                     "the operator-chat launch panicked".into(),
                 )))
             }
+        }
+    }
+
+    /// Resolves when a launch without its caller has to stop, and says why.
+    async fn end_of_unattended_launch(&self, launch: &ChatLaunch) -> String {
+        loop {
+            let left = launch.lifetime.saturating_sub(launch.began.elapsed());
+            if left.is_zero() {
+                return "the caller of the launch went away and the lifetime of the launch is over".into();
+            }
+            let ended = self.coordinator.ended_access_of_current_launch(launch.instance_id);
+            if let Ok(Some(ended)) = tokio::time::timeout(left, ended).await {
+                return format!("the caller of the launch went away and {ended}");
+            }
+            let left = launch.lifetime.saturating_sub(launch.began.elapsed());
+            tokio::time::sleep(left.min(UNATTENDED_LAUNCH_ACCESS_CHECK)).await;
         }
     }
 
@@ -4392,7 +4431,7 @@ impl OperatorChatLaunchService {
         cloud_artifact_binding_plan: Option<CloudProjectionArtifactBindingPlan>,
     ) -> Result<OperatorChatLaunched, OperatorChatError> {
         let ChatLaunch { selection, contract, model_session_id, .. } = launch;
-        launch.caller_present()?;
+        launch.not_stopped()?;
         let instance_id = self.coordinator
             .spawn_session_with_original_operator_chat_launch(request, None, original)
             .await?;
@@ -4416,14 +4455,14 @@ impl OperatorChatLaunchService {
             }
         }
 
-        // Drive the launched runtime and capture its real stdout as lane messages. Without a caller the turn
-        // counts as failed: its generation is not started, or its output may have been cut off.
+        // Drive the launched runtime and capture its real stdout as lane messages. A launch that was stopped counts
+        // as failed: its generation is not started, or its output may have been cut off.
         let captured_result = async {
-            launch.caller_present()?;
+            launch.not_stopped()?;
             let count = self
                 .drive_and_capture(selection, &contract.run_id, instance_id)
                 .await?;
-            launch.caller_present()?;
+            launch.not_stopped()?;
             Ok::<_, OperatorChatError>(count)
         }
         .await;
