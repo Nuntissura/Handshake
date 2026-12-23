@@ -11,6 +11,7 @@ use super::gpu_probe::{probe_gpu_passthrough, GpuProbeCache};
 use super::podman_cli::{
     parse_podman_exit_code, parse_podman_rootless_info, parse_podman_status, podman_exec_args,
     podman_run_args_for_container, run_podman_command, windows_path_to_wsl_mount_path,
+    CliOutput,
 };
 use super::wsl_detection::{default_wsl_exe, verify_wsl2_distro};
 use crate::sandbox::{
@@ -320,7 +321,9 @@ impl SandboxAdapter for Wsl2PodmanAdapter {
 
     /// `Ok` proves the end. The accepted signal alone does not, but `rm --force` then ends a
     /// container that still runs, and fails when that is not possible (podman v5.4.0,
-    /// libpod/runtime_ctr.go, libpod/oci_conmon_common.go).
+    /// libpod/runtime_ctr.go, libpod/oci_conmon_common.go). It also follows a refused signal,
+    /// because Podman refuses to signal a container that it holds for ended. When Podman lost
+    /// the exit code of that container, the removal only sends SIGKILL and does not wait.
     async fn kill(
         &self,
         handle: &ProcessHandle,
@@ -335,34 +338,20 @@ impl SandboxAdapter for Wsl2PodmanAdapter {
             Some(self.config.command_timeout_ms()),
         )
         .await?;
-        if output.exit_code == 0 {
-            let rm_args = vec![
-                "--remote=false".to_string(),
-                "rm".to_string(),
-                "--force".to_string(),
-                handle.sandbox_internal_id.clone(),
-            ];
-            let cleanup = run_podman_command(
-                &self.config,
-                &rm_args,
-                None,
-                Some(self.config.command_timeout_ms()),
-            )
-            .await?;
-            if cleanup.exit_code == 0 {
-                Ok(())
-            } else {
-                Err(spawn_failed(format!(
-                    "podman cleanup failed after kill/stop: {}",
-                    cleanup.stderr_text()
-                )))
-            }
-        } else {
-            Err(spawn_failed(format!(
-                "podman kill/stop failed: {}",
-                output.stderr_text()
-            )))
-        }
+        let rm_args = vec![
+            "--remote=false".to_string(),
+            "rm".to_string(),
+            "--force".to_string(),
+            handle.sandbox_internal_id.clone(),
+        ];
+        let cleanup = run_podman_command(
+            &self.config,
+            &rm_args,
+            None,
+            Some(self.config.command_timeout_ms()),
+        )
+        .await?;
+        removal_proves_the_end(&handle.sandbox_internal_id, &output, &cleanup)
     }
 
     /// A container that Podman no longer knows has ended, so there is nothing to kill.
@@ -585,6 +574,32 @@ fn restart_cleanup_target_absent(detail: &str) -> bool {
     detail.contains("no such container") || detail.contains("no such object")
 }
 
+/// Judges a kill by the answers to the signal and to `rm --force`. A refused signal is no
+/// failure when the container is removed anyway: it may have ended before. `rm --force` also
+/// succeeds for an unknown name, so after a refused signal only a real container id counts.
+fn removal_proves_the_end(
+    container_id: &str,
+    signal: &CliOutput,
+    removal: &CliOutput,
+) -> Result<(), SandboxAdapterError> {
+    let real_id = is_valid_durable_container_id(container_id);
+    let removed = removal.exit_code == 0 && (signal.exit_code == 0 || real_id);
+    let absent = real_id
+        && removal.exit_code != 0
+        && restart_cleanup_target_absent(&removal.stderr_text());
+    if removed || absent {
+        return Ok(());
+    }
+    let mut detail = format!(
+        "podman cleanup failed after kill/stop: {}",
+        removal.stderr_text()
+    );
+    if signal.exit_code != 0 {
+        detail = format!("podman kill/stop failed: {}; {detail}", signal.stderr_text());
+    }
+    Err(spawn_failed(detail))
+}
+
 /// A failed inspect proves an end only when the runtime answers that exactly this
 /// container is missing. Every other failure is an error with its text.
 fn status_of_failed_inspect(
@@ -645,6 +660,39 @@ mod restart_cleanup_tests {
             "Error: no such container podman-container-1"
         ));
         assert!(!restart_cleanup_target_absent("connection refused"));
+    }
+
+    /// Only the judgement of the answers. That the runtime really gives these answers, and
+    /// that no process is left after them, needs a real runtime.
+    #[test]
+    fn mt172_a_refused_signal_is_judged_by_the_removal() {
+        let answer = |exit_code: i32, stderr: &str| CliOutput {
+            exit_code,
+            stdout: Default::default(),
+            stderr: stderr.as_bytes().to_vec().into(),
+            duration_ms: 1,
+        };
+        let id = "a".repeat(64);
+        let accepted = answer(0, "");
+        let refused = answer(1, "can only kill running containers. x is in state exited: container state improper");
+        let removed = answer(0, "");
+        let missing = answer(1, "Error: no such container x");
+        for signal in [&accepted, &refused, &missing] {
+            for removal in [&removed, &missing] {
+                removal_proves_the_end(&id, signal, removal).expect("the container is gone");
+            }
+        }
+
+        let failed = answer(1, "removal denied");
+        let error = removal_proves_the_end(&id, &answer(1, "signal denied"), &failed)
+            .expect_err("the container is still there")
+            .to_string();
+        assert!(error.contains("signal denied") && error.contains("removal denied"), "{error}");
+        assert!(removal_proves_the_end(&id, &accepted, &failed).is_err());
+
+        // `rm --force` succeeds for a name that no container has.
+        assert!(removal_proves_the_end("not-a-container-id", &refused, &removed).is_err());
+        assert!(removal_proves_the_end("not-a-container-id", &accepted, &removed).is_ok());
     }
 
     #[test]

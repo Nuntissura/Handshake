@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::kernel_003_bridge::{
     docker_exec_args, docker_run_args, parse_docker_exit_code, parse_docker_status,
-    run_docker_command,
+    run_docker_command, DockerCliOutput,
 };
 use crate::sandbox::{
     AdapterCapabilities, AdapterId, BindMode, Command, DetachedProcessIdentity, ExecResult,
@@ -303,7 +303,8 @@ impl SandboxAdapter for DockerAdapter {
 
     /// `Ok` proves the end. The accepted signal alone does not, but `rm --force` then ends a
     /// container that still runs, and fails when that is not possible (moby v28.0.0,
-    /// daemon/delete.go, daemon/kill.go).
+    /// daemon/delete.go, daemon/kill.go). It also follows a refused signal, because Docker
+    /// refuses to signal a container that has already ended.
     async fn kill(
         &self,
         handle: &ProcessHandle,
@@ -318,13 +319,6 @@ impl SandboxAdapter for DockerAdapter {
             Some(self.config.command_timeout_ms()),
         )
         .await?;
-        if output.exit_code != 0 {
-            return Err(spawn_failed(format!(
-                "docker kill/stop failed: {}",
-                output.stderr_text()
-            )));
-        }
-
         let rm_args = vec![
             "rm".to_string(),
             "--force".to_string(),
@@ -337,14 +331,7 @@ impl SandboxAdapter for DockerAdapter {
             Some(self.config.command_timeout_ms()),
         )
         .await?;
-        if cleanup.exit_code == 0 {
-            Ok(())
-        } else {
-            Err(spawn_failed(format!(
-                "docker cleanup failed after kill/stop: {}",
-                cleanup.stderr_text()
-            )))
-        }
+        removal_proves_the_end(&handle.sandbox_internal_id, &output, &cleanup)
     }
 
     /// A container that is missing or dead has ended, so there is nothing to kill.
@@ -549,6 +536,32 @@ fn restart_cleanup_target_absent(detail: &str) -> bool {
     detail.contains("no such container") || detail.contains("no such object")
 }
 
+/// Judges a kill by the answers to the signal and to `rm --force`. A refused signal is no
+/// failure when the container is removed anyway: it may have ended before. `rm --force` also
+/// succeeds for an unknown name, so after a refused signal only a real container id counts.
+fn removal_proves_the_end(
+    container_id: &str,
+    signal: &DockerCliOutput,
+    removal: &DockerCliOutput,
+) -> Result<(), SandboxAdapterError> {
+    let real_id = is_valid_durable_container_id(container_id);
+    let removed = removal.exit_code == 0 && (signal.exit_code == 0 || real_id);
+    let absent = real_id
+        && removal.exit_code != 0
+        && restart_cleanup_target_absent(&removal.stderr_text());
+    if removed || absent {
+        return Ok(());
+    }
+    let mut detail = format!(
+        "docker cleanup failed after kill/stop: {}",
+        removal.stderr_text()
+    );
+    if signal.exit_code != 0 {
+        detail = format!("docker kill/stop failed: {}; {detail}", signal.stderr_text());
+    }
+    Err(spawn_failed(detail))
+}
+
 /// A failed inspect proves an end only when the runtime answers that exactly this
 /// container is missing. Every other failure is an error with its text.
 fn status_of_failed_inspect(
@@ -642,6 +655,39 @@ mod restart_cleanup_tests {
         assert!(!restart_cleanup_target_absent(
             "Cannot connect to the Docker daemon"
         ));
+    }
+
+    /// Only the judgement of the answers. That the runtime really gives these answers, and
+    /// that no process is left after them, needs a real runtime.
+    #[test]
+    fn mt172_a_refused_signal_is_judged_by_the_removal() {
+        let answer = |exit_code: i32, stderr: &str| DockerCliOutput {
+            exit_code,
+            stdout: Default::default(),
+            stderr: stderr.as_bytes().to_vec().into(),
+            duration_ms: 1,
+        };
+        let id = "a".repeat(64);
+        let accepted = answer(0, "");
+        let refused = answer(1, "cannot kill container: x: container x is not running");
+        let removed = answer(0, "");
+        let missing = answer(1, "Error response from daemon: No such container: x");
+        for signal in [&accepted, &refused, &missing] {
+            for removal in [&removed, &missing] {
+                removal_proves_the_end(&id, signal, removal).expect("the container is gone");
+            }
+        }
+
+        let failed = answer(1, "removal denied");
+        let error = removal_proves_the_end(&id, &answer(1, "signal denied"), &failed)
+            .expect_err("the container is still there")
+            .to_string();
+        assert!(error.contains("signal denied") && error.contains("removal denied"), "{error}");
+        assert!(removal_proves_the_end(&id, &accepted, &failed).is_err());
+
+        // `rm --force` succeeds for a name that no container has.
+        assert!(removal_proves_the_end("not-a-container-id", &refused, &removed).is_err());
+        assert!(removal_proves_the_end("not-a-container-id", &accepted, &removed).is_ok());
     }
 
     #[test]

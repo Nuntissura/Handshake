@@ -115,6 +115,16 @@ mod container_identity_tests {
     use super::*;
 
     #[test]
+    fn mt172_a_lost_exit_code_proves_no_end() {
+        for state in ["exited\n", "stopped\n"] {
+            assert_eq!(parse_podman_status(state, Some(-1)), ProcessStatus::Orphaned);
+            for code in [0, 137, 255] {
+                assert_eq!(parse_podman_status(state, Some(code)), ProcessStatus::Exited { code });
+            }
+        }
+    }
+
+    #[test]
     fn production_container_identity_args_bind_name_and_owner_label() {
         let container_name = "hsk-018f4b49b2a87f1f9e1d0f3d2c1b0a9e";
         let args = podman_container_identity_args(container_name);
@@ -183,6 +193,9 @@ pub fn windows_path_to_wsl_mount_path(path: &Path) -> String {
 pub fn parse_podman_status(status: &str, exit_code: Option<i32>) -> ProcessStatus {
     match status.trim().to_ascii_lowercase().as_str() {
         "running" | "paused" | "restarting" => ProcessStatus::Running,
+        // Podman writes -1 when it lost the exit code, also when it could not prove the end
+        // (podman v5.4.0, libpod/container_internal.go). No process exits with -1.
+        "exited" | "stopped" if exit_code == Some(-1) => ProcessStatus::Orphaned,
         "exited" | "stopped" => ProcessStatus::Exited {
             code: exit_code.unwrap_or(0),
         },
