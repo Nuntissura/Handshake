@@ -66402,5 +66402,33 @@
     "runners": "a672583dc5aa3fd19",
     "next": "draft-14 by abdb3223ddf00424f",
     "production_build": "supplies handshake_core and palmistry where a test accepts them, no second build for it"
+  },
+  "host_lead_20261223_live_settings_test_left_out": {
+    "recorded_at_utc": "2026-12-23T16:00:10.269093+00:00",
+    "test": "mt021_production_settings_consent_concurrency_and_console_main_detached",
+    "corrects": "host_lead_20261223_new_tests_list_12, which had it last in the round",
+    "reason": "it needs pid and sha256 in the screenshot answer; the product lost both at the joining of the lines before MT-172 (98efa4d0 sends them, ec118fb3 does not); mcp/screenshot.rs is owned by MT-175 and unchanged by MT-172",
+    "found_by": "ad1ca30f2ac10807d (fields missing), host lead (98efa4d0 had them)",
+    "instead": "the consent state under Details is shown in the pictures of the real app",
+    "owner_note": "MT-175 mt172_host_lead_note_20261223_screenshot_fields"
+  },
+  "host_lead_20261223_production_build_order": {
+    "recorded_at_utc": "2026-12-23T16:00:10.269093+00:00",
+    "finding": "a release handshake_core accepts only the palmistry.exe whose sha256 was given at its compile time (palmistry_watcher.rs 52, 164-192, 595); nothing in the source sets it",
+    "order": [
+      "palmistry --release",
+      "sha256 of palmistry.exe",
+      "handshake_core --release --features app-runtime with HANDSHAKE_PALMISTRY_EMBEDDED_SHA256 of that file",
+      "handshake-native --release"
+    ],
+    "use": "the same three files serve the tests, the pictures and the app of the Operator",
+    "script": "a672583dc5aa3fd19, r52/production-build, own release"
+  },
+  "host_lead_20261223_runners_and_draft_14": {
+    "recorded_at_utc": "2026-12-23T16:00:10.269093+00:00",
+    "plan": "draft-14 plan.json e0a5b1d6a5fbcb63c1034dd72c90323170c69b118c9d758c3169b1d117aa566e, 165 steps, 2321 tests; draft-15 follows without native-run-live",
+    "runners": "r52/native-run-2 (run.py 4a90e3202da87e9fba371ee492a9a21a17e66b80acb4291a5cdebf829a3e96b3) and r52/desktop-tests-run-2 (run.py 7ef0e6ca4e6ddbd9995123f40ba92853a8b1383ab3f9364cebcc8058e5a54e1d): GO of ad1ca30f2ac10807d, without the live step; input.json of both still a draft",
+    "places_outside_the_artifact_root": "C:/.temp/mt172-tier because the watcher allows 43 characters, C:/.temp/WP-KERNEL-012/desktop/target as existing warm target",
+    "pins": "compare_lists_r3.py c5ee00d5, catalog_hash.py 99f53009 and the row ORDER in model_lane: GO of ad1ca30f2ac10807d"
   }
 }

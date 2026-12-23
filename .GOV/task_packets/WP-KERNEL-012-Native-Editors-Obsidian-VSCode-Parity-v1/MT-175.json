@@ -14650,5 +14650,13 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "mt172_host_lead_note_20261223_screenshot_fields": {
+    "recorded_at_utc": "2026-12-23T16:00:09.991302+00:00",
+    "by": "host lead of WP-KERNEL-012, during MT-172",
+    "finding": "The answer to argus screenshot lost fields when the lines were joined. At 98efa4d019c4f670186cd3ec1f048ece3adf0dcd ScreenshotResult::to_json (src/frontend/handshake_native/src/mcp/screenshot.rs) sends sha256, window_id, viewport_id, title and pid; at ec118fb33258cb31e44659615b338c10c17c583c it sends png_base64, width, height and captured_at_utc, and mcp/server.rs adds window and revision fields, but neither pid nor sha256.",
+    "effect": "decode_verified_capture in tests/argus_socket_support/live_socket.rs requires pid and sha256, so the live tests that check a screenshot cannot pass: test_argus_production_socket_live_surfaces, test_argus_production_socket_live, test_user_manual_pane_argus. mt021_production_settings_consent_concurrency_and_console_main_detached also has no login before its first click (prepare_operator_chat_account is missing).",
+    "wanted": "restore the fields, or decide with a reason; do not weaken the check. Compare the other files of src/mcp with 98efa4d0 in the same way.",
+    "owner": "MT-175 by WP-KERNEL-012-phase-01-source-reconciliation-v1.json; MT-172 did not change the file"
   }
 }
