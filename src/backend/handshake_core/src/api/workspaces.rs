@@ -3593,6 +3593,11 @@ pub(crate) mod tests {
             *before,
             "a refused delete leaves the workspace whole"
         );
+        // The engine rejected every attempt, so the delete leaves no writer fence behind: another
+        // session can still be revoked.
+        let (other, _) =
+            workspace_test_principal(&state, &binding, "workspace-delete-bystander").await?;
+        state.surreal.revoke_session(&other.session.session_id).await?;
         Ok(())
     }
 

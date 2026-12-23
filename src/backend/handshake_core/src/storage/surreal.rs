@@ -2702,15 +2702,36 @@ pub(crate) fn authority_mutation_settled() {
     let _ = AUTHORITY_MUTATION_SUBMITTED.try_with(|submitted| submitted.store(2, Ordering::Release));
 }
 
+/// Settles the submitted authority mutation when `error` proves that the engine rejected it. Pass only an
+/// error from the response to that mutation's own query, and only when the query holds exactly one
+/// transaction: an error of a later read, or of another transaction in the same query, proves nothing.
 pub(crate) fn authority_mutation_error(error: surrealdb::Error) -> surrealdb::Error {
     // These engine responses establish rejection of an atomic statement/transaction.
     // A masked NotExecuted, timeout, or transport error does not establish settlement.
     if error.is_thrown() || error.not_allowed_details().is_some()
         || matches!(error.query_details(), Some(surrealdb::types::QueryError::TransactionConflict))
+        || is_rejected_commit_conflict(&error)
     {
         authority_mutation_settled();
     }
     error
+}
+
+/// True for the COMMIT row of a transaction that lost a write conflict. The engine renders that row as
+/// `Cannot COMMIT: {error}` with the kind `NotExecuted` (`surrealdb-core-3.2.0/src/dbs/executor.rs:1485-1492`),
+/// so the type of the conflict is lost. The error must be the whole rendering of
+/// `kvs::err::Error::TransactionConflict` (`kvs/err.rs:47-49`), which RocksDB raises before it writes; see
+/// `SurrealStorage::is_definite_transaction_conflict`. The exception is `key+seq exists`, which the
+/// memtable reports after the log append (`rocksdb/db/memtable.cc`). Every other text stays unknown.
+///
+/// Checked against surrealdb-core 3.2.0. Check these texts again after an engine upgrade.
+fn is_rejected_commit_conflict(error: &surrealdb::Error) -> bool {
+    matches!(error.query_details(), Some(surrealdb::types::QueryError::NotExecuted))
+        && error.message().strip_prefix("Cannot COMMIT: ").is_some_and(|cause| {
+            cause.starts_with(retry::TRANSACTION_CONFLICT_MARKER)
+                && cause.ends_with(retry::TRANSACTION_RETRYABLE_MARKER)
+                && !cause.contains("key+seq exists")
+        })
 }
 
 /// DX-172-SETTLEMENT-RECONCILE-01: result of an authenticated canonical reread of a
@@ -5691,6 +5712,43 @@ mod transaction_conflict_tests {
             SurrealStorageError::TransactionWorker(rendered.to_string()),
         ] {
             assert!(!SurrealStorage::is_definite_transaction_conflict(&error), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_commit_rejected_by_a_conflict_settles_an_authority_mutation() {
+        use std::sync::{atomic::{AtomicU8, Ordering}, Arc};
+        // The state of a submitted mutation (1) after the engine answered with `error`; 2 is settled.
+        let state_after = |error: surrealdb::Error| {
+            let submitted = Arc::new(AtomicU8::new(1));
+            super::AUTHORITY_MUTATION_SUBMITTED
+                .sync_scope(submitted.clone(), || super::authority_mutation_error(error));
+            submitted.load(Ordering::Acquire)
+        };
+        let not_executed = |message: &str| {
+            surrealdb::Error::query(message.to_string(), Some(QueryError::NotExecuted))
+        };
+        let rejected = "Cannot COMMIT: Transaction conflict: Resource busy. This transaction can be retried";
+        assert_eq!(state_after(not_executed(rejected)), 2);
+        for error in [
+            not_executed("The query was not executed due to a failed transaction"),
+            not_executed("Cannot COMMIT"),
+            not_executed("Cannot COMMIT: timed out (30s)"),
+            not_executed("Cannot COMMIT: the transaction was cancelled"),
+            not_executed("Cannot COMMIT: the transaction was aborted due to a prior error"),
+            // The WAL sync failed after the write.
+            not_executed("Cannot COMMIT: There was a problem with a transaction: Resource busy"),
+            // The memtable refused the key after the log append.
+            not_executed(&rejected.replace("Resource busy", "Operation failed. Try again.: key+seq exists")),
+            not_executed(&rejected.replace("Cannot COMMIT: ", "")),
+            not_executed(&format!("There was an internal error: {rejected}")),
+            not_executed(&format!("{rejected}, but another error followed")),
+            not_executed(&rejected.replace("COMMIT: ", "COMMIT: There was an internal error: ")),
+            // The same text of another kind.
+            surrealdb::Error::internal(rejected.to_string()),
+        ] {
+            let shown = format!("{error:?}");
+            assert_eq!(state_after(error), 1, "{shown}");
         }
     }
 }
