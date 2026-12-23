@@ -51065,5 +51065,25 @@
     "confirmed": "the junction question is settled as the author says",
     "exception_requested": "the lock between two Handshake processes delays starts on other folders; 98efa4d0 had no such wait. It protects the shared logon entry.",
     "order": "112a never without 112b"
+  },
+  "host_lead_20261223_comparison_gaps": {
+    "recorded_at_utc": "2026-12-23T05:42:02.675672+00:00",
+    "by": "a7712e22ec5e7484e, numbers from a script",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/comparison-coverage.tsv",
+    "sha256": "939a6222764be78b89c8667b52514cb78738124bca65f4f6608f0813fee1e20b",
+    "rows": 600,
+    "fact": "the first comparison with 98efa4d0 looked only for functions that make a call no longer. Changed bodies, constants, SQL texts, data fields, error texts, manual texts, routes and changed schema definitions were not compared. In files of MT-172 that are 198 rows of high or medium risk in product code, about 33000 lines, and 75 rows of medium risk in tests.",
+    "brief": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-brief.md",
+      "sha256": "17305c4504642041e25eb8572affb5eb728777f30ab0d5f84650723d1274c646"
+    },
+    "division": {
+      "A": "swarm_orchestration",
+      "B": "process_ledger, sandbox, model_runtime, mt_executor, terminal, bin",
+      "C": "api, flight_recorder, kernel, llm, user_manual and the rest",
+      "D": "a7712e22ec5e7484e: schema definitions, mounted routers, start order in main.rs, features in Cargo.toml",
+      "E": "a6b0cac3c7533c6be: tests with fewer assertions, ignored or no longer expected to fail"
+    },
+    "rule": "the early diagnosis build does not wait for this reading, the final verdict does. The low rows are read after the high and medium ones; nothing is dropped."
   }
 }
