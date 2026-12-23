@@ -6298,6 +6298,9 @@ pub(crate) mod tests {
         );
         sandboxes.register(Arc::clone(&adapter));
         let store = scoped_test_model_lane_store().await;
+        crate::storage::surreal::bootstrap_schema(store.surreal_storage())
+            .await
+            .expect("shared schema");
         let (ledger, _drain) = ledger_pair();
         let factory = ProductionModelSessionFactory::new(
             ledger.clone(),

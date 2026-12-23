@@ -2796,18 +2796,43 @@ async fn model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_l
         .clone()
         .expect("cloud launch has a consent receipt");
     let revocation_path = "/operator-chat/cloud/single-run/revoke";
+    // Control: under the same signed-in Create the owner's store reads this lane. It refuses only
+    // the reason and stores nothing.
+    let refused = create
+        .run_with_configured_registry(
+            capabilities.clone(),
+            harness.store.record_lane_terminal_status(
+                &contract.lane_id,
+                ModelLaneStatus::Completed,
+                "a cloud completion has only its ordinary reason",
+            ),
+        )
+        .await
+        .expect_err("a cloud completion with another reason is refused");
+    assert!(
+        matches!(&refused, ModelLaneError::AuthorityDenied(reason) if reason
+            == "Cloud terminal status requires a ready or ended lane, and completion its ordinary reason"),
+        "the owner's store finds the live lane: {refused}"
+    );
     for (dimension, foreign) in foreign_exact_scopes(&harness.exact) {
         let switched = harness.writer_for(&foreign);
-        assert_absent_without_scope_leak(
-            switched
-                .record_lane_terminal_status(
-                    &contract.lane_id,
-                    ModelLaneStatus::Cancelled,
-                    "a foreign context must not terminate an exact-owner launch",
+        let absent = assert_absent_without_scope_leak(
+            create
+                .run_with_configured_registry(
+                    capabilities.clone(),
+                    switched.record_lane_terminal_status(
+                        &contract.lane_id,
+                        ModelLaneStatus::Cancelled,
+                        "a foreign context must not terminate an exact-owner launch",
+                    ),
                 )
                 .await,
             dimension,
             &harness.exact,
+        );
+        assert_eq!(
+            absent, "model lane not found: ModelLane lifecycle authority",
+            "a foreign {dimension} finds no lane to end"
         );
         let denied = cancellation_proof_post(
             &mounted_router(foreign),
