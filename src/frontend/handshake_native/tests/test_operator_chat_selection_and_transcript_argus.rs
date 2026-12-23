@@ -25,6 +25,10 @@ use handshake_native::operator_chat_pane::{
 };
 use handshake_native::pane_registry::PaneType;
 
+#[path = "native_gui_support/test_picture.rs"]
+mod test_picture;
+use test_picture::picture;
+
 
 // Component-only profile fixture. No real artifact, inference or device proof is asserted.
 fn component_profile(model_id: &str) -> handshake_native::backend_client::EngineProfileSnapshotV1 {
@@ -1102,11 +1106,15 @@ fn waiting_work_is_approved_only_when_it_is_shown_whole() {
     let mut stopped = card("operator", "Good night", false, serde_json::Value::Null);
     stopped["lease_has_ended"] = true.into();
     backend.list(vec![stopped]);
-    let harness = card_harness(&backend);
+    let mut harness = card_harness(&backend);
     assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "Nothing waits for you.");
     assert!(text_of(&harness, WAITING_STOPPED_AUTHOR_ID).contains("can no longer be approved"));
     assert_eq!(text_of(&harness, WAITING_TEXT_AUTHOR_ID), "Good night");
     assert!(is_shown(&harness, WAITING_REFUSE_AUTHOR_ID) && !is_shown(&harness, WAITING_APPROVE_AUTHOR_ID));
+    if picture(&mut harness, "operator-chat-stopped-run", WAITING_REFUSE_AUTHOR_ID) {
+        press(&mut harness, WAITING_REFUSE_AUTHOR_ID);
+        picture(&mut harness, "operator-chat-stopped-run-question", WAITING_REFUSE_CONFIRM_AUTHOR_ID);
+    }
 
     // Refusing asks once more.
     backend.list(vec![card("operator", "Good evening", false, serde_json::Value::Null)]);
@@ -1128,6 +1136,7 @@ fn other_work_never_takes_the_place_of_the_shown_work_by_itself() {
     second["execution_id"] = "execution-2".into();
     backend.list(vec![card("operator", "Good morning", false, serde_json::Value::Null), second]);
     let mut harness = card_harness(&backend);
+    picture(&mut harness, "operator-chat-approve", WAITING_APPROVE_AUTHOR_ID);
     node_by_author(&harness, WAITING_APPROVE_AUTHOR_ID).scroll_to_me();
     harness.run_steps(5);
     let place = node_by_author(&harness, WAITING_APPROVE_AUTHOR_ID).rect().center();
@@ -1204,6 +1213,9 @@ fn a_review_is_started_with_the_points_of_the_person_and_its_recommendation_is_t
         harness.run();
         node_by_author(&harness, WAITING_CRITERIA_AUTHOR_ID).type_text("It is polite.\n\nIt is short.");
         harness.run();
+        if status == "failed" {
+            picture(&mut harness, "operator-chat-review", WAITING_REVIEW_AUTHOR_ID);
+        }
         // The first answer is lost: only the same request can be sent, no new review.
         *backend.lost.lock().unwrap() = Some(false);
         press(&mut harness, WAITING_REVIEW_AUTHOR_ID);
@@ -1211,6 +1223,9 @@ fn a_review_is_started_with_the_points_of_the_person_and_its_recommendation_is_t
         assert!(!is_shown(&harness, WAITING_REVIEW_AUTHOR_ID), "a new operation id could lose a signed review");
         press(&mut harness, WAITING_SEND_AGAIN_AUTHOR_ID);
         assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID), format!("\"Write a greeting.\": {told}"));
+        if status == "failed" {
+            picture(&mut harness, "operator-chat-review-not-accepted", WAITING_TOLD_AUTHOR_ID);
+        }
 
         let mut sent = std::mem::take(&mut *backend.sent.lock().unwrap());
         assert_eq!(sent.len(), 2);

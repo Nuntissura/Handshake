@@ -3168,6 +3168,17 @@ mod tests {
             let plain = plain_crash_notice(notice);
             assert!(notice.starts_with(plain) && plain.ends_with(|end: char| end.is_ascii_digit()), "{plain}");
         }
+        if crate::test_picture::folder().is_some() {
+            use crate::app::{HandshakeApp, HealthDisplayState};
+            // The app shows the notices of the process-wide owner.
+            *lock_unpoisoned(ADOPTED_PROVENANCE.get_or_init(|| Mutex::new(Weak::new()))) =
+                Arc::downgrade(&provenance.state);
+            let app = HandshakeApp::with_health(HealthDisplayState::Error("test data".to_owned()));
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(1280.0, 720.0))
+                .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+            crate::test_picture::picture(&mut harness, "crash-notice", "crash-notices.close");
+        }
         provenance.invalidate();
         assert!(lock_unpoisoned(&provenance.state.crash_notices).is_empty(), "the next login does not see them");
     }

@@ -939,6 +939,7 @@ mod tests {
         OperatorChatModelInventory, OperatorChatRoutingAction, RoutingCell, SelectionCell, TranscriptCell,
     };
     use crate::pane_registry::{DirtyState, LockState, PaneAuthority, PaneRecord};
+    use crate::test_picture::picture;
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
     use serde_json::json;
@@ -1085,10 +1086,17 @@ mod tests {
             if request.method == HttpMethod::Post {
                 if request.url.contains(JOB) { Value::Null } else { json!({}) }
             } else if request.url.contains("status=stalled") {
-                json!([
-                    job(JOB, "terminal_exec", "stalled", "stalled"),
-                    job(OTHER, "terminal_exec", "stalled", "stalled"),
-                ])
+                let mut other = job(OTHER, "terminal_exec", "stalled", "stalled");
+                other["job_inputs"]["args"] = json!([
+                    "test", "--manifest-path", "src/frontend/handshake_native/Cargo.toml", "--features", "integration",
+                    "--test", "test_operator_chat_selection_and_transcript_argus", "--", "--nocapture",
+                    "--test-threads=1", "a text with blanks",
+                ]);
+                json!([job(JOB, "terminal_exec", "stalled", "stalled"), other])
+            } else if request.url.contains("status=awaiting_user") {
+                json!([job("job-cloud", "model_run", "awaiting_user", "paused_cloud_consent")])
+            } else if request.url.contains("/routing/waiting") {
+                json!({ "waiting": [work("execution-1", false)], "unreadable": [], "next": null })
             } else if request.url.ends_with(JOB) {
                 job(JOB, "terminal_exec", "stalled", "stalled")
             } else if request.url.ends_with(OTHER) {
@@ -1101,6 +1109,7 @@ mod tests {
         // The older job stands below.
         harness.get_all_by_label("Start again").last().unwrap().click();
         harness.run();
+        picture(&mut harness, "tab-jobs", &format!("jobs-pane.test.job.{OTHER}.start-again"));
         harness.get_by_label("Start again").click();
         harness.run();
         harness.get_by_label_contains("It runs again.");
@@ -1211,6 +1220,7 @@ mod tests {
         let mut line = screen(&items, false);
         line.get_by_label("1 thing waits for you.");
         line.get_by_label("1 thing has stopped.");
+        picture(&mut line, "line-at-the-top", "waiting-items.count");
 
         let mut tab = screen(&items, true);
         tab.get_by_label("Not now").click();

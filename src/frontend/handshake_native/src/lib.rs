@@ -158,3 +158,10 @@ pub mod operator_chat_pane;
 pub mod swarm_lane_diagnostics;
 pub mod user_manual_pane;
 pub mod waiting_items;
+
+/// The name under which the tests in `tests/` know this crate, for the file that both use.
+#[cfg(test)]
+extern crate self as handshake_native;
+#[cfg(test)]
+#[path = "../tests/native_gui_support/test_picture.rs"]
+mod test_picture;

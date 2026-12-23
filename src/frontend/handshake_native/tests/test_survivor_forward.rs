@@ -27,6 +27,9 @@ use handshake_native::diagnostics::{
 };
 use handshake_native::theme::palette::HsPalette;
 
+#[path = "native_gui_support/test_picture.rs"]
+mod test_picture;
+
 /// Artifact-hygiene guard (the SCREENSHOT/TEST-ARTIFACT rule): no repo-local artifact dir may exist. This
 /// test writes NO artifact (no screenshot), but the guard is asserted so a future addition cannot
 /// silently introduce a repo-local artifact path.
@@ -462,6 +465,7 @@ fn panel_tier3_section_populates_from_forwarded_records() {
             .is_none(),
         "the empty-state must be replaced by the real records when present"
     );
+    test_picture::picture(&mut harness, "crash-records", "diagnostics_palmistry.details.2");
 
     assert_no_local_artifact_dir();
 }
