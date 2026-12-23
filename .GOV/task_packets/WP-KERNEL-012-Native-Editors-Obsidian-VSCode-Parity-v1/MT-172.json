@@ -65969,5 +65969,36 @@
   "host_lead_20261223_header_of_101_h1_c3": {
     "recorded_at_utc": "2026-12-23T15:00:27.384473+00:00",
     "decision": "the file stays as reviewed (f9c73f0d); its header names a 403 as in another Workspace, for which no place in BEGIN was found; this record corrects the words, the code does not depend on them"
+  },
+  "host_lead_20261223_core_check_7_result": {
+    "recorded_at_utc": "2026-12-23T15:01:51.480545+00:00",
+    "result": "COMPILED, exit 0, 0 errors, 1882 s, one run; library, programs and test programs with the library's own tests",
+    "head": "d81cc9cb052c636effbe8a29a13c3c58f18cce01",
+    "tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "files": {
+      "cargo.err.log": "34b529b445a3a8c0c2737b3ed17fc65603060ff7c4e75aa8f54846ca452a6b91",
+      "core-check.json": "6a261fdf37c9ba3dee658ef05ea0735717c1e8c4f8a4975e5e28716dfbacbea8"
+    },
+    "run_by": "a668e1b86ce6575e9",
+    "read_by_the_host_lead": true,
+    "not_covered": [
+      "the patches after tree 4bef4802",
+      "the programs behind win-native-integration and inspector"
+    ],
+    "is_not": "a test result; no store was opened",
+    "next": "probe 25, then the release of app check 3"
+  },
+  "host_lead_20261223_ui_1_code_review": {
+    "recorded_at_utc": "2026-12-23T15:01:51.480545+00:00",
+    "by": "ac958711ea80ac78b",
+    "verdict": "ACCEPT for source, no blocking fault",
+    "open": [
+      "rights: af19d44964f4edc04",
+      "rows that one read stores for good: a3a61f433a76b1283"
+    ],
+    "limits": [
+      "a damaged request row of the own login makes the whole list fail with an error",
+      "time of the list and choice of the index not measured"
+    ]
   }
 }
