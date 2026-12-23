@@ -473,6 +473,7 @@ pub struct ReservedProcessLifecycle {
 pub struct ReservedProcessStop {
     permit: Option<OwnedPermit<LedgerWriteRequest>>,
     admission: RowAdmission,
+    recorded_starts: Arc<std::sync::Mutex<HashMap<Uuid, ProcessStart>>>,
 }
 
 impl ReservedProcessStop {
@@ -494,6 +495,11 @@ impl ReservedProcessStop {
             durable_ack,
             Arc::new(AtomicBool::new(true)),
         ));
+        // Every accepted STOP releases the START identity, whichever way it was queued.
+        self.recorded_starts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&process_uuid);
         Ok(ProcessLedgerDurabilityAck {
             receiver,
             process_uuid,
@@ -897,6 +903,7 @@ impl ProcessLedgerWriter {
             Ok(permit) => Ok(ReservedProcessStop {
                 permit: Some(permit),
                 admission: self.admission.clone(),
+                recorded_starts: Arc::clone(&self.recorded_starts),
             }),
             Err(TrySendError::Full(_sender)) => {
                 mark_degraded(&self.degraded);
@@ -2127,7 +2134,9 @@ mod surreal_restart_tests {
         assert!(writer.try_reserve_reclaim_stop().is_err());
         drop(extra);
         let stop = ProcessStop::from_start(&first, Some(0));
+        assert!(writer.recorded_start(first.process_uuid).is_some());
         let mut ack = reservation.commit_with_durable_ack(stop.clone()).unwrap();
+        assert!(writer.recorded_start(first.process_uuid).is_none());
         assert!(time::timeout(Duration::from_millis(30), &mut ack.receiver)
             .await
             .is_err());
