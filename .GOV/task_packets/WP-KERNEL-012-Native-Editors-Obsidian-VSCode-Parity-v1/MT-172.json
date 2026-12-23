@@ -43885,5 +43885,23 @@
       "listed": "goes to the Operator list of outside files"
     },
     "state": "In review; not committed, not compiled, not run."
+  },
+  "host_lead_20261223_ac2_candidates_v3": {
+    "recorded_at_utc": "2026-12-23T01:03:25.786841+00:00",
+    "refines": "host_lead_20261223_ac2_candidates_compared",
+    "author": "a7712e22ec5e7484e, reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/ac2-consumed-source-checks-v3.tsv",
+    "sha256": "68570c37bc811d217a6b31e7a9a21ce6244bc3636a0b0e17b8dd5a79f544f908",
+    "result": "Counts unchanged; checks 111, 70, 129 and 67 settled; the risk of each remaining gap is in the table.",
+    "ordered": "Patch 46, one more assertion each in five planned tests: stale rebind and empty reason (111), foreign session after a restart (83), foreign attempt does not cancel a running model (39), reason of a cancelled lane (45), no model client before the lane is stored (44).",
+    "for_the_final_validator": "126, 67, 123, 43, 41, 109, 68, 112, 33 and 70 stay partly covered with the stated risk; 46 and 129 are owner decisions."
+  },
+  "host_lead_20261223_crdt_push_accepts_unchecked_bytes": {
+    "recorded_at_utc": "2026-12-23T01:03:25.786841+00:00",
+    "found_by": "a7712e22ec5e7484e; push_yjs_update and its history read by the host; not run",
+    "finding": "push_yjs_update checks hash, encoding, site id and the forward move of the version vector, but not that the bytes are a real Yjs update, that the vector belongs to them, or that they come from the named client. The sender must be signed in and allowed to write the document.",
+    "consequence": "By reading, one damaged edit is stored for good and later model proposals on that document fail, because the model lane code decodes the whole history.",
+    "origin": "Design of WP-KERNEL-009 MT-067 (4793c082, 2026-06-11): the module text calls the bytes opaque to the backend. Last change before the MT-172 claim: 9538d2fc, 2026-09-23.",
+    "decision": "Does not block MT-172: older documented design, no MT-172 commit changed it. Whole-WP open condition, owner UNASSIGNED, Operator list. Whether the Master Spec demands the check is being looked up."
   }
 }
