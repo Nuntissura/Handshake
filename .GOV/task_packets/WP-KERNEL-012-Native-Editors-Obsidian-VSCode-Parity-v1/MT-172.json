@@ -43927,5 +43927,28 @@
       "the console stream ends after logout, revocation, expiry or workspace change, also when idle, and does not hold up shutdown",
       "tests on the mounted production router, each red without the patch"
     ]
+  },
+  "host_lead_20261223_draft_8_working": {
+    "recorded_at_utc": "2026-12-23T01:05:29.051633+00:00",
+    "refines": "host_lead_20261223_draft_7_received",
+    "author": "a668e1b86ce6575e9",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-8",
+    "state": "Working draft, not frozen, not in review, not applied; draft-7 stays the state in review",
+    "sha256": {
+      "plan.json": "107d54fa58d95cd1b35df0e696e86bba2c8fcf1a71f8353764afa9f03a866265",
+      "extras.json": "a9a1857a532b2d3dedb5de6d7a4791562dca6906b22ba5fbbfd4e4fed74d82ef"
+    },
+    "adds": [
+      "the tests of patch 42",
+      "two expected red tests of embedded_model_surreal_ledger_tests as own measurement steps, never counted as passed"
+    ],
+    "ordered": "An own receipt state for measurement steps, because the scripts would give a green run an ordinary PASS.",
+    "time_and_space": "unchanged against draft-7 except minutes",
+    "open_places": [
+      "41",
+      "42b",
+      "43 with seven entry points",
+      "manual version 2.0.47"
+    ]
   }
 }
