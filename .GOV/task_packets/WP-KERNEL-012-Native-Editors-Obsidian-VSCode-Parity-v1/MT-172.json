@@ -67760,5 +67760,31 @@
     ],
     "these_are_projected_values": "the first steps of the round measure them on the engine",
     "run_by": "the host lead"
+  },
+  "host_lead_20261223_final_head_5979c3aa": {
+    "recorded_at_utc": "2026-12-23T16:16:13.247359+00:00",
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+    "place": "r52/c2, 251 commits, clean, not pushed",
+    "contains": "release 21 (ba6a983f), the two schema hashes (528f68a8), the five projected pins (49f37c45), the guard line 7556 (67-v2-branch-guard-line.patch a6690cb5fe15491e2c4a4d3a458bef628ff390b1d5d885b2e9b1a3e206168a74, replaces patch 67; the six other entries still name the same text)",
+    "restore_check": "EQUAL",
+    "native_check_2": "tree 62e3039e: palmistry, palmistry_launch, handshake_shell, handshake_native and handshake_core have 0 errors; composition and composition_cancel move behind the PC restart, on the final head"
+  },
+  "host_lead_20261223_final_compile_release": {
+    "recorded_at_utc": "2026-12-23T16:16:13.247359+00:00",
+    "released": true,
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 8",
+    "jobs": "CX-VERIFY-006; the recorded memory failure host_lead_20261221_r08_memory came with a nearly full memory, so -j 8 only with 60 GB or more left for new programs, looked at just before the start; otherwise a new record with -j 2",
+    "scripts": {
+      "b7.py": "484f4e8b3046734e4fa7d3298c8d0f678f2985c00a3bda1cc48e4bb172458322",
+      "start.sh": "cdac87f5003b0dde841635023ac6c8ef2e50d168ab432cd7df7e0faa911be87b",
+      "prepare.sh": "802db329864d839b4acd483eca3d630106a1868e2bf021821c4767cfd5d702ec",
+      "GO": "ad1ca30f2ac10807d"
+    },
+    "run_by": "a668e1b86ce6575e9",
+    "when": "after the PC restart",
+    "production_check_without_test_features": "dropped; the real backend build shows the same"
   }
 }
