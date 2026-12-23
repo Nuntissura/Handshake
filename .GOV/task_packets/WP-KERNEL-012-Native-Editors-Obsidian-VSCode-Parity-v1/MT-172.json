@@ -63034,5 +63034,29 @@
     "timing": "a yes before the pins goes into the same round, a later yes costs one more round of pins",
     "g_and_h2": "no schema text",
     "pins": "only after part c is read"
+  },
+  "host_lead_20261223_finish_list_41_picotasks": {
+    "recorded_at_utc": "2026-12-23T13:02:51.317751+00:00",
+    "file": "r52/closeout-drafts/mt172-finish-list-41-picotasks-1.tsv",
+    "sha256": "75b8a4c1184bf35d7c966e2480eb46cc2c499eac681becb2d3c8c2d7f79dfeca",
+    "selectors_sha256": "f3624dd606d0484652490c2202f0256f6b0078db422e3d65257bcefcba946971",
+    "by": "a6b0cac3c7533c6be, reading only",
+    "numbers": {
+      "tests_before": 2621,
+      "tests_after": 2072,
+      "hours_before_estimate": "30 (14 to 69)",
+      "hours_after_estimate": "16 (7 to 39), mostly by joining 520 steps into about 124; the plan author still has to confirm that"
+    },
+    "decisions": [
+      "PT004: the case with a damaged outbox comes back in with the real local model and the official CLI; the earlier decision to leave it out is withdrawn",
+      "of 206 older tests that no picotask names only the Cloud Hypervisor and worktree VM groups stay in",
+      "S12: its six targets are nowhere named; closed",
+      "the 61 early cases are the first steps of the round",
+      "PT020, PT022, PT023, PT024: missing proofs and the red case of PT009 ordered from ad1ca30f2ac10807d, reviewer a6b0cac3c7533c6be",
+      "PT025: open whole-WP condition the Operator accepted",
+      "PT028 and PT037 are not judged by a6b0cac3c7533c6be",
+      "the live VM cases of PT026 are the last step"
+    ],
+    "ubuntu_read_only": "14:02 local: no /dev/kvm; only init and one idle catatonit process; docker-desktop stopped; nothing restarted"
   }
 }
