@@ -68019,5 +68019,11 @@
     "recorded_by": "host lead",
     "what": "test_native_window_authority.rs::native_entrypoint_disables_competing_eframe_window_persistence expects app.rs to send ViewportCommand::MinInnerSize(640x480) and InnerSize(1280x800). app.rs has neither at 34fb6f344, 5979c3aa or 3fc71cdd (git log -S finds none in src/frontend/handshake_native/src), so it is red independently of the MT-172 patches. main.rs sets both sizes on the viewport builder and persist_window false; the test's first three checks cover that.",
     "decision": "Test unchanged, no expectation removed, app unchanged in this head. Known failure outside MT-172; owned by MT-175."
+  },
+  "host_lead_20261224_pane_header_check_release": {
+    "recorded_by": "host lead",
+    "check_4_result": "r52/early-compile-4/result.json sha256 0eda23b8e1941dc299d603189da150f25e3da1bfb19d9c15d9094354e54dc2e6, tree 895b6655: handshake_core library and unit tests 0 errors; handshake_native library, program and 202 of 203 test programs clean; one error E0599 in tests/test_pane_header.rs:440 (trait Queryable not imported).",
+    "new_head": "Tree 895b6655 plus two changed lines, each with a reviewer GO: fix-4 (model_lane.rs:16451 guard line number) and fix-5 (test_pane_header.rs:19 import).",
+    "release": "One compile check of handshake_native --test test_pane_header on the merged tree. No test run. Slot on D:, no other compile or store test on D: meanwhile."
   }
 }
