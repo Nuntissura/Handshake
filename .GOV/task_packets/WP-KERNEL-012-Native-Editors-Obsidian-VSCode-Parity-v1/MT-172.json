@@ -52183,5 +52183,27 @@
       "the reference to the own snapshot survives"
     ],
     "140e": "a delivered event keeps its earlier login as author and opens neither lane nor transcript"
+  },
+  "host_lead_20261223_patch_137_received": {
+    "recorded_at_utc": "2026-12-23T06:24:39.795924+00:00",
+    "sha256": "daef73a84dcddbf438f11c8e7bf25f43da8a754a6964eef055acfc97ffd7e393",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "base": "tree a0c02f5362dc6d1804837baf9ea134f90aaf011b",
+    "schema": "no SurrealDB definition changes; one new DuckDB table",
+    "limits": [
+      "diagnostics recorded outside a request and older ones stay hidden, also the silent edit diagnostic of a refused POST /workspaces",
+      "the old desktop app still gets 403 on these routes, because it sends no session"
+    ]
+  },
+  "host_lead_20261223_debug_bundle_by_foreign_id": {
+    "recorded_at_utc": "2026-12-23T06:24:39.795924+00:00",
+    "finding": "a debug bundle with scope problem loads a diagnostic by id without comparing its workspace or owner, so whoever knows a foreign id can export it; the workspace and time window scopes return the diagnostics of every person of that workspace",
+    "older": "98efa4d0 (exporter.rs 624-629, read by the host lead) and by report 34fb6f34~1 did the same, so it is no loss",
+    "owner": "bundles/exporter.rs belongs to MT-174 by the source map",
+    "state": "OPEN whole-WP condition; on the final Operator list"
   }
 }
