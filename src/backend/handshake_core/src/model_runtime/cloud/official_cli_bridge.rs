@@ -685,6 +685,10 @@ pub struct LiveCliSpawner {
     /// not be proven. Optional because several composition roots build a spawner
     /// without a reclaim runtime; when absent the open row is simply left for the
     /// boot/periodic restart pass, exactly as before.
+    ///
+    /// The exact scope beside it is also the scope of every process row this spawner
+    /// writes. Without it, a ledger that requires a scope refuses the launch before a
+    /// child exists.
     reclaim: Option<(
         Arc<crate::process_ledger::reclaim::ScopedReclaim>,
         crate::process_ledger::ReclaimResourceScope,
@@ -2714,7 +2718,7 @@ impl LiveCliSpawner {
         );
         let mut child = self.spawn_attached_child(&auxiliary_config, rendered, invocation)?;
         let record_id = ProcessOwnershipRecordId::new_v7();
-        let start = cli_bridge_process_start(
+        let start = self.scoped_process_start(
             record_id,
             self.attributed_spawn_meta(&child, invocation, "official-cli-auth-status")?,
         );
@@ -3040,7 +3044,7 @@ impl LiveCliSpawner {
             "effective_executable_sha256": launch.identity.effective_executable.sha256,
             "os_creation_time_100ns": creation_time_100ns,
         });
-        let start = cli_bridge_process_start(record_id, meta);
+        let start = self.scoped_process_start(record_id, meta);
         let (lifecycle, acknowledgement) = match begin_lifecycle(lifecycle_reservation, start) {
             Ok(value) => value,
             Err(error) => {
@@ -3424,11 +3428,42 @@ impl LiveCliSpawner {
         Ok(meta)
     }
 
+    /// The one place a CLI child's START gets its resource scope: from this spawner's own
+    /// authority, never from the invocation. It is written after the caller's metadata.
+    fn scoped_process_start(
+        &self,
+        record_id: ProcessOwnershipRecordId,
+        meta: SpawnMeta,
+    ) -> ProcessStart {
+        let mut start = cli_bridge_process_start(record_id, meta);
+        if let Some((_, scope)) = &self.reclaim {
+            start.metadata_jsonb["owner_account_id"] = json!(scope.account_uuid.to_string());
+            start.metadata_jsonb["actor_principal_id"] = json!(scope.actor_uuid.to_string());
+            start.metadata_jsonb["authenticated_session_id"] =
+                json!(scope.session_uuid.to_string());
+            start.metadata_jsonb["access_space_id"] = json!(scope.access_space_uuid.to_string());
+            start.metadata_jsonb["workspace_id"] = json!(scope.workspace_id);
+        }
+        start
+    }
+
+    /// Every launch path calls this before its child exists.
     fn reserve_process_lifecycle(
         &self,
     ) -> Result<crate::process_ledger::ReservedProcessLifecycle, OfficialCliBridgeError> {
+        // A row the ledger would refuse must stop the launch here, not after a child
+        // with provider credentials has started. The probe is never written.
+        let probe = self.scoped_process_start(
+            ProcessOwnershipRecordId::new_v7(),
+            SpawnMeta::new(
+                0,
+                ProcessEngineKind::OfficialCliBridge,
+                "official_cli_bridge_preflight",
+            ),
+        );
         self.process_ledger
-            .try_reserve_lifecycles(1)
+            .check_start(probe)
+            .and_then(|()| self.process_ledger.try_reserve_lifecycles(1))
             .and_then(|mut reservations| {
                 reservations.pop().ok_or_else(|| {
                     crate::process_ledger::ProcessLedgerError::InvalidConfig(
@@ -3517,7 +3552,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
         // error) via `record_stop`, so the ledger reflects the full
         // lifecycle and there is no unattributed code path.
         let record_id = ProcessOwnershipRecordId::new_v7();
-        let start = cli_bridge_process_start(
+        let start = self.scoped_process_start(
             record_id,
             self.attributed_spawn_meta(&child, invocation, model_name)?,
         );
@@ -3659,7 +3694,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
 
         // Unconditional ledger START (fail-closed), identical to `spawn`.
         let record_id = ProcessOwnershipRecordId::new_v7();
-        let start = cli_bridge_process_start(
+        let start = self.scoped_process_start(
             record_id,
             self.attributed_spawn_meta(&child, invocation, model_name)?,
         );
@@ -3837,7 +3872,7 @@ impl CliSubprocessSpawner for LiveCliSpawner {
         let pid = child.pid();
 
         let record_id = ProcessOwnershipRecordId::new_v7();
-        let start = cli_bridge_process_start(
+        let start = self.scoped_process_start(
             record_id,
             self.attributed_spawn_meta(&child, invocation, model_name)?,
         );
@@ -5422,6 +5457,271 @@ mod tests {
             "grandchild {grandchild_pid} survived successful Job-tree reap"
         );
         std::fs::remove_file(&ready_path).expect("remove grandchild readiness file");
+    }
+
+    /// The ledger store production uses, which refuses a row without the five scope fields,
+    /// and the scope a spawner writes with.
+    #[cfg(target_os = "windows")]
+    struct ScopedLedgerFixture {
+        storage: crate::storage::surreal::SurrealStorage,
+        store: Arc<crate::storage::surreal::SurrealProcessLedgerStore>,
+        ledger: crate::process_ledger::LedgerBatcher,
+        writer: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+        scope: crate::process_ledger::ReclaimResourceScope,
+        _directory: tempfile::TempDir,
+    }
+
+    #[cfg(target_os = "windows")]
+    impl ScopedLedgerFixture {
+        async fn open() -> Self {
+            use crate::process_ledger::{LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink};
+            use crate::storage::surreal::{
+                bootstrap_schema, SurrealProcessLedgerStore, SurrealStorage, SurrealStorageConfig,
+            };
+
+            let directory = tempfile::tempdir().expect("store directory");
+            let storage = SurrealStorage::open(
+                SurrealStorageConfig::with_path(directory.path().join("store"))
+                    .expect("store configuration"),
+            )
+            .await
+            .expect("open store");
+            bootstrap_schema(&storage).await.expect("shared schema");
+            let store = Arc::new(
+                SurrealProcessLedgerStore::open(storage.clone())
+                    .await
+                    .expect("process ledger store"),
+            );
+            let (ledger, writer) = LedgerBatcher::spawn(
+                store.clone(),
+                Arc::new(NoopOverflowSink),
+                // Room for one lifecycle: a refusal that kept its places in the queue
+                // would fail the next launch.
+                LedgerBatcherConfig {
+                    capacity: 2,
+                    ..LedgerBatcherConfig::default()
+                },
+            );
+            Self {
+                storage,
+                store,
+                ledger,
+                writer,
+                scope: crate::process_ledger::ReclaimResourceScope {
+                    account_uuid: uuid::Uuid::now_v7(),
+                    actor_uuid: uuid::Uuid::now_v7(),
+                    session_uuid: uuid::Uuid::now_v7(),
+                    workspace_id: "official-cli-scoped-ledger-test".to_string(),
+                    access_space_uuid: uuid::Uuid::now_v7(),
+                },
+                _directory: directory,
+            }
+        }
+
+        fn unscoped_spawner(&self) -> LiveCliSpawner {
+            LiveCliSpawner::new(
+                Arc::new(self.ledger.clone()),
+                LiveCliSpawner::native_cli_registry(),
+            )
+        }
+
+        fn scoped_spawner(&self) -> LiveCliSpawner {
+            use crate::process_ledger::{ProductionSandboxKill, ScopedReclaim};
+
+            let registry = LiveCliSpawner::native_cli_registry();
+            let killer = Arc::new(ProductionSandboxKill::with_registry(
+                self.storage.clone(),
+                Arc::clone(&registry),
+            ));
+            let ledger = Arc::new(self.ledger.clone());
+            LiveCliSpawner::new(ledger.clone(), registry).with_reclaim(
+                Arc::new(ScopedReclaim::new(self.store.clone(), killer, ledger)),
+                self.scope.clone(),
+            )
+        }
+
+        /// One entry per stored row in the scope of the spawner; `None` is an open row.
+        async fn stop_reasons(&self) -> Vec<Option<String>> {
+            use surrealdb::types::SurrealValue;
+
+            #[derive(SurrealValue)]
+            struct ScopeBindings {
+                owner_account_id: String,
+                actor_principal_id: String,
+                authenticated_session_id: String,
+                access_space_id: String,
+                workspace_id: String,
+            }
+
+            let bindings = ScopeBindings {
+                owner_account_id: self.scope.account_uuid.to_string(),
+                actor_principal_id: self.scope.actor_uuid.to_string(),
+                authenticated_session_id: self.scope.session_uuid.to_string(),
+                access_space_id: self.scope.access_space_uuid.to_string(),
+                workspace_id: self.scope.workspace_id.clone(),
+            };
+            self.storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<Option<String>, _>(
+                                "SELECT VALUE stop_reason FROM kernel_process_lifecycle \
+                                 WHERE owner_account_id = $owner_account_id \
+                                 AND actor_principal_id = $actor_principal_id \
+                                 AND authenticated_session_id = $authenticated_session_id \
+                                 AND access_space_id = $access_space_id \
+                                 AND workspace_id = $workspace_id;",
+                                bindings,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the scoped rows")
+        }
+
+        async fn drain(self) {
+            use crate::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
+
+            let outcome =
+                drain_and_join_ledger_writer(&self.ledger, self.writer, Duration::from_secs(10))
+                    .await;
+            assert!(
+                matches!(outcome, LedgerDrainJoinOutcome::Flushed),
+                "got {outcome:?}"
+            );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn assert_refused_before_launch(error: &OfficialCliBridgeError) {
+        assert!(
+            matches!(error, OfficialCliBridgeError::LedgerPreflight { reason }
+                if reason.contains("all five non-empty ResourceScope fields")),
+            "got {error:?}"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn auth_status_child_leaves_scoped_start_and_stop_in_the_real_store() {
+        let fixture = ScopedLedgerFixture::open().await;
+        let fixture_cwd = tempfile::tempdir().expect("working directory");
+        let config = CliBridgeConfig {
+            cli_kind: CliKind::Other,
+            executable_path: test_utils_fixture_executable("cli-bridge-tree-fixture"),
+            args_template: vec!["{prompt}".to_string()],
+            output_format: CliOutputFormat::RawText,
+            env_vars: HashMap::new(),
+            working_dir: Some(fixture_cwd.path().to_path_buf()),
+            timeout_seconds: 10,
+        };
+        let mut invocation = test_invocation();
+        invocation.working_dir = Some(fixture_cwd.path().to_string_lossy().into_owned());
+        let auth_status = |spawner: LiveCliSpawner| {
+            spawner.pin_config(&config).expect("pin the fixture");
+            spawner.run_auxiliary_fixed_command(
+                &config,
+                &["review", "--model", "auth", "status"],
+                Duration::from_secs(10),
+                &invocation,
+                64 * 1024,
+            )
+        };
+
+        let refused = auth_status(fixture.unscoped_spawner())
+            .err()
+            .expect("a spawner without a scope must not start the child");
+        assert_refused_before_launch(&refused);
+        let mut output = auth_status(fixture.scoped_spawner()).expect("auth status runs");
+        assert!(output.success);
+        output.stdout.zeroize();
+
+        assert_eq!(
+            fixture.stop_reasons().await,
+            [Some("official_cli_auth_status_exit".to_string())],
+            "one stopped lifecycle in the spawner's scope"
+        );
+        fixture.drain().await;
+    }
+
+    /// The login terminal against the same store: no scope starts no terminal, a refusal
+    /// after the start ends the exact child and writes nothing, and a normal login leaves
+    /// its START and STOP.
+    #[cfg(target_os = "windows")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn login_terminal_leaves_scoped_start_and_stop_in_the_real_store() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        let fixture = ScopedLedgerFixture::open().await;
+        let (_temp, _executable, ready_path, lock_canary_path, lock_canary, config) =
+            foreground_failure_fixture("scoped-ledger");
+
+        let unscoped = fixture.unscoped_spawner();
+        unscoped.pin_config(&config).expect("pin the fixture");
+        let refused = unscoped
+            .launch_foreground_fixed_command_with_watcher(&config, FOREGROUND_SLEEP_ARGS, || {
+                panic!("the refusal comes before the watcher and the terminal")
+            })
+            .expect_err("a spawner without a scope must not start the terminal");
+        assert_refused_before_launch(&refused);
+        assert!(!ready_path.exists());
+
+        let scoped = fixture.scoped_spawner();
+        scoped.pin_config(&config).expect("pin the fixture");
+        let started_pid = Arc::new(AtomicU32::new(0));
+        let pid_slot = Arc::clone(&started_pid);
+        let refused = scoped
+            .launch_foreground_fixed_command_with_hooks(
+                &config,
+                FOREGROUND_SLEEP_ARGS,
+                vec![lock_canary],
+                spawn_foreground_watcher,
+                move |pid| {
+                    pid_slot.store(pid, Ordering::SeqCst);
+                    crate::sandbox::handshake_native::process_creation_time_100ns(pid)
+                        .map_err(|error| error.to_string())
+                },
+                |reservation, mut start| {
+                    start
+                        .metadata_jsonb
+                        .as_object_mut()
+                        .expect("metadata object")
+                        .remove("workspace_id");
+                    reservation.begin_with_durable_ack(start)
+                },
+                wait_start_durability_blocking,
+            )
+            .expect_err("the ledger refuses the START of the running child");
+        assert!(
+            matches!(&refused, OfficialCliBridgeError::LedgerRegistration { reason, .. }
+                if reason.contains("PROCESS_LEDGER_ROW_REFUSED")),
+            "got {refused:?}"
+        );
+        let pid = started_pid.load(Ordering::SeqCst);
+        assert_ne!(pid, 0);
+        assert!(!process_is_still_active(pid), "child {pid} survived the refusal");
+        std::fs::remove_file(&lock_canary_path).expect("the identity lock is released");
+        assert!(
+            fixture.stop_reasons().await.is_empty(),
+            "neither START nor STOP"
+        );
+
+        let login = scoped
+            .launch_foreground_fixed_command(&config, FOREGROUND_SLEEP_ARGS)
+            .expect("login terminal starts");
+        assert_eq!(fixture.stop_reasons().await, [None], "one open row");
+        login.cancel();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fixture.stop_reasons().await == [None] && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            fixture.stop_reasons().await,
+            [Some("official_cli_foreground_login_exit".to_string())]
+        );
+        drop(login);
+        fixture.drain().await;
     }
 
     #[cfg(target_os = "windows")]

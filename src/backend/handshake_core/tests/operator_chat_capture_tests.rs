@@ -28,8 +28,8 @@ use handshake_core::model_runtime::cloud::{
 use handshake_core::model_runtime::ModelId;
 use handshake_core::process_ledger::{
     drain_and_join_ledger_writer, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome,
-    LedgerEvent, NoopOverflowSink, ProcessLedgerError, ProcessLedgerStore, ReclaimResourceScope,
-    RowAdmissionCheck,
+    LedgerEvent, NoopOverflowSink, ProcessLedgerError, ProcessLedgerStore, ProductionSandboxKill,
+    ReclaimResourceScope, RowAdmissionCheck, ScopedReclaim,
 };
 use handshake_core::storage::surreal::{RowFilter, ScalarValue};
 use handshake_core::swarm_orchestration::model_lane::{
@@ -556,6 +556,89 @@ async fn operator_chat_cli_lane_runs_in_operator_selected_cwd() {
     process_ledger.close().await;
 
     let _ = std::fs::remove_dir_all(&selected);
+}
+
+/// A CLI model run over the unwrapped production store: the scope of its process row comes
+/// from the spawner, and without one no child is started.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn official_cli_model_run_writes_the_spawner_scope_to_the_real_store() {
+    let process_ledger = ProcessLedgerSurrealHarness::open().await;
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        process_ledger.store(),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let config = CliBridgeConfig {
+        cli_kind: CliKind::Other,
+        executable_path: env!("CARGO_BIN_EXE_cwd-probe").into(),
+        args_template: Vec::new(),
+        output_format: CliOutputFormat::RawText,
+        env_vars: std::collections::HashMap::new(),
+        working_dir: None,
+        timeout_seconds: 30,
+    };
+    let mut invocation = CliInvocationContext::new("OPERATOR_CHAT_TEST", "model");
+    invocation.requested_trust_class = Some(handshake_core::sandbox::TrustClass::Trusted);
+    invocation.requested_isolation_tier =
+        Some(handshake_core::sandbox::IsolationTier::Tier1Container);
+    invocation.requested_sandbox_capabilities = Some(BTreeSet::from([
+        handshake_core::sandbox::RequiredCapability::HighStdioThroughput,
+    ]));
+    invocation.requested_net_policy = Some(handshake_core::sandbox::NetPolicy::HostInherited);
+    invocation.requested_execution_policy_ref =
+        Some(handshake_core::sandbox::CLI_BRIDGE_REQUESTED_EXECUTION_POLICY_REF.to_string());
+
+    let unscoped = LiveCliSpawner::new(
+        Arc::new(ledger.clone()),
+        LiveCliSpawner::native_cli_registry(),
+    );
+    unscoped.pin_config(&config).expect("pin cwd-probe");
+    let refused = unscoped
+        .spawn(&config, &invocation, "model", "prompt")
+        .expect_err("a spawner without a scope must not start the child");
+    assert!(
+        matches!(&refused, OfficialCliBridgeError::LedgerPreflight { reason }
+            if reason.contains("all five non-empty ResourceScope fields")),
+        "got {refused:?}"
+    );
+
+    let registry = LiveCliSpawner::native_cli_registry();
+    let killer = Arc::new(ProductionSandboxKill::with_registry(
+        process_ledger.storage(),
+        Arc::clone(&registry),
+    ));
+    let scoped = LiveCliSpawner::new(Arc::new(ledger.clone()), registry).with_reclaim(
+        Arc::new(ScopedReclaim::new(
+            process_ledger.store(),
+            killer,
+            Arc::new(ledger.clone()),
+        )),
+        process_ledger.resource_scope().clone(),
+    );
+    scoped.pin_config(&config).expect("pin cwd-probe");
+    let receipt = scoped
+        .spawn(&config, &invocation, "model", "prompt")
+        .expect("the model run starts and ends");
+    assert_eq!(receipt.exit_code, Some(0));
+    drop(scoped);
+    drop(unscoped);
+
+    let outcome =
+        drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;
+    assert!(
+        matches!(outcome, LedgerDrainJoinOutcome::Flushed),
+        "got {outcome:?}"
+    );
+    // The harness reads by its exact scope, so a row with any other scope is not counted.
+    let rows = process_ledger.lifecycles().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].os_pid, receipt.pid.map(i64::from));
+    assert_eq!(
+        rows[0].stop_reason.as_deref(),
+        Some("official_cli_bridge_exit")
+    );
+    process_ledger.close().await;
 }
 
 struct LoopbackCliSpawner {

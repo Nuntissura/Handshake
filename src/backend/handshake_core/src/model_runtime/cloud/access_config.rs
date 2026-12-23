@@ -62,6 +62,8 @@ use zeroize::Zeroize;
 use super::official_cli_bridge::{
     CliBridgeConfig, CliInvocationContext, CliKind, InteractiveLoginTransport, LiveCliSpawner,
 };
+#[cfg(target_os = "windows")]
+use super::official_cli_bridge::OfficialCliBridgeError;
 use super::secrets_vault::{SecretsVault, SecretsVaultError};
 use crate::sandbox::{
     IsolationTier, NetPolicy, RequiredCapability, TrustClass,
@@ -332,6 +334,28 @@ impl ProductionCliBridgeAuthStatusProbe {
     }
 }
 
+/// The caller sees only a typed state. The log also names a process-ledger failure. Any
+/// other error can quote paths or provider output, so its text stays out of the log.
+#[cfg(target_os = "windows")]
+fn log_cli_launch_failure(
+    action: &'static str,
+    provider: CliBridgeProvider,
+    error: &OfficialCliBridgeError,
+) {
+    let cause = match error {
+        OfficialCliBridgeError::LedgerPreflight { .. }
+        | OfficialCliBridgeError::LedgerRegistration { .. } => error.to_string(),
+        _ => "not a process-ledger failure".to_string(),
+    };
+    tracing::warn!(
+        target: "handshake_core::model_access",
+        action,
+        provider = ?provider,
+        cause = %cause,
+        "official CLI command did not run"
+    );
+}
+
 impl CliBridgeAuthStatusProbe for ProductionCliBridgeAuthStatusProbe {
     fn auth_status(&self, provider: CliBridgeProvider) -> CliBridgeAuthStatus {
         #[cfg(not(target_os = "windows"))]
@@ -353,7 +377,8 @@ impl CliBridgeAuthStatusProbe for ProductionCliBridgeAuthStatusProbe {
             AUTH_STATUS_TIMEOUT,
             &auth_status_invocation(provider),
             AUTH_STATUS_OUTPUT_LIMIT,
-        ) else {
+        )
+        .inspect_err(|error| log_cli_launch_failure("auth status", provider, error)) else {
             return CliBridgeAuthStatus::Unavailable;
         };
         #[cfg(target_os = "windows")]
@@ -386,7 +411,10 @@ impl CliBridgeLoginLauncher for ProductionCliBridgeAuthStatusProbe {
                 .spawner
                 .launch_foreground_fixed_command(&target.config, provider.login_command().args)
                 .map(|pty| Arc::new(pty) as Arc<dyn InteractiveLoginTransport>)
-                .map_err(|_| CliBridgeLoginLaunchError::LaunchFailed)
+                .map_err(|error| {
+                    log_cli_launch_failure("login", provider, &error);
+                    CliBridgeLoginLaunchError::LaunchFailed
+                })
         }
     }
 }
