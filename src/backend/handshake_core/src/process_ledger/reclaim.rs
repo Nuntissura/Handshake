@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -3628,6 +3629,10 @@ fn spawn_managed_staleness_reclaim_task_internal(
 
         let mut interval = time::interval(config.scan_interval);
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut failures = LastingFailures::default();
+        let failure_key = |candidate: &StaleSessionProcessSet| {
+            format!("{} {:?}", candidate.session_id, candidate.resource_scope)
+        };
         loop {
             tokio::select! {
                 changed = shutdown_rx.changed() => {
@@ -3651,22 +3656,31 @@ fn spawn_managed_staleness_reclaim_task_internal(
                     let candidates = match stale_source.stale_session_process_sets(config.ttl).await {
                         Ok(candidates) => candidates,
                         Err(error) => {
-                            tracing::error!(error = %error, "process-ledger stale-session scan failed");
+                            if let Some(failure_count) = failures.note(None, &error.to_string()) {
+                                tracing::error!(failure_count, error = %error, "process-ledger stale-session scan failed");
+                            }
                             continue;
                         }
                     };
+                    failures.scanned(&candidates.iter().map(failure_key).collect::<Vec<_>>());
                     for candidate in candidates {
                         if *shutdown_rx.borrow() {
                             return;
                         }
-                        if let Err(error) = reconcile_and_reclaim_stale_session(
+                        let key = failure_key(&candidate);
+                        match reconcile_and_reclaim_stale_session(
                             reclaim.as_ref(),
                             stale_source.as_ref(),
                             &candidate,
                         )
                         .await
                         {
-                            tracing::error!(error = %error, "process-ledger stale-session reclaim failed");
+                            Ok(()) => failures.succeeded(&key),
+                            Err(error) => {
+                                if let Some(failure_count) = failures.note(Some(&key), &error.to_string()) {
+                                    tracing::error!(session_id = %candidate.session_id, failure_count, error = %error, "process-ledger stale-session reclaim failed");
+                                }
+                            }
                         }
                     }
                 }
@@ -3708,6 +3722,35 @@ impl Drop for ManagedStalenessReclaimTaskInner {
     }
 }
 
+/// The failures of the staleness passes that still last, by session; `None` is the scan itself.
+#[derive(Default)]
+struct LastingFailures(HashMap<Option<String>, (String, u64)>);
+
+impl LastingFailures {
+    /// Counts one failure. `Some(count)` when it must be logged: a new or changed error at once,
+    /// the same error again only at every power-of-two repetition.
+    fn note(&mut self, session_id: Option<&str>, error: &str) -> Option<u64> {
+        let (known, count) = self.0.entry(session_id.map(str::to_owned)).or_default();
+        if known != error {
+            *known = error.to_owned();
+            *count = 0;
+        }
+        *count += 1;
+        count.is_power_of_two().then_some(*count)
+    }
+
+    /// The scan answered: its own failure is over, and so are those of sessions it no longer names.
+    fn scanned(&mut self, session_ids: &[String]) {
+        self.0.retain(|session_id, _| {
+            session_id.as_ref().is_some_and(|session_id| session_ids.contains(session_id))
+        });
+    }
+
+    fn succeeded(&mut self, session_id: &str) {
+        self.0.remove(&Some(session_id.to_owned()));
+    }
+}
+
 pub fn spawn_staleness_reclaim_task(
     reclaim: Arc<Reclaim>,
     stale_source: Arc<dyn StaleSessionSource>,
@@ -3717,18 +3760,27 @@ pub fn spawn_staleness_reclaim_task(
     tokio::spawn(async move {
         let mut interval = time::interval(config.scan_interval);
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut failures = LastingFailures::default();
         loop {
             interval.tick().await;
             let session_ids = match stale_source.stale_sessions(config.ttl).await {
                 Ok(session_ids) => session_ids,
                 Err(error) => {
-                    tracing::error!(error = %error, "process-ledger stale-session scan failed");
+                    if let Some(failure_count) = failures.note(None, &error.to_string()) {
+                        tracing::error!(failure_count, error = %error, "process-ledger stale-session scan failed");
+                    }
                     continue;
                 }
             };
+            failures.scanned(&session_ids);
             for session_id in session_ids {
-                if let Err(error) = reclaim.run(&session_id, ReclaimTrigger::Stale).await {
-                    tracing::error!(session_id, error = %error, "process-ledger stale-session reclaim failed");
+                match reclaim.run(&session_id, ReclaimTrigger::Stale).await {
+                    Ok(_) => failures.succeeded(&session_id),
+                    Err(error) => {
+                        if let Some(failure_count) = failures.note(Some(&session_id), &error.to_string()) {
+                            tracing::error!(session_id, failure_count, error = %error, "process-ledger stale-session reclaim failed");
+                        }
+                    }
                 }
             }
         }
@@ -3792,6 +3844,24 @@ impl ReclaimResourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mt172_a_lasting_staleness_failure_is_logged_at_first_when_it_changes_and_at_powers_of_two() {
+        let mut failures = LastingFailures::default();
+        let logged: Vec<_> = (0..9).filter_map(|_| failures.note(None, "store closed")).collect();
+        assert_eq!(logged, [1, 2, 4, 8]);
+        assert_eq!(failures.note(None, "other cause"), Some(1), "a changed error is new");
+        assert_eq!(failures.note(Some("session-a"), "refused"), Some(1), "each session counts alone");
+        assert_eq!(failures.note(Some("session-b"), "refused"), Some(1));
+
+        failures.scanned(&["session-a".to_owned()]);
+        assert_eq!(failures.0.len(), 1, "only the failure of the named session lasts");
+        assert_eq!(failures.note(Some("session-a"), "refused"), Some(2));
+        assert_eq!(failures.note(Some("session-a"), "refused"), None);
+        failures.succeeded("session-a");
+        assert_eq!(failures.note(Some("session-a"), "refused"), Some(1), "after a success it is new");
+        assert_eq!(failures.note(None, "other cause"), Some(1), "after a good scan it is new");
+    }
 
     /// WP-1 contract slice S5: an unknown state is an error of the query, never a kill that succeeded.
     #[test]

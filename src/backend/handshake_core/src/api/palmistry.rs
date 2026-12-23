@@ -1557,7 +1557,16 @@ async fn launch_validated(
         // The store may have kept the verifier although it answered with an error.
         state.unready_watchers().insert(process_uuid);
         lifecycle.leave_open_for_reconciliation();
-        let _ = launch_attempt.terminate_and_wait();
+        if let Err(end_error) = launch_attempt.terminate_and_wait() {
+            tracing::warn!(
+                session_id = %request.session_id,
+                launch_nonce = %request.launch_nonce,
+                %process_uuid,
+                watcher_pid = os_pid,
+                error = %end_error,
+                "the verifier of a Palmistry watcher was not registered and the end of the watcher is not proven"
+            );
+        }
         return Err(PalmistryLaunchError::unavailable(format!(
             "cannot durably register Palmistry public verifier: {error}"
         )));
