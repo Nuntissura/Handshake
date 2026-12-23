@@ -358,7 +358,8 @@ async fn seed_cloud_launch_authority(
             approved_by_ref: "operator://mt003/approval".into(),
             approved_at_utc: "2026-07-19T00:00:10Z".into(),
             valid_from_utc: "2026-01-01T00:00:00Z".into(),
-            valid_until_utc: "2027-01-01T00:00:00Z".into(),
+            // As long as a consent of the operator chat. A fixed date would end one day.
+            valid_until_utc: (chrono::Utc::now() + chrono::Duration::hours(12)).to_rfc3339(),
             revoked_at_utc: None,
             revocation_ref: None,
             revocation_input_hash: None,
