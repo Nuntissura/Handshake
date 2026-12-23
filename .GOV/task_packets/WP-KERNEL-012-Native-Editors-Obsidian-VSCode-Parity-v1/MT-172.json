@@ -53891,5 +53891,56 @@
       "146b-v2 comment only",
       "161 also corrects wording of 152c-v2 and embedded_ledger.rs"
     ]
+  },
+  "host_lead_20261223_patch_158_and_sheet_159": {
+    "recorded_at_utc": "2026-12-23T07:16:51.279073+00:00",
+    "author": "aae5c5a0251ecda21",
+    "basis": "source reading only",
+    "158": {
+      "sha256": "627aa5749b118af5dc835d0e981eca2be851467891664a673ad1eaa4c9ec6296",
+      "what": "nine of the ten faults, forward of begin_shutdown, lock entry",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "a7712e22ec5e7484e"
+      ],
+      "state": "not reviewed; does not compile alone, fault 4 follows as 158b"
+    },
+    "159": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/159-desktop-app-start-of-a-model-design-1.txt",
+      "sha256": "1e84148bd3444fd79eb741cc79553ad869d588454107327911f13b941e8821b4",
+      "read_by_host_lead": true
+    },
+    "path_exception": [
+      "app/src-tauri/Cargo.lock",
+      "app/src-tauri/src/commands/cloud_lane.rs",
+      "app/src-tauri/src/commands/model_runtime.rs",
+      "app/src-tauri/src/commands/swarm_runtime.rs",
+      "app/src-tauri/src/commands/terminal.rs"
+    ],
+    "only_for": "faults 1 to 10, forward of begin_shutdown, 158b",
+    "ordered": {
+      "158b": "fault 4",
+      "163": "core test: a cloud start without a provider is refused (check 32)"
+    }
+  },
+  "host_lead_20261223_desktop_app_start_needs_operator": {
+    "recorded_at_utc": "2026-12-23T07:16:51.279073+00:00",
+    "question": "the start of a model in the old desktop app, ended by 6f67873b: stay off with a clear message, or rebuild with a real sign-in",
+    "recommendation": "stay off; no check of WP-KERNEL-017 found that needs a start there, only that the app builds; WP-KERNEL-018 retires the app",
+    "cost_of_recommendation": "scheduled starts, starts from a file path and pair starts exist nowhere else until the native app has them",
+    "why_operator": "source map: native equivalent or Operator decision required",
+    "limit": "the contracts of WP-KERNEL-017 were searched by pattern, not read in full",
+    "state": "OPEN, blocks until answered; asked in chat"
+  },
+  "host_lead_20261223_patch_146b_v2": {
+    "recorded_at_utc": "2026-12-23T07:16:51.279073+00:00",
+    "sha256": "53bb925feba573a1fcbd5cda99710bee11db2913d38eb81ac6950474964e7d7b",
+    "difference_to_146b": "two comment lines, compared by the host lead; both verdicts carry over",
+    "replay": {
+      "146b-v2": "580dbbfc36934687c8ace7171b2da10187f24e71",
+      "157": "094dea2905e2a156b5a2f76d50767bdf824fd48e",
+      "160": "bfa87a6cae198d9baec90784b01a82ad86da027f",
+      "restore_check": "EQUAL"
+    }
   }
 }
