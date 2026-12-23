@@ -3273,6 +3273,56 @@ mod cross_account_append {
             Ok((rows, events))
         }
 
+        /// Asks the mounted navigation route for `run_id` with the login and the workspace of `session`. The running
+        /// program has the workspace of the owner activated, so the route is served here with the scope of `session`.
+        async fn navigate(&self, state: &handshake_core::AppState, session: &Session, run_id: &str)
+            -> CaseResult<(reqwest::StatusCode, Value)> {
+            let scope = ExactResourceScopeAttribution::try_from_resource_scope(&session.scope()?).map_err(|e| e.to_string())?;
+            let scope = handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(scope)
+                .map_err(|e| e.to_string())?;
+            let app = handshake_core::api::model_lane_navigation::routes(state.clone())
+                .layer(axum::Extension(scope))
+                .layer(axum::Extension(state.surreal.resource_access_lifecycle()));
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.map_err(|e| e.to_string())?;
+            let address = listener.local_addr().map_err(|e| e.to_string())?;
+            let server = tokio::spawn(async move { axum::serve(listener, app).await });
+            let answer = async {
+                let response = reqwest::Client::new()
+                    .get(format!("http://{address}/swarm/model-lanes/navigation/runs/{run_id}"))
+                    .header("x-hsk-channel-binding-token", self.channel.as_str())
+                    .header("x-hsk-session-token", session.token.as_str())
+                    .timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
+                let status = response.status();
+                Ok::<_, String>((status, response.json::<Value>().await.map_err(|e| e.to_string())?))
+            }.await;
+            server.abort();
+            let _ = server.await;
+            answer
+        }
+
+        /// The Member holds `fs.write` and the navigation right on its own workspace, but no `fs.read`. It finds its own
+        /// run. The owner of the store gets the same answer for that run as for one that nobody stored.
+        async fn navigation_case(&self, state: &handshake_core::AppState, owner: &Session, member: &Session, run_id: &str)
+            -> CaseResult<()> {
+            let scope = ExactResourceScopeAttribution::try_from_resource_scope(&member.scope()?).map_err(|e| e.to_string())?;
+            require(AuthenticatedModelLaneTestOperation::authorize(state.surreal.clone(),
+                member.authorization(&self.channel, ResourceAction::Read), scope).await.is_err(),
+                "the enrolled Member holds fs.read, so this case proves nothing")?;
+            let (status, own) = self.navigate(state, member, run_id).await?;
+            if status != reqwest::StatusCode::OK || own["run"]["run_id"] != run_id {
+                return Err(format!("the Member does not find its own run: {status} {own}"));
+            }
+            let never_stored = self.navigate(state, member, "run-mt004-never-stored").await?;
+            require(never_stored.0 == reqwest::StatusCode::NOT_FOUND, "a run that nobody stored is not absent")?;
+            let foreign = self.navigate(state, owner, run_id).await?;
+            require(!foreign.1.to_string().contains(field(&member.identity, "account_id")?),
+                "the answer to the owner names the Member account")?;
+            if foreign != never_stored {
+                return Err(format!("the run of the Member does not look absent to the owner: {} {}", foreign.0, foreign.1));
+            }
+            Ok(())
+        }
+
         async fn append_case(&self, state: &handshake_core::AppState, owner: &Session, member: &Session)
             -> CaseResult<()> {
             let foreign_owner = field(&member.identity, "account_id")?;
@@ -3297,6 +3347,7 @@ mod cross_account_append {
                 ("context_artifact".into(), artifact.artifact_binding_id.clone()),
             ]);
             let before = self.observe_member_state(state, member, &expected_sources).await?;
+            self.navigation_case(state, owner, member, &run.run_id).await?;
             let store = ModelLaneStore::new_scoped_with_lifecycle(state.surreal.clone(), owner_scope.clone(),
                 state.surreal.resource_access_lifecycle());
             let create_a = AuthenticatedModelLaneTestOperation::authorize(state.surreal.clone(),
