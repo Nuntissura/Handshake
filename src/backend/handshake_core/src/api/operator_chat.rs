@@ -330,36 +330,68 @@ async fn scoped_enumerate_models(
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     let store = operator_chat_store(&state)?;
-    let registry = crate::storage::surreal::SurrealModelRegistryStore::new(
+    let profiles = crate::storage::surreal::SurrealModelRegistryStore::new(
         store.surreal_storage().clone(),
-    ).list_engine_profiles(scope.exact()).await.map_err(|_| (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"error": "engine_profile_registry_unavailable"})),
-    ))?;
+    ).list_engine_profiles(scope.exact()).await;
     let mut inventory = enumerate_inventory(&state).await;
-    inventory.active_engine_profile = registry.active.clone();
-    inventory.local.clear();
+    add_engine_profiles(&mut inventory, state.catalog.as_deref(), profiles);
+    Ok(Json(json!(inventory)))
+}
+
+/// Puts the engine profiles in front of the loaded models. A model without a profile stays in the
+/// list: a routing stage can run it, only a chat cannot. A profile that cannot be read is a note.
+fn add_engine_profiles(
+    inventory: &mut OperatorChatModelInventory,
+    catalog: Option<&ModelCatalog>,
+    profiles: Result<
+        crate::model_runtime::EngineProfileRegistryV1,
+        crate::model_runtime::EngineProfileError,
+    >,
+) {
+    let registry = match profiles {
+        Ok(registry) => registry,
+        Err(error) => {
+            tracing::warn!(target: "handshake_core", %error, "model list without engine profiles");
+            inventory.notes.push("engine_profiles_unavailable");
+            return;
+        }
+    };
+    inventory.active_engine_profile = registry.active;
+    let mut rows = Vec::new();
+    let mut profiled = BTreeSet::new();
     for definition in registry.profiles.iter().filter(|definition| !definition.tombstoned) {
-        let snapshot = definition.head().map_err(|_| (
-            StatusCode::CONFLICT, Json(json!({"error": "engine_profile_registry_integrity"})),
-        ))?;
+        let Ok(snapshot) = definition.head() else {
+            tracing::warn!(target: "handshake_core", "model list leaves out a damaged engine profile");
+            if !inventory.notes.contains(&"engine_profile_damaged") {
+                inventory.notes.push("engine_profile_damaged");
+            }
+            continue;
+        };
         let runtime_binding = match snapshot.profile.engine {
             handshake_dexterity::Engine::GenieXQairt => "genie_x_qairt",
             handshake_dexterity::Engine::GenieXLlamaCpp => "genie_x_llama_cpp",
         };
-        inventory.local.push(OperatorChatModelRow {
+        let entry = catalog
+            .and_then(|catalog| catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256))
+            .filter(|entry| entry.runtime_binding == "genie_x");
+        rows.push(OperatorChatModelRow {
             model_id: snapshot.profile.model.id.clone(),
             display_name: snapshot.profile.preset.name.clone(),
             runtime_binding: runtime_binding.to_string(),
-            ready: state.catalog.as_ref()
-                .and_then(|catalog| catalog.entry_for_stable_anchor(&snapshot.profile.model.content_sha256))
-                .is_some_and(|entry| entry.ready && entry.default_selectable
-                    && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion
-                    && entry.runtime_binding == "genie_x"),
+            ready: entry.as_ref().is_some_and(|entry| entry.ready && entry.default_selectable
+                && entry.runtime_role == crate::model_runtime::registry::ModelRuntimeRole::Completion),
             engine_profile: Some(snapshot.clone()),
+            chat_requires_engine_profile: false,
         });
+        profiled.extend(entry.map(|entry| entry.model_id));
     }
-    Ok(Json(json!(inventory)))
+    inventory.local.retain(|row| !profiled.contains(&row.model_id));
+    for row in &mut inventory.local {
+        // GenieX runs nothing without a profile, in a routing stage either.
+        row.ready &= row.runtime_binding != "genie_x";
+    }
+    rows.append(&mut inventory.local);
+    inventory.local = rows;
 }
 
 async fn scoped_execute_routing_lifecycle(
@@ -838,6 +870,7 @@ async fn enumerate_inventory(state: &OperatorChatState) -> OperatorChatModelInve
             runtime_binding: entry.runtime_binding,
             ready: entry.ready,
             engine_profile: None,
+            chat_requires_engine_profile: true,
         })
         .collect();
     let cloud = enumerate_cloud_access(state.cloud_registry.as_ref());
@@ -946,6 +979,7 @@ async fn enumerate_inventory(state: &OperatorChatState) -> OperatorChatModelInve
             status: "available".to_string(),
         }],
         excluded: cloud.excluded.into_iter().map(|s| s.to_string()).collect(),
+        notes: Vec::new(),
     }
 }
 
@@ -1247,6 +1281,7 @@ async fn launch_session_for_scope(
                 launch_inventory.local.push(OperatorChatModelRow {
                     model_id: snapshot.profile.model.id.clone(), display_name: entry.display_name,
                     runtime_binding: "genie_x".into(), ready: true, engine_profile: Some(snapshot.clone()),
+                    chat_requires_engine_profile: false,
                 });
             }
         }
@@ -1484,6 +1519,7 @@ mod client_safety_tests {
                 runtime_binding: "embedded".to_owned(),
                 ready: true,
                 engine_profile: None,
+                chat_requires_engine_profile: true,
             }],
             cloud_byok: vec![OperatorChatCloudRow {
                 provider: "anthropic".to_owned(),
@@ -1504,7 +1540,93 @@ mod client_safety_tests {
                 status: "available".to_owned(),
             }],
             excluded: vec!["gemini".to_owned()],
+            notes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn model_list_keeps_models_without_a_profile_and_notes_what_it_leaves_out() {
+        use crate::model_runtime::registry::{BaseModelTag, OperatorId, RuntimeBinding};
+        use crate::model_runtime::{
+            EngineProfileDefinitionV1, EngineProfileError, EngineProfileRegistryV1,
+            EngineProfileSnapshotV1, ModelCapabilities, ModelId, ModelRegistration, ModelRegistry,
+            ProviderKind,
+        };
+        let mut models = ModelRegistry::default();
+        let mut add = |byte: u8, runtime_binding: RuntimeBinding| {
+            let model_id = ModelId::new_v7();
+            models.register(ModelRegistration {
+                model_id,
+                artifact_path: format!("model-{byte}.gguf").into(),
+                sha256: [byte; 32],
+                runtime_binding,
+                declared_capabilities: ModelCapabilities::default(),
+                base_model_tag: BaseModelTag::new(format!("model-{byte}")),
+                registered_at_utc: chrono::Utc::now(),
+                registered_by: OperatorId::new("operator"),
+                provider: ProviderKind::Local,
+            }).expect("register");
+            models.mark_loaded(model_id).expect("load");
+            model_id.to_string()
+        };
+        let candle = add(0x11, RuntimeBinding::Candle);
+        let with_profile = add(0x22, RuntimeBinding::GenieX);
+        let without_profile = add(0x33, RuntimeBinding::GenieX);
+        let catalog = ModelCatalog::from_registry(Arc::new(models));
+        let loaded = || {
+            let mut inventory = inventory();
+            inventory.local = catalog.list().into_iter().map(|entry| OperatorChatModelRow {
+                model_id: entry.model_id,
+                display_name: entry.display_name,
+                runtime_binding: entry.runtime_binding,
+                ready: entry.ready,
+                engine_profile: None,
+                chat_requires_engine_profile: true,
+            }).collect();
+            inventory
+        };
+        let state = |inventory: &OperatorChatModelInventory| -> BTreeMap<String, (bool, bool)> {
+            inventory.local.iter()
+                .map(|row| (row.model_id.clone(), (row.ready, row.chat_requires_engine_profile)))
+                .collect()
+        };
+        let snapshot = EngineProfileSnapshotV1::new(handshake_dexterity::EngineProfile {
+            id: "listed".into(), revision: 1,
+            model: handshake_dexterity::Model {
+                id: "profile-model".into(), format: handshake_dexterity::ModelFormat::GgufQ4_0,
+                content_sha256: "22".repeat(32), compiled_context: None,
+            },
+            engine: handshake_dexterity::Engine::GenieXLlamaCpp, device: handshake_dexterity::Device::Cpu,
+            preset: handshake_dexterity::Preset {
+                name: "listed".into(), context_limit: 2048, max_tokens: 128,
+                sampling: handshake_dexterity::Sampling::LlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05 },
+            },
+        }).expect("engine profile");
+        let definition = |id: &str, revisions: Vec<EngineProfileSnapshotV1>| EngineProfileDefinitionV1 {
+            profile_id: id.to_owned(), revisions, head_generation: 1, tombstoned: false,
+        };
+        let registry = EngineProfileRegistryV1 {
+            profiles: vec![definition("damaged", Vec::new()), definition("listed", vec![snapshot])],
+            ..Default::default()
+        };
+
+        let mut listed = loaded();
+        add_engine_profiles(&mut listed, Some(&catalog), Ok(registry));
+        assert_eq!(state(&listed), BTreeMap::from([
+            ("profile-model".to_owned(), (true, false)),
+            (candle.clone(), (true, true)),
+            (without_profile.clone(), (false, true)),
+        ]));
+        assert_eq!(listed.notes, ["engine_profile_damaged"]);
+
+        let mut unread = loaded();
+        add_engine_profiles(&mut unread, Some(&catalog), Err(EngineProfileError::StorageUnavailable));
+        assert_eq!(state(&unread), BTreeMap::from([
+            (candle, (true, true)), (with_profile, (true, true)), (without_profile, (true, true)),
+        ]));
+        assert_eq!(unread.notes, ["engine_profiles_unavailable"]);
+        assert_eq!(unread.cloud_byok.len(), 1, "the cloud models stay listed");
+        assert_eq!(unread.cloud_cli_bridge.len(), 1, "the command-line models stay listed");
     }
 
     #[test]

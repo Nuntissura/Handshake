@@ -2399,6 +2399,23 @@ pub(crate) async fn authenticated_session_credentials(
     authenticated_session_credentials_bootstrap(&AccountBootstrapState::from(state), headers).await
 }
 
+/// The login itself was refused. Every other refusal of the store's sign-in is a fault: a
+/// retryable error of the engine arrives there as "not allowed" too.
+pub(crate) fn is_login_refusal(error: &surrealdb::Error) -> bool {
+    use surrealdb::types::{AuthError, NotAllowedError};
+    matches!(
+        error.not_allowed_details(),
+        Some(NotAllowedError::Auth(
+            AuthError::TokenExpired
+                | AuthError::SessionExpired
+                | AuthError::InvalidAuth
+                | AuthError::MissingUserOrPass
+                | AuthError::InvalidPass
+                | AuthError::NotAllowed { .. }
+        ))
+    )
+}
+
 pub(crate) async fn authenticated_session_bootstrap(
     state: &AccountBootstrapState,
     headers: &HeaderMap,

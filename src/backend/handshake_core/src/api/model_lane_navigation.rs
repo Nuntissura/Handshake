@@ -124,14 +124,9 @@ pub(crate) async fn resolve_navigation_authorization(
             | crate::storage::surreal::SurrealStorageError::ResourceAuthorityUnavailable) => return Err(unavailable()),
         Err(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired) =>
             return Err(crate::api::authority::constant_denial()),
-        Err(crate::storage::surreal::SurrealStorageError::Database(error)) if matches!(
-            error.not_allowed_details(),
-            Some(surrealdb::types::NotAllowedError::Auth(
-                surrealdb::types::AuthError::TokenExpired | surrealdb::types::AuthError::SessionExpired
-                | surrealdb::types::AuthError::InvalidAuth | surrealdb::types::AuthError::MissingUserOrPass
-                | surrealdb::types::AuthError::InvalidPass | surrealdb::types::AuthError::NotAllowed { .. }
-            ))
-        ) => return Err(crate::api::authority::constant_denial()),
+        Err(crate::storage::surreal::SurrealStorageError::Database(error))
+            if crate::api::authority::is_login_refusal(&error) =>
+            return Err(crate::api::authority::constant_denial()),
         Err(error) => return Err(model_lane_api_error(ModelLaneError::Surreal(error))),
     };
     let eligible: Vec<_> = rows.iter().map(|grant| (grant.grant_id.clone(), grant.grant_version, grant.policy_version)).collect();

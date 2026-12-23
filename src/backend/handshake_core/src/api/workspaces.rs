@@ -525,6 +525,20 @@ async fn record_silent_edit_diagnostic(
     }
 }
 
+/// The job an AI names has to exist and to belong to the workflow it names. An unknown job and one
+/// of another workflow get the same refusal; every other fault of the store keeps its own answer.
+async fn require_ai_job(
+    storage: &dyn crate::storage::Database,
+    job_id: Uuid,
+    workflow_id: Uuid,
+) -> Result<(), StorageError> {
+    match storage.get_ai_job(&job_id.to_string()).await {
+        Ok(job) if job.workflow_run_id == Some(workflow_id) => Ok(()),
+        Ok(_) | Err(StorageError::NotFound(_)) => Err(StorageError::Guard("HSK-403-SILENT-EDIT")),
+        Err(error) => Err(error),
+    }
+}
+
 async fn write_context_from_headers(
     state: &AppState,
     headers: &HeaderMap,
@@ -546,19 +560,7 @@ async fn write_context_from_headers(
                 }
             };
 
-            let job = state.storage.get_ai_job(&job_id.to_string()).await;
-            match job {
-                Ok(job) => {
-                    if job.workflow_run_id != Some(workflow_id) {
-                        return Err(StorageError::Guard("HSK-403-SILENT-EDIT"));
-                    }
-                }
-                Err(StorageError::NotFound(_)) => {
-                    return Err(StorageError::Guard("HSK-403-SILENT-EDIT"));
-                }
-                Err(err) => return Err(err),
-            }
-
+            require_ai_job(state.storage.as_ref(), job_id, workflow_id).await?;
             Ok(WriteContext::ai(actor_id, Some(job_id), Some(workflow_id)))
         }
     }
@@ -656,7 +658,7 @@ fn workspace_store_cause(
             SurrealStorageError::Database(error)
             | SurrealStorageError::TransactionCommit(error)
             | SurrealStorageError::TransactionCancel(error) => (
-                error.is_thrown() || error.is_not_allowed(),
+                error.is_thrown() || super::authority::is_login_refusal(error),
                 error.kind_str(),
             ),
             SurrealStorageError::TransactionAuthorityRequired => (true, "authority_required"),
@@ -676,6 +678,11 @@ fn workspace_store_cause(
     }
 }
 
+fn is_not_found(error: &crate::storage::surreal::resource_authority::ResourceAuthorityError) -> bool {
+    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+    matches!(error, ResourceAuthorityError::Storage(SurrealStorageError::Database(error)) if error.is_not_found())
+}
+
 /// Answer for a caller whose login is proven: a refusal stays the constant denial, a fault of the
 /// store is a 500. The native app ends its login on a 403, so a fault must not look like one.
 fn workspace_store_error(
@@ -692,6 +699,48 @@ fn workspace_store_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(ErrorResponse { error: "db_error" }),
     )
+}
+
+/// The context of a creation marked as made by an AI. Every other mark, an unknown one included,
+/// has none and is accepted as before.
+fn ai_creation_context(headers: &HeaderMap) -> Option<WriteContext> {
+    let ai = parse_actor_kind(header_str(headers, HSK_HEADER_ACTOR_KIND))
+        .is_ok_and(|kind| kind == WriteActorKind::Ai);
+    ai.then(|| {
+        WriteContext::ai(
+            header_str(headers, HSK_HEADER_ACTOR_ID).map(ToOwned::to_owned),
+            parse_uuid(header_str(headers, HSK_HEADER_JOB_ID)),
+            parse_uuid(header_str(headers, HSK_HEADER_WORKFLOW_ID)),
+        )
+    })
+}
+
+/// A creation by an AI has to name its job and its workflow. The job is read as the record user of
+/// the proven login, never as the system: the store then shows only jobs of workspaces which this
+/// login may read, so a job of anybody else is answered like an unknown one.
+async fn require_ai_creation_job(
+    state: &crate::AccountBootstrapState,
+    credentials: &crate::api::authority::AuthenticatedLocalSession,
+    context: &WriteContext,
+) -> Result<(), StorageError> {
+    use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+    let (Some(job_id), Some(workflow_id)) = (context.job_id, context.workflow_id) else {
+        return Err(StorageError::Guard("HSK-403-SILENT-EDIT"));
+    };
+    let scope = RecordUserScope {
+        grant_id: None,
+        workspace_id: None,
+        resource_id: credentials.context.identity.account_id.clone(),
+        session_id: credentials.context.session_id.clone(),
+        session_token: credentials.session_token.clone(),
+        channel_binding_hash: Some(credentials.channel_binding_hash.clone()),
+        capability_id: "fs.read".to_owned(),
+        action: ResourceAction::Read,
+    };
+    state
+        .surreal
+        .with_record_user_scope(scope, require_ai_job(state.storage.as_ref(), job_id, workflow_id))
+        .await
 }
 
 #[derive(Deserialize)]
@@ -719,12 +768,19 @@ async fn create_workspace<T: Into<CreationObject<WorkspaceCreationInput>> + Send
     headers: HeaderMap,
     Json(payload): Json<T>,
 ) -> Result<(StatusCode, Json<WorkspaceResponse>), (StatusCode, Json<ErrorResponse>)> {
-    create_workspace_bootstrap(
+    let created = create_workspace_bootstrap(
         State(crate::AccountBootstrapState::from(&state)),
-        headers,
+        headers.clone(),
         Json(payload.into()),
     )
-    .await
+    .await;
+    // Only this route has the store of the diagnostics; the account route can only log.
+    if matches!(&created, Err((_, Json(body))) if body.error == "HSK-403-SILENT-EDIT") {
+        let context = ai_creation_context(&headers);
+        let refusal = StorageError::Guard("HSK-403-SILENT-EDIT");
+        record_silent_edit_diagnostic(&state, &headers, None, context.as_ref(), &refusal, "/workspaces").await;
+    }
+    created
 }
 
 async fn create_workspace_bootstrap(
@@ -755,6 +811,19 @@ async fn create_workspace_bootstrap(
         elapsed_ms = started.elapsed().as_millis(),
         "workspace create session authentication completed"
     );
+    if let Some(context) = ai_creation_context(&headers) {
+        if let Err(error) = require_ai_creation_job(&state, &credentials, &context).await {
+            if is_silent_edit(&error) {
+                tracing::warn!(target: "handshake_core", route = "/workspaces", code = "HSK-403-SILENT-EDIT",
+                    "workspace creation by an AI without a valid job and workflow refused");
+            }
+            return Err(map_storage_error(error));
+        }
+    }
+    // The ordinary creation stores a name of blanks; the one with diagnostics refuses it as a denial.
+    if payload.name.is_empty() || (payload.diagnostics_read.is_some() && payload.name.trim().is_empty()) {
+        return Err(bad_request_error());
+    }
     let workspace = if let Some(request_id) = payload.diagnostics_read {
         state
             .surreal
@@ -837,11 +906,20 @@ async fn list_workspaces_bootstrap(
         .get("x-hsk-session-token")
         .and_then(|value| value.to_str().ok())
         .ok_or_else(protected_workspace_denial)?;
-    let rows = state
-        .surreal
-        .list_account_workspaces(token, &channel.binding_hash)
-        .await
-        .map_err(|error| workspace_store_error("list", &error))?;
+    let rows = match state.surreal.list_account_workspaces(token, &channel.binding_hash).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            // A login that ended after the check above is "not found" at the store's sign-in, and so
+            // is a missing table. Only a second look at the login tells them apart.
+            if is_not_found(&error) {
+                let login = state.surreal.authenticate_local_session(token, &channel.binding_hash).await;
+                if login.is_err_and(|error| is_not_found(&error) || workspace_store_cause(&error).0) {
+                    return Err(protected_workspace_denial());
+                }
+            }
+            return Err(workspace_store_error("list", &error));
+        }
+    };
     Ok(Json(
         rows.into_iter()
             .map(|row| WorkspaceResponse {
@@ -2619,6 +2697,15 @@ pub(crate) mod tests {
                 .into(),
                 refused,
             ),
+            (
+                // How a retryable engine error arrives at the sign-in.
+                Storage::Database(surrealdb::Error::not_allowed(
+                    text(),
+                    NotAllowedError::Auth(AuthError::UnexpectedAuth),
+                ))
+                .into(),
+                fault,
+            ),
             (Storage::TransactionAuthorityRequired.into(), refused),
             (
                 Storage::TransactionSettlementPending {
@@ -2695,6 +2782,128 @@ pub(crate) mod tests {
             (status, body.error),
             (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE")
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_creation_refuses_a_silent_ai_and_an_empty_name(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "workspace-silent-create").await?;
+        let create = |marks: &[(&'static str, String)], name: &str| {
+            let mut headers = headers.clone();
+            for (header, value) in marks {
+                headers.insert(*header, value.parse().expect("header value"));
+            }
+            let request = CreateWorkspaceRequest { name: name.to_owned() };
+            create_workspace(State(state.clone()), headers, Json(request))
+        };
+        let kind = |value: &str| (HSK_HEADER_ACTOR_KIND, value.to_owned());
+        let id = |header: &'static str| (header, Uuid::now_v7().to_string());
+        let silent = (StatusCode::FORBIDDEN, "HSK-403-SILENT-EDIT");
+        for marks in [
+            vec![kind("AI")],
+            vec![kind("ai"), id(HSK_HEADER_JOB_ID)],
+            vec![kind("AI"), id(HSK_HEADER_WORKFLOW_ID)],
+            vec![kind("AI"), id(HSK_HEADER_WORKFLOW_ID), (HSK_HEADER_JOB_ID, "job-1".to_owned())],
+        ] {
+            let (status, Json(body)) = create(&marks, "silent").await.err().ok_or("a silent AI was accepted")?;
+            assert_eq!((status, body.error), silent, "{marks:?}");
+        }
+        let diagnostics = state.diagnostics.list_diagnostics(DiagFilter::default()).await?;
+        assert!(diagnostics.iter().any(|row| row.code.as_deref() == Some("HSK-403-SILENT-EDIT")
+            && row.tags.as_ref().is_some_and(|tags| {
+                ["silent_edit:missing_context", "route:/workspaces"]
+                    .iter()
+                    .all(|expected| tags.iter().any(|tag| tag == expected))
+            })));
+
+        let (status, Json(body)) = create(&[], "").await.err().ok_or("an empty name was accepted")?;
+        assert_eq!((status, body.error), (StatusCode::BAD_REQUEST, "bad_request"));
+        // The login comes first: without one, neither the mark nor the name is answered.
+        let forged = ("x-hsk-session-token", "0".repeat(64));
+        for (marks, name) in [(vec![forged.clone(), kind("AI")], "silent"), (vec![forged], "")] {
+            let (status, Json(body)) = create(&marks, name).await.err().ok_or("a forged login was accepted")?;
+            assert_eq!((status, body.error), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
+        }
+
+        let listed = list_workspaces(State(state.clone()), headers.clone()).await
+            .map_err(|_| "the listing failed")?.0;
+        assert!(listed.is_empty(), "a refused creation stored a workspace");
+
+        // Both ids are there: the job has to be known to this login and to belong to the workflow.
+        let (_other, other_headers) =
+            workspace_test_principal(&state, &binding, "workspace-silent-other").await?;
+        let job_marks = |job: &crate::storage::AiJob| -> Result<Vec<(&'static str, String)>, &'static str> {
+            let workflow = job.workflow_run_id.ok_or("the job has no workflow")?;
+            Ok(vec![
+                kind("AI"),
+                (HSK_HEADER_JOB_ID, job.job_id.to_string()),
+                (HSK_HEADER_WORKFLOW_ID, workflow.to_string()),
+            ])
+        };
+        let mut jobs = Vec::new();
+        for login in [&headers, &other_headers] {
+            let workspace = create_owned_test_workspace(&state, login).await?;
+            jobs.push(state.storage.create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::ModelRun,
+                protocol_id: "p1".into(),
+                profile_id: "profile1".into(),
+                capability_profile_id: "cap1".into(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: vec![EntityRef { entity_id: workspace.id, entity_kind: "workspace".into() }],
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: None,
+            }).await?);
+        }
+        let own = job_marks(&jobs[0])?;
+        let foreign = job_marks(&jobs[1])?;
+        for (case, marks) in [
+            ("unknown job", vec![kind("AI"), id(HSK_HEADER_JOB_ID), id(HSK_HEADER_WORKFLOW_ID)]),
+            ("wrong workflow", vec![own[0].clone(), own[1].clone(), id(HSK_HEADER_WORKFLOW_ID)]),
+            ("workflow of another job", vec![own[0].clone(), own[1].clone(), foreign[2].clone()]),
+            ("job of another account", foreign.clone()),
+        ] {
+            let (status, Json(body)) = create(&marks, "silent").await.err().ok_or(case)?;
+            assert_eq!((status, body.error), silent, "{case}");
+            let job_id = marks[1].1.as_str();
+            let workflow = format!("workflow_id:{}", marks[2].1);
+            let diagnostics = state.diagnostics.list_diagnostics(DiagFilter::default()).await?;
+            assert!(diagnostics.iter().any(|row| row.job_id.as_deref() == Some(job_id)
+                && row.tags.as_ref().is_some_and(|tags| {
+                    ["silent_edit:context_invalid", "route:/workspaces", workflow.as_str()]
+                        .iter()
+                        .all(|expected| tags.iter().any(|tag| tag == expected))
+                })), "{case}: no diagnostic");
+        }
+        let listed = list_workspaces(State(state.clone()), headers.clone()).await
+            .map_err(|_| "the second listing failed")?.0;
+        assert_eq!(listed.len(), 1, "a refused creation stored a workspace");
+
+        for marks in [vec![], vec![kind("operator")], vec![kind("HUMAN")], own.clone()] {
+            let created = create(&marks, "named").await;
+            assert!(created.is_ok(), "{marks:?}: {:?}", created.err().map(|(status, _)| status));
+        }
+        // The refused foreign job is a valid one: its own account creates with it.
+        let mut owner_headers = other_headers.clone();
+        for (header, value) in &foreign {
+            owner_headers.insert(*header, value.parse()?);
+        }
+        let request = CreateWorkspaceRequest { name: "named".to_owned() };
+        assert!(create_workspace(State(state.clone()), owner_headers, Json(request)).await.is_ok());
+
+        // A job that cannot be read is a fault of the store and not a silent edit.
+        state.surreal.test_admin_query(format!(
+            "UPDATE type::record('ai_jobs', '{}') SET workflow_run_id = 'broken';", jobs[0].job_id
+        )).await?;
+        let (status, Json(body)) = create(&own, "broken").await.err().ok_or("a broken job was accepted")?;
+        assert_eq!((status, body.error), (StatusCode::BAD_REQUEST, "bad_request"));
         Ok(())
     }
 

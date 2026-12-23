@@ -1162,6 +1162,9 @@ pub struct OperatorChatModelInventory {
     pub cloud_cli_bridge: Vec<OperatorChatCloudRow>,
     pub subagents: Vec<OperatorChatSubagentRow>,
     pub excluded: Vec<String>,
+    /// Codes of what this answer had to leave out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1183,6 +1186,9 @@ pub struct OperatorChatModelRow {
     pub display_name: String,
     pub runtime_binding: String,
     pub ready: bool,
+    /// The model can run, but a chat with it is refused until it has an engine profile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chat_requires_engine_profile: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
