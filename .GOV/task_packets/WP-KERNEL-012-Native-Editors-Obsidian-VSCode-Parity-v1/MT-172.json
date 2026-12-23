@@ -63611,5 +63611,27 @@
     "rule": "Codex CX-105, explicit Operator instruction",
     "put_to_operator": "one plain question: write these points into the Master Specification as a new version, with the matching exception in the contract of WP-1; written by the host lead's team, the old version stays in the archive",
     "state": "no approval yet; nothing is written before it"
+  },
+  "host_lead_20261223_no_first_chat_from_the_screen": {
+    "recorded_at_utc": "2026-12-23T13:30:41.992979+00:00",
+    "found_by": "ac958711ea80ac78b, checked by the host lead in the code of 200aa4d7 and 98efa4d0",
+    "finding": "no chat of any kind can be started from the Operator Chat pane in a new workspace, because an active owner session with an active parent session is needed and the app creates none",
+    "kind": "gap that already stood at 98efa4d0, not caused by MT-172",
+    "owner": "MT-224 OI224-12, first item after MT-172",
+    "corrects": "the host lead had told the Operator that chats with a cloud model or a command-line tool should work after MT-172; from the screen they do not",
+    "patches_261_262": "stay in MT-172: they repair the route and the stored answer"
+  },
+  "host_lead_20261223_watcher_f1": {
+    "recorded_at_utc": "2026-12-23T13:30:41.992979+00:00",
+    "sha256": "1db90a882a47d4b7977663e8506374ce9276fc978ed15a532e4e6436bce64144",
+    "replayed_by_host_lead": "8fab9d41 + d1 14c13236 + f1 aeea9cf3",
+    "rule": "d1 is committed only together with f1",
+    "state": "with a7712e22ec5e7484e and af19d44964f4edc04; not compiled, not run"
+  },
+  "host_lead_20261223_probe_21d": {
+    "recorded_at_utc": "2026-12-23T13:30:41.992979+00:00",
+    "main": "e1bfac54f6f333cd795447e22394c440a1b2b3dfa898c4762e21e0b9e992fbe0",
+    "parts": "47bc8bb28c26f5e56aff9fc3753a3201c0ab6b13456af5274dc8c6a87e1e6028",
+    "state": "NOT released; waits for the GO of a6addd25ecae27ab8; 21c must not run"
   }
 }
