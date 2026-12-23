@@ -58990,5 +58990,55 @@
       "D162": "closed for source by host_lead_20261222_restart_database_tests_accepted; it needs only the run of those tests",
       "D224": "patch 16b was cancelled by a later record; no test is owed"
     }
+  },
+  "host_lead_20261223_patch_229": {
+    "recorded_at_utc": "2026-12-23T09:27:16.550168+00:00",
+    "author": "a37e1919321a7c901",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/229-a-document-job-is-refused-when-its-document-cannot-be-read.patch",
+    "sha256": "c50ab4ecfc9445ab6145f33e9c282f8214c22aba95b0e21468ef374357036d1a",
+    "reviewers": [
+      "ac958711ea80ac78b",
+      "a6addd25ecae27ab8"
+    ],
+    "checked_by_host_lead": [
+      "on 74e047c589bcbc288043f186f4c663f6beef6b26 after 222e it gives 41a6bc768e3f10ddda1f0363150958483d3de9a5",
+      "the calls with doc_summarize in user_manual_api_tests.rs and mt154_non_loom_route_authority_tests.rs expect a refusal already"
+    ],
+    "beyond_the_order": "accepted: both kinds are also refused when no document is named; the runner would report completed without reading anything, and to prevent that is the purpose of the check",
+    "effect": "every doc_summarize and doc_edit job is refused today",
+    "follow_up": "one sentence in the manual text of jobs.create, with patch 81"
+  },
+  "host_lead_20261223_patch_222e": {
+    "recorded_at_utc": "2026-12-23T09:27:16.550168+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/222e-lane-row-of-a-promotion-restarted-lane-navigation-and-named-consent.patch",
+    "sha256": "44860f522229e13ee1575e313250b840de543c81048d9a4578033edda7627330",
+    "reviewers": [
+      "a672583dc5aa3fd19",
+      "abdb3223ddf00424f"
+    ],
+    "checked_by_host_lead": "on 74e047c589bcbc288043f186f4c663f6beef6b26 it gives dc607d9b1ea514f35870fb23a190ad219584bcf4",
+    "new_selectors": [
+      "a_wider_audience_is_not_stored_and_a_receipt_the_plan_does_not_name_launches_nothing",
+      "storage::surreal::model_lane::promotion_source_access_tests::mt172_a_lane_row_opens_only_inside_the_promotion_of_its_run"
+    ]
+  },
+  "host_lead_20261223_reviews_hundred_twenty_second_round": {
+    "recorded_at_utc": "2026-12-23T09:27:16.550168+00:00",
+    "basis": "source reading only",
+    "a2539380c15b9591e": {
+      "221": "ACCEPT",
+      "221b": "ACCEPT"
+    },
+    "both_reviewers_have_accepted": [
+      "221",
+      "221b",
+      "226",
+      "224-v2"
+    ],
+    "limits_221b": [
+      "an unknown end that did commit rows without an artifact is treated as a rollback; the steps of that kind only read",
+      "the tests set HANDSHAKE_WORKSPACE_ROOT for the whole process: one process per case"
+    ]
   }
 }
