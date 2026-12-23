@@ -54626,5 +54626,55 @@
       "168"
     ],
     "state": "PREPARED, NOT RELEASED"
+  },
+  "host_lead_20261223_reviews_sixty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T07:33:53.316474+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "158b-v2": "GO",
+      "158c": "GO",
+      "162-v3": "GO",
+      "161b": "GO",
+      "166": "CHANGE: the new query scans every run and owner, one damaged row of another run blocks a healthy run"
+    },
+    "af19d44964f4edc04": {
+      "140i-3-v2": "ACCEPT",
+      "169-v2": "ACCEPT",
+      "162-v3": "ACCEPT",
+      "166": "ACCEPT WITH CONDITIONS: engine probe"
+    },
+    "both_reviewers_have_accepted": [
+      "158 with 158b-v2",
+      "158b-v2",
+      "158c",
+      "161",
+      "161b",
+      "162-v3",
+      "163",
+      "165",
+      "140i-3-v2",
+      "169-v2"
+    ],
+    "open": [
+      "164-v3 text",
+      "81a-v2",
+      "166-v2"
+    ],
+    "decision_166": "one SELECT per kind with equality on kind and run_id; the select rule does not depend on a parameter of the caller",
+    "limits": [
+      "158b-v2: up to three end events per session, so up to about 15 s with a hanging recorder",
+      "169-v2: while the thread waits the 35 s limit of quiesce_swarm does not run",
+      "166: a polling reader adds one audit row per read, no clean-up of authorization_audit_events found",
+      "162-v3: an old receipt works again after a restart"
+    ],
+    "follow_up": "140i-3: refuse_unrecorded_restore lists the processes a second time without checking that it sees itself (low)"
+  },
+  "host_lead_20261223_compile_check_4_first_error": {
+    "recorded_at_utc": "2026-12-23T07:33:53.316474+00:00",
+    "log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-2/cargo.err.log",
+    "error": "E0507 tests/model_lane_schema_surreal_tests.rs:1842",
+    "origin": "457d4e53, in c2",
+    "repair": "170 ordered from ad1ca30f2ac10807d",
+    "state": "check still running, library clean"
   }
 }
