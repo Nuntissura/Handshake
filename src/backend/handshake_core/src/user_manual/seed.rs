@@ -662,12 +662,13 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  a workspace, then retry. Adding headers cannot repair it.\n\
                  - After a 403 on an optional assertion, remove the header or correct it to the \
                  server's value. Do not retry with another account id.\n\
-                 - Exception: while a workspace is mounted, the console stream and the operator-chat \
+                 - Exception: while a workspace is mounted, the console stream, the `/diagnostics` routes and the operator-chat \
                  model list, selection, launch, transcript and concurrency routes answer every refused \
                  scope or caller with the constant 403 `HSK-403-PROTECTED-RESOURCE`. While none is \
                  mounted they answer 503 with code `workspace_activation_required`: before the first \
                  activation, while a change to another workspace or session is being prepared, and after \
-                 such a change failed.\n\n\
+                 such a change failed. The `/diagnostics` routes work on the workspace that the request names in \
+                 `wsid`, if the caller holds a grant for it; without `wsid` they take the mounted one.\n\n\
                  Restart recovery of ModelLane runs does not read across owners. The `ModelLaneStore` method \
                  `recover_restartable_runs_at_boot` needs a signed-in caller with \
                  `model_lane.recovery.execute` on the workspace and recovers only runs whose five \
@@ -692,6 +693,10 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                         "no_workspace_mounted": {"status": 503, "code": "workspace_activation_required"},
                         "routes": [
                             "GET /wp1/diagnostics/console/stream",
+                            "GET /diagnostics",
+                            "POST /diagnostics",
+                            "GET /diagnostics/problems",
+                            "GET /diagnostics/:id",
                             "GET /operator-chat/models",
                             "POST /operator-chat/selection",
                             "POST /operator-chat/launch",
@@ -4406,8 +4411,10 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  boot UUID. Any capability, compatibility, CAS, lifecycle, or receipt mismatch stays \
                  fail-closed and Refresh re-observes authority. \
                  embedded SurrealDB owns `application/default` and \
-                 `embeddings/default`; boot restores both by stable artifact SHA-256 before exposing \
-                 routing. The `ACTIVE DEFAULT MODEL` row owns new application default-routed calls. \
+                 `embeddings/default`; a start in the same login restores both by stable artifact SHA-256 before exposing \
+                 routing. The first start in a new login takes the application default that the same person last \
+                 switched to in this access space and workspace, if that model is registered now, otherwise the \
+                 configured model. The `ACTIVE DEFAULT MODEL` row owns new application default-routed calls. \
                  Only a READY completion-role row with `default_selectable = true` exposes `Switch to …`; \
                  an embedding-role row may own `embeddings/default` but is not eligible for the \
                  application/default switch, and Operator Chat omits it from its default-model picker. That action \
@@ -5605,7 +5612,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  For an Official CLI stage a stored consent must be approved, not withdrawn and inside \
                  its time window at every start of the stage: the first one, a retry, a recovery and a \
                  later wave. Otherwise the stage is stored as Failed with the reason and the program is \
-                 not started; when the consent cannot be read, nothing starts either. A reference to a \
+                 not started; when the consent cannot be read, nothing starts either. A consent that the same \
+                 person gave in an earlier login refuses the start too: give it again in the present login. A reference to any other \
                  consent that is not stored is only recorded, not checked. A resumed Official CLI stage \
                  sends its prompt again, after its consent was checked again. Withdrawing the consent \
                  cancels a running Official CLI or local stage of the route. A \
@@ -6458,7 +6466,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  approved (status is not `Approved`, or `approved` is false); \
                  `ConsentReceipt validity window is not current` means the 12-hour window \
                  elapsed or has not opened yet (mint a fresh grant, or check clock skew against \
-                 the 5-minute backdate).\n\n\
+                 the 5-minute backdate). At the start of an Official CLI, `belongs to an earlier login` means the \
+                 same person gave the consent before logging in again (give it again in the present login).\n\n\
                  ACCOUNT-BOUND AUTHORIZATION FAILURES (HBR-PRIV-005/007), all fail closed with \
                  no provider call: a self-issued `approved_by_ref` whose identity component is \
                  the row's own `owner_session` is refused at WRITE time, before any receipt \
@@ -9068,6 +9077,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "ConsentReceipt is not durable".into(),
             "ConsentReceipt validity window is not current".into(),
             "ConsentReceipt is revoked".into(),
+            "ConsentReceipt <id> belongs to an earlier login; give the consent again in this login".into(),
             "ConsentReceipt policy fields must match ProjectionPlan scope, retention, export, and fan-out".into(),
             "cloud lane launch denied before provider call".into(),
             "Promoted ModelLaneMessage requires approved PromotionGate resolution".into(),
@@ -9079,6 +9089,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Record or replay the ConsentReceipt with ModelLaneStore::record_cloud_consent_receipt. For single_lane verify projection_plan_hash/run_id/lane_id/model_session_id/provider_kind/requested_model_id/scope_hash/retention/export/fan_out_targets; for single_run verify projection_plan_hash/run_id/scope_hash/target_bindings/retention/export/fan_out_targets and confirm that exactly one target binding equals the lane.".into(),
             "For CX-MM-007 denials, inspect model_lane_cloud_consent_denial payloads and confirm provider_call_attempted = false before retrying with a new valid receipt.".into(),
             "For revocations, call SwarmCoordinator::revoke_cloud_consent_receipt and replay the affected run to confirm Cancelled lanes with failstate_code CX-MM-007.".into(),
+            "For a consent of an earlier login, record a new ProjectionPlan and ConsentReceipt in the present login, then start the Official CLI again.".into(),
             "For cloud outputs, keep ModelLaneAuthority::Advisory until a PromotionGate decision exists; never write ModelLaneAuthority::Promoted directly.".into(),
             "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
         ],
@@ -10074,7 +10085,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "Every read validates the complete causation-linked EventLedger selection chain, canonical ",
         "payload hashes, revisions, endpoints, and immutable-selection continuity in the same ",
         "embedded SurrealDB snapshot. A normal restart preserves selection revision. ",
-        "A display-name or path change preserves it too, but no declared proof target covers that; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; boot restores both before routing exposure. The panel switches only ",
+        "A display-name or path change preserves it too, but no declared proof target covers that; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; a start in the same login restores both before routing exposure, and the first start in a new login takes the application default that the same person last switched to in this access space and workspace, if that model is registered now, otherwise the configured model. The panel switches only ",
         "`application/default` between current READY completion-role models; an embedding-role row may own `embeddings/default` but is not eligible for that application switch and is excluded from Operator Chat default-model inventory. It never rewrites durable artifact-to-adapter binding. A ",
         "non-active READY row posts `POST /model-runtime/selection`. The local runtime serializes ",
         "the SwapRequest after the API prevalidates the durable/catalog projection, current selection, and target UUIDv7/READY/default-selectable state, resolves ",
