@@ -50796,5 +50796,19 @@
       "the database check for a snapshot that is stored between the check in Rust and the write has no test",
       "the navigation read of a receipt with an empty snapshot id has no test of its own"
     ]
+  },
+  "host_lead_20261223_reviews_seventeenth_round": {
+    "recorded_at_utc": "2026-12-23T05:32:13.993836+00:00",
+    "reviewer": "af19d44964f4edc04",
+    "basis": "source reading, nothing compiled or run",
+    "patch_114": "GO; with the GO of a2539380c15b9591e complete. Limits: the same request after a new login is a new event; the owner no longer sees events of agents and validators on this route",
+    "patch_121": "GO for the product part; a6b0cac3c7533c6be and 121-v2 still open. Limit as at 98efa4d0: recovery_error stays on the row after a later successful resume",
+    "patch_113": "one condition, so 113-v2: when the receipt of a lane is missing, the stored STOP is read too and a match with reason and exit code of this revocation counts as proof. Otherwise a revocation that is dropped during the end of the first lane, for example because the client disconnects, leaves the next lane stored for good as not cancelled. Before 113 this could not happen.",
+    "patch_113_test": "drop the revocation during the teardown of lane 1, let the reaper end lane 2, repeat, expect true for both",
+    "patch_113_limit": "a stored but unacknowledged STOP of an ordinary owner whose event is then refused makes a repeated revocation fail until another ordinary owner finishes"
+  },
+  "host_lead_20261223_limit_of_113_withdrawn": {
+    "recorded_at_utc": "2026-12-23T05:32:13.993836+00:00",
+    "corrected": "host_lead_20261223_decisions_113_121_124 accepted as a limit that a call stays not cancelled when the revocation could never write its receipt. That is withdrawn; 113-v2 repairs it."
   }
 }
