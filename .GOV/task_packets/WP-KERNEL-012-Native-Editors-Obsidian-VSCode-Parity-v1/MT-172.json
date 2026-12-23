@@ -46682,5 +46682,26 @@
       "faulty consents are stored directly; the lines do not show that such a consent could get into the store",
       "no proof of the production pin, the upgrade step or a third lane in the product"
     ]
+  },
+  "host_lead_20261223_promotion_input_comparison": {
+    "recorded_at_utc": "2026-12-23T03:07:56.665861+00:00",
+    "refines": "host_lead_20261223_promotion_path_named",
+    "found_by": "af7b957f013b5deab",
+    "verified_by": "host lead, source reading at 5544c8c4",
+    "finding": "A promotion names its messages as model-lane-message://<id>; model_lane.rs 18644 accepts nothing else and the protected frame carries that text unchanged. Two schema comparisons look for the bare id: model_lane_schema.surql 4756 in fn::wp012_promotion_source_access and 3142 in fn::wp012_model_lane_crdt_dependency_access. By reading, no message is visible under final_promotion_read, so every promotion would end as a denial with input_ref_mismatch, with or without CRDT.",
+    "origin": "f96d076e, MT-172's own commit",
+    "decision": "BLOCKING. Patch 75 corrects both comparisons with the prefix, as lines 4171 and 4614 already do; no wider purpose, scope or document check. Existing assertions stay.",
+    "expected_schema_changes": "26 definitions: the 24 named earlier, fn::wp012_promotion_source_access and fn::wp012_model_lane_crdt_dependency_access",
+    "tests": [
+      "approved promotion without CRDT",
+      "approved promotion with CRDT",
+      "StaleBase",
+      "StaleStateVector",
+      "foreign document refused",
+      "a message of the run that the input does not name stays hidden"
+    ],
+    "second_reader": "a6b0cac3c7533c6be reads the whole path from request to stored approval independently of the author",
+    "plan": "one approved promotion runs early in its stage, before the other promotion tests",
+    "status": "not yet proven by a run"
   }
 }
