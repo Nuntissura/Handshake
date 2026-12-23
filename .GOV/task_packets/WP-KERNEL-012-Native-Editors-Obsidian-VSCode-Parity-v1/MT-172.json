@@ -55172,5 +55172,22 @@
       "171": "af19d44964f4edc04"
     },
     "171b_ordered": "a VM known only by its PID counts as not proven gone in the clean-up after a restart"
+  },
+  "host_lead_20261223_review_171_rejected": {
+    "recorded_at_utc": "2026-12-23T07:43:56.206120+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "verdict": "REJECT as one patch, part 1 correct",
+    "finding": "rootless_vms_script finds a folder only through /ch.sock; an exec VM has only --initramfs <root>/initramfs.cpio, so a running exec VM without its folder is still answered as gone",
+    "also_in_committed_code": "prove_no_unowned_vm uses the same list",
+    "withdrawn": "the GO of a6addd25ecae27ab8 for part 2",
+    "ordered": "171-v2, takes in 171b"
+  },
+  "host_lead_20261223_four_path_rules_no_loss": {
+    "recorded_at_utc": "2026-12-23T07:43:56.206120+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "fact": "the four rules acted neither at 98efa4d0 nor at 00caecea; they went with the change of database earlier",
+    "judgement": "no loss, no patch 180",
+    "limit": "the database has no second line of defence for candidate_path, decision_id, repo_relative_path and relative_path; product writers normalise",
+    "proposed_owner": "MT-173, together with project_ref and folder_ref"
   }
 }
