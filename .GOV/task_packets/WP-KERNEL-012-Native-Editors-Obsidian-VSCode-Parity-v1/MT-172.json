@@ -65539,5 +65539,24 @@
       "code of c-c1, d2 and d2-c1 (a6addd25ecae27ab8)",
       "d2-c2 is being written; code and rights"
     ]
+  },
+  "host_lead_20261223_resume_of_a_job": {
+    "recorded_at_utc": "2026-12-23T14:37:49.599792+00:00",
+    "found_by": "a2539380c15b9591e, by reading of tree f8d6572c89d4608d2bd7e13ae0134bb19eeac250, not proven by a run",
+    "faults": [
+      "the resume of a micro task job runs inside the request; when the caller gives up or closes, the run is dropped in the middle and the job stays on running",
+      "the time a job waits for a person counts against its time limit, so a yes after more than an hour is stored but the job can never go on"
+    ],
+    "decision": "repair both, because the consent repair of the fixed finish line has no use for the Operator without them",
+    "form": [
+      "the run gets its own task and the request waits for that task, so the answer stays as it is and a lost caller no longer ends the run",
+      "the time of a pause is not counted, if the specification does not say otherwise"
+    ],
+    "by": "a2539380c15b9591e as its own small backend patch",
+    "reviewers": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (login of the task)"
+    ],
+    "ui_3": "its other nine findings are accepted; the Jobs pane becomes the place that says nothing waits"
   }
 }
