@@ -60181,5 +60181,81 @@
     "content": "both contents were copies of files in git by the reports of the agents",
     "second_file": "the empty wt-gov-kernel/x was made and removed by aae5c5a0251ecda21 at 11:07",
     "approval": "none was given for the deletion; told to the Operator"
+  },
+  "host_lead_20261223_order_242_designation_input": {
+    "recorded_at_utc": "2026-12-23T10:30:09.974769+00:00",
+    "fault": "POST /operator-chat/validator-designation checks the texts of action, subject, expected and retention only after the runner's principal, login and grants are stored; one empty, over-long or control-character text answers 500 and the running session can never be designated again",
+    "found_by": [
+      "a7712e22ec5e7484e",
+      "af7b957f013b5deab"
+    ],
+    "checked_by_me": "prepare_operator stands in storage/surreal/model_lane.rs 9184, the reservation in operator_chat.rs 4090; the route is absent at 98efa4d0, 34fb6f34 and 00caecea",
+    "weight": "blocks MT-172 (rule 2, own new code reached by a product path)",
+    "order": "same check before the reservation, 400, session and operation id stay usable; author a6b0cac3c7533c6be, reviewers a7712e22ec5e7484e and af19d44964f4edc04"
+  },
+  "host_lead_20261223_patches_234c_240_241_and_order_234d": {
+    "recorded_at_utc": "2026-12-23T10:30:09.974769+00:00",
+    "234c": {
+      "sha256": "6b06c223be68679995b52f188cf169c63c2032e5937fabf2d11206c705906d44",
+      "reviews": "aae5c5a0251ecda21 GO, a6addd25ecae27ab8 no finding in the change"
+    },
+    "240": {
+      "sha256": "dfcb00d1fa4336727d16ccf1f4be9cb4845d62b375e0ca06e4bec0230c21d6ce",
+      "content": "tests only",
+      "reviewers": [
+        "aae5c5a0251ecda21",
+        "ac958711ea80ac78b"
+      ]
+    },
+    "241": {
+      "sha256": "9156a32ab1e9382414b22274aa3b17be390aa47916bf0f90f300e5829d04c104",
+      "content": "two delete rules ask the ordinary right first",
+      "reviewers": [
+        "aae5c5a0251ecda21",
+        "ac958711ea80ac78b"
+      ],
+      "not_changed": "loom_blocks 558 and loom_block_search_index 5423 until probe 18 gives numbers"
+    },
+    "234d": "ordered: atelier/sheet.rs 733 and the statements in atelier/collections.rs that lost an index of 98efa4d0; bindings only",
+    "path_exceptions_on_the_delegation_of_20261221": [
+      "atelier/intake.rs 1819, 1835, 1857, 1870",
+      "atelier/sheet.rs 733",
+      "atelier/collections.rs: the statements that 234d names",
+      "storage/surreal/resource_authority.rs 198",
+      "storage/surreal/workspaces.rs: 237-v2 one DELETE statement, 240 test module only"
+    ],
+    "goes_on_the_list_for_the_operator": true
+  },
+  "host_lead_20261223_reviews_238_v2_239": {
+    "recorded_at_utc": "2026-12-23T10:30:09.974769+00:00",
+    "238-v2": {
+      "sha256": "10a33aaf3702d51a664915db259ecd3d73f4b33ab4b648bd4a86dc16129ca38d",
+      "replaces": "6b11fdbc",
+      "a7712e22ec5e7484e": "GO by reading",
+      "a37e1919321a7c901": "open"
+    },
+    "239": {
+      "af19d44964f4edc04": "accepted by reading; its tests and the existing routing/authority test must be green",
+      "a37e1919321a7c901": "open"
+    },
+    "chain": {
+      "order": [
+        "232-v2",
+        "234",
+        "234b",
+        "234c",
+        "237-v2",
+        "240",
+        "241",
+        "235",
+        "239",
+        "236",
+        "238-v2"
+      ],
+      "tree": "c6cc8fbd7ee8a15a64e4703af2e3a76a7a1ec556",
+      "restore": "EQUAL",
+      "production_declarations": 381
+    },
+    "not_released": "waits for the probes, the open reviews, 234d and 242"
   }
 }
