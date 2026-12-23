@@ -1427,12 +1427,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_selector($row: object,
     LET $body = IF $row.record_kind = 'message' { $record.inner } ELSE { $record };
     -- A run found only by the reason code of a handoff shows only the handoffs with that code.
     IF $selection.lookup_kind = 'error_code' AND $row.record_kind = 'context_handoff' AND $body.reason_code != $selection.lookup_ref {
-        LET $coded = SELECT VALUE id FROM model_lane_authority WHERE record_kind IN ['lane', 'recovery_event']
-            AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
+        LET $row_run_id = $row.run_id;
+        LET $coded_lanes = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'lane'
+            AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
             AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-        IF array::len($coded) = 0 { RETURN false; };
+        LET $coded_events = SELECT VALUE id FROM model_lane_authority WHERE record_kind = 'recovery_event'
+            AND run_id = $row_run_id AND owner_account_id = $row.owner_account_id
+            AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
+            AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id
+            AND fn::wp012_model_lane_navigation_match($this, $selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+        IF array::len($coded_lanes) = 0 AND array::len($coded_events) = 0 { RETURN false; };
     };
     IF $selection.lookup_kind = 'diagnostic_tier' {
         IF $row.record_kind = 'diagnostic_tier' {
