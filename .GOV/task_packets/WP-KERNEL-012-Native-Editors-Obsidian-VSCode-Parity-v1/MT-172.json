@@ -65678,5 +65678,17 @@
       "the end of the compile checks",
       "the release of the host lead"
     ]
+  },
+  "host_lead_20261223_ui_1_form": {
+    "recorded_at_utc": "2026-12-23T14:43:00.100265+00:00",
+    "form": "r52/closeout-drafts/ui-1-answer.md ab4be86578290e7813b6c47826aa695b9fd77eb58f2d826e9d5718cd4f5d03b5, accepted with one change: the whole text of one entry must be reachable, so that long work can be approved after it was seen",
+    "route": "GET /operator-chat/routing/waiting, a read under the login of the caller for the open workspace; changes nothing",
+    "why_not_the_existing_read": "diagnostics/latest reads only the newest run, needs another right and has neither the text nor the request nor the validator",
+    "path_exception": {
+      "file": "src/backend/handshake_core/src/swarm_orchestration/validator_route.rs",
+      "for": "one read of the kept designation of the validator",
+      "reason": "its fields are private to the file and the designation is kept nowhere else"
+    },
+    "limit": "work that began under an earlier sign-in is not listed, because the approval refuses it too; it is shown in the earlier chats"
   }
 }
