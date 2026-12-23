@@ -66216,5 +66216,28 @@
       "limit": "no store may start between this patch and the pins"
     },
     "replayed_by_the_host_lead": "counts and the 13 ui patches in the recorded order: f3855f084aba80f5fe5d82992f3c1763738ac382"
+  },
+  "host_lead_20261223_ui_chain_complete": {
+    "recorded_at_utc": "2026-12-23T15:19:12.761148+00:00",
+    "counts": "ce2502db accepted by ad1ca30f2ac10807d with an own count: 4650 fields, 943 indexes; not measured by the engine yet",
+    "ui_3_c2": {
+      "patch": "628c58d3ef6eee5b922731814fb8a38c249672ba357bc1287c081a3cd2dbfec0 by a2539380c15b9591e",
+      "code": "GO of a7712e22ec5e7484e",
+      "rights": "ACCEPT of af19d44964f4edc04 for the sentence on a stored sign-in",
+      "limit": "a started job that can never be read keeps its row without Close until the next sign-in"
+    },
+    "ui_4b_c4": {
+      "patch": "210f845aad206fb57eb7ac8b564459265941e549107541ebdd8eff0ede0c7482 by aae5c5a0251ecda21",
+      "read_by_the_host_lead": "code and manual text",
+      "comparison": "a7712e22ec5e7484e, open"
+    },
+    "end_tree": "62e3039e5256093d7e0cfc4daea02c8e202db3cb, replayed by the host lead behind counts and ui-2-c3; restore EQUAL; 2264 calls, 0 wrong; behind the counts only native files change",
+    "state": "all by reading; the native compile, the screen tests and the pictures are open",
+    "next": [
+      "app check 3 runs",
+      "native-check-2 on this end tree, prepared by a672583dc5aa3fd19, own release",
+      "new-tests-for-the-plan-12 by abdb3223ddf00424f",
+      "manual parts by af7b957f013b5deab"
+    ]
   }
 }
