@@ -4476,6 +4476,49 @@ async fn a_payload_stored_with_its_message_is_accepted_above_the_checkpoint() {
     harness.cleanup().await;
 }
 
+/// Red when one checkpoint of a run with 300 messages takes as long as the coordinator waits for it (`CHECKPOINT_LIMIT`
+/// in coordinator.rs). It would then give up every checkpoint of such a run, and the last stored one would stay old.
+#[tokio::test]
+async fn a_checkpoint_of_a_run_with_300_messages_is_ready_within_its_limit() {
+    const MESSAGES: usize = 300;
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+    let harness = Harness::create("captured-many").await;
+    let posture = harness.posture("captured-many").await;
+    let run_id = posture.run_id.as_str();
+    let (run, source) = harness.posture_run(&posture).await;
+    harness.launch(&run, &source, "lane-second", &ModelId::new_v7()).await;
+    let record = async |index: usize| {
+        let (message, payload) = ordinary_payload_case(&posture, &format!("many-{index:03}"));
+        harness.create_record(harness.store.record_message_with_payload_binding(message, payload))
+            .await.unwrap_or_else(|error| panic!("message {index}: {error}"))
+    };
+    // The coordinator is authorized before its limit begins, so the login is not in the time.
+    let timed_capture = async |lane_id: &str| {
+        let operation = harness.operation("fs.write", ResourceKind::Workspace,
+            harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Create)
+            .await.expect("workspace Create");
+        let started = std::time::Instant::now();
+        let captured = operation.run_with_configured_registry(harness.capabilities.clone(),
+            harness.store.capture_lane_checkpoint(run_id, lane_id)).await.expect("checkpoint");
+        (captured, started.elapsed())
+    };
+
+    record(0).await;
+    let (_, with_one) = timed_capture(&posture.lane_id).await;
+    let started = std::time::Instant::now();
+    let mut last = None;
+    for index in 1..MESSAGES {
+        last = Some(record(index).await);
+    }
+    let stored_in = started.elapsed();
+    let (captured, with_all) = timed_capture("lane-second").await;
+    println!("checkpoint with 1 message: {with_one:?}; with {MESSAGES}: {with_all:?}; limit {LIMIT:?}; \
+        {} messages with their payloads stored in {stored_in:?}", MESSAGES - 1);
+    assert_eq!(captured.last_message_id, last.map(|message| message.inner.message_id), "it saw every message");
+    assert!(with_all < LIMIT, "{MESSAGES} messages: {with_all:?}, 1 message: {with_one:?}, limit {LIMIT:?}");
+    harness.cleanup().await;
+}
+
 /// Red when a checkpoint is stored although a message of the run is no JSON or may not be read, so that an older
 /// message would stand as the last one, or although the lane names no task board.
 #[tokio::test]
