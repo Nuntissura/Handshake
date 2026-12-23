@@ -44387,5 +44387,35 @@
       "the console pane does not reset its last number on reconnect, so new rows can be dropped silently after a workspace change"
     ],
     "one_process_rule": "The rule of host_lead_20261223_patches_42_45_reviewed also applies to ledger_reclaim, console_scope, console_sse, workspace_crud and document_crud of patch 49: only one fresh process per exact selector is valid proof."
+  },
+  "host_lead_20261223_eight_patches_committed": {
+    "recorded_at_utc": "2026-12-23T01:30:45.389190+00:00",
+    "refines": "host_lead_20261223_commit_release_eight_patches",
+    "by": "af7b957f013b5deab",
+    "head": "a94b1d5f1be30fc004ddb4e914da738baa2f628c",
+    "tree": "4ee435897e654e35dd8c3eedbb983caf0f0f8d62",
+    "commits": {
+      "37b-v2": "f5f4b7bf05386247c715774dda2e25361a582ce8",
+      "40": "47840cf3e21cf178c3a074fc7bfe2cb417743a9f",
+      "37c": "4058cbb18fa040d7e674756ca32cfc44f5ac77d0",
+      "42": "88ffbd8a29a324dc0072552d815766a20a993f5d",
+      "42b": "c7072a60d23972f9a5969575acc3479c02811fe0",
+      "46": "ff6c4639b848f57a965d3082ef22eab397a0ba1c",
+      "45": "55a9237c234540f5f1b81fd21009e751978438fc",
+      "47": "a94b1d5f1be30fc004ddb4e914da738baa2f628c"
+    },
+    "verified": "head, end tree and clean state read by the host",
+    "state": "Not pushed, not compiled, not run.",
+    "waiting": [
+      "43",
+      "43b-v2",
+      "48",
+      "46b",
+      "49",
+      "41a",
+      "41b",
+      "41c",
+      "44"
+    ]
   }
 }
