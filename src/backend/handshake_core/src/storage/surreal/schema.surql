@@ -9471,6 +9471,24 @@ DEFINE FUNCTION OVERWRITE fn::mt120_workspace_create(
     IF !fn::wp012_first_owner_workspace_actor($origin) OR $origin.first_workspace_state != 'created' { RETURN false; };
     IF record::exists($origin.first_workspace) AND record::exists($origin.first_workspace_resource)
         AND record::exists($origin.first_workspace_grant) { RETURN true; };
+    IF $original_workspace != $origin.first_workspace_operation_id {
+        -- A further workspace, after the first one or a part of it was deleted. The checks after this block
+        -- belong to the first claim, whose rows do not exist yet. Here the stored original has to agree with
+        -- the origin row; the live session and the actor of the origin are checked above.
+        LET $original = $origin.first_workspace_original;
+        RETURN $original != NONE AND $origin.first_workspace_receipt_nonce = 1
+            AND $original.operation_id = $origin.first_workspace_operation_id
+            AND $original.workspace = $origin.first_workspace
+            AND $original.external = record::id($origin.first_workspace)
+            AND $original.resource = $origin.first_workspace_resource
+            AND $original.workspace_grant = $origin.first_workspace_grant
+            AND $original.account_session = $origin.first_workspace_session
+            AND $original.channel_hash = $origin.first_workspace_channel_hash
+            AND $original.name = $origin.first_workspace_name
+            AND $original.deadline = $origin.first_workspace_deadline
+            AND $original.account = $origin.account AND $original.principal = $origin.operator_principal
+            AND $original.space = $origin.space AND $original.first_owner_workspace_receipt_read = false;
+    };
     IF $original_workspace = NONE OR $original_resource = NONE { RETURN false; };
     RETURN $origin.first_workspace_operation_id = $original_workspace
         AND $origin.first_workspace = type::record('workspaces', $original_workspace)

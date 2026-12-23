@@ -15436,7 +15436,8 @@ mod tests {
         // MT-172 round 52: +2 production declarations (model-lane payload and payload.* of kernel_event_ledger).
         // MT-172 round 52: +1 production declaration (model_lane_lane_runs).
         // MT-172 round 52: +1 production declaration (model_lane_application_evidence).
-        assert_eq!(changed.len(), if production { 365 } else { 161 });
+        // MT-172 round 52: +1 shared declaration (fn::mt120_workspace_create).
+        assert_eq!(changed.len(), if production { 366 } else { 162 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -2023,13 +2023,14 @@ impl SurrealStorage {
                                     eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=prior_created check=stored_original reason=rejected");
                                     FirstOwnerWorkspaceFailure::at(transaction_receipt)(error)
                                 })?;
-                            let prior = read_first_owner_workspace_transaction_receipt(
-                                &tx, stored.receipt_read(),
-                                #[cfg(test)] "prior_created",
-                            ).await.map_err(FirstOwnerWorkspaceFailure::at(transaction_receipt))?;
-                            if prior.len() != 1 {
-                                #[cfg(test)]
-                                report_first_owner_workspace_receipt_cardinality("prior_created", prior.len());
+                            // A further workspace belongs to the present login, whose live session and actor the
+                            // two reads above demanded. The strict receipt would also demand the login that made
+                            // the first workspace and that workspace unchanged; only the recovery needs that.
+                            validate_workspace_original_shape(&stored)
+                                .map_err(FirstOwnerWorkspaceFailure::at(transaction_receipt))?;
+                            if stored.account != write.account || stored.principal != write.principal
+                                || stored.space != write.space
+                            {
                                 return Err(FirstOwnerWorkspaceFailure::invalid_input(transaction_receipt));
                             }
                         }
@@ -2574,5 +2575,260 @@ mod protected_session_binding_tests {
         if let Err(panic) = outcome {
             std::panic::resume_unwind(panic.into_panic());
         }
+    }
+}
+
+#[cfg(test)]
+mod further_workspace_creation_tests {
+    //! The owner of the first setup makes further workspaces. Every creation runs the production operation as the
+    //! signed-in user; only the rename, the damaged original and the two foreign accounts are written as root,
+    //! because the product has no writer for them.
+    use super::*;
+    use super::super::local_accounts::LocalSessionContext;
+    use super::super::resource_authority::{AuthorizationRequest, ResourceKind, RoleAuthorityAuthInput};
+    use std::time::Duration;
+
+    const NAME: &str = "Further workspace owner";
+    const PASSWORD: &str = "further workspace owner password";
+
+    struct Login { context: LocalSessionContext, token: String, channel: String }
+
+    impl Login {
+        async fn open(storage: &SurrealStorage, token: String, channel: String) -> Self {
+            let context = storage.authenticate_local_session(&token, &channel).await.expect("the login is live");
+            Self { context, token, channel }
+        }
+
+        fn creation_scope(&self) -> RecordUserScope {
+            RecordUserScope {
+                workspace_id: Some(Uuid::now_v7().to_string()), resource_id: Uuid::now_v7().to_string(),
+                session_id: self.context.session_id.clone(), session_token: self.token.clone(),
+                channel_binding_hash: Some(self.channel.clone()), capability_id: "fs.write".to_owned(),
+                action: ResourceAction::Create, grant_id: None,
+            }
+        }
+
+        async fn create(&self, storage: &SurrealStorage, name: &str) -> Result<Workspace, (&'static str, &'static str)> {
+            let operation = storage.begin_account_workspace_creation(
+                &self.context, &self.creation_scope(), NewWorkspace { name: name.to_owned() },
+            ).await.expect("the operation starts");
+            match operation.wait().await {
+                FirstOwnerWorkspaceObservation::Complete(result) => match result.as_ref() {
+                    Ok(success) => Ok(success.workspace.clone()),
+                    Err(failure) => Err((failure.phase, failure.class())),
+                },
+                FirstOwnerWorkspaceObservation::Join(_) => panic!("the creation worker did not finish"),
+            }
+        }
+
+        async fn delete(&self, storage: &SurrealStorage, workspace: &str) {
+            let decision = storage.authorize_protected_resource(AuthorizationRequest {
+                session_token: self.token.clone(), channel_binding_hash: Some(self.channel.clone()),
+                capability_id: "fs.write".to_owned(), resource_kind: ResourceKind::Workspace,
+                external_resource_id: workspace.to_owned(), action: ResourceAction::Delete,
+            }).await.expect("the owner may delete his workspace");
+            storage.delete_account_workspace(&RecordUserScope {
+                workspace_id: Some(workspace.to_owned()), resource_id: decision.resource_id,
+                session_id: decision.session_id, session_token: self.token.clone(),
+                channel_binding_hash: Some(self.channel.clone()), capability_id: "fs.write".to_owned(),
+                action: ResourceAction::Delete, grant_id: Some(decision.grant_id),
+            }, workspace).await.expect("the workspace is deleted");
+        }
+
+        /// The first check of an Owner action, here the designation of a Validator, in one of his workspaces. It asks
+        /// the same database function, without an original. The designation itself is not written.
+        async fn may_act_as_owner(
+            &self, bootstrap: &crate::AccountBootstrapState, workspace: &str,
+        ) -> Result<(), ResourceAuthorityError> {
+            use crate::swarm_orchestration::model_lane::{
+                ValidatorRunnerRegistrationBinding, WorkspaceOwnerActionCommand, WorkspaceValidatorRunnerDesignationRequest,
+            };
+            use crate::swarm_orchestration::resource_scope::{
+                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId,
+                WorkspaceScopeRef,
+            };
+            use handshake_role_authority::domain as role;
+            let id = |value: &str| Uuid::parse_str(value).expect("canonical id");
+            let identity = &self.context.identity;
+            let hash = || role::ContentSha256::from_hex(&"a1".repeat(32)).expect("canonical hash");
+            let text = || "owner-action-check".to_owned();
+            let command = WorkspaceOwnerActionCommand::IssueRunnerDesignation(WorkspaceValidatorRunnerDesignationRequest {
+                operation_id: Uuid::now_v7(),
+                action: role::ActionKey { action_id: text(), request_id: text(), idempotency_key: text() },
+                scope: ExactResourceScopeAttribution {
+                    owner_account_id: OwnerAccountId::from_uuid(id(&identity.account_id)),
+                    actor_principal_id: ActorPrincipalId::from_uuid(id(&identity.principal_id)),
+                    authenticated_session_id: AuthenticatedSessionRef::from_uuid(id(&self.context.session_id)),
+                    access_space_id: AccessSpaceRef::from_uuid(id(&identity.access_space_id)),
+                    workspace_id: WorkspaceScopeRef::new(workspace.to_owned()).expect("workspace scope"),
+                },
+                run: role::RunBinding {
+                    run_id: text(), trace_id: text(), coordinator_session_id: text(), owner_session: text(),
+                    work_packet_id: text(), micro_task_id: text(), task_board_id: text(), locus_binding_ref: text(),
+                    launch_plan_hash: hash(),
+                },
+                subject: role::ArtifactSubject {
+                    artifact_ref: text(), manifest_ref: text(), version: text(), sha256: hash(),
+                },
+                expected: role::ExpectedBase {
+                    aggregate_id: text(), aggregate_version: 1, base_ref: None, base_vector_ref: None, schema_id: text(),
+                },
+                retention: role::RetentionBinding {
+                    policy_ref: text(), authority_class: text(), replay_policy_ref: text(), artifact_retention_ttl_days: None,
+                },
+                runner: ValidatorRunnerRegistrationBinding {
+                    producer_registration_ref: text(), producer_instance_ref: text(), producer_spawn_generation: 1,
+                    producer_registered_principal: ActorPrincipalId::from_uuid(id(&identity.principal_id)),
+                },
+            });
+            let credentials = RoleAuthorityAuthInput::new(self.token.clone(), self.channel.clone());
+            let request = credentials.workspace_creation_request(workspace);
+            bootstrap.surreal.capture_workspace_owner_action(bootstrap, credentials, request, command).await.map(|_| ())
+        }
+
+        async fn names(&self, storage: &SurrealStorage) -> Vec<String> {
+            let mut names = storage.list_account_workspaces(&self.token, &self.channel).await
+                .expect("the owner lists his workspaces").into_iter().map(|workspace| workspace.name).collect::<Vec<_>>();
+            names.sort();
+            names
+        }
+
+        /// The database's own answer for this login: for a new workspace, and in the form without an original that
+        /// the Owner actions use.
+        async fn database_admits(&self, storage: &SurrealStorage) -> [bool; 2] {
+            let mut answers = [false; 2];
+            for (answer, original) in answers.iter_mut().zip([true, false]) {
+                let candidate = || original.then(|| Uuid::now_v7().to_string());
+                let bindings = AdmissionBindings {
+                    session_record: RecordId::new("authenticated_sessions", self.context.session_id.clone()),
+                    candidate_workspace: candidate(), candidate_resource: candidate(),
+                };
+                let rows: Vec<bool> = storage.with_record_user_scope(self.creation_scope(),
+                    storage.with_data_operation(move |database| Box::pin(async move {
+                        database.query_values("SELECT VALUE fn::mt120_workspace_create(id, $candidate_workspace, \
+                            $candidate_resource) FROM authenticated_sessions WHERE id = $session_record;", bindings).await
+                    })),
+                ).await.expect("the login may ask the database");
+                let [admitted] = rows.as_slice() else { panic!("the login reads its own session row") };
+                *answer = *admitted;
+            }
+            answers
+        }
+    }
+
+    #[derive(SurrealValue)]
+    struct AdmissionBindings {
+        session_record: RecordId,
+        candidate_workspace: Option<String>,
+        candidate_resource: Option<String>,
+    }
+
+    async fn owner_login(storage: &SurrealStorage) -> Login {
+        let credential = storage.login_local_owner(NAME, PASSWORD.to_owned()).await.expect("the owner logs in");
+        let channel = "c3".repeat(32);
+        let session = storage.exchange_session_credential(&credential.account_id, &credential.principal_id,
+            &credential.access_space_id, &credential.token, &channel, Duration::from_secs(3600),
+        ).await.expect("the credential becomes a session");
+        Login::open(storage, session.token, channel).await
+    }
+
+    async fn set_up_owner(storage: &SurrealStorage) -> Login {
+        let capabilities = crate::capabilities::CapabilityRegistry::new().profile_by_id("Operator")
+            .expect("Operator profile").allowed.clone();
+        let verifier = super::super::local_accounts::new_password_verifier(PASSWORD.to_owned()).await.expect("verifier");
+        storage.setup_local_owner(NAME, verifier, capabilities).await.expect("first owner setup");
+        storage.provision_reconciliation_principal(&[], None).await.expect("reconciliation principal");
+        owner_login(storage).await
+    }
+
+    /// A login of another account that carries the link to the first owner's origin. The product never writes that
+    /// link for a second account; without it an Owner account is judged by its own older rule.
+    async fn linked_account_login(storage: &SurrealStorage, role: &str) -> Login {
+        let key = format!("linked-{role}");
+        root(storage, &format!("CREATE type::record('local_accounts', '{}') SET account_key = '{key}', \
+            account_role = '{role}', status = 'enabled', revocation_epoch = 0, policy_version = 1, \
+            first_owner_administration_origin = first_owner_administration_origins:primary, \
+            created_at = time::now(), updated_at = time::now();", Uuid::now_v7())).await;
+        let channel = "d4".repeat(32);
+        let principal = storage.provision_principal(&key, &key, "human_account", &key, "Operator",
+            &["fs.read".to_owned(), "fs.write".to_owned()], &key, Some(&channel), Duration::from_secs(3600),
+        ).await.expect("the linked account gets a login");
+        Login::open(storage, principal.session.token, channel).await
+    }
+
+    async fn root(storage: &SurrealStorage, statement: &str) {
+        storage.test_admin_query(statement.to_owned()).await.expect("root statement runs")
+            .check().expect("root statement is accepted");
+    }
+
+    /// Red at the state before this change: the second creation after the rename and the third after the new login
+    /// both ended at `transaction_receipt`, and the Owner action after the deletion of the first workspace was denied.
+    /// The refusal of the ended login held before as well.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn owner_creates_further_workspaces_after_a_rename_and_after_a_new_login() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let ended = set_up_owner(&storage).await;
+        let first = ended.create(&storage, "first").await.expect("the first workspace");
+        root(&storage, "UPDATE workspaces SET name = 'first renamed' RETURN NONE;").await;
+        let second = ended.create(&storage, "second").await.expect("a workspace after the first one was renamed");
+        storage.logout_local_account(&ended.context).await.expect("the owner logs out");
+        assert_eq!(ended.create(&storage, "after the logout").await.unwrap_err(), ("transaction_worker", "database_error"),
+            "an ended login is refused at the sign-in of the transaction");
+
+        let present = owner_login(&storage).await;
+        assert_ne!(present.context.session_id, ended.context.session_id);
+        present.create(&storage, "third").await.expect("a workspace after logout and login");
+        assert_eq!(present.names(&storage).await, ["first renamed", "second", "third"],
+            "the owner sees all his workspaces, and nothing of the refused creation");
+        assert_eq!(present.database_admits(&storage).await, [true, true]);
+
+        let bootstrap = crate::AccountBootstrapState::new(backend.database.clone(), storage.clone(),
+            std::sync::Arc::new(crate::capabilities::CapabilityRegistry::new()));
+        present.may_act_as_owner(&bootstrap, &second.id).await.expect("an Owner action beside the first workspace");
+        present.delete(&storage, &first.id).await;
+        present.may_act_as_owner(&bootstrap, &second.id).await
+            .expect("an Owner action in the second workspace after the first one was deleted");
+
+        drop((bootstrap, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red at the state before this change: the creation after the deletion ended at `transaction_receipt`, and the
+    /// database answered `false` for both forms. The refusals held before as well. They would go red if
+    /// `fn::mt120_workspace_create` answered a further creation without the account, the role or the stored original.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn owner_creates_a_workspace_after_the_only_one_was_deleted_and_nobody_else_does() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let owner = set_up_owner(&storage).await;
+        assert_eq!(owner.database_admits(&storage).await, [false, false], "nothing further before the first claim");
+        let first = owner.create(&storage, "first").await.expect("the first workspace");
+        owner.delete(&storage, &first.id).await;
+        assert!(owner.names(&storage).await.is_empty(), "the only workspace is gone");
+        assert_eq!(owner.database_admits(&storage).await, [true, true]);
+
+        for role in ["Owner", "Member"] {
+            let other = linked_account_login(&storage, role).await;
+            assert_eq!(other.create(&storage, "foreign").await.unwrap_err(), ("origin", "invalid_input"),
+                "another account of the role {role} does not see the origin");
+            assert_eq!(other.database_admits(&storage).await, [false, false], "role {role}");
+        }
+
+        owner.create(&storage, "second").await.expect("a workspace after the only one was deleted");
+        assert_eq!(owner.names(&storage).await, ["second"]);
+
+        root(&storage, "UPDATE first_owner_administration_origins:primary \
+            SET first_workspace_original.name = 'another name' RETURN NONE;").await;
+        assert_eq!(owner.database_admits(&storage).await, [false, false], "the stored original differs from the origin");
+        assert_eq!(owner.create(&storage, "damaged").await.unwrap_err().0, "claim_write",
+            "the database refuses the rows of a creation with a damaged original");
+        root(&storage, "UPDATE first_owner_administration_origins:primary \
+            SET first_workspace_original = NONE RETURN NONE;").await;
+        assert_eq!(owner.create(&storage, "without original").await.unwrap_err(), ("transaction_receipt", "invalid_input"));
+        assert_eq!(owner.names(&storage).await, ["second"], "the refused creations left nothing");
+
+        drop(storage);
+        backend.close_and_remove().await.expect("remove the store");
     }
 }
