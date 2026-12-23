@@ -65810,5 +65810,25 @@
     "recorded_at_utc": "2026-12-23T14:48:29.952955+00:00",
     "file": "r52/closeout-work/m81/collected-14-ui-1-waiting-route.txt cf2f999a4a915633e81d4fec5bad04db826f6feaee9c71d311496a67e812e37b",
     "open_question": "whether work whose lease has ended can be asked again, or whether the last attempt then fails; asked of a3a61f433a76b1283; the screen may offer 'ask again' only where it can succeed"
+  },
+  "host_lead_20261223_approval_after_a_restart": {
+    "recorded_at_utc": "2026-12-23T14:50:10.498385+00:00",
+    "limit": "work that waits for the approval of the person or for the validator can no longer be approved after a restart of the backend; its lease ends, /routing/recover does not bring the request back, the only act left is to end the run",
+    "found_by": "af7b957f013b5deab (contradiction between form and manual), read in the code by a3a61f433a76b1283",
+    "decision": "named limit, no repair in MT-172",
+    "reason": "WP012-P2-AUTH-R2-013 in v02.231 and the decision of the Operator on own cut-off runs: shown and closed, not continued; the text stays readable",
+    "screen": "one sentence and 'End this', no Approve, no Review, no Ask again",
+    "form": "r52/closeout-drafts/ui-1-answer-v3.md 2017edfe5e6f85a0c3e380bbbf779277b70615f91102c5afc1cfab4a9d522374"
+  },
+  "host_lead_20261223_ui_0_code_review": {
+    "recorded_at_utc": "2026-12-23T14:50:10.498385+00:00",
+    "by": "ac958711ea80ac78b",
+    "verdict": "ACCEPT",
+    "notes": [
+      "the sign-out test guards the right, it is no proof of the repair",
+      "the end of a run without a caller at a change of workspace is checked by reading only",
+      "a caller that sends POST /jobs again after its time limit gets a second job; the manual says to look it up first"
+    ],
+    "rights": "open, af19d44964f4edc04"
   }
 }
