@@ -51558,5 +51558,27 @@
     "schema": "one new entry in schema_revision171.rs, fn::mt120_workspace_create; the count of changed declarations becomes 366 and 162",
     "also_repaired": "actions of an Owner and the first Validator in other workspaces after the first one was deleted",
     "limit": "the rename in the test is written as root, because the product has no route for it"
+  },
+  "host_lead_20261223_own_data_inventory": {
+    "recorded_at_utc": "2026-12-23T06:01:54.635555+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "adds_to": "host_lead_20261223_loss_own_data_after_new_login",
+    "places": [
+      "a worktree that had a warm VM in one login is refused in every later login (worktree_vm_registry.rs 1198, 1474)",
+      "workspace settings of an earlier login are answered as none (workspace_settings.rs 26-44); no native caller found",
+      "end events that were not delivered before a logout are never delivered (swarm_outbox.rs 356)",
+      "the same file cannot be imported into Loom again after an interrupted import and a new login (schema.surql near 9439, commit 8e4c8638 of MT-153)",
+      "the right diagnostics.read is granted only when the workspace is created and ends with that login, so the owner never reads the lane diagnostics again"
+    ],
+    "decision_diagnostics_read": "covered by the rule: the grant stays short and bound to a login, and an owner who holds the workspace gets a new one after each login; nobody else gets it that way",
+    "sound": "the sweep for orphan processes takes the scope from each stored row and covers all logins",
+    "next": "design 140 says for each place whether MT-172 or another owner repairs it"
+  },
+  "host_lead_20261223_local_chat_needs_a_profile": {
+    "recorded_at_utc": "2026-12-23T06:01:54.635555+00:00",
+    "by": "a37e1919321a7c901; the host lead read DEX-EP-010 to 015, the binding in packet.json and MT-195/196",
+    "decision": "no loss: the refusal of a local model without an engine profile is demanded by DEX-EP-010, 013 and 014 and by the Operator's binding of 2026-10-23 (packet.json#/operator_engine_profiles_binding_20261023), whose purpose is exactly this refusal",
+    "open_condition": "no profile can describe a model that runs on the engines llama_cpp or candle inside Handshake, so such a model can no longer be used in chat. The list of engines belongs to the profile module of MT-195 and MT-196. Shown to the Operator in the final list and to the final validator.",
+    "manual": "HANDSHAKE_GENIEX_CONFIG_PATH, the only way to register a GenieX model, is named in no manual; goes into patch 138"
   }
 }
