@@ -56338,5 +56338,25 @@
     "state": "difference to 186 not reviewed, not compiled, not run",
     "content": "the stored summary says that a launch of several cloud lanes sends no prompt; the manual names what stays the caller's words",
     "combined_tree_with_all_written_patches": "e918599313df9ed0805c41181a84fe447e227ca8"
+  },
+  "host_lead_20261223_correction_combined_tree": {
+    "recorded_at_utc": "2026-12-23T08:11:19.834762+00:00",
+    "corrects": "host_lead_20261223_patch_186_v2, field combined_tree_with_all_written_patches: e918599313df9ed0805c41181a84fe447e227ca8 holds the patches only up to 184b",
+    "reason": "the replay stopped at two file names that begin with 194",
+    "combined_tree_now": "46d5d118772e86ee3f1394e2a85c395098f56b4d",
+    "adds": [
+      "194",
+      "194b",
+      "181b",
+      "198",
+      "193",
+      "197b",
+      "200"
+    ],
+    "checks": [
+      "EQUAL 46d5d118772e86ee3f1394e2a85c395098f56b4d",
+      "14 files, 333 functions, 2148 calls, 0 wrong"
+    ],
+    "use": "base tree for new patches; not reviewed as a whole, not compiled"
   }
 }
