@@ -3281,6 +3281,7 @@ const PRE_ARGUS_CURRENT_BASE_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_search_evidence(",
     "DEFINE FIELD OVERWRITE authority_parent_resource_id ON TABLE kernel_event_ledger",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_create(",
@@ -3466,7 +3467,7 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         }
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
-    assert_eq!(count, if production { 206 } else { 89 });
+    assert_eq!(count, if production { 207 } else { 90 });
     let external_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources "]);
     let (&external_start, &external_end) = external_spans.first_key_value().expect("canonical external_resource_id declaration");
     let external_statement = &SCHEMA[external_start..external_end];
@@ -7886,6 +7887,8 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "table:first_owner_diagnostics",
     "table:workspace_diagnostics_approvals",
     "table:workspace_diagnostics_requests",
+    // MT-172 round 52: the right to one block of a search.
+    "function:fn::wp012_search_block_read",
 ];
 
 const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
@@ -7939,6 +7942,9 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_cleanup_event",
     "function:fn::wp012_cleanup_content",
     "function:fn::wp012_cleanup_row",
+    // MT-172 round 52: the database writes the hits of a search and asks for all of them at once.
+    "event:loom_search_result_sets:wp012_search_result_set_hits",
+    "function:fn::wp012_search_hits_stored",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15480,7 +15486,9 @@ mod tests {
         // MT-172 round 52: +3 shared declarations (watcher_read_grant, watcher_start and admission_row of palmistry).
         // MT-172 part A1: +24 production declarations (the clean-up after a crash: a table, its four fields, 16 functions
         // and the rules of record_json, search_terms and idempotency_key).
-        assert_eq!(changed.len(), if production { 409 } else { 177 });
+        // MT-172 round 52: +2 shared declarations (fn::wp012_search_evidence, fn::wp012_search_block_read) and +3 production
+        // declarations (fn::wp012_search_hits_stored, the event of loom_search_result_sets and that table).
+        assert_eq!(changed.len(), if production { 414 } else { 179 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
@@ -15699,7 +15707,8 @@ mod tests {
         // MT-172 batch-05: +2 functions in the revision-172 block (linked ledger read, grant-holder read).
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
-        assert_eq!(marked.len(), 92);
+        // MT-172 round 52: +1 function in the revision-172 block (fn::wp012_search_block_read).
+        assert_eq!(marked.len(), 93);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(

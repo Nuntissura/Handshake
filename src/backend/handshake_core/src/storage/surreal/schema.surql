@@ -6673,6 +6673,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_exact_loom_scope($owner: option<string>, $pr
         AND $space = record::id($auth.access_space_id) AND string::trim($workspace) != '';
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors($manifest: array<object>, $workspace: string) {
+    -- This also proves the live login and its right to read, for every block below.
+    IF !fn::mt109_has_workspace_access($workspace, 'read', 'fs.read') { RETURN false; };
     LET $keys = array::map($manifest, |$item| IF $item.kind = 'index' { 'index:' + $item.block_id } ELSE { 'edge:' + $item.edge_id });
     IF array::len(array::distinct($keys)) != array::len($manifest) { RETURN false; };
     FOR $item IN $manifest {
@@ -6682,22 +6684,28 @@ DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors($manifest: array<object>
             IF array::len($source) != 1 OR $source[0].lifecycle_state != 'active'
                 OR $source[0].mutation_fingerprint != $item.index_fingerprint
                 OR record::id($source[0].index_event_id) != $item.index_event_id
-                OR !(fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read')
-                    OR ($source[0].block_id.source_rich_document_id = NONE
-                        AND $source[0].block_id.content_type = 'view_def'
-                        AND $source[0].block_id.workspace_id = type::record('workspaces', $workspace)
-                        AND fn::mt109_has_workspace_access($workspace, 'read', 'fs.read'))) { RETURN false; };
+                OR record::id($source[0].block_id) != $item.block_id { RETURN false; };
         } ELSE IF $item.kind = 'edge' {
             IF array::sort(object::keys($item)) != ['edge_id', 'edge_type', 'kind', 'receipt_event_id', 'source_block_id', 'target_block_id'] OR !type::is_string($item.edge_id) OR string::trim($item.edge_id) = '' OR !type::is_string($item.receipt_event_id) OR string::trim($item.receipt_event_id) = '' { RETURN false; };
             LET $source = (SELECT source_block_id, target_block_id, edge_type, event_ledger_event_id FROM loom_edges WHERE id = type::record('loom_edges', $item.edge_id) AND workspace_id = type::record('workspaces', $workspace));
             IF array::len($source) != 1 OR record::id($source[0].source_block_id) != $item.source_block_id
                 OR record::id($source[0].target_block_id) != $item.target_block_id OR $source[0].edge_type != $item.edge_type
-                OR record::id($source[0].event_ledger_event_id) != $item.receipt_event_id
-                OR !fn::mt120_loom_endpoint_access($source[0].source_block_id, $workspace, 'read', 'fs.read')
-                OR !fn::mt120_loom_endpoint_access($source[0].target_block_id, $workspace, 'read', 'fs.read') { RETURN false; };
+                OR record::id($source[0].event_ledger_event_id) != $item.receipt_event_id { RETURN false; };
         } ELSE { RETURN false; };
     };
-    RETURN fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
+    LET $place = type::record('workspaces', $workspace);
+    LET $root = (SELECT VALUE id FROM protected_resources WHERE resource_kind = 'workspace' AND external_resource_id = $workspace LIMIT 1)[0];
+    LET $found = array::map(array::filter($manifest, |$item| $item.kind = 'index'), |$item| $item.block_id);
+    LET $ends = array::flatten(array::map(array::filter($manifest, |$item| $item.kind = 'edge'), |$item| [$item.source_block_id, $item.target_block_id]));
+    FOR $name IN array::distinct(array::concat($found, $ends)) {
+        LET $block = type::record('loom_blocks', $name);
+        IF $block.workspace_id != $place { RETURN false; };
+        -- A view has no right of its own: the right on the workspace is enough, but not for the end of an edge.
+        IF $name IN $ends OR $block.source_rich_document_id != NONE OR $block.content_type != 'view_def' {
+            IF !fn::wp012_search_block_read($block, $root) { RETURN false; };
+        };
+    };
+    RETURN true;
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_engine_profile_current_owner($owner: string, $principal: string, $space: string, $workspace: string, $write: bool) {
     RETURN fn::mt109_live_session()
@@ -6941,15 +6949,19 @@ DEFINE FUNCTION OVERWRITE fn::wp012_api_receipt($resource: option<record<protect
         AND type::is_array($payload.ordered_hits) AND $payload.total = array::len($payload.ordered_hits)
         AND array::len(array::distinct(array::map($payload.ordered_hits, |$hit| $hit.result_id))) = $payload.total
         AND array::len(array::distinct(array::map($payload.ordered_hits, |$hit| $hit.block_id))) = $payload.total
-        AND array::all(array::map($payload.ordered_hits, |$hit| $hit.ordinal >= 0 AND $hit.ordinal < $payload.total
-            AND $payload.ordered_hits[$hit.ordinal] = $hit
-            AND array::len(array::filter($payload.contributor_manifest, |$item| $item.kind = 'index' AND $item.block_id = $hit.block_id AND $item.index_event_id = $hit.source_index_event_id AND $item.index_fingerprint = $hit.source_index_fingerprint)) = 1));
+        AND array::all(array::map($payload.ordered_hits, |$hit, $place| $hit.ordinal = $place))
+        -- The manifest names each hit with its block, index receipt and fingerprint. It names no block twice (see
+        -- fn::wp012_search_contributors), so the hits may add nothing to its list. This walks both lists once.
+        AND array::len(array::distinct(array::concat(
+            array::map(array::filter($payload.contributor_manifest, |$item| $item.kind = 'index'), |$item| [$item.block_id, $item.index_event_id, $item.index_fingerprint]),
+            array::map($payload.ordered_hits, |$hit| [$hit.block_id, $hit.source_index_event_id, $hit.source_index_fingerprint])
+        ))) = array::len(array::filter($payload.contributor_manifest, |$item| $item.kind = 'index'));
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_search_evidence($row: object) {
     LET $receipt = IF $row.receipt_event_id != NONE { $row.receipt_event_id } ELSE { $row.trace_receipt_event_id };
     IF !fn::wp012_exact_loom_scope($row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, record::id($row.workspace_id))
         OR !type::is_array($row.contributor_manifest)
-        OR !fn::wp012_search_contributors($row.contributor_manifest, record::id($row.workspace_id))
+        -- fn::wp012_api_receipt below asks the rights to all contributors, for the same manifest and the same workspace.
         OR $receipt = NONE OR $receipt.event_type != 'KNOWLEDGE_RETRIEVAL_TRACE_RECORDED'
         OR $receipt.source_component != 'loom_search::surreal_search' OR $receipt.aggregate_type != 'loom_search_result_set'
         OR $receipt.aggregate_id != $receipt.payload.result_set_id
@@ -9467,6 +9479,37 @@ DEFINE FUNCTION OVERWRITE fn::mt153_loom_asset_receipt($row: object, $write: boo
         AND $prior.payload.content_hash = $payload.content_hash AND $prior.payload.size_bytes = $payload.size_bytes
         AND $prior.authority_action = 'create' AND $prior.authority_capability_id = 'fs.write'
         AND $prior.authority_resource_id = $resource AND $prior.authority_session_id = $auth.id AND $prior.authority_grant_id = $grant;
+};
+DEFINE FUNCTION OVERWRITE fn::wp012_search_block_read($block: record<loom_blocks>, $root: record<protected_resources>) {
+    -- The right to read one block, as in fn::mt120_loom_block_access and fn::mt120_document_access. Its only caller,
+    -- fn::wp012_search_contributors, has proved the live login, its right to read, and the workspace $root before.
+    LET $name = record::id($block);
+    LET $document = $block.source_rich_document_id;
+    IF $document != NONE AND record::id($document) != $name { RETURN false; };
+    LET $kind = IF $document = NONE { 'loom_block' } ELSE { 'rich_document' };
+    LET $resource = (SELECT VALUE id FROM protected_resources WHERE resource_kind = $kind AND external_resource_id = $name LIMIT 1)[0];
+    IF $resource = NONE OR $resource.lifecycle_state != 'active' OR $resource.parent_resource_id != $root
+        OR $resource.owner_account_id != $auth.account_id OR $resource.access_space_id != $auth.access_space_id
+        OR $resource.created_by_principal_id.status != 'enabled' { RETURN false; };
+    LET $acct = $auth.account_id;
+    LET $prin = $auth.principal_id;
+    LET $space = $auth.access_space_id;
+    LET $policy = $auth.policy_version;
+    LET $chain = $auth.delegation_chain;
+    LET $resource_policy = $resource.policy_version;
+    LET $candidates = SELECT * FROM resource_grants
+        WHERE account_id = $acct AND principal_id = $prin
+          AND access_space_id = $space AND resource_id = $resource;
+    LET $now = time::now();
+    LET $grants = $candidates[WHERE status = 'active'
+          AND revoked_at = NONE
+          AND (expires_at = NONE OR expires_at > $now)
+          AND $resource_policy <= policy_version
+          AND policy_version <= $policy
+          AND actions CONTAINS 'read'
+          AND capability_ids CONTAINS 'fs.read'
+          AND delegation_chain = $chain];
+    RETURN array::len($grants) > 0;
 };
 
 -- WP012_REVISION_172_END

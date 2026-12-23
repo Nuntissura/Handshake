@@ -152,6 +152,7 @@ const PRE_MEMBER_SHARED_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE navigation_memory_source_membership.*.* ON TABLE fems_memory_packs ",
     "DEFINE FUNCTION OVERWRITE fn::wp012_api_receipt(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_search_evidence(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read(",
@@ -1116,13 +1117,36 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors(",
-        Inverse::Fragments(&[(r#"                OR !(fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read')
-                    OR ($source[0].block_id.source_rich_document_id = NONE
-                        AND $source[0].block_id.content_type = 'view_def'
-                        AND $source[0].block_id.workspace_id = type::record('workspaces', $workspace)
-                        AND fn::mt109_has_workspace_access($workspace, 'read', 'fs.read'))) { RETURN false; };
-"#, r#"                OR !fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read') { RETURN false; };
-"#)]),
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_search_contributors($manifest: array<object>, $workspace: string) {
+    LET $keys = array::map($manifest, |$item| IF $item.kind = 'index' { 'index:' + $item.block_id } ELSE { 'edge:' + $item.edge_id });
+    IF array::len(array::distinct($keys)) != array::len($manifest) { RETURN false; };
+    FOR $item IN $manifest {
+        IF $item.kind = 'index' {
+            IF array::sort(object::keys($item)) != ['block_id', 'index_event_id', 'index_fingerprint', 'kind'] OR !type::is_string($item.block_id) OR string::trim($item.block_id) = '' OR !type::is_string($item.index_event_id) OR string::trim($item.index_event_id) = '' OR string::len($item.index_fingerprint) != 64 { RETURN false; };
+            LET $source = (SELECT block_id, mutation_fingerprint, index_event_id, lifecycle_state FROM loom_block_search_index WHERE id = type::record('loom_block_search_index', $item.block_id) AND workspace_id = type::record('workspaces', $workspace));
+            IF array::len($source) != 1 OR $source[0].lifecycle_state != 'active'
+                OR $source[0].mutation_fingerprint != $item.index_fingerprint
+                OR record::id($source[0].index_event_id) != $item.index_event_id
+                OR !fn::mt120_loom_endpoint_access($source[0].block_id, $workspace, 'read', 'fs.read') { RETURN false; };
+        } ELSE IF $item.kind = 'edge' {
+            IF array::sort(object::keys($item)) != ['edge_id', 'edge_type', 'kind', 'receipt_event_id', 'source_block_id', 'target_block_id'] OR !type::is_string($item.edge_id) OR string::trim($item.edge_id) = '' OR !type::is_string($item.receipt_event_id) OR string::trim($item.receipt_event_id) = '' { RETURN false; };
+            LET $source = (SELECT source_block_id, target_block_id, edge_type, event_ledger_event_id FROM loom_edges WHERE id = type::record('loom_edges', $item.edge_id) AND workspace_id = type::record('workspaces', $workspace));
+            IF array::len($source) != 1 OR record::id($source[0].source_block_id) != $item.source_block_id
+                OR record::id($source[0].target_block_id) != $item.target_block_id OR $source[0].edge_type != $item.edge_type
+                OR record::id($source[0].event_ledger_event_id) != $item.receipt_event_id
+                OR !fn::mt120_loom_endpoint_access($source[0].source_block_id, $workspace, 'read', 'fs.read')
+                OR !fn::mt120_loom_endpoint_access($source[0].target_block_id, $workspace, 'read', 'fs.read') { RETURN false; };
+        } ELSE { RETURN false; };
+    };
+    RETURN fn::mt109_has_workspace_access($workspace, 'read', 'fs.read');
+};"#),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_search_evidence(",
+        Inverse::Fragments(&[(
+            "        -- fn::wp012_api_receipt below asks the rights to all contributors, for the same manifest and the same workspace.\n",
+            "        OR !fn::wp012_search_contributors($row.contributor_manifest, record::id($row.workspace_id))\n",
+        )]),
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_api_receipt(",
@@ -1635,7 +1659,13 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
 ];
 
 const LOOM_SEARCH_DECLARATIONS: &[(&str, Inverse)] = &[
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_search_hits_stored(", Inverse::Added),
+    ("DEFINE EVENT OVERWRITE wp012_search_result_set_hits ON TABLE loom_search_result_sets ", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_search_hit(", Inverse::Added),
+    (
+        "DEFINE TABLE OVERWRITE loom_search_result_sets ",
+        Inverse::Previous(r#"DEFINE TABLE OVERWRITE loom_search_result_sets SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_search_evidence($this) AND receipt_event_id.payload.contributor_manifest = contributor_manifest AND trace_id.contributor_manifest = contributor_manifest AND trace_id.trace_receipt_event_id = receipt_event_id AND trace_id.owner_account_id = owner_account_id AND trace_id.actor_principal_id = actor_principal_id AND trace_id.authenticated_session_id = authenticated_session_id AND trace_id.access_space_id = access_space_id AND trace_id.workspace_id = workspace_id AND trace_id.query_fingerprint = query_fingerprint AND trace_id.result_set_fingerprint = result_set_fingerprint AND receipt_event_id.payload.result_set_id = result_set_id AND receipt_event_id.payload.result_set_fingerprint = result_set_fingerprint FOR create WHERE fn::wp012_search_evidence($this) AND receipt_event_id.payload.contributor_manifest = contributor_manifest AND trace_id.contributor_manifest = contributor_manifest AND trace_id.trace_receipt_event_id = receipt_event_id AND trace_id.owner_account_id = owner_account_id AND trace_id.actor_principal_id = actor_principal_id AND trace_id.authenticated_session_id = authenticated_session_id AND trace_id.access_space_id = access_space_id AND trace_id.workspace_id = workspace_id AND trace_id.query_fingerprint = query_fingerprint AND trace_id.result_set_fingerprint = result_set_fingerprint AND receipt_event_id.payload.result_set_id = result_set_id AND receipt_event_id.payload.result_set_fingerprint = result_set_fingerprint FOR update, delete NONE;"#),
+    ),
     (
         "DEFINE TABLE OVERWRITE loom_search_results ",
         Inverse::Previous(r#"DEFINE TABLE OVERWRITE loom_search_results SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_search_evidence({ result_set_id: result_set_id.result_set_id, trace_id: result_set_id.trace_id, receipt_event_id: result_set_id.receipt_event_id, owner_account_id: result_set_id.owner_account_id, actor_principal_id: result_set_id.actor_principal_id, authenticated_session_id: result_set_id.authenticated_session_id, access_space_id: result_set_id.access_space_id, workspace_id: result_set_id.workspace_id, query_fingerprint: result_set_id.query_fingerprint, result_set_fingerprint: result_set_id.result_set_fingerprint, contributor_manifest: result_set_id.contributor_manifest, total: result_set_id.total, semantic_available: result_set_id.semantic_available, embedding_model: result_set_id.embedding_model }) AND result_set_id.workspace_id = workspace_id AND result_set_id.result_set_fingerprint = result_set_fingerprint AND result_set_id.owner_account_id = owner_account_id AND result_set_id.actor_principal_id = actor_principal_id AND result_set_id.authenticated_session_id = authenticated_session_id AND result_set_id.access_space_id = access_space_id AND block_id.workspace_id = workspace_id AND fn::mt120_loom_endpoint_access(block_id, record::id(workspace_id), 'read', 'fs.read') AND ordinal >= 0 AND ordinal < result_set_id.total AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].result_id = result_id AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].block_id = record::id(block_id) AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].ordinal = ordinal AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].source_index_event_id = record::id(source_index_event_id) AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].source_index_fingerprint = type::record('loom_block_search_index', record::id(block_id)).mutation_fingerprint AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].score = score AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].fts_rank = fts_rank AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].trgm_sim = trgm_sim AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].vector_sim = vector_sim AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].edge_degree = edge_degree AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].highlight = highlight AND source_index_event_id = type::record('loom_block_search_index', record::id(block_id)).index_event_id FOR create WHERE fn::wp012_search_evidence({ result_set_id: result_set_id.result_set_id, trace_id: result_set_id.trace_id, receipt_event_id: result_set_id.receipt_event_id, owner_account_id: result_set_id.owner_account_id, actor_principal_id: result_set_id.actor_principal_id, authenticated_session_id: result_set_id.authenticated_session_id, access_space_id: result_set_id.access_space_id, workspace_id: result_set_id.workspace_id, query_fingerprint: result_set_id.query_fingerprint, result_set_fingerprint: result_set_id.result_set_fingerprint, contributor_manifest: result_set_id.contributor_manifest, total: result_set_id.total, semantic_available: result_set_id.semantic_available, embedding_model: result_set_id.embedding_model }) AND result_set_id.workspace_id = workspace_id AND result_set_id.result_set_fingerprint = result_set_fingerprint AND result_set_id.owner_account_id = owner_account_id AND result_set_id.actor_principal_id = actor_principal_id AND result_set_id.authenticated_session_id = authenticated_session_id AND result_set_id.access_space_id = access_space_id AND block_id.workspace_id = workspace_id AND fn::mt120_loom_endpoint_access(block_id, record::id(workspace_id), 'read', 'fs.read') AND ordinal >= 0 AND ordinal < result_set_id.total AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].result_id = result_id AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].block_id = record::id(block_id) AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].ordinal = ordinal AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].source_index_event_id = record::id(source_index_event_id) AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].source_index_fingerprint = type::record('loom_block_search_index', record::id(block_id)).mutation_fingerprint AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].score = score AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].fts_rank = fts_rank AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].trgm_sim = trgm_sim AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].vector_sim = vector_sim AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].edge_degree = edge_degree AND result_set_id.receipt_event_id.payload.ordered_hits[ordinal].highlight = highlight AND source_index_event_id = type::record('loom_block_search_index', record::id(block_id)).index_event_id FOR update, delete NONE;"#),
