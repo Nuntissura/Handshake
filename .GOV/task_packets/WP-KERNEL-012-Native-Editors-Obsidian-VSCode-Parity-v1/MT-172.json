@@ -59795,5 +59795,57 @@
       "aae5c5a0251ecda21",
       "ac958711ea80ac78b"
     ]
+  },
+  "host_lead_20261223_pin_rehearsal_ec76f34a": {
+    "recorded_at_utc": "2026-12-23T10:06:11.615067+00:00",
+    "by": "a672583dc5aa3fd19",
+    "tree": "ec76f34a4196443247c4d7fac1ba193bc8d34220",
+    "folder": "r52/projection/rehearsal-ec76f34a",
+    "result": "every step ran in about 30 s, offline; no value of it is ever a pin",
+    "script_sha256": {
+      "check_expected_r5.py": "d7c57794a627d9134ff341bdda0f164b4e893b3da440595e2b3b0d22a10d136a",
+      "apply_pins.py": "4cc5be0021a7ff431e7a083b0101e7a7b8f88b55c44f803bb55300cedcd69c9a",
+      "compare_lists.py": "9a977c35ee3454062539e68629e2dfb27b5060d7dd774479a17c3e4773a1f70b",
+      "count_declarations.py": "3279289fb7e6a725bdac67e5d550c8c547f64cd4d71b8f612b712e1e2e936410",
+      "make_trial_record.py": "1f42e100cb1600b4fa8636f2db0ae38bad0516ef09dc7fcf8b4833655cd8ae4a"
+    },
+    "decisions": {
+      "order_of_GENERATED": "corrects host_lead_20261223_pins_before_diagnosis: list, projection and check_expected run on the head after the last schema patch and before GENERATED_SURREALQL_SHA256 is changed; then the GENERATED commit, then apply_pins.py; check_expected is not run after the pins",
+      "clone": "apply_pins.py runs in r52/c2 by af7b957f013b5deab after my release of the projection hash; nobody else writes there",
+      "my_record": "I write the expected changes from the patch records and the read texts; the printout of make_trial_record.py is only compared with it afterwards",
+      "measured_values": "a measured value that differs stops the run; it is never copied"
+    },
+    "projected": [
+      "ROUTING_SUCCESSOR_PRODUCTION_INFO",
+      "ROUTING_SUCCESSOR_BASE_INFO",
+      "PRODUCTION_ATELIER_CATALOG_SHA256",
+      "EXPECTED_ATELIER_CATALOG_SHA256",
+      "Loom receipt EXPECTED_CATALOG_SHA256 and its test literal"
+    ],
+    "not_to_change": [
+      "DECLARATIVE_SCHEMA_CATALOG_SHA256",
+      "KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256",
+      "EXPECTED_SCHEMA_INFO_SHA256",
+      "EXPECTED_PRODUCTION_SCHEMA_PIN",
+      "schema_revision171.rs lines 4 to 10",
+      "the loom_search hash of the revision 164 fixture, which corrects my earlier note that it must be measured"
+    ],
+    "text_to_read_again": "fn::mt120_workspace_delete and everything that 234 and 237 change",
+    "open": "knowledge_migration_tests.rs 75 compares with the value of revision 166 and stays a known open defect without an owner; that program is not planned"
+  },
+  "host_lead_20261223_patch_236_administration_id": {
+    "recorded_at_utc": "2026-12-23T10:06:11.615067+00:00",
+    "author": "a3a61f433a76b1283",
+    "sha256": "fe3333f4691cf5581ff63816aca3aff9bb3c0f6eaf0857720f4d8ca8991861bc",
+    "tree_on_6086713a": "d813627031fe3e703579dc9bbbc851bad8f5cef1",
+    "finding": "no product path gives administration_resource_id to the administrator, so an invitation cannot be carried through with the product alone; no spec clause makes it secret",
+    "content": "GET /authority/session answers the field to the login of the enrollment administrator only, read under its own rights; no schema change, no new route",
+    "path_exception": "storage/surreal/local_accounts.rs: one read function; on the delegation of 2026-12-21, goes on the list for the Operator",
+    "questions_to_the_reviewers": [
+      "a store fault at the extra sign-in must not become 403",
+      "index and locks of the extra read",
+      "two rows must not make the whole session answer fail"
+    ],
+    "reviews": "open"
   }
 }
