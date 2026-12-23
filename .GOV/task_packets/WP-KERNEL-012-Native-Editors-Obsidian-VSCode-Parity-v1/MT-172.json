@@ -54009,5 +54009,17 @@
       "end_tree": "bfa87a6cae198d9baec90784b01a82ad86da027f",
       "state": "NOT RELEASED"
     }
+  },
+  "host_lead_20261223_reviews_fifty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T07:18:58.896492+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "140i-2-v4": "GO",
+      "158": "CHANGE in write_swarm_event_to_stderr: an invalid stderr handle counts as written; the rest GO"
+    },
+    "both_reviewers_have_accepted": [
+      "140i-2-v4"
+    ],
+    "ordered": "158-v2"
   }
 }
