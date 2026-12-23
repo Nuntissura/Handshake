@@ -59755,5 +59755,45 @@
     "decision": "the 11 new entries of DRAFT-4 stand (184 to 195); no entry for /internal-diagnostics/argus/action-receipt, because it cannot succeed while the start route is not mounted (question 1 to the Operator); the 68 Atelier routes and the five preferences routes are open conditions of MT-171, MT-174 and MT-072",
     "draft_4_sha256": "7082849f5eaac75fd43d6b71258e8d0775641582731c3735298cbd0361f27bc4",
     "path_list": "draft-15 cf6efbfaa4fb4232d3d619205ec560bc2e4893325902ff9dfee9e2f24dc97a34 is the current list for the Operator"
+  },
+  "host_lead_20261223_release_16_committed": {
+    "recorded_at_utc": "2026-12-23T10:01:14.732822+00:00",
+    "head": "6086713afd8a7509cc37b3af0f602614b2dda1d3",
+    "tree": "45007e3b83f1717ba4c72d41e2c8bc81200a52b3",
+    "commits": {
+      "214c": "426202c18605c15e2ea47e29cb97f754d1844b00",
+      "214b-v2": "2fe8032f8f29b6651904914e82248b6f7889334b",
+      "231": "6086713afd8a7509cc37b3af0f602614b2dda1d3"
+    },
+    "commits_after_a26f58ef": 120,
+    "checked_by_host_lead": "head, tree, count, clean",
+    "state": "not pushed, not compiled, not run"
+  },
+  "host_lead_20261223_reviews_hundred_thirtieth_round": {
+    "recorded_at_utc": "2026-12-23T10:01:14.732822+00:00",
+    "basis": "source reading only",
+    "232_v2_900cb29e": {
+      "a7712e22ec5e7484e": "GO",
+      "aae5c5a0251ecda21": "GO"
+    },
+    "import_question": "both reviewers: a text import and its preview job leave nothing that refuses the delete; only the run of the route test proves it, and a 403 there may come from the import or the job",
+    "81_DRAFT_4_7082849f": {
+      "a7712e22ec5e7484e": "GO, DRAFT-5 follows after 235 and 236"
+    }
+  },
+  "host_lead_20261223_order_237": {
+    "recorded_at_utc": "2026-12-23T10:01:14.732822+00:00",
+    "found_by": [
+      "abdb3223ddf00424f",
+      "aae5c5a0251ecda21"
+    ],
+    "basis": "source reading only, UNVERIFIED until part U of probe 17",
+    "finding": "A: one repairable error of a file ingestion leaves a row in knowledge_ingestion_repair_queue that makes the workspace undeletable. B: two pictures that share a derived thumbnail do the same through media_asset_tiers",
+    "age": "reported as older than MT-172; the author names the state at 98efa4d0 and 34fb6f34~1",
+    "order": "patch 237 is prepared now and released only if the probe confirms, because the schema round is still open and the repair is small",
+    "reviewers": [
+      "aae5c5a0251ecda21",
+      "ac958711ea80ac78b"
+    ]
   }
 }
