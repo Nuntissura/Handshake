@@ -61342,5 +61342,25 @@
     "row_570": "no owner: the contract of MT-140 covers the frontend test suite and named files, not the code index; corrects host_lead_20261223_code_index_with_imports_measured",
     "N1_N2": "go onto the Operator list",
     "chats_of_an_earlier_login": "not covered by the yes, stays open"
+  },
+  "host_lead_20261223_244_v2_ordered": {
+    "recorded_at_utc": "2026-12-23T11:52:22.713657+00:00",
+    "reviews_of_244": {
+      "a6b0cac3c7533c6be": "accepted with C1 to C3",
+      "af19d44964f4edc04": "accepted with conditions; api/operator_chat.rs read independently: correct"
+    },
+    "content": [
+      "C3 with the four conditions of af19d44964f4edc04: only sessions of this execution with a failed clean-up that nobody works on; after the three passes and without those already tried in the same call; through cancel_session_generation; failures in the same list; clean-ups left by a cloud revocation may be included",
+      "the list names every session of the execution with an open clean-up, also one that another caller is trying at that moment",
+      "field text and manual: sessions refused or cancelled before their registration are named by no answer, and a 200 does not prove their end",
+      "longer lease in a_recovery_names_a_sibling_session_...; comment of ac9_cancel_attempts_..."
+    ],
+    "run_together_with": "tests/swarm_lane_diagnostics_surreal_tests.rs, whose cancels now fail on an open clean-up that was only logged before"
+  },
+  "host_lead_20261223_patch_245_first_go": {
+    "recorded_at_utc": "2026-12-23T11:52:22.713657+00:00",
+    "sha256": "5f485543db6303787d4d6e90b8c0e5ab19cd76e11407c04c743917dd8855d95f",
+    "go": "a6addd25ecae27ab8 for lock, deadline, look and tests",
+    "open": "af19d44964f4edc04 on ADOPT-030"
   }
 }
