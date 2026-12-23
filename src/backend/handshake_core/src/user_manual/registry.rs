@@ -40,6 +40,10 @@ pub enum SurfaceGroup {
     OperatorChat,
     ModelLaneCloudConsent,
     ModelLaneNavigation,
+    /// Read of one recorded model-lane run for the diagnostics pane.
+    ModelLaneDiagnostics,
+    /// Workspace activation outcome and member enrollment (`/authority`).
+    Authority,
     UserManual,
     /// WP-1 live orchestration debug console (SSE observability tee).
     Wp1OrchestrationConsole,
@@ -70,6 +74,8 @@ impl SurfaceGroup {
             Self::OperatorChat => "operator_chat",
             Self::ModelLaneCloudConsent => "model_lane_cloud_consent",
             Self::ModelLaneNavigation => "model_lane_navigation",
+            Self::ModelLaneDiagnostics => "model_lane_diagnostics",
+            Self::Authority => "authority",
             Self::UserManual => "user_manual",
             Self::Wp1OrchestrationConsole => "wp1_orchestration_console",
             Self::Atelier => "atelier",
@@ -94,6 +100,8 @@ impl SurfaceGroup {
             Self::OperatorChat => "operator-chat-launch",
             Self::ModelLaneCloudConsent => "model-lane-cloud-projection-consent",
             Self::ModelLaneNavigation => "model-lane-navigation",
+            Self::ModelLaneDiagnostics => "model-lane-diagnostics",
+            Self::Authority => "startup-and-run-commands",
             Self::UserManual => "usermanual-surface",
             Self::Wp1OrchestrationConsole => "wp1-orchestration-console",
             Self::Atelier => "atelier-storage-authority",
@@ -123,6 +131,8 @@ impl SurfaceGroup {
             | Self::OperatorChat
             | Self::ModelLaneCloudConsent
             | Self::ModelLaneNavigation
+            | Self::ModelLaneDiagnostics
+            | Self::Authority
             | Self::UserManual
             | Self::Wp1OrchestrationConsole
             | Self::Atelier
@@ -334,6 +344,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "Import markdown/HTML/plain/ProseMirror-JSON (incl. ImportedRaw fail-closed fallback) into a new document.",
         "Identity headers; JSON {workspace_id, format, content}; HTML sanitized fail-closed.",
         "JSON imported document row + import report (lossy notes, raw fallback)."
+    ),
+    surface!(
+        "knowledge.documents.delete",
+        SurfaceGroup::RichDocuments,
+        "DELETE",
+        "/knowledge/documents/:document_id",
+        "Delete a document with its folder entries, its origin, its Canvas placements and its edges, all or nothing.",
+        "document_id path param. Account session + live channel binding with Delete+fs.write on the document, and memory.propose on its index entry when it is indexed; identity headers. No body.",
+        "JSON {deleted, rich_document_id, deleted_receipt_event_id, source_marked_stale, backlinks_deleted, loom_block_deleted}. When something linked to the document may not be changed: the constant 403, and nothing changes."
     ),
     surface!(
         "knowledge.documents.load",
@@ -715,7 +734,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/search-v2",
         "Run embedded-SurrealDB-native graph-blended hybrid Loom search.",
-        "workspace_id path param; JSON {query, content_type?, tag_ids?, graph_boost?, limit?, offset?}; limit absent or 0 means 20, above 1000 is 400 HSK-400-LOOM-VALIDATION.",
+        "workspace_id path param; JSON {query, content_type?, tag_ids?, graph_boost?, limit?, offset?}; limit absent or 0 means 20, above 1000 is 400 HSK-400-LOOM-VALIDATION, as is a graph_boost so large that a score is no longer a finite number.",
         "JSON ranked hits with a score per search kind and highlights, content_type_facets, total, semantic_available and semantic_unavailable_reason; without an embedding model the search runs on keywords and trigrams."
     ),
     surface!(
@@ -1403,6 +1422,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON hsk.model_runtime_registry_projection@3 with catalog revision, stable artifact identity, canonical path availability, adapter/runtime state, embedded SurrealDB active purposes, KV/LoRA/steering telemetry availability, ProcessOwnershipLedger link availability, performance availability, capability/compatibility-gated action availability and reasons, audit reference, and current live state."
     ),
     surface!(
+        "model_runtime.process_ownership.get",
+        SurfaceGroup::ModelRuntimeRegistry,
+        "GET",
+        "/model-runtime/process-ownership/:process_uuid",
+        "Read the stored start and stop of one process of the mounted workspace.",
+        "process_uuid path param (UUID). Requires the signed-in session that the workspace is mounted for.",
+        "JSON hsk.model_runtime_process_ownership@1 with process_uuid, os_pid, engine_kind, started_at_utc, stopped_at_utc, exit_code, stop_reason, model_artifact_sha256, owner_role, owner_wp and sandbox_adapter_id. A process of another scope answers like an unknown one."
+    ),
+    surface!(
         "model_runtime.selection.post",
         SurfaceGroup::ModelRuntimeRegistry,
         "POST",
@@ -1428,7 +1456,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/operator-chat/models",
         "List the backend-owned operator-chat picker inventory and governed owner-session choices.",
         "Requires the signed-in session that the workspace is mounted for.",
-        "JSON inventory_source, sessions, local, active_engine_profile, cloud_byok, cloud_cli_bridge, subagents, excluded rows and notes; local profile rows retain engine_profile snapshot/fingerprint and backend readiness; active labels a candidate, not acceptance. chat_requires_engine_profile true on a local row: a chat needs a profile for it first. notes: engine_profiles_unavailable (no profile could be read) or engine_profile_damaged (a damaged one is left out)."
+        "JSON inventory_source, sessions, running_sessions (the running chat sessions of this login, each with run and runner for a validator designation), local, active_engine_profile, cloud_byok, cloud_cli_bridge, subagents, excluded rows and notes; local profile rows retain engine_profile snapshot/fingerprint and backend readiness; active labels a candidate, not acceptance. chat_requires_engine_profile true on a local row: a chat needs a profile for it first. notes: engine_profiles_unavailable (no profile could be read) or engine_profile_damaged (a damaged one is left out)."
     ),
     surface!(
         "operator_chat.selection.record",
@@ -1444,18 +1472,45 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::OperatorChat,
         "POST",
         "/operator-chat/launch",
-        "Launch an operator chat lane through the sanctioned OperatorChatLaunchService. At present only a local model with an engine profile starts; every other selection is refused before anything is started.",
+        "Launch an operator chat lane through the sanctioned OperatorChatLaunchService. A local model starts only with an engine profile; one cloud model, a command-line tool or a helper agent only for the Owner, signed in as a person. With validator_runner {run_id, lifetime_seconds} it starts the session that reviews that run instead of a chat.",
         "JSON ordinary launch inputs with owner_session_id, working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint. Requires the signed-in session that the workspace is mounted for.",
-        "JSON launched run/lane payload echoing engine_profile for profile launches; genuine same-run admission/audit precede factory effects. 503 launch_not_wired or fail-closed launch error envelope."
+        "JSON launched run/lane payload echoing engine_profile for profile launches; genuine same-run admission/audit precede factory effects. The answer comes when the turn has ended; a launch whose caller goes away goes on within its time limits; one that needs longer, or whose login ends, is ended without a stored answer. With validator_runner: {runner, run_id, lane_id, working_dir, ends_at_utc, lifetime_seconds, needed_for_start_seconds}, or 409 validator_runner_refused with a code. 422 for an unknown field; 503 launch_not_wired or fail-closed launch error envelope."
     ),
     surface!(
         "operator_chat.transcript.get",
         SurfaceGroup::OperatorChat,
         "GET",
         "/operator-chat/transcript/:run_id",
-        "Fetch captured ModelLane transcript rows for an operator chat run.",
-        "run_id path param. Requires the signed-in session that the workspace is mounted for.",
-        "JSON {run_id, rows}; 503 transcript_not_wired when the ModelLaneStore is unavailable."
+        "Fetch captured ModelLane transcript rows for an operator chat run, also of a chat that the same person had in this workspace under an earlier login. Reading only: an earlier chat cannot be continued.",
+        "run_id path param. Requires the signed-in session that the workspace is mounted for, with fs.read on the workspace.",
+        "JSON {run_id, rows}. 404 not_found for an unknown run, a run of another person or workspace, an earlier run that is no chat, and a chat that still runs under another live login. 500 model_lane_error when an answer inside an earlier chat is missing; a missing prompt or a missing last message is not noticed. 503 transcript_not_wired when the ModelLaneStore is unavailable."
+    ),
+    surface!(
+        "operator_chat.earlier_chats.list",
+        SurfaceGroup::OperatorChat,
+        "GET",
+        "/operator-chat/earlier-chats",
+        "List the chats that the same person had in this workspace under other logins, the newest first. Read the text of one with GET /operator-chat/transcript/:run_id.",
+        "Optional query: limit (1 to 50, default 20) and before (the next of the previous page). Requires fs.read on the workspace.",
+        "JSON {chats: [{run_id, started_at, model, ended}], next}. ended is completed, failed, cancelled, cut_off (closed by the clean-up after a crash), no_end_recorded or damaged. next null is the end. A launch of several cloud models is not in the list. A chat that was cut off is missing until its login is over (up to 12 hours) or the clean-up has closed it. 503 earlier_runs_not_listed_yet while the list is not complete after a start."
+    ),
+    surface!(
+        "operator_chat.artifact_approval",
+        SurfaceGroup::OperatorChat,
+        "POST",
+        "/operator-chat/artifact-approval",
+        "Approve the text of a stored chat message as the Owner: the product copies it into a new run with a launch plan and stores the approval. Starts nothing.",
+        "JSON {operation_id (new UUID version 7), source_run_id, source_message_id, policy, stages [{stage_id, lane_kind, model_id, cli_provider}]}; an unknown field is refused. Workspace Owner only.",
+        "JSON {context, message_id, artifact, launch_plan, validator_lane_id, operator_authority_ref, designation}. 409 artifact_approval_id_used for another request with the same operation_id; 400 for a message without its whole text or a stage with an API key; every caller without the rights gets the constant 403."
+    ),
+    surface!(
+        "operator_chat.validator_designation",
+        SurfaceGroup::OperatorChat,
+        "POST",
+        "/operator-chat/validator-designation",
+        "Designate one running session as the validator of one run, as the Owner of the workspace.",
+        "JSON {operation_id, action, scope, run, subject, expected, retention, runner {instance_ref, spawn_generation}, requested_task_snapshot}; run and runner come from running_sessions of GET /operator-chat/models; unknown fields are refused. Requires the Owner, signed in as a person in the session that the workspace is mounted for, with Create+fs.write and Read+fs.read.",
+        "JSON {request, event, content_hash}. Every caller without the rights gets the constant 403; a session that no longer runs and a failed write answer 500 launch_failed_closed. The operator-chat-launch page lists every refusal."
     ),
     surface!(
         "operator_chat.routing.lifecycle",
@@ -1463,8 +1518,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/routing/lifecycle",
         "Execute one canonical six-policy routing graph through the production ModelLane coordinator.",
-        "JSON OperatorChatRoutingLifecycleRequest with execution_id, selecting_decision_id, authority, canonical run context, and stage launch bindings.",
-        "JSON hsk.model_lane_routing_execution@5 state and per-stage lifecycle rows; 503 routing_not_wired or a typed fail-closed launch error envelope."
+        "JSON OperatorChatRoutingLifecycleRequest with execution_id, selecting_decision_id, authority, canonical run context, and stage launch bindings. For validator_lane the Owner sends decision {operation_id, approval_ref, designation_ref, criteria} instead of selecting_decision_id and authority.",
+        "JSON hsk.model_lane_routing_execution@5 state and per-stage lifecycle rows; 503 routing_not_wired or a typed fail-closed launch error envelope. cleanup_pending_instance_ids names sessions of the execution whose cleanup has begun and is not finished; it is absent when there is none."
     ),
     surface!(
         "operator_chat.routing.recover",
@@ -1473,16 +1528,34 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/operator-chat/routing/recover",
         "Recover and resume one durable routing execution from embedded SurrealDB/EventLedger authority.",
         "The original OperatorChatRoutingLifecycleRequest with the same execution_id and canonical run/stage bindings.",
-        "JSON hsk.model_lane_routing_execution@5 state after fenced recovery; context or launch-plan drift fails closed."
+        "JSON hsk.model_lane_routing_execution@5 state after fenced recovery; context or launch-plan drift fails closed. cleanup_pending_instance_ids names sessions of the execution whose cleanup has begun and is not finished; it is absent when there is none."
+    ),
+    surface!(
+        "operator_chat.routing.waiting",
+        SurfaceGroup::OperatorChat,
+        "GET",
+        "/operator-chat/routing/waiting",
+        "List the work of the present sign-in in the open workspace that waits for the person or for a designated validator, the newest first.",
+        "Optional query: limit (1 to 20, default 20) and before (the next of the previous page). For one entry with its whole texts: execution_id and stage_id, both. Requires fs.read on the workspace.",
+        "JSON {waiting: [{execution_id, run_id, stage_id, waits_for, revision, asked_at_utc, lease_ends_at_utc, lease_has_ended, request, work, model, candidate, routing_request, validator}], unreadable: [{execution_id, run_id, stage_id, reason}], next}. A failure is an error status and never an empty list. The operator-chat-launch page explains the fields."
     ),
     surface!(
         "operator_chat.routing.authority",
         SurfaceGroup::OperatorChat,
         "POST",
         "/operator-chat/routing/authority",
-        "Complete an awaiting Operator authority stage with the Operator approval and resume its canonical routing lifecycle; a validator stage cannot be completed at present.",
-        "JSON execution_id, stage_id, the original routing_request, and either the candidate {artifact_ref, artifact_sha256, attempt} that the waiting stage asks about or the message_id of an answer that is already stored; execution ids must match; an unknown field or a null is refused.",
-        "JSON hsk.model_lane_routing_execution@5 state; mismatched execution authority returns bad_request without mutation."
+        "Complete an awaiting Operator authority stage with the Operator approval and resume its canonical routing lifecycle; a validator stage ends through POST /operator-chat/routing/validator-review.",
+        "JSON execution_id, stage_id, the original routing_request, and either the candidate {artifact_ref, artifact_sha256, attempt} that the waiting stage asks about or the message_id of an answer that is already stored; execution ids must match; an unknown field or a null is refused. Requires Read, Create and Update on the workspace.",
+        "JSON hsk.model_lane_routing_execution@5 state; mismatched execution authority returns bad_request without mutation; a caller without the rights gets the constant 403. cleanup_pending_instance_ids names sessions of the execution whose cleanup has begun and is not finished; it is absent when there is none."
+    ),
+    surface!(
+        "operator_chat.routing.validator_review",
+        SurfaceGroup::OperatorChat,
+        "POST",
+        "/operator-chat/routing/validator-review",
+        "Let the designated validator review the candidate of a waiting validator stage and end the stage with its signed report.",
+        "JSON {execution_id, stage_id, designation_ref, operation_id (new UUID version 7), criteria (1 to 128 texts)}. Workspace Owner only.",
+        "JSON {review {operation_id, signed, report, unusable_answer, answer_ref, verdict_ref}, validator_runner, execution}; execution is there when the stage has ended. 409 routing_decision_refused with a code, routing_stage_does_not_wait or routing_execution_changed. The operator-chat-launch page lists the codes."
     ),
     surface!(
         "operator_chat.routing.cancel",
@@ -1491,7 +1564,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/operator-chat/routing/cancel",
         "Cancel one durable routing execution and persist its operator-supplied reason.",
         "JSON {execution_id, reason}.",
-        "JSON cancelled ModelLaneRoutingExecutionState with compensated/cancelled stage state and EventLedger authority."
+        "JSON cancelled ModelLaneRoutingExecutionState with compensated/cancelled stage state and EventLedger authority; 500 routing_cancel_cleanup_incomplete {cancelled, cleanup_pending_instance_ids} when the end is stored but the cleanup of these sessions failed: send the same cancel again."
     ),
     // -- Live swarm admission control (api/operator_chat.rs, WP-1 MT-021) ---
     surface!(
@@ -1532,6 +1605,78 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON revocation result covering every canonical lane; retries are idempotent and incomplete cleanup remains retryable."
     ),
     // -- Dexterity ModelLane navigation (api/model_lane_navigation.rs) -----
+    surface!(
+        "model_lane.diagnostics.latest",
+        SurfaceGroup::ModelLaneDiagnostics,
+        "GET",
+        "/swarm/model-lanes/diagnostics/latest",
+        "Read the newest recorded run of the caller in the mounted workspace for the diagnostics pane.",
+        "Account session + live channel binding with the right to read diagnostics.",
+        "JSON run with its lanes, messages, leases, diagnostic tiers, MT runtime status and EventLedger event ids. 404 when the caller has no run."
+    ),
+    surface!(
+        "model_lane.diagnostics.run",
+        SurfaceGroup::ModelLaneDiagnostics,
+        "GET",
+        "/swarm/model-lanes/diagnostics/:run_id",
+        "Read one recorded run of the mounted workspace for the diagnostics pane.",
+        "run_id path param. Account session + live channel binding with the right to read diagnostics.",
+        "The same JSON as the read of the latest run. A run the caller may not read answers like one that does not exist."
+    ),
+    surface!(
+        "authority.workspace_activation.get",
+        SurfaceGroup::Authority,
+        "GET",
+        "/authority/workspaces/:workspace_id/activation/:operation_id",
+        "Read the stored outcome of one workspace activation of this session.",
+        "workspace_id and operation_id (UUID) of the POST /authority/session that mounted the workspace, in the same session, with model_lane.navigation.read.",
+        "JSON hsk.workspace_activation.observation@1 with the scope ids, readiness and outcome (applied with its result, or unresolved)."
+    ),
+    surface!(
+        "authority.member_enrollment.confirm",
+        SurfaceGroup::Authority,
+        "POST",
+        "/authority/member-enrollment-administrator/confirmation",
+        "Confirm once, as the Owner, the administrator that may invite members. A person does this, never a model.",
+        "JSON {operation_id, first_workspace_operation_id, parent_workspace_external_id, lifetime, password} in the login session of the Owner that created the first workspace; both workspace fields are the id of that workspace.",
+        "JSON login token for the new administrator principal, valid for 60 seconds. Never log or show it."
+    ),
+    surface!(
+        "authority.member_enrollment.issue",
+        SurfaceGroup::Authority,
+        "POST",
+        "/authority/member-enrollments",
+        "Issue one invitation for a new member account. A person does this, never a model.",
+        "JSON {request_id, account_name, workspace_id, administrator_resource, current_password} in the session of the administrator; administrator_resource is administration_resource_id of GET /authority/session.",
+        "200 with operation_id, invitation_secret and expiry (at most 60 seconds), or 202 with metadata only when the keychain write is undecided. Never log or show the secret."
+    ),
+    surface!(
+        "authority.member_enrollment.get",
+        SurfaceGroup::Authority,
+        "GET",
+        "/authority/member-enrollments/:operation_id",
+        "Read the metadata of one invitation.",
+        "operation_id path param (UUID) in the session of the administrator.",
+        "JSON operation_id, account_id, principal_id, access_space_id, account_name, status and vault_state; no secret."
+    ),
+    surface!(
+        "authority.member_enrollment.redeem",
+        SurfaceGroup::Authority,
+        "POST",
+        "/authority/member-enrollments/:operation_id/redeem",
+        "Redeem an invitation with a password of the invited person. A person does this, never a model.",
+        "JSON {invitation_secret, password}; needs no session.",
+        "JSON operation_id and outcome: consumed_now or same_attempt_already_consumed."
+    ),
+    surface!(
+        "authority.member_enrollment.revoke",
+        SurfaceGroup::Authority,
+        "POST",
+        "/authority/member-enrollments/:operation_id/revoke",
+        "Withdraw an invitation that is active and has not expired. A person does this, never a model.",
+        "JSON {request_id, workspace_id, administrator_resource, current_password} in the session of the administrator.",
+        "JSON operation_id, request_id, event_id and event_sequence of the stored revocation."
+    ),
     surface!(
         "model_lane.navigation.run",
         SurfaceGroup::ModelLaneNavigation,
@@ -1788,8 +1933,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/jobs",
         "Create a job and run it as the requesting account in the named workspace.",
-        "Account session with the workspace's fs.write grant. JSON job_kind, protocol_id, workspace_id (or job_inputs.workspace_id / job_inputs.wsid), optional doc_id and job_inputs.",
-        "JSON workflow run. A rejected or failed job request other than the 403 denial answers a plain-text message instead of JSON, so check the body type and not only the status."
+        "Account session with the workspace's fs.write grant. JSON job_kind, protocol_id, workspace_id (or job_inputs.workspace_id / job_inputs.wsid), optional doc_id and job_inputs. doc_summarize and doc_edit need a document that the account can read, named in job_inputs.doc_id, or in doc_id when job_inputs is absent; if both name one, it must be the same. Otherwise the answer is the constant 403, also when job_inputs names no document or its doc_id is no text, and no job is stored.",
+        "JSON workflow run. A rejected or failed job request other than the 403 denial answers a plain-text message instead of JSON, so check the body type and not only the status. If your request ends before the answer, the job goes on. Look it up with GET /jobs before you send it again, otherwise a second job runs beside it."
     ),
     surface!(
         "jobs.list",
@@ -1816,7 +1961,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/jobs/:id/resume",
         "Resume a job as the requesting account after re-checking its workspace write grant.",
         "Account session with the workspace's fs.write grant; job id path param.",
-        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 500 HSK-500-DB when the store fails during the check of the job or its rights."
+        "JSON workflow run, or 409 HSK-409-JOB-NOT-RESUMABLE; 500 HSK-500-DB when the store fails during the check of the job or its rights. If your request ends before the answer, the job goes on. Look it up with GET /jobs/:id before you send it again; while the job runs, a second resume gets the 409."
     ),
     surface!(
         "jobs.cloud_escalation.consent",

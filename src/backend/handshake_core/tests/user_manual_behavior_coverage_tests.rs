@@ -868,7 +868,7 @@ async fn operator_chat_launch_behaviors_have_manual_coverage() {
         operator_chat_body.contains(
             "internal_diagnostics is WIRED through the native producer and Problems projection"
         ) && operator_chat_body.contains(
-            "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+            "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
         ) && !operator_chat_body.contains("DEFERRED-with-reason"),
         "Operator Chat manual must keep the implemented diagnostics tiers WIRED"
     );
@@ -952,7 +952,7 @@ async fn dedicated_embedding_model_behaviors_have_manual_coverage() {
         page_body.contains(
             "Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection",
         ) && page_body.contains(
-            "Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+            "Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
         ),
         "dedicated embedding manual must keep both implemented diagnostic tiers WIRED"
     );
@@ -1185,7 +1185,7 @@ async fn model_runtime_registry_stale_deployed_row_fails_read_only_freshness_che
         MODEL_RUNTIME_REGISTRY_DECLARED_PROOF_SCOPE,
         "Tier-1 Flight Recorder events are WIRED",
         "internal_diagnostics is WIRED through the native producer and Problems projection",
-        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
     ]);
     let stale_feature = UserManualFeatureEntry {
         feature_id: MODEL_RUNTIME_REGISTRY_MANUAL_FEATURE_ID.to_owned(),

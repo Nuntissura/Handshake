@@ -178,8 +178,8 @@ fn assert_internal_diagnostics_and_palmistry_wired(body: &str) {
         "UserManual must report internal_diagnostics as WIRED through the native producer and Problems projection"
     );
     assert!(
-        body.contains("Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake"),
-        "UserManual must report Palmistry as WIRED as a local watcher whose records are not yet imported"
+        body.contains("Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected"),
+        "UserManual must report Palmistry as WIRED as a local watcher whose signed reports are imported while it is connected"
     );
     assert!(
         !body.contains("internal_diagnostics is DEFERRED-with-reason")
@@ -304,7 +304,7 @@ async fn model_lane_schema_user_manual_entry_is_current_proof(backend: &ManualTe
         "SpawnRequest::with_dexterity_launch",
         "SwarmCoordinator::spawn_session",
         "internal_diagnostics is WIRED through the native producer and Problems projection",
-        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
         "dexterity_launch_records_real_swarm_spawn_session_runtime_path",
         "model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflict",
         "model_lane_schema_persists_and_replays_eventledger_rows",
@@ -396,7 +396,7 @@ async fn model_lane_schema_user_manual_entry_is_current_proof(backend: &ManualTe
         "internal_diagnostics is WIRED through the native producer and Problems projection"
     ));
     assert!(recovery_steps.contains(
-        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake"
+        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected"
     ));
 }
 
@@ -637,7 +637,7 @@ async fn model_lane_promotion_user_manual_entry_is_current_proof(backend: &Manua
         "internal_diagnostics is WIRED through the native producer and Problems projection"
     ));
     assert!(recovery_steps.contains(
-        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake"
+        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected"
     ));
 }
 
@@ -1006,7 +1006,7 @@ async fn model_lane_context_bundle_user_manual_entry_is_current_proof(backend: &
         "internal_diagnostics is WIRED through the native producer and Problems projection"
     ));
     assert!(recovery_steps.contains(
-        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake"
+        "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected"
     ));
 }
 
@@ -1219,7 +1219,7 @@ async fn model_lane_launch_user_manual_entry_is_current_proof(backend: &ManualTe
                     "live handle still exists",
                     "terminal writes serialize by lane_id",
                     "internal_diagnostics is WIRED through the native producer and Problems projection",
-                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
                 ],
             ),
         ],
@@ -1418,7 +1418,7 @@ async fn cloud_model_lane_policy_user_manual_entry_is_current_proof(backend: &Ma
                     "PromotionGate decision",
                     "direct Flight Recorder event emission is DEFERRED-with-reason",
                     "internal_diagnostics is WIRED through the native producer and Problems projection",
-                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
                 ],
             ),
         ],
@@ -1612,7 +1612,7 @@ async fn model_lane_recovery_user_manual_entry_is_current_proof(backend: &Manual
                     "lease_expires_at_utc",
                     "CX-MM-009",
                     "internal_diagnostics is WIRED through the native producer and Problems projection",
-                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
                 ],
             ),
         ],
@@ -1753,7 +1753,7 @@ async fn model_lane_diagnostics_user_manual_entry_is_current_proof(backend: &Man
                     "diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
                     "explicitly rejects FlightRecorder-only posture",
                     "internal_diagnostics is WIRED through the native producer and Problems projection",
-                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected",
                 ],
             ),
         ],

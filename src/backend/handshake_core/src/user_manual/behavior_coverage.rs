@@ -2425,12 +2425,56 @@ const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[
         "the list of the own workspaces, mounted beside the sign-in routes; a caller needs it to \
          choose what to mount. The startup page documents it with them.",
     ),
+    (
+        "GET",
+        "/swarm/model-lanes/navigation/earlier-runs",
+        "the list of the runs that are proven to be cut off. It answers with a page of runs and not with \
+         `hsk.model_lane_navigation@2`, so it is no row of the ModelLaneNavigation group. The page of the \
+         backend navigation documents it.",
+    ),
+    ("GET", "/flight_recorder", EVENT_LIST_ROUTE),
+    ("GET", "/events", EVENT_LIST_ROUTE),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/preferences",
+        PREFERENCE_ROUTE,
+    ),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/preferences/{preference_id}",
+        PREFERENCE_ROUTE,
+    ),
+    (
+        "PUT",
+        "/workspaces/{workspace_id}/preferences/{preference_id}",
+        PREFERENCE_ROUTE,
+    ),
+    (
+        "POST",
+        "/workspaces/{workspace_id}/preferences/{preference_id}/reset",
+        PREFERENCE_ROUTE,
+    ),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/preferences/{preference_id}/history",
+        PREFERENCE_ROUTE,
+    ),
 ];
 
 const SIGN_IN_ROUTE: &str =
     "a sign-in route of `api/authority.rs`, mounted beside the workspace router so that it answers \
      before a workspace is mounted. It is no knowledge surface and no tool for a model, so it has \
      no SurfaceDescriptor row. The startup page documents how a person signs in with it.";
+
+const EVENT_LIST_ROUTE: &str =
+    "the event list of `api/flight_recorder.rs`; both paths lead to the same handler. It has no \
+     SurfaceDescriptor row. The safety page documents its limits and how it answers when it cannot \
+     read which events belong to the caller.";
+
+const PREFERENCE_ROUTE: &str =
+    "a route of `api/preferences.rs`, mounted by the product router. No SurfaceGroup holds the \
+     preferences of a workspace, so it has no SurfaceDescriptor row. The page \
+     `editor-preferences-surface` documents it.";
 
 /// Every Flight Recorder event id the product can actually emit, assembled from
 /// compiled sources only: two exhaustive enums plus the free-standing `pub const`
@@ -3136,7 +3180,7 @@ pub fn model_runtime_registry_behavior_coverage_matrix(
     const EVENTLEDGER_PATH: &str = "eventledger://kernel/MODEL_RUNTIME_SELECTION_RECORDED";
     const RECOVERY: &str =
         "Restore the current migration chain/database authority and restore configuration to the persisted SHA/binding.";
-    const DIAGNOSTIC_REASON: &str = "internal_diagnostics is wired through the native diagnostics ring and Problems projection. Palmistry is wired as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.";
+    const DIAGNOSTIC_REASON: &str = "internal_diagnostics is wired through the native diagnostics ring and Problems projection. Palmistry is wired as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected.";
 
     let selection_event_type = KernelEventType::ModelRuntimeSelectionRecorded.as_str();
     let row = |behavior_id,
@@ -4114,7 +4158,7 @@ pub fn model_lane_behavior_coverage_matrix(
         // `palmistry://wp1/model-lane/...` correlation ref alongside its
         // EventLedger/Flight Recorder authority.
         row.deferred_reason = Some(
-            "Tier-2 internal_diagnostics is produced by the native panic/heartbeat/frame/resource/open-event ring and Problems projection. Tier-3 Palmistry is a separate local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Both are wired observers whose observations belong in the one HBR-INT-009 envelope of a ModelLaneRun (validated by verify_model_lane_behavior_evidence), not in a per-behavior observation. The connection that would add them is not active yet: a run started in Operator Chat records both tiers as DEFERRED-with-reason. Neither tier replaces the EventLedger/Flight Recorder authority of this row.",
+            "Tier-2 internal_diagnostics is produced by the native panic/heartbeat/frame/resource/open-event ring and Problems projection. Tier-3 Palmistry is a separate local watcher: the app starts it and it keeps freeze and crash records on this computer, and Handshake imports the signed reports of freezes and crashes while its watcher is connected. Both are wired observers whose observations belong in the one HBR-INT-009 envelope of a ModelLaneRun (validated by verify_model_lane_behavior_evidence), not in a per-behavior observation. The connection that would add them is not active yet: a run started in Operator Chat records both tiers as DEFERRED-with-reason. Neither tier replaces the EventLedger/Flight Recorder authority of this row.",
         );
         row.follow_up_ref = Some(match row.behavior_id {
             "wp1.model_lane.run" => "palmistry://wp1/model-lane/run",

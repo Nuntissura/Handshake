@@ -440,6 +440,27 @@ fn page_core_workflows() -> NewUserManualPage {
             ),
             section(
                 "workflows",
+                "Micro task jobs: which model runs next",
+                "A micro task job whose `execution_policy` names no `escalation_chain` gets one from the loaded \
+                 models. It starts with the selected model in two steps with different LoRA choices. Then it \
+                 goes on to every loaded and selectable local model that is larger, smallest first, each in two \
+                 steps and the largest in one. Each step has up to `max_iterations_per_mt` attempts (default 5). \
+                 Size means the length of the model file, not the number of parameters. A model whose file \
+                 cannot be read is left out; if this is the selected model, no larger model is used.\n\n\
+                 After the last step the job waits for a person (`paused_hard_gate`); with the automation level \
+                 LOCKED it fails instead. The chain is built anew at every resume. If a larger model was loaded \
+                 while the job waited, the resume goes on with a larger model; if nothing follows, the job stops \
+                 again.\n\n\
+                 When the model client is a cloud one, there is no local step: the job waits for a person at \
+                 once. The resume leads to the cloud step only if the job has `cloud_escalation_allowed: true` \
+                 and neither the automation level nor the governance mode is LOCKED. That step then asks the \
+                 person for consent before the call, so a person decides twice. Without this permission the job \
+                 stops again.\n\n\
+                 A job goes to another model at most 10 times (`max_swaps_per_job`, can be set); after that it \
+                 fails with `model_swap_failed`.",
+            ),
+            section(
+                "workflows",
                 "Operate this manual",
                 "List pages, read a page, follow its `page_link` anchors, search, and pull \
                  quickstart bundles — see [[usermanual-surface]]. The manual's freshness against \
@@ -474,8 +495,18 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                 "Start the backend",
                 "From the repo root:\n\n\
                  ```\n\
+                 $env:HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'\n\
                  cargo run -p handshake_core --bin handshake_core --features app-runtime\n\
                  ```\n\n\
+                 The first line is PowerShell; in a POSIX shell write `export \
+                 HANDSHAKE_HOST_SCOPE_ID='<fixed-name-of-this-computer>'`. `HANDSHAKE_HOST_SCOPE_ID` is \
+                 required, and there is no automatic value. It names this computer: choose one name of at most \
+                 256 bytes. Give the same value to the backend and to the app, also after every restart. Another \
+                 computer needs another value, so never copy it.\n\n\
+                 Without the value the backend starts, answers `/health` and takes the sign-in, but it ends with \
+                 exit code 1 when a workspace is opened. The app opens the first workspace by itself, so this \
+                 can come right after the login. The app then also starts no crash watcher. \
+                 [[embedded-model-lifecycle-ledger]] says what a changed value does.\n\n\
                  The server binds `127.0.0.1:37501` and mounts every API both at `/` and under \
                  `/api` (e.g. `/usermanual/pages` and `/api/usermanual/pages` are the same \
                  surface). On startup Handshake opens its embedded SurrealDB store from \
@@ -484,6 +515,7 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  foreground window is popped.",
                 json!({
                     "run_command": "cargo run -p handshake_core --bin handshake_core --features app-runtime",
+                    "required_environment": ["HANDSHAKE_HOST_SCOPE_ID"],
                     "listen_addr": "127.0.0.1:37501",
                     "api_mounts": ["/", "/api"],
                     "database_engine": "embedded_surrealdb_rocksdb",
@@ -503,9 +535,17 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                 "Until a workspace is mounted, the backend serves only `GET /health`, the routes under \
                  `/authority`, `GET /workspaces`, `POST /workspaces` and the reads of this manual; every \
                  other route answers 503 with code `workspace_activation_required`.\n\n\
-                 In the native app a person enters account name and password in the account controls: \
-                 \"Set up Owner\" while no owner exists, otherwise \"Log in\". \"Check setup\" asks \
-                 which of the two applies.\n\n\
+                 In the native app a person enters account name and password at the top of the window. When the \
+                 backend answers, the app asks once by itself whether an account exists; \"Check setup\" asks \
+                 again. One line (`account.sign-in-line`) says what applies. While no account exists, the button \
+                 (`account.submit`) is \"Create the first account\", otherwise \"Log in\". Creating the account \
+                 does not sign in, so log in after it. The first login after the start of the app begins at the \
+                 click. A later one asks first, because it discards unsaved edits.\n\n\
+                 While no workspace is open, the middle of the window says in one line what to do next \
+                 (`workspace-choice.line`): log in, create the first workspace there, or choose a workspace \
+                 above. When the list of the workspaces was read and none is open, the app opens the first one \
+                 by itself, also a first workspace that was just created. When the list of the workspaces could \
+                 not be loaded, \"Try again\" asks for it again.\n\n\
                  The same over HTTP. Each call below needs the header `x-hsk-channel-binding-token` of \
                  the running native app. Without it, and for a refused sign-in or session, the answer is \
                  403 `HSK-403-PROTECTED-RESOURCE` without a reason:\n\n\
@@ -522,7 +562,9 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  5. `GET /workspaces` lists the workspaces, `POST /workspaces` {name} creates one.\n\
                  6. `POST /authority/session` {workspace_id, operation_id} — mounts the workspace; \
                  `operation_id` is a new UUID. After 503 `activation_unavailable` it is open whether the \
-                 workspace was mounted.\n\
+                 workspace was mounted; `GET /authority/workspaces/{workspace_id}/activation/{operation_id}` \
+                 in the same session tells the stored outcome: `applied`, or `unresolved` as long as none is \
+                 stored, also for an operation_id that was never used.\n\
                  7. `GET /authority/session` shows the signed-in account, `POST /authority/logout` ends \
                  the session.",
             ),
@@ -534,6 +576,35 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  message, prompt, log, file, address or command line. When an owner must be set up or \
                  somebody must sign in, it says so and waits. The session token and the channel token \
                  are secrets as well: never log, store or show them.",
+            ),
+            section(
+                "navigation",
+                "See what waits for you: the line at the top and the tab Jobs",
+                "When something waits for you or has stopped, one line stands at the top of the window. It \
+                 appears only with an open workspace, and the app looks again every 30 seconds. It says how many \
+                 things wait for you (`waiting-items.count`); \"At least\" before the number means that not \
+                 every request was looked at or could be read. It also says how many things have stopped \
+                 (`waiting-items.stopped`), for example \"2 things have stopped.\", until you have opened the \
+                 tab `Jobs`, and \"Not everything that waits could be read.\" when that is so. \"Show all in the \
+                 tab Jobs\" (`waiting-items.show-jobs`) opens the tab.\n\n\
+                 The tab `Jobs` has one row for each thing, or says \"Nothing waits for you.\":\n\
+                 - \"Start again\" (`jobs-pane.<pane id>.job.<job id>.start-again`) stands only at an \
+                 interrupted terminal command, model session or media download, and the row says what it runs. \
+                 What it had already done may be done a second time. If no answer to \"Start again\" came, the \
+                 row says that it is not known yet whether it started. Wait until the job was read again, about \
+                 30 seconds later, before you start anything a second time. Until then the row has neither \
+                 \"Start again\" nor \"Close\".\n\
+                 - \"Not now\" (`jobs-pane.<pane id>.job.<job id>.not-now`) sets the job aside: it no longer \
+                 counts and stands under \"Stopped\", where it can still be started again. This is forgotten \
+                 when Handshake closes or you sign in again.\n\
+                 - \"Close\" (`jobs-pane.<pane id>.job.<job id>.close`) removes the row that tells the result of \
+                 a start.\n\
+                 - Work that waits in Operator Chat has \"Look at the work\" (`jobs-pane.<pane \
+                 id>.work.<execution id>.<stage id>.open`), which opens it there, see [[operator-chat-launch]].\n\
+                 - Under \"Stopped\" stand the jobs that you set aside, and jobs and work that cannot be \
+                 continued from this window, each with the reason.\n\
+                 - Ids and codes are under \"Details\" of each row. There a media download that signs in also \
+                 says \"It uses a stored sign-in for the site.\"",
             ),
             section(
                 "run_commands",
@@ -550,6 +621,59 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  SurrealDB/RocksDB engine. They fail hard when the store cannot open; these scoped \
                  proofs have no alternate local database, in-memory, server, or mock fallback. Other integration-test \
                  targets may still be pending migration and must be inspected before use.",
+            ),
+            section(
+                "workflows",
+                "Invite a second person",
+                "The routes of steps 1 and 3 to 5 exist in builds with the OS keychain, which is the \
+                 default. Every refusal of them, a malformed body included, is the constant 403 \
+                 `HSK-403-PROTECTED-RESOURCE`. Only step 1 can also answer 503 `store_unavailable`, \
+                 when the store fails while the login is checked. The routes carry passwords and an \
+                 invitation secret, so a person does this, never a model.\n\n\
+                 The first workspace is the first one that the Owner created. It must still exist. \
+                 Its id is `id` in the answer of `POST /workspaces`. After step 1 it cannot be \
+                 deleted, and it is the first entry of `GET /workspaces` in a session of the Owner.\n\n\
+                 1. The Owner confirms the administration once, in the same login session that \
+                 created the first workspace: `POST \
+                 /authority/member-enrollment-administrator/confirmation` {operation_id, \
+                 first_workspace_operation_id, parent_workspace_external_id, lifetime, password}. A \
+                 later session is refused. `operation_id` is a new UUID. \
+                 `first_workspace_operation_id` and `parent_workspace_external_id` are both the id of \
+                 the first workspace. `lifetime` is {\"mode\":\"no_expiry\"} or \
+                 {\"mode\":\"expires_at\",\"expires_at\":\"<RFC 3339>\"}. This stores a separate \
+                 administrator principal of the same account, the administration resource, three \
+                 grants and an EventLedger event. The answer is a login token for that administrator, \
+                 valid for 60 seconds.\n\
+                 2. The administrator exchanges the token for a session (step 4 above). Later logins \
+                 name it with `target` `member_enrollment_administrator` in `POST /authority/login`. \
+                 In that session `GET /authority/session` answers `administration_resource_id`, as \
+                 often as needed. The field is missing for every other login, and when the \
+                 administration or its grants have ended. A failed read of the store is 503 \
+                 `store_unavailable`.\n\
+                 3. In that session `POST /authority/member-enrollments` {request_id, account_name, \
+                 workspace_id, administrator_resource, current_password} issues an invitation. \
+                 `request_id` is a new UUID and becomes the operation_id of the invitation. \
+                 `workspace_id` is the id of the first workspace, `administrator_resource` the value \
+                 of `administration_resource_id`. 200 answers operation_id, invitation_secret and its \
+                 expiry; 202 answers the metadata without a secret, because it is open whether the \
+                 keychain stored it. `GET /authority/member-enrollments/{operation_id}` reads the \
+                 metadata. No route lists the invitations, so keep the operation_id; steps 4 and 5 \
+                 need it.\n\
+                 4. The invited person sends `POST \
+                 /authority/member-enrollments/{operation_id}/redeem` {invitation_secret, password} \
+                 with a password of its own; this needs no session. The invitation is valid for at \
+                 most 60 seconds from its issue, and never longer than the session and the grants of \
+                 the administrator.\n\
+                 5. `POST /authority/member-enrollments/{operation_id}/revoke` {request_id, \
+                 workspace_id, administrator_resource, current_password} withdraws an invitation that \
+                 is active and has not expired. Here `request_id` is another new UUID, for the \
+                 withdrawal itself.\n\n\
+                 An account_name whose invitation was active once cannot be invited again, also after \
+                 the invitation expired or was withdrawn. An invited member cannot create a \
+                 workspace; only an Owner can.\n\n\
+                 A 403 does not prove that nothing was stored: the answer is the same when the end of \
+                 a write is unknown. Before a new attempt read the metadata, after step 3 with the \
+                 request_id that was sent as operation_id.",
             ),
             section_with_json(
                 "run_commands",
@@ -584,6 +708,12 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
             page_link("embedded-store-recovery"),
             page_link("state-recovery-guide"),
             page_link("backend-navigation-and-identity"),
+            route_anchor("GET", "/authority/workspaces/:workspace_id/activation/:operation_id"),
+            route_anchor("POST", "/authority/member-enrollment-administrator/confirmation"),
+            route_anchor("POST", "/authority/member-enrollments"),
+            route_anchor("GET", "/authority/member-enrollments/:operation_id"),
+            route_anchor("POST", "/authority/member-enrollments/:operation_id/redeem"),
+            route_anchor("POST", "/authority/member-enrollments/:operation_id/revoke"),
             NewManualAnchor {
                 anchor_kind: "cli_command",
                 anchor_value: "cargo run -p handshake_core --bin handshake_core --features app-runtime"
@@ -668,13 +798,18 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  a workspace, then retry. Adding headers cannot repair it.\n\
                  - After a 403 on an optional assertion, remove the header or correct it to the \
                  server's value. Do not retry with another account id.\n\
-                 - Exception: while a workspace is mounted, the console stream, the `/diagnostics` routes and the operator-chat \
+                 - Exception: while a workspace is mounted, the console stream, the `/diagnostics` routes, \
+                 `/swarm/model-lanes/diagnostics/latest`, `/swarm/model-lanes/diagnostics/{run_id}` and the operator-chat \
                  model list, selection, launch, transcript and concurrency routes answer every refused \
                  scope or caller with the constant 403 `HSK-403-PROTECTED-RESOURCE`. While none is \
                  mounted they answer 503 with code `workspace_activation_required`: before the first \
                  activation, while a change to another workspace or session is being prepared, and after \
                  such a change failed. The `/diagnostics` routes work on the workspace that the request names in \
-                 `wsid`, if the caller holds a grant for it; without `wsid` they take the mounted one.\n\n\
+                 `wsid`, if the caller holds a grant for it; without `wsid` they take the mounted one. \
+                 The two `/swarm/model-lanes/diagnostics` routes always work on the mounted workspace. A run that the \
+                 caller may not read answers 404 `MODEL_LANE_DIAGNOSTICS_NOT_FOUND`, like a run that does not exist. \
+                 If the rights end while the run is being read, the answer is 403 \
+                 `MODEL_LANE_DIAGNOSTICS_SCOPE_DENIED` instead of the constant one.\n\n\
                  Restart recovery of ModelLane runs does not read across owners. The `ModelLaneStore` method \
                  `recover_restartable_runs_at_boot` needs a signed-in caller with \
                  `model_lane.recovery.execute` on the workspace and recovers only runs whose five \
@@ -726,6 +861,8 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                             "POST /diagnostics",
                             "GET /diagnostics/problems",
                             "GET /diagnostics/:id",
+                            "GET /swarm/model-lanes/diagnostics/latest",
+                            "GET /swarm/model-lanes/diagnostics/:run_id",
                             "GET /operator-chat/models",
                             "POST /operator-chat/selection",
                             "POST /operator-chat/launch",
@@ -961,13 +1098,24 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  Create + `fs.write`, edits Update + `fs.write`, deletes Delete + `fs.write` \
                  (Flight Recorder reads `fr.read`). A viewer (Read-only grant) can read but every \
                  write is refused.\n\
+                 - The event list of the Flight Recorder (`GET /flight_recorder`, also `GET /events`) \
+                 answers 500 `HSK-500-DB` when it cannot read which events are yours. It does not answer \
+                 with a shorter list instead. Nothing is changed; try again. Three gaps give no \
+                 notice: the list holds at most the newest 200 matching events; without the \
+                 right `memory.read` the memory events of your earlier logins are left out, and \
+                 those of the present login too once it no longer holds the right that wrote \
+                 them; with `?surface=` a diagnostic event whose record cannot be read is left \
+                 out.\n\
                  - Another account's rows are never returned: lists come back empty and single \
                  rows answer the constant 403 (existence is not disclosed).\n\
                  - A write the database silently refuses is reported as the constant 403, never as \
                  a success.\n\
                  - Receipts these routes write name the signed-in principal as actor; the owner \
                  reads them through `GET /kernel/events/aggregates/:aggregate_type/:aggregate_id`, another account \
-                 reads none.\n\
+                 reads none. This route does not show the rows of model lanes \
+                 (`MODEL_LANE_AUTHORITY_RECORDED`). Read such a run through \
+                 `GET /swarm/model-lanes/diagnostics/{run_id}`, which needs the right to read diagnostics \
+                 and names the EventLedger event ids.\n\
                  - Account-global surfaces (Atelier, Locus work packets/micro tasks, global and \
                  surface preferences) are private to the owning account.\n\
                  - `POST/GET /workspaces/:workspace_id/documents` is retired; use \
@@ -975,7 +1123,10 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - Workspace delete (owner, Delete + `fs.write`) also removes the workspace's \
                  calendar sources/events/activity spans, Stage captures, Canvases (nodes, edges), \
                  Loom folders, wiki projections/overlays, collections, AI suggestions, \
-                 quick-switcher recents, media tiers, assets and debugger breakpoints.\n\
+                 quick-switcher recents, media tiers, assets and debugger breakpoints, the search traces \
+                 of the same account and access space, and job artifacts on which nobody holds or held a \
+                 grant. The files of such artifacts and the ledger receipts stay. A workspace that carries \
+                 the confirmed member administrator cannot be deleted: the constant 403.\n\
                  - Workspace settings (`/workspaces/:workspace_id/settings`, MT-172) live in \
                  `workspace_settings_authority` rows. The signed-in record user reads only rows stamped \
                  with its own account, principal and access space on a workspace it may read \
@@ -987,6 +1138,14 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  the live signed-in caller that holds an active, unexpired, unrevoked `fs.read` grant \
                  on that resource under its own account, principal and access space (MT-172); a \
                  revoked grant or another account's grant reads nothing.\n\
+                 - A logout, the withdrawal of a session or a grant, a change of the access space and a \
+                 workspace delete wait while an operation of a role, the designation of a validator or the \
+                 publication of an artifact holds the authority lock, for at most one `statement_timeout` \
+                 (default 300 s), and then fail. An operation that ended without effect, or whose caller has \
+                 gone, releases the lock when its transaction has ended. When that end is unknown, a \
+                 publication holds the lock until the store can tell it, a role operation and the designation \
+                 of a validator until Handshake is restarted. The designation is carried to its end also when \
+                 its caller has gone.\n\
                  - Workspace delete whose commit outcome was lost (MT-172): the retry first rereads \
                  the workspace as the signed-in account; while that reread cannot prove the earlier \
                  delete did not commit, the retry is refused and the pending authority-mutation fence \
@@ -1067,7 +1226,15 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  the caller cannot see exactly like an unknown id (constant 403). Resume and consent \
                  re-check the job's workspace write grant. The login is checked first: if the store \
                  fails in that step, the answer is still the 403. If it fails later, while the job or its rights \
-                 are read, all three answer 500 `HSK-500-DB`; that says nothing about the job or your rights, so try again.\n\
+                 are read, all three answer 500 `HSK-500-DB`; that says nothing about the job or your rights, so \
+                 try again.\n\
+                 - A job goes on when the request that started or resumed it ends before the answer, for example \
+                 at a time limit of the caller. Look the job up with `GET /jobs` before you send the request \
+                 again. Such a run ends when the workspace is changed or the backend ends. It also needs its \
+                 login: after a sign-out the backend can no longer store how the job ended. In these cases the \
+                 job stays `running` in the list. When a workspace is opened later, a run that has given no sign \
+                 of life for more than 30 seconds becomes `stalled`, and `POST /jobs/:id/resume` can start it \
+                 again.\n\
                  - The consent receipt's `user_id` is the authenticated session's principal; a \
                  `user_id` in the request body is ignored.\n\
                  - Locus ids are per account: two accounts may use the same work packet, microtask \
@@ -1212,7 +1379,10 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  MT-142 pin gain the MT-151 `loom_blocks.journal_key` UNIQUE index (materialised \
                  on existing journal rows first) and the `storage_graph_anchors` table in place \
                  through the same exact-state-guarded transaction, and each later pinned lineage is \
-                 upgraded in place the same way. Every other predecessor or divergent lineage is \
+                 upgraded in place the same way. The upgrade from revisions 167 to 171 derives a stored \
+                 input of model lane records again. If the stored text of such a record is not valid \
+                 JSON, that upgrade stops and is rolled back whole. Every other predecessor or divergent \
+                 lineage is \
                  rejected with `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`. Registry value \
                  `storage/surreal/schema.surql` is relative to the crate source root \
                  `src/backend/handshake_core/src`, resolving repo-wide to \
@@ -1529,7 +1699,9 @@ fn page_knowledge_index_surface() -> NewUserManualPage {
                 "Work the repair queue: `GET /knowledge/ingestion/repairs` then \
                  `POST /knowledge/ingestion/repairs/:repair_id/retry`. Re-run indexing with \
                  `POST /knowledge/ingestion/runs` (idempotent on stable relationship ids — \
-                 re-indexing the same content does not duplicate edges). Stale symbols heal on \
+                 re-indexing the same content does not duplicate edges). A run replaces the stored text \
+                 pieces of a source by the new ones, all or none; a run that yields none keeps the old \
+                 ones. The pieces of code files are only added and never deleted. Stale symbols heal on \
                  the next successful index run of the owning file.",
             ),
         ],
@@ -1763,7 +1935,14 @@ fn page_rich_documents_surface() -> NewUserManualPage {
                  - 404 `not_found` — unknown document/revision/embed.\n\
                  - 409 `conflict` — expected_version does not match the stored doc_version.\n\
                  - `receipt_build_failed` / 500 `internal_error` — receipt or storage failure: \
-                 the write does not happen without its receipt (fail-closed).",
+                 the write does not happen without its receipt (fail-closed).\n\n\
+                 `DELETE /knowledge/documents/:document_id` needs Delete + `fs.write` on the document, and \
+                 `memory.propose` on its index entry when it is indexed. With the document go its folder \
+                 entries, its origin (for example a Stage card), its Canvas placements and its edges, all \
+                 or nothing. It answers the constant 403 and changes nothing when the account may not write \
+                 the block at the other end of an edge, a board that shows the document or a document that \
+                 links to it, when it may not write the document itself although that has edges or links, and when an old edge leads to a saved view. The answer does not name the \
+                 cause. A document that is linked to an Atelier intake item cannot be deleted.",
             ),
             section(
                 "recovery",
@@ -2026,10 +2205,11 @@ fn page_crdt_surface() -> NewUserManualPage {
                  update came first, or an earlier push was not stored; the denial carries the head) or \
                  `update_id_content_mismatch` (the update_id is already stored with other content).\n\
                  - 500 `knowledge_crdt_push_failed` — storage or EventLedger failure.\n\
-                 - After a 500, or a 403 that refuses the update itself, a \
-                 `KNOWLEDGE_CRDT_UPDATE_RECORDED` receipt can remain without a stored update, because \
-                 the EventLedger receipt and the update are written one after the other. Only the pull \
-                 shows which updates are stored.\n\
+                 - The update and its `KNOWLEDGE_CRDT_UPDATE_RECORDED` receipt are written in one \
+                 transaction, so a refused push leaves neither. After a 500 or a lost answer the pull \
+                 shows whether the update is stored.\n\
+                 - An older build could leave such a receipt without its update. After a new login a push \
+                 with that `update_id` is always refused; send the update with a new `update_id`.\n\
                  - Expired leases — lease writes are denied \
                  (`KNOWLEDGE_CRDT_LEASE_WRITE_DENIED` receipts) until re-claimed.",
             ),
@@ -2038,10 +2218,9 @@ fn page_crdt_surface() -> NewUserManualPage {
                 "Recovery",
                 "After a failed or denied push, pull the current head \
                  (`GET /knowledge/crdt/updates/pull`). If the update is not among the pulled ones, \
-                 rebase it on that head and send it with a new `update_id`. The receipt of the failed \
-                 push can remain, and a changed envelope under the old `update_id` is then refused. An \
-                 unchanged envelope may be repeated as it is, in the same login and while the head is \
-                 unchanged. Inspect `GET /knowledge/crdt/conflict_state` for lease holders and \
+                 rebase it on that head and send it with a new `update_id`. An unchanged envelope may be \
+                 repeated as it is: a stored one answers `already_stored` and writes nothing, any other is \
+                 checked against the current head. Inspect `GET /knowledge/crdt/conflict_state` for lease holders and \
                  pending conflicts. Recovery receipts (`KNOWLEDGE_CRDT_RECOVERY_RECEIPT_RECORDED`) \
                  mark replays after interruption.",
             ),
@@ -3730,8 +3909,11 @@ fn page_cloud_model_access() -> NewUserManualPage {
                 "safety",
                 "Cloud consent / export posture is explicitly NOT WIRED",
                 "The Cloud Models section exposes this missing capability truthfully instead of \
-                 inventing an allow/deny state. `settings.cloud.consent.status` is the stable summary \
-                 node. Each configured provider lane exposes \
+                 inventing an allow/deny state. The first line (`settings.cloud.consent.line`) says that a job \
+                 which needs your permission for a cloud model stops and stands in the tab `Jobs`, and that a \
+                 cloud model is chosen in Operator Chat. The nodes named here are in the closed fold \"Details\" \
+                 (`settings.cloud.consent.details`); open it first. `settings.cloud.consent.status` is the \
+                 stable summary node. Each configured provider lane exposes \
                  `settings.cloud.consent.{provider}.posture`; its visible token is `NOT WIRED`, because \
                  production `CloudLaneObservability.consent` is currently `None` and no consent \
                  mutation route exists. These are read-only status nodes, not controls. Do not infer \
@@ -4433,7 +4615,8 @@ fn page_model_lane_schema() -> NewUserManualPage {
                  and messages ordered by `event_ledger_seq`; inspect `recovery_state`, \
                  failstate refs, lease/reclaim fields, and Locus ownership before relaunch. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger is WIRED through \
-                 `dexterity_model_lane` EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read these records and is not \
+                 `dexterity_model_lane` EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read these records and is not \
                  Dexterity authority.",
             ),
             section(
@@ -4569,7 +4752,8 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
                  posture is explicit here: embedded SurrealDB/EventLedger plus Tier-1 Flight Recorder are \
                  WIRED; native `internal_diagnostics` is WIRED through its producer and Problems \
                  projection; Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash \
-                 records on this computer, but they are not yet imported into Handshake.",
+                 records on this computer, and Handshake imports the signed reports of freezes and crashes while \
+                 its watcher is connected.",
             ),
         ],
         anchors: vec![
@@ -4577,6 +4761,7 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
             route_anchor("POST", "/workspaces/:workspace_id/engine-profiles"),
             page_link("operator-chat-launch"),
             route_anchor("GET", "/model-runtime/registry"),
+            route_anchor("GET", "/model-runtime/process-ownership/:process_uuid"),
             route_anchor("POST", "/model-runtime/selection"),
             route_anchor("POST", "/model-runtime/control"),
             route_anchor("GET", "/usermanual/features"),
@@ -4692,7 +4877,7 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                 "recovery",
                 "Hard-crash orphan reconcile",
                 "A kill -9 / power-loss still leaves the START row open (`stopped_at IS NULL`). \
-                 Each backend that resolves an actually configured embedded local lane holds an \
+                 Each backend with an open workspace holds an \
                  exclusive OS-owned loopback UDP lease and stamps the exact versioned descriptor \
                  into every START it owns: instance UUID, host-scope id, lease schema, protocol, \
                  loopback address, and port. Embedded SurrealDB connection loss or restart does \
@@ -4761,7 +4946,7 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  recorded with a proven end (`reclaim_last_kill_operation.end_proven` is true), that record \
                  stands and STOP is persisted without killing again. A kill recorded by an older build has \
                  no such mark: its row stays pending, with the reason in the report, until the adapter \
-                 answers. Stale \
+                 answers, and for good if it never does. Stale \
                  claimant tokens cannot renew, release, or finalize a newer claim. A claim does not hold \
                  back the owner's own STOP: when the exact runtime owner of an open row reports the end, \
                  the row ends with that `exit_code` and `stop_reason` and the claim is cleared, also \
@@ -4784,30 +4969,26 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  identity and a typed repair error; they never panic or poison later rows in the \
                  bounded sweep. \
                  Re-run the sweep after adapter recovery; never fabricate STOP from unknown evidence. \
-                  `HANDSHAKE_HOST_SCOPE_ID`, when set, must be stable and globally unique per OS \
-                  or network namespace and must never be copied to another host. It is mandatory \
-                  for non-loopback embedded SurrealDB and for a loopback URL that reaches embedded SurrealDB \
-                  through an SSH tunnel, port forward, container, WSL, or another network \
-                  namespace. Automatic loopback derivation is allowed only when this backend \
-                  process started the exact embedded SurrealDB store; an adopted, external, \
-                  forwarded, or otherwise unproven loopback endpoint fails closed without the \
-                  explicit value. This provenance gate prevents two hosts connected through \
-                  identical localhost tunnel URLs from sharing an inferred host scope. Legacy \
-                  endpoint-only scopes are deliberately not adopted or reconciled under the new \
-                  identity because their originating host is ambiguous; inspect and close those \
-                  rows manually after confirming the original process is gone. \
+                  `HANDSHAKE_HOST_SCOPE_ID` is required, and there is no automatic value. It names this computer \
+                 in the process rows and in the lease. It must be stable: the backend and the app use the same \
+                 value, also after every restart. It has at most 256 bytes, must be globally unique per OS or \
+                 network namespace and must never be copied to another host. Without it, or with a longer one, \
+                 the backend starts, answers `/health` and takes the sign-in, but when a workspace is opened it \
+                 logs `handshake_core runtime failed` with the name of the variable and ends with exit code 1; a \
+                 recovery-only run ends at its start. The app then starts no crash watcher. When the app and the \
+                 backend have different values, the watcher runs but cannot be connected. Process rows with \
+                 another value, also with an earlier value of this computer, are deliberately not reconciled, \
+                 because their originating host is not proven. They stay open: inspect them, but do not rewrite \
+                 them by hand. \
                   Duplicating the value across physical hosts can let one host mistake \
                  another host's live row for a local orphan because their UDP loopback namespaces \
                  are independent. If duplication is suspected, stop the affected backends, assign \
                  a different stable value to each namespace, inspect the old open ledger rows, and \
                  restart; do not rely on automatic reconciliation of rows stamped with the \
-                 duplicated scope. Cloud-only and unconfigured-local boots do not acquire a \
-                 model-runtime lease. For a configured local lane, an unavailable host scope or \
-                 lease disables local inference before artifact access without aborting the rest \
-                 of the backend. A successful typed reconciliation report may leave protected or \
-                 bounded deferred rows open and warns that a later sweep is required; an actual \
-                 reconciliation error is logged as an error and disables configured local inference \
-                 before artifact access for that boot. \
+                 duplicated scope. The backend takes its lease whenever a workspace is opened, also when no \
+                 local model is configured. Without the lease it ends as described above. A successful typed reconciliation report may leave protected or \
+                 bounded deferred rows open and warns that a later sweep is required; an actual reconciliation \
+                 error ends the backend in the same way. \
                  Generic spawned-process (Official-CLI bridge) orphans are the session-keyed, \
                  sandbox-owned row class the reconcile above targets; the \
                  in-process rows are a SEPARATE class. Spawned-process orphans are reconciled by \
@@ -4897,7 +5078,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  ownership. Expect a retained-lease log line naming the open-row count on shutdown; \
                  that is correct behaviour, not a leak to fix. \
                  HBR-INT-009 posture: Flight Recorder / EventLedger is WIRED (ProcessOwnershipLedger \
-                  rows + per-call Flight Recorder events); internal_diagnostics is WIRED through the native diagnostics path. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Neither is the authority for these \
+                  rows + per-call Flight Recorder events); internal_diagnostics is WIRED through the native diagnostics path. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. Neither is the authority for these \
                  records).",
             ),
             section(
@@ -5012,7 +5194,8 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
             section(
                 "failure_modes",
                 "Fallback and recovery",
-                "If no READY 768-dimensional embedding-capable registration exists, LoomSearchV2 degrades to keyword/trigram search with `semantic_available=false` and `SemanticUnavailableReason::NoModel`; it does not call the chat model as an embedding fallback. If a selected embedding runtime returns a vector whose length is not 768, LoomSearchV2 emits `FR-EVT-LOOM-SEMANTIC-DEGRADED`, returns keyword/trigram results, and surfaces `SemanticUnavailableReason::DimMismatch`. Repair by configuring a model whose declared and actual embedding dimension are both 768, then reindex affected blocks. HBR-INT-009 posture: Tier-1 Flight Recorder/EventLedger is WIRED through the `data_embedding_computed` and `FR-EVT-LOOM-SEMANTIC-DEGRADED` events plus the `loom_block_search_index.embedding_model` provenance path. Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection. Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Palmistry does not read the selected-model receipts, and neither tier is their authority (correlation `palmistry://wp1/dedicated-embedding-model/selected-model-receipts`).",
+                "If no READY 768-dimensional embedding-capable registration exists, LoomSearchV2 degrades to keyword/trigram search with `semantic_available=false` and `SemanticUnavailableReason::NoModel`; it does not call the chat model as an embedding fallback. If a selected embedding runtime returns a vector whose length is not 768, LoomSearchV2 emits `FR-EVT-LOOM-SEMANTIC-DEGRADED`, returns keyword/trigram results, and surfaces `SemanticUnavailableReason::DimMismatch`. Repair by configuring a model whose declared and actual embedding dimension are both 768, then reindex affected blocks. HBR-INT-009 posture: Tier-1 Flight Recorder/EventLedger is WIRED through the `data_embedding_computed` and `FR-EVT-LOOM-SEMANTIC-DEGRADED` events plus the `loom_block_search_index.embedding_model` provenance path. Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection. Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. Palmistry does not read the selected-model receipts, and neither tier is their authority (correlation `palmistry://wp1/dedicated-embedding-model/selected-model-receipts`).",
             ),
             section(
                 "run_commands",
@@ -5056,7 +5239,9 @@ fn official_cli_configuration_section() -> NewManualSection {
          and `output_format` is `json_stream`; for Claude Code it may also be `json` or \
          `raw_text`. `env_vars` may be empty. `working_dir` is an existing folder or null. \
          `timeout_seconds` is above 0. `model_allowlist` names at least one model that may be \
-         used. Put no key or token in the file: the login belongs to the CLI.\n\n\
+         used. An answer may have up to 8 MiB (8388608 bytes). A larger one is an error, `official CLI \
+         answer is larger than 8388608 bytes; the cut answer is not a result`, also when parts of it were \
+         already shown: ask for a shorter answer. Put no key or token in the file: the login belongs to the CLI.\n\n\
          The backend reads the file each time a workspace is activated. With a mistake in it the \
          workspace does not become active, and the log says `scoped model access initialization \
          failed` with the reason. Correct the file, or remove the variable and \
@@ -5176,7 +5361,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             section(
                 "workflows",
                 "Local Engine Profile choice and ordinary audited launch",
-                "First create/inspect the intended workspace profile in Settings > Engine Profiles. Refresh models (operator-chat.action.refresh-models) reads backend inventory. A local row uses operator-chat.profile.<fingerprint> and displays profile ID/revision, engine, device and preset. Same-model distinct profiles remain separate. A local row requires both the backend ready flag and a validated full snapshot. Active is only a candidate label; it does not override readiness or accept automatically. Clicking a local row is pending choice, not an audited launch.\n\nSelect a genuine owner session, folder/worktree (operator-chat.picker.folder), and prompt (operator-chat.input.prompt), then Launch (operator-chat.action.launch). The ordinary POST /operator-chat/launch request carries top-level engine_profile with the entire canonical snapshot/fingerprint and these complete original inputs. Coordinator-owned genuine run/lane/Locus preparation and selection audit precede the factory; consume the same original request/run binding once. Audit or validation failure must not create a runtime. Retain full ID/revision, artifact digest, engine, preset/options, device and fingerprint in audit/run/lane/session lineage. Recovery uses that pinned snapshot, never a later active lookup. GenieX QAIRT and GenieX llama_cpp use the profile executor, with no model-ID-only Candle or official-CLI substitute.\n\nOnly a matching successful response echoing the captured engine_profile promotes the local candidate. Request ownership and current account/workspace context reject late acknowledgements. Inspect operator-chat.launch.status, operator-chat.error and durable transcript; a click is not launch success. Dropping a client response or changing workspace does not cancel backend execution. Returned but unaccepted references can remain visible as Unaccepted launch response after switching back to their original workspace only while the original account and factory lifetime remain active. Inactive-account handling clears entries, and account binding replaces the factory; this in-memory retention promises no recovery across logout/relogin or app restart. operator-chat.launch-recovery.dismiss.<ui_key> dismisses returned references only: ui_key is a stable client recovery identity, not a run ID or cancellation receipt. Within that same active account/factory lifetime, return to the original workspace to inspect retained references; never infer cleanup from a closed pane or blindly launch again.\n\nThese are source-declared workflow/correlation contracts. Coverage does not prove selected engine/device success, process cleanup or independent acceptance; obtain actual operation evidence separately.",
+                "First create/inspect the intended workspace profile in Settings > Engine Profiles. Refresh models (operator-chat.action.refresh-models) reads backend inventory. A local row uses operator-chat.profile.<fingerprint> and displays profile ID/revision, engine, device and preset. Same-model distinct profiles remain separate. A local row requires both the backend ready flag and a validated full snapshot. Active is only a candidate label; it does not override readiness or accept automatically. Clicking a local row is pending choice, not an audited launch.\n\nSelect a genuine owner session, folder/worktree (operator-chat.picker.folder), and prompt (operator-chat.input.prompt), then Launch (operator-chat.action.launch). The ordinary POST /operator-chat/launch request carries top-level engine_profile with the entire canonical snapshot/fingerprint and these complete original inputs. Coordinator-owned genuine run/lane/Locus preparation and selection audit precede the factory; consume the same original request/run binding once. Audit or validation failure must not create a runtime. Retain full ID/revision, artifact digest, engine, preset/options, device and fingerprint in audit/run/lane/session lineage. Recovery uses that pinned snapshot, never a later active lookup. GenieX QAIRT and GenieX llama_cpp use the profile executor, with no model-ID-only Candle or official-CLI substitute.\n\nOnly a matching successful response echoing the captured engine_profile promotes the local candidate. Request ownership and current account/workspace context reject late acknowledgements. Inspect operator-chat.launch.status, operator-chat.error and durable transcript; a click is not launch success. The \
+                 answer to a launch comes when its turn has ended, and the native app waits up to 330 seconds \
+                 for it. When the connection of the request closes earlier, the launch goes on without its \
+                 caller; `Pick a model + folder, launch, and watch the transcript` says for how long and how to \
+                 read the text. Changing workspace does not cancel backend execution. Returned but unaccepted references can remain visible as Unaccepted launch response after switching back to their original workspace only while the original account and factory lifetime remain active. Inactive-account handling clears entries, and account binding replaces the factory; this in-memory retention promises no recovery across logout/relogin or app restart. operator-chat.launch-recovery.dismiss.<ui_key> dismisses returned references only: ui_key is a stable client recovery identity, not a run ID or cancellation receipt. Within that same active account/factory lifetime, return to the original workspace to inspect retained references; never infer cleanup from a closed pane or blindly launch again.\n\nThese are source-declared workflow/correlation contracts. Coverage does not prove selected engine/device success, process cleanup or independent acceptance; obtain actual operation evidence separately.",
             ),
             section(
                 "purpose",
@@ -5184,10 +5373,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "Open RUN > Open Operator Chat to reach the native operator chat/launch pane \
                  (PaneType::OperatorChatLaunch). The stable menu action is `menu.models.operator-chat`. \
                  The picker lists the model lanes LOCAL / BYOK cloud / official CLI / SUBAGENT. Choose a \
-                 model, the session's folder/worktree and a prompt, then launch. At present \
-                 `POST /operator-chat/launch` starts only a local model with an engine profile; every other \
-                 selection is refused before anything is started. \
-                 The persisted Settings > Swarm default remains an open requirement. \
+                 model, the session's folder/worktree and a prompt, then launch. `POST /operator-chat/launch` \
+                 starts a local model with an engine profile, one cloud model, a command-line tool or a helper \
+                 agent. A chat with one of the last three starts only for the Owner of the workspace, signed in \
+                 as a person. A Member, an agent, a delegated session or a service is refused, and nothing is \
+                 started or stored. A local model without an engine profile is refused, and so is a field that \
+                 the route does not know (422). The Launch button needs a running owner session with a running \
+                 parent session, so nobody can start a first chat in a new workspace with it yet. The persisted Settings > Swarm default remains an open requirement. \
                  The selected lane is structured as \
                  `lane_kind` + `model_id`, with \
                  `cloud_provider` or `cli_provider` attached when the selected row needs a provider. \
@@ -5200,7 +5392,17 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  governed session rows without exposing secret key material. A local model without an \
                  engine profile is listed with `chat_requires_engine_profile = true`: a chat with it is \
                  refused, but when it is `ready` a routing stage can run it. A GenieX model runs only with a \
-                 profile, so without one it is never `ready`. `notes` names what the list had \
+                 profile, so without one it is never `ready`.\n\n\
+                 Each Launch starts a new run, and the model receives only the prompt of that launch, not \
+                 the earlier turns that the pane still shows above it. After a new login the pane is empty. The \
+                 chats of earlier logins can be listed and read over the API (`GET /operator-chat/earlier-chats` \
+                 and `GET /operator-chat/transcript/:run_id`); in the pane they are in the closed fold \"Earlier \
+                 chats and runs\" (`operator-chat.earlier`). \"Read\" (`operator-chat.earlier.read.<run_id>`) \
+                 shows the stored text of a chat. The fold also names runs that were cut off or have no recorded \
+                 end, without a text. It is for reading only: an earlier chat cannot be continued. \"Refresh\" \
+                 (`operator-chat.earlier.refresh`) asks again, \"Show more\" (`operator-chat.earlier.more`) \
+                 shows older ones.\n\n\
+                 `notes` of the model list names what the list had \
                  to leave out: `engine_profiles_unavailable` when no engine profile could be read, \
                  `engine_profile_damaged` when a damaged one is missing.\n\n\
                  The model list, the selection, the launch, the transcript and both concurrency routes \
@@ -5211,6 +5413,168 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `workspace_activation_required`.",
             ),
             genie_x_configuration_section(),
+            section(
+                "workflows",
+                "Designate a running session as validator",
+                "`POST /operator-chat/validator-designation` binds one running session to one \
+                 validation. Only the Owner account may call it, signed in as a person in the session \
+                 that the workspace is mounted for, with Create + `fs.write` and Read + `fs.read` on \
+                 that workspace.\n\n\
+                 First read `GET /operator-chat/models`. Its list `running_sessions` has one row for \
+                 each running chat session that this login started, in the order of their start: \
+                 `lane_id`, `run`, `runner` {instance_ref, spawn_generation} and \
+                 `launch_plan_hash_checked`. It can be read again at any time. Only a session from a \
+                 direct launch with `POST /operator-chat/launch` can be designated. Sessions of \
+                 routing stages and of the shared cloud batch of a single run cannot, nor can a \
+                 subagent lane from that route, which has no running session; they are not in the \
+                 list. It also leaves out ended sessions and sessions of any other login, also of the \
+                 same person; this login cannot designate them.\n\n\
+                 The body has exactly these fields:\n\
+                 - `run` and `runner`: copy them from the row, and add `launch_plan_hash` to `run`, a \
+                 SHA-256 in 64 lower-case hex characters. `launch_plan_hash_checked` is false for \
+                 every session that is listed today: it has no launch plan, so the value is stored \
+                 without a check and proves nothing about a plan.\n\
+                 - `scope`: from `GET /authority/session` take account_id as `owner_account_id`, \
+                 principal_id as `actor_principal_id`, session_id as `authenticated_session_id`, and \
+                 `access_space_id`; from `GET /workspaces` take the id of the mounted workspace as \
+                 `workspace_id`.\n\
+                 - `operation_id`: a new UUID, not only zeros.\n\
+                 - `action` {action_id, request_id, idempotency_key}, `subject` {artifact_ref, \
+                 manifest_ref, version, sha256}, `expected` {aggregate_id, aggregate_version, \
+                 base_ref, base_vector_ref, schema_id} and `retention` {policy_ref, authority_class, \
+                 replay_policy_ref, artifact_retention_ttl_days}: the caller makes them. \
+                 `aggregate_version` is a whole number. `base_ref`, `base_vector_ref` and \
+                 `artifact_retention_ttl_days` can be null. `sha256` has 64 lower-case hex \
+                 characters. The route does not check whether the subject exists.\n\
+                 - `requested_task_snapshot` {format_version, task_id, claimed_revision, operations}: \
+                 `format_version` is 1, `task_id` is not blank, has at most 512 characters and no \
+                 control characters other than line breaks and tabs, `claimed_revision` is a whole \
+                 number from 0. `operations` holds exactly two entries {tool, resource_kind, \
+                 external_resource_id, action, capability_id}, one with `delegate_workspace_create`, \
+                 `create` and `fs.write`, one with `delegate_workspace_read`, `read` and `fs.read`; \
+                 in both, `resource_kind` is `workspace` and `external_resource_id` the id of the \
+                 mounted workspace. Unknown fields are refused.\n\n\
+                 The other text fields of `action`, `subject`, `expected` and `retention` must not be \
+                 empty, longer than 512 characters or hold control characters other than line breaks \
+                 and tabs. `action_id` and `idempotency_key` must not be blank. Use a new \
+                 `operation_id`, `action_id` and `idempotency_key` for every designation.\n\n\
+                 The exact repeat of a finished designation gets the same answer again and stores \
+                 nothing more, but only in the same backend process, while the session runs and \
+                 within the time limit of the first request (300 seconds unless configured). If the \
+                 session has recorded a message since the first request, the repeat answers 500; the \
+                 designation stays valid and nothing more is stored.\n\n\
+                 It stores a principal and a login of its own for the runner, two grants for them, \
+                 the link to the launch and an EventLedger event. The answer is {request, event, \
+                 content_hash}. A validator verdict later names the designation as \
+                 `eventledger://validator-designation/<event_id>`. A session is designated once; a \
+                 different designation of it is refused.\n\n\
+                 Refusals:\n\
+                 - 403 `HSK-403-PROTECTED-RESOURCE`: no valid login, a login without the rights, not \
+                 the Owner, another login than the one the workspace is mounted for, or a wrong scope \
+                 header. The answer does not tell these apart, and this request stores no \
+                 designation. The rights are checked before the text fields and the task snapshot. \
+                 403 `resource_access_denied`: the access of the mounted workspace has ended.\n\
+                 - 400 `bad_request`: the scope, the run or the runner does not match the launch, a \
+                 text field is not as described above, `action_id` or `idempotency_key` is blank, \
+                 `operation_id` holds only zeros, or `requested_task_snapshot` cannot be read or does \
+                 not fit. No login, grant or designation is stored, and the session and the \
+                 `operation_id` stay free: send the corrected request with the same `operation_id`. \
+                 400, 415 or 422 in plain text: the body cannot be parsed; a `sha256` or \
+                 `launch_plan_hash` that is not 64 lower-case hex characters answers 422.\n\
+                 - 409 `validator_designation_ids_used`: this login already used the `action_id`, the \
+                 `idempotency_key` or the `operation_id` for another designation. Nothing is stored. \
+                 If the session has no designation yet, send the request again with new ids.\n\
+                 - 500 `launch_failed_closed`: the session is unknown or no longer runs, it is \
+                 already designated otherwise, the `operation_id` is known in this backend process \
+                 from another login, another kind of operation or an earlier attempt with other \
+                 content, another request with the same ids arrived at the same time, the session has \
+                 recorded a message since the first request, the store failed after the first check \
+                 of the rights, the rights ended meanwhile, or the write failed or its end is \
+                 unknown. The answer does not tell these apart; read the EventLedger before a new \
+                 attempt. 500 `model_lane_error`: the run or the stored designations could not be \
+                 read; nothing is stored. 500 `validator_designation_projection_unavailable`: stored, \
+                 but the answer could not be built.\n\
+                 - 503 `store_unavailable`: the store failed while the login or the rights were \
+                 checked. 503 `workspace_activation_required`, `operator_chat_authority_unavailable` \
+                 or `resource_scope_authority_unavailable`: no workspace is mounted, or a service of \
+                 the backend is missing.",
+            ),
+            section(
+                "workflows",
+                "Review an artifact with a validator",
+                "A validator is a second model that reviews the text of a chat message before another model \
+                 works on it, and the result afterwards. Only the workspace Owner can do this, signed in as a \
+                 person. The pane has no buttons for steps 1 to 4 yet; use the routes in this order. Step 5 can \
+                 also be done in the pane, see `Answer waiting work in Operator Chat`. Every \
+                 `operation_id` is a new UUID version 7.\n\n\
+                 1. Approve the text: `POST /operator-chat/artifact-approval` with `operation_id`, \
+                 `source_run_id`, `source_message_id`, `policy` (`validator_lane`) and `stages` with one entry \
+                 (`stage_id`, `lane_kind`, `model_id`, `cli_provider`) for each model stage. The product copies \
+                 the text of the message into a new run, fixes the launch plan with the lane of the validator \
+                 and stores your approval. The answer names `context`, `message_id`, `artifact`, `launch_plan`, \
+                 `validator_lane_id`, `operator_authority_ref` and `designation`; keep them for the next steps. \
+                 The same request again gives the same answer. Another request with the same `operation_id` is \
+                 refused with 409 `artifact_approval_id_used`. The approval alone starts nothing. The source \
+                 must be a chat message that is stored with its whole text. A stage with an API key (`lane_kind` \
+                 `cloud`) is refused, because it needs a consent for its own lane.\n\n\
+                 2. Start the validator runner: `POST /operator-chat/launch` with `validator_runner` {`run_id`, \
+                 `lifetime_seconds` (optional)}, where `run_id` is the new run. This starts the session that \
+                 reviews, not a chat. It takes no `engine_profile`, and it is a local model or an official CLI; \
+                 a cloud model with an API key is refused, because no consent covers the texts under review, and \
+                 a genie_x model, because it needs an engine profile. Give the runner an empty folder of its own \
+                 as `working_dir`: a runner in the folder of the candidate locks it, and the candidate then \
+                 fails. The answer names `runner`, `lane_id` and `ends_at_utc`. With the default settings the \
+                 runner lives 1800 seconds: three model calls and 900 seconds for your own steps. \
+                 `lifetime_seconds` can ask for another time, but not for less than three calls, and the runner \
+                 never outlives your login. It holds one session place, its folder and its memory until it ends. \
+                 A refusal is 409 `validator_runner_refused` with a `code`; `needed` and `available` give the \
+                 numbers. At least two sessions must be allowed at the same time.\n\n\
+                 3. Designate it: `POST /operator-chat/validator-designation` as described above. Take `run`, \
+                 `subject`, `expected` and `retention` from the field `designation` of the approval, and \
+                 `runner` from the answer of step 2.\n\n\
+                 4. Let it review and start: `POST /operator-chat/routing/lifecycle` with `execution_id`, \
+                 `context` (from the approval), `stages` (the model stage with its `lane_id` from `launch_plan` \
+                 and its selection) and `decision` {`operation_id`, `approval_ref`, `designation_ref`, \
+                 `criteria`}. Leave out `selecting_decision_id` and `authority`: the product makes them. \
+                 `approval_ref` is `operator_authority_ref` from the approval, `designation_ref` is \
+                 `eventledger://validator-designation/` followed by the `event_id` of the designation, and \
+                 `criteria` are 1 to 128 sentences that the validator checks. The folder of the model stage must \
+                 be free. If the validator recommends to accept, the execution starts and `decision.started` is \
+                 true. With any other answer nothing starts, and `decision.report` or `decision.unusable_answer` \
+                 says why. `recommend_changes` ends the runner; after an unusable answer send the request again \
+                 with a new `operation_id`. The same request again goes on where it stopped and never reviews \
+                 twice.\n\n\
+                 5. Let it review the result: when the execution has the status `awaiting_authority`, send `POST \
+                 /operator-chat/routing/validator-review` with `execution_id`, `stage_id` `validator-verdict`, \
+                 the same `designation_ref`, a new `operation_id` and `criteria`. If the runner recommends to \
+                 accept, the execution succeeds; if it recommends changes, the execution fails. In both cases \
+                 the runner signs its report, and the runner and its lane end. If it cannot review or its answer \
+                 cannot be used, `review.signed` is false and the stage still waits: ask again with a new \
+                 `operation_id`, or cancel. `review.answer_ref` names the stored full text of the review. If the \
+                 answer of the request is lost, send the same request again; it never reviews twice.\n\n\
+                 A refusal in step 4 or 5 is 409 `routing_decision_refused` with a `code`; `needed` and \
+                 `available` are seconds or sessions.\n\
+                 - Before the start: `decision_and_authority_are_made_here`, `designation_unknown`, \
+                 `run_of_no_artifact_approval`, `policy_is_not_validator_lane`, `approval_of_another_run`, \
+                 `designation_of_another_artifact`, `operation_id_used`, `input_of_another_artifact`, \
+                 `another_validator_lane`, `stages_differ_from_the_plan`, `model_differs_from_the_plan`, \
+                 `runner_has_ended`, `runner_is_busy`, `runner_ends_too_early`, `no_free_session`, \
+                 `folder_in_use`, `execution_exists`, `execution_or_runner_in_use`, `review_without_result` (use \
+                 a new `operation_id`), `execution_cancelled`, `validator_lane_of_another_runner`.\n\
+                 - At the second review: `no_validator_route` (this program did not start the route, or it was \
+                 restarted), `stage_does_not_wait_yet`, `stage_has_ended`, `stage_lease_has_ended`, \
+                 `designation_of_another_artifact`, `not_the_validator_stage`, \
+                 `validator_lane_of_another_runner`, `runner_wrote_the_candidate`, `candidate_is_missing`, \
+                 `runner_is_busy`, `runner_has_ended`, `runner_ends_too_early` (the runner must live for one \
+                 more call and 30 seconds), `operation_id_used`, `signed_review_waits` (repeat the request whose \
+                 review is signed) and `review_without_result`.\n\
+                 409 `routing_stage_does_not_wait` means that the stage ended or its lease ran out before the \
+                 signed review reached it. 409 `routing_execution_changed` means: send the same request again.\n\n\
+                 `POST /operator-chat/routing/cancel` ends the route and its runner, also during a review. If \
+                 Handshake ends while a validation runs, the validation does not pass and the runner is gone: \
+                 cancel the execution and begin again at step 1. Nothing that is already stored is lost. The \
+                 lane of the old validator stays open and is shown so.",
+            ),
             section(
                 "workflows",
                 "Pick a model + folder, launch, and watch the transcript",
@@ -5250,12 +5614,85 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  The operator's own prompt is persisted as a HUMAN_OPERATOR ModelLane message \
                  (launch_authority=Operator, runtime_binding=HUMAN). The lanes of the operator and of an \
                  operator subagent have no process of their own: they stay `Ready`, and nothing ends them. \
-                 After an accepted launch, choose Refresh transcript (`operator-chat.action.refresh-transcript`) to fetch the latest captured turns for that run.",
+                 After an accepted launch, choose Refresh transcript (`operator-chat.action.refresh-transcript`) to fetch the latest captured turns for that run.\n\n\
+                 The launch route answers only when the turn has ended. The pane waits up to 330 seconds for \
+                 that answer and shows the chat when it arrives. Until then the prompt, the folder and the owner session \
+                 cannot be changed, and no second launch is offered. When the workspace is changed or a refresh of \
+                 the models fails meanwhile, the pane does not show this answer. For a launch that loads slowly 330 \
+                 seconds can be too short; the launch then goes on without the pane.\n\n\
+                 When the caller of a launch goes away, for example because the window closes, the launch goes on. \
+                 `GET /operator-chat/transcript/:run_id` returns what it has stored, also to a later login of \
+                 the same person in the same workspace once the chat or its login has ended. After a new login \
+                 the pane lists such a chat under \"Earlier chats and runs\"; it has no field for a run id. Not every answer is stored, because the time is \
+                 limited:\n\
+                 - A chat with a local model profile has 300 seconds for loading and answer together.\n\
+                 - Any other launch has 300 seconds for loading and then 300 seconds for \
+                 the answer when its caller is gone. A command-line model is also ended by its own limit, \
+                 `timeout_seconds` of its configuration, 120 by default. A cloud model with an own key is also ended \
+                 when it sends nothing for 30 seconds.\n\
+                 A launch that needs longer is ended without a stored answer. What it stored before stays.\n\n\
+                 A launch also ends when its login or its right to the workspace has ended, even while the window is \
+                 open. The backend looks every 5 seconds; the stop itself takes some seconds more. After that the slot \
+                 and the folder are normally free. When the login ends in the moment in which the end of the lane is \
+                 being saved, they stay taken until the backend ends. After a sign-out no end of the lane is \
+                 stored, so the lane keeps the state it had. The stored end of its process can say `completed` with exit \
+                 code 0 when the login ended while the launch was finishing, although the launch answered with an \
+                 error. The end of the backend ends every launch.\n\n\
+                 Until a launch ends, a second one in the same folder is refused with `500 launch_failed_closed`. No \
+                 route stops one running chat launch by itself.",
+            ),
+            section(
+                "workflows",
+                "Answer waiting work in Operator Chat",
+                "When a run waits for an answer, Operator Chat shows its work at the top of the pane, one card \
+                 at a time (`operator-chat.waiting`). The card names the model and shows what was asked and what \
+                 the model made. When nothing waits, the pane says so. At present only runs with the policy \
+                 `validator_lane` can be started, so the cards come from them; a card for your own approval \
+                 comes with the policy `operator_lane`. A person answers on the card; for the same work over the \
+                 API see `Six routing policies and durable lifecycle routes`.\n\n\
+                 - The whole text: a long text comes with its beginning only. \"Show the whole text\" \
+                 (`operator-chat.waiting.whole`) loads the rest, and the card then shows it in parts. Work whose \
+                 whole text cannot be shown cannot be approved here.\n\
+                 - Approve: \"Approve\" (`operator-chat.waiting.approve`) is there only when the whole text is \
+                 loaded and the work waits for you. It makes this work the result of this step of the run. For a \
+                 text in parts the approval counts for all parts.\n\
+                 - Review: work that waits for the separate validator cannot be approved by you. Write what is \
+                 to be checked, one point in each line, at most 128 (`operator-chat.waiting.criteria`), and \
+                 choose \"Start the review\" (`operator-chat.waiting.review`). Only the Owner of the workspace \
+                 can do this. It can take several minutes. Then the pane says whether the validator accepted the \
+                 work, with its summary and its findings. If it did not accept the work, the run ends. If it \
+                 could not review or gave no usable answer, the work still waits, and you can start a new review \
+                 unless the validator has ended.\n\
+                 - End the run: \"Refuse and end this run\" (`operator-chat.waiting.refuse`), at other cards \
+                 \"End this run\" or \"End this\", asks once more. \"End the run\" \
+                 (`operator-chat.waiting.refuse-confirm`) then ends it, \"Go back\" \
+                 (`operator-chat.waiting.refuse-back`) does not. Afterwards the work can no longer be read here, \
+                 so \"Copy the text\" (`operator-chat.waiting.copy`) stands beside the question.\n\
+                 - The next card: the card never changes to other work by itself. After an answer, or when the \
+                 work is gone or has changed, the pane says so and names the work (`operator-chat.waiting.told`, \
+                 `operator-chat.waiting.note`). \"Show the next work\" or \"Show the changed work\" (both \
+                 `operator-chat.waiting.show-next`) brings the next card. \"Next\" \
+                 (`operator-chat.waiting.next`) is there while the list holds other work.\n\
+                 - An answer without a clear end: \"Send again\" (`operator-chat.waiting.send-again`) sends \
+                 exactly the same request, and it never counts twice. After such a review you can only send it \
+                 again or end the run; no new review can be started for this work.\n\
+                 - Stopped work: \"Stopped, cannot go on here\" (`operator-chat.waiting.stopped`) means that \
+                 Handshake was restarted or interrupted. This work can be read, copied and ended, but no longer \
+                 approved or reviewed. End it and ask again to get new work. It comes behind the work that can \
+                 still be answered.\n\
+                 - When requests cannot be read or older ones were not looked at, the pane says so. It is then \
+                 not known whether more waits.\n\n\
+                 The code of a refused answer stands under \"Details\" (`operator-chat.details`).",
             ),
             section_with_json(
                 "workflows",
                 "Six routing policies and durable lifecycle routes",
-                "Routing is a distinct, durable production lifecycle, not picker metadata. The six \
+                "A routing execution needs an approved promotion decision (`selecting_decision_id`). For \
+                 `validator_lane` the product makes it from the review of a designated validator, see `Review an \
+                 artifact with a validator`. For the other five policies no route or app action records one at \
+                 present, so a user cannot start them yet; the rest of this section says what the routes do once \
+                 such a decision exists.\n\n\
+                 Routing is a distinct, durable production lifecycle, not picker metadata. The six \
                  persisted policies compile to different `hsk.model_lane_routing_graph@1` DAGs: \
                  `local_first` runs `local-attempt` then cloud-consented `cloud-escalation` only \
                  after failure; `cloud_review` runs `local-candidate` then cloud-consented \
@@ -5264,15 +5701,15 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  cloud-consented `debate-cloud` in parallel then `debate-join`; `validator_lane` \
                  runs `validation-candidate` then authority-gated `validator-verdict`; and \
                  `operator_lane` runs `operator-candidate` then authority-gated \
-                 `operator-decision`. At present the `validator-verdict` stage cannot be completed, \
-                 because `/routing/authority` accepts only an Operator approval. An execution of \
-                 `validator_lane` therefore cannot succeed; it waits for authority until it is \
-                 cancelled or fails. Use `operator_lane` when a decision is needed. \
+                 `operator-decision`. `/routing/authority` accepts only an Operator approval. The \
+                 `validator-verdict` stage ends through `/routing/validator-review`. \
                  `POST /operator-chat/routing/lifecycle` executes the graph; \
                  `/routing/recover` reloads and resumes the durable execution, one wave of ready stages for each \
                  call. Posting the same lifecycle request again also resumes it, and runs wave after wave until \
                  the execution waits for authority or has ended, or until no stage can be claimed. `/routing/authority` \
-                 supplies the Operator approval for the exact execution, stage and candidate and resumes. \
+                 supplies the Operator approval for the exact execution, stage and candidate and resumes. It needs \
+                 Read, Create and Update on the workspace, and without them it answers 403 \
+                 `HSK-403-PROTECTED-RESOURCE`. \
                  The `candidate` is `{artifact_ref, artifact_sha256, attempt}`, and the answer that shows the waiting \
                  stage holds all three: `attempt` is that of the waiting stage, and the other two are the `output_ref` \
                  and the `output_sha256` of the stage whose `output_ref` is in the `input_refs` of the waiting stage. Read \
@@ -5293,7 +5730,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  ended. The lease ends about five minutes after the backend that asked has stopped. `/routing/recover` \
                  then starts a new attempt of the stage, but that attempt cannot ask again once the lane of the \
                  candidate has ended, and the last attempt fails the execution. Start a new execution in that case; and \
-                 `/routing/cancel` cancels with a durable reason. It answers 500 with \
+                 `/routing/cancel` cancels with a durable reason. A cancel ends the wait for a model after about 2 \
+                 seconds, also when its provider does not react; what the provider sends later is not read. It answers 500 with \
                  `routing_cancel_cleanup_incomplete` when the end of the execution is stored but the cleanup of the \
                  sessions in `cleanup_pending_instance_ids` failed; send the same cancel again until it answers 200. \
                  A 200 does not prove that every session has ended. A start that was refused, or that was cancelled \
@@ -5302,7 +5740,32 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  closing at that moment is left to that call; neither is named. \
                  `cancelled` is false when the execution had already succeeded or failed, which a cancel does not \
                  change. If the login or the right of the launch has been withdrawn, a repeated cancel cannot close \
-                 the session; a shutdown of the backend does. Each stage request binds \
+                 the session; a shutdown of the backend does.\n\n\
+                 To find work that waits, read `GET /operator-chat/routing/waiting`. It lists the work of the \
+                 present sign-in in the open workspace, the newest first. `waits_for` is `operator` or \
+                 `validator`. `request` is what was asked and `work` is what the model made. The list shortens a \
+                 text to 20000 characters and then says `shortened`. `GET \
+                 /operator-chat/routing/waiting?execution_id=<id>&stage_id=<id>` gives the one entry with its \
+                 whole texts, or no entry when it does not wait any more; with only one of the two ids it \
+                 answers 400 `bad_request`. While `next` is a number, older requests were not looked at yet: ask \
+                 again with `before`. A page can have a `next` and no entry. An entry in the list `unreadable` \
+                 means that a request exists but its state cannot be read, so it is not known whether it still \
+                 waits. Nothing waits only when `waiting` and `unreadable` are empty and `next` is null. Work of \
+                 an earlier login is not in the list. While something waits, each call stores 8 access records, \
+                 otherwise 1, and they are not removed: do not ask more often than you need.\n\n\
+                 Read the whole `work` before you approve it. When its `text` is null, its `unreadable` says \
+                 why: `message_is_missing`, `differs_from_its_hash` or `has_no_text`. Approve only when the \
+                 `text` of the work is there and not shortened, `candidate` and `routing_request` are not null \
+                 and `lease_has_ended` is false. Then send `execution_id`, `stage_id`, `candidate` and \
+                 `routing_request` of the same answer to `/routing/authority`, unchanged. For a validator stage \
+                 send the `designation_ref` of `validator` to `/routing/validator-review` while its `state` is \
+                 `ready`. `validator` null at such a stage means that no review can be asked any more, for \
+                 example after a restart of the backend: end the run with `/routing/cancel`. `revision` also \
+                 rises while nothing new was asked; use `candidate` to see whether the work is a new one. When \
+                 `lease_has_ended` is true, no approval and no review is accepted any more, and \
+                 `/routing/recover` does not bring the request back, because the lane of the model has ended: \
+                 end the run with `/routing/cancel` and start a new one.\n\n\
+                 Each stage request binds \
                  `stage_id`, optional `lane_id` plus model `selection`, and optional \
                  `authority_lane_id`. The lifecycle request binds `execution_id`, \
                  `selecting_decision_id`, three independent authority refs, canonical run context, \
@@ -5336,7 +5799,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                     "routes": [
                         "POST /operator-chat/routing/lifecycle",
                         "POST /operator-chat/routing/recover",
+                        "GET /operator-chat/routing/waiting",
                         "POST /operator-chat/routing/authority",
+                        "POST /operator-chat/routing/validator-review",
                         "POST /operator-chat/routing/cancel"
                     ],
                     "context_fields": [
@@ -5358,14 +5823,16 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  ModelLaneMessage via `ModelLaneStore::record_message`: a ToolCall -> ToolRequest, \
                  a rendered tool_result -> ToolResult, and the operator prompt / model answer / \
                  exposed thought -> Status messages discriminated by \
-                 `diagnostic_payload.activity_kind` (`tool_call|thinking|text|other`). A Flight \
+                 `diagnostic_payload.activity_kind` (`tool_call|thinking|text|other`). The answer of a cloud \
+                 model is plain text: each of its lines becomes one Status message with the `activity_kind` \
+                 `text`, also an empty line; only a line that looks like a tool result is stored as `other`. A Flight \
                  Recorder `FR-EVT-AGENT-*` event is emitted alongside each message. `launch()` DRIVES \
                  the launched runtime (`generate_session_managed` of the coordinator) and re-homes its REAL \
                  stdout through `capture_cli_stream`, so the persisted messages originate from the \
                  launched session's output. The pane then fetches those rows via \
-                 `GET /operator-chat/transcript/:run_id` and RENDERS them. A SUBAGENT launch in the \
-                 service persists the operator prompt and a ready subagent lane, but does not fabricate model \
-                 stdout. \
+                 `GET /operator-chat/transcript/:run_id` and RENDERS them. The start of a helper agent \
+                 (SUBAGENT) stores the run, its lanes and the prompt. It has no model turn, so its transcript \
+                 holds only the prompt. \
                  Each control carries a \
                  stable AccessKit author_id (`operator-chat.surface`, `operator-chat.picker.model`, \
                  `operator-chat.session.<session_id>` for each real governed session row, \
@@ -5375,7 +5842,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `operator-chat.transcript`, `operator-chat.transcript.message.<message_id>`, \
                  `operator-chat.routing.request`, `operator-chat.routing.lifecycle`, \
                  `operator-chat.routing.recover`, `operator-chat.routing.authority`, \
-                 `operator-chat.routing.cancel`, `operator-chat.routing.status`, \
+                 `operator-chat.routing.cancel`, `operator-chat.routing.status`, the last six in the closed fold \
+                 \"Details\" (`operator-chat.details`), which must be opened first, \
+                 `operator-chat.action.launch-missing` for the line that says what a launch still needs, \
                  with `operator-chat.transcript.row.<n>` only as an index fallback). Launch status \
                  is rendered outside the transcript so it cannot masquerade as a fetched message.",
             ),
@@ -5386,13 +5855,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  down and returns a LedgerFailed error (the route surfaces `launch_failed_closed`); \
                  no partial lane authority is created. The SHIPPED route is wired to a live \
                  `SwarmCoordinator` + `ModelLaneStore` from `AppState` (via \
-                 `build_operator_chat_launch_service`), so the launch of a local \
-                 model with an engine profile runs; a deployment with no \
+                 `build_operator_chat_launch_service`), so the launch runs; a deployment with no \
                  launch service wired returns `503 launch_not_wired` (and the transcript route \
                  `503 transcript_not_wired`); routing without the production coordinator returns \
                  `503 routing_not_wired`. Invalid launch inputs and routing authority/context \
-                 mismatches return `400 bad_request`; governed owner-lineage failures return \
-                 `400 invalid_owner_session` with a stable code; coordinator failures return \
+                 mismatches return `400 bad_request`; governed owner-lineage failures return `400 \
+                 invalid_owner_session` with a stable code (`parent_session_not_registered`: the parent session \
+                 is not active, or the caller may not read it); coordinator failures return \
                  `500 launch_failed_closed`; ModelLane and recorder failures return \
                  `500 model_lane_error` and `500 recorder_error`. A selection audit can fail \
                  independently with `500 selection_audit_failed` when the run replay or the \
@@ -5410,8 +5879,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  EventLedger is WIRED (agent-activity events + ModelLaneMessage authority + the \
                  selection-decision event); Tier-2 internal_diagnostics is WIRED through the native \
                  producer and Problems projection, and Tier-3 Palmistry is WIRED as a local \
-                 watcher: the app starts it and it keeps freeze and crash records on this computer, but \
-                 they are not yet imported into Handshake. Neither tier is the authority for these records.",
+                 watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. Neither tier is the authority for these records.",
             ),
             section_with_json(
                 "workflows",
@@ -5562,6 +6031,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 anchor_value: "/operator-chat/selection".into(),
                 http_method: "POST",
             },
+            route_anchor("POST", "/operator-chat/validator-designation"),
+            route_anchor("POST", "/operator-chat/artifact-approval"),
+            route_anchor("POST", "/operator-chat/routing/validator-review"),
+            route_anchor("GET", "/operator-chat/earlier-chats"),
+            route_anchor("GET", "/operator-chat/routing/waiting"),
             NewManualAnchor {
                 anchor_kind: "http_route",
                 anchor_value: "/operator-chat/routing/lifecycle".into(),
@@ -5664,18 +6138,23 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
             section(
                 "navigation",
                 "Product entrypoints",
-                "Tauri IPC (`kernel_swarm_spawn_session`) and scheduled spin-up are request \
-                 sources only, not launch authority. The live app bootstraps its \
-                 `SwarmCoordinator` through `build_production_swarm_coordinator` with a \
-                 embedded SurrealDB `ModelLaneStore`; if that store is \
-                 unavailable, model launch startup fails closed instead of constructing a \
-                 no-store coordinator. Manual IPC spawns and calendar scheduled spin-ups attach \
-                 a core-generated Dexterity contract through \
+                "Tauri IPC (`kernel_swarm_spawn_session`) and a scheduled spin-up of the old desktop app \
+                 (`app/src-tauri`) are request sources only, not launch authority. That app starts no model \
+                 session. It has no signed-in account and so no model lane store. A manual start and a resume \
+                 end with an error that says that this app cannot start model sessions any more, before anything \
+                 is created. A local and cloud pair \
+                 and an escalation to the cloud return an answer that holds this text as the error of the \
+                 attempt. A schedule can still be added, listed, exported and removed. When a scheduled start is \
+                 due, the Flight Recorder gets the fire and a note with the same trace id that the start was \
+                 refused; \
+                 without a recorder both go only to stderr. The native app does not have all of these kinds of \
+                 start yet.\n\n\
+                 Without a `ModelLaneStore` model launch startup fails closed. A coordinator with a store \
+                 attaches a core-generated Dexterity contract through \
                  `DexterityLaunchContract::attach_to_spawn_request`, which sets \
                  `SpawnRequest::with_dexterity_launch` plus the WP/MT lineage before \
-                 `SwarmCoordinator::spawn_session`. BYOK scheduled spin-ups must persist \
-                 `byok_cloud_provider` so OpenAI/Anthropic attribution, projection, consent, \
-                 and Flight Recorder/EventLedger records stay deterministic.",
+                 `SwarmCoordinator::spawn_session`. A BYOK start must persist `byok_cloud_provider` so that \
+                 attribution, projection, consent and Flight Recorder/EventLedger records stay deterministic.",
             ),
             section(
                 "failure_modes",
@@ -5718,9 +6197,22 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  grant: a withdrawn grant cannot be restored, and a new one does not take its place. \
                  Apart from the revocation of its cloud consent, only ending the Handshake process can \
                  then free the slot. The lane keeps its last recorded status until the clean-up at a \
-                 later login ends it, see [[model-lane-navigation]]. If the session \
+                 later login ends it, see [[model-lane-navigation]]. A chat launch is different: when \
+                 its login or its grant has provably ended, the launch closes its own session and frees the slot and \
+                 the folder, as the operator-chat-launch page says. If the session \
                  belongs to a routing execution, a recover of that \
-                 execution returns an error until then; cancel the execution instead. A launch whose lane was never saved has no terminal status \
+                 execution returns an error until then; cancel the execution instead. An orderly shutdown \
+                 ends the lanes of its live sessions under the operation of their launch; for this it \
+                 needs neither a cancel nor a kept Create. When the login of a launch or its grant has \
+                 provably ended, the shutdown stops the process, closes the session, leaves its lane open \
+                 and names it in the log: `the shutdown stopped the process of a session and left its lane \
+                 open, because nothing can store its end any more`. The clean-up at a later login ends such a \
+                 lane when the end of its process is recorded, a cloud lane only if it had not begun to work, \
+                 see [[model-lane-navigation]]. Before that only \
+                 the revocation of its cloud consent can end it, while the login still lives. Until the lane is \
+                 ended, a cleanup receipt, if one was stored, stays `cleanup_pending`. When the end of a lane or of its process \
+                 stays undecided, the shutdown fails and the backend ends with exit code 1. A launch \
+                 whose lane was never saved has no terminal status \
                  to write: its receipts name no lane and its slot is released, provided the store \
                  can still be asked. After a real logout the scope is inactive, so the lane cannot be \
                  ruled out and the session keeps its slot. While it is undecided whether the lane was \
@@ -5776,8 +6268,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  schedules it again. The same holds for any other error that settles no stage, for example \
                  output that could not be stored: the other stages of the wave run to their end, then the \
                  first error is returned. A validator or operator stage can be requested again only while \
-                 the lane of its source stage is still open. A validator stage can be requested but not \
-                 completed at present. That lane ends when the request is stored or \
+                 the lane of its source stage is still open. A validator stage ends only through the signed \
+                 review of its runner. That lane ends when the request is stored or \
                  its storing fails, so a stage that waits for its decision when Handshake stops cannot be \
                  requested again after its lease ends: its recoveries fail, and when its three attempts \
                  are used up the execution ends as Failed. If another stage of the same wave fails, the \
@@ -5839,7 +6331,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  exact-owner EventLedger authority. Full cross-lane \
                  tool execution and projection fanout remain in later MTs. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger is WIRED through \
-                  `dexterity_model_lane` rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read these records and is \
+                  `dexterity_model_lane` rows; internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read these records and is \
                  not launch authority.",
             ),
             section(
@@ -5914,8 +6407,8 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Routing policies and decision fields",
                 "MT-004 routing policies are typed Rust data: `local_first`, `cloud_review`, \
                  `cloud_plan_local_execute`, `parallel_debate`, `validator_lane`, and \
-                 `operator_lane`. `validator_lane` is stored and planned, but its verdict stage cannot \
-                 be completed at present. A promotion decision records stable sorted `input_refs`, \
+                 `operator_lane`. In `validator_lane` a designated validator reviews the approved artifact \
+                 before the start and the candidate at the end, see [[operator-chat-launch]]. A promotion decision records stable sorted `input_refs`, \
                  `selected_input_refs`, `rejected_input_refs`, validator/operator authority \
                  refs, expected EventLedger aggregate/version, DB-derived current CRDT \
                  `current_base_snapshot_ref` and `current_state_vector`, schema guard, \
@@ -5991,10 +6484,11 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Promotion workflow",
                 "Write advisory `ModelLaneMessage` rows first. Then call \
                  `ModelLaneStore::record_promotion_decision` with all candidate refs and the \
-                 expected CRDT/EventLedger/schema state. At present no route or app action records a \
-                 final promotion decision; only the test harness supplies the read custody that this \
-                 call needs. Dexterity resolves every \
-                 `model-lane-message://...` ref from embedded SurrealDB, derives current CRDT \
+                 expected CRDT/EventLedger/schema state. In the product only the start of a `validator_lane` \
+                 route records a final promotion decision. The decision checks its operator and validator references against stored \
+                 evidence. It does not look up `promotion_receipt_ref`: that field must only be non-empty \
+                 text, so an approved decision does not prove that such a receipt exists. Dexterity \
+                 resolves every `model-lane-message://...` ref from embedded SurrealDB, derives current CRDT \
                  base/state from the selected advisory rows, and rejects phantom, cross-run, or \
                  non-advisory refs. Approved decisions walk the deterministic \
                  state path `advisory -> promotion_requested -> pending_policy -> \
@@ -6075,7 +6569,8 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  `promoted_artifact_ref`, `promoted_artifact_sha256`, \
                  `promoted_artifact_version`, and message routing fields. \
                  HBR-INT-009 posture: Flight Recorder/EventLedger authority is WIRED through \
-                  `dexterity_model_lane` promotion-decision rows, but direct Flight Recorder event emission for promotion decisions is DEFERRED-with-reason to the FR-EVT-DEXTERITY follow-on wiring (promotion writes durable EventLedger rows + evidence refs today; a dedicated FlightRecorderEvent stream is not yet emitted). internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read promotion rows and is not their \
+                  `dexterity_model_lane` promotion-decision rows, but direct Flight Recorder event emission for promotion decisions is DEFERRED-with-reason to the FR-EVT-DEXTERITY follow-on wiring (promotion writes durable EventLedger rows + evidence refs today; a dedicated FlightRecorderEvent stream is not yet emitted). internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read promotion rows and is not their \
                  authority.",
             ),
             section(
@@ -6372,7 +6867,8 @@ fn page_model_lane_context_bundle_handoff() -> NewUserManualPage {
                  `CONTEXT_BUNDLE_RECORDED` rows. Flight Recorder/EventLedger recovery for MT-005 \
                  uses those EventLedger rows plus `flight_recorder_evidence_ref` fields; direct \
                  Flight Recorder event emission is DEFERRED-with-reason until the MT-008 \
-                  diagnostics surface. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. It does not read handoff rows and is not their authority.",
+                  diagnostics surface. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read handoff rows and is not their authority.",
             ),
             section(
                 "run_commands",
@@ -6543,9 +7039,9 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  authority. When the run already exists, create or replay the redacted cloud \
                  payload through ArtifactStore/ContextBundle first, then record a ProjectionPlan, \
                  record a matching ConsentReceipt, attach their refs to the cloud lane, and call \
-                 `SwarmCoordinator::spawn_session`. At present `POST /operator-chat/launch` starts only a \
-                 local model with an engine profile; every other selection is refused before anything is \
-                 started. The operator-chat cloud steps below describe the service behind that route: \
+                 `SwarmCoordinator::spawn_session`. The Owner, signed in as a person, starts a cloud chat with \
+                 `POST /operator-chat/launch`. The launch stores the projection plan and the consent of the \
+                 Owner itself, before the provider is asked: \
                  operator-chat cloud launches precompute \
                  deterministic ArtifactStore refs (`cloud-input.json` and \
                  `cloud-projection-payload.json`) in the ProjectionPlan before cloud consent \
@@ -6675,8 +7171,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  compare its immutable exact scope \
                  with the durable `ModelLaneStore`, and refuse a missing, incomplete, or mismatched \
                  scope before recording a ProjectionPlan, ConsentReceipt, lane, denial, or provider \
-                 side effect. With a matching scope, `/operator-chat/launch` still refuses a cloud \
-                 selection at present. Production HTTP launch consumption is therefore fail-closed: a \
+                 side effect. With a matching scope, `/operator-chat/launch` starts a cloud selection only for \
+                 the Owner, signed in as a person. Production HTTP launch consumption is therefore fail-closed: a \
                  system or legacy-unscoped store cannot grant, revoke, or consume cloud authority \
                  through these routes. The lower `ModelLaneStore::record_prepared_launch` and \
                  `record_lane` boundaries independently reject every cloud write without complete \
@@ -6696,7 +7192,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                 "EventLedger is WIRED through embedded SurrealDB `model_lane_cloud_event_ledger` rows for projection, \
                  consent, denial, advisory cloud output, and revocation terminal state. Direct \
                  Flight Recorder event emission is DEFERRED-with-reason until the FR-EVT-CLOUD \
-                  emitter is wired to these EventLedger rows. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Its records hold no `run_id`, `lane_id`, \
+                  emitter is wired to these EventLedger rows. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. Its records hold no `run_id`, `lane_id`, \
                  `model_session_id` or EventLedger ref, and it is not launch authority.",
             ),
             section(
@@ -6852,7 +7349,8 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                 "Diagnostics and operators",
                 "HBR-INT-009 is represented by `ModelLaneDiagnosticTierStatusRecord` with \
                  `behavior_id`, tier, state, reason, `follow_up_ref`, and `evidence_ref`. \
-                  Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Operator-facing recovery \
+                  Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. Operator-facing recovery \
                  should inspect this page, \
                  the model_lane_recovery_surreal_tests target, and the native diagnostic surface from MT-008.",
             ),
@@ -6870,7 +7368,7 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  internal_diagnostics is WIRED through the native producer and \
                  Problems projection. Palmistry is WIRED as a local watcher: the app \
                  starts it and it keeps freeze and crash records on this computer, \
-                 but they are not yet imported into Handshake. The connection that \
+                 and Handshake imports the signed reports of freezes and crashes while its watcher is connected. The connection that \
                  would add their two run-level observations is not active yet: for a \
                  run started in Operator Chat, Handshake records Flight Recorder as \
                  WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
@@ -7029,7 +7527,9 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  is not readable, or when the record or its receipt is damaged. If the stored text of a \
                  record, the run's own included, is not valid JSON, the read answers 503 \
                  `MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE` instead and names neither the kind nor \
-                 the run. A message that names a \
+                 the run. If it is the run's own record, the read of the latest run also answers 503; read \
+                 another run by its id. No action of the product stores such a record: \
+                 it means that the store was damaged. A message that names a \
                  document which the reader may not read is left out without an error. A run whose own \
                  row is missing, damaged or not attributed to the reader answers like a run that does \
                  not exist; if its row or its first receipt still shows the reader that it was \
@@ -7051,7 +7551,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  mechanical events; raw panic payloads, source paths, stack text, prompts, keys, and \
                  project content are not fields in that record. Tier-3 Palmistry is WIRED as a quiet separate process \
                  that the app starts. It observes freezes and unexpected exits and keeps its records on this \
-                 computer. They are not yet imported into Flight Recorder; Settings -> Diagnostics shows them.",
+                 computer. Settings -> Diagnostics shows them, and the signed reports of freezes and crashes are \
+                 imported into Flight Recorder while the watcher is connected.",
             ),
             section(
                 "recovery",
@@ -7063,23 +7564,62 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  show the records of the watcher described here.\n\n\
                  The app starts the Palmistry watcher as a separate process without a window, before its own \
                  window opens. It runs `palmistry.exe` from the folder of the app, or the file named in \
-                 `HANDSHAKE_PALMISTRY_EXE`. If the watcher cannot start, the app runs without it. After a normal \
+                 `HANDSHAKE_PALMISTRY_EXE`. If the watcher cannot start, the app runs without it. It never \
+                 starts while `HANDSHAKE_HOST_SCOPE_ID` is not set for the app, see \
+                 [[startup-and-run-commands]]; a restart of Handshake then helps only with the value set. After a normal \
                  exit the app asks the watcher to stop, and no crash is recorded. The signing key of the watcher \
                  reaches only that watcher, over a one-shot inherited pipe. Unsigned ZIPs are development-only and \
                  are not production installers.\n\n\
-                 When the app freezes, ends unexpectedly, or a watched child process stalls, the watcher writes a \
-                 JSON record to `handshake/palmistry/survivors` in the local application data folder of the user \
-                 (on Windows under `%LOCALAPPDATA%`), or to the folder named in \
-                 `HANDSHAKE_PALMISTRY_SURVIVOR_DIR`. A record holds numbers, typed codes, times and local paths, no \
-                 project content. For each app session it keeps the latest freeze and the latest crash, and for each \
-                 watched child process its latest stall.\n\n\
-                 These records are NOT yet imported into Handshake: nothing sends them to the backend or to Flight \
-                 Recorder, and a restart does not change that. To read them, open Settings -> Diagnostics \
-                 (`settings.section.diagnostics`) and look at the group `diagnostics_palmistry`. It lists the \
-                 newest record first with its kind, how long a freeze lasted when it was confirmed, the exit code \
-                 of a crash, the path of the minidump if one was written, and the recorded events. The label \
-                 `pending` means not imported; it stays, and there is nothing to repair. You can also open the JSON \
-                 files and the minidump yourself. Everything stays on this computer.\n\n\
+                 When the app freezes, ends unexpectedly, or a watched child process stalls, the watcher writes \
+                 a JSON record to the `survivors` folder of the app diagnostics (on Windows \
+                 `%LOCALAPPDATA%/Handshake/diagnostics/survivors`, or `survivors` in the folder named in \
+                 `HANDSHAKE_DIAGNOSTICS_DIR`), or to the folder named in `HANDSHAKE_PALMISTRY_SURVIVOR_DIR`. \
+                 Records of earlier versions stay in `handshake/palmistry/survivors` in the local application \
+                 data folder and are still shown. A record holds numbers, typed codes, times and local paths, no \
+                 project content. For each app session it keeps the latest freeze and the latest crash, and for \
+                 each watched child process its latest stall.\n\n\
+                 On Windows the watcher also writes a signed report, `survivor-<time>-<record id>.json`, for a \
+                 freeze and for an unexpected end of the app. Do not edit it: its signature would no longer fit. \
+                 While the watcher of the present run is connected, the app sends the signed reports of earlier \
+                 runs to the backend, which checks the signature, stores them and records them in Flight \
+                 Recorder. The app then says at the top of the window, in one line for each report, what \
+                 happened and when, for example that Handshake ended unexpectedly. Nothing is asked of you. \
+                 \"Details\" (`crash-notices.details`) holds the exit code and whether a minidump was written. \
+                 \"Show record\" (`crash-notices.show-record`) opens Settings -> Diagnostics; it needs an open \
+                 workspace. \"Close\" (`crash-notices.close`) only hides the notice; nothing continues the \
+                 earlier run. A \
+                 report that cannot be read or stored at the moment stays in its folder and is tried again. A \
+                 report that is damaged, does not fit its watcher or is older than 30 days is moved to the \
+                 folder `rejected` and is not imported. A report can only be imported by the same person and on \
+                 the same computer, and only if the watcher of its run was connected. It also waits until the \
+                 watcher of the present run is one that was registered in the same workspace. If \
+                 `HANDSHAKE_PALMISTRY_SURVIVOR_DIR` names another folder, the reports there are not imported.\n\n\
+                 To read the local records, open Settings -> Diagnostics (`settings.section.diagnostics`) and \
+                 look at \"Crash records\" (`diagnostics_palmistry`), the first part of that section. Its first \
+                 line (`diagnostics_palmistry_connection`) \
+                 says whether the watcher is connected and, if not, why. It connects only after a login, in a \
+                 workspace with a work profile, and Handshake has no screen for choosing one yet. If the first \
+                 workspace has no fitting work profile, or the login has no right there, the app tries again in \
+                 the next workspace that you open. The watcher then belongs to the login and to the workspace in \
+                 which it was registered. When only the backend starts again, or when you open another workspace \
+                 in the same login, the app connects the same watcher again by itself, normally within a minute; \
+                 until then the line can still say that it is connected. Another login, also of the same person, \
+                 cannot take over a watcher that an earlier login of this app run has registered. The line then \
+                 asks for a restart of Handshake, which starts a new watcher. Until then the watcher still runs \
+                 and writes its local records, but no reports are imported and Argus actions get no durable \
+                 receipt. Below, the newest record comes first with its kind, its time and one of the words \
+                 explained here. Its \"Details\" (`diagnostics_palmistry.details.0` for the first record) holds \
+                 the process id, how long a freeze lasted when it was confirmed, the exit code of a crash, the \
+                 path of the minidump if one was written, and the recorded events. \
+                 `imported` means that the backend has stored the report. `pending` means that it has not. \
+                 `cannot be checked` means that no signed report for the record lies in the folder: there never \
+                 was one, as for records of earlier versions and for a stalled child process, or it was moved to \
+                 `rejected`, which after 30 days also happens to an imported report. Such a record will not be \
+                 imported from now on. You can also open the JSON files and the minidump yourself. The minidump \
+                 is never sent. For models: the route POST `/internal-diagnostics/palmistry/start` connects the \
+                 watcher that the app has started and never starts a process. The app calls it by itself with \
+                 the mode `REGISTER_WATCHER` or `ADOPT_EXISTING`. A request without a mode, or with the mode \
+                 LEGACY, gets 400 before anything is looked at or done.\n\n\
                  The diagnostic ring supports `PresentStalled` (code 14), but the current heartbeat \
                  producer still uses `SlowFrame`. For a compatible reader, `Degraded/Warn` marks a \
                  presentation stall and `Recovered/Info` marks its end. Check the thread ID, event \
@@ -7115,7 +7655,7 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  internal_diagnostics is WIRED through the native producer and \
                  Problems projection. Palmistry is WIRED as a local watcher: the app \
                  starts it and it keeps freeze and crash records on this computer, \
-                 but they are not yet imported into Handshake. The connection that \
+                 and Handshake imports the signed reports of freezes and crashes while its watcher is connected. The connection that \
                  would add their two run-level observations is not active yet: for a \
                  run started in Operator Chat, Handshake records Flight Recorder as \
                  WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
@@ -7177,12 +7717,13 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  is published; target removal or unrelated semantic drift is never success evidence. A \
                  non-secret SetValue requires its exact requested value in the newer target snapshot. \
                  The action result is independent from evidence durability. \
-                 Durable receipts for Argus actions are NOT available yet: the route \
-                 POST `/internal-diagnostics/argus/action-receipt` exists, but it accepts a receipt only for \
-                 a registered Palmistry watcher, and nothing registers one yet. If the store fails while the \
-                 receipt is checked, it answers 500 `internal_error`; a refusal stays 403. So an action can be applied \
-                 while its result carries a `durability_error`, and no EventLedger receipt or Flight Recorder \
-                 copy is written for it. The error does not change the observed UI result. Action values, \
+                 Durable receipts for Argus actions exist only while the Palmistry watcher of the app is \
+                 connected: the route POST `/internal-diagnostics/argus/action-receipt` accepts a receipt only \
+                 for a connected watcher. Settings -> Diagnostics says whether it is, see `Palmistry crash and \
+                 freeze recovery` above. If the store fails while the receipt is checked, it answers 500 \
+                 `internal_error`; a refusal stays 403. Without a receipt an action can still be applied: its \
+                 result then carries a `durability_error`, and no EventLedger receipt or Flight Recorder copy is \
+                 written for it. The error does not change the observed UI result. Action values, \
                  errors, prompts, and content are excluded from the route's closed request shape. MT-008 uses the \
                  EventLedger event ID as the FlightRecorder correlation alias for the lane \
                  diagnostics projection. Locus/Loom/FEMS refs \
@@ -7208,6 +7749,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
             page_link("model-lane-recovery"),
             page_link("model-lane-context-bundle-handoff"),
             page_link("usermanual-surface"),
+            route_anchor("GET", "/swarm/model-lanes/diagnostics/latest"),
+            route_anchor("GET", "/swarm/model-lanes/diagnostics/:run_id"),
             NewManualAnchor {
                 anchor_kind: "test",
                 anchor_value: "user_manual_behavior_coverage_tests".into(),
@@ -7369,7 +7912,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  readable Loom block is named by handoffs of several runs, \
                  embedded SurrealDB is unavailable, or diagnostics detects mutable \
                   projection drift against EventLedger authority. Treat empty `event_ledger_refs` \
-                  as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. None of \
+                  as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected. None of \
                  these gaps permits inference from chat history.\n\n\
                  Foreign callers (MT-172): a navigation read whose exact five-ID scope is not the \
                  scope of the signed-in session (for example another account's record \
@@ -7400,7 +7944,11 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  crash, their lanes stay open, and a new login cannot open those runs. \
                  `GET /swarm/model-lanes/navigation/earlier-runs` lists them for the person who started them, \
                  the newest first, with `limit` from 1 to 50 and `before` for the next page. The list is for \
-                 reading only. It holds only runs that are proven to be cut off. The others may still be working, \
+                 reading only. A row marked `damaged` cannot be read: a run then still shows its lanes, but its \
+                 `run_id` can be missing, and a lane shows only its id. A page can hold fewer runs than asked \
+                 for, so follow `next` until it is null. While the list is not complete after a start, the \
+                 answer is 503 `earlier_runs_not_listed_yet`. The list holds only runs that are proven to be cut \
+                 off. The others may still be working, \
                  so `not_listed` gives only their number, and their lanes stand in the log. `crash_report` says \
                  what is known of a crash report from the login that began the run: `none` (no crash watcher was \
                  connected when the run began), `watcher_not_proven_ended` (the watcher may still run), \
@@ -7408,7 +7956,9 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  imported) or `imported`, with the id, kind and time of the newest report when the login may read \
                  it. Such a report does not say that this crash ended the run. For an open lane `open_because` \
                  gives one of the words below, or `waiting` while the clean-up still works. For a lane that the \
-                 clean-up ended, `closed` says when and why.\n\n\
+                 clean-up ended, `closed` says when and why; the cause `end_not_recorded` with the stop reason \
+                 `completed` and exit code 0 is no crash: the program finished, but its result was not recorded, \
+                 for example because the login had ended.\n\n\
                  Handshake ends such sessions by itself. It begins about 35 seconds after a login opened the \
                  workspace and looks again every 30 seconds while a session waits, but begins no new look after 10 \
                  minutes. It stops at the logout or when the workspace closes. The next login goes on with the \
@@ -7575,7 +8125,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                     "computed_consistency": "BehaviorCoverageRow::self_consistency_result -> Result<BehaviorConsistencyProof, Vec<BehaviorCoverageError>>",
                     "runtime_anchor_registry": "compiled internal Rust function/type anchors plus wp009_surface_registry route anchors",
                     "required_tiers": ["flight_recorder", "internal_diagnostics", "palmistry"],
-                    "palmistry_policy": "WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake; follow_up_ref remains a stable diagnostic correlation URI",
+                    "palmistry_policy": "WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected; follow_up_ref remains a stable diagnostic correlation URI",
                     "authority_inputs": [
                         "ModelLaneStore::schema_registry_rows",
                         "UserManualStore::list_pages",
@@ -7706,7 +8257,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                   CRDT failures, lock and replay the cited append-only \
                   snapshot plus contiguous dependency-resolved updates, then compare the durable \
                   authority binding, derived vector, materialized projection hash, and EventLedger \
-                  identity/payload/hash evidence before promotion. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.",
+                  identity/payload/hash evidence before promotion. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.",
             ),
         ],
         anchors: vec![
@@ -7956,7 +8508,12 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  Handshake that started it, and repeat the reclaim. A leftover folder without a running machine \
                  does not block. A machine in an `exec-*` folder \
                  without a marker must be ended by hand as well. The general clean-up only writes the log line above \
-                 for it; the clean-up of a one-time command after a restart fails with `left orphan VM roots`.\n\
+                 for it. The clean-up of a one-time command after a restart has two refusals. `left orphan VM \
+                 roots: ...` names folders that no living Handshake owns and that could not be removed: repeat the \
+                 clean-up. `a VM that nobody is known to own runs or may still run on ...` names `exec-*` \
+                 folders of a machine without a known owner, or of an older Handshake that may still run. One \
+                 such machine blocks the clean-up of every one-time command until you end it, or the Handshake \
+                 that started it, and repeat the clean-up.\n\
                  - The async production registry omits `cloud_hypervisor`: its real availability \
                  probe failed, so startup skipped an unavailable Tier-3 adapter. Check the \
                  configured binary, kernel, initramfs, work root, `/dev/kvm`, and probe timeout; \
@@ -8258,7 +8815,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "400 knowledge_crdt_navigation_ids_required (empty actor, session or trace/correlation id)".into(),
             "409 denied push with a typed reason (invalid envelope, not based on the current head, update_id stored with other content)".into(),
             "500 knowledge_crdt_push_failed (storage or EventLedger failure)".into(),
-            "after a 500 on a push, or a 403 that refuses the update itself, the EventLedger receipt can remain without a stored update; the 403 that is decided before field validation leaves no receipt".into(),
+            "a refused push leaves neither an update nor a KNOWLEDGE_CRDT_UPDATE_RECORDED receipt; after a 500 or a lost answer the pull shows whether the update is stored".into(),
             "lease write denied (expired/foreign lease)".into(),
         ],
         SurfaceGroup::NotesLoom => vec![
@@ -8292,17 +8849,33 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "503 MODEL_RUNTIME_REGISTRY_UNAVAILABLE (embedded SurrealDB authority unavailable)".into(),
         ],
         SurfaceGroup::OperatorChat => vec![
-            "400 bad_request (invalid operator chat launch selection, or a selection that this route does not start at present)".into(),
+            "400 bad_request (invalid operator chat launch selection, or a local model without an engine profile)".into(),
             "503 launch_not_wired / transcript_not_wired / routing_not_wired (live coordinator or ModelLaneStore absent)"
                 .into(),
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
                 .into(),
+            "409 validator_runner_refused / artifact_approval_id_used / routing_decision_refused (see Review an artifact with a validator)".into(),
+            "503 earlier_runs_not_listed_yet (the list of earlier chats is not complete after a start)".into(),
             "500 selection_audit_failed (durable selection audit write failed)".into(),
         ],
         SurfaceGroup::ModelLaneCloudConsent => vec![
             "400 bad_request (invalid run-scoped authority or mismatched identity fields)".into(),
             "409 consent/revocation conflict (stale or incompatible canonical authority)".into(),
             "500 launch or revocation finalization failed closed with durable retry state".into(),
+        ],
+        SurfaceGroup::Authority => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (every refusal; for the member enrollment routes also a malformed body and a write whose end is unknown)".into(),
+            "404 not_found (activation read: not a workspace or an activation of this session)".into(),
+            "400 plain text (activation read: operation_id is no UUID)".into(),
+            "503 activation_unavailable (activation read: the store or the mounted backend cannot answer)".into(),
+            "503 store_unavailable (activation read and administrator confirmation: the store failed while the login was checked)".into(),
+        ],
+        SurfaceGroup::ModelLaneDiagnostics => vec![
+            "403 HSK-403-PROTECTED-RESOURCE (no account session, no right to read diagnostics, or a wrong scope header)".into(),
+            "403 MODEL_LANE_DIAGNOSTICS_SCOPE_DENIED (the rights ended while the run was being read)".into(),
+            "404 MODEL_LANE_DIAGNOSTICS_NOT_FOUND (no such run, or a run the caller may not read)".into(),
+            "500 MODEL_LANE_DIAGNOSTICS_INTEGRITY_FAILURE (a recorded row or its receipt is damaged)".into(),
+            "503 MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE (the store cannot answer) or code workspace_activation_required (no workspace is mounted)".into(),
         ],
         SurfaceGroup::ModelLaneNavigation => vec![
             "400 bad_request / invalid input (empty lookup token or missing artifact/context query)"
@@ -8397,6 +8970,14 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         SurfaceGroup::ModelLaneCloudConsent => vec![
             "Reload the canonical ProjectionPlan and ConsentReceipt before retrying a failed grant-launch.".into(),
             "Retry revocation with the same consent_receipt_ref until every covered lane has durable cleanup and terminal evidence.".into(),
+        ],
+        SurfaceGroup::Authority => vec![
+            "404 or outcome unresolved after an activation: mount the workspace again with a new operation_id".into(),
+            "403 on a member enrollment route: read the metadata before a new attempt; the operation_id of an invitation is the request_id that was sent to issue it; leave passwords and the invitation secret to the person".into(),
+        ],
+        SurfaceGroup::ModelLaneDiagnostics => vec![
+            "403: sign in and use the session the workspace is mounted for".into(),
+            "500 or 503 on the latest run: read another run by its id".into(),
         ],
         SurfaceGroup::ModelLaneNavigation => vec![
             "Use the narrowest known id first, then follow event_ledger_refs to kernel_event_ledger authority.".into(),
@@ -8862,7 +9443,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "Run migrations against the active embedded SurrealDB authority.".into(),
             "Replay by event_ledger_seq and compare ModelLane records to EventLedger rows.".into(),
             "Reuse the same idempotency_key only when payload_sha256 is unchanged.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_tool_hash,
@@ -8957,7 +9539,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For cloud lanes, provide explicit BYOK provider, projection_plan_ref, and consent_receipt_ref.".into(),
             "For no-OS lanes, authorize from a live Ready/Generating authority session and record no_os_process_reason_ref instead of faking a process.".into(),
             "If terminal lane persistence fails, retry the terminal action while the live handle still exists; terminal writes serialize by lane_id.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_launch_tool_hash,
@@ -9070,7 +9653,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For aggregate version denials, read the current kernel_event_ledger aggregate version and rebuild the decision input.".into(),
             "For input-ref denials, verify every model-lane-message:// ref exists in the same run, is advisory or promotion_candidate, and carries selected CRDT state.".into(),
             "Never write ModelLaneAuthority::Promoted directly; first record an approved ModelLanePromotionDecision with matching promotion_decision_id, promotion_gate_ref, promotion_receipt_ref, promoted_artifact_ref, promoted_artifact_sha256, and promoted_artifact_version.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_promotion_tool_hash,
@@ -9248,7 +9832,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For cloud handoff failures, use explicit reviewed MemoryPack refs with memory_pack_hash, scope_tag, classification, projection_ref, evidence_ref, cloud_safe = true, and classification other than local_only_context.".into(),
             "For CRDT failures, copy update_bytes_ref, state_vector, and base_snapshot_ref from the source ModelLaneMessage CRDT fields and keep authority_effect = advisory_only until PromotionGate approval.".into(),
             "For Loom failures, include workspace/block refs plus EventLedger and Flight Recorder evidence refs before retry.".into(),
-            "For HBR-INT-009, inspect EventLedger rows and Flight Recorder evidence refs; direct Flight Recorder event emission is DEFERRED-with-reason to MT-008, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, inspect EventLedger rows and Flight Recorder evidence refs; direct Flight Recorder event emission is DEFERRED-with-reason to MT-008, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_context_bundle_tool_hash,
@@ -9354,7 +9939,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For revocations, call SwarmCoordinator::revoke_cloud_consent_receipt and replay the affected run to confirm Cancelled lanes with failstate_code CX-MM-007.".into(),
             "For a consent of an earlier login, record a new ProjectionPlan and ConsentReceipt in the present login, then start the Official CLI again.".into(),
             "For cloud outputs, keep ModelLaneAuthority::Advisory until a PromotionGate decision exists; never write ModelLaneAuthority::Promoted directly.".into(),
-            "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: cloud_model_lane_policy_tool_hash,
@@ -9511,7 +10097,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "For CX-MM-006, create or repair a model_lane_context_bundle_artifacts row whose artifact_ref/artifact_payload_ref matches the message payload ref and whose kernel_event_ledger row matches.".into(),
             "For stale CRDT, replay the advisory ModelLaneMessage CRDT base_snapshot_ref and state_vector before retrying recovery.".into(),
             "For orphaned subagents, compare the latest EventLedger-backed current lease authority and lease_expires_at_utc before takeover; do not widen checkpoint replay to discover post-checkpoint leases; use CX-MM-009 for unrecoverable orphan paths.".into(),
-            "For HBR-INT-009, require EventLedger/Flight Recorder; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.".into(),
+            "For HBR-INT-009, require EventLedger/Flight Recorder; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
         ],
         origin: "wp1_model_lane".into(),
         content_hash: model_lane_recovery_tool_hash,
@@ -9622,7 +10209,8 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "If author IDs are missing, repair the native Rust pane row/drilldown construction before relying on Argus inspection.".into(),
             "If EventLedger or FlightRecorder refs are missing, repair the model lane event linkage instead of treating UI rows as authority.".into(),
             "If HBR posture is suspected to be FlightRecorder-only, run cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact before trusting the diagnostics pane; this test explicitly rejects FlightRecorder-only posture. This instruction is not a recorded passing verdict.".into(),
-            "internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake; do not silently skip HBR-INT-009.".into(),
+            "internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected; do not silently skip HBR-INT-009.".into(),
             "The HBR-INT-009 envelope is emitted once per ModelLaneRun (run-level, coverage posture RUN_LEVEL_WIRED, proven by verify_model_lane_behavior_evidence against the run's durable records), not per behavior; a tier that is genuinely unavailable is recorded as NOT_APPLICABLE-with-reason or DEFERRED-with-reason with a follow_up_ref, never fabricated per behavior.".into(),
             "If the production-socket proof cannot start, first verify the embedded-SurrealDB-backed handshake_core is listening on 127.0.0.1:37501, Palmistry readiness is present, and HANDSHAKE_DIAGNOSTICS_DIR names the same absolute directory used by the backend and native child; do not replace this with a mock backend.".into(),
             "If proof publication rejects the nonce, set HANDSHAKE_MT008_ARGUS_PROOF_NONCE to a new single-use value and rerun the exact ignored test; never overwrite or reuse a published nonce-scoped bundle.".into(),
@@ -10391,7 +10979,8 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "HBR-INT-009 posture: embedded SurrealDB/EventLedger authority and Tier-1 Flight Recorder events ",
         "are WIRED for durable adapter selection inspection, interactive selection, semantic ",
         "degrade, and provider_ref migration; Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection; ",
-        "Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake.",
+        "Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
+                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.",
         " The coverage validator checks this typed-event and WIRED declaration against ",
         "compiled canonical anchors and the deployed UserManual row; it does not claim to query ",
         "live EventLedger or diagnostic-tier rows.",
