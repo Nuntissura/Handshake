@@ -47722,5 +47722,41 @@
     ],
     "probe_9": "goes through staged, consumed, runtime_attached and one closure as failed, with null as Rust really sends it",
     "search": "the comparison of a nullable Rust field with NONE alone is the sixth pattern of the search for never-run paths"
+  },
+  "host_lead_20261223_patch_78a_received": {
+    "recorded_at_utc": "2026-12-23T03:49:26.868018+00:00",
+    "refines": "host_lead_20261223_patch_78_decisions",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/78a-read-ended-lanes.patch",
+    "sha256": "33c9c7397ce29026d4da2666020e785544ce05dfd3aa325288c9ae4198f2faf4",
+    "base": "4286b44963db9b75020198a5f320f93b8fda13f5",
+    "tree": "6e893e4c26f38c25308f042351a665254bc8de0e",
+    "verified_by": "host lead: hash and tree reproduced, schema changes read",
+    "files": 10,
+    "changed_definitions": [
+      "TABLE kernel_event_ledger (select)",
+      "fn::wp012_model_lane_receipt",
+      "fn::wp012_model_lane_lane_create_receipt",
+      "source_identity or source_access, exact name to be confirmed from the projection",
+      "fn::wp012_model_lane_canonical_record_identity",
+      "fn::wp012_promotion_identity"
+    ],
+    "limits_named_by_author": [
+      "a lane receipt that lost its own scope or run is not noticed",
+      "replay_run under Create and the routing and diagnostics reads are not compared",
+      "an ended lane whose receipt belongs to another protected resource than the reader's now refuses the read",
+      "consume has no run fence in the list, because its precheck reads outside the transaction"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_hash_patch_order": {
+    "recorded_at_utc": "2026-12-23T03:49:26.868018+00:00",
+    "refines": "host_lead_20261223_pins_before_diagnosis",
+    "decision": "Patch 81 is written after 78a AND 82 are committed, because 82 also changes schema.surql. PREDECESSOR_GENERATED_SURREALQL_SHA256 is, by its own comment, derived from the current schema.surql; af7b957f shows from the test how it is derived, whether it must move, and whether it was already stale before R52. It joins 81 if it must move.",
+    "work_moved": "patches 83 and 79 go from aae5c5a0 to af7b957f, so that they run beside 82"
   }
 }
