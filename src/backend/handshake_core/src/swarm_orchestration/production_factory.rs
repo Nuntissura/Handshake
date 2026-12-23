@@ -9010,8 +9010,10 @@ impl PendingGenieXCreate {
     }
 }
 
-/// Held by the teardown of a handed-over session. When it is dropped without a teardown, the
-/// factory owns the session again and ends it with its next drain.
+/// Held by the teardown of a handed-over session. When it is dropped while the session still has
+/// its resources, the factory owns the session again and ends it with its next drain. Once the
+/// resources are ended, only the holder can write the STOP: a drain forgets the session, and
+/// without its holder the START stays open.
 struct HandedOverGenieXSession {
     pending: Arc<PendingGenieXCreate>,
 }

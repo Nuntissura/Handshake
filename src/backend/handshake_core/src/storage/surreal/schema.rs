@@ -16743,7 +16743,8 @@ mod tests {
         };
         use std::time::Duration;
 
-        #[derive(Clone, Debug, PartialEq, SurrealValue)]
+        // Without Debug, so that no failed assertion can print a verifier.
+        #[derive(Clone, PartialEq, SurrealValue)]
         struct Credential {
             password_verifier: Option<String>,
             credential_revision: i64,
@@ -16778,6 +16779,25 @@ mod tests {
                 panic!("exactly one account expected");
             };
             row.clone()
+        }
+
+        async fn touches(storage: &SurrealStorage, account: &RecordId) -> i64 {
+            let binding = AccountBinding { account: account.clone() };
+            let rows = storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<i64, _>(
+                                "SELECT VALUE authorization_touch_nonce FROM $account;",
+                                binding,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the nonce");
+            assert_eq!(rows.len(), 1, "exactly one account expected");
+            rows[0]
         }
 
         /// Returns how many rows were updated.
@@ -16871,11 +16891,17 @@ mod tests {
         };
 
         for forged in [&changed, &only_verifier, &only_revision] {
+            let touches_before = touches(&storage, &account).await;
             let updated = storage
                 .with_record_user_scope(scope.clone(), write(&storage, &account, forged.clone()))
                 .await
                 .expect("the permitted rest of the update is applied");
             assert_eq!(updated, 1, "the user reaches the own account");
+            assert_eq!(
+                touches(&storage, &account).await,
+                touches_before + 1,
+                "the write itself took effect"
+            );
             assert!(
                 stored(&storage, &account).await == before,
                 "a signed-in user must not change the credential"
