@@ -26,6 +26,9 @@ const ARTIFACT_STORE_LOCK: &str = "artifact-store.lock";
 const ARTIFACT_STORE_WAIT: Duration = Duration::from_secs(5);
 #[cfg(windows)]
 const ARTIFACT_STORE_POLL: Duration = Duration::from_millis(10);
+/// The documented default of tokio. No product runtime sets another name.
+#[cfg(windows)]
+const RUNTIME_THREAD_NAME: &str = "tokio-rt-worker";
 
 #[derive(Debug, Error)]
 pub enum ArtifactError {
@@ -413,8 +416,22 @@ mod native_artifact_custody {
         if Instant::now() >= deadline { return false; }
         // A cancelled upload may have left handles behind.
         let _ = recover_retained_legacy_physical_inventories();
-        std::thread::sleep(ARTIFACT_STORE_POLL);
+        pause();
         true
+    }
+
+    /// Sleeps for one step. Many callers write from async code. There a worker thread of the
+    /// runtime first passes its other tasks to another thread, so that only the waiting task waits.
+    fn pause() {
+        let sleep = || std::thread::sleep(ARTIFACT_STORE_POLL);
+        // `block_in_place` panics inside a LocalSet, as `main` uses one. That runs on a thread that
+        // the runtime did not start, so the thread name tells them apart. Such a thread just sleeps.
+        // Threads of the blocking pool carry the same name: a LocalSet driven by `block_on` on one of
+        // them would still panic here. Nothing in this crate does that today.
+        let worker = std::thread::current().name() == Some(RUNTIME_THREAD_NAME)
+            && tokio::runtime::Handle::try_current().is_ok_and(|runtime|
+                runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+        if worker { tokio::task::block_in_place(sleep) } else { sleep() }
     }
 
     fn open_folder(path: &Path, access: u32) -> Result<HANDLE, u32> {
@@ -1168,7 +1185,8 @@ pub(crate) fn read_persisted_file_artifact(
     Ok(PersistedFileArtifact { manifest })
 }
 
-/// Leaves partial writes intact on failure for canonical read reconciliation.
+/// On Windows a write that fails removes the files that it created. Elsewhere partial writes stay.
+/// A check that fails after the write leaves the artifact in place on every system.
 /// Neither this write nor its returned witness grants resource access.
 pub(crate) fn persist_file_artifact(
     workspace_root: &Path,
@@ -2334,6 +2352,15 @@ mod artifact_store_tests {
         names
     }
 
+    /// A virus scanner can keep a removed file or folder visible for a moment.
+    fn assert_gone(path: &Path) {
+        let deadline = Instant::now() + ARTIFACT_STORE_WAIT;
+        while !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound) {
+            assert!(Instant::now() < deadline, "{} is still there", path.display());
+            std::thread::sleep(ARTIFACT_STORE_POLL);
+        }
+    }
+
     fn assert_complete(root: &Path, id: Uuid, payload: &[u8]) {
         assert_eq!(read_file_artifact(root, ArtifactLayer::L1, id).expect("artifact"), payload);
         assert_eq!(names(&folder(root, id)), ["artifact.json", "payload"]);
@@ -2492,7 +2519,7 @@ mod artifact_store_tests {
         let second = Upload::start(&root, two);
         let error = first.fail().expect_err("an empty upload");
         assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::InvalidData), "{error:?}");
-        assert!(!folder(&root, one).exists());
+        assert_gone(&folder(&root, one));
         second.finish(b"two").expect("second upload");
         assert_complete(&root, two, b"two");
 
@@ -2500,6 +2527,7 @@ mod artifact_store_tests {
         let id = Uuid::now_v7();
         owner.persist_file_artifact_owned(&manifest(id, b"rolled back"), b"rolled back").expect("persist");
         close(&owner, false);
+        assert_gone(&folder(&root, id));
         assert_eq!(names(&artifact_store_root(&root).join("L1")), [two.to_string()]);
     }
 
@@ -2608,9 +2636,57 @@ mod artifact_store_tests {
         let error = write_file_artifact(&root, &manifest(id, b"second"), b"second").expect_err("the lock stays taken");
         assert!(started.elapsed() >= ARTIFACT_STORE_WAIT);
         assert!(error.to_string().contains(ARTIFACT_STORE_LOCK) && error.to_string().contains("still in use"), "{error}");
-        assert!(!folder(&root, id).exists());
+        assert_gone(&folder(&root, id));
         drop(held);
         write(&root, b"third").expect("the next write succeeds");
+    }
+
+    /// Red without `pause`: the only worker thread sleeps, and the second task waits with it.
+    #[test]
+    fn a_write_that_waits_does_not_stop_the_other_tasks_of_the_runtime() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write(&root, b"first").expect("creates the lock");
+        let lock = root.join(HANDSHAKE_DIR).join(ARTIFACT_STORE_LOCK);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&lock).expect("hold the lock");
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("runtime");
+        let (entered, started) = mpsc::channel();
+        let writer = {
+            let root = root.clone();
+            runtime.spawn(async move {
+                entered.send(()).expect("started");
+                write(&root, b"second")
+            })
+        };
+        started.recv_timeout(Duration::from_secs(30)).expect("the write starts");
+        let (ran, other) = mpsc::channel();
+        runtime.spawn(async move { ran.send(()).expect("ran"); });
+        other.recv_timeout(ARTIFACT_STORE_WAIT / 2).expect("the other task runs meanwhile");
+        assert!(!writer.is_finished(), "the write still waits");
+        drop(held);
+        runtime.block_on(writer).expect("writer").expect("the write goes on");
+    }
+
+    /// `main` runs the backend in a LocalSet, where tokio refuses `block_in_place` with a panic.
+    #[test]
+    fn a_write_can_wait_inside_a_local_set() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write(&root, b"first").expect("creates the lock");
+        let lock = root.join(HANDSHAKE_DIR).join(ARTIFACT_STORE_LOCK);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&lock).expect("hold the lock");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("runtime");
+        runtime
+            .block_on(tokio::task::LocalSet::new().run_until(async {
+                tokio::task::spawn_local(async move { write(&root, b"second") }).await
+            }))
+            .expect("no panic")
+            .expect("the write goes on");
+        release.join().expect("release");
     }
 
     #[test]
@@ -2658,7 +2734,7 @@ mod artifact_store_tests {
         assert!(matches!(error, ArtifactError::ContentHashMismatch), "{error:?}");
         let error = Upload::start(&root, id).finish(&[7; 65]).expect_err("too large");
         assert!(matches!(error, ArtifactError::SizeLimitExceeded { .. }), "{error:?}");
-        assert!(!folder(&root, id).exists());
+        assert_gone(&folder(&root, id));
 
         let entered = Arc::new(tokio::sync::Notify::new());
         let signal = Arc::clone(&entered);
@@ -2672,7 +2748,8 @@ mod artifact_store_tests {
                 result = write_file_artifact_streaming(&root, spec(id), never) => panic!("{result:?}"),
             }
         });
-        assert!(!folder(&root, id).exists(), "a cancelled upload removes its file");
+        // A cancelled upload removes its file too.
+        assert_gone(&folder(&root, id));
         assert!(names(&artifact_store_root(&root).join("L1")).is_empty());
         let started = Instant::now();
         write_file_artifact(&root, &manifest(id, b"payload"), b"payload").expect("the same id is free");
@@ -2821,7 +2898,7 @@ mod artifact_store_tests {
         assert_eq!(names(&folder(&root, id)), ["artifact.json", "nested", "payload"]);
 
         remove_file_artifact(&root, ArtifactLayer::L1, id).expect("removal");
-        assert!(!folder(&root, id).exists());
+        assert_gone(&folder(&root, id));
         assert_eq!(fs::read(outside.join("file")).expect("foreign file"), b"foreign");
         remove_file_artifact(&root, ArtifactLayer::L1, id).expect("a missing artifact is no error");
     }
