@@ -12,12 +12,18 @@ use embedded_knowledge_support::open_embedded_store;
 use handshake_core::storage::knowledge::{
     KnowledgeEntityKind, KnowledgeStore, NewKnowledgeEntity, NewKnowledgeRichDocument,
 };
+use handshake_core::storage::surreal::SurrealUserManualKnowledgeStore;
 use handshake_core::storage::{
     Database, LoomBlockContentType, LoomBlockDerived, LoomEdgeCreatedBy, LoomEdgeType,
     LoomSearchFilters, LoomSearchSourceKind, NewLoomBlock, NewLoomEdge, WriteContext,
 };
+use handshake_core::swarm_orchestration::resource_scope::{
+    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+    OwnerAccountId, WorkspaceScopeRef,
+};
 use handshake_core::user_manual::{
-    store::{NewManualAnchor, NewManualSection, NewUserManualPage},
+    bundle_bridge::{ensure_manual_page_entity, insert_manual_page_orphan_receipt_fixture},
+    store::{NewManualAnchor, NewManualSection, NewUserManualPage, UserManualPage},
     USER_MANUAL_VERSION,
 };
 use serde_json::json;
@@ -151,6 +157,111 @@ async fn insert_rich_document(
     .await
     .expect("insert rich document")
     .rich_document_id
+}
+
+/// A manual page and an exact scope in a workspace of `store`.
+async fn manual_bridge_input(
+    store: &embedded_knowledge_support::EmbeddedKnowledgeStore,
+    slug: &str,
+) -> (
+    SurrealUserManualKnowledgeStore,
+    ExactResourceScopeAttribution,
+    UserManualPage,
+) {
+    let workspace_id = store.create_workspace().await;
+    let scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::mint(),
+        actor_principal_id: ActorPrincipalId::mint(),
+        authenticated_session_id: AuthenticatedSessionRef::mint(),
+        access_space_id: AccessSpaceRef::mint(),
+        workspace_id: WorkspaceScopeRef::new(workspace_id).expect("valid workspace scope"),
+    };
+    insert_user_manual_page(
+        &store.db,
+        slug,
+        "MT-022 bridge page",
+        "The mirror of a manual page and its receipt are one mutation.",
+    )
+    .await;
+    let (page, _, _) = handshake_core::user_manual::store::UserManualStore::new(&store.db)
+        .get_page_by_slug(slug)
+        .await
+        .expect("read the manual page")
+        .expect("the manual page exists");
+    (
+        SurrealUserManualKnowledgeStore::new(store.storage.clone()),
+        scope,
+        page,
+    )
+}
+
+/// Replaces the bridge checks inside `insert_user_manual_page` of 98efa4d0,
+/// which went when the bridge used the unscoped entity write. Red when
+/// `ensure_manual_page_entity` drops the scope or the receipt. Runs on the owner
+/// connection: it does not prove the bridge for a signed-in person, and no
+/// product caller of the bridge exists.
+#[tokio::test]
+async fn mt022_usermanual_knowledge_bridge_repeats_with_the_same_evidence() {
+    let store = embedded_store_or_return!();
+    let (knowledge_store, scope, page) =
+        manual_bridge_input(&store, "mt022-bridge-repeat").await;
+
+    let first = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect("bridge the manual page into the scoped knowledge entity");
+    assert!(first.changed, "first scoped bridge write must mutate");
+    let retry = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect("retry scoped UserManual knowledge bridge");
+    assert!(!retry.changed, "identical bridge retry must be a no-op");
+    assert_eq!(retry.entity.entity_id, first.entity.entity_id);
+    assert_eq!(retry.event_ledger_event_id, first.event_ledger_event_id);
+    let exact = knowledge_store
+        .get_user_manual_page_entity_by_identity(&scope, &page.slug)
+        .await
+        .expect("exact scoped UserManual knowledge lookup")
+        .expect("scoped UserManual knowledge entity exists");
+    assert_eq!(exact.entity.entity_id, first.entity.entity_id);
+    assert_eq!(exact.event_ledger_event_id, first.event_ledger_event_id);
+
+    drop(knowledge_store);
+    store.close_and_remove().await.expect("close embedded store");
+}
+
+/// Restores the test of the same name of 98efa4d0. The orphan receipt comes from
+/// a test-only write; no product path makes one. The store-level twin is
+/// `orphan_receipt_blocks_entity_mutation_without_disclosure`; this one proves
+/// that the bridge reaches that check and passes its refusal on. Owner
+/// connection, as above.
+#[tokio::test]
+async fn mt022_usermanual_knowledge_bridge_rejects_receipt_without_mutation() {
+    let store = embedded_store_or_return!();
+    let (knowledge_store, scope, page) =
+        manual_bridge_input(&store, "mt022-orphan-receipt").await;
+
+    insert_manual_page_orphan_receipt_fixture(&knowledge_store, &scope, &page)
+        .await
+        .expect("insert receipt without knowledge mutation");
+    let error = ensure_manual_page_entity(&knowledge_store, &scope, &page)
+        .await
+        .expect_err("orphan receipt must block the knowledge mutation");
+    assert!(
+        error
+            .to_string()
+            .contains("receipt exists without its entity mutation"),
+        "unexpected orphan-receipt error: {error}"
+    );
+    assert!(
+        knowledge_store
+            .get_user_manual_page_entity_by_identity(&scope, &page.slug)
+            .await
+            .expect("read after the refused mutation")
+            .is_none(),
+        "the refused mutation left an entity"
+    );
+
+    drop(knowledge_store);
+    store.close_and_remove().await.expect("close embedded store");
 }
 
 #[tokio::test]

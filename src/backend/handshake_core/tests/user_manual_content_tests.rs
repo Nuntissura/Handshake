@@ -37,7 +37,12 @@ use handshake_core::knowledge_retrieval::planner::{
 };
 use handshake_core::storage::knowledge::KnowledgeStore;
 use handshake_core::storage::surreal::{
-    SurrealStorageConfig, DEFAULT_STORE_DIRECTORY, HANDSHAKE_DATA_DIR_ENV,
+    SurrealStorageConfig, SurrealUserManualKnowledgeStore, DEFAULT_STORE_DIRECTORY,
+    HANDSHAKE_DATA_DIR_ENV,
+};
+use handshake_core::swarm_orchestration::resource_scope::{
+    AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+    OwnerAccountId, WorkspaceScopeRef,
 };
 use handshake_core::user_manual::bundle_bridge::{
     ensure_manual_page_entity, manual_bundle_candidate,
@@ -448,7 +453,10 @@ async fn mt198_embed_law_and_repair_vocabulary_match_types_proof(kpg: &ManualTes
 /// MT-202: compile a REAL context bundle (real planner, real compiler, real
 /// rows) whose candidate is a UserManual page; the persisted item citation
 /// carries slug + manual version + section anchor + drift hash, and the
-/// bundle target kind is user_manual_page.
+/// bundle target kind is user_manual_page. The mirror goes through the scoped
+/// store again, as at 98efa4d0. It runs on the owner connection of the fixture:
+/// it does not prove the mirror for a signed-in person, whom the table rules of
+/// `knowledge_entities` admit to no manual page.
 #[tokio::test]
 async fn mt202_bundle_cites_manual_page_with_version_and_anchor() {
     with_manual_store(|kpg| {
@@ -468,16 +476,29 @@ async fn mt202_bundle_cites_manual_page_with_version_and_anchor_proof(kpg: &Manu
         .expect("state-recovery-guide seeded");
     let section = &sections[0];
 
-    let entity = ensure_manual_page_entity(&kpg.db, &workspace_id, &page)
+    let knowledge_store = SurrealUserManualKnowledgeStore::new(kpg.db.storage().clone());
+    let scope = ExactResourceScopeAttribution {
+        owner_account_id: OwnerAccountId::mint(),
+        actor_principal_id: ActorPrincipalId::mint(),
+        authenticated_session_id: AuthenticatedSessionRef::mint(),
+        access_space_id: AccessSpaceRef::mint(),
+        workspace_id: WorkspaceScopeRef::new(workspace_id.clone()).expect("valid workspace scope"),
+    };
+    let first = ensure_manual_page_entity(&knowledge_store, &scope, &page)
         .await
         .expect("manual page entity");
-    assert_eq!(entity.entity_kind.as_str(), "user_manual_page");
+    assert!(first.changed, "the first mirror writes the entity");
+    assert_eq!(first.entity.entity_kind.as_str(), "user_manual_page");
+    assert_eq!(first.entity.workspace_id, workspace_id);
 
-    // Idempotent: re-mirroring keeps the entity id stable.
-    let entity_again = ensure_manual_page_entity(&kpg.db, &workspace_id, &page)
+    // Idempotent: re-mirroring in the same scope keeps the entity and its receipt.
+    let again = ensure_manual_page_entity(&knowledge_store, &scope, &page)
         .await
         .expect("re-mirror");
-    assert_eq!(entity.entity_id, entity_again.entity_id);
+    assert!(!again.changed, "an identical mirror writes nothing");
+    assert_eq!(again.entity.entity_id, first.entity.entity_id);
+    assert_eq!(again.event_ledger_event_id, first.event_ledger_event_id);
+    let entity = first.entity;
 
     let planner = CheapestAuthoritativePathPlanner::new(&kpg.db);
     let request = RetrievalRequest::discovery(&workspace_id, "how do I recover state")
