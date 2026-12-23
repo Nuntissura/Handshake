@@ -52086,5 +52086,38 @@
       "check-only of the desktop app"
     ],
     "purpose": "diagnosis; no proof for MT-172"
+  },
+  "host_lead_20261223_gap_read_g_first_losses": {
+    "recorded_at_utc": "2026-12-23T06:20:59.924247+00:00",
+    "by": "ac958711ea80ac78b, by reading; part G is not finished",
+    "independent_check": "a6b0cac3c7533c6be reads the artifact store on its own",
+    "artifact_store": {
+      "facts": "since 9044e6fc each public artifact write opens the workspace root, or the nearest existing folder of an export target, without sharing. Followed: the governance pack export links files into the folder it holds itself; a second write at the same time is refused at once; a failed write returns before its handles are closed.",
+      "checked_by_host_lead": "Custody::acquire, finish, with_common_artifact_gate and the call in governance_pack.rs 299 read; write_file_atomic and materialize_local_dir stood in storage/mod.rs at 98efa4d0 without this gate",
+      "owner": "MT-172 repairs it: storage/mod.rs is in both path lists of MT-172, the functions moved from there to storage/artifacts.rs and no contract names the new file. Path exception for storage/artifacts.rs.",
+      "146": "abdb3223ddf00424f: a bounded wait before the gate, handles closed after an ordinary failure, the gate of a directory export on the parent as in 39357bc9. No sharing is loosened; Master Spec 2.3.10.10 stays."
+    },
+    "message_naming_a_promoted_proposal": {
+      "fact": "98efa4d0 admitted approved and promoted; today the query and the database function admit only approved",
+      "SR2-06": "it named only that query and admission differ; its fix chose approved-only without the older behaviour",
+      "decision": "loss; 148 by a3a61f433a76b1283 admits promoted again in both places, if the security reviewer finds no reason against it"
+    }
+  },
+  "host_lead_20261223_api_mod_and_links": {
+    "recorded_at_utc": "2026-12-23T06:20:59.924247+00:00",
+    "by": "a7712e22ec5e7484e, by reading",
+    "cli_recorder": {
+      "fact": "at 98efa4d0 the official CLI lane got the flight recorder; since aaadc906 configuration.rs passes None, so no FR-EVT-LLM-INFER events of a CLI lane are stored",
+      "decision": "loss; 147 by af7b957f013b5deab. Path exception for backend_runtime/configuration.rs, only model_access_state and its call"
+    },
+    "three_links": {
+      "fact": "recorded_event_id and last_transition_event_id of knowledge_crdt_agent_lane_leases and last_transition_event_id of knowledge_crdt_ai_edit_proposals lost REFERENCE ON DELETE REJECT of 98efa4d0; 34fb6f34 wrote them without it; no product path deletes such an event",
+      "decision": "lost protection of AC1; 149 by af7b957f013b5deab restores it, after the reason for leaving it out is looked for",
+      "corrects": "the wider sentence on lease and proposal rows in the part D report"
+    },
+    "shutdown_after_coordinator_failure": "at 98efa4d0 the recorder and the process ledger were always flushed; today not after a failed coordinator drain. ad1ca30f2ac10807d answers with design 143 whether they can run while the report stays unproven.",
+    "no_loss": "no PATH search for the CLI (Operator decision); one configuration file means one CLI provider at a time",
+    "for_the_operator_list": "provider keys stored by the old version are not found, because keys are now kept per account; they must be entered again",
+    "schema_text_pre_review": "20 changed definitions of tree d58fea53 read, no fault; table texts-read-d58fea53.tsv 77b5efe28439b40348debadcaff872d37772be9802ffd4ff6ef894c1c6256815"
   }
 }
