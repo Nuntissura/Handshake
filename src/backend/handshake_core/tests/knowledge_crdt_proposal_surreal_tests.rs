@@ -1327,3 +1327,149 @@ async fn mt172_unstored_lease_transition_is_refused_and_rolls_back_its_ledger_ro
     assert_eq!(case.stored_lease(&short.lease_id).await, stored, "nothing is written after the expiry");
     case.cleanup().await;
 }
+
+/// The producers' receipts carry the exact identities, contents and links of their rows. An update on a
+/// head that has moved on returns the typed current head and stores nothing, and the same operation is
+/// denied after its session is revoked.
+#[tokio::test]
+async fn mt172_stale_update_returns_the_typed_head_and_a_revoked_operation_is_denied() {
+    use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use handshake_core::kernel::KernelEventType;
+    use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
+    use handshake_core::storage::surreal::RowFilter;
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate,
+    };
+    use handshake_storage_support::canonical_json::canonical_json_bytes;
+    let case = ProposalLedgerCase::create("stale-head").await;
+    let posture = &case.posture;
+    let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
+    let kernel_actor = actor.to_kernel_actor();
+    assert_eq!(posture.snapshot.covered_update_seq + 1, posture.update.update_seq);
+    assert_eq!(posture.snapshot.state_vector, posture.update.state_vector_before);
+    assert_eq!(posture.proposal.applied_event_id.as_deref(), Some(posture.proposal.last_transition_event_id.as_str()));
+
+    let inspector = case.storage.test_inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+    let fields = ["event_sequence", "event_type", "aggregate_type", "aggregate_id", "kernel_task_run_id", "session_run_id",
+        "actor_kind", "actor_id", "correlation_id", "source_component", "payload_hash", "payload"]
+        .map(|field| ledger.field(field).expect("ledger field"));
+    let identity = &case.fixture.identity;
+    let read = case.storage.authorize_protected_resource(AuthorizationRequest {
+        session_token: identity.session_token.clone(),
+        channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+        capability_id: "fs.read".into(),
+        resource_kind: ResourceKind::Workspace,
+        external_resource_id: identity.workspace_id.clone(),
+        action: ResourceAction::Read,
+    }).await.expect("the signed-in user may read the workspace");
+    let trace = json!(posture.trace_id);
+    let mut update_payload_hash = serde_json::Value::Null;
+    for (event_id, event_type, aggregate_type, aggregate_id, correlation, members) in [
+        (&posture.snapshot.event_ledger_event_id, KernelEventType::KnowledgeCrdtSnapshotRecorded,
+            "knowledge_crdt_document", &posture.crdt_document_id, serde_json::Value::Null, json!({
+                "snapshot_id": posture.snapshot.snapshot_id, "snapshot_sha256": posture.snapshot.snapshot_sha256,
+                "covered_update_seq": posture.snapshot.covered_update_seq, "state_vector": posture.snapshot.state_vector,
+            })),
+        (&posture.update.event_ledger_event_id, KernelEventType::KnowledgeCrdtUpdateRecorded,
+            "knowledge_crdt_document", &posture.crdt_document_id, trace.clone(), json!({
+                "update_id": posture.update.update_id, "update_seq": posture.update.update_seq,
+                "update_sha256": sha256_hex(&posture.yjs_update_bytes),
+                "state_vector_before": posture.update.state_vector_before,
+                "state_vector_after": posture.update.state_vector_after,
+            })),
+        (&posture.proposal.recorded_event_id, KernelEventType::AiEditProposalRecorded,
+            "knowledge_crdt_ai_edit_proposal", &posture.proposal.proposal_id, trace.clone(), json!({
+                "proposal_id": posture.proposal.proposal_id, "diff_sha256": sha256_hex(&posture.approved_diff_bytes),
+                "proposed_diff": posture.proposal.proposed_diff,
+            })),
+        // The application names the update receipt and its payload hash, read in the turn before.
+        (&posture.proposal.last_transition_event_id, KernelEventType::AiEditProposalDecided,
+            "knowledge_crdt_ai_edit_proposal", &posture.proposal.proposal_id, trace.clone(), json!({
+                "proposal_id": posture.proposal.proposal_id, "applied_update_id": posture.update.update_id,
+                "yjs_update_sha256": posture.update.update_sha256, "approved_diff_sha256": posture.proposal.diff_sha256,
+                "update_event_ledger_event_id": posture.update.event_ledger_event_id,
+            })),
+    ] {
+        let kind = event_type.as_str();
+        let rows = inspector.project(&ledger, &fields, RowFilter::IdEquals(event_id.clone())).await.expect("read the receipt");
+        assert_eq!(rows.len(), 1, "{kind}: the reference resolves to one receipt");
+        let row = &rows[0].values;
+        assert!(row["event_sequence"].as_i64().is_some_and(|sequence| sequence > 0), "{kind}");
+        for (field, expected) in [
+            ("event_type", json!(kind)), ("aggregate_type", json!(aggregate_type)), ("aggregate_id", json!(aggregate_id)),
+            ("kernel_task_run_id", json!(posture.run_id)), ("session_run_id", json!(posture.session_id)),
+            ("actor_kind", json!(kernel_actor.actor_kind())), ("actor_id", json!(kernel_actor.actor_id())),
+            ("correlation_id", correlation), ("source_component", json!("model_lane_crdt")),
+            ("payload_hash", json!(sha256_hex(&canonical_json_bytes(&row["payload"])))),
+        ] {
+            assert_eq!(row[field], expected, "{kind}: {field}");
+        }
+        assert_eq!(row["payload"]["document_id"], json!(posture.document_id), "{kind}");
+        assert_eq!(row["payload"]["crdt_document_id"], json!(posture.crdt_document_id), "{kind}");
+        for (member, expected) in members.as_object().expect("expected payload members") {
+            assert_eq!(&row["payload"][member], expected, "{kind}: payload.{member}");
+        }
+        // The signed-in user reads the same receipt under the navigation read. The schema shows it the row
+        // and its payload hash and hides the payload.
+        let signed_in = case.storage.test_record_user_ledger_fields(&identity.session_token,
+            &identity.channel_binding_hash, &identity.session_id, &read.grant_id, &identity.workspace_id,
+            &read.resource_id, "fs.read", "navigation_read", event_id).await.expect("signed-in ledger read");
+        assert_eq!(signed_in.len(), 1, "{kind}: the signed-in user reads its own receipt");
+        assert_eq!(signed_in[0]["payload_hash"], row["payload_hash"], "{kind}: signed-in payload hash");
+        assert!(signed_in[0]["payload"].is_null(), "{kind}: the navigation read hides the payload");
+        if event_id == &posture.update.event_ledger_event_id {
+            update_payload_hash = row["payload_hash"].clone();
+        }
+        if event_id == &posture.proposal.last_transition_event_id {
+            assert_eq!(row["payload"]["update_ledger_payload_hash"], update_payload_hash, "{kind}: hash of the update receipt");
+        }
+    }
+
+    let stale = NewModelLaneCrdtUpdate {
+        schema_id: handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: "update-stale-head-attempt".into(),
+        update_seq: posture.update.update_seq,
+        update_bytes: posture.yjs_update_bytes.clone(),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: posture.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: posture.update.state_vector_before.clone(),
+        state_vector_after: posture.update.state_vector_after.clone(),
+        replay_order_key: posture.update.replay_order_key.clone(),
+        dependency_update_ids: posture.update.dependency_update_ids.clone(),
+        site_id: derive_knowledge_site_id(&case.fixture.identity.workspace_id, &posture.crdt_document_id, &actor).site_id,
+        kernel_task_run_id: posture.run_id.clone(),
+        idempotency_key: "update-stale-head-attempt".into(),
+    };
+    // Every update of the document and the number of all receipts, read as the store owner.
+    let stored = || case.stored_rows("kernel_crdt_updates", "crdt_document_id", &posture.crdt_document_id,
+        &["update_id", "update_seq", "update_sha256", "state_vector_after", "event_ledger_event_id"]);
+    let before = stored().await;
+    assert_eq!(before.0.len(), 2, "the base update and the applied update");
+    assert_eq!(case.update.run(case.store.append_crdt_update(stale.clone())).await.expect("a stale append is an outcome"),
+        ModelLaneCrdtUpdateAppendOutcome::StaleHead {
+            head_update_seq: posture.update.update_seq,
+            head_state_vector: posture.update.state_vector_after.clone(),
+        });
+    assert_eq!(stored().await, before, "a stale append stores no update and no receipt");
+
+    // Positive control: the same operation stores the update that follows the head.
+    case.append_realizing_update().await;
+    let advanced = stored().await;
+    assert_eq!(advanced.0.len(), 3, "the following update is stored");
+
+    case.storage.revoke_session(&case.fixture.identity.session_id).await.expect("revoke the signed-in session");
+    let revoked = stored().await;
+    match case.update.run(case.store.append_crdt_update(stale)).await {
+        Err(ModelLaneError::AuthorityDenied(detail)) => assert_eq!(detail, "authorization denied"),
+        other => panic!("an operation of a revoked session must be denied, got {other:?}"),
+    }
+    assert_eq!(stored().await, revoked, "the denied append stores no update and no receipt");
+    assert_eq!(revoked.0.len(), advanced.0.len(), "the revocation leaves the updates as they are");
+    drop(inspector);
+    case.cleanup().await;
+}

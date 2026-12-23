@@ -696,6 +696,61 @@ RETURN array::len(SELECT VALUE id FROM kernel_restart_resume_report
     const COUNT_IDEMPOTENCY_CLAIMS: &str =
         "RETURN array::len(SELECT VALUE id FROM kernel_idempotency_ledger);";
 
+    #[derive(SurrealValue)]
+    struct SessionEventsBindings {
+        session_run_id: String,
+        owner_account_id: String,
+        actor_principal_id: String,
+        authenticated_session_id: String,
+        access_space_id: String,
+        workspace_id: String,
+    }
+
+    #[derive(Debug, SurrealValue)]
+    struct SessionEventProbe {
+        event_id: String,
+        event_type: String,
+        event_sequence: i64,
+    }
+
+    const READ_SESSION_EVENTS: &str = r#"
+SELECT event_id, event_type, event_sequence FROM kernel_event_ledger
+WHERE session_run_id = $session_run_id
+    AND owner_account_id = $owner_account_id
+    AND actor_principal_id = $actor_principal_id
+    AND authenticated_session_id = $authenticated_session_id
+    AND access_space_id = $access_space_id
+    AND workspace_id = $workspace_id
+ORDER BY event_sequence;
+"#;
+
+    /// Every stored event of one session in order, read without the runner under test.
+    async fn session_events(
+        storage: &SurrealStorage,
+        scope: &ReclaimResourceScope,
+        session_id: Uuid,
+    ) -> Vec<SessionEventProbe> {
+        let (owner, actor, session, access_space, workspace) = scope_values(scope);
+        let bindings = SessionEventsBindings {
+            session_run_id: session_id.to_string(),
+            owner_account_id: owner,
+            actor_principal_id: actor,
+            authenticated_session_id: session,
+            access_space_id: access_space,
+            workspace_id: workspace,
+        };
+        storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<SessionEventProbe, _>(READ_SESSION_EVENTS, bindings)
+                        .await
+                })
+            })
+            .await
+            .expect("read the session's stored events")
+    }
+
     async fn count<B: SurrealValue + Send + 'static>(
         storage: &SurrealStorage,
         statement: &'static str,
@@ -777,8 +832,17 @@ RETURN array::len(SELECT VALUE id FROM kernel_restart_resume_report
         let resumed = Uuid::now_v7();
         let resumed_queue = seed_queue(&storage, &scope, resumed, "RUNNING").await;
         seed_checkpoint(&storage, &scope, resumed, 0, json!({ "counter": 10 })).await;
-        seed_event(&storage, &scope, resumed, 1, json!({ "by": 5 })).await;
-        seed_event(&storage, &scope, resumed, 2, json!({ "by": 7 })).await;
+        // The orphan START below takes its number from the product's sequence, so these two events take
+        // theirs from it as well.
+        let sequences = harness.restart_runner().await;
+        for by in [5, 7] {
+            let sequence = sequences
+                .consume_event_sequence_for_test()
+                .await
+                .expect("reserve the next event sequence");
+            seed_event(&storage, &scope, resumed, sequence, json!({ "by": by })).await;
+        }
+        drop(sequences);
 
         let executable = powershell_path();
         let child = Command::new(&executable)
@@ -862,7 +926,19 @@ RETURN array::len(SELECT VALUE id FROM kernel_restart_resume_report
             .expect("resumed checkpoint");
         assert_eq!(resumed_checkpoint.state_kind, "post_failure");
         assert_eq!(resumed_checkpoint.compact_state["counter"], 22);
-        assert_eq!(resumed_checkpoint.last_event_ledger_seq, 2);
+        // The START and STOP receipts of a process belong to its parent session, and the pass reclaims
+        // before it replays: the last event of this session is the STOP of its orphan.
+        let events = session_events(&storage, &scope, resumed).await;
+        assert_eq!(
+            events.iter().map(|event| event.event_type.as_str()).collect::<Vec<_>>(),
+            ["MODEL_RESPONSE_RECORDED", "MODEL_RESPONSE_RECORDED", "PROCESS_START", "PROCESS_STOP"],
+        );
+        let stop = events.last().expect("the last stored event");
+        assert_eq!(stop.event_id, format!("process-lifecycle-{process_uuid}-stop"));
+        assert_eq!(
+            resumed_checkpoint.last_event_ledger_seq, stop.event_sequence,
+            "the resumed checkpoint covers the session up to the STOP of its orphan"
+        );
         let cancelled_checkpoint = latest_checkpoint(&storage, &scope, cancelled)
             .await
             .expect("cancelled checkpoint");

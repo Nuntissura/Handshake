@@ -11,6 +11,15 @@ use handshake_core::process_ledger::restart_resume::{
 use process_ledger_surreal_support::ProcessLedgerSurrealHarness;
 use surrealdb::types::{RecordId, SurrealValue};
 
+/// Bound of the pass whose cleanup blocks. `BlockingScopedKill` returns only after the harness releases it
+/// on close, so nothing but this bound ends the pass: a bound too short for a loaded machine to reach the
+/// kill fails the `entered` assertion, and a longer one cannot turn a failure into a pass. It stays below the
+/// product's 30 s kill timeout, which would end the kill by itself.
+const BLOCKED_CLEANUP_BOUND: Duration = Duration::from_secs(10);
+/// Time allowed after that bound: the one-second report grace and scheduling. The former 100 ms bound with
+/// its limit of 2 s allowed the same.
+const BLOCKED_CLEANUP_SLACK: Duration = Duration::from_millis(1_900);
+
 #[derive(Debug, SurrealValue)]
 struct ReportBindings {
     report: RecordId,
@@ -268,11 +277,20 @@ async fn restart_resume_boot_pass_is_hard_bounded_and_persists_incomplete_marker
     let blocked_runner = harness.restart_runner_with_fault(Some(fault)).await;
     let began = Instant::now();
     let outcome = blocked_runner
-        .run_with_bound(Duration::from_millis(100))
+        .run_with_bound(BLOCKED_CLEANUP_BOUND)
         .await
         .expect("blocking cleanup is bounded");
-    assert!(began.elapsed() < Duration::from_secs(2));
-    assert!(entered.load(std::sync::atomic::Ordering::Acquire));
+    let elapsed = began.elapsed();
+    assert!(
+        entered.load(std::sync::atomic::Ordering::Acquire),
+        "the pass did not reach the blocking kill within its bound, so this run proves nothing about a \
+         blocked cleanup; it ended after {elapsed:?}"
+    );
+    assert!(elapsed >= BLOCKED_CLEANUP_BOUND, "the pass ended before its bound: {elapsed:?}");
+    assert!(
+        elapsed < BLOCKED_CLEANUP_BOUND + BLOCKED_CLEANUP_SLACK,
+        "the bound did not end the blocked cleanup in time: {elapsed:?}"
+    );
     assert!(outcome.timed_out());
     assert!(outcome.report().sessions_resumed.is_empty());
     assert!(!outcome

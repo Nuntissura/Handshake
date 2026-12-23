@@ -4,6 +4,11 @@
 //! Durable probes bind the exact five-field `ReclaimResourceScope`; no relational
 //! compatibility store, fixture, or fallback participates in this suite.
 
+#[path = "restart_resume_surreal_tests.rs"]
+mod restart_resume_surreal;
+#[path = "restart_resume_boot_bound_surreal_tests.rs"]
+mod restart_resume_boot_bound;
+
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
