@@ -47315,5 +47315,24 @@
   "host_lead_20261223_61c_part_2_moved": {
     "recorded_at_utc": "2026-12-23T03:33:40.866942+00:00",
     "decision": "61c part 2, mapping rows 11, 16, 20, 24 and 27, moves from af7b957f013b5deab to aae5c5a0251ecda21, so that 78a and 78b are not held up"
+  },
+  "host_lead_20261223_patches_73b_59c_review": {
+    "recorded_at_utc": "2026-12-23T03:34:13.251688+00:00",
+    "refines": "host_lead_20261223_patches_73b_59c_received",
+    "reviewer": "a6b0cac3c7533c6be",
+    "verdict": "GO for both, source reading only",
+    "commit": "together with 77 and 64, once those have their GO, to interrupt the committer only once",
+    "limits": [
+      "59c can fail falsely on a very slow machine, because the hold lies inside the 5 second teardown limit; it cannot pass falsely",
+      "the refusal of an ended lane is proven for the Rust check, not for a database rule",
+      "the old test also checked the stop reason of the process and that no session stays live; whether the cancel and cleanup test covers that is not checked again"
+    ],
+    "stray_file": "The reviewer wrote Handshake Worktrees/x by mistake, 245704 bytes, a copy of operator_chat.rs. It stays until the Operator approves its removal."
+  },
+  "host_lead_20261223_routing_first_green": {
+    "recorded_at_utc": "2026-12-23T03:34:13.251688+00:00",
+    "source": "a6b0cac3c7533c6be, receipts R08 to R48; the R07 logs are still being matched",
+    "finding": "Apart from operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end (R48, e801596a) no routing or operator chat test has a green run in those receipts.",
+    "consequence": "The early diagnosis also gets the first routing and operator chat cases, not only promotion, navigation and recovery."
   }
 }
