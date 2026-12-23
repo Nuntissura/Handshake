@@ -53361,5 +53361,29 @@
     ],
     "reason": "the callback does not compile against the backend since 34fb6f34, a loss of MT-172; four required checks use this app",
     "158": "ordered from aae5c5a0251ecda21, reviewers a6addd25ecae27ab8 and a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_patch_140i_2_v2_received": {
+    "recorded_at_utc": "2026-12-23T07:01:58.377156+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "3bd9ee1ed0a8fc6aefcae380be8a7c776efed2e113f3408574724e455f2fa3f2",
+    "replaces": "140i-2",
+    "basis": "written, not compiled, not run",
+    "change": "worktree lock before registry lock everywhere; a shutdown ends a running check and leaves the row unproven",
+    "limits": [
+      "the launch of wsl.exe is a synchronous Windows call without a limit",
+      "a database step in progress is not interrupted; the coordinator drops the start after 5 s",
+      "UNVERIFIED: a script already running inside WSL may finish after its wsl.exe is ended"
+    ]
+  },
+  "host_lead_20261223_review_156": {
+    "recorded_at_utc": "2026-12-23T07:01:58.377156+00:00",
+    "basis": "source reading only",
+    "GO": [
+      "a37e1919321a7c901"
+    ],
+    "open": [
+      "af19d44964f4edc04"
+    ],
+    "open_condition": "process_ledger/reclaim.rs 1520: an owner's STOP during a failed kill ends the pass and leaves the other claims of the session to their 30 s lease; same at 98efa4d0 line 1348"
   }
 }
