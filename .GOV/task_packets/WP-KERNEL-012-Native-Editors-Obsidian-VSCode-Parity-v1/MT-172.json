@@ -43903,5 +43903,29 @@
     "consequence": "By reading, one damaged edit is stored for good and later model proposals on that document fail, because the model lane code decodes the whole history.",
     "origin": "Design of WP-KERNEL-009 MT-067 (4793c082, 2026-06-11): the module text calls the bytes opaque to the backend. Last change before the MT-172 claim: 9538d2fc, 2026-09-23.",
     "decision": "Does not block MT-172: older documented design, no MT-172 commit changed it. Whole-WP open condition, owner UNASSIGNED, Operator list. Whether the Master Spec demands the check is being looked up."
+  },
+  "host_lead_20261223_open_routes_second_reading": {
+    "recorded_at_utc": "2026-12-23T01:05:11.572949+00:00",
+    "refines": "host_lead_20261223_open_routes_decision",
+    "reviewer": "af19d44964f4edc04, tried to refute, source and git only; not run",
+    "governance_pack_export": {
+      "verdict": "HOLDS WITH CORRECTIONS",
+      "statement": "While a workspace is open, any program on this computer, and probably a web page open in a browser on it, can make Handshake write its governance template files into a folder it chooses, without signing in. With the overwrite option it replaces files of the same name without a backup. It does not delete other files. A caller that can point to a prepared document decides names and contents too.",
+      "conditions": [
+        "workspace mounted",
+        "workspace root found and a readable spec document with both template markers",
+        "target folder can be opened"
+      ],
+      "suspected_only": "a network path as document source",
+      "not_mt172": "f995c21b, 2026-01-16"
+    },
+    "seventh_entry_point": "POST /operator-chat/launch joins patch 43: it authenticates, but compares with the mounted scope only after profile check, sign-in probes and lineage.",
+    "basis_corrected": "No commit message of 34fb6f34, aaadc906 or 16ff5939 names MT-172, so the origin is not proven by git alone; 16ff5939 is recorded as MT-172 product commit in MT-172.json. The main ground is AC1: the seven entry points show or change account-owned data without checking the account first.",
+    "acceptance_patch_43": [
+      "constant refusal before any work, for every refusal case",
+      "account, principal, session, access space and workspace compared with the mounted scope over the existing authority path",
+      "the console stream ends after logout, revocation, expiry or workspace change, also when idle, and does not hold up shutdown",
+      "tests on the mounted production router, each red without the patch"
+    ]
   }
 }
