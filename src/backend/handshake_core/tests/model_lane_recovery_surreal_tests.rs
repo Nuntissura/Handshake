@@ -2170,6 +2170,110 @@ async fn restart_recovery_of_another_account_neither_lists_nor_recovers_the_run_
     harness.cleanup().await;
 }
 
+/// Another session of the same person in the same workspace, and the same session in another workspace, each
+/// have the recovery right of their own. Neither finds nor recovers the restartable run of the owner.
+#[tokio::test]
+async fn restart_recovery_keeps_runs_of_another_session_and_another_workspace_apart() {
+    let harness = Harness::create("restart-apart").await;
+    let posture = harness.posture("restart-apart").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("source message of the owner");
+    let mut input = checkpoint(&posture, &message, "checkpoint-restart-apart");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    let owned = harness.create_record(harness.store.record_recovery_checkpoint(input))
+        .await.expect("restartable run of the owner");
+    let template = harness.read(harness.store.replay_run(&posture.run_id))
+        .await.expect("run of the owner as a template").run.inner;
+    let state = harness.recovery_state(&posture.run_id).await;
+    let owner = &harness.fixture.as_ref().expect("live owner fixture").identity;
+
+    let session = harness.storage.issue_authenticated_session(&owner.account_id, &owner.principal_id,
+        &owner.access_space_id, Some(&owner.channel_binding_hash), std::time::Duration::from_secs(3600))
+        .await.expect("second session of the owner");
+    let mut other_session = owner.clone();
+    other_session.scope = owner.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+        uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
+    other_session.session_id = session.session_id;
+    other_session.session_token = session.token;
+
+    let workspace = AuthenticatedModelLaneTestOperation::create_workspace(&harness.storage, &owner.session_token,
+        &owner.channel_binding_hash, handshake_core::storage::NewWorkspace { name: "restart-apart-second".into() })
+        .await.expect("second workspace of the owner");
+    let mut other_workspace = owner.clone();
+    other_workspace.scope = owner.scope.clone()
+        .with_workspace(WorkspaceScopeRef::new(workspace.id.clone()).expect("workspace id"));
+    other_workspace.workspace_id = workspace.id;
+
+    // Both contexts record their run first, so each looks for its own while the runs of the others are stored.
+    let mut contexts = Vec::new();
+    for (field, mut identity) in [("session", other_session), ("workspace", other_workspace)] {
+        identity.exact = ExactResourceScopeAttribution::try_from_resource_scope(&identity.scope)
+            .expect("complete scope");
+        let (exact, owner_exact) = (&identity.exact, &owner.exact);
+        let different = [
+            ("account", exact.owner_account_id != owner_exact.owner_account_id),
+            ("principal", exact.actor_principal_id != owner_exact.actor_principal_id),
+            ("session", exact.authenticated_session_id != owner_exact.authenticated_session_id),
+            ("access space", exact.access_space_id != owner_exact.access_space_id),
+            ("workspace", exact.workspace_id != owner_exact.workspace_id),
+        ].into_iter().filter_map(|(name, differs)| differs.then_some(name)).collect::<Vec<_>>();
+        assert_eq!(different, [field], "exactly this field differs from the owner");
+        let context = AuthenticatedModelLaneFixture::attach(identity, &harness.storage)
+            .await.expect("attach the other context");
+        let mut run = template.clone();
+        run.run_id = format!("run-restart-other-{field}");
+        run.trace_id = format!("trace-restart-other-{field}");
+        run.run_span_id = format!("span-restart-other-{field}");
+        run.lane_ids = vec![format!("lane-restart-other-{field}")];
+        run.event_ledger_stream_id = format!("model-lane://restart-other-{field}");
+        run.idempotency_key = format!("idem-restart-other-{field}");
+        run.replay_order_key = format!("restart-other-{field}");
+        let create = context.workspace_create().await
+            .unwrap_or_else(|error| panic!("{field}: Workspace Create: {error}"));
+        create.run_with_configured_registry(context.capabilities.clone(), context.store().record_run(run))
+            .await.unwrap_or_else(|error| panic!("{field}: its own run without a checkpoint: {error}"));
+        contexts.push((field, context));
+    }
+
+    for (field, context) in &contexts {
+        let store = context.store();
+        // The grant from the creation of the workspace has to cover this; the test issues none.
+        let update = context.operation(ResourceKind::Workspace, &context.identity.workspace_id,
+            ResourceAction::Update, "model_lane.recovery.execute").await
+            .unwrap_or_else(|error| panic!("{field}: recovery right: {error}"));
+        let proof = update.run_with_configured_registry(context.capabilities.clone(),
+            store.test_recovery_discovery_read_proof()).await
+            .unwrap_or_else(|error| panic!("{field}: discovery of its own run: {error}"));
+        assert_eq!(proof["candidate_count"].as_u64(), Some(1), "{field}: only its own run is found");
+        let listed = update.run_with_configured_registry(context.capabilities.clone(),
+            store.recover_restartable_runs_at_boot()).await
+            .unwrap_or_else(|error| panic!("{field}: recovery at start: {error}"));
+        assert!(listed.is_empty(), "{field}: the restartable run of the owner is not listed");
+
+        let unknown = "run-restart-never-recorded";
+        let denied = update.run_with_configured_registry(context.capabilities.clone(),
+            store.recover_run_after_restart(&posture.run_id)).await.expect_err("run of the owner");
+        let absent = update.run_with_configured_registry(context.capabilities.clone(),
+            store.recover_run_after_restart(unknown)).await.expect_err("run that does not exist");
+        // The caller sent the run id itself. Everything else has to be the same text.
+        assert_eq!(format!("{denied:?}").replace(posture.run_id.as_str(), "RUN"),
+            format!("{absent:?}").replace(unknown, "RUN"), "{field}");
+        assert_eq!(denied.to_string().replace(posture.run_id.as_str(), "RUN"),
+            absent.to_string().replace(unknown, "RUN"), "{field}");
+        assert_eq!(harness.recovery_state(&posture.run_id).await, state, "{field}: nothing was written for the owner");
+    }
+
+    let proof = harness.recover(harness.store.test_recovery_discovery_read_proof())
+        .await.expect("discovery by the owner");
+    assert_eq!(proof["candidate_count"].as_u64(), Some(1), "the owner finds only its own run");
+    let recovered = harness.recover(harness.store.recover_restartable_runs_at_boot())
+        .await.expect("recovery by the owner");
+    assert_eq!(recovered.len(), 1, "the owner has exactly one restartable run");
+    assert_eq!(recovered[0].checkpoint, owned);
+    drop(contexts);
+    harness.cleanup().await;
+}
+
 #[cfg(feature = "runtime-full")]
 #[tokio::test]
 async fn recovery_denies_persisted_receipt_stream_counterfactual_with_valid_payload_hash() {

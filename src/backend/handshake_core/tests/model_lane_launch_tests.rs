@@ -1220,6 +1220,49 @@ fn model_lane_crdt_surreal_queries_scope_the_selected_row_on_all_five_fields() {
     }
 }
 
+/// Row permissions hide foreign rows as well, so a store test cannot see that the query lost a condition.
+#[test]
+fn model_lane_recovery_discovery_binds_all_five_scope_fields_in_both_selects() {
+    let provider = include_str!("../src/storage/surreal/model_lane.rs").replace("\r\n", "\n");
+    let query = without_comment_lines(
+        only_section(
+            &provider,
+            "const RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY: &str = ",
+            "\"####;",
+        ),
+        "--",
+    );
+    assert_eq!(
+        query.matches("SELECT ").count(),
+        2,
+        "a further SELECT needs the scope conditions too"
+    );
+    for (select, table) in [
+        ("LET $projections = SELECT ", "model_lane_authority"),
+        ("LET $receipts = SELECT ", "kernel_event_ledger"),
+    ] {
+        let statement = only_section(&query, select, ";");
+        let (_, conditions) = statement
+            .split_once(&format!(" FROM {table} WHERE "))
+            .unwrap_or_else(|| panic!("{table} is read with a WHERE clause: {statement}"));
+        let conditions = conditions
+            .split(" ORDER BY ")
+            .next()
+            .expect("split always returns one part");
+        assert!(
+            !conditions.contains(" OR ") && !conditions.contains('('),
+            "every condition on {table} must hold: {conditions}"
+        );
+        let conditions = conditions.split(" AND ").collect::<Vec<_>>();
+        for field in CRDT_SCOPE_FIELDS {
+            assert!(
+                conditions.contains(&format!("{field} = ${field}").as_str()),
+                "recovery discovery does not bind {table} to {field}: {conditions:?}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass() {
     let registry = DexterityLaunchAdapterRegistry::standard();
