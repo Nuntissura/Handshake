@@ -8,17 +8,27 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::{str::FromStr, sync::OnceLock};
+use std::{
+    str::FromStr,
+    sync::{Arc, Mutex, OnceLock},
+};
 use uuid::Uuid;
 
 use crate::api::account_scope::{
     ProductLocalResourceScope, RequestAccountScope, OWNER_ACCOUNT_HEADER, WORKSPACE_HEADER,
 };
 use crate::api::authority;
-use crate::diagnostics::{
-    DiagFilter, Diagnostic, DiagnosticInput, DiagnosticSeverity, DiagnosticSurface, ProblemGroup,
+use crate::api::flight_recorder::{
+    authenticated_actor_lane, own_login_sessions, session_keys, NativeEditorActorKind,
+    FR_INGEST_NATIVE_EDITOR_CAPABILITY, FR_READ_CAPABILITY,
 };
+use crate::diagnostics::{
+    DiagFilter, Diagnostic, DiagnosticActor, DiagnosticInput, DiagnosticSeverity,
+    DiagnosticSurface, ProblemGroup,
+};
+use crate::flight_recorder::duckdb::{DiagnosticOwner, DuckDbFlightRecorder};
 use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+use crate::storage::StorageError;
 use crate::swarm_orchestration::model_lane::{ModelLaneDiagnosticsProjection, ModelLaneStore};
 use crate::AppState;
 
@@ -184,49 +194,253 @@ fn into_filter(query: DiagnosticsQuery) -> Result<DiagFilter, String> {
     })
 }
 
+type PersonResult<T> = Result<T, (StatusCode, Json<serde_json::Value>)>;
+
+fn invalid_diagnostics_input(detail: String) -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({"error": "HSK-400-DIAGNOSTICS-INPUT", "detail": detail})),
+    )
+}
+
+/// One answer for "does not exist" and "belongs to somebody else".
+fn diagnostic_not_found() -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"error": "HSK-404-DIAGNOSTIC"})),
+    )
+}
+
+/// The step that failed is logged in a fixed word. The text of the error can hold stored values, so
+/// it goes neither to the caller nor to the log.
+fn diagnostics_failure(step: &'static str) -> (StatusCode, Json<serde_json::Value>) {
+    tracing::error!(target: "handshake_core::diagnostics_api", step, "diagnostics_store_failed");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": "HSK-500-DIAGNOSTICS"})),
+    )
+}
+
+/// The capability that a request for the diagnostics of a person needs on the recorder of the
+/// workspace. A diagnostic is stored in the recorder, together with an event of its own.
+fn person_diagnostics_capability(method: &Method) -> (&'static str, ResourceAction) {
+    if method == Method::GET {
+        (FR_READ_CAPABILITY, ResourceAction::Read)
+    } else {
+        (FR_INGEST_NATIVE_EDITOR_CAPABILITY, ResourceAction::Create)
+    }
+}
+
+/// Refuses a caller without a login or without the capability before anything of the request is
+/// read. The handler then authorizes the workspace.
+async fn require_person_diagnostics_capability(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let session =
+        match authority::authenticated_session_credentials(&state, request.headers()).await {
+            Ok(session) => session,
+            Err(denial) => return denial.into_response(),
+        };
+    let (capability_id, _) = person_diagnostics_capability(request.method());
+    if !authority::session_holds_capability(&session.context, capability_id) {
+        return authority::constant_denial().into_response();
+    }
+    next.run(request).await
+}
+
+type HostSelection = Option<Extension<ProductLocalResourceScope>>;
+
+/// Authorizes the caller for the workspace that the request names or, if it names none, for the one
+/// that the host selected.
+async fn authorize_person_diagnostics(
+    state: &AppState,
+    headers: &HeaderMap,
+    named: Option<&str>,
+    host: &HostSelection,
+    method: &Method,
+) -> PersonResult<(authority::AuthorizedResourceContext, String)> {
+    let workspace_id = named
+        .or_else(|| {
+            host.as_ref()
+                .map(|Extension(selected)| selected.exact().workspace_id.as_str())
+        })
+        .ok_or_else(authority::constant_denial)?
+        .to_owned();
+    let (capability_id, action) = person_diagnostics_capability(method);
+    let broker = authority::authorize_request(
+        state,
+        headers,
+        capability_id,
+        ResourceKind::FlightRecorder,
+        &workspace_id,
+        action,
+    )
+    .await?;
+    let scope = authorized_scope(&broker, &workspace_id).ok_or_else(authority::constant_denial)?;
+    if !diagnostics_scope_assertions_match(headers, &scope) {
+        return Err(authority::constant_denial());
+    }
+    Ok((broker, workspace_id))
+}
+
+/// The store and the owner whose diagnostics the caller may read. All logins of the same person in
+/// the same access space count, ended ones included.
+async fn person_diagnostics_reader(
+    state: &AppState,
+    headers: &HeaderMap,
+    named: Option<&str>,
+    host: &HostSelection,
+) -> PersonResult<(Arc<Mutex<duckdb::Connection>>, DiagnosticOwner)> {
+    let (broker, workspace_id) =
+        authorize_person_diagnostics(state, headers, named, host, &Method::GET).await?;
+    let sessions = own_login_sessions(
+        state,
+        &broker.account_id,
+        &broker.principal_id,
+        &broker.access_space_id,
+    )
+    .await
+    .map_err(|_| diagnostics_failure("read_login_sessions"))?;
+    let store = state
+        .flight_recorder
+        .duckdb_connection()
+        .ok_or_else(|| diagnostics_failure("open_diagnostics_store"))?;
+    let owner = DiagnosticOwner {
+        sessions: session_keys(&sessions),
+        workspace_id,
+    };
+    Ok((store, owner))
+}
+
+/// An empty selector names no workspace.
+fn named_workspace(wsid: Option<String>) -> Option<String> {
+    wsid.filter(|wsid| !wsid.trim().is_empty())
+}
+
 async fn list_diagnostics(
     State(state): State<AppState>,
-    Query(query): Query<DiagnosticsQuery>,
-) -> Result<Json<Vec<Diagnostic>>, String> {
-    let filter = into_filter(query)?;
-    let diagnostics = state
-        .diagnostics
-        .list_diagnostics(filter)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(Json(diagnostics))
+    headers: HeaderMap,
+    host: HostSelection,
+    Query(mut query): Query<DiagnosticsQuery>,
+) -> PersonResult<Json<Vec<Diagnostic>>> {
+    query.wsid = named_workspace(query.wsid);
+    let filter = into_filter(query).map_err(invalid_diagnostics_input)?;
+    let (store, owner) =
+        person_diagnostics_reader(&state, &headers, filter.wsid.as_deref(), &host).await?;
+    DuckDbFlightRecorder::own_diagnostics(&store, filter, &owner)
+        .map(Json)
+        .map_err(|_| diagnostics_failure("list_diagnostics"))
 }
 
 async fn list_problems(
     State(state): State<AppState>,
-    Query(query): Query<DiagnosticsQuery>,
-) -> Result<Json<Vec<ProblemGroup>>, String> {
-    let filter = into_filter(query)?;
-    let problems = state
-        .diagnostics
-        .list_problems(filter)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(Json(problems))
+    headers: HeaderMap,
+    host: HostSelection,
+    Query(mut query): Query<DiagnosticsQuery>,
+) -> PersonResult<Json<Vec<ProblemGroup>>> {
+    query.wsid = named_workspace(query.wsid);
+    let filter = into_filter(query).map_err(invalid_diagnostics_input)?;
+    let (store, owner) =
+        person_diagnostics_reader(&state, &headers, filter.wsid.as_deref(), &host).await?;
+    DuckDbFlightRecorder::own_problems(&store, filter, &owner)
+        .map(Json)
+        .map_err(|_| diagnostics_failure("list_problems"))
+}
+
+#[derive(Debug, Deserialize)]
+struct DiagnosticWorkspaceQuery {
+    wsid: Option<String>,
 }
 
 async fn get_diagnostic(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    host: HostSelection,
     Path(id): Path<Uuid>,
-) -> Result<Json<Diagnostic>, String> {
-    let diagnostic = state
-        .diagnostics
-        .get_diagnostic(id)
+    Query(query): Query<DiagnosticWorkspaceQuery>,
+) -> PersonResult<Json<Diagnostic>> {
+    let named = named_workspace(query.wsid);
+    let (store, owner) =
+        person_diagnostics_reader(&state, &headers, named.as_deref(), &host).await?;
+    DuckDbFlightRecorder::own_diagnostic(&store, id, &owner)
+        .map_err(|_| diagnostics_failure("read_diagnostic"))?
+        .map(Json)
+        .ok_or_else(diagnostic_not_found)
+}
+
+/// The actor of a diagnostic is the one of the login. The body may only confirm it.
+fn bind_diagnostic_actor(
+    claimed: &mut Option<DiagnosticActor>,
+    actor_kind: &str,
+) -> PersonResult<()> {
+    let actor = match authenticated_actor_lane(actor_kind) {
+        NativeEditorActorKind::Human => DiagnosticActor::Human,
+        NativeEditorActorKind::Agent => DiagnosticActor::Agent,
+        NativeEditorActorKind::System => DiagnosticActor::System,
+    };
+    if claimed
+        .as_ref()
+        .is_some_and(|claimed| claimed.as_str() != actor.as_str())
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": "HSK-403-FR-ACTOR-SPOOF"})),
+        ));
+    }
+    *claimed = Some(actor);
+    Ok(())
+}
+
+/// The debug bundle of a job collects every diagnostic that names the job. So a diagnostic may name
+/// only a job of `workspace_id` that the caller can read. An unknown job and any other job get the
+/// same refusal.
+async fn authorize_diagnostic_job(
+    state: &AppState,
+    broker: &authority::AuthorizedResourceContext,
+    workspace_id: &str,
+    named: &str,
+) -> PersonResult<String> {
+    let job_id = Uuid::parse_str(named)
+        .map_err(|error| invalid_diagnostics_input(error.to_string()))?
+        .to_string();
+    let job = state
+        .surreal
+        .with_record_user_scope(
+            broker.record_user_scope.clone(),
+            state.storage.get_ai_job(&job_id),
+        )
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(Json(diagnostic))
+        .map_err(|error| match error {
+            StorageError::NotFound(_) | StorageError::Guard(_) => authority::constant_denial(),
+            _ => diagnostics_failure("read_job"),
+        })?;
+    if !crate::api::jobs::job_belongs_to_workspace(&job, workspace_id) {
+        return Err(authority::constant_denial());
+    }
+    Ok(job_id)
 }
 
 async fn create_diagnostic(
     State(state): State<AppState>,
-    Json(payload): Json<DiagnosticInput>,
-) -> Result<Json<Diagnostic>, String> {
-    let mut diagnostic = payload.into_diagnostic().map_err(|e| e.to_string())?;
+    headers: HeaderMap,
+    host: HostSelection,
+    Json(mut payload): Json<DiagnosticInput>,
+) -> PersonResult<Json<Diagnostic>> {
+    let named = named_workspace(payload.wsid.take());
+    let (broker, workspace_id) =
+        authorize_person_diagnostics(&state, &headers, named.as_deref(), &host, &Method::POST)
+            .await?;
+    bind_diagnostic_actor(&mut payload.actor, &broker.actor_kind)?;
+    if let Some(job_id) = payload.job_id.take() {
+        let job_id = authorize_diagnostic_job(&state, &broker, &workspace_id, &job_id).await?;
+        payload.job_id = Some(job_id);
+    }
+    payload.wsid = Some(workspace_id);
+    let mut diagnostic = payload
+        .into_diagnostic()
+        .map_err(|error| invalid_diagnostics_input(error.to_string()))?;
     if diagnostic.first_seen.is_none() {
         diagnostic.first_seen = Some(diagnostic.timestamp);
     }
@@ -234,13 +448,36 @@ async fn create_diagnostic(
         diagnostic.last_seen = Some(diagnostic.timestamp);
     }
 
+    // Recorded under the login of the request, which makes this person the owner.
     state
-        .diagnostics
-        .record_diagnostic(diagnostic.clone())
+        .surreal
+        .with_record_user_scope(
+            broker.record_user_scope,
+            state.diagnostics.record_diagnostic(diagnostic.clone()),
+        )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| match error {
+            StorageError::Validation(detail) => invalid_diagnostics_input(detail.to_owned()),
+            _ => diagnostics_failure("record_diagnostic"),
+        })?;
 
     Ok(Json(diagnostic))
+}
+
+/// The scope of an authorized login in `workspace_id`.
+fn authorized_scope(
+    broker: &authority::AuthorizedResourceContext,
+    workspace_id: &str,
+) -> Option<RequestAccountScope> {
+    serde_json::from_value(serde_json::json!({
+        "owner_account_id": broker.account_id,
+        "actor_principal_id": broker.principal_id,
+        "authenticated_session_id": broker.session_id,
+        "access_space_id": broker.access_space_id,
+        "workspace_id": workspace_id,
+    }))
+    .ok()
+    .map(RequestAccountScope::from_exact)
 }
 
 #[derive(Clone)]
@@ -281,19 +518,11 @@ async fn authorize_diagnostics_request(
             Ok(session) => session,
             Err(denial) => return denial.into_response(),
         };
-    // The legacy mutation has no declared write capability. A read grant never authorizes it.
+    // These routes only read. A read grant never authorizes a write.
     if request.method() != Method::GET {
         return authority::constant_denial().into_response();
     }
     if !authority::session_holds_capability(&session.context, "diagnostics.read") {
-        return authority::constant_denial().into_response();
-    }
-    // Legacy diagnostic stores have no owner filter. Authentication alone cannot admit their contents.
-    if !request
-        .uri()
-        .path()
-        .starts_with("/swarm/model-lanes/diagnostics/")
-    {
         return authority::constant_denial().into_response();
     }
     let Some(host_selection) = request.extensions().get::<ProductLocalResourceScope>() else {
@@ -316,17 +545,9 @@ async fn authorize_diagnostics_request(
         Ok(broker) => broker,
         Err(denial) => return denial.into_response(),
     };
-    let exact = match serde_json::from_value(serde_json::json!({
-        "owner_account_id": broker.account_id,
-        "actor_principal_id": broker.principal_id,
-        "authenticated_session_id": broker.session_id,
-        "access_space_id": broker.access_space_id,
-        "workspace_id": workspace_id,
-    })) {
-        Ok(exact) => exact,
-        Err(_) => return authority::constant_denial().into_response(),
+    let Some(scope) = authorized_scope(&broker, &workspace_id) else {
+        return authority::constant_denial().into_response();
     };
-    let scope = RequestAccountScope::from_exact(exact);
     if !diagnostics_scope_assertions_match(request.headers(), &scope) {
         return authority::constant_denial().into_response();
     }
@@ -469,13 +690,19 @@ impl IntoResponse for ModelLaneDiagnosticsApiError {
 }
 
 pub fn routes(state: AppState) -> Router {
-    Router::new()
+    let person_diagnostics = Router::new()
         .route(
             "/diagnostics",
             get(list_diagnostics).post(create_diagnostic),
         )
         .route("/diagnostics/problems", get(list_problems))
         .route("/diagnostics/:id", get(get_diagnostic))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_person_diagnostics_capability,
+        ))
+        .with_state(state.clone());
+    Router::new()
         .route(
             "/swarm/model-lanes/diagnostics/latest",
             get(latest_model_lane_diagnostics),
@@ -489,6 +716,7 @@ pub fn routes(state: AppState) -> Router {
             authorize_diagnostics_request,
         ))
         .with_state(state)
+        .merge(person_diagnostics)
 }
 
 #[cfg(test)]

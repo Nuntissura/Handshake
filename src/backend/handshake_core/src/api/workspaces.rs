@@ -723,11 +723,24 @@ async fn require_ai_creation_job(
     credentials: &crate::api::authority::AuthenticatedLocalSession,
     context: &WriteContext,
 ) -> Result<(), StorageError> {
-    use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
     let (Some(job_id), Some(workflow_id)) = (context.job_id, context.workflow_id) else {
         return Err(StorageError::Guard("HSK-403-SILENT-EDIT"));
     };
-    let scope = RecordUserScope {
+    state
+        .surreal
+        .with_record_user_scope(
+            creation_login_scope(credentials),
+            require_ai_job(state.storage.as_ref(), job_id, workflow_id),
+        )
+        .await
+}
+
+/// The scope of a proven login while the workspace it wants to create does not exist yet.
+fn creation_login_scope(
+    credentials: &crate::api::authority::AuthenticatedLocalSession,
+) -> crate::storage::surreal::resource_authority::RecordUserScope {
+    use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+    RecordUserScope {
         grant_id: None,
         workspace_id: None,
         resource_id: credentials.context.identity.account_id.clone(),
@@ -736,11 +749,7 @@ async fn require_ai_creation_job(
         channel_binding_hash: Some(credentials.channel_binding_hash.clone()),
         capability_id: "fs.read".to_owned(),
         action: ResourceAction::Read,
-    };
-    state
-        .surreal
-        .with_record_user_scope(scope, require_ai_job(state.storage.as_ref(), job_id, workflow_id))
-        .await
+    }
 }
 
 #[derive(Deserialize)]
@@ -778,7 +787,13 @@ async fn create_workspace<T: Into<CreationObject<WorkspaceCreationInput>> + Send
     if matches!(&created, Err((_, Json(body))) if body.error == "HSK-403-SILENT-EDIT") {
         let context = ai_creation_context(&headers);
         let refusal = StorageError::Guard("HSK-403-SILENT-EDIT");
-        record_silent_edit_diagnostic(&state, &headers, None, context.as_ref(), &refusal, "/workspaces").await;
+        let record = record_silent_edit_diagnostic(&state, &headers, None, context.as_ref(), &refusal, "/workspaces");
+        // The refusal proves the login of this request; under it the diagnostic belongs to the person.
+        match crate::api::authority::authenticated_session_credentials(&state, &headers).await {
+            Ok(login) => state.surreal.with_record_user_scope(creation_login_scope(&login), record).await,
+            // The login ended since. The diagnostic is kept, but without an owner.
+            Err(_) => record.await,
+        }
     }
     created
 }
@@ -2934,6 +2949,49 @@ pub(crate) mod tests {
         let listed = list_workspaces(State(state.clone()), headers.clone()).await
             .map_err(|_| "the second listing failed")?.0;
         assert_eq!(listed.len(), 1, "a refused creation stored a workspace");
+
+        // Each person finds the own refusals in the own workspace, and nobody else does.
+        let mut other_ai = other_headers.clone();
+        other_ai.insert(HSK_HEADER_ACTOR_KIND, "AI".parse()?);
+        let request = CreateWorkspaceRequest { name: "silent".to_owned() };
+        let (status, Json(body)) = create_workspace(State(state.clone()), other_ai, Json(request))
+            .await.err().ok_or("a silent AI of another person was accepted")?;
+        assert_eq!((status, body.error), silent);
+        let other_listed = list_workspaces(State(state.clone()), other_headers.clone()).await
+            .map_err(|_| "the listing of the other person failed")?.0;
+        let read = |login: &HeaderMap, path: String| {
+            let mut request = axum::http::Request::builder().uri(path);
+            for (name, value) in login {
+                request = request.header(name, value);
+            }
+            let app = crate::api::diagnostics::routes(state.clone());
+            async move {
+                let response = app.oneshot(request.body(axum::body::Body::empty())?).await?;
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
+                Ok::<(StatusCode, Value), Box<dyn std::error::Error>>((status, serde_json::from_slice(&body)?))
+            }
+        };
+        let mut ids = Vec::new();
+        for (case, login, workspace, refused) in [
+            ("own", &headers, &listed[0].id, 8),
+            ("other person", &other_headers, &other_listed[0].id, 1),
+        ] {
+            let (status, rows) = read(login, format!("/diagnostics?wsid={workspace}")).await?;
+            assert_eq!(status, StatusCode::OK, "{case}: {rows}");
+            let rows = rows.as_array().ok_or("no list")?;
+            assert_eq!(rows.len(), refused, "{case}: {rows:?}");
+            assert!(rows.iter().all(|row| row["code"] == "HSK-403-SILENT-EDIT" && row["wsid"].is_null()));
+            ids.push(rows[0]["id"].as_str().ok_or("no id")?.to_owned());
+        }
+        for (login, workspace, id, expected) in [
+            (&headers, &listed[0].id, &ids[0], StatusCode::OK),
+            (&other_headers, &other_listed[0].id, &ids[0], StatusCode::NOT_FOUND),
+            (&other_headers, &listed[0].id, &ids[0], StatusCode::FORBIDDEN),
+        ] {
+            let (status, body) = read(login, format!("/diagnostics/{id}?wsid={workspace}")).await?;
+            assert_eq!(status, expected, "{body}");
+        }
 
         for marks in [vec![], vec![kind("operator")], vec![kind("HUMAN")], own.clone()] {
             let created = create(&marks, "named").await;

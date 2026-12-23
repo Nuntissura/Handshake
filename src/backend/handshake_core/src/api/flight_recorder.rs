@@ -19,6 +19,9 @@
 //!     `fr.ingest.runtime_chat`.
 //!   - `POST /workspaces/:workspace_id/flight_recorder/native_editor_event` requires
 //!     `fr.ingest.native_editor`.
+//!   - `POST /diagnostics` ([`crate::api::diagnostics`]) stores a diagnostic and its event in this
+//!     recorder. It has a middleware of its own, requires `fr.ingest.native_editor` as well and
+//!     takes the actor from the login by the same rule as below.
 //! * Every allow and every deny emits one redacted `capability_action` Flight Recorder event
 //!   (`capability_id` / `actor_id` / `job_id` / `decision_outcome` only — never the session token,
 //!   the request body, or the queried event payloads). If the audit write fails the request fails
@@ -78,11 +81,12 @@ type ApiError = (StatusCode, Json<ErrorResponse>);
 type ApiResult<T> = Result<T, ApiError>;
 
 /// Recorder read, scoped to one workspace named by `?wsid=`.
-const FR_READ_CAPABILITY: &str = "fr.read";
+pub(crate) const FR_READ_CAPABILITY: &str = "fr.read";
 /// Strictly higher capability required to omit `?wsid=` and enumerate every workspace.
 const FR_READ_GLOBAL_CAPABILITY: &str = "fr.read.global";
 const FR_INGEST_RUNTIME_CHAT_CAPABILITY: &str = "fr.ingest.runtime_chat";
-const FR_INGEST_NATIVE_EDITOR_CAPABILITY: &str = "fr.ingest.native_editor";
+/// Also admits the diagnostics that a person stores over `POST /diagnostics`.
+pub(crate) const FR_INGEST_NATIVE_EDITOR_CAPABILITY: &str = "fr.ingest.native_editor";
 /// The capability profile the authenticated native-MCP binding resolves to. `capture_context`
 /// only ever mints `actor_kind = "operator"`, so this mirrors `api::memory`'s proven boundary.
 const FR_CAPABILITY_PROFILE: &str = "Operator";
@@ -298,11 +302,16 @@ impl RecorderAuthority {
     /// authenticates the native shell as an operator, so the lane is `human`; agent/system lanes
     /// have no authenticating binding today and must not be reachable from a request body.
     fn native_editor_actor_kind(&self) -> NativeEditorActorKind {
-        match self.ctx.actor_kind.as_str() {
-            "operator" => NativeEditorActorKind::Human,
-            "agent" | "local_model" | "cloud_model" => NativeEditorActorKind::Agent,
-            _ => NativeEditorActorKind::System,
-        }
+        authenticated_actor_lane(&self.ctx.actor_kind)
+    }
+}
+
+/// The recorder actor lane of an authenticated `actor_kind`.
+pub(crate) fn authenticated_actor_lane(actor_kind: &str) -> NativeEditorActorKind {
+    match actor_kind {
+        "operator" => NativeEditorActorKind::Human,
+        "agent" | "local_model" | "cloud_model" => NativeEditorActorKind::Agent,
+        _ => NativeEditorActorKind::System,
     }
 }
 
@@ -553,7 +562,7 @@ struct OwnSessionBindings {
 
 /// The ids of all login sessions of one person in one access space, ended ones included. Runs with
 /// the rights of the backend: the arguments must come from the authorized login of the request.
-async fn own_login_sessions(
+pub(crate) async fn own_login_sessions(
     state: &AppState,
     account_id: &str,
     principal_id: &str,
@@ -578,6 +587,17 @@ async fn own_login_sessions(
             })
         })
         .await
+}
+
+/// The ids of `sessions` as the recorder stores them.
+pub(crate) fn session_keys(sessions: &[RecordId]) -> Vec<String> {
+    sessions
+        .iter()
+        .filter_map(|session| match &session.key {
+            RecordIdKey::String(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[derive(SurrealValue)]
@@ -2359,14 +2379,7 @@ async fn list_events(
             // A failure here leaves out the events it was to prove and nothing else. The caller
             // cannot tell it from a workspace without such events.
             if !authority.own_sessions.is_empty() {
-                let sessions: Vec<String> = authority
-                    .own_sessions
-                    .iter()
-                    .filter_map(|session| match &session.key {
-                        RecordIdKey::String(id) => Some(id.clone()),
-                        _ => None,
-                    })
-                    .collect();
+                let sessions = session_keys(&authority.own_sessions);
                 match Recorder::events_of_sessions(&conn, internal_filter.clone(), &sessions) {
                     Ok(own) => own_events.extend(own),
                     Err(error) => {
@@ -8287,6 +8300,440 @@ mod tests {
                 &[session],
             )?;
             assert_eq!(owned, [new_id]);
+            Ok(())
+        })
+        .await
+    }
+
+    fn diagnostic(title: &str, workspace_id: Option<&str>) -> crate::diagnostics::Diagnostic {
+        serde_json::from_value::<crate::diagnostics::DiagnosticInput>(diagnostic_body(
+            title,
+            workspace_id,
+        ))
+        .expect("diagnostic input")
+        .into_diagnostic()
+        .expect("diagnostic")
+    }
+
+    fn diagnostic_body(title: &str, workspace_id: Option<&str>) -> Value {
+        json!({
+            "title": title,
+            "message": "diagnostic of a person",
+            "severity": "error",
+            "source": "system",
+            "surface": "system",
+            "link_confidence": "unlinked",
+            "wsid": workspace_id,
+        })
+    }
+
+    /// The mounted diagnostics routes with real logins: two of one person, one of another person with
+    /// the same recorder grant, and one of a person who may only read.
+    #[tokio::test]
+    async fn mounted_diagnostics_belong_to_the_person_who_recorded_them(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding) = install_native_binding()?;
+            let owner = crate::api::authority::test_principal_for_binding(&state, &binding).await?;
+            let member = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "diagnostics-other-person",
+                "installation-owner-default-space",
+                &mt109_recorder_capabilities(),
+            )
+            .await?;
+            let reader = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "diagnostics-reader",
+                "installation-owner-default-space",
+                &[FR_READ_CAPABILITY.to_owned()],
+            )
+            .await?;
+            let resource =
+                mt109_register_recorder_resource(&state, &owner, TEST_WORKSPACE_ID).await?;
+            for principal in [&member, &reader] {
+                mt109_grant_recorder_resource(
+                    &state,
+                    principal,
+                    &resource,
+                    Mt109RecorderGrantMode::Full,
+                )
+                .await?;
+            }
+            // The host selects a workspace; its login fields are not those of any caller.
+            let host = crate::api::account_scope::ProductLocalResourceScope::from_exact(
+                serde_json::from_value(json!({
+                    "owner_account_id": Uuid::now_v7(),
+                    "actor_principal_id": Uuid::now_v7(),
+                    "authenticated_session_id": Uuid::now_v7(),
+                    "access_space_id": Uuid::now_v7(),
+                    "workspace_id": TEST_WORKSPACE_ID,
+                }))?,
+            )?;
+            let diagnostics = crate::api::diagnostics::routes(state.clone());
+            let app = crate::api::authority::routes(state.clone())
+                .merge(diagnostics.clone().layer(Extension(host)))
+                .nest("/without-host", diagnostics);
+            let (base, http, server) = serve_test_router(app).await;
+            let first_login = owner.session.token.clone();
+            let (second_login, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
+            let (other_person, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
+            let (only_reader, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &reader, &binding).await?;
+            let call = |token: &str, path: &str, body: Option<Value>| {
+                let url = format!("{base}{path}");
+                let request = match body {
+                    Some(body) => http.post(url).json(&body),
+                    None => http.get(url),
+                }
+                .header("x-hsk-session-token", token)
+                .header("x-hsk-channel-binding-token", &binding);
+                async move {
+                    let response = request.send().await?;
+                    let status = response.status();
+                    let text = response.text().await?;
+                    let body = serde_json::from_str(&text).unwrap_or(Value::String(text));
+                    Ok::<(StatusCode, Value), reqwest::Error>((status, body))
+                }
+            };
+
+            // An old row, recorded outside of any request.
+            let old = diagnostic("same problem", Some(TEST_WORKSPACE_ID));
+            let old_id = old.id.to_string();
+            state.diagnostics.record_diagnostic(old).await?;
+
+            let mut stored = Vec::new();
+            for (label, token, wsid) in [
+                ("first login", &first_login, Some(TEST_WORKSPACE_ID)),
+                ("second login, workspace of the host", &second_login, None),
+                ("other person", &other_person, Some(TEST_WORKSPACE_ID)),
+            ] {
+                let body = diagnostic_body("same problem", wsid);
+                let (status, answer) = call(token, "/diagnostics", Some(body)).await?;
+                assert_eq!(status, StatusCode::OK, "{label}: {answer}");
+                assert_eq!(answer["wsid"], TEST_WORKSPACE_ID, "{label}");
+                assert_eq!(answer["actor"], "human", "{label}: the actor of the login");
+                stored.push(answer["id"].as_str().ok_or("diagnostic id")?.to_owned());
+            }
+            let [first, second, foreign] = stored.as_slice() else {
+                return Err("three diagnostics".into());
+            };
+
+            let ids = |answer: &Value| {
+                let mut ids: Vec<String> = answer
+                    .as_array()
+                    .expect("list")
+                    .iter()
+                    .map(|row| row["id"].as_str().expect("id").to_owned())
+                    .collect();
+                ids.sort();
+                ids
+            };
+            let mut own = vec![first.clone(), second.clone()];
+            own.sort();
+            for (label, token, expected) in [
+                ("first login", &first_login, own.clone()),
+                ("second login", &second_login, own.clone()),
+                ("other person", &other_person, vec![foreign.clone()]),
+                ("only reader", &only_reader, Vec::new()),
+            ] {
+                let named = format!("/diagnostics?wsid={TEST_WORKSPACE_ID}");
+                for path in ["/diagnostics", named.as_str()] {
+                    let (status, list) = call(token, path, None).await?;
+                    assert_eq!(status, StatusCode::OK, "{label} {path}: {list}");
+                    assert_eq!(ids(&list), expected, "{label} {path}");
+                }
+                let (status, problems) = call(token, "/diagnostics/problems", None).await?;
+                assert_eq!(status, StatusCode::OK, "{label}: {problems}");
+                let counts: Vec<_> = problems
+                    .as_array()
+                    .ok_or("problems")?
+                    .iter()
+                    .map(|group| group["count"].as_u64())
+                    .collect();
+                let expected_counts = if expected.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Some(expected.len() as u64)]
+                };
+                assert_eq!(
+                    counts, expected_counts,
+                    "{label}: only own rows are counted"
+                );
+            }
+            // The newer row of the other person does not take the only place.
+            let (_, newest) = call(&first_login, "/diagnostics?limit=1", None).await?;
+            assert_eq!(ids(&newest), [second.clone()]);
+
+            for token in [&first_login, &second_login] {
+                let (status, found) = call(token, &format!("/diagnostics/{first}"), None).await?;
+                assert_eq!(status, StatusCode::OK, "{found}");
+                assert_eq!(found["id"], first.as_str());
+            }
+            let missing = Uuid::now_v7().to_string();
+            let mut answers = Vec::new();
+            for id in [foreign, &old_id, &missing] {
+                answers.push(call(&first_login, &format!("/diagnostics/{id}"), None).await?);
+            }
+            assert_eq!(answers[0].0, StatusCode::NOT_FOUND);
+            assert_eq!(answers[0], answers[1], "a row without owner looks missing");
+            assert_eq!(answers[0], answers[2], "a foreign row looks missing");
+
+            // The recorder of the second workspace is granted, but holds nothing.
+            let other_workspace = format!("/diagnostics?wsid={OTHER_TEST_WORKSPACE_ID}");
+            let (status, list) = call(&first_login, &other_workspace, None).await?;
+            assert_eq!((status, ids(&list)), (StatusCode::OK, Vec::new()));
+
+            let ungranted = diagnostic_body("ungranted", Some(OTHER_TEST_WORKSPACE_ID));
+            let valid = diagnostic_body("ungranted", Some(TEST_WORKSPACE_ID));
+            let mut bad_job = diagnostic_body("bad job", Some(TEST_WORKSPACE_ID));
+            bad_job["job_id"] = json!("not-a-uuid");
+            let forbidden = StatusCode::FORBIDDEN;
+            let invalid = StatusCode::BAD_REQUEST;
+            for (label, token, path, body, expected) in [
+                (
+                    "foreign workspace, read",
+                    &other_person,
+                    other_workspace.as_str(),
+                    None,
+                    forbidden,
+                ),
+                (
+                    "foreign workspace, write",
+                    &other_person,
+                    "/diagnostics",
+                    Some(ungranted),
+                    forbidden,
+                ),
+                (
+                    "read right does not write",
+                    &only_reader,
+                    "/diagnostics",
+                    Some(valid.clone()),
+                    forbidden,
+                ),
+                (
+                    "no workspace, read",
+                    &first_login,
+                    "/without-host/diagnostics",
+                    None,
+                    forbidden,
+                ),
+                (
+                    "no workspace, write",
+                    &first_login,
+                    "/without-host/diagnostics",
+                    Some(diagnostic_body("nowhere", None)),
+                    forbidden,
+                ),
+                (
+                    "no login",
+                    &"0".repeat(64),
+                    "/diagnostics",
+                    Some(valid),
+                    forbidden,
+                ),
+                (
+                    "bad filter",
+                    &first_login,
+                    "/diagnostics?severity=none",
+                    None,
+                    invalid,
+                ),
+                (
+                    "bad job id",
+                    &first_login,
+                    "/diagnostics",
+                    Some(bad_job),
+                    invalid,
+                ),
+            ] {
+                let (status, answer) = call(token, path, body).await?;
+                assert_eq!(status, expected, "{label}: {answer}");
+            }
+            // The debug bundle of a job takes every diagnostic that names the job.
+            let mut jobs = Vec::new();
+            for workspace_id in [TEST_WORKSPACE_ID, OTHER_TEST_WORKSPACE_ID] {
+                let job = state
+                    .storage
+                    .create_ai_job(crate::storage::NewAiJob {
+                        trace_id: Uuid::now_v7(),
+                        job_kind: crate::storage::JobKind::ModelRun,
+                        protocol_id: "p1".to_owned(),
+                        profile_id: "profile1".to_owned(),
+                        capability_profile_id: "cap1".to_owned(),
+                        access_mode: crate::storage::AccessMode::AnalysisOnly,
+                        safety_mode: crate::storage::SafetyMode::Normal,
+                        entity_refs: vec![crate::storage::EntityRef {
+                            entity_id: workspace_id.to_owned(),
+                            entity_kind: "workspace".to_owned(),
+                        }],
+                        planned_operations: Vec::new(),
+                        status_reason: "queued".to_owned(),
+                        metrics: crate::storage::JobMetrics::zero(),
+                        job_inputs: None,
+                    })
+                    .await?;
+                jobs.push(job.job_id.to_string());
+            }
+            let unknown = Uuid::now_v7().to_string();
+            let with_job = |job_id: &str| {
+                let mut body = diagnostic_body("about a job", Some(TEST_WORKSPACE_ID));
+                body["job_id"] = json!(job_id);
+                body
+            };
+            let mut refusals = Vec::new();
+            for (token, job_id) in [
+                (&first_login, &unknown),
+                (&first_login, &jobs[1]),
+                (&other_person, &jobs[0]),
+            ] {
+                refusals.push(call(token, "/diagnostics", Some(with_job(job_id))).await?);
+            }
+            assert_eq!(refusals[0].0, forbidden, "{}", refusals[0].1);
+            assert_eq!(
+                refusals[0], refusals[1],
+                "a job of another workspace looks unknown"
+            );
+            assert_eq!(refusals[0], refusals[2], "an unreadable job looks unknown");
+
+            for actor in ["system", "agent"] {
+                let mut body = with_job(&jobs[0]);
+                body["actor"] = json!(actor);
+                assert_eq!(
+                    call(&first_login, "/diagnostics", Some(body)).await?,
+                    (forbidden, json!({ "error": "HSK-403-FR-ACTOR-SPOOF" })),
+                    "{actor}"
+                );
+            }
+            let mut own_job = with_job(&jobs[0]);
+            own_job["actor"] = json!("human");
+            let (status, answer) = call(&first_login, "/diagnostics", Some(own_job)).await?;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["job_id"], jobs[0].as_str());
+
+            let all = state
+                .diagnostics
+                .list_diagnostics(crate::diagnostics::DiagFilter::default())
+                .await?;
+            assert_eq!(all.len(), 5, "a refused request stores nothing");
+            // This one named neither a workspace nor an actor.
+            let events = state
+                .flight_recorder
+                .list_events(crate::flight_recorder::EventFilter::default())
+                .await?;
+            let event = events
+                .iter()
+                .find(|event| event.payload["diagnostic_id"] == second.as_str())
+                .ok_or("event of the second diagnostic")?;
+            assert_eq!(event.actor.to_string(), "human");
+            assert_eq!(event.wsids, [TEST_WORKSPACE_ID]);
+
+            // A failure of the store is answered without its cause.
+            state
+                .flight_recorder
+                .duckdb_connection()
+                .ok_or("recorder connection")?
+                .lock()
+                .map_err(|_| "recorder lock")?
+                .execute_batch("DROP TABLE diagnostic_owners;")?;
+            let failed = call(&first_login, "/diagnostics", None).await?;
+            assert_eq!(
+                failed,
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "error": "HSK-500-DIAGNOSTICS" })
+                )
+            );
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
+    /// A diagnostic of the backend belongs to the request that caused it, and only in the workspace
+    /// of that request. One of a request without a workspace belongs to its person in every
+    /// workspace. A file of an older version keeps its rows, without an owner.
+    #[tokio::test]
+    async fn diagnostic_belongs_to_the_request_that_recorded_it(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::diagnostics::{DiagFilter, DiagnosticsStore};
+        run_flight_recorder_test(|state| async move {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("recorder.duckdb");
+            {
+                let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
+                recorder
+                    .record_diagnostic(diagnostic("old", Some(TEST_WORKSPACE_ID)))
+                    .await?;
+                recorder
+                    .connection()
+                    .lock()
+                    .map_err(|_| "recorder lock")?
+                    .execute_batch("DROP TABLE diagnostic_owners;")?;
+            }
+            let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
+            let own = Uuid::now_v7().to_string();
+            let foreign = Uuid::now_v7().to_string();
+            let here = Some(TEST_WORKSPACE_ID);
+            for (title, session, authorized_for, workspace_id) in [
+                ("own", &own, here, here),
+                ("own without workspace", &own, here, None),
+                ("other workspace", &own, here, Some(OTHER_TEST_WORKSPACE_ID)),
+                ("own creation", &own, None, None),
+                ("unproven workspace", &own, None, here),
+                ("foreign", &foreign, here, here),
+                ("foreign creation", &foreign, None, None),
+            ] {
+                let mut scope = request_scope(session, TEST_WORKSPACE_ID);
+                scope.workspace_id = authorized_for.map(str::to_owned);
+                state
+                    .surreal
+                    .with_record_user_scope(
+                        scope,
+                        recorder.record_diagnostic(diagnostic(title, workspace_id)),
+                    )
+                    .await?;
+            }
+            let all = recorder.list_diagnostics(DiagFilter::default()).await?;
+            assert_eq!(all.len(), 8);
+            for (workspace_id, named, expected) in [
+                (
+                    TEST_WORKSPACE_ID,
+                    None,
+                    vec!["own", "own creation", "own without workspace"],
+                ),
+                (
+                    TEST_WORKSPACE_ID,
+                    here,
+                    vec!["own", "own creation", "own without workspace"],
+                ),
+                (OTHER_TEST_WORKSPACE_ID, None, vec!["own creation"]),
+                (OTHER_TEST_WORKSPACE_ID, here, Vec::new()),
+            ] {
+                let owner = crate::flight_recorder::duckdb::DiagnosticOwner {
+                    sessions: vec![own.clone()],
+                    workspace_id: workspace_id.to_owned(),
+                };
+                let mut read: Vec<_> = DuckDbFlightRecorder::own_diagnostics(
+                    &recorder.connection(),
+                    DiagFilter {
+                        wsid: named.map(str::to_owned),
+                        ..DiagFilter::default()
+                    },
+                    &owner,
+                )?
+                .into_iter()
+                .map(|diagnostic| diagnostic.title)
+                .collect();
+                read.sort();
+                assert_eq!(read, expected, "{workspace_id} {named:?}");
+            }
             Ok(())
         })
         .await

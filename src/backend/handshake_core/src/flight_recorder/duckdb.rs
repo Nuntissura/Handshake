@@ -139,6 +139,41 @@ fn request_owner(event: &FlightRecorderEvent) -> Option<(String, String)> {
     (authorized == *workspace_id || own_block).then(|| (scope.session_id, workspace_id.clone()))
 }
 
+/// The login session and workspace of the signed-in request that records `diagnostic` right now. A
+/// diagnostic that names another workspace than the one the request is authorized for has no owner.
+/// A request without any workspace, such as the creation of one, owns a diagnostic without one.
+fn diagnostic_owner(diagnostic: &Diagnostic) -> Option<(String, Option<String>)> {
+    let scope = crate::storage::surreal::current_record_user_scope()?;
+    if diagnostic.wsid.is_some() && diagnostic.wsid != scope.workspace_id {
+        return None;
+    }
+    Some((scope.session_id, scope.workspace_id))
+}
+
+/// Whose diagnostics are read: those recorded inside a request of one of `sessions` that was
+/// authorized for `workspace_id` or that had no workspace at all. Both must come from the authorized login of the reader.
+pub(crate) struct DiagnosticOwner {
+    pub(crate) sessions: Vec<String>,
+    pub(crate) workspace_id: String,
+}
+
+fn problem_groups(diagnostics: Vec<Diagnostic>, limit: Option<u32>) -> Vec<ProblemGroup> {
+    let mut grouped = aggregate_grouped(diagnostics);
+    if let Some(limit) = limit {
+        grouped.truncate(limit as usize);
+    }
+    grouped
+        .into_iter()
+        .map(|diag| ProblemGroup {
+            fingerprint: diag.fingerprint.clone(),
+            count: diag.count.unwrap_or(1),
+            first_seen: diag.first_seen.unwrap_or(diag.timestamp),
+            last_seen: diag.last_seen.unwrap_or(diag.timestamp),
+            sample: diag,
+        })
+        .collect()
+}
+
 /// Whether the payload itself carries a part of the author's scope.
 fn names_author(payload: &Value) -> bool {
     EVENT_SCOPE_FIELDS
@@ -401,6 +436,11 @@ impl DuckDbFlightRecorder {
             );
             CREATE INDEX IF NOT EXISTS idx_diag_fingerprint ON diagnostics(fingerprint);
             CREATE INDEX IF NOT EXISTS idx_diag_job_id ON diagnostics(job_id);
+            CREATE TABLE IF NOT EXISTS diagnostic_owners (
+                diagnostic_id UUID PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                workspace_id TEXT
+            );
         "#,
         )
         .map_err(|e| RecorderError::SinkError(e.to_string()))?;
@@ -476,6 +516,8 @@ impl DuckDbFlightRecorder {
             None => None,
         };
 
+        // The row and its owner are stored together or not at all.
+        let transaction = conn.unchecked_transaction().map_err(map_db_error)?;
         conn.execute(
             r#"
             INSERT INTO diagnostics (
@@ -513,8 +555,14 @@ impl DuckDbFlightRecorder {
             ],
         )
         .map_err(map_db_error)?;
-
-        Ok(())
+        if let Some((session_id, workspace_id)) = diagnostic_owner(diagnostic) {
+            conn.execute(
+                "INSERT INTO diagnostic_owners (diagnostic_id, session_id, workspace_id) VALUES (?, ?, ?)",
+                duckdb::params![diagnostic.id.to_string(), session_id, workspace_id],
+            )
+            .map_err(map_db_error)?;
+        }
+        transaction.commit().map_err(map_db_error)
     }
 
     fn query_diagnostics(&self, filter: DiagFilter) -> Result<Vec<Diagnostic>, StorageError> {
@@ -522,10 +570,77 @@ impl DuckDbFlightRecorder {
             .conn
             .lock()
             .map_err(|_| StorageError::Database("lock error".into()))?;
+        Self::select_diagnostics(&conn, filter, Vec::new(), Vec::new())
+    }
 
-        let mut conditions = Vec::new();
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+    /// The diagnostics of `owner` that match `filter`.
+    pub(crate) fn own_diagnostics(
+        conn: &Mutex<DuckDbConnection>,
+        filter: DiagFilter,
+        owner: &DiagnosticOwner,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
+        Self::select_own_diagnostics(conn, filter, owner, None)
+    }
 
+    /// The diagnostics of `owner` that match `filter`, grouped and counted without those of others.
+    pub(crate) fn own_problems(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: DiagFilter,
+        owner: &DiagnosticOwner,
+    ) -> Result<Vec<ProblemGroup>, StorageError> {
+        let limit = filter.limit.take();
+        let diagnostics = Self::select_own_diagnostics(conn, filter, owner, None)?;
+        Ok(problem_groups(diagnostics, limit))
+    }
+
+    /// The diagnostic `id`, if it exists and belongs to `owner`.
+    pub(crate) fn own_diagnostic(
+        conn: &Mutex<DuckDbConnection>,
+        id: Uuid,
+        owner: &DiagnosticOwner,
+    ) -> Result<Option<Diagnostic>, StorageError> {
+        let found = Self::select_own_diagnostics(conn, DiagFilter::default(), owner, Some(id))?;
+        Ok(found.into_iter().next())
+    }
+
+    fn select_own_diagnostics(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: DiagFilter,
+        owner: &DiagnosticOwner,
+        id: Option<Uuid>,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
+        if owner.sessions.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The owner binds the workspace. A diagnostic without one belongs to its person in every
+        // workspace, so the filter must not drop it when it names the workspace of `owner`.
+        filter.wsid.take_if(|named| *named == owner.workspace_id);
+        let mut conditions = vec![format!(
+            "id IN (SELECT o.diagnostic_id FROM diagnostic_owners AS o \
+             WHERE (o.workspace_id = ? OR o.workspace_id IS NULL) AND o.session_id IN ({}))",
+            vec!["?"; owner.sessions.len()].join(", ")
+        )];
+        let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(owner.workspace_id.clone())];
+        for session_id in &owner.sessions {
+            params.push(Box::new(session_id.clone()));
+        }
+        if let Some(id) = id {
+            conditions.push("id = ?".to_string());
+            params.push(Box::new(id.to_string()));
+        }
+        let conn = conn
+            .lock()
+            .map_err(|_| StorageError::Database("lock error".into()))?;
+        Self::select_diagnostics(&conn, filter, conditions, params)
+    }
+
+    /// The diagnostics that match `filter` and the given `conditions` with their `params`.
+    fn select_diagnostics(
+        conn: &DuckDbConnection,
+        filter: DiagFilter,
+        mut conditions: Vec<String>,
+        mut params: Vec<Box<dyn ToSql>>,
+    ) -> Result<Vec<Diagnostic>, StorageError> {
         if let Some(severity) = filter.severity {
             conditions.push("severity = ?".to_string());
             params.push(Box::new(severity.as_str().to_string()));
@@ -1782,23 +1897,7 @@ impl DiagnosticsStore for DuckDbFlightRecorder {
         let mut filter_all = filter.clone();
         filter_all.limit = None;
         let diagnostics = self.query_diagnostics(filter_all)?;
-        let mut grouped = aggregate_grouped(diagnostics);
-        if let Some(limit) = filter.limit {
-            grouped.truncate(limit as usize);
-        }
-
-        let problems = grouped
-            .into_iter()
-            .map(|diag| ProblemGroup {
-                fingerprint: diag.fingerprint.clone(),
-                count: diag.count.unwrap_or(1),
-                first_seen: diag.first_seen.unwrap_or(diag.timestamp),
-                last_seen: diag.last_seen.unwrap_or(diag.timestamp),
-                sample: diag,
-            })
-            .collect();
-
-        Ok(problems)
+        Ok(problem_groups(diagnostics, filter.limit))
     }
 
     async fn get_diagnostic(&self, id: Uuid) -> Result<Diagnostic, StorageError> {

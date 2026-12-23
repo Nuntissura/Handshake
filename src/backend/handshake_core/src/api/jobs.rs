@@ -304,6 +304,23 @@ fn job_workspace(job: &AiJob) -> Option<String> {
     workspaces.next().is_none().then_some(workspace)
 }
 
+/// Whether `job` belongs to `workspace_id`. As in the read rule of the job table, that is the one
+/// workspace it refers to, and without such a reference the one of its inputs.
+pub(crate) fn job_belongs_to_workspace(job: &AiJob, workspace_id: &str) -> bool {
+    let refers = job
+        .entity_refs
+        .iter()
+        .any(|entity| entity.entity_kind == "workspace");
+    if refers {
+        return job_workspace(job).as_deref() == Some(workspace_id);
+    }
+    job.job_inputs
+        .as_ref()
+        .and_then(|inputs| inputs.get("workspace_id").or_else(|| inputs.get("wsid")))
+        .and_then(|named| named.as_str())
+        == Some(workspace_id)
+}
+
 async fn job_artifact_publication_authority(
     state: &AppState,
     headers: &HeaderMap,
