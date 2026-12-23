@@ -56371,5 +56371,22 @@
       "provider_and_closed_storage_errors_are_redacted",
       "the existing 403 tests of model_runtime_registry_api_tests.rs"
     ]
+  },
+  "host_lead_20261223_commit_release_10_prepared": {
+    "recorded_at_utc": "2026-12-23T08:12:24.174075+00:00",
+    "state": "PREPARED, NOT RELEASED; needs commit release 9b first and the end of compile check 5",
+    "by": "af7b957f013b5deab",
+    "patches": 25,
+    "base_tree": "949ff4f9ad63d81c5fbd9d950b5239a52f27c296",
+    "end_tree": "de5a64e0ae0865ee9645dc833702a3b31aa66ce5",
+    "script": "r10v2commit.py d5016c865cd67dd1ff45893081018ec4735225fe699513b81fe8f6edffe241ba",
+    "input": "r10v2.json dc831244cab01ba4b05f60212cc71cc7fc264abbeb103a5513b7438c3b02a048",
+    "loose_objects": "new object files in c2 come from the replays of the host lead and of agents; HEAD, index and files are unchanged"
+  },
+  "host_lead_20261223_b91_no_loss": {
+    "recorded_at_utc": "2026-12-23T08:12:24.174075+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "judgement": "no loss: before 3fca9514 the client sent the audit without run_id and the route refused it, the old test was green only with a fake; since then the launch writes run and selection together",
+    "known_fault": "cloud, command line and subagent models cannot be chosen in the native chat pane, because the client sends no run_id; native client files are outside the paths, already recorded for MT-212, no patch 201"
   }
 }
