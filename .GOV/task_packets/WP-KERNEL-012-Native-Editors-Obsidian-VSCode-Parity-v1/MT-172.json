@@ -48200,5 +48200,40 @@
     "expected_last_line": "SAME 261 DIFFERENT 0",
     "rule": "No retry. A DIFFERENT line is a result and goes to the host lead and the author.",
     "replaces": "main-10.rs, never run"
+  },
+  "host_lead_20261223_commit_release_69b_64_83_79": {
+    "recorded_at_utc": "2026-12-23T04:06:44.603083+00:00",
+    "head_before": "80770c735967a115e08b874dace817dbaf377077",
+    "tree_before": "6e893e4c26f38c25308f042351a665254bc8de0e",
+    "steps_in_order": [
+      {
+        "patch": "r52/patches/69b-v4-tests-one-consent-for-several-cloud-lanes.patch",
+        "sha256": "c8d84d67e6d66382afe3a0ac9fd5a338c90ac9051b1752b06402704a1abbabfc",
+        "tree_after": "2eb9e33b2f1ae226cfad1fb1f194955aa60528f9"
+      },
+      {
+        "patch": "r52/patches/64-v2-manual-names-and-paths-that-exist.patch",
+        "sha256": "17d887c4ddf9ad8d30053e2723466bbcc831d7bffacd4223a08d3d7ba25f18c4",
+        "tree_after": "b4e69069ba7d68f28570ece28fe7abcca9445b61"
+      },
+      {
+        "patch": "r52/patches/83-routing-success-tests.patch",
+        "sha256": "fabcb3bfbb565a82fe03819b941247bc52941ec31dcd6615aa520efc5ae2206b",
+        "tree_after": "ecc37e71d5814fd8a87c450fb0900a5e3e3ab82b"
+      },
+      {
+        "patch": "r52/patches/79-crdt-persistence-tests-mounted.patch",
+        "sha256": "ecfdb7b05db73a20857ad7b99210e708153aafba8dd413c6c2e93f18e5374ef7",
+        "tree_after": "93ee1400637c27c88db357d498109f543f55c1ea"
+      }
+    ],
+    "reviews": {
+      "69b-v4": "v2 GO by af19d449 and a6b0cac3, v3 GO by af19d449 with one comment to correct; v4 holds only that comment, compared by the host lead",
+      "64-v2": "GO by a7712e22",
+      "83": "GO by a7712e22",
+      "79": "GO by a7712e22"
+    },
+    "by": "af7b957f013b5deab in r52/c2, one local commit each, no push",
+    "proof": "source reading only, not compiled or run"
   }
 }
