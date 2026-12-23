@@ -58645,5 +58645,39 @@
     "222a": "accepted by both; 222a-v2 (same assertions, fewer catalog reads) replaces it and needs one short look by each",
     "221_and_the_shutdown_rule": "intended: a cancel that failed counts as unsettled for the shutdown, and as without effect for the release of the authority lock, because the engine was never asked to commit",
     "221_not_tested": "a real client that leaves during a validator designation, followed by a role operation; named limit"
+  },
+  "host_lead_20261223_release_12": {
+    "recorded_at_utc": "2026-12-23T09:18:35.419445+00:00",
+    "decision": "RELEASED for commit in r52/c2 only; no push, no build, no run",
+    "parent": "eadce5deea2798ed06eb6bd842eb82bea0e39f66",
+    "parent_tree": "df5b979af213872d0011ecfd5b9cca2c91f911ea",
+    "patches_in_order": [
+      "208-v2",
+      "210-v2",
+      "211",
+      "211b-v2",
+      "212",
+      "197c-v2",
+      "215",
+      "216",
+      "184c-v3",
+      "217",
+      "191c-v3",
+      "219-v2",
+      "223",
+      "218",
+      "213-v2",
+      "207-v3"
+    ],
+    "list_sha256": "8a0bcda0fe248563ca1b3d7e7056ee432d525b69834645a741b5574becbe12ff",
+    "script_sha256": "5493bb06267699a1297fdaa405477b9ee32f98bf52440eb831b07ec6abbec655",
+    "end_tree": "fde16c1cceb9bc0dccc997c0a67e915773ee4efe",
+    "author_of_the_commits": "af7b957f013b5deab",
+    "checked_by_host_lead": [
+      "every patch hash, message hash and tree replayed with a script of my own",
+      "restore to revision 171 EQUAL",
+      "2151 function calls, 0 wrong"
+    ],
+    "runtime": "nothing compiled or run"
   }
 }
