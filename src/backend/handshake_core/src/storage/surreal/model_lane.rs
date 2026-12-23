@@ -1323,6 +1323,124 @@ pub(crate) struct SurrealModelLaneScopedAuthorityReceipt {
     pub workspace_id: String,
 }
 
+#[cfg(any(feature = "test-utils", feature = "surreal-test-support"))]
+#[derive(SurrealValue)]
+struct LedgerReceiptRow {
+    event_id: String,
+    event_sequence: i64,
+    event_version: String,
+    kernel_task_run_id: String,
+    session_run_id: String,
+    aggregate_type: String,
+    aggregate_id: String,
+    idempotency_key: String,
+    event_type: String,
+    actor_kind: String,
+    actor_id: String,
+    causation_id: Option<String>,
+    correlation_id: Option<String>,
+    payload_hash: String,
+    source_component: String,
+    payload: Value,
+    created_at: surrealdb::types::Datetime,
+}
+
+#[cfg(any(feature = "test-utils", feature = "surreal-test-support"))]
+impl SurrealStorage {
+    /// The EventLedger receipts of one aggregate as the signed-in account may read them.
+    ///
+    /// `KernelEvent` has no event type and no actor kind for the rows of the model lanes, so
+    /// `list_account_kernel_events_for_aggregate` refuses them. This reader signs in and selects in
+    /// the same way and gives the type and the actor as they are stored.
+    pub async fn test_account_ledger_receipts(
+        &self,
+        token: &str,
+        channel_hash: &str,
+        aggregate_type: &str,
+        aggregate_id: &str,
+    ) -> Result<Vec<crate::swarm_orchestration::model_lane::ModelLaneLedgerReceipt>, SurrealStorageError> {
+        use super::resource_authority::{SigninParams, AUTHORITY_ACCESS_METHOD};
+        use sha2::{Digest, Sha256};
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
+        let channel_binding_hash = Some(channel_hash.to_owned());
+        let aggregate_type = aggregate_type.to_owned();
+        let aggregate_id = aggregate_id.to_owned();
+        let operation_bindings = super::original_operation_bindings(
+            surrealdb::types::Value::Object(surrealdb::types::Object::new()),
+        );
+        let rows: Vec<LedgerReceiptRow> = self
+            .with_lease(move |client| {
+                Box::pin(async move {
+                    let account = client.clone();
+                    account.use_ns(namespace.clone()).use_db(database.clone()).await?;
+                    account
+                        .signin(surrealdb::opt::auth::Record {
+                            namespace,
+                            database,
+                            access: AUTHORITY_ACCESS_METHOD.to_owned(),
+                            params: SigninParams { token_hash, channel_binding_hash },
+                        })
+                        .await?;
+                    let mut result = account
+                        .query(
+                            "SELECT event_id, event_sequence, event_version, kernel_task_run_id, session_run_id, \
+                             aggregate_type, aggregate_id, idempotency_key, event_type, actor_kind, actor_id, \
+                             causation_id, correlation_id, payload_hash, source_component, payload, created_at \
+                             FROM kernel_event_ledger WHERE aggregate_type = $aggregate_type \
+                             AND aggregate_id = $aggregate_id ORDER BY event_sequence ASC;",
+                        )
+                        .bind(("aggregate_type", aggregate_type))
+                        .bind(("aggregate_id", aggregate_id))
+                        .bind(operation_bindings)
+                        .await?
+                        .check()?;
+                    Ok(result.take(0)?)
+                })
+            })
+            .await?;
+        rows.into_iter().map(ledger_receipt).collect()
+    }
+}
+
+/// A model lane stores its event as text in the payload, and the hash of the row covers that text.
+#[cfg(any(feature = "test-utils", feature = "surreal-test-support"))]
+fn ledger_receipt(
+    row: LedgerReceiptRow,
+) -> Result<crate::swarm_orchestration::model_lane::ModelLaneLedgerReceipt, SurrealStorageError> {
+    let payload = match row.payload.get("event_payload_json").and_then(Value::as_str) {
+        Some(event) => serde_json::from_str(event).map_err(|_| SurrealStorageError::InvalidModelLaneRecord {
+            reason: "the event text of a ledger receipt is not JSON",
+        })?,
+        None if row.source_component == "model_lane" => {
+            return Err(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "a ledger receipt of a model lane has no event text",
+            });
+        }
+        None => row.payload.clone(),
+    };
+    Ok(crate::swarm_orchestration::model_lane::ModelLaneLedgerReceipt {
+        event_id: row.event_id,
+        event_sequence: row.event_sequence,
+        event_version: row.event_version,
+        kernel_task_run_id: row.kernel_task_run_id,
+        session_run_id: row.session_run_id,
+        aggregate_type: row.aggregate_type,
+        aggregate_id: row.aggregate_id,
+        idempotency_key: row.idempotency_key,
+        event_type: row.event_type,
+        actor_kind: row.actor_kind,
+        actor_id: row.actor_id,
+        causation_id: row.causation_id,
+        correlation_id: row.correlation_id,
+        payload_hash: row.payload_hash,
+        source_component: row.source_component,
+        payload,
+        stored_payload: row.payload,
+        created_at: row.created_at.into_inner(),
+    })
+}
 
 #[derive(Debug, SurrealValue)]
 struct RoleEvidenceLookupBindings {

@@ -888,6 +888,31 @@ impl Deref for ModelLaneSelectionAuditRecord {
     }
 }
 
+/// One EventLedger row of an account, with every field of a `KernelEvent` and the stored type and actor.
+#[cfg(any(feature = "test-utils", feature = "surreal-test-support"))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ModelLaneLedgerReceipt {
+    pub event_id: String,
+    pub event_sequence: i64,
+    pub event_version: String,
+    pub kernel_task_run_id: String,
+    pub session_run_id: String,
+    pub aggregate_type: String,
+    pub aggregate_id: String,
+    pub idempotency_key: String,
+    pub event_type: String,
+    pub actor_kind: String,
+    pub actor_id: String,
+    pub causation_id: Option<String>,
+    pub correlation_id: Option<String>,
+    pub payload_hash: String,
+    pub source_component: String,
+    /// The event itself. A model lane stores it as text inside `stored_payload`.
+    pub payload: Value,
+    pub stored_payload: Value,
+    pub created_at: DateTime<Utc>,
+}
+
 #[cfg(feature = "surreal-test-support")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelLaneScopedAuthorityReceipt {
@@ -6325,7 +6350,7 @@ impl ModelLaneStore {
 
     #[cfg(feature = "test-utils")]
     pub async fn test_promotion_receipts(&self, run_id: &str, aggregate_type: &str, aggregate_id: &str)
-        -> ModelLaneResult<Vec<crate::kernel::KernelEvent>> {
+        -> ModelLaneResult<Vec<ModelLaneLedgerReceipt>> {
         require_token("run_id", run_id)?; require_token("aggregate_id", aggregate_id)?;
         if !matches!(aggregate_type, "promotion_decision" | "role_evidence_consumption") {
             return Err(ModelLaneError::InvalidInput("promotion receipt aggregate kind differs".into()));
@@ -6336,7 +6361,7 @@ impl ModelLaneStore {
         let kind = aggregate_type.to_owned(); let aggregate = aggregate_id.to_owned();
         self.with_routing_read_operation("fs.read", crate::storage::surreal::ContextCoordinationPurpose::PromotionDecisionRead,
             selected_run, String::new(), move || async move {
-                Ok(storage.list_account_kernel_events_for_aggregate(&caller.session_token,
+                Ok(storage.test_account_ledger_receipts(&caller.session_token,
                     caller.channel_binding_hash.as_deref().ok_or(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired)?,
                     &kind, &aggregate).await?)
             }).await

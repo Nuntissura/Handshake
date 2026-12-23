@@ -316,13 +316,13 @@ impl DiagnosticsFixture {
         }, exact).await.expect("actual public-created document grants authorize original Update")
     }
 
-    async fn account_events(&self, aggregate_type: &str, aggregate_id: &str) -> Vec<handshake_core::kernel::KernelEvent> {
+    async fn account_events(&self, aggregate_type: &str, aggregate_id: &str) -> Vec<handshake_core::swarm_orchestration::model_lane::ModelLaneLedgerReceipt> {
         let operation = self.authorized_operation(ResourceAction::Read, "fs.read").await;
         let session = &self.authenticated.as_ref().expect("genuine account EventLedger reader").session_token;
         let channel = &self.native_channel.as_ref().expect("original native channel").token;
         let channel_hash = hex::encode(Sha256::digest(channel.as_bytes()));
         operation.run_source_read_with_configured_registry(self.capabilities.clone(), async {
-            self.isolated.storage().list_account_kernel_events_for_aggregate(
+            self.isolated.storage().test_account_ledger_receipts(
                 session, &channel_hash, aggregate_type, aggregate_id,
             ).await.map_err(|error| ModelLaneError::IntegrityViolation(error.to_string()))
         }).await.expect("independent authenticated canonical source EventLedger readback")
@@ -1759,7 +1759,7 @@ mod routing_conservation {
 
     async fn promotion_receipts(
         fixture: &DiagnosticsFixture, run_id: &str, kind: &str, id: &str,
-    ) -> Vec<handshake_core::kernel::KernelEvent> {
+    ) -> Vec<handshake_core::swarm_orchestration::model_lane::ModelLaneLedgerReceipt> {
         let read = fixture.authorized_operation(ResourceAction::Read, "fs.read").await;
         let store = fixture.model_lane_store();
         read.run_with_configured_registry(fixture.capabilities.clone(),
