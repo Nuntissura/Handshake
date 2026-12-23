@@ -53068,5 +53068,40 @@
       "143c writes two keychain entries of its own store and removes them"
     ],
     "140d": "other worktrees wait during the proof; the same lock was held over boot, snapshot and kill at 98efa4d0; the probe ends after 15 s by default"
+  },
+  "host_lead_20261223_reviews_forty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T06:53:33.387923+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "ACCEPT": [
+        "143b-v2",
+        "147c",
+        "143c (one comment)"
+      ],
+      "with_conditions": {
+        "143a": "row 8 loses the reason of a red run, 143a-v2",
+        "152": "the event half closes its bridge, late end events are refused, 152-v2 flushes without closing"
+      }
+    },
+    "a7712e22ec5e7484e": {
+      "GO": [
+        "143b-v2",
+        "143c"
+      ]
+    },
+    "both_reviewers_have_accepted": [
+      "143b-v2",
+      "147c"
+    ],
+    "permit_rule": "a deadline after a proven permit write and before the transaction begins counts as settled; judged and confirmed by af19d44964f4edc04",
+    "received": {
+      "140b-v2": "b61c7fc2e0ae52cf281295d582c573985deae7d5326aa4f3bc6452d534cad76a",
+      "151": "54e9e9ca46dfc8f7986c9f94d32352d8ae259fa58c10e29e407430505552a0c7",
+      "receipt-content-table.tsv": "81e01e0098fa57ad687765bc13f966a65cf1bd2227749e2080f1d2135689a5d9"
+    },
+    "limits": [
+      "a permit CREATE that the engine clearly refuses stays unsettled",
+      "a failed begin is unsettled in 143b and settled in 143a, both safe"
+    ]
   }
 }
