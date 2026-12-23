@@ -50686,5 +50686,97 @@
     "author": "a672583dc5aa3fd19",
     "point_1": "the failstate code of a run or message is shown again as at 98efa4d0; searching for it was not possible there and is not added",
     "point_4": "no change. EXCEPTION REQUESTED for the final validator, by name: a promotion with only one of the two references is denied, 98efa4d0 denied only when both were missing; and a caller without evidence is refused without a stored denial, because storing it would need a write right for callers without evidence. A present test demands that such a refusal leaves no row. Who decided the stricter rule was not found; the Master Spec asks for the operator review of every promotion at 04-llm-infrastructure.md 2418."
+  },
+  "host_lead_20261223_probe_11c_result": {
+    "recorded_at_utc": "2026-12-23T05:30:39.684922+00:00",
+    "run_by": "a668e1b86ce6575e9",
+    "log": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-11c/run.log",
+    "log_sha256": "d95acc87a4943752e9fdcce8aca053124372ab88242dc99b33e0b0bf288a70bc",
+    "receipt_sha256": "dea63e24c22abc61d8a956179260e841b92c6f355adcea1424fc180224ddff20",
+    "read_by_host_lead": "last line and hashes: SAME 195, DIFFERENT 0, PROVES NOTHING 0, no part without a result",
+    "judgement": "the condition of patches 86, 110 and 86c is met",
+    "limits": "in-memory engine, no product proof; 86c and 92-v2 were not in it. Call levels left: end of a lane 5, close of a session 12 after the repair, 19 before."
+  },
+  "host_lead_20261223_commit_release_1": {
+    "recorded_at_utc": "2026-12-23T05:30:39.684922+00:00",
+    "by": "af7b957f013b5deab",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "from_head": "daa3a90297b7d6b43418463a770c45e04157576b",
+    "from_tree": "728441cb6bb785c5bc80b3b91dbb7fd25d7a0169",
+    "patches_in_order": [
+      "86-draft-3",
+      "110",
+      "86c",
+      "86b-v2",
+      "95",
+      "88-v6",
+      "61c-part-2-v4",
+      "85-v2-genie",
+      "90-v2",
+      "99",
+      "100",
+      "96",
+      "89",
+      "94",
+      "91-v4",
+      "105",
+      "97",
+      "103",
+      "90b-v2",
+      "104",
+      "102",
+      "93-v2",
+      "111-v3",
+      "106",
+      "109",
+      "78b",
+      "108",
+      "92-v2",
+      "92b",
+      "115a",
+      "117"
+    ],
+    "expected_last_tree": "699dd49eb855e17e937612c169eb917b84373252",
+    "rule": "one commit for each patch, hash of the file compared with its record before, no push; stop at the first difference. No build of a head between 88-v6 and 102, or of a head with 106 and without 112."
+  },
+  "host_lead_20261223_review_of_114_a": {
+    "recorded_at_utc": "2026-12-23T05:30:39.684922+00:00",
+    "verdict": "GO a2539380c15b9591e by reading; af19d44964f4edc04 still open",
+    "small_addition": "a repeat with a decomposed character, one test, goes into 122",
+    "limit": "the test with two requests at once has no barrier and does not prove an overlap"
+  },
+  "host_lead_20261223_slice_s9_decided": {
+    "recorded_at_utc": "2026-12-23T05:30:39.684922+00:00",
+    "corrected": "MT-008 in the contract is the one of WP-KERNEL-001, and MT-172 names the work itself; no other owner",
+    "patch_129": "a672583dc5aa3fd19, after 123: both update functions of kernel_queue_store.rs compare the claim that the caller got, claimed_by and attempt_count, inside the UPDATE. All four product files are in both path lists. No product path reaches it today, only tests.",
+    "second_half": "also in 129, on top of 121-v2: an empty thread that an interrupted operator request left behind is used again instead of a second one",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_list_n1_to_n19_missing": {
+    "recorded_at_utc": "2026-12-23T05:30:39.684922+00:00",
+    "fact": "the list stood in pt001-reconciliation-20261125/dispositions.json, which is not on this disk and not in Git",
+    "known": [
+      "N1 returned in 6f67873b",
+      "N10 judged no loss",
+      "N12 with S6",
+      "N15 done in 6c57af62"
+    ],
+    "unknown": [
+      "N2",
+      "N3",
+      "N4",
+      "N6",
+      "N7",
+      "N8",
+      "N9",
+      "N11",
+      "N13",
+      "N14",
+      "N19"
+    ],
+    "handling": "the comparison of every owned file with 98efa4d0 takes its place; that the list itself is missing goes to the final validator and to the Operator by name"
   }
 }
