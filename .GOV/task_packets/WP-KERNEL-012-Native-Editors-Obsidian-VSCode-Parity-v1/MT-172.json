@@ -57053,5 +57053,19 @@
     "af19d44964f4edc04": "ACCEPT, source reading only",
     "open": "a7712e22ec5e7484e for the difference",
     "limit": "a block that is removed and made again with the same id and text in one login makes a repeated search fail; for views not reachable today because the old knowledge entity stays; whoever lifts that, also 209, must solve this too"
+  },
+  "host_lead_20261223_earlier_login_question_corrected": {
+    "recorded_at_utc": "2026-12-23T08:28:40.318971+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/earlier-login-recovery-sheet.md",
+    "sha256": "76415a03a287149ecf288359e544d1f1c40ba8628d7b71e5eb92659dceff6627",
+    "facts": [
+      "no product action creates a queued kernel session, its events or its checkpoints, at no compared revision",
+      "nothing picks up a session that recovery has set to RETRY_SCHEDULED",
+      "against 98efa4d0 nothing is lost, against 00caecea the code chose sessions by state only"
+    ],
+    "judgement": "by the letter of rule 1 the difference against 00caecea still counts; the host lead does not waive it; EXCEPTION REQUESTED by name, to be accepted by the final validator, with the limit as worded in the sheet",
+    "question_to_the_operator": "the earlier question about finishing work of an earlier sign-in is replaced by two: may a new sign-in of the same person in the same workspace close what the earlier one left once its program is proven dead (recommended yes); may it carry on a stopped run of several models (recommended no)",
+    "consequence": "a yes for lanes or routing changes packet unit WP012-P2-AUTH-R2-011, which denies a new session the old tuple"
   }
 }
