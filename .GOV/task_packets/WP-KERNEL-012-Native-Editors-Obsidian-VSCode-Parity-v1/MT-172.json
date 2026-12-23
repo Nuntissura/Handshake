@@ -58537,5 +58537,38 @@
     "exception": "the tests of this lock may stand as a module in resource_authority.rs, one small test in validator_sessions.rs",
     "changed_behaviour": "a validator designation whose request has gone is carried to its end, bounded by its original deadline",
     "order_221b": "WorkspaceArtifactPublication keeps entry and lock when its one recheck does not settle it or when it failed before the transaction began; a product path reaches it (api/jobs.rs, capability registry extraction); same rules as 221, a patch of its own, same reviewers"
+  },
+  "host_lead_20261223_writes_at_the_same_moment": {
+    "recorded_at_utc": "2026-12-23T09:15:26.764536+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "lane_write_beside_logout": "a write that signed in just before the logout can commit just after it; no access after the logout; the row can be dated later than the logout; no lock orders the two; limit, new because 98efa4d0 had no stored login",
+    "search_beside_workspace_delete": "if both overlap, trace, result set and results (with the search text) can outlive the workspace; the same writer and the same missing order at 98efa4d0 (checked by host lead: persist_search exists there); limit, UNASSIGNED; an order by the anchor row needs a right that a search does not have",
+    "jobs_and_artifacts": "ordered by the authority lock",
+    "unverified": "that RocksDB lets only one process open a folder was not read in its source",
+    "probe_16": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-16-overlap/main-16.rs",
+      "sha256": "3dbb555dd110e9b41ea6bee0fc5c0ff26a3d6a55bcaf16bab4ca076e1b9bc590",
+      "state": "NOT released: the sign-in passes a variable named token, which surrealdb 3.2.0 protects; a new version with another name is ordered"
+    }
+  },
+  "host_lead_20261223_reviews_hundred_fourteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:15:26.764536+00:00",
+    "basis": "source reading only",
+    "213-v2": {
+      "af19d44964f4edc04": "ACCEPT",
+      "a7712e22ec5e7484e": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "213-v2"
+    ]
+  },
+  "host_lead_20261223_delete_guards_in_the_schema": {
+    "recorded_at_utc": "2026-12-23T09:15:26.764536+00:00",
+    "by": "a2539380c15b9591e, source reading only",
+    "result": "only fn::mt120_document_delete has to change in this round; folder, member, view, board, placement, edge and wiki are not blocked by new rows",
+    "not_checked": [
+      "DELETE /canvases/:id",
+      "DELETE /documents/:id"
+    ]
   }
 }
