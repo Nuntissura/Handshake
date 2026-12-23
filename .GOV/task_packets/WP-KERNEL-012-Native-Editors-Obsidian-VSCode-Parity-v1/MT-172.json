@@ -59972,5 +59972,31 @@
     "sha256": "cc37f9f4d598f29380cff135bdf22449c7b6b8f69e35848c6e68e6ef155d84bf",
     "state": "in review by a7712e22ec5e7484e; DRAFT-6 follows after 239",
     "first_workspace_after_confirmation": "cannot be deleted once an administrator for invitations is confirmed; already requested as an exception by name with 218; told to the Operator on 2026-12-23"
+  },
+  "host_lead_20261223_decision_238": {
+    "recorded_at_utc": "2026-12-23T10:16:15.422082+00:00",
+    "design_by": "a3a61f433a76b1283",
+    "confirmed": "POST /workspaces answers an enrolled Member 403 HSK-403-PROTECTED-RESOURCE; a second blocker stands behind it: the scope of the Member is never active before record_run",
+    "decision": "the test sets up the workspace scope of the really enrolled and logged-in Member with register_workspace_resource and grant_resource, activates it through the navigation route, and keeps the POST as an exact 403 check; the assertions of observe_member_state, navigation_case and append_case stay word for word",
+    "changed_expectation_named_openly": "the set-up step of fb5624af expected the POST to succeed; it now expects the refusal the product has given since 456dc63a; goes to the Operator list and to the final validator by name",
+    "artificial_rows": [
+      "one protected_resources row of kind workspace owned by the Member",
+      "one resource_grants row on it"
+    ],
+    "not_proven_by_it": "that a Member can get a workspace",
+    "rejected": {
+      "a": "the invited workspace belongs to the Owner and can never pass for a Member without a looser rule",
+      "b": "no other product route",
+      "d": "an Owner without the first-owner link is never written by the product and is no enrolled Member"
+    },
+    "question_for_the_operator_not_blocking": "should an invited member be able to have or share a workspace; today a member can sign in but has nothing to work in",
+    "files": [
+      "tests/model_lane_promotion_surreal_tests.rs"
+    ],
+    "reviewers": [
+      "a37e1919321a7c901",
+      "a7712e22ec5e7484e"
+    ],
+    "release": "17, after 236"
   }
 }
