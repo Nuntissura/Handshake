@@ -51580,5 +51580,14 @@
     "decision": "no loss: the refusal of a local model without an engine profile is demanded by DEX-EP-010, 013 and 014 and by the Operator's binding of 2026-10-23 (packet.json#/operator_engine_profiles_binding_20261023), whose purpose is exactly this refusal",
     "open_condition": "no profile can describe a model that runs on the engines llama_cpp or candle inside Handshake, so such a model can no longer be used in chat. The list of engines belongs to the profile module of MT-195 and MT-196. Shown to the Operator in the final list and to the final validator.",
     "manual": "HANDSHAKE_GENIEX_CONFIG_PATH, the only way to register a GenieX model, is named in no manual; goes into patch 138"
+  },
+  "host_lead_20261223_reviews_twenty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T06:02:11.706966+00:00",
+    "basis": "source reading only",
+    "132": "ACCEPT af19d44964f4edc04 for 7a096f37c95c2bc780bba851e890c5e38bcf896616b2ca7c958a801594f6c25a: only the owner of the first setup with an own living login gets the further creation, the first claim keeps every check; a7712e22ec5e7484e open",
+    "128-v2": "GO a2539380c15b9591e; a6b0cac3c7533c6be open",
+    "130": "GO a2539380c15b9591e with one test to change; a7712e22ec5e7484e open",
+    "decision_130": "an event set aside for good stays stored and is reported in the log with its id and reason at each shutdown, but it does not make the shutdown fail; otherwise one such row would fail every shutdown for ever. Events that can still be delivered and are not delivered make it fail as before.",
+    "markdown_import_event": "the check of its type refuses it, at 98efa4d0 too, so it was never stored: open condition, no loss"
   }
 }
