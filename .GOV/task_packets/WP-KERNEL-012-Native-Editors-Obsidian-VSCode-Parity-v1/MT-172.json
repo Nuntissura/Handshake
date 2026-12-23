@@ -52617,5 +52617,29 @@
       "145: the manual tests prove the text, not the behaviour; about 13 failure codes stand only in the manual, as at 98efa4d0",
       "145: repeat the term check on the tree with 138 and 138b"
     ]
+  },
+  "host_lead_20261223_patches_140c_v2_and_153": {
+    "recorded_at_utc": "2026-12-23T06:38:46.611219+00:00",
+    "author": "a3a61f433a76b1283",
+    "basis": "written, not compiled, not run",
+    "140c-v2": {
+      "sha256": "72e1ac4a3df23dbd382a05c0814bed620a4d1f28055eea4a03f930263e450970",
+      "replaces": "140c",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a7712e22ec5e7484e"
+      ],
+      "limit": "a model that is already active cannot be confirmed as the lasting choice; the person must switch away and back"
+    },
+    "153": {
+      "sha256": "a956189329e8fbfa0b569d5b32d058311062b92dcae308658d183170b2838114",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a6b0cac3c7533c6be"
+      ],
+      "schema": "unchanged",
+      "limit": "the text says earlier login also for a parallel or newer one"
+    },
+    "138c_ordered": "manual only: sentences that the patches since 138b made untrue, by a3a61f433a76b1283; reviewers a37e1919321a7c901 and a7712e22ec5e7484e"
   }
 }
