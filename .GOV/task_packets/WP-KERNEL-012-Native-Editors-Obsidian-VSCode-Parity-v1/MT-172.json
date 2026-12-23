@@ -50387,5 +50387,26 @@
     "legacy_model_manual": "stays 503 before activation, because its compatibility receipt cannot be given honestly; its answer points to the quickstart. Limit against 98efa4d0.",
     "sign_in": "a short section on setup and login goes into the manual, without example credentials",
     "test_function": "the small function for the answer without a workspace is accepted, the product calls the same one"
+  },
+  "host_lead_20261223_stores_of_98efa4d0": {
+    "recorded_at_utc": "2026-12-23T05:21:46.212271+00:00",
+    "found_by": "a7712e22ec5e7484e, by reading, no store was opened",
+    "finding": "A store made by 98efa4d0 has a schema that the present code does not know; by reading it is refused with HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE.",
+    "checked_by_host_lead": "98efa4d0 is a checkpoint of 2026-09-06 on feat/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 and is not contained in origin/main",
+    "decision": "No repair in MT-172: AC1 reconciles source paths, and only an unreleased development state could have made such a store. It is refused with a clear error. Named limit for the final validator and for the final list to the Operator.",
+    "unverified": "whether such a store exists on a machine"
+  },
+  "host_lead_20261223_public_yjs_push_checks": {
+    "recorded_at_utc": "2026-12-23T05:21:46.212271+00:00",
+    "found_by": "a2539380c15b9591e, by reading",
+    "finding": "Commit c58e2363 of 2026-09-02 removed three refusals of the public push route: bytes that are no Yjs update, an update of another writer under the own name, and a state vector after the update that the server did not derive. They are missing at 98efa4d0 and before 34fb6f34 too.",
+    "decision": "Not caused by MT-172. Adds detail to the whole-WP condition on unchecked bytes of the CRDT push, proposed owner WP-1 MT-009. The path of the model lanes still decodes the bytes and derives the vector.",
+    "note": "knowledge_crdt_proof_tests.rs pushes plain text bytes and would have to change with the repair"
+  },
+  "host_lead_20261223_vm_reclaim_required": {
+    "recorded_at_utc": "2026-12-23T05:21:46.212271+00:00",
+    "found_by": "a7712e22ec5e7484e",
+    "finding": "Without 90-v2 the clean-up at start ends virtual machines of a second Handshake process that shares the work folder; 98efa4d0 spared them.",
+    "decision": "90-v2, 90b-v2 and 100 stay required"
   }
 }
