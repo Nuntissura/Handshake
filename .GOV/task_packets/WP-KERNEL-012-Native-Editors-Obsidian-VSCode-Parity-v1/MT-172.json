@@ -64598,5 +64598,47 @@
   "host_lead_20261223_form_of_the_import_row_confirmed": {
     "recorded_at_utc": "2026-12-23T13:55:19.989018+00:00",
     "by": "a2539380c15b9591e: record_id and kind as text, observed_at_unix_ms as a whole number; one of its import tests asserts the three fields; the code is not delivered yet"
+  },
+  "host_lead_20261223_code_reviews_a6addd": {
+    "recorded_at_utc": "2026-12-23T13:55:38.300171+00:00",
+    "by": "a6addd25ecae27ab8, by reading; nothing compiled or run",
+    "ACCEPT": [
+      "101-b-v2 with 101-e-schema, 101-e2 and 101-e3, together; with the rights review both sides accepted, 101-e3 rights open",
+      "A2b-c1 2f18b346: both sides accepted",
+      "A3 fecafa93: both sides accepted"
+    ],
+    "corrects": "host_lead_20261223_rights_e2_n12_a3 named a6b0cac3c7533c6be for A3; that agent read neither A3 nor N12 to the end; the code review of A3 is this one",
+    "open": "the double fields of model_lane_authority, a3a61f433a76b1283"
+  },
+  "host_lead_20261223_core_check_7_second_list": {
+    "recorded_at_utc": "2026-12-23T13:55:38.300171+00:00",
+    "list": "r52/closeout-work/core-check-7-patches.txt 273ffcb83e42f96f0da57ea2ad540acab07f14aeabcfacef9c3db5fcff8d9c47, 45 patches",
+    "end_tree": "8e2ed9a110476c2c894d7ec85679928ab58e0c40",
+    "takes_the_place_of": "2599e4c9",
+    "state": "NOT released"
+  },
+  "host_lead_20261223_patch_260b_path_corrected": {
+    "recorded_at_utc": "2026-12-23T13:55:38.300171+00:00",
+    "corrects": "host_lead_20261223_patch_260b",
+    "path": "src/frontend/handshake_native_composition_tests/tests/test_swarm_lane_diagnostics_argus.rs",
+    "found_by": "a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_watcher_part_h1": {
+    "recorded_at_utc": "2026-12-23T13:55:38.300171+00:00",
+    "patch": "r52/patches/101-h1-the-app-connects-its-crash-watcher.patch fffc0f17ccc062dcefbc207c3f7e8921ee14ff6bb83b99699c81bc2a2620f646",
+    "by": "a37e1919321a7c901",
+    "on_8e2ed9a1_gives": "DOES_NOT_APPLY",
+    "content": "after sign-in and after the choice of a workspace the app asks for its watcher once; one request at a time",
+    "only_together_with": [
+      "c",
+      "d2",
+      "h2"
+    ],
+    "six_sentences_of_the_watcher_line": "decided by the host lead with the reviewer of the texts, not put to the Operator",
+    "reviews_open": [
+      "code",
+      "rights"
+    ],
+    "state": "not compiled, not run"
   }
 }
