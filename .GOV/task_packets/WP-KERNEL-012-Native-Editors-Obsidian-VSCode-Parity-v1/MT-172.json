@@ -61858,5 +61858,41 @@
     "recorded_at_utc": "2026-12-23T12:14:29.269016+00:00",
     "decision": "release 19 ends with 248: 251, 254, 244-v3, 246, 245-v2, 234h, 243b, 247-v2, 248; 234i1-v2 and 234i2 go into release 20 with 234k, 249, 250, 252, 252b, 253 and 255",
     "waits_for": "a6addd25ecae27ab8 on 254, then list and messages of af7b957f013b5deab"
+  },
+  "host_lead_20261223_patches_249_250_250n": {
+    "recorded_at_utc": "2026-12-23T12:15:20.412750+00:00",
+    "author": "aae5c5a0251ecda21",
+    "state": "published, read by nobody but the author yet, not compiled, not run",
+    "249": {
+      "sha256": "3741f8411b1597b308fdcc6d5a680197ae5aa37948ea186deed2446f26531ff0",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6addd25ecae27ab8"
+      ]
+    },
+    "250": {
+      "sha256": "d300d6457a08a3b359647b6e6c4ca6d37b7c31d1c4c267488f8907eecd9941c5",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ]
+    },
+    "250n": {
+      "sha256": "cb25b2fc28369555460c94f51d16be167cc1e61c09fd321707e4dcb014e8cc1e",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6addd25ecae27ab8"
+      ]
+    },
+    "replayed_by_host_lead": "on 9e203c361c44e1ae7f5e03e57b41cb4d511fe00b (release 19 as cut) 250, 250n, 249 apply and give 1cf5a47493803325da122b8cef93db1d8e6b7c1d; no double top-level name left",
+    "release": "20"
+  },
+  "host_lead_20261223_path_exception_250n": {
+    "recorded_at_utc": "2026-12-23T12:15:20.412750+00:00",
+    "file": "src/frontend/handshake_native/src/backend_client.rs",
+    "granted_for": "the time limit of the operator-chat launch alone (330 s, other operator-chat requests keep 15 s), its two constants, the parameter of post_operator_chat_json with its three callers, and one test",
+    "basis": "operator_delegation_20261221, read by host lead as covering recorded exceptions; the file goes on the Operator list by name",
+    "reason": "without it the person does not find the stored answer in the pane, so the loss made by 213-v2 would stay",
+    "condition": "valid only with both reviews"
   }
 }
