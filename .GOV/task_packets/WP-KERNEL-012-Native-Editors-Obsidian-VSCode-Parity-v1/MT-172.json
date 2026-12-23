@@ -61018,5 +61018,23 @@
     "cause_by_reading": "all 11 comparisons ordered_hits[ordinal] behind a record link are false, in the create rule and in the select rule; own fault since 34fb6f34; not caused by 197a, 212 or 234",
     "expected": "## finished: SAME 122 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
     "open_point": "PERSIST_SEARCH_QUERY does not notice a refused hit; no THROW ordered now, because it would turn every refused hit into a failed search; decided after the probe"
+  },
+  "host_lead_20261223_review_a7712_of_design_101_v2": {
+    "recorded_at_utc": "2026-12-23T11:40:45.181087+00:00",
+    "verdict": "NOT ACCEPTED as written, approach sound; version 3 ordered",
+    "blocking": [
+      "no upgrade of an existing watcher schema (found by both reviewers)",
+      "the revision lists lack the watcher module and six functions, same fault class as in 243",
+      "a watcher of another person blocks the workspace delete for good",
+      "the database does not limit the grant by the live parent grant (ADOPT-016)",
+      "a wrong custodian row would block its watcher for good",
+      "reading back a registration is not worked out"
+    ],
+    "decisions": {
+      "workspace_delete": "the delete right on the workspace is enough for every watcher directly under it; account, space, policy and state checks stay before it",
+      "admission_secret": "made at random by the schema-install step at each start of the backend, before any request, with its own version and an end; only hashes are stored; earlier versions are revoked by the same step; a value set by the operator keeps precedence. My reading of ADOPT-025 and 026, which allow provisioning only at that boundary and forbid it to the signed-in runtime; to be checked by both reviewers in version 3"
+    },
+    "no_way_in_found": "by reading, for a forged watcher or crash report; condition for part g: the signature covers all fields and the record id, the folder is fixed by the backend",
+    "draft_9": "accepted but for one sentence on the 409 answer; DRAFT-10 with order 244"
   }
 }
