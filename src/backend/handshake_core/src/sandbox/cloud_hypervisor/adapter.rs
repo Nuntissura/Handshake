@@ -199,9 +199,6 @@ fi
 i=0
 while true; do echo "$i" >/tmp/hsk-tick; i=$((i+1)); /bin/busybox sleep 1; done"#;
 
-/// How long to wait for the persistent VM's API socket to appear after the CH
-/// child is launched (the guest must boot far enough to create it).
-const PERSISTENT_BOOT_TIMEOUT_MS: u64 = 30_000;
 /// Poll interval while waiting for WSL-side socket/file paths to appear.
 const PERSISTENT_POLL_INTERVAL_MS: u64 = 250;
 const SERIAL_AGENT_BRIDGE_MAX_ARG_FRAME_BYTES: usize = 16 * 1024;
@@ -221,14 +218,48 @@ const VM_ROOT_STAGING_PREFIX: &str = ".hsk-new-";
 /// disk-agnostic per [GLOBAL-PORTABILITY] (no hardcoded absolute path is baked
 /// into a build the operator cannot redirect after a project move).
 const DEFAULT_DISTRO: &str = "Ubuntu";
-const DEFAULT_WORK_DIR: &str = "/home/ilja_smets/handshake-sandbox";
-const DEFAULT_CH_BIN: &str = "/home/ilja_smets/handshake-sandbox/bin/cloud-hypervisor";
+/// Root of the sandbox layout inside WSL. `HANDSHAKE_SANDBOX_ROOT` names it;
+/// without it the root is found inside WSL when the adapter starts, because a
+/// home directory is machine-local and must not be compiled in. The variables
+/// for single paths win over it.
+const SANDBOX_ROOT_ENV: &str = "HANDSHAKE_SANDBOX_ROOT";
+const SANDBOX_DIR_NAME: &str = "handshake-sandbox";
+/// Stands for the root until it has been found; never passed to a shell.
+const UNRESOLVED_SANDBOX_ROOT: &str = "~/handshake-sandbox";
+
+fn sandbox_root_or_unresolved(configured: Option<String>) -> String {
+    configured
+        .map(|root| root.trim().trim_end_matches('/').to_string())
+        .filter(|root| !root.is_empty())
+        .unwrap_or_else(|| UNRESOLVED_SANDBOX_ROOT.to_string())
+}
+
+fn default_sandbox_root() -> String {
+    sandbox_root_or_unresolved(std::env::var(SANDBOX_ROOT_ENV).ok())
+}
+
+fn default_work_dir() -> String {
+    default_sandbox_root()
+}
+
+fn default_ch_bin() -> String {
+    format!("{}/bin/cloud-hypervisor", default_sandbox_root())
+}
+
 /// `ch-remote` CLI used to drive a live persistent VM (pause + snapshot). Lives
-/// beside `cloud-hypervisor` in the proven layout; derived from `ch_bin`'s
-/// directory when unset, overridable via `HANDSHAKE_CH_REMOTE_BIN`.
-const DEFAULT_CH_REMOTE_BIN: &str = "/home/ilja_smets/handshake-sandbox/bin/ch-remote";
-const DEFAULT_KERNEL: &str = "/home/ilja_smets/handshake-sandbox/vmlinux-6.1.102";
-const DEFAULT_INITRAMFS: &str = "/home/ilja_smets/handshake-sandbox/initramfs.cpio";
+/// beside `cloud-hypervisor` in the proven layout, overridable via
+/// `HANDSHAKE_CH_REMOTE_BIN`.
+fn default_ch_remote_bin() -> String {
+    format!("{}/bin/ch-remote", default_sandbox_root())
+}
+
+fn default_kernel() -> String {
+    format!("{}/vmlinux-6.1.102", default_sandbox_root())
+}
+
+fn default_initramfs() -> String {
+    format!("{}/initramfs.cpio", default_sandbox_root())
+}
 /// WSL-side busybox used as the only guest userland baked into the per-exec
 /// initramfs. Overridable via `HANDSHAKE_CH_BUSYBOX` so the adapter stays
 /// portable per [GLOBAL-PORTABILITY].
@@ -340,6 +371,7 @@ impl CloudHypervisorBalloonConfig {
 ///
 /// | field            | env var                       |
 /// |------------------|-------------------------------|
+/// | root of all default paths | `HANDSHAKE_SANDBOX_ROOT` |
 /// | `distro`         | `HANDSHAKE_CH_DISTRO`         |
 /// | `ch_bin`         | `HANDSHAKE_CH_BIN`            |
 /// | `kernel`         | `HANDSHAKE_CH_KERNEL`         |
@@ -433,6 +465,44 @@ impl CloudHypervisorConfig {
         self.probe_timeout_ms
     }
 
+    /// VM boot and a cold WSL availability probe are lifecycle commands, not
+    /// quick file/log probes. Reuse the existing operator-configurable command
+    /// budget so a loaded host does not fail at unrelated fixed 15s/30s gates.
+    fn boot_timeout_ms(&self) -> u64 {
+        self.command_timeout_ms.max(self.probe_timeout_ms)
+    }
+
+    fn sandbox_paths_mut(&mut self) -> [&mut String; 5] {
+        [
+            &mut self.ch_bin,
+            &mut self.ch_remote_bin,
+            &mut self.kernel,
+            &mut self.initramfs,
+            &mut self.work_dir,
+        ]
+    }
+
+    fn has_unresolved_sandbox_root(&self) -> bool {
+        [
+            &self.ch_bin,
+            &self.ch_remote_bin,
+            &self.kernel,
+            &self.initramfs,
+            &self.work_dir,
+        ]
+        .into_iter()
+        .any(|path| below_unresolved_sandbox_root(path).is_some())
+    }
+
+    fn with_sandbox_root(mut self, root: &str) -> Self {
+        for path in self.sandbox_paths_mut() {
+            if let Some(rest) = below_unresolved_sandbox_root(path) {
+                *path = format!("{root}{rest}");
+            }
+        }
+        self
+    }
+
     pub fn balloon(&self) -> &CloudHypervisorBalloonConfig {
         &self.balloon
     }
@@ -512,12 +582,12 @@ impl Default for CloudHypervisorConfig {
             wsl_exe: std::env::var("HANDSHAKE_CH_WSL_EXE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| default_wsl_exe()),
-            ch_bin: env_string("HANDSHAKE_CH_BIN", DEFAULT_CH_BIN),
-            ch_remote_bin: env_string("HANDSHAKE_CH_REMOTE_BIN", DEFAULT_CH_REMOTE_BIN),
-            kernel: env_string("HANDSHAKE_CH_KERNEL", DEFAULT_KERNEL),
-            initramfs: env_string("HANDSHAKE_CH_INITRAMFS", DEFAULT_INITRAMFS),
+            ch_bin: env_string("HANDSHAKE_CH_BIN", &default_ch_bin()),
+            ch_remote_bin: env_string("HANDSHAKE_CH_REMOTE_BIN", &default_ch_remote_bin()),
+            kernel: env_string("HANDSHAKE_CH_KERNEL", &default_kernel()),
+            initramfs: env_string("HANDSHAKE_CH_INITRAMFS", &default_initramfs()),
             busybox: env_string("HANDSHAKE_CH_BUSYBOX", DEFAULT_BUSYBOX),
-            work_dir: env_string("HANDSHAKE_CH_WORK_DIR", DEFAULT_WORK_DIR),
+            work_dir: env_string("HANDSHAKE_CH_WORK_DIR", &default_work_dir()),
             memory_mib: env_u32("HANDSHAKE_CH_MEMORY_MIB", DEFAULT_MEMORY_MIB),
             committed_memory_budget_mib,
             committed_memory_budget_config_error,
@@ -540,6 +610,12 @@ impl Default for CloudHypervisorConfig {
             warm_agent_package_validator: None,
         }
     }
+}
+
+/// The rest of `path` below a sandbox root that has not been found yet.
+fn below_unresolved_sandbox_root(path: &str) -> Option<&str> {
+    path.strip_prefix(UNRESOLVED_SANDBOX_ROOT)
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 fn env_string(key: &str, default: &str) -> String {
@@ -865,6 +941,10 @@ impl PersistentRegistrationRollback {
         self.child = Some(child);
     }
 
+    fn child_mut(&mut self) -> Option<&mut Child> {
+        self.child.as_mut()
+    }
+
     fn take_child(&mut self) -> Option<Child> {
         self.child.take()
     }
@@ -1090,12 +1170,29 @@ impl CloudHypervisorAdapter {
     /// REAL availability probe. Verifies, in order:
     /// 1. `wsl.exe` resolves and the configured distro is registered.
     /// 2. the Cloud Hypervisor binary, kernel and initramfs all exist in WSL.
-    /// 3. `/dev/kvm` is present and readable+writable to the WSL user.
+    /// 3. `/dev/kvm` is present and readable+writable to the WSL user; after a
+    ///    cold WSL start it is awaited up to the boot timeout.
     ///
     /// Any failure returns [`SandboxAdapterError::AdapterUnavailable`] so the
     /// bootstrap registry gracefully skips this adapter on non-WSL / non-KVM
     /// hosts instead of failing the whole sandbox bring-up.
     pub async fn try_new(config: CloudHypervisorConfig) -> Result<Self, SandboxAdapterError> {
+        let config = if config.has_unresolved_sandbox_root() {
+            require_absolute_ch_bin(config.ch_bin())?;
+            verify_distro(&config).await?;
+            let output = run_wsl_sh(
+                &config,
+                &find_sandbox_root_script(),
+                config.boot_timeout_ms(),
+            )
+            .await
+            .map_err(|error| unavailable(format!("sandbox root probe failed: {error}")))?;
+            let holds_ch_bin = below_unresolved_sandbox_root(config.ch_bin()).is_some();
+            let root = sandbox_root_from_probe(&output, holds_ch_bin)?;
+            config.with_sandbox_root(&root)
+        } else {
+            config
+        };
         verify_available(&config).await?;
         Ok(Self {
             config,
@@ -1189,27 +1286,28 @@ impl CloudHypervisorAdapter {
 
     /// WSL scratch roots of the persistent VMs this adapter currently owns
     /// in-process — used to distinguish live VMs from on-disk orphans.
-    fn live_vm_roots(&self) -> Vec<String> {
-        self.handles
+    fn live_vm_roots(&self) -> Result<Vec<String>, SandboxAdapterError> {
+        let mut roots: Vec<String> = self
+            .handles
             .lock()
-            .map(|map| {
-                map.values()
-                    .filter(|state| !state.killed)
-                    .filter_map(|state| state.persistent.as_ref().map(|vm| vm.vm_root.clone()))
-                    .filter(|root| !root.is_empty())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-            .into_iter()
-            // In-flight spawn/restore roots (and roots whose cancellation
-            // rollback is still running) are owned by this adapter as well.
-            .chain(
-                self.pending_vm_roots
-                    .lock()
-                    .map(|roots| roots.iter().cloned().collect::<Vec<_>>())
-                    .unwrap_or_default(),
-            )
-            .collect()
+            .map_err(|error| unavailable(format!("handle registry poisoned: {error}")))?
+            .values()
+            .filter(|state| !state.killed)
+            .filter_map(|state| state.persistent.as_ref().map(|vm| vm.vm_root.clone()))
+            .filter(|root| !root.is_empty())
+            .collect();
+        // In-flight spawn/restore roots (and roots whose cancellation
+        // rollback is still running) are owned by this adapter as well.
+        roots.extend(
+            self.pending_vm_roots
+                .lock()
+                .map_err(|error| {
+                    unavailable(format!("pending VM root registry poisoned: {error}"))
+                })?
+                .iter()
+                .cloned(),
+        );
+        Ok(roots)
     }
 
     /// Discover persistent/restore/ephemeral-exec VM scratch roots left on disk that this
@@ -1221,7 +1319,7 @@ impl CloudHypervisorAdapter {
         orphan_vm_dirs_from_probe(
             &self.probe_vm_roots().await?,
             &self.config.work_dir,
-            &self.live_vm_roots(),
+            &self.live_vm_roots()?,
             VmRootOwner::this_process(),
             vm_root_owner_is_alive,
         )
@@ -1248,7 +1346,7 @@ impl CloudHypervisorAdapter {
         let sweep = classify_vm_roots_from_probe(
             &self.probe_vm_roots().await?,
             &self.config.work_dir,
-            &self.live_vm_roots(),
+            &self.live_vm_roots()?,
             VmRootOwner::this_process(),
             vm_root_owner_is_alive,
         )?;
@@ -1268,11 +1366,29 @@ impl CloudHypervisorAdapter {
     /// VM this adapter currently owns). Master Spec §3.5.7 #9.
     pub async fn reclaim_orphan_vm_dirs(&self) -> Result<usize, SandboxAdapterError> {
         let orphans = self.sweep_vm_roots().await?.orphans;
-        for (root, marker) in &orphans {
-            self.reclaim_detached_vm_root(root, Signal::Kill, Some(marker))
-                .await?;
+        let (reclaimed, failures) = self.reclaim_vm_roots(&orphans).await;
+        if !failures.is_empty() {
+            return Err(spawn_failed(failures.join("; ")));
         }
-        Ok(orphans.len())
+        Ok(reclaimed)
+    }
+
+    /// Reclaim every root of a sweep; one that cannot be reclaimed does not
+    /// keep the others. Returns the number reclaimed and one error for each
+    /// root that was not.
+    async fn reclaim_vm_roots(&self, roots: &[(String, VmRootMarker)]) -> (usize, Vec<String>) {
+        let mut reclaimed = 0;
+        let mut failures = Vec::new();
+        for (root, marker) in roots {
+            match self
+                .reclaim_detached_vm_root(root, Signal::Kill, Some(marker))
+                .await
+            {
+                Ok(_) => reclaimed += 1,
+                Err(error) => failures.push(format!("VM root `{root}` was not reclaimed: {error}")),
+            }
+        }
+        (reclaimed, failures)
     }
 
     /// Release a restore reservation/handle from the registry (snapshot-clone
@@ -1812,6 +1928,7 @@ impl CloudHypervisorAdapter {
         let api_socket = format!("{vm_root}/ch.sock");
         let agent_socket = format!("{vm_root}/agent.sock");
         let serial_log = format!("{vm_root}/serial.log");
+        let ch_log = format!("{vm_root}/cloud-hypervisor.log");
         let idle_cpio = format!("{vm_root}/idle.cpio");
         let memory_mib = memory_mib_from_limits(&resource_limits, self.config.memory_mib);
         let mut memory_reservation = self.reserve_committed_memory_mib(memory_mib)?;
@@ -1831,7 +1948,7 @@ impl CloudHypervisorAdapter {
 
         // Boot args for the persistent idle VM (absolute serial path so the
         // snapshot config is CWD-independent).
-        let boot_args = self.persistent_boot_args(
+        let mut boot_args = self.persistent_boot_args(
             &api_socket,
             &idle_cpio,
             &serial_log,
@@ -1839,6 +1956,7 @@ impl CloudHypervisorAdapter {
             warm_agent_guest_path.as_deref(),
             memory_mib,
         )?;
+        boot_args.extend(["--log-file".to_string(), ch_log.clone(), "-v".to_string()]);
 
         let child = match spawn_persistent_child(self.config.wsl_exe(), &boot_args) {
             Ok(child) => child,
@@ -1853,17 +1971,30 @@ impl CloudHypervisorAdapter {
         // (the readiness signal). The idle `/init` also emits HSK-BOOT-ONCE on
         // the serial console, but that marker is asserted by the snapshot test,
         // not gated here.
-        if let Err(error) =
-            wait_for_wsl_path(&self.config, &api_socket, PERSISTENT_BOOT_TIMEOUT_MS).await
-        {
-            let _ = remove_wsl_path(&self.config, &vm_root).await;
-            return Err(error);
+        let boot_timeout_ms = self.config.boot_timeout_ms();
+        if let Err(error) = wait_for_wsl_path(&self.config, &api_socket, boot_timeout_ms).await {
+            let diagnostic = persistent_boot_failure_diagnostic(
+                &self.config,
+                registration_rollback
+                    .child_mut()
+                    .expect("spawn rollback retains child through readiness"),
+                &ch_log,
+                &serial_log,
+            )
+            .await;
+            return Err(spawn_failed(format!("{error}; {diagnostic}")));
         }
-        if let Err(error) =
-            wait_for_wsl_path(&self.config, &agent_socket, PERSISTENT_BOOT_TIMEOUT_MS).await
-        {
-            let _ = remove_wsl_path(&self.config, &vm_root).await;
-            return Err(error);
+        if let Err(error) = wait_for_wsl_path(&self.config, &agent_socket, boot_timeout_ms).await {
+            let diagnostic = persistent_boot_failure_diagnostic(
+                &self.config,
+                registration_rollback
+                    .child_mut()
+                    .expect("spawn rollback retains child through readiness"),
+                &ch_log,
+                &serial_log,
+            )
+            .await;
+            return Err(spawn_failed(format!("{error}; {diagnostic}")));
         }
 
         let vm = PersistentVm {
@@ -2023,24 +2154,30 @@ impl SandboxAdapter for CloudHypervisorAdapter {
     async fn spawn(&self, spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError> {
         validate_supported_resource_limits(&spec.resource_limits)?;
 
-        // Re-probe so a handle is never minted against a runtime that has gone
-        // away (mirrors DockerAdapter::ensure_runtime_available).
-        verify_available(&self.config).await?;
-
         // Network policy is declared at create time (Master Spec §3.5.7 #5). CH
         // microVMs boot with no network device, so deny-all / loopback-only / an
         // empty allowlist are satisfied by construction; a NON-empty allowlist
         // cannot be honored without a tap/virtio-net bind, so fail closed at
         // spawn instead of silently accepting an unenforceable policy (the
         // separate net_policy() applies the same guard for post-spawn calls).
-        if let NetPolicy::Allowlist(entries) = &spec.net_policy {
-            if !entries.is_empty() {
+        match &spec.net_policy {
+            NetPolicy::Allowlist(entries) if !entries.is_empty() => {
                 return Err(net_policy_failed(
                     "cloud_hypervisor microVMs boot with no network device; a non-empty \
                      net_policy allowlist cannot be honored and fails closed at spawn",
                 ));
             }
+            NetPolicy::HostInherited => {
+                return Err(net_policy_failed(
+                    "cloud_hypervisor cannot enforce attached host-inherited networking and fails closed",
+                ));
+            }
+            _ => {}
         }
+
+        // Re-probe so a handle is never minted against a runtime that has gone
+        // away (mirrors DockerAdapter::ensure_runtime_available).
+        verify_available(&self.config).await?;
 
         // Persistent-VM model (snapshot/restore): boot a long-lived idle VM with
         // an API socket. Selected ONLY when the caller marks the spec; otherwise
@@ -2435,7 +2572,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             Some(self.detached_vm_root(handle)?)
         };
         let own_root = match own_root {
-            Some(root) if self.live_vm_roots().contains(&root) => {
+            Some(root) if self.live_vm_roots()?.contains(&root) => {
                 return Err(unavailable(format!(
                     "VM root `{root}` is live in this adapter; it is not left from a restart"
                 )));
@@ -2449,42 +2586,46 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         // The sweep ends VMs of proven-dead backends and removes persistent,
         // restored, and in-flight ephemeral scratch roots without consulting
         // `handles`; a live owner's VM is left alone.
-        let sweep = self.sweep_vm_roots().await?;
-        let mut reclaimed = 0;
-        for (root, marker) in sweep.orphans.iter().chain(&sweep.abandoned) {
-            self.reclaim_detached_vm_root(root, Signal::Kill, Some(marker))
-                .await?;
-            reclaimed += 1;
-        }
+        let mut sweep = self.sweep_vm_roots().await?;
+        sweep.orphans.append(&mut sweep.abandoned);
+        let (mut reclaimed, mut failures) = self.reclaim_vm_roots(&sweep.orphans).await;
         if let Some((root, marker)) = &own_root {
-            if self
+            match self
                 .reclaim_detached_vm_root(root, Signal::Kill, Some(marker))
-                .await?
-                == RestartCleanupOutcome::Terminated
+                .await
             {
-                reclaimed += 1;
+                Ok(RestartCleanupOutcome::Terminated) => reclaimed += 1,
+                Ok(_) => {}
+                Err(error) => failures.push(format!("VM root `{root}` was not reclaimed: {error}")),
             }
         }
-        let after = self.sweep_vm_roots().await?;
-        let mut remaining: Vec<String> = after
-            .orphans
-            .into_iter()
-            .chain(after.abandoned)
-            .map(|(root, _)| root)
-            .collect();
-        if own_root.is_none() {
-            // An exec VM without a known owner may be this handle's.
-            remaining.extend(
-                after
-                    .unidentified
+        match self.sweep_vm_roots().await {
+            Ok(after) => {
+                let mut remaining: Vec<String> = after
+                    .orphans
                     .into_iter()
-                    .filter(|root| root.contains("/exec-")),
-            );
+                    .chain(after.abandoned)
+                    .map(|(root, _)| root)
+                    .collect();
+                if own_root.is_none() {
+                    // An exec VM without a known owner may be this handle's.
+                    remaining.extend(
+                        after
+                            .unidentified
+                            .into_iter()
+                            .filter(|root| root.contains("/exec-")),
+                    );
+                }
+                if !remaining.is_empty() {
+                    failures.push(format!("left orphan VM roots: {}", remaining.join(",")));
+                }
+            }
+            Err(error) => failures.push(format!("the result was not verified: {error}")),
         }
-        if !remaining.is_empty() {
+        if !failures.is_empty() {
             return Err(spawn_failed(format!(
-                "cloud-hypervisor restart cleanup left orphan VM roots: {}",
-                remaining.join(",")
+                "cloud-hypervisor restart cleanup is incomplete: {}",
+                failures.join("; ")
             )));
         }
         Ok(if reclaimed == 0 {
@@ -2930,20 +3071,15 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         // On timeout, clean the whole restore root (mirrors spawn_persistent's
         // clean-on-every-failure discipline); the `child` drops on this early
         // return, so kill_on_drop reaps the process.
-        if let Err(error) =
-            wait_for_wsl_path(&self.config, &api_socket, PERSISTENT_BOOT_TIMEOUT_MS).await
-        {
+        let boot_timeout_ms = self.config.boot_timeout_ms();
+        if let Err(error) = wait_for_wsl_path(&self.config, &api_socket, boot_timeout_ms).await {
             let _ = remove_wsl_path(&self.config, &restore_root).await;
             self.release_restore_reservation(handle.id);
             return Err(error);
         }
         if restore_has_agent_socket {
-            if let Err(error) = wait_for_wsl_path(
-                &self.config,
-                &restore_agent_socket,
-                PERSISTENT_BOOT_TIMEOUT_MS,
-            )
-            .await
+            if let Err(error) =
+                wait_for_wsl_path(&self.config, &restore_agent_socket, boot_timeout_ms).await
             {
                 let _ = remove_wsl_path(&self.config, &restore_root).await;
                 self.release_restore_reservation(handle.id);
@@ -3283,17 +3419,46 @@ fn parse_serial_markers(serial_text: &str) -> Option<ParsedSerial> {
 /// so a name relative to some working directory would make every VM impossible
 /// to identify and to end. Refuse it before the first VM starts.
 fn require_absolute_ch_bin(ch_bin: &str) -> Result<(), SandboxAdapterError> {
-    if ch_bin.starts_with('/') {
+    if ch_bin.starts_with('/') || below_unresolved_sandbox_root(ch_bin).is_some() {
         return Ok(());
     }
     Err(unavailable(format!(
-        "HANDSHAKE_CH_BIN must be the absolute path of cloud-hypervisor inside WSL, got `{ch_bin}`"
+        "HANDSHAKE_CH_BIN must be the absolute path of cloud-hypervisor inside WSL, got `{ch_bin}` \
+         (without it the path follows {SANDBOX_ROOT_ENV})"
     )))
 }
 
-async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxAdapterError> {
-    require_absolute_ch_bin(config.ch_bin())?;
-    // 1. wsl.exe + distro registered.
+/// What one probe says about the prerequisites inside WSL.
+#[derive(Debug, PartialEq, Eq)]
+enum PrerequisiteState {
+    Ready,
+    /// Everything is there except a usable `/dev/kvm`.
+    KvmPending,
+    Missing,
+}
+
+fn prerequisite_state(exit_code: i32, stdout: &str) -> PrerequisiteState {
+    let has_marker = |marker: &str| stdout.lines().any(|line| line.trim() == marker);
+    let static_ready = [
+        "CH_BIN=1",
+        "CH_KERNEL=1",
+        "CH_INITRAMFS=1",
+        "CH_PGREP=1",
+        "CH_PKILL=1",
+    ]
+    .into_iter()
+    .all(has_marker);
+    if exit_code != 0 || !static_ready {
+        PrerequisiteState::Missing
+    } else if has_marker("CH_KVM_READ=1") && has_marker("CH_KVM_WRITE=1") {
+        PrerequisiteState::Ready
+    } else {
+        PrerequisiteState::KvmPending
+    }
+}
+
+/// `wsl.exe` works and the configured distro is registered.
+async fn verify_distro(config: &CloudHypervisorConfig) -> Result<(), SandboxAdapterError> {
     let distros = run_host_command(
         config.wsl_exe(),
         &["-l".to_string(), "-q".to_string()],
@@ -3322,43 +3487,129 @@ async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxA
         )));
     }
 
-    // 2. ch binary, kernel and initramfs all exist inside WSL, and 3. /dev/kvm
-    // is readable+writable. A single `test` chain keeps this to one wsl call.
+    Ok(())
+}
+
+/// Find the sandbox root of an installation that names none: only
+/// `handshake-sandbox` in the home directory of the WSL user. A program from the
+/// home directory of another user is never chosen; such folders are only listed
+/// for the refusal. The Windows profile of the backend is no path in WSL.
+fn find_sandbox_root_script() -> String {
+    format!(
+        "root=\"${{HOME:+$HOME/{SANDBOX_DIR_NAME}}}\"; \
+         printf 'HSK_SANDBOX_ROOT=%s\\n' \"$root\"; \
+         if [ -n \"$root\" ] && [ -x \"$root/bin/cloud-hypervisor\" ]; then \
+           echo HSK_SANDBOX_CH=1; \
+         else \
+           for d in /home/*/{SANDBOX_DIR_NAME}; do \
+             if [ -d \"$d\" ] && [ \"$d\" != \"$root\" ]; then \
+               printf 'HSK_SANDBOX_OTHER=%s\\n' \"$d\"; \
+             fi; \
+           done; \
+         fi"
+    )
+}
+
+/// `holds_ch_bin` is false when `HANDSHAKE_CH_BIN` names the hypervisor, so the
+/// root need not hold one.
+fn sandbox_root_from_probe(
+    output: &CliOutput,
+    holds_ch_bin: bool,
+) -> Result<String, SandboxAdapterError> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let root = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("HSK_SANDBOX_ROOT="))
+        .filter(|root| output.exit_code == 0 && root.starts_with('/'));
+    let Some(root) = root else {
+        return Err(unavailable(format!(
+            "the home directory in WSL is unknown (exit {}): {}; \
+             set {SANDBOX_ROOT_ENV} to the folder that holds `bin/cloud-hypervisor`",
+            output.exit_code,
+            output.stderr_text()
+        )));
+    };
+    if holds_ch_bin && !stdout.lines().any(|line| line == "HSK_SANDBOX_CH=1") {
+        let others = stdout
+            .lines()
+            .filter_map(|line| line.strip_prefix("HSK_SANDBOX_OTHER="))
+            .collect::<Vec<_>>();
+        let others = if others.is_empty() {
+            String::new()
+        } else {
+            format!(" (found but not used: {})", others.join(", "))
+        };
+        return Err(unavailable(format!(
+            "`{root}` in WSL holds no executable `bin/cloud-hypervisor`; \
+             set {SANDBOX_ROOT_ENV} to the folder that does{others}"
+        )));
+    }
+    Ok(root.to_string())
+}
+
+async fn verify_available(config: &CloudHypervisorConfig) -> Result<(), SandboxAdapterError> {
+    require_absolute_ch_bin(config.ch_bin())?;
+    // 1. wsl.exe + distro registered.
+    verify_distro(config).await?;
+
+    // 2. ch binary, kernel, initramfs and tools all exist inside WSL, and 3.
+    // /dev/kvm is readable+writable. One WSL call, but one marker per
+    // prerequisite: a short-circuit `test` chain cannot name what is missing.
+    let availability_timeout_ms = config.boot_timeout_ms();
     let probe_script = format!(
-        "test -x {bin} && test -f {kernel} && test -f {initramfs} && test -r /dev/kvm && test -w /dev/kvm && command -v pgrep >/dev/null 2>&1 && command -v pkill >/dev/null 2>&1 && echo CH_OK",
+        "if test -x {bin}; then echo CH_BIN=1; else echo CH_BIN=0; fi; \
+         if test -f {kernel}; then echo CH_KERNEL=1; else echo CH_KERNEL=0; fi; \
+         if test -f {initramfs}; then echo CH_INITRAMFS=1; else echo CH_INITRAMFS=0; fi; \
+         if command -v pgrep >/dev/null 2>&1; then echo CH_PGREP=1; else echo CH_PGREP=0; fi; \
+         if command -v pkill >/dev/null 2>&1; then echo CH_PKILL=1; else echo CH_PKILL=0; fi; \
+         if test -r /dev/kvm; then echo CH_KVM_READ=1; else echo CH_KVM_READ=0; fi; \
+         if test -w /dev/kvm; then echo CH_KVM_WRITE=1; else echo CH_KVM_WRITE=0; fi; \
+         id; ls -ln /dev/kvm 2>&1 || true",
         bin = sh_quote_wsl(config.ch_bin()),
         kernel = sh_quote_wsl(config.kernel()),
         initramfs = sh_quote_wsl(config.initramfs()),
     );
-    let probe = run_host_command(
-        config.wsl_exe(),
-        &[
-            "-d".to_string(),
-            config.distro().to_string(),
-            "-e".to_string(),
-            "sh".to_string(),
-            "-c".to_string(),
-            probe_script,
-        ],
-        None,
-        Some(config.probe_timeout_ms()),
-        Uuid::nil(),
-    )
-    .await
-    .map_err(|error| unavailable(format!("wsl artifact probe failed: {error}")))?;
-
-    if probe.exit_code != 0 || !String::from_utf8_lossy(&probe.stdout).contains("CH_OK") {
-        return Err(unavailable(format!(
-            "Cloud Hypervisor prerequisites missing in WSL distro `{}` (ch_bin={}, kernel={}, initramfs={}, /dev/kvm rw, pgrep, pkill): {}",
-            config.distro(),
-            config.ch_bin(),
-            config.kernel(),
-            config.initramfs(),
-            probe.stderr_text()
-        )));
+    let probe_started = Instant::now();
+    let elapsed = || {
+        probe_started
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64
+    };
+    let mut attempts = 0_u32;
+    loop {
+        attempts = attempts.saturating_add(1);
+        let remaining_ms = availability_timeout_ms.saturating_sub(elapsed()).max(1);
+        let probe = run_wsl_sh(config, &probe_script, remaining_ms)
+            .await
+            .map_err(|error| unavailable(format!("wsl artifact probe failed: {error}")))?;
+        let probe_stdout = String::from_utf8_lossy(&probe.stdout);
+        let state = prerequisite_state(probe.exit_code, &probe_stdout);
+        let elapsed_ms = elapsed();
+        match state {
+            PrerequisiteState::Ready => return Ok(()),
+            // WSL can return from its first cold-boot command before udev has
+            // materialized /dev/kvm. Poll only that proven transient condition;
+            // a missing artifact stays an immediate refusal.
+            PrerequisiteState::KvmPending if elapsed_ms < availability_timeout_ms => {
+                let sleep_ms = availability_timeout_ms
+                    .saturating_sub(elapsed_ms)
+                    .min(PERSISTENT_POLL_INTERVAL_MS);
+                tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+            }
+            PrerequisiteState::KvmPending | PrerequisiteState::Missing => {
+                return Err(unavailable(format!(
+                    "Cloud Hypervisor prerequisites missing in WSL distro `{}` (ch_bin={}, kernel={}, initramfs={}, /dev/kvm rw, pgrep, pkill; paths follow {SANDBOX_ROOT_ENV} or HANDSHAKE_CH_*): attempts={attempts}, elapsed_ms={elapsed_ms}, exit_code={}, stdout={probe_stdout:?}, stderr={}",
+                    config.distro(),
+                    config.ch_bin(),
+                    config.kernel(),
+                    config.initramfs(),
+                    probe.exit_code,
+                    probe.stderr_text()
+                )));
+            }
+        }
     }
-
-    Ok(())
 }
 
 async fn read_serial_log(config: &CloudHypervisorConfig, serial_log: &str) -> Option<Vec<u8>> {
@@ -3602,12 +3853,17 @@ struct VmRootOwner {
 }
 
 impl VmRootOwner {
+    /// Read once: a query that fails only now and then must not make the marker
+    /// of another adapter of this process look like an earlier process.
     fn this_process() -> Self {
-        let pid = std::process::id();
-        Self {
-            pid,
-            created_100ns: process_creation_time_100ns(pid).ok(),
-        }
+        static THIS_PROCESS: std::sync::OnceLock<VmRootOwner> = std::sync::OnceLock::new();
+        *THIS_PROCESS.get_or_init(|| {
+            let pid = std::process::id();
+            Self {
+                pid,
+                created_100ns: process_creation_time_100ns(pid).ok(),
+            }
+        })
     }
 
     fn to_marker(self) -> String {
@@ -3877,10 +4133,16 @@ const DETACHED_VM_PRELUDE: &str = "\
       echo 'Cloud Hypervisor processes cannot be identified' >&2; exit 40; \
     fi; \
     name=${root##*/}; \
+    read_args() { args=$(tr '\\000' '\\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
     names_vm() { \
-      args=$(tr '\\000' '\\n' 2>/dev/null <\"/proc/$1/cmdline\") || return 1; \
-      printf '%s\\n' \"$args\" | grep -Fq -e \"/$name/ch.sock\" -e \"/$name/initramfs.cpio\" || return 1; \
+      if ! read_args \"$1\" && ! read_args \"$1\"; then \
+        [ -r \"/proc/$1/cmdline\" ] || return 1; \
+        echo \"process $1 cannot be read\" >&2; exit 40; \
+      fi; \
+      printf '%s\\n' \"$args\" | grep -Fq -e \"/$name/ch.sock\" -e \"/$name/initramfs.cpio\"; \
+      case $? in 0) ;; 1) return 1;; *) echo 'grep failed' >&2; exit 40;; esac; \
       printf '%s\\n' \"$args\" | grep -Eq -e '^--(kernel|restore)$'; \
+      case $? in 0) ;; 1) return 1;; *) echo 'grep failed' >&2; exit 40;; esac; \
     }; \
     is_vm() { \
       names_vm \"$1\" || return 1; \
@@ -3917,7 +4179,7 @@ const DETACHED_VM_PRELUDE: &str = "\
         fi; \
       done; \
     }; \
-    find_vm; refuse_unrecorded_restore; ";
+    find_vm; ";
 
 fn detached_vm_script(ch_bin: &str, vm_root: &str, action: &str) -> String {
     format!(
@@ -3933,12 +4195,14 @@ fn detached_vm_status_script(ch_bin: &str, vm_root: &str) -> String {
     detached_vm_script(
         ch_bin,
         vm_root,
-        "if [ -n \"$pids\" ]; then echo RUNNING; else echo ORPHANED; fi",
+        "refuse_unrecorded_restore; \
+         if [ -n \"$pids\" ]; then echo RUNNING; else echo ORPHANED; fi",
     )
 }
 
 /// `expected` is the marker on which the decision to reclaim was based: a root
-/// whose marker differs from it by now is not touched (exit 46).
+/// whose marker differs from it by now is not touched (exit 46). `None` is a root
+/// that this adapter made itself: there is no stored row to doubt.
 fn detached_vm_reclaim_script(
     ch_bin: &str,
     vm_root: &str,
@@ -3951,21 +4215,21 @@ fn detached_vm_reclaim_script(
         Signal::Int => "INT",
     };
     let check_marker = expected.map_or_else(
-        || "check_marker() { :; }".to_string(),
+        || "check_marker() { :; }; ".to_string(),
         |expected| {
             format!(
-                "{READ_VM_ROOT_MARKER}; check_marker() {{ \
+                "refuse_unrecorded_restore; {READ_VM_ROOT_MARKER}; check_marker() {{ \
                    [ -e \"$root\" ] || return 0; read_marker \"$root\"; \
                    if [ \"$owner\" = {owner} ] && [ \"$token\" = {token} ]; then return 0; fi; \
                    echo \"the owner marker of $root changed\" >&2; exit 46; \
-                 }}",
+                 }}; ",
                 owner = sh_quote_wsl(&expected.owner),
                 token = sh_quote_wsl(&expected.token),
             )
         },
     );
     let action = format!(
-        "{check_marker}; check_marker; outcome=HSK_DETACHED_VM_ABSENT; \
+        "{check_marker}check_marker; outcome=HSK_DETACHED_VM_ABSENT; \
          if [ -n \"$pids\" ] || [ -e \"$root\" ]; then outcome=HSK_DETACHED_VM_TERMINATED; fi; \
          for pid in $pids; do \
            if is_vm \"$pid\"; then kill -s {signal} \"$pid\" 2>/dev/null || true; fi; \
@@ -4218,7 +4482,7 @@ async fn build_per_exec_initramfs(
         cpio = sh_quote_wsl(&format!("{exec_root}/initramfs.cpio")),
     ));
 
-    let output = run_wsl_sh(config, &script, PROBE_TIMEOUT_MS).await?;
+    let output = run_wsl_sh(config, &script, config.boot_timeout_ms()).await?;
     if output.exit_code != 0 || !String::from_utf8_lossy(&output.stdout).contains("HSK_BUILD_OK") {
         return Err(spawn_failed(format!(
             "per-exec initramfs build failed (exit {}): {}",
@@ -4275,7 +4539,7 @@ async fn build_idle_initramfs(
         cpio = sh_quote_wsl(idle_cpio),
     ));
 
-    let output = run_wsl_sh(config, &script, PROBE_TIMEOUT_MS).await?;
+    let output = run_wsl_sh(config, &script, config.boot_timeout_ms()).await?;
     if output.exit_code != 0 || !String::from_utf8_lossy(&output.stdout).contains("HSK_IDLE_OK") {
         return Err(spawn_failed(format!(
             "idle initramfs build failed (exit {}): {}",
@@ -4308,6 +4572,37 @@ fn spawn_persistent_child(wsl_exe: &Path, args: &[String]) -> Result<Child, Sand
                 wsl_exe.to_string_lossy()
             ),
         })
+}
+
+async fn persistent_boot_failure_diagnostic(
+    config: &CloudHypervisorConfig,
+    child: &mut Child,
+    ch_log: &str,
+    serial_log: &str,
+) -> String {
+    let child_status = match child.try_wait() {
+        Ok(Some(status)) => format!("exited:{status}"),
+        Ok(None) => "running-without-readiness-socket".to_string(),
+        Err(error) => format!("status-unavailable:{error}"),
+    };
+    let (ch_log_bytes, serial_log_bytes) = tokio::join!(
+        read_serial_log(config, ch_log),
+        read_serial_log(config, serial_log)
+    );
+    format!(
+        "persistent_child_status={child_status}; cloud_hypervisor_log_tail={:?}; guest_serial_tail={:?}",
+        diagnostic_text_tail(ch_log_bytes.as_deref()),
+        diagnostic_text_tail(serial_log_bytes.as_deref())
+    )
+}
+
+fn diagnostic_text_tail(bytes: Option<&[u8]>) -> String {
+    const MAX_DIAGNOSTIC_BYTES: usize = 16 * 1024;
+    let Some(bytes) = bytes else {
+        return "<unavailable>".to_string();
+    };
+    let start = bytes.len().saturating_sub(MAX_DIAGNOSTIC_BYTES);
+    String::from_utf8_lossy(&bytes[start..]).into_owned()
 }
 
 const SERIAL_AGENT_BRIDGE_PY: &str = r#"
@@ -5946,7 +6241,10 @@ mod tests {
         assert_eq!(adapter.committed_memory_used_mib_for_test(), 64);
         assert!(adapter.pending_vm_roots.lock().unwrap().contains(&vm_root));
         assert!(
-            adapter.live_vm_roots().contains(&vm_root),
+            adapter
+                .live_vm_roots()
+                .expect("registries")
+                .contains(&vm_root),
             "an in-flight root is owned by this adapter, never an orphan candidate"
         );
 
@@ -7590,6 +7888,359 @@ done
     }
 
     #[test]
+    fn restart_vm_cleanup_script_fails_closed_on_probe_or_tool_failure() {
+        let root = "/tmp/hsk vm/persistent-1";
+        let cleanup = detached_vm_reclaim_script("/b/ch", root, Signal::Kill, None);
+        let first = |text: &str| {
+            cleanup
+                .find(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        let last = |text: &str| {
+            cleanup
+                .rfind(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        // A missing tool ends the script before the first look at a process.
+        let tools = "for tool in cat readlink tr grep sleep rm; do command -v \"$tool\"";
+        assert!(first(tools) < first("missing tool: $tool\" >&2; exit 40"));
+        assert!(first("missing tool: $tool\" >&2; exit 40") < first("find_vm; "));
+        // A process list that cannot be read is an error, not an ended VM.
+        assert!(cleanup.contains("process $1 cannot be read\" >&2; exit 40"));
+        assert_eq!(
+            cleanup.matches("case $? in 0) ;; 1) return 1;; *)").count(),
+            2,
+            "a failing grep is told from one that finds nothing"
+        );
+        // The end is verified after the last signal and before the removal.
+        assert!(last("kill -s KILL") < last("find_vm; if [ -n \"$pids\" ]"));
+        assert!(last("find_vm; if [ -n \"$pids\" ]") < last("exit 41"));
+        assert_eq!(cleanup.matches("rm -rf").count(), 1);
+        assert!(last("exit 41") < first("rm -rf"));
+        // The script's own argv names no socket or image of the VM.
+        assert!(cleanup.contains(&format!("root={};", sh_quote_wsl(root))));
+        assert!(!cleanup.contains("/persistent-1/"));
+        for exit_code in [40, 41, 42, 44, 45, 46, 127, -1] {
+            let output = CliOutput {
+                exit_code,
+                stdout: Bytes::from_static(b"HSK_DETACHED_VM_RECLAIMED\n"),
+                stderr: Bytes::new(),
+                duration_ms: 0,
+            };
+            detached_reclaim_outcome(root, &output).expect_err("a failed cleanup is an error");
+        }
+    }
+
+    #[test]
+    fn restart_vm_cleanup_treats_configured_work_dir_as_literal_posix_ere() {
+        let vm_root = "/tmp/hsk.[x]*(vm)+{1}?|^$/persistent-1";
+        let cleanup = detached_vm_reclaim_script("/b/ch", vm_root, Signal::Kill, None);
+        assert!(cleanup.contains(&format!("root={};", sh_quote_wsl(vm_root))));
+        assert_eq!(cleanup.matches("/tmp/hsk").count(), 1);
+        // The only pattern is a constant; the root is always a fixed string.
+        assert_eq!(cleanup.matches("| grep ").count(), 3);
+        assert_eq!(cleanup.matches("| grep -F").count(), 2);
+        assert_eq!(
+            cleanup
+                .matches("| grep -Eq -e '^--(kernel|restore)$'")
+                .count(),
+            1
+        );
+        // Unquoted, the shell would expand it as a file name pattern.
+        assert_eq!(
+            cleanup.matches("$root").count(),
+            cleanup.matches("\"$root").count() + cleanup.matches(" $root").count(),
+        );
+        for message in cleanup.split(" $root").skip(1) {
+            assert!(message.trim_start_matches(" changed").starts_with("\" >&2"));
+        }
+        let quoted = sh_quote_wsl("/tmp/it's-literal\\.path");
+        assert_eq!(quoted, "'/tmp/it'\\''s-literal\\.path'");
+    }
+
+    #[test]
+    fn second_kill_of_an_own_restored_vm_ignores_roots_of_older_builds() {
+        let root = "/w/restore-1";
+        let marker = VmRootMarker {
+            owner: String::new(),
+            token: String::new(),
+        };
+        let call = "find_vm; refuse_unrecorded_restore; ";
+        let own = detached_vm_reclaim_script("/b/ch", root, Signal::Kill, None);
+        assert!(!own.contains(call), "kill knows its own root");
+        for stored in [
+            detached_vm_reclaim_script("/b/ch", root, Signal::Kill, Some(&marker)),
+            detached_vm_status_script("/b/ch", root),
+        ] {
+            assert!(
+                stored.contains(call),
+                "a stored row may name another root than the older build used"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_late_kvm_device_is_asked_for_again() {
+        const ALL: &str = "CH_BIN=1\nCH_KERNEL=1\nCH_INITRAMFS=1\nCH_PGREP=1\nCH_PKILL=1\n\
+                           CH_KVM_READ=1\nCH_KVM_WRITE=1\nuid=1000\n";
+        assert_eq!(prerequisite_state(0, ALL), PrerequisiteState::Ready);
+        for late in ["CH_KVM_READ", "CH_KVM_WRITE"] {
+            let probe = ALL.replace(&format!("{late}=1"), &format!("{late}=0"));
+            assert_eq!(prerequisite_state(0, &probe), PrerequisiteState::KvmPending);
+            assert_eq!(prerequisite_state(1, &probe), PrerequisiteState::Missing);
+        }
+        for artifact in [
+            "CH_BIN",
+            "CH_KERNEL",
+            "CH_INITRAMFS",
+            "CH_PGREP",
+            "CH_PKILL",
+        ] {
+            let missing = ALL.replace(&format!("{artifact}=1"), &format!("{artifact}=0"));
+            let both = missing.replace("CH_KVM_READ=1", "CH_KVM_READ=0");
+            for probe in [missing, both] {
+                assert_eq!(
+                    prerequisite_state(0, &probe),
+                    PrerequisiteState::Missing,
+                    "{artifact} does not appear by waiting"
+                );
+            }
+        }
+        assert_eq!(prerequisite_state(0, ""), PrerequisiteState::Missing);
+        assert_eq!(prerequisite_state(1, ALL), PrerequisiteState::Missing);
+    }
+
+    #[test]
+    fn boot_waits_and_guest_image_builds_use_the_configured_boot_limit() {
+        let source: String = include_str!("adapter.rs").split_whitespace().collect();
+        let count = |text: &str| source.matches(text).count();
+        assert_eq!(
+            count(concat!(
+                "run_wsl_sh(config,&script,config.boot_",
+                "timeout_ms())"
+            )),
+            2,
+            "both guest image builds"
+        );
+        for (socket, waits) in [
+            ("&api_socket", 2),
+            ("&agent_socket", 1),
+            ("&restore_agent_socket", 1),
+        ] {
+            let wait = format!("wait_for_wsl_path(&self.config,{socket},boot_timeout_ms");
+            assert_eq!(count(&wait), waits, "{socket}");
+        }
+        assert_eq!(
+            count(concat!(
+                "letboot_timeout_ms=self.config.",
+                "boot_timeout_ms();"
+            )),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_failure_names_the_child_state_and_the_end_of_both_logs() {
+        let mut config = CloudHypervisorAdapter::new_for_test().config;
+        config.wsl_exe =
+            std::env::temp_dir().join(format!("hsk-missing-wsl-{}.exe", Uuid::now_v7().simple()));
+        let mut child = spawn_registration_test_sleeper();
+        let running =
+            persistent_boot_failure_diagnostic(&config, &mut child, "/w/ch.log", "/w/serial").await;
+        assert!(running.contains("persistent_child_status=running-without-readiness-socket"));
+        assert!(running.contains("cloud_hypervisor_log_tail=\"<unavailable>\""));
+        assert!(running.contains("guest_serial_tail=\"<unavailable>\""));
+        child.kill().await.expect("stop owned test sleeper");
+        let ended =
+            persistent_boot_failure_diagnostic(&config, &mut child, "/w/ch.log", "/w/serial").await;
+        assert!(ended.contains("persistent_child_status=exited:"));
+
+        let mut log = vec![b'a'; 20 * 1024];
+        log.extend_from_slice(b"last line");
+        let tail = diagnostic_text_tail(Some(&log));
+        assert_eq!(tail.len(), 16 * 1024);
+        assert!(tail.ends_with("alast line"));
+        assert_eq!(diagnostic_text_tail(Some(b"short")), "short");
+        // The hypervisor writes the log that is read here.
+        let source: String = include_str!("adapter.rs").split_whitespace().collect();
+        assert!(source.contains(concat!(
+            "boot_args.extend([\"--log-file\"",
+            ".to_string(),ch_log.clone(),\"-v\".to_string()]);"
+        )));
+    }
+
+    #[test]
+    fn sandbox_root_is_configured_or_found_and_single_paths_win() {
+        assert_eq!(
+            sandbox_root_or_unresolved(Some(" /srv/box/ ".into())),
+            "/srv/box"
+        );
+        for unset in [None, Some(String::new()), Some("  ".into())] {
+            assert_eq!(sandbox_root_or_unresolved(unset), UNRESOLVED_SANDBOX_ROOT);
+        }
+
+        let mut config = CloudHypervisorAdapter::new_for_test().config;
+        for (path, name) in config.sandbox_paths_mut().into_iter().zip([
+            "/bin/cloud-hypervisor",
+            "/bin/ch-remote",
+            "/vmlinux",
+            "/initramfs.cpio",
+            "",
+        ]) {
+            *path = format!("{UNRESOLVED_SANDBOX_ROOT}{name}");
+        }
+        config.kernel = "/boot/own-kernel".to_string();
+        require_absolute_ch_bin(config.ch_bin()).expect("resolved before it is used");
+        assert!(config.has_unresolved_sandbox_root());
+        let config = config.with_sandbox_root("/home/me/handshake-sandbox");
+        assert!(!config.has_unresolved_sandbox_root());
+        assert_eq!(
+            config.ch_bin(),
+            "/home/me/handshake-sandbox/bin/cloud-hypervisor"
+        );
+        assert_eq!(
+            config.ch_remote_bin(),
+            "/home/me/handshake-sandbox/bin/ch-remote"
+        );
+        assert_eq!(config.kernel(), "/boot/own-kernel", "a single path wins");
+        assert_eq!(
+            config.initramfs(),
+            "/home/me/handshake-sandbox/initramfs.cpio"
+        );
+        assert_eq!(config.work_dir(), "/home/me/handshake-sandbox");
+        assert_eq!(
+            below_unresolved_sandbox_root("~/handshake-sandbox-2/x"),
+            None
+        );
+
+        let output = |exit_code: i32, stdout: &str| CliOutput {
+            exit_code,
+            stdout: Bytes::from(stdout.to_string()),
+            stderr: Bytes::new(),
+            duration_ms: 0,
+        };
+        let home = "HSK_SANDBOX_ROOT=/home/me/handshake-sandbox\n";
+        let with_ch = output(0, &format!("{home}HSK_SANDBOX_CH=1\n"));
+        for (probe, holds_ch_bin) in [(&with_ch, true), (&output(0, home), false)] {
+            assert_eq!(
+                sandbox_root_from_probe(probe, holds_ch_bin).expect("root in the own home"),
+                "/home/me/handshake-sandbox"
+            );
+        }
+        for bad in [
+            output(1, "HSK_SANDBOX_ROOT=/x\nHSK_SANDBOX_CH=1\n"),
+            output(0, "HSK_SANDBOX_ROOT=\n"),
+            output(0, "HSK_SANDBOX_ROOT=C:\\Users\\me\nHSK_SANDBOX_CH=1\n"),
+            output(0, ""),
+        ] {
+            for holds_ch_bin in [true, false] {
+                let error = sandbox_root_from_probe(&bad, holds_ch_bin).expect_err("no root");
+                assert!(error.to_string().contains(SANDBOX_ROOT_ENV));
+            }
+        }
+        // The folder of another user is named and never taken.
+        let other = "/home/other/handshake-sandbox";
+        for root in ["", "/root/handshake-sandbox"] {
+            let probe = output(
+                0,
+                &format!("HSK_SANDBOX_ROOT={root}\nHSK_SANDBOX_OTHER={other}\n"),
+            );
+            let error = sandbox_root_from_probe(&probe, true)
+                .expect_err("no hypervisor in the own home")
+                .to_string();
+            assert!(error.contains(SANDBOX_ROOT_ENV), "{error}");
+            assert_eq!(error.contains(other), !root.is_empty(), "{error}");
+        }
+        let script = find_sandbox_root_script();
+        assert!(script.starts_with("root=\"${HOME:+$HOME/handshake-sandbox}\"; "));
+        assert_eq!(
+            script.matches("root=").count(),
+            1,
+            "nothing else sets the root"
+        );
+    }
+
+    #[tokio::test]
+    async fn host_inherited_network_is_refused_at_spawn() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.config.wsl_exe =
+            std::env::temp_dir().join(format!("hsk-missing-wsl-{}.exe", Uuid::now_v7().simple()));
+        let mut spec = non_persistent_idle_timeout_spec();
+        spec.idle_timeout_ms = None;
+        spec.metadata.clear();
+        spec.net_policy = NetPolicy::HostInherited;
+        let error = adapter.spawn(spec).await.expect_err("unenforceable policy");
+        assert!(matches!(
+            error,
+            SandboxAdapterError::NetPolicyApplyFailed { .. }
+        ));
+        assert!(error.to_string().contains("host-inherited"));
+    }
+
+    #[tokio::test]
+    async fn sweep_goes_on_after_a_root_that_cannot_be_reclaimed() {
+        let (adapter, _) = adapter_holding_a_vm();
+        let marker = VmRootMarker {
+            owner: String::new(),
+            token: String::new(),
+        };
+        let roots =
+            ["/w/persistent-1", "/w/persistent-2"].map(|root| (root.to_string(), marker.clone()));
+        let (reclaimed, failures) = adapter.reclaim_vm_roots(&roots).await;
+        assert_eq!(reclaimed, 0, "WSL is not reachable here");
+        assert_eq!(failures.len(), 2, "the second root is tried as well");
+        for ((root, _), failure) in roots.iter().zip(&failures) {
+            assert!(failure.contains(root), "{failure} must name {root}");
+        }
+    }
+
+    #[tokio::test]
+    async fn poisoned_registry_is_an_error_not_an_empty_list_of_live_roots() {
+        fn poison<T: Send + 'static>(lock: Arc<Mutex<T>>) {
+            std::thread::spawn(move || {
+                let _held = lock.lock().unwrap();
+                panic!("poison the registry on purpose");
+            })
+            .join()
+            .expect_err("the thread panics while it holds the lock");
+        }
+        let adapter = CloudHypervisorAdapter::new_for_test();
+        assert_eq!(
+            adapter.live_vm_roots().expect("healthy"),
+            Vec::<String>::new()
+        );
+        poison(adapter.handles.clone());
+        adapter.live_vm_roots().expect_err("handles unknown");
+        let adapter = CloudHypervisorAdapter::new_for_test();
+        poison(adapter.pending_vm_roots.clone());
+        adapter.live_vm_roots().expect_err("pending roots unknown");
+        // The clean-up relies on the list to spare a VM of its own.
+        let (adapter, handle) = adapter_holding_a_vm();
+        poison(adapter.handles.clone());
+        let error = adapter
+            .cleanup_after_restart(&handle)
+            .await
+            .expect_err("a VM that may be live is not reclaimed");
+        assert!(
+            error.to_string().contains("registry poisoned"),
+            "refused before any WSL call: {error}"
+        );
+    }
+
+    #[test]
+    fn boot_budget_reuses_the_larger_existing_configured_timeout() {
+        let command_bounded = CloudHypervisorConfig::default()
+            .with_command_timeout_ms(75_000)
+            .with_probe_timeout_ms(15_000);
+        assert_eq!(command_bounded.boot_timeout_ms(), 75_000);
+
+        let probe_bounded = CloudHypervisorConfig::default()
+            .with_command_timeout_ms(5_000)
+            .with_probe_timeout_ms(20_000);
+        assert_eq!(probe_bounded.boot_timeout_ms(), 20_000);
+    }
+
+    #[test]
     fn persistent_exec_lock_is_per_handle_not_global() {
         let adapter = CloudHypervisorAdapter::new_for_test();
         let first = Uuid::now_v7();
@@ -7876,7 +8527,7 @@ done
 
         let control = encode_persistent_bridge_cancel_control(
             "req-cancel",
-            "/home/ilja_smets/handshake-sandbox/vm/warm-cancel-req-cancel",
+            "/home/me/handshake-sandbox/vm/warm-cancel-req-cancel",
         )
         .expect("cancel control encodes");
         assert!(control.starts_with(WARM_AGENT_PERSISTENT_BRIDGE_CANCEL_PREFIX));
@@ -8642,12 +9293,12 @@ done
         let config = CloudHypervisorConfig {
             distro: DEFAULT_DISTRO.to_string(),
             wsl_exe: PathBuf::from("wsl.exe"),
-            ch_bin: DEFAULT_CH_BIN.to_string(),
-            ch_remote_bin: DEFAULT_CH_REMOTE_BIN.to_string(),
-            kernel: DEFAULT_KERNEL.to_string(),
-            initramfs: DEFAULT_INITRAMFS.to_string(),
+            ch_bin: default_ch_bin(),
+            ch_remote_bin: default_ch_remote_bin(),
+            kernel: default_kernel(),
+            initramfs: default_initramfs(),
             busybox: DEFAULT_BUSYBOX.to_string(),
-            work_dir: DEFAULT_WORK_DIR.to_string(),
+            work_dir: default_work_dir(),
             memory_mib: DEFAULT_MEMORY_MIB,
             committed_memory_budget_mib: None,
             committed_memory_budget_config_error: None,
@@ -8662,6 +9313,7 @@ done
         assert_eq!(config.vcpus(), 1);
         assert_eq!(config.command_timeout_ms(), 60_000);
         assert_eq!(config.probe_timeout_ms(), 15_000);
+        assert_eq!(config.boot_timeout_ms(), 60_000);
         assert_eq!(config.balloon().size_mib(), None);
     }
 

@@ -7268,13 +7268,19 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                 "workflows",
                 "Running a model inside the VM",
                 "1. Confirm the hardware path: `/dev/kvm` exists and the WSL account can read and \
-                 write it. Adapter startup retries only the measured cold-boot case where static \
-                 resources are ready but `/dev/kvm` has not appeared yet.\n\
+                 write it. Adapter startup and every VM start ask again only in the measured cold-boot \
+                 case where all static resources are ready but `/dev/kvm` cannot be used yet, for at \
+                 most the larger of the command timeout and the probe timeout (60 seconds by \
+                 default); a missing static resource is refused at once.\n\
                  2. Configure the VMM, kernel, work root, memory, CPU, command timeout, and probe \
-                 timeout through `HANDSHAKE_CH_*`. The compiled path defaults are fixed locations \
-                 on the development machine (`sandbox/cloud_hypervisor/adapter.rs`) and are not \
-                 derived from the current user, so on any other machine set the paths explicitly: \
-                 `HANDSHAKE_CH_BIN`, `HANDSHAKE_CH_REMOTE_BIN`, `HANDSHAKE_CH_KERNEL`, \
+                 timeout through `HANDSHAKE_CH_*`. The larger of the two timeouts also limits each wait \
+                 for a VM to start or restore and each build of a guest image. The default paths lie \
+                 below one sandbox root: the absolute WSL path in `HANDSHAKE_SANDBOX_ROOT`, otherwise \
+                 `handshake-sandbox` in the home directory of the WSL user. If that folder holds no \
+                 `bin/cloud-hypervisor` and `HANDSHAKE_CH_BIN` is not set, the adapter is refused; the \
+                 message names `HANDSHAKE_SANDBOX_ROOT` and any `/home/*/handshake-sandbox` of another \
+                 user, which is never used unless you set it. Single paths win over the root: \
+                 `HANDSHAKE_CH_BIN` (absolute), `HANDSHAKE_CH_REMOTE_BIN`, `HANDSHAKE_CH_KERNEL`, \
                  `HANDSHAKE_CH_INITRAMFS`, `HANDSHAKE_CH_BUSYBOX`, `HANDSHAKE_CH_WORK_DIR` and, for \
                  a different WSL distribution, `HANDSHAKE_CH_DISTRO`.\n\
                  3. Build and validate the static guest package with `hsk-warm-agent-package`. \

@@ -10,11 +10,13 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
+use handshake_core::process_ledger::production_process_sandbox_registry_async;
+use handshake_core::sandbox::palmistry_watcher::PALMISTRY_WATCHER_ADAPTER_ID;
 use handshake_core::sandbox::{
     AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, Command, DetachedProcessIdentity,
     ImageRef, IsolationTier, NetPolicy, ProcessSpec, ProcessStatus, ResourceLimits, SandboxAdapter,
     SandboxAdapterError, Signal, TrustClass, CLOUD_HYPERVISOR_ADAPTER_ID,
-    SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
+    HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID, SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
 };
 
 fn skip_message(error: &SandboxAdapterError) -> String {
@@ -63,6 +65,42 @@ fn persistent_spec() -> ProcessSpec {
         SANDBOX_MODE_PERSISTENT.to_string(),
     );
     spec
+}
+
+/// The application composition root must expose Tier-3 through the same
+/// registry shared by operator-chat launch and ProcessLedger reclaim. The
+/// bootstrap is allowed to omit unavailable host runtimes in ordinary CI, but
+/// HANDSHAKE_CH_REQUIRE turns that omission into a hard live-proof failure.
+#[tokio::test]
+async fn production_registry_exposes_cloud_hypervisor_to_shipped_runtime() {
+    let registry = production_process_sandbox_registry_async()
+        .await
+        .expect("construct the shipped async sandbox registry");
+
+    assert!(
+        registry
+            .get(&AdapterId::new(HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID))
+            .is_some(),
+        "shipped registry must retain the native official-CLI owner"
+    );
+    assert!(
+        registry
+            .get(&AdapterId::new(PALMISTRY_WATCHER_ADAPTER_ID))
+            .is_some(),
+        "shipped registry must retain the Palmistry host-process owner"
+    );
+
+    let cloud_hypervisor = registry.get(&AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID));
+    if std::env::var("HANDSHAKE_CH_REQUIRE").is_ok() {
+        assert!(
+            cloud_hypervisor.is_some(),
+            "HANDSHAKE_CH_REQUIRE is set but the shipped runtime registry omitted cloud_hypervisor"
+        );
+    } else if cloud_hypervisor.is_none() {
+        eprintln!(
+            "SKIP shipped Cloud Hypervisor registry assertion: runtime unavailable and HANDSHAKE_CH_REQUIRE is unset"
+        );
+    }
 }
 
 /// A durable process handle must remain inspectable and reclaimable after the
