@@ -45354,5 +45354,21 @@
     "head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
     "tree": "0c8474e724ecb1c42bf3c53280bdb38f78c5b167",
     "state": "Not pushed, compiled or run; not the final head."
+  },
+  "host_lead_20261223_room_for_tests": {
+    "recorded_at_utc": "2026-12-23T02:13:56.139170+00:00",
+    "by": "a668e1b86ce6575e9, estimates, not measured",
+    "shared_a_to_e_gb": {
+      "high": 0.24,
+      "likely": 1.3
+    },
+    "limit": "freeze f only at 208.0 GB or less, unchanged",
+    "placement": "Tests of patch 58 in the library, stage a; tests of patch 59 in existing files of the same subject in b, c or d; no new target, nothing more in f.",
+    "patch_60_order": {
+      "author": "af7b957f013b5deab",
+      "base_head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+      "content": "Mount model_lane_cloud_consent_scope_surreal_tests in an executable that is built anyway, so that its own target is not built in f; estimated gain 0.7 GB in f. Mount lines only, the test file unchanged, no test lost.",
+      "reviewer": "a7712e22ec5e7484e"
+    }
   }
 }
