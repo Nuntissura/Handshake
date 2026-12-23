@@ -52251,5 +52251,33 @@
     "af19d44964f4edc04": "ACCEPT WITH CONDITIONS: the actor comes from the login and a contradicting value is refused; a job_id is accepted only for a job that the login may read in the authorized workspace, with the same refusal for unknown and foreign jobs",
     "added_by_host_lead": "the authorized workspace is stored when the caller names none; the log uses fixed words; the two comments name POST /diagnostics",
     "next": "137-v2 by aae5c5a0251ecda21, reviewed by both"
+  },
+  "host_lead_20261223_compile_check_3_core_release": {
+    "recorded_at_utc": "2026-12-23T06:28:04.647260+00:00",
+    "decision": "RELEASED, one run, diagnosis only, no test runs, no retry",
+    "head": "cb87541ce395569e65611f0a741e3d7e173dc20d",
+    "tree": "6b6e108b4add9d0010f1fe02ab8876cf1be26313",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "script_sha256": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+    "start_sha256": "52a8886691f83f7e527f1d7c2397d095016b764898d887551898d28b68b3f61a",
+    "input_sha256": "6f471c061fb8b390be4b8ef88b4cd64e744ac6f4a16107b4131bd5424b762834",
+    "by": "a668e1b86ce6575e9",
+    "checked_by_host_lead": "head, tree, clean detached clone without remote, difference to f01cb7df only 18 lines of app/src-tauri/Cargo.lock, all three script hashes, script read in full, no build process running, 48 GB memory free",
+    "rule": "no gc or prune in r52/c2 while app-clone reads its objects; nobody writes in app-clone; the desktop and native steps need their own releases"
+  },
+  "host_lead_20261223_reviews_thirty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T06:28:04.647260+00:00",
+    "reviewer": "a37e1919321a7c901",
+    "basis": "source reading only",
+    "136": "ACCEPT; both reviewers have accepted; one code comment about a 500 without a login is to be corrected",
+    "127b": "ACCEPT; both reviewers have accepted, the follow-up is 126c",
+    "138": "ACCEPT after one correction: the manual names the wrong fields for block view results; the correction comes with 138b, so 138 is committed only together with 138b",
+    "gap_read_i": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-i.tsv 5a5f9575f5efe1cbecd836b9f0679d415e80f61d03266d60a5620c1d730ccb83",
+    "result": "7 no loss, 1 lost proof: cloud_http_launch_enforces_cross_account_and_delegated_audience_scope sends its foreign owner request without a login; goes into patch 144. Row 783 of table H is replaced by this row."
+  },
+  "host_lead_20261223_patch_146_first_version": {
+    "recorded_at_utc": "2026-12-23T06:28:04.647260+00:00",
+    "sha256": "2c198828b05157b304198c64d1d30b1d8e4bc0aa28ac497d5162339cbd9a56c8",
+    "state": "NOT FOR REVIEW: written before the decision host_lead_20261223_artifact_lock_decision; a design and 146-v2 follow"
   }
 }
