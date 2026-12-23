@@ -57100,5 +57100,111 @@
       "a37e1919321a7c901"
     ],
     "product_side": "the route in api/kernel.rs about 885 answers 500 for events of kind run, lane or message; origin and rule to be judged by a6b0cac3c7533c6be before any repair"
+  },
+  "host_lead_20261223_reviews_191_and_192_complete": {
+    "recorded_at_utc": "2026-12-23T08:29:53.191307+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "191": "GO",
+      "192": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "191",
+      "192"
+    ],
+    "release": "11, 191 before 192, never one alone",
+    "to_measure": [
+      "hidden message and the decode text of the engine",
+      "about 8 lanes of one run that end at the same time outside a shutdown: each waits for the checkpoints of the others while the commit of a lane end has 5 s; together with 191b"
+    ],
+    "limits": [
+      "a successful launch returns up to 2 s later",
+      "a lost right or a time limit during recover_runs_at_boot gives Failed for each remaining run"
+    ]
+  },
+  "host_lead_20261223_patches_191b_206_208": {
+    "recorded_at_utc": "2026-12-23T08:29:53.191307+00:00",
+    "191b": {
+      "sha256": "6a772a91038cabf24d8d6082f9a83609a0f5e851b1df3031c30a3b4ad47b5fd6",
+      "author": "ac958711ea80ac78b",
+      "what": "test with 300 messages against 2 s",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ],
+      "head_only_read": "not written, the schema runs the full rule for message receipts anyway; one saved scan only if 191b is red"
+    },
+    "206": {
+      "sha256": "7f6943aefeaa0e171bba76b7e9ea85840b645fc17ef1d64533bb98a87584a282",
+      "author": "ac958711ea80ac78b",
+      "what": "causation_id in the receipt of the routing payload",
+      "limit": "receipts stored before keep NONE",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ]
+    },
+    "208": {
+      "sha256": "628df4e854832836cf1f29f37c433666df30e412f1ff61837d16ad76f6e0f38b",
+      "author": "a672583dc5aa3fd19",
+      "what": "lost assertions of three gone tests, 418 lines added, none removed",
+      "placement": "accepted inside repo.rs, source_control.rs and kernel.rs, all three in both path lists",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "a6b0cac3c7533c6be"
+      ]
+    },
+    "tree": {
+      "base": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+      "with_191b_206_208": "5c7029640ac94156279292853a603e1ef93f5b24"
+    },
+    "checked_by_host_lead": "replay and path lists"
+  },
+  "host_lead_20261223_design_207": {
+    "recorded_at_utc": "2026-12-23T08:29:53.191307+00:00",
+    "finding": "every database access of the warm VM registry runs as the signed-in user, who has no right on the table; both met first in 34fb6f34, so it counts as MT-172's own and blocks",
+    "design": [
+      "check the right with the open operation of the caller before any write or VM action",
+      "then one narrow crate-private system operation in storage/surreal.rs, refused inside an open protected transaction, used only by the eight places",
+      "release and teardown need no live right but the exact binding, generation, handle and five scope fields",
+      "reads stay limited to the five scope fields",
+      "the receipt stays as it is and the user gets no right on the table"
+    ],
+    "decisions": {
+      "start without a signed-in user": "stays as today, as the system; name every product path that can reach it in the header",
+      "check again": "repeat the right directly before the VM starts; the rest is a named limit"
+    },
+    "schema": "none",
+    "author": "ac958711ea80ac78b",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "a2539380c15b9591e"
+    ],
+    "proof": "tests with a signed-in fixture and no KVM; the live KVM run stays NOT_RUN"
+  },
+  "host_lead_20261223_decision_209": {
+    "recorded_at_utc": "2026-12-23T08:29:53.191307+00:00",
+    "decision": "no patch in MT-172",
+    "reason": "456dc63a (2026-09-20) took rename and delete of saved views away, before 34fb6f34, so they were already gone on the branch before the MT-172 commit; at 98efa4d0 the schema knew no view_def, so a view could not be stored there",
+    "checked_by_host_lead": [
+      "456dc63a is an ancestor of 34fb6f34~1",
+      "no view_def and no view_definition_json in schema.surql at 98efa4d0"
+    ],
+    "also_gone_with_it": [
+      "pin",
+      "pin order",
+      "favourite",
+      "tags on views"
+    ],
+    "becomes": "open whole-WP condition, owner UNASSIGNED, MT-174 proposed; the design in the report of a37e1919321a7c901 needs no schema change",
+    "corrects": "the earlier statement that renaming and deleting worked at 98efa4d0"
+  },
+  "host_lead_20261223_row_256": {
+    "recorded_at_utc": "2026-12-23T08:29:53.191307+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "finding": "the native client writes an empty set of theme colours and drops fields it does not know when it saves settings; the store lost nothing",
+    "since": "before 34fb6f34",
+    "owner": "MT-175",
+    "not_seen_by_the_list_of_gone_tests": "tests that kept their name but became weaker, example swarm_dashboard_projection_totals_remain_authoritative_when_rows_are_limited"
   }
 }
