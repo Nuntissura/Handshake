@@ -18287,5 +18287,15 @@
     "use": "The built-in manual and the acceptance of screens refer to these ids. The first text takes decided behaviour only; nothing invented.",
     "state": "Draft ordered. The spec itself changes only after the Operator approves the text (CX-105). No condition for the MT-172 verdict.",
     "correction": "operator_menu_bar_20261223, field open, says that Mail is not specified. That is wrong: Master Spec 10.3 Mail Client describes it (one interface, conversations as blocks, attachments as documents, same command palette). It is not built, by reading."
+  },
+  "operator_backend_crate_split_20261224": {
+    "recorded_by": "host lead",
+    "operator_quote": "how hard is it to split it all up in smaller crates? this is exactly why i refactored wp kernel 012 to not have a single large crate",
+    "earlier_operator_quote": "no large crates, gui and features can and should be many smaller crates bundled together per module or feature when possible",
+    "measured_on": "43c51d6aa834d573a63901c09805676091f73641, text scan of crate:: references without test modules; approximate, no compiler used",
+    "state": "28 backend crates besides handshake_core hold about 23500 lines; handshake_core still holds 818554. 48 of its top-level modules (about 794000 lines) depend on each other in circles, so none of them can become a crate before its circle is cut. About 4600 references cross modules.",
+    "first_cuts": "storage refers upward about 717 times (360 to swarm_orchestration, 101 to kernel, 80 to capabilities, 73 to preferences). Moving those shared types below storage frees storage (185000 lines). flight_recorder has 31 upward references, kernel 67. After these three the circle is about 503000 lines.",
+    "test_programs": "486 test files are 486 programs. Merging them into a few is independent of the split; tests that need their own process must stay separate.",
+    "not_started": "No product change by this record. Not part of MT-172. Its place in the order after MT-172 is the Operator's decision."
   }
 }
