@@ -42722,5 +42722,23 @@
       "creation over HTTP, logout route and recorder wiring of the old CRDT test stay unproven"
     ],
     "state": "In test review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_31_received": {
+    "recorded_at_utc": "2026-12-23T00:12:02.733217+00:00",
+    "refines": "host_lead_20261223_older_red_tests_examination",
+    "patch": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/31-crash-recovery-restart-scope-candle.patch",
+      "sha256": "befaa1baa033da014e95ff7b1bdf0e285cef0397dc16ffa9c72e06021938371b",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "tree": "b3abca91f48728495badb24e70f64fa451805121"
+    },
+    "tree_29_30v2_31": "97278555b7e33ad6baa47225dcd30f70c4b480c9",
+    "content": "Tests only: production bootstrap for the five mt195 crash tests, scoped claim in the hard-kill test, new second-account recovery case, crash and Candle files mounted in model_lane_recovery_surreal_tests (stage c), so no own executable.",
+    "plan_conditions": [
+      "exact names only; not the two child or real-model helpers and not mt188",
+      "handshake_core.exe must stay at its build path until the real-program test has run"
+    ],
+    "possible_product_fault": "By the author's reading perform_startup_recovery claims only process rows without an owner, so an orphan written by the scoped production writer is skipped there; its session is rescheduled first and the orphan is reclaimed later by ProcessReclaimRuntime. The runner's contract names reclaim before resume. Being examined.",
+    "state": "In test review, not committed, not compiled, not run."
   }
 }
