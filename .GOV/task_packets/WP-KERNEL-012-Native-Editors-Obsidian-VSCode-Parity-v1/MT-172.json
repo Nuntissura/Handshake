@@ -50208,5 +50208,64 @@
       "the next start on that model names the open start"
     ],
     "limit": "a worker that hangs in a Windows call for ever keeps the model slot until Handshake restarts"
+  },
+  "host_lead_20261223_probe_12c_result": {
+    "recorded_at_utc": "2026-12-23T05:16:10.738580+00:00",
+    "run_by": "a668e1b86ce6575e9, once",
+    "result": "compile exit 0, run exit 0; SAME 135, DIFFERENT 1, no part without a result; R48 file list unchanged",
+    "log": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-12c/run.log",
+      "sha256": "304aa15ab28067045c02187edb8e5b3cb8092f7aca52cc4c5f6ea129f7b20c32"
+    },
+    "receipt_sha256": "0116b1a94f2b93d79110e3164d9628269b6e481eefb083665b29ebe682a64aed",
+    "difference": "permission_before_where_without_index, expected refused, observed one: in a scan with a WHERE a row that the WHERE leaves out does not reach the throwing permission. This corrects an engine fact used so far, that the permission always runs before the WHERE; the expected value stays as it was written.",
+    "for_patch_91": "All cases of the checkpoint and of the recovery are SAME in both forms, with and without index. One comment of the patch states the old order; the author checks whether any rule relies on it and corrects the comment before the commit.",
+    "limits": "in-memory engine, no proof of the product"
+  },
+  "host_lead_20261223_probe_11c_release": {
+    "recorded_at_utc": "2026-12-23T05:16:10.738580+00:00",
+    "decision": "RELEASED, one compile and one run, once slots c and d are free and no other probe or build runs",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-11c.rs",
+    "sha256": "4bd4ac349fa92109edd71befa1580a28a4edea3699e7920d1bcc7448410d28ce",
+    "script_sha256": "2441211f4d886d36bb9eba023749e6669ad214fa0fc45328bdc139c4aa7df169",
+    "author": "a668e1b86ce6575e9",
+    "reader": "a7712e22ec5e7484e, GO for the text d76ef1cb with the condition to use the order of 110; the difference of four lines checked by script and seen by the host lead",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-11c.rs 4bd4ac349fa92109edd71befa1580a28a4edea3699e7920d1bcc7448410d28ce <scratchpad>/engine-probe/out-11c, with full paths",
+    "expected_last_line": "## finished: SAME 195 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "rule": "No retry. A DIFFERENT, PROVES NOTHING or NO_RESULT line goes to the host lead before anyone changes an expected value.",
+    "limits": "in-memory engine; 86c, which moves a comment only, and 92-v2 are not in it"
+  },
+  "host_lead_20261223_pin_tool_r4_received": {
+    "recorded_at_utc": "2026-12-23T05:16:10.738580+00:00",
+    "files": {
+      "project_pins_r4.py": "d90d5d648775b8e5f31e727625029364ed57a834b7832318995024834449cb7d",
+      "test_project_pins_r4.py": "5ae4168fea3e45a5996770cbe8a4ecf5ef0bccb824aa28f6b02633c272308251",
+      "check_expected_r4.py": "065aabb1c9e1a1bb1b0be0b5be34b9fd47c5c5442af7c802bb08432045067b3b"
+    },
+    "author": "a668e1b86ce6575e9",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "not accepted yet"
+  },
+  "host_lead_20261223_reviews_thirteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:16:10.738580+00:00",
+    "patch_111_v3": "GO a6b0cac3c7533c6be; complete. Limit: a clean-up that is running is not waited for, so its later failure is not heard in this call.",
+    "patch_92b": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/92b-proposal-of-a-restarted-lane.patch",
+      "sha256": "4d5d973da63646a7619b97292e70d2e57e025ea1f0a9e4d169fce69ed2b78246",
+      "author": "af7b957f013b5deab",
+      "tree_of_the_whole_stack": "b809c1036079d834e18e749f62d5f3971865f7a9",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "af19d44964f4edc04"
+      ],
+      "basis": "98efa4d0 let a restarted lane record a proposal, shown by the author"
+    }
+  },
+  "host_lead_20261223_snapshot_rule_of_a_proposal": {
+    "recorded_at_utc": "2026-12-23T05:16:10.738580+00:00",
+    "found_by": "af7b957f013b5deab",
+    "question": "proposal_receipt (schema.surql) demands exactly one snapshot at the base of a proposal; the rule is of 34fb6f34. By reading about nine present tests record a proposal without such a snapshot. If 98efa4d0 accepted it and the product does not store a snapshot at each base, it is a loss under rule 1.",
+    "state": "OPEN, the author examines it before the design of 116"
   }
 }
