@@ -46737,5 +46737,26 @@
     "expected_tree": "7843da461e84e37b4d396f1d2d6b5329070676c8",
     "review": "a6b0cac3c7533c6be GO, source reading only",
     "limit": "without the lock the race test turns red with practical certainty, not formally guaranteed"
+  },
+  "host_lead_20261223_commit_release_73": {
+    "recorded_at_utc": "2026-12-23T03:09:21.060144+00:00",
+    "committer": "af7b957f013b5deab",
+    "patch": "73 9449895285098b58ba5eedf79fabc7f5b30cb9af67965b821f324a6ee663fddd",
+    "after": "61c-1, tree 7843da461e84e37b4d396f1d2d6b5329070676c8",
+    "expected_tree": "1cdaf8f35602980f08b547790348ba350c538cba",
+    "review": "a7712e22ec5e7484e GO, source reading only; author aae5c5a0251ecda21",
+    "limit": "The fixture row has no runtime owner and would answer 404 without damage too, so this test proves unavailable and no leak. Detection is proven by process_ledger::ownership_inspection_rejects_missing_foreign_or_incomplete_evidence_without_mutation, planned in stage b."
+  },
+  "host_lead_20261223_patch_61b_part_review": {
+    "recorded_at_utc": "2026-12-23T03:09:21.060144+00:00",
+    "refines": "host_lead_20261223_patch_61b_received",
+    "verdict": "GO by a7712e22ec5e7484e for the refusal tests and foreign model selections, source reading only",
+    "still_open": "concurrent launches, siblings, operator cancel and the repeated lifecycle request; moved from a6b0cac3c7533c6be to a7712e22ec5e7484e",
+    "proof_table": "row 22 is closed by 61b, so part 2 rows 11, 16, 20, 24 and 27 still wait for an author; row 102 loses its remark; row 14 stays with 61a",
+    "limits": [
+      "the refusals of row 17 come from Rust and do not prove the database rules",
+      "a run without a CRDT-bound message and with a damaged lane receipt is not covered",
+      "the active-selection read runs without a signed-in request and proves the filter, not the permissions"
+    ]
   }
 }
