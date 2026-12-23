@@ -46245,5 +46245,45 @@
     "errors": "E0277 twice in tests/crash_recovery_e2e/runtime_chaos.rs, lines 306 and 1417: ScopedReclaim::new gets process_ledger::SurrealProcessLedgerStore; the trait is implemented for storage::surreal::SurrealProcessLedgerStore.",
     "effect": "crash_recovery_e2e does not compile. model_lane_recovery_surreal_tests (stage c) mounts the same file, so the same errors are expected there.",
     "assigned": "patch 70 by af7b957f013b5deab, tests only, reviewer a7712e22ec5e7484e; the trait is not added to the older type in product code"
+  },
+  "host_lead_20261223_commit_release_62d_62e_66": {
+    "recorded_at_utc": "2026-12-23T02:49:49.392050+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "2a1712c43d4c8e2533493c30ae962ddd11820a82",
+    "order": [
+      "62d 875224c0e19e0f514d34f17c1c4d94cb060223f22b578af987862bfe602dc9db",
+      "62e d3feeae44e5a10219f2312ca11e141528f09873eb215cc60403bbbdbb27c9bb6",
+      "66 e02841db829aa3fbd3ffa75a6dcfaf11b573f30f07811dd7a04cc5eae7cb4a1e"
+    ],
+    "expected_trees": [
+      "af4246e5512f7978ba9b422a30649e594b6e1e1d",
+      "a3a125b3d4e16215dca010e1e51201ed32964a69",
+      "7f2c61343f82424844bd6b27bd268f2d70eb87f4"
+    ],
+    "reviews": {
+      "62d, 62e": "a6b0cac3c7533c6be GO, source reading only",
+      "66": "host_lead_20261223_patches_66_67_reviewed"
+    },
+    "limit_62d": "The second order is reached by a direct call; the coordinator calls cancel_pending_create only after a failed or abandoned creation."
+  },
+  "host_lead_20261223_draft_10_review": {
+    "recorded_at_utc": "2026-12-23T02:49:49.392050+00:00",
+    "reviewer": "a6b0cac3c7533c6be, reading plus check-coverage.py and its self-test in a scratch folder",
+    "state": "draft-10-state-1.sha256 bcfba9034343a547e42e010e53b2e6cc32378d50fe63bd58b43139812d6c25c4, 49 files, 315 steps, 1725 tests",
+    "confirmed": [
+      "no test of draft-9 lost or weakened",
+      "order rule texts unchanged; two of them rest on a printed warning only"
+    ],
+    "must_fix": "Tests of lines our repairs changed move out of the late low-risk steps into a storeless step before stage b is built: retryable_terminal_events_preserve_their_durable_event_id (lib-low-6) and 17 flight_recorder::duckdb tests (lib-low-2).",
+    "host_decisions": [
+      "The 7 further events tests and 29 production_factory tests move early as well.",
+      "The new steps for 58, 59a, 62, 63 and 65 are judged before b is built.",
+      "routing-stage-launch-9 and the two chat-late-reclaim steps follow the first risky steps of their stage.",
+      "C25 gets its true reason: it prints SKIP and passes without a store, so it is no proof.",
+      "kernel_crdt_persistence_tests needs a reason or a place in the plan.",
+      "The 19 unit tests of secrets_vault.rs are planned, or each gets an evidenced reason.",
+      "check-coverage.py must refuse a left-out entry without a reason."
+    ],
+    "space": "At the freeze limit of 208.0 GB only 0.14 GB is left in the high estimate for additions in a to e. Patch 68 adds to f and needs a number. All sizes are estimates."
   }
 }
