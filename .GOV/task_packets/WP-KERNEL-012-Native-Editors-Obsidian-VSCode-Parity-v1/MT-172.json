@@ -47610,5 +47610,23 @@
     "tree": "33c2f959fab46ba81cccf549630316af9e36fbd4",
     "verified_by": "host lead: parent, tree and clean work tree",
     "proof": "not compiled, not run"
+  },
+  "host_lead_20261223_patch_80_received": {
+    "recorded_at_utc": "2026-12-23T03:45:25.471848+00:00",
+    "refines": "host_lead_20261223_second_cloud_denial",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/80-second-cloud-denial-keeps-its-answer.patch",
+    "sha256": "f647ce0f37a471e586af3fa238b06c1b3f0ac2ce265657615934e805dc644d3a",
+    "base": "4286b44963db9b75020198a5f320f93b8fda13f5",
+    "tree": "4042a5ce35dc1bde783f2b0fca5bdd250674bd89",
+    "verified_by": "host lead, hash and tree",
+    "correction": "My reason for this repair does not hold. A routed cloud stage runs under Update and never stores a denial, so it never meets the conflict; it ends Failed with another text, which is the known condition host_lead_20261223_routed_byok_stage_is_a_duplicate, owner MT-224.",
+    "decision": [
+      "80 stays, because a second refusal by another caller then gets its real reason, and because a storage failure in the consent check is no longer stored as a denial",
+      "no change of the schema: a differing second denial gets its answer and a log line, but no row of its own; named limit",
+      "80 does not hold up the early diagnosis"
+    ],
+    "reviewer": "af19d44964f4edc04",
+    "state": "in review, not compiled or run"
   }
 }
