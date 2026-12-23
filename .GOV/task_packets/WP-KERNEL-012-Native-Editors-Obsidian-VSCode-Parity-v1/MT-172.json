@@ -63769,5 +63769,26 @@
     "replayed_by_host_lead": "applies on the whole combined chain, b510f394 -> db560046dd83268be02e47e42eb9263ece795f48 and 4ba10444 -> e8b73abd32a7ca97891137f1b9b8501b6ccbcfc5",
     "state": "in review (rights af19d44964f4edc04, code a7712e22ec5e7484e), not compiled, not run",
     "open": "its two tests need a local in-process runner that can be designated and reviews; no test has shown that yet, so a red result there can also be the test setup"
+  },
+  "host_lead_20261223_reviews_260_181d_181e": {
+    "recorded_at_utc": "2026-12-23T13:33:52.912429+00:00",
+    "by": "a2539380c15b9591e, source only",
+    "ACCEPT": [
+      "260 0e389f4a (its one reviewer)",
+      "181d 24495ac0 (second code reading)",
+      "181e 6c6a02a5152c10a8bade1f3573b5e784b2a84550d2004b5526740f4e494f3e63"
+    ],
+    "181e": {
+      "content": "the default chain has the cloud step only when the client is a cloud one, the job allows cloud escalation and governance is not LOCKED",
+      "rights_review": "af19d44964f4edc04 open",
+      "tree_on_the_whole_chain": "8bc4d60bd4971b56d320c902398b41c6276281a5",
+      "header_error": "the header names the LOCKED automation level where it means the LOCKED governance mode; the code is right",
+      "no_own_test": "the LOCKED governance mode"
+    },
+    "named_limits_181d": [
+      "a client that changes from local to cloud between two runs can bring a resumed job to the cloud step without the stop; consent is still asked before any call",
+      "with a cloud client the person decides twice for a micro task: resume and consent; goes into the manual"
+    ],
+    "260_for_the_run": "one process for each test; the mounted micro task program needs the feature duckdb-flight-recorder"
   }
 }
