@@ -377,6 +377,27 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// The document that the job names. The runner of `doc_summarize` and `doc_edit` reads the one in
+/// `job_inputs.doc_id` and ends as completed when that names none, so these two kinds are refused
+/// unless it names a document and `doc_id` names no other. For every other kind `doc_id` alone counts.
+fn job_document<'a>(
+    payload: &'a CreateJobRequest,
+    job_kind: &JobKind,
+) -> Result<Option<&'a str>, JobRouteError> {
+    let named = payload.doc_id.as_deref();
+    if !matches!(job_kind, JobKind::DocSummarize | JobKind::DocEdit) {
+        return Ok(named);
+    }
+    let read = match payload.job_inputs.as_ref() {
+        Some(inputs) => inputs.get("doc_id").and_then(Value::as_str),
+        None => named,
+    };
+    match read {
+        Some(read) if named.unwrap_or(read) == read => Ok(Some(read)),
+        _ => Err(job_denied()),
+    }
+}
+
 async fn prepare_job_input(
     state: &AppState,
     payload: &CreateJobRequest,
@@ -388,7 +409,7 @@ async fn prepare_job_input(
         entity_id: workspace_id.clone(),
         entity_kind: "workspace".to_string(),
     }];
-    if let Some(doc_id) = payload.doc_id.as_deref() {
+    if let Some(doc_id) = job_document(payload, &job_kind)? {
         let doc = state
             .storage
             .get_document(doc_id)
@@ -1549,6 +1570,135 @@ mod tests {
         let error = prepare(&forged_login(&headers), &workspace_id).await;
         assert!(matches!(error, Some(JobAdmissionError::Denied)), "{error:?}");
         Ok(())
+    }
+
+    /// A document job whose document the account cannot read is refused and stored nowhere, also when
+    /// only `job_inputs` names the document. A document in `job_inputs` of another kind stays unread
+    /// and refuses nothing.
+    #[tokio::test]
+    async fn a_document_job_is_refused_when_its_document_cannot_be_read(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::owned_route_json;
+        use crate::storage::{AiJobListFilter, NewDocument, WriteContext};
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let stored_jobs = || async {
+            let filter = AiJobListFilter {
+                status: None,
+                job_kind: None,
+                wsid: None,
+                from: None,
+                to: None,
+            };
+            let jobs = state.storage.list_ai_jobs(filter).await?;
+            Ok::<_, crate::storage::StorageError>(jobs.len())
+        };
+        // No account has rights on this table (D-154-1): the document exists and stays unreadable.
+        let document = state
+            .storage
+            .create_document(
+                &WriteContext::human(None),
+                NewDocument {
+                    workspace_id: workspace_id.clone(),
+                    title: "a document that no account may read".to_owned(),
+                },
+            )
+            .await?
+            .id;
+        let unknown = uuid::Uuid::now_v7().to_string();
+        let cases = [
+            ("doc_id only", json!({"doc_id": document})),
+            ("inputs only", json!({"job_inputs": {"doc_id": document}})),
+            (
+                "both",
+                json!({"doc_id": document, "job_inputs": {"doc_id": document}}),
+            ),
+            ("unknown, inputs only", json!({"job_inputs": {"doc_id": unknown}})),
+            (
+                "two documents",
+                json!({"doc_id": document, "job_inputs": {"doc_id": unknown}}),
+            ),
+            (
+                "inputs without the document",
+                json!({"doc_id": document, "job_inputs": {"view_mode": "SFW"}}),
+            ),
+            ("not a text", json!({"job_inputs": {"doc_id": 7}})),
+            ("no document", json!({})),
+        ];
+        assert_eq!(stored_jobs().await?, 0);
+        for job_kind in ["doc_summarize", "doc_edit"] {
+            for (what, case) in &cases {
+                let mut body = case.clone();
+                body["job_kind"] = json!(job_kind);
+                body["protocol_id"] = json!("protocol-default");
+                body["workspace_id"] = json!(workspace_id);
+                let answer =
+                    owned_route_json(routes(state.clone()), "POST", "/jobs", &headers, Some(body))
+                        .await?;
+                assert_eq!(
+                    answer,
+                    (
+                        StatusCode::FORBIDDEN,
+                        json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+                    ),
+                    "{job_kind}: {what}"
+                );
+                assert_eq!(stored_jobs().await?, 0, "{job_kind}: {what}");
+            }
+        }
+
+        let (program, args) = terminal_command();
+        let body = json!({
+            "job_kind": "terminal_exec",
+            "protocol_id": "protocol-default",
+            "workspace_id": workspace_id,
+            "job_inputs": {"program": program, "args": args, "doc_id": unknown},
+        });
+        let (status, run) =
+            owned_route_json(routes(state.clone()), "POST", "/jobs", &headers, Some(body)).await?;
+        assert_eq!(status, StatusCode::OK, "a kind that needs no document: {run}");
+        assert_eq!(stored_jobs().await?, 1);
+        Ok(())
+    }
+
+    /// The route answers every refusal alike, so the rule about the named document is proven here.
+    #[test]
+    fn a_document_job_names_the_one_document_that_its_runner_reads() {
+        let document = |job_kind: JobKind, doc_id: Option<&str>, job_inputs: Option<Value>| {
+            let payload = CreateJobRequest {
+                job_kind: job_kind.as_str().to_owned(),
+                protocol_id: "protocol-default".to_owned(),
+                doc_id: doc_id.map(str::to_owned),
+                job_inputs,
+                workspace_id: None,
+            };
+            job_document(&payload, &job_kind)
+                .map(|document| document.map(str::to_owned))
+                .map_err(|error| matches!(error, JobRouteError::Denied))
+        };
+        let a = || Some(json!({"doc_id": "a"}));
+        for job_kind in [JobKind::DocSummarize, JobKind::DocEdit] {
+            let read = Ok(Some("a".to_owned()));
+            assert_eq!(document(job_kind.clone(), Some("a"), None), read);
+            assert_eq!(document(job_kind.clone(), None, a()), read);
+            assert_eq!(document(job_kind.clone(), Some("a"), a()), read);
+            for (doc_id, job_inputs) in [
+                (Some("b"), a()),
+                (Some("a"), Some(json!({"view_mode": "SFW"}))),
+                (None, Some(json!({"doc_id": 7}))),
+                (None, None),
+            ] {
+                let refused = document(job_kind.clone(), doc_id, job_inputs.clone());
+                assert_eq!(refused, Err(true), "{job_kind:?} {doc_id:?} {job_inputs:?}");
+            }
+        }
+        let other = JobKind::DocRewrite;
+        assert_eq!(document(other.clone(), None, a()), Ok(None));
+        assert_eq!(
+            document(other, Some("b"), a()),
+            Ok(Some("b".to_owned())),
+            "another kind keeps only the document that doc_id names"
+        );
     }
 
     #[test]
