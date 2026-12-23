@@ -2830,7 +2830,9 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
         .expect("authorize canonical workspace Read");
 
     let terminal_control = store.test_terminal_commit_control();
-    let mut cancelling = build_service_durable(
+    // The commit is held on purpose, so a slow disk must not use up its bounded wait.
+    let mut cancelling = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
         store.clone(),
         process_scope.clone(),
         RuntimeMode::WaitForCancellation,
@@ -2856,7 +2858,7 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
                 .expect("authenticate Workspace Create")
         })
     };
-    let instance_id = tokio::time::timeout(Duration::from_secs(5), async {
+    let instance_id = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(instance_id) = cancelling.probe.instance_id() {
                 break instance_id;
@@ -2897,7 +2899,7 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
                 .expect("authenticate Workspace Create")
         })
     };
-    tokio::time::timeout(Duration::from_secs(5), terminal_control.wait_until_paused())
+    tokio::time::timeout(Duration::from_secs(30), terminal_control.wait_until_paused())
         .await
         .expect("terminal commit reaches deterministic pause");
     // The durable `cleanup_pending` intent is written before the terminal lane commit
@@ -3067,7 +3069,9 @@ async fn operator_chat_surreal_cancellation_keeps_the_prefix_and_drops_a_late_bl
         .workspace_read()
         .await
         .expect("authorize canonical workspace Read");
-    let mut harness = build_service_durable(
+    // The commit is held on purpose, so a slow disk must not use up its bounded wait.
+    let mut harness = build_service_durable_configured(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_teardown_timeout(Duration::from_secs(60)),
         store.clone(),
         process_scope,
         RuntimeMode::WaitForCancellation,

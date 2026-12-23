@@ -85,7 +85,10 @@ async fn real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_no
     let NavigationFixture { account, scope, lifecycle, store, create, read, nav, document_update,
         document_id: _, model_id: _, catalog } = fixture;
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("actual exact API scope");
-    create.run(store.record_recovery_checkpoint(checkpoint(&posture, &message))).await.expect("record canonical checkpoint");
+    // The context rows are later receipts of the same run stream. A checkpoint names the stream head directly before it.
+    let head = create.run(store.test_recovery_run_high_watermark(&posture.run_id)).await.expect("read the run stream head");
+    assert!(head > message.event_ledger_seq, "the context receipts follow the message");
+    create.run(store.record_recovery_checkpoint(checkpoint(&posture, &message, head))).await.expect("record canonical checkpoint");
     for tier in [
         ModelLaneDiagnosticTier::FlightRecorder,
         ModelLaneDiagnosticTier::InternalDiagnostics,
@@ -209,6 +212,7 @@ async fn start_server(app: Router) -> (String, tokio::task::JoinHandle<()>) {
 fn checkpoint(
     posture: &SurrealAdmissibleCrdtPosture,
     message: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord,
+    last_event_ledger_seq: i64,
 ) -> NewModelLaneRecoveryCheckpoint {
     NewModelLaneRecoveryCheckpoint {
         checkpoint_id: "checkpoint-navigation-api".into(),
@@ -218,7 +222,7 @@ fn checkpoint(
         model_session_id: posture.model_session_id.clone(),
         lane_status: ModelLaneStatus::Ready,
         checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
-        last_event_ledger_seq: message.event_ledger_seq,
+        last_event_ledger_seq,
         last_message_id: Some(message.message_id.clone()),
         open_payload_refs: vec![message.payload_ref.clone()],
         lease_id: None,
@@ -309,7 +313,7 @@ fn assert_non_leaking(body: &str, posture: &SurrealAdmissibleCrdtPosture) {
 }
 
 use handshake_core::storage::surreal::{bootstrap_production_schemas};
-use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceKind, ResourceAction, ResourceGrantSpec};
+use handshake_core::storage::surreal::resource_authority::{AuthorizationRequest, ResourceKind, ResourceAction};
 use handshake_core::swarm_orchestration::resource_scope::{ResourceAccessLifecycleRegistry};
 use handshake_core::test_harness::crdt_workspace::{AuthenticatedModelLaneTestOperation,
     build_surreal_admissible_crdt_posture_authenticated_with_context};
@@ -364,12 +368,9 @@ impl NavigationFixture {
         let exact = handshake_core::swarm_orchestration::resource_scope::ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("actual exact tuple");
         let lifecycle = storage.resource_access_lifecycle(); lifecycle.register_active(exact.clone()).expect("register actual fixture lifecycle");
         let request = navigation_request(&account, ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "fs.read");
-        let actual = storage.authorize_protected_resource(request).await.expect("resolve canonical owning workspace grant");
-        storage.grant_resource(&account.account_id, &account.access_space_id, ResourceGrantSpec {
-            principal_id: account.principal_id.clone(), resource_id: actual.resource_id,
-            actions: vec![ResourceAction::Read], capability_ids: vec!["model_lane.navigation.read".into()],
-            expires_at: None, delegation_chain: actual.delegation_chain,
-        }).await.expect("canonical exact navigation grant producer");
+        storage.authorize_protected_resource(request).await.expect("resolve canonical owning workspace grant");
+        // The creator's own workspace grant already holds the delegated navigation capability. The route accepts
+        // exactly one eligible grant, so the fixture adds no second one.
         // Component catalog input only: no artifact loading, readiness, or model invocation proof.
         let model = handshake_core::model_runtime::ModelId::new_v7();
         let model_id = model.to_string();
@@ -455,7 +456,10 @@ fn navigation_handoff_draft(label: &str) -> lane::NewModelLaneContextBundleHando
         downstream_lane_id: format!("lane-mt018-{label}"), source_lane_id: String::new(), source_message_id: String::new(),
         artifact_ref: String::new(), artifact_sha256: String::new(), content_hash: String::new(), source_kind: lane::ModelLaneHandoffSourceKind::Proposal,
         authority_state: lane::ModelLaneAuthority::PromotionCandidate, selection_state: lane::ModelLaneHandoffSelectionState::Selected,
-        reason_code: "navigation_source_selected".into(), decision_ref: None, reviewer_ref: None, replay_hint: "read canonical authorized source".into(),
+        // A Selected handoff names its decision and reviewer (validate_context_bundle_handoff);
+        // neither participates in the context-bundle identity derivation.
+        reason_code: "navigation_source_selected".into(), decision_ref: Some(format!("decision://mt018/navigation-api/{label}")),
+        reviewer_ref: Some(format!("reviewer://mt018/navigation-api/{label}")), replay_hint: "read canonical authorized source".into(),
         crdt_payload: None, loom_refs: Vec::new(), memory_pack_refs: Vec::new(), event_ledger_stream_id: format!("model-lane://mt018/{label}"),
         work_packet_id: "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1".into(), micro_task_id: "MT-018".into(), task_board_id: "task-board://wp-1".into(),
         owner_session: format!("owner-mt018-{label}"), idempotency_key: format!("navigation-handoff-{label}"), replay_order_key: format!("0040-{label}"),

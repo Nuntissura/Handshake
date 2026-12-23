@@ -702,7 +702,7 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
         store,
         exact,
         posture,
-        lifecycle,
+        lifecycle: _,
         create,
         read,
         document_update,
@@ -744,7 +744,8 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
     let reopened = ModelLaneStore::new_scoped_with_lifecycle(
         reopened_storage.clone(),
         resource_scope(&exact),
-        lifecycle.clone(),
+        // The reopened storage owns a new lifecycle registry; the diagnostics read refuses the old one.
+        reopened_fixture.lifecycle.clone(),
     )
     .with_model_catalog(reminted_catalog.clone());
     assert_original_lane_anchor(

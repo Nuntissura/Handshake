@@ -2998,7 +2998,9 @@ mod authenticated_promotion_fixture {
             let read = AuthenticatedModelLaneTestOperation::authorize(
                 fixture.isolated.storage().clone(), read_authorization, scope.clone(),
             ).await.expect("independent current authenticated protected-resource Read authority");
-            read.run(async {
+            // The decision read checks the login against the configured capability registry.
+            let registry = fixture.bootstrap.as_ref().expect("owned bootstrap").capability_registry.clone();
+            read.run_with_configured_registry(registry, async {
                 let replay = store.replay_run("run-mt004-authenticated-inputs").await?;
                 assert_eq!(replay.run.run_id, "run-mt004-authenticated-inputs");
                 assert_eq!(replay.messages.len(), 2);
