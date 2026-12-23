@@ -63217,5 +63217,30 @@
     "change": "the read of the run has its purpose; the lane id must belong to the validator stage of the launch plan",
     "replayed_by_host": "6eeedf08 + N3 v2 + N2 v2 + N6 + N7/N9 = fb7cb0a60e160fbbba171bd28d9d238586bbb4a0, restore EQUAL, 2161 calls, 0 wrong",
     "state": "in review, not compiled, not run"
+  },
+  "host_lead_20261223_rights_reviews_and_schema_assembly": {
+    "recorded_at_utc": "2026-12-23T13:16:00.838135+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "accepted_rights": {
+      "243c": "636bcc5c11e4ccf9e2b914450644d4d68a4237376442feda64b8afdc846bdda9",
+      "n7_n9_schema": "096531bc603b5e38480a4fff4e3a65bb1266778e838e594c81068ec4a92c6e35",
+      "n3_v2": "1c0e17091a4c5beaddb7848e08dbf1bdd5f3b7240137f1874afd93b5f8008dcf",
+      "n2_v2": "cf5922a902c4c86499917657ae3dbd4a3862b52e92887133531a528854ea7430"
+    },
+    "text_package_2": "accepted with seven conditions C1 to C7, to a6b0cac3c7533c6be; the explicit approval of the specification change under Codex CX-105 is still missing and is the Operator's",
+    "for_n10": [
+      "signed verdict and acknowledgement also for recommend_changes",
+      "the version of the candidate is its stored stream version"
+    ],
+    "named_limits": [
+      "a login can set its own validator stage to failed without a report",
+      "a repeated start after a lost answer starts a second validator runner, which ends with its time"
+    ],
+    "a1": {
+      "sha256": "9ff1ea9d8970a524d38724a84cb56449fbb758a4eadca1297adc874432ecdbfa",
+      "state": "clean-up part A1, in review, not compiled, not run"
+    },
+    "assembly": "af7b957f013b5deab combines the schema patches of the second round; only shared counts and lists, each result a patch of its own, read by a6addd25ecae27ab8",
+    "direct_chats": "a6b0cac3c7533c6be: no schema change needed; a helper agent start has never had a model turn; the person check holds only for the three returning kinds, the start of a local model by an agent under its own grant stays as it is"
   }
 }
