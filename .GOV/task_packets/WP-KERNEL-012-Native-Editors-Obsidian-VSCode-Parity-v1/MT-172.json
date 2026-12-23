@@ -50067,5 +50067,77 @@
       "a worker that hangs inside a Windows call refuses later attached starts, each at its own limit and with the reason",
       "the loops in sandbox/adapter.rs and handshake_native.rs only where 98efa4d0 had a limit or MT-172 wrote them new"
     ]
+  },
+  "host_lead_20261223_lost_behaviour_read_2": {
+    "recorded_at_utc": "2026-12-23T05:14:09.261478+00:00",
+    "reader": "a2539380c15b9591e",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour-read-2.tsv",
+    "sha256": "540042b2c515511f5b9b4c1b7fb6871cd899c51712cc4d7a8a39fe80e6089384",
+    "rows": "104: 68 no loss, 24 loss, 12 loss decided; all files owned by MT-172 in the source map and in both path lists",
+    "blocking": {
+      "patch_114, aae5c5a0251ecda21": [
+        "list_events: 98efa4d0 returned only events whose five scope fields all match; today account and workspace are enough (RecorderAuthority::resource_scope), so events of other principals, sessions and access spaces of the same account are returned. Read by the host lead. The branch before 34fb6f34 had no scope there at all, so today is narrower than the branch and wider than 98efa4d0.",
+        "record_runtime_chat_event: the same event_id sent again was accepted, now 409, after the recorder row is written"
+      ],
+      "patch_115, ac958711ea80ac78b": [
+        "create_workspace and list_workspaces: a database fault or invalid input is answered as 403 and its cause is not logged",
+        "model_lane_api_error: AuthorityDenied loses its log line; the 404 may stay",
+        "scoped_enumerate_models: one damaged profile or a failed profile read refuses the whole list, cloud and command-line models too; local models without a profile are not listed"
+      ],
+      "patch_116, af7b957f013b5deab, design first": [
+        "the user manual was readable from the start without a login, now 503 until a workspace is active"
+      ],
+      "patch_117, abdb3223ddf00424f": [
+        "check_freshness: a surplus stored page is not reported",
+        "two manual texts: the recovery at start that reads across owners, and the errors and recovery steps of the navigation tool",
+        "ensure_manual_page_entity: only tests call it; compare with 98efa4d0 and restore the exact scope or show why not"
+      ],
+      "patch_109": [
+        "settings conflicts, already written"
+      ],
+      "patch_112": [
+        "Drop of WindowsAttachedProcess, already ordered"
+      ]
+    },
+    "same_at_98efa4d0": {
+      "checked_by_host_lead": "openai_byok.rs, anthropic_byok.rs, llama_cpp/generate.rs and parallel_distill.rs are the same blob at 98efa4d0 and today; send_with_backpressure of Candle is the same text; the limits and the discarded stderr of the command-line bridge are the same; the silent NoModel of loom_search exists there too",
+      "decision": "MT-172 took these from the source that it had to reconcile, so they are its chosen version and not a loss by accident. Against the branch before they are still worse. EXCEPTION REQUESTED, the final validator accepts each by name.",
+      "items": [
+        "Candle: a consumer that keeps the stream open and does not read makes the generation wait without a limit and holds the model",
+        "llama.cpp: the same without the model lock",
+        "cloud answers over the API: fixed limits of 15, 30 and 300 seconds; a chunk with empty choices, a missing end mark or an answer without text is an error; transport errors without URL and cause",
+        "command-line answers: error output discarded, output cut at 8 MiB without a warning, a full queue ends the program",
+        "two error names of parallel distillation",
+        "semantic search is off without an event or a log line when no fitting model is registered, two functions"
+      ]
+    },
+    "refused_on_purpose": "reconcile of native editor rows without attribution: the specification fails missing scope closed (02-system-architecture 2737-2749)"
+  },
+  "host_lead_20261223_patch_111_v3_ordered": {
+    "recorded_at_utc": "2026-12-23T05:14:09.261478+00:00",
+    "found_by": "a7712e22ec5e7484e",
+    "finding": "111 and 111-v2 put the new branch behind a found identity, but the database hides a verified ended lane from the covered list, so the session goes through the branch for ended ones and is skipped. aae5c5a0251ecda21 had judged the test as fitting; that judgement is withdrawn.",
+    "decision": "111-v3: the same push where ended is true and no clean-up runs; the present branch stays for the two rare cases; finalize first, then the error"
+  },
+  "host_lead_20261223_design_113_approved": {
+    "recorded_at_utc": "2026-12-23T05:14:09.261478+00:00",
+    "decision": "Approved: another caller takes over the stored intent and ends the program; the lane end and the receipts of the revocation stay with the revocation; the entry is removed and a small record stays in memory.",
+    "condition_restart": "98efa4d0 could prove the cancellation after a restart from the stored clean-up receipt. The author examines whether a repeated revocation can read the STOP from the ledger by the target named in the pending receipt; if not in a small change, it becomes a named exception.",
+    "not_in_113": "a failed own clean-up of lane A returns before lane B is finalized; 98efa4d0 did the same. Limit."
+  },
+  "host_lead_20261223_review_of_106": {
+    "recorded_at_utc": "2026-12-23T05:14:09.261478+00:00",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "GO; a7712e22ec5e7484e open",
+    "decision": "The limit of 30 seconds for the mutex can refuse a start on another folder that 98efa4d0 allowed; that is a small loss and is repaired in 112, with the findings 2 to 5 on waiting, blocking and log lines. 106 and 112 go into the same head."
+  },
+  "host_lead_20261223_expected_values_check_closed_1": {
+    "recorded_at_utc": "2026-12-23T05:14:09.261478+00:00",
+    "reader": "aae5c5a0251ecda21",
+    "result": "69b-v4, 82b and 86b-v2 read; no further wrong value; six tests of 82b and 86b-v2 need 110",
+    "script": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/projection/check_restore_to_revision_171.py",
+      "sha256": "58b8e3b9fb4347cc7718f11979d45d7352161953a11591c68871969ce3a4cc4c"
+    }
   }
 }
