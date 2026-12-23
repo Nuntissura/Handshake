@@ -48854,5 +48854,30 @@
     ],
     "tests": "86b by a672583dc5aa3fd19, second version follows on this tree",
     "state": "difference in review by both reviewers; probe 11 before commit"
+  },
+  "host_lead_20261223_trait_comparison": {
+    "recorded_at_utc": "2026-12-23T04:30:43.462207+00:00",
+    "refines": "host_lead_20261223_open_conditions_review",
+    "by": "a668e1b86ce6575e9, script and reading of 98efa4d0, d46b90cd^ and 4e881d8d; nothing built",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-trait-implementations.tsv",
+      "sha256": "c2a20f900faba8c567c1d64904931adc63f48bf4e03658f36de30ed269d345cd",
+      "rows": 266
+    },
+    "results": {
+      "persisted trace export": "lost with the PostgreSQL removal 4f92cc25 (2026-08-16), before the MT-172 contract and outside its paths; only tests called it at 98efa4d0. Not blocking for MT-172, open condition of the work packet, owner UNASSIGNED",
+      "swarm dashboard read": "without login check at the head; MT-154 owns it (host_lead_decision_20261217_swarm_dashboard_read)",
+      "overflow of the process ledger queue": "a full queue drops a row and answers Ok, the same at 98efa4d0; rule 4, open condition, named to the final validator",
+      "wrappers that do not forward newer functions": "no effect in production found"
+    },
+    "rule_clarified": "Work that MT-172 itself added and withdrew again before its present state (3f8391ef to e6f0d3b1, withdrawn by d46b90cd under WP012-MT172-RESTORE-20261125) is no loss by itself. It blocks if 98efa4d0 had the behaviour, or if the contract of MT-172 demands it.",
+    "open": "54 rows of the withdrawn work are not judged; a668e1b86ce6575e9 judges them now by that rule"
+  },
+  "host_lead_20261223_patch_88_v3_ordered": {
+    "recorded_at_utc": "2026-12-23T04:30:43.462207+00:00",
+    "refines": "host_lead_20261223_reviews_86_88_first_round",
+    "v2": "10cff79da6f82a9a69c3d5f453a9cc6afef83e6666f9f099a2f5bb58a20b9f39 checks a shutdown before later waves only",
+    "decision": "v3 moves the check to the start of dispatch_ready_routing_stages, so that the first wave, POST recover and the continuation after an acknowledgement are covered too; a ready authority stage waits as well",
+    "reason": "a run that a shutdown marks as Failed for good loses the stored work"
   }
 }
