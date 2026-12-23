@@ -3590,8 +3590,8 @@ impl OperatorChatLaunchService {
     /// closed if the coordinator has no `ModelLaneStore`.
     ///
     /// Assembled loop (no scaffolding): `spawn_session` persists the lane ->
-    /// [`SwarmCoordinator::session_runtime`] hands back the exact runtime the
-    /// coordinator just registered -> its `generate()` streams the launched CLI
+    /// [`SwarmCoordinator::generate_session_managed`] generates on the exact
+    /// runtime the coordinator just registered and streams the launched CLI
     /// subprocess's live stdout -> that stdout is re-homed through
     /// [`ModelLaneCaptureRecorder::capture_cli_stream`] into ModelLaneMessage +
     /// Flight Recorder authority. The captured messages therefore ORIGINATE from

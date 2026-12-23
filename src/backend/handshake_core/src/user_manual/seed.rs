@@ -677,6 +677,26 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  `SYSTEM_SCOPE_BOOT_RESTART_RECOVERY`, names a recovery across owners, but no \
                  product code uses it, and a `ModelLaneStore` that holds it is refused because it \
                  has no exact scope.\n\n\
+                 Rows without a complete owner. A stored row that lacks one of the five scope fields \
+                 is hidden: a read answers as if it did not exist. If the work is still needed, \
+                 record it again through the normal signed-in route. Never relax the reader and never \
+                 fill in an owner by hand. A store of an older Handshake version whose schema this \
+                 version does not know is not opened at all: the start stops with \
+                 `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`. Keep that store as it is; do not edit \
+                 or delete it to get past the start.\n\n\
+                 HBR-INT-009 posture of the scope check:\n\
+                 - Tier 1, Flight Recorder and EventLedger: WIRED for the owner. Rows written through \
+                 the scoped store carry the five scope fields, and their EventLedger evidence is read \
+                 with the same scope. NOT_APPLICABLE for a refused assertion header: nothing is \
+                 written, and the evidence is the stable code in the answer. The rights check on a \
+                 protected resource is different: once the request carries a session token of valid form \
+                 and the token of the live native channel, it leaves a row in \
+                 `authorization_audit_events`, with a hash instead of the name of the resource.\n\
+                 - Tier 2, internal_diagnostics: DEFERRED-with-reason. The backend emits no typed \
+                 diagnostic event for a refused scope, so repeated attempts by a client other than the \
+                 native app are not visible there. Follow-up: `WP-KERNEL-006`.\n\
+                 - Tier 3, Palmistry: NOT_APPLICABLE-with-reason. A refusal is a normal answer of a \
+                 running process, not a freeze or a crash.\n\n\
                  This scope is a local product boundary. It does not implement `WP-KERNEL-006` or \
                  `WP-KERNEL-007`.",
                 json!({
@@ -4544,8 +4564,9 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  work, and waits for worker-owned generate/score/embed guards; only after every \
                  actual thread or blocking task exits does `EmbeddedModelProcess::shutdown` emit \
                  STOP. The synchronous `shutdown` seam requests cancellation but never claims \
-                 STOP. Dropping an unquiesced client also emits no STOP and leaves START open; \
-                 no later pass closes it. The pre-reserved STOP cannot be lost to later queue \
+                 STOP. Dropping an unquiesced client also emits no STOP and leaves START open \
+                 until a later start of Handshake closes it (see the recovery section). The \
+                 pre-reserved STOP cannot be lost to later queue \
                  saturation, and concurrent shutdown callers serialize on the same permit. The \
                  binary wires `axum::serve(...).with_graceful_ \
                  shutdown(...)` on Ctrl-C/SIGTERM, gives accepted connections at most 30 seconds \
@@ -4567,7 +4588,7 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  reserved STOP permits are \
                  relinquished, the writer drains the open START evidence, and the process exits \
                  nonzero without explicitly releasing the OS lease. OS process death then releases \
-                 the lease; the embedded START stays open and no later boot closes it. The durable graceful STOP \
+                 the lease; the embedded START stays open until a later start closes it. The durable graceful STOP \
                  reason is `llm-client-shutdown`; no more specific shutdown-trigger attribution is \
                  persisted. Candle and llama.cpp token streams use a bounded 64-slot channel: \
                  nonterminal data may occupy at most 63 slots, preserving one slot for a terminal \
@@ -4610,21 +4631,25 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  actually apply to one boot pass are the 30s startup timeout (fail-closed on \
                  expiry), the 64-row recovery limit per session, and the per-process kill and \
                  STOP-ack budgets. \
-                 PID-LESS EMBEDDED ROWS ARE NOT AUTO-CLOSED: an in-process embedded-model START is \
-                 session-less (`parent_session_id IS NULL`) and pid-less (`os_pid IS NULL`), so \
-                 it matches no session-keyed claim and the restart pass never reclaims it. The \
-                 earlier boot-time pid-less descriptor sweep with its bounded per-host cursor was \
-                 retired with the relational provider and is NOT current behaviour. Such a row \
-                 stays open as durable evidence; its typed runtime-owner descriptor still feeds \
-                 the restart pass's descriptor-conflict veto, and it is readable through the \
-                 exact-scope ownership inspection API. Close it manually only after confirming \
-                 the owning backend process is gone; never rewrite terminal columns from age alone. \
-                 IN-PROCESS SESSION ROWS ARE A DIFFERENT CLASS: they name a `parent_session_id`, have no \
-                 sandbox adapter, and their START marks a local, cloud, GenieX or CLI session that ran \
-                 inside the Handshake runtime itself. Their STOP needs the same two observations of the dead \
+                 IN-PROCESS ROWS ARE A DIFFERENT CLASS: they have no sandbox adapter, and \
+                 their START marks something that ran inside the Handshake runtime itself. That is a local, \
+                 cloud, GenieX or CLI session, which names a `parent_session_id`, or an embedded model that \
+                 no session owns, marked with the `os_pid_absent_reason` \
+                 `in_process_library_load_no_os_process`. \
+                 The row of a configured GenieX model, marked with the `lifecycle_kind` \
+                 `in_process_genie_x_configured_adapter`, belongs to this class too. It stands for the \
+                 configured model only: each GenieX worker has a row of its own with an `os_pid`, and the \
+                 STOP of the model row does not prove that a worker ended. \
+                 Only the row of a CLI session has an `os_pid`: the one of the Handshake process, not of the \
+                 CLI child, which has a row of its own. \
+                 No session-keyed claim takes these rows. Their STOP needs the same two observations of the dead \
                  owning runtime on this host: the boot pass makes only the first one, and a later periodic \
                  pass, at least 30s after it, writes the STOP with `stop_reason` `in_process_runtime_ended` \
-                 and no exit code; nothing is killed. A session held for such a row resumes at the next start \
+                 and no exit code; nothing is killed. `stopped_at` is the time of that pass, not of the real \
+                 end. While the app that loaded a model still runs, nothing closes a row that its own STOP \
+                 did not reach, also not a change of workspace: its lease is kept until the process ends. \
+                 Open rows are readable through the exact-scope ownership inspection API; never rewrite \
+                 terminal columns by hand. A session held for such a row resumes at the next start \
                  in the same signed-in session, not in the running one. A row without such a mark, complete \
                  owner or complete five-field ResourceScope stays open. \
                  An open row whose `stop_reason` is outside the reclaim claim vocabulary matches \
@@ -4693,8 +4718,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  reconciliation error is logged as an error and disables configured local inference \
                  before artifact access for that boot. \
                  Generic spawned-process (Official-CLI bridge) orphans are the session-keyed, \
-                 sandbox-owned row class the reconcile above targets; the not-auto-closed pid-less \
-                 embedded rows are a SEPARATE class. Spawned-process orphans are reconciled by \
+                 sandbox-owned row class the reconcile above targets; the \
+                 in-process rows are a SEPARATE class. Spawned-process orphans are reconciled by \
                  three distinct passes. \
                  (1) BOOT: `ProcessReclaimRuntime::production_with_lease` runs \
                  `reconcile_restart_orphans_at_boot` inline under a 30s startup timeout. \
@@ -5201,7 +5226,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  exposed thought -> Status messages discriminated by \
                  `diagnostic_payload.activity_kind` (`tool_call|thinking|text|other`). A Flight \
                  Recorder `FR-EVT-AGENT-*` event is emitted alongside each message. `launch()` DRIVES \
-                 the launched runtime (`SwarmCoordinator::session_runtime`) and re-homes its REAL \
+                 the launched runtime (`generate_session_managed` of the coordinator) and re-homes its REAL \
                  stdout through `capture_cli_stream`, so the persisted messages originate from the \
                  launched session's output. The pane then fetches those rows via \
                  `GET /operator-chat/transcript/:run_id` and RENDERS them. A SUBAGENT launch in the \
@@ -6829,7 +6854,17 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                 "The native surface rejects projections with a wrong surface contract, \
                  empty run ID, lane/message count mismatch, missing stable lane author IDs, \
                  missing payload refs, missing EventLedger/FlightRecorder evidence, or \
-                 missing HBR-INT-009 tiers. Backend projection failures surface as a pane \
+                 missing HBR-INT-009 tiers. The diagnostics read answers 500 \
+                 `MODEL_LANE_DIAGNOSTICS_INTEGRITY_FAILURE` and names the kind and the run when a \
+                 recorded lane, message, lease, diagnostic tier or MT runtime status of a readable run \
+                 is not readable, or when the record or its receipt is damaged. If the stored text of a \
+                 record, the run's own included, is not valid JSON, the read answers 503 \
+                 `MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE` instead and names neither the kind nor \
+                 the run. A message that names a \
+                 document which the reader may not read is left out without an error. A run whose own \
+                 row is missing, damaged or not attributed to the reader answers like a run that does \
+                 not exist; if its row or its first receipt still shows the reader that it was \
+                 recorded, the server log has one warning with the run id. Backend projection failures surface as a pane \
                  error with author ID `swarm-lane-diagnostics.error`. If the initial load fails, \
                  use `swarm-lane-diagnostics.action.refresh` (with its pane suffix) after the backend is available. \
                  Refresh uses the pane's Run filter. Clear it to load the latest run. A later \
@@ -9615,13 +9650,13 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         http_route: None,
         http_method: String::new(),
         description:
-             "Exact Rust proof targets for the embedded-model ProcessOwnershipLedger obligation: all-or-none pre-artifact START+STOP reservation, store-acknowledged pid-less START on load (normally keyed on the minted UUIDv7, with a distinct quarantine UUID for invalid/duplicate returned identities), a pre-reserved STOP emitted only after worker quiescence and offered to a bounded background-writer drain, and a START that stays open when the unload fails. No pass closes an open pid-less embedded START after a crash."
+             "Exact Rust proof targets for the embedded-model ProcessOwnershipLedger obligation: all-or-none pre-artifact START+STOP reservation, store-acknowledged pid-less START on load (normally keyed on the minted UUIDv7, with a distinct quarantine UUID for invalid/duplicate returned identities), a pre-reserved STOP emitted only after worker quiescence and offered to a bounded background-writer drain, and a START that stays open when the unload fails. These proofs do not cover how a later start closes an open pid-less embedded START after a crash."
                 .into(),
         expected_input:
             "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; HANDSHAKE_SURREAL_TEST_STORE_ROOT set to an external test-store root; IsolatedSurrealTestStore owns the generated private store and exact namespace/database."
                 .into(),
         expected_output:
-             "A store-acknowledged pid-less ProcessOwnershipLedger START row (os_pid=NULL; valid path process_uuid == model UUIDv7; identity-contract failures use a distinct quarantine UUID and metadata), a matching pre-reserved STOP emitted via LlmClient::shutdown_gracefully only after the exact runtime workers exit and durably flushed on a successful drain-and-join. When shutdown or drain cannot prove success, the START can stay open and is not closed automatically."
+             "A store-acknowledged pid-less ProcessOwnershipLedger START row (os_pid=NULL; valid path process_uuid == model UUIDv7; identity-contract failures use a distinct quarantine UUID and metadata), a matching pre-reserved STOP emitted via LlmClient::shutdown_gracefully only after the exact runtime workers exit and durably flushed on a successful drain-and-join. When shutdown or drain cannot prove success, the START can stay open until a later start on the same host closes it."
                 .into(),
         schema_fields: vec![
             "EmbeddedModelProcess::record_reserved_load_with_durable_ack".into(),
@@ -9646,9 +9681,9 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "token_stream_terminal_missing_under_backpressure".into(),
         ],
         recovery_steps: vec![
-            "If the STOP row is missing after Ctrl-C/SIGTERM, confirm Axum completed its connection drain, the exact runtime worker barriers reached idle, and the process-ledger drain completed before embedded-store shutdown and final OS-lease release. Connection-drain or quiescence timeout intentionally leaves START open rather than reporting a graceful STOP; no later boot closes it.".into(),
-            "If an orphan row that names a parent_session_id persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
-            "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open and that pass wrote no STOP, unless their own runtime owner has ended them meanwhile. Do not take their claim for released: a kill operation still in progress, or a recorded kill that is not confirmed, keeps it. The periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) is not auto-closed by any pass; inspect it through the exact-scope ownership inspection API and close it manually only after confirming the owning backend process is gone. Never rewrite terminal columns by hand.".into(),
+            "If the STOP row is missing after Ctrl-C/SIGTERM, confirm Axum completed its connection drain, the exact runtime worker barriers reached idle, and the process-ledger drain completed before embedded-store shutdown and final OS-lease release. Connection-drain or quiescence timeout intentionally leaves START open rather than reporting a graceful STOP; a later start closes it with stop_reason in_process_runtime_ended.".into(),
+            "If an orphan row persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
+            "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open and that pass wrote no STOP, unless their own runtime owner has ended them meanwhile. Do not take their claim for released: a kill operation still in progress, or a recorded kill that is not confirmed, keeps it. The periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) stays open while its owning backend process runs or its state is unknown. Once that process has ended, start Handshake on the same host and leave it running: the periodic pass closes the row after two observations at least 30s apart. Never rewrite terminal columns by hand.".into(),
         ],
         origin: "wp1_mt013_embedded_model".into(),
         content_hash: embedded_model_ledger_tool_hash,
