@@ -1372,7 +1372,7 @@ allocator
     assert!(diagnostics.error.is_none());
 }
 
-/// Answers for a process that runs until a kill succeeds. `status` is `None` when the
+/// Answers for a process that runs until a kill succeeds. `status` is an error when the
 /// adapter cannot tell.
 struct AskedAgainKill {
     status: Mutex<Result<ReclaimKillOperationStatus, KillError>>,

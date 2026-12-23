@@ -456,7 +456,10 @@ async fn run_composed_http_recovery_case(
                 outcome = Err(std::io::Error::other(message).into());
             }
         }
-        if let Err(shutdown) = owner.shutdown_at(tokio::time::Instant::from_std(deadline)).await {
+        // The case and its logout keep the limit of the input. A failed shutdown may take 210 s until it gives its
+        // reason, so it has a limit of its own; missing that limit is still a failure.
+        let shutdown_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
+        if let Err(shutdown) = owner.shutdown_at(shutdown_deadline).await {
             let case_error = outcome.err().map(|error| error.to_string());
             let settlement = if owner.retirement_settled() {
                 "runtime retirement settled; awaiting owner join"

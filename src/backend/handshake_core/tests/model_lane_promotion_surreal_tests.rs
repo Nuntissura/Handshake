@@ -3120,7 +3120,10 @@ mod cross_account_append {
                 eprintln!("MT172_ROW3 logout_error");
             }
             eprintln!("MT172_ROW3 shutdown");
-            let shutdown = runtime.shutdown_at(deadline).await;
+            // The case and its logouts keep their 180 s. A failed shutdown may take 210 s until it gives its reason,
+            // so it has a limit of its own; missing that limit is still a failure.
+            let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(240);
+            let shutdown = runtime.shutdown_at(shutdown_deadline).await;
             match &shutdown {
                 Ok(()) => eprintln!("MT172_ROW3 shutdown_ok"),
                 Err(error) => {
@@ -3128,6 +3131,8 @@ mod cross_account_append {
                     // The owner may prefix its retirement reason with arbitrary consumer errors.
                     if error.ends_with("member enrollment retirement remains unproven; backend owner retained") {
                         eprintln!("MT172_ROW3 shutdown_enrollment_unsettled");
+                    } else if error.ends_with("member enrollment retirement missed its deadline; backend owner retained") {
+                        eprintln!("MT172_ROW3 shutdown_enrollment_deadline");
                     } else if error.ends_with("production runtime retirement failed") {
                         eprintln!("MT172_ROW3 shutdown_runtime_unsettled");
                     } else if error.ends_with("embedded SurrealDB store did not close cleanly at shutdown") {
