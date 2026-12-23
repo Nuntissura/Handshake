@@ -58709,5 +58709,39 @@
       "canvases": "allowed for the owner by the source; no test calls the route",
       "documents": "DELETE and every other item route below /documents/ worked at 98efa4d0 and is refused for everybody today; ruling D-154-1 (MT-154) retired the table in favour of /knowledge/documents but names only the collection route; EXCEPTION REQUESTED by name: single rows of an old store can neither be read nor deleted"
     }
+  },
+  "host_lead_20261223_release_12_committed": {
+    "recorded_at_utc": "2026-12-23T09:19:36.010578+00:00",
+    "head": "e5095ddd90baa30eb8b7e12855822f748a781489",
+    "tree": "fde16c1cceb9bc0dccc997c0a67e915773ee4efe",
+    "read_by_host_lead": "head and tree in r52/c2 are the released ones",
+    "runtime": "nothing compiled or run"
+  },
+  "host_lead_20261223_patch_225": {
+    "recorded_at_utc": "2026-12-23T09:19:36.010578+00:00",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/225-time-limit-of-the-startup-recovery-and-redacted-model-lane-identity.patch",
+    "sha256": "f900086b890b5f5b09eab8364b48f95fe266d36c7177ef4b7bd0cf2f2cfd325d",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "abdb3223ddf00424f"
+    ],
+    "corrects": "host_lead_20261223_test_helpers_compared: tests/surreal_test_store_support/mod.rs only passes on src/test_harness/surreal_test_store_support.rs, which is in no path list of MT-172",
+    "not_done": {
+      "src/test_harness/surreal_test_store_support.rs": "no exception: the check of namespace and database before a store is opened again, and printed sweep errors; named limit, the tests read their own stored data after a reopen and the sweep report stays available",
+      "tests/account_session_support/mod.rs": "no exception: OwnerSession derives Debug and holds tokens; no test was found that prints it; named limit"
+    },
+    "225b": "not ordered"
+  },
+  "host_lead_20261223_reviews_hundred_eighteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:19:36.010578+00:00",
+    "basis": "source reading only",
+    "222a-v2": {
+      "a672583dc5aa3fd19": "GO",
+      "abdb3223ddf00424f": "open"
+    },
+    "222d": {
+      "a672583dc5aa3fd19": "parts 1 and 2 GO; part 3 accepts any other refusal, 222d-v2 ordered with the exact text"
+    }
   }
 }
