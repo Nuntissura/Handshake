@@ -31,6 +31,7 @@ use handshake_core::{
     },
     storage::surreal::{
         bootstrap_loom_search_schema, bootstrap_production_schemas,
+        local_accounts::password_verifier,
         SurrealStorage, SurrealStorageConfig, DEFAULT_SHUTDOWN_WAIT,
     },
     swarm_orchestration::resource_scope::{
@@ -1110,4 +1111,218 @@ async fn lifecycle_counterfactual_is_component_only_and_unreceipted_engine_updat
         .expect("independent canonical store unaffected").expect("actual row exists");
     assert_eq!(actual, selected);
     assert_eq!(actual.lifecycle_state, ModelRegistryLifecycleState::Active);
+}
+
+/// A real local Owner who can sign in again and again. Every sign-in is a new login of the same account,
+/// principal and access space.
+struct LocalOwner {
+    name: String,
+    password: String,
+}
+
+impl LocalOwner {
+    /// Must run before any other Owner is provisioned: the setup accepts only the first one.
+    async fn set_up(storage: &SurrealStorage) -> Self {
+        let name = format!("registry-owner-{}", uuid::Uuid::now_v7());
+        let password = format!("registry-password-{}", uuid::Uuid::now_v7());
+        let verified = password.clone();
+        let verifier = tokio::task::spawn_blocking(move || password_verifier(&verified))
+            .await.expect("password worker").expect("password verifier");
+        let capabilities = CapabilityRegistry::new().profile_by_id("Operator")
+            .expect("production Operator profile").allowed.clone();
+        storage.setup_local_owner(&name, verifier, capabilities).await.expect("first Owner setup");
+        Self { name, password }
+    }
+
+    async fn sign_in(&self, store: &IssuedRegistryStore) -> OwnerSession {
+        use sha2::{Digest, Sha256};
+        let storage = store.storage();
+        let channel_token = store.authority.binding.token();
+        let channel_hash = hex::encode(Sha256::digest(channel_token.as_bytes()));
+        let credential = storage.login_local_owner(&self.name, self.password.clone())
+            .await.expect("password login");
+        let session = storage.exchange_session_credential(
+            &credential.account_id, &credential.principal_id, &credential.access_space_id,
+            &credential.token, &channel_hash, std::time::Duration::from_secs(3600),
+        ).await.expect("session of the login");
+        let context = storage.authenticate_local_session(&session.token, &channel_hash)
+            .await.expect("authenticate the new session");
+        OwnerSession {
+            session_token: session.token,
+            channel_binding_token: channel_token.to_owned(),
+            account_id: credential.account_id,
+            principal_id: credential.principal_id,
+            access_space_id: credential.access_space_id,
+            session_id: session.session_id,
+            actor_id: context.actor_id,
+        }
+    }
+}
+
+/// The scope of a login that creates a workspace of its own.
+async fn scope_in_a_new_workspace(
+    store: &IssuedRegistryStore, account: &OwnerSession, name: &str,
+) -> ExactResourceScopeAttribution {
+    let template = exact_scope(name);
+    store.authority.prepared.lock().expect("prepared authority lock").push(PreparedAuthority {
+        template: template.clone(), exact: template.clone(), account: account.clone(),
+    });
+    prepare_scope(store, &template).await
+}
+
+/// The scope of a later login in the workspace of `earlier`.
+fn scope_of_a_later_login(
+    store: &IssuedRegistryStore, account: &OwnerSession, earlier: &ExactResourceScopeAttribution,
+) -> ExactResourceScopeAttribution {
+    let mut exact = earlier.clone();
+    exact.authenticated_session_id = AuthenticatedSessionRef::from_uuid(
+        uuid::Uuid::parse_str(&account.session_id).expect("issued session UUID"));
+    assert_ne!(exact.authenticated_session_id, earlier.authenticated_session_id);
+    assert_eq!(exact.owner_account_id.as_uuid().to_string(), account.account_id);
+    assert_eq!(exact.actor_principal_id.as_uuid().to_string(), account.principal_id);
+    assert_eq!(exact.access_space_id.as_uuid().to_string(), account.access_space_id);
+    store.authority.prepared.lock().expect("prepared authority lock").push(PreparedAuthority {
+        template: exact.clone(), exact: exact.clone(), account: account.clone(),
+    });
+    exact
+}
+
+/// A backend start: registers the boot set and asks for the default with the first model as candidate.
+/// The candidate of every start is the same, so another answer can only come from an earlier login.
+async fn start_with(
+    store: &IssuedRegistryStore, scope: &ExactResourceScopeAttribution, models: &[RoleBoundModelRegistration],
+) -> handshake_core::model_runtime::PersistedActiveModelSelection {
+    store.persist_role_bound_boot_set_and_read_back(scope, models).await.expect("register the boot set");
+    let mut rows = store.ensure_active_defaults(scope, &[(
+        ModelRuntimeSelectionPurpose::ApplicationDefault, models[0].registration.sha256,
+    )]).await.expect("the start succeeds");
+    assert_eq!(rows.len(), 1);
+    rows.remove(0)
+}
+
+async fn choose(
+    store: &IssuedRegistryStore, scope: &ExactResourceScopeAttribution, model: &RoleBoundModelRegistration,
+) {
+    let row = store.select_active_model(scope, ModelRuntimeSelectionPurpose::ApplicationDefault,
+        model.registration.sha256, 1, KernelActor::Operator("registry-owner".to_owned()), "chosen by the person",
+    ).await.expect("select the model");
+    assert_eq!((row.artifact_sha256, row.selection_revision), (model.registration.sha256, 2));
+}
+
+#[test]
+fn a_new_login_starts_with_the_model_that_the_same_person_chose_last() {
+    run_on_large_stack("a_new_login_starts_with_the_model_that_the_same_person_chose_last", Flavor::CurrentThread,
+        a_new_login_starts_with_the_model_that_the_same_person_chose_last_body);
+}
+
+async fn a_new_login_starts_with_the_model_that_the_same_person_chose_last_body() {
+    let temp = TempDir::new().expect("tempdir");
+    let config = SurrealStorageConfig::for_test_scope(
+        temp.path().join("store"),
+        &format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple()),
+        &format!("hs_test_db_{}", uuid::Uuid::now_v7().simple()),
+        DEFAULT_SHUTDOWN_WAIT,
+    )
+    .expect("config");
+    let (storage, store) = open_store(config).await;
+    let owner = LocalOwner::set_up(&storage).await;
+    let model = |byte, label| registration(byte, ModelRuntimeRole::Completion, RuntimeBinding::Candle, label);
+    let (a, b, c) = (model(0xa1, "choice-a"), model(0xb2, "choice-b"), model(0xc3, "choice-c"));
+    let all = [a.clone(), b.clone(), c.clone()];
+
+    // The first login has no predecessor: the candidate, then the choice of the person.
+    let login_1 = owner.sign_in(&store).await;
+    let scope_1 = scope_in_a_new_workspace(&store, &login_1, "choice of the earlier login").await;
+    let first = start_with(&store, &scope_1, &all).await;
+    assert_eq!((first.artifact_sha256, first.selection_revision), (a.registration.sha256, 1));
+    choose(&store, &scope_1, &b).await;
+
+    // The next login starts with that choice, as a first row of its own. A second start changes nothing.
+    let login_2 = owner.sign_in(&store).await;
+    let scope_2 = scope_of_a_later_login(&store, &login_2, &scope_1);
+    let second = start_with(&store, &scope_2, &all).await;
+    assert_eq!((second.artifact_sha256, second.selection_revision), (b.registration.sha256, 1));
+    assert_ne!(second.selection_created_event_id, first.selection_created_event_id);
+    assert_eq!(start_with(&store, &scope_2, &all).await, second);
+    choose(&store, &scope_2, &c).await;
+
+    // Of two earlier logins the newest choice wins, and the rows of the earlier logins stay as they were.
+    let login_3 = owner.sign_in(&store).await;
+    let scope_3 = scope_of_a_later_login(&store, &login_3, &scope_1);
+    assert_eq!(start_with(&store, &scope_3, &all).await.artifact_sha256, c.registration.sha256);
+    for (scope, chosen) in [(&scope_1, &b), (&scope_2, &c)] {
+        let rows = store.list_active_selections(scope).await.expect("rows of the earlier login");
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].artifact_sha256, rows[0].selection_revision), (chosen.registration.sha256, 2));
+    }
+
+    // Another workspace of the same login takes nothing over.
+    let elsewhere = scope_in_a_new_workspace(&store, &login_3, "another workspace").await;
+    assert_eq!(start_with(&store, &elsewhere, &all).await.artifact_sha256, a.registration.sha256);
+
+    // The chosen model is not registered in this login: the candidate, and the start succeeds.
+    let login_4 = owner.sign_in(&store).await;
+    let scope_4 = scope_of_a_later_login(&store, &login_4, &scope_1);
+    assert_eq!(start_with(&store, &scope_4, &[a.clone(), b.clone()]).await.artifact_sha256, a.registration.sha256);
+
+    // The start of login 4 chose nothing, so with every model registered the choice of login 2 is back. Login 3
+    // carried it over without a change. Red when the newest row of any earlier login counts as a choice.
+    let login_5 = owner.sign_in(&store).await;
+    let scope_5 = scope_of_a_later_login(&store, &login_5, &scope_1);
+    let fifth = start_with(&store, &scope_5, &all).await;
+    assert_eq!((fifth.artifact_sha256, fifth.selection_revision), (c.registration.sha256, 1));
+
+    // Another person with an account and an access space of their own takes nothing over.
+    let stranger = prepare_scope(&store, &exact_scope("workspace of another person")).await;
+    assert_ne!(stranger.owner_account_id, scope_1.owner_account_id);
+    assert_eq!(start_with(&store, &stranger, &all).await.artifact_sha256, a.registration.sha256);
+}
+
+#[test]
+fn a_damaged_choice_of_an_earlier_login_is_ignored_and_the_start_succeeds() {
+    run_on_large_stack("a_damaged_choice_of_an_earlier_login_is_ignored_and_the_start_succeeds", Flavor::CurrentThread,
+        a_damaged_choice_of_an_earlier_login_is_ignored_and_the_start_succeeds_body);
+}
+
+async fn a_damaged_choice_of_an_earlier_login_is_ignored_and_the_start_succeeds_body() {
+    async fn as_database_owner(storage: &SurrealStorage, statement: &'static str) -> usize {
+        storage.with_data_operation(|db| Box::pin(async move {
+            db.query_values::<surrealdb::types::Value, _>(statement, ()).await
+        })).await.expect("query as the database owner").len()
+    }
+    let temp = TempDir::new().expect("tempdir");
+    let config = SurrealStorageConfig::for_test_scope(
+        temp.path().join("store"),
+        &format!("hs_test_ns_{}", uuid::Uuid::now_v7().simple()),
+        &format!("hs_test_db_{}", uuid::Uuid::now_v7().simple()),
+        DEFAULT_SHUTDOWN_WAIT,
+    )
+    .expect("config");
+    let (storage, store) = open_store(config).await;
+    let owner = LocalOwner::set_up(&storage).await;
+    let model = |byte, label| registration(byte, ModelRuntimeRole::Completion, RuntimeBinding::Candle, label);
+    let all = [model(0xa4, "damage-a"), model(0xb5, "damage-b")];
+
+    let login_1 = owner.sign_in(&store).await;
+    let damaged = scope_in_a_new_workspace(&store, &login_1, "damaged choice").await;
+    let intact = scope_in_a_new_workspace(&store, &login_1, "intact choice").await;
+    for scope in [&damaged, &intact] {
+        start_with(&store, scope, &all).await;
+        choose(&store, scope, &all[1]).await;
+    }
+    let login_2 = owner.sign_in(&store).await;
+    // Control: the same choice, not damaged, is carried over.
+    let after_intact = scope_of_a_later_login(&store, &login_2, &intact);
+    assert_eq!(start_with(&store, &after_intact, &all).await.artifact_sha256, all[1].registration.sha256);
+
+    // The guard of the table refuses such a row, so only the owner of this test's own store can make one.
+    as_database_owner(&storage,
+        "REMOVE EVENT model_runtime_active_selection_transition_guard ON TABLE model_runtime_active_selection;").await;
+    // The rows of login 1 are the only ones with revision 2. The intact workspace is not used again.
+    assert_eq!(as_database_owner(&storage,
+        "UPDATE model_runtime_active_selection SET latest_mutation_fingerprint = string::repeat('f', 64)
+         WHERE selection_revision = 2 RETURN AFTER;").await, 2);
+    let after_damage = scope_of_a_later_login(&store, &login_2, &damaged);
+    let started = start_with(&store, &after_damage, &all).await;
+    assert_eq!((started.artifact_sha256, started.selection_revision), (all[0].registration.sha256, 1));
 }

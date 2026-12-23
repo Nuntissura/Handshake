@@ -183,6 +183,7 @@ const MODEL_REGISTRY_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_event(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_prior_selection(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_optional(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_receipt_read(",

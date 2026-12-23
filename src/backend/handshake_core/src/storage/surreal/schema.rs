@@ -7912,6 +7912,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_lane_navigation_naming_rows",
     // MT-172 round 52: the first event of a lane, also after its end.
     "function:fn::wp012_model_lane_launch_event",
+    // MT-172 round 52: the default model that an earlier login chose.
+    "function:fn::wp012_model_registry_prior_selection",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {

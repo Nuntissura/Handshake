@@ -5549,6 +5549,7 @@ const MODEL_REGISTRY_DECLARATIONS: &[(&str, Inverse)] = &[
         };
 };"#),
     ),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_prior_selection(", Inverse::Added),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read($row: object) {

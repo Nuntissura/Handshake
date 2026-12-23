@@ -105,6 +105,33 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_row($row: object, $wp0
         };
 };
 
+DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_prior_selection($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
+    -- The choice of an earlier login of the same person in the same access space and workspace. It is only
+    -- read, to start a new login with it. The request of today is checked with the login of today; the row
+    -- must still agree with its own receipts. Whether its model is registered today is asked by the reader.
+    IF $row.authenticated_session_id = record::id($auth.id)
+        OR !fn::wp012_model_registry_request(object::extend($row, { workspace_id: record::id($row.workspace_id),
+            authenticated_session_id: record::id($auth.id) }), false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) { RETURN false; };
+    LET $key = 'MRAS-' + crypto::sha256(array::join([$row.owner_account_id, $row.actor_principal_id,
+        $row.authenticated_session_id, $row.access_space_id, record::id($row.workspace_id), $row.purpose], '\u0000'));
+    LET $created = (SELECT * FROM ONLY $row.selection_created_event_id);
+    LET $latest = (SELECT * FROM ONLY $row.selection_updated_event_id);
+    RETURN $row.selection_id = $key AND record::id($row.id) = $key
+        AND fn::wp012_model_registry_active_event($created, $row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_event($latest, $row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND $created.event_type = 'MODEL_RUNTIME_SELECTION_RECORDED' AND $created.payload.selection_revision = 1
+        AND $latest.payload.selection_revision = $row.selection_revision
+        AND $latest.payload.target_artifact_sha256 = $row.artifact_sha256
+        AND $latest.payload.mutation_fingerprint = $row.latest_mutation_fingerprint
+        AND $row.selection_created_at_utc = $created.created_at AND $row.selection_updated_at_utc = $latest.created_at
+        AND IF $row.selection_revision = 1 {
+            $created.id = $latest.id AND $row.last_request_fingerprint = NONE
+        } ELSE {
+            $latest.event_type = 'MODEL_RUNTIME_SELECTION_REBOUND' AND $latest.correlation_id = record::id($created.id)
+                AND $row.last_request_fingerprint = $row.latest_mutation_fingerprint
+        };
+};
+
 -- This is read authority for actual model-owned lifecycle rows. No process
 -- control or lifecycle write permission is added.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any) {
@@ -337,8 +364,9 @@ DEFINE INDEX OVERWRITE idx_model_runtime_registry_created_receipt ON TABLE model
 DEFINE INDEX OVERWRITE idx_model_runtime_registry_updated_receipt ON TABLE model_runtime_registry FIELDS selection_updated_event_id;
 
 DEFINE TABLE OVERWRITE model_runtime_active_selection SCHEMAFULL PERMISSIONS
-    FOR select WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
-        AND fn::wp012_model_registry_active_row($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+    FOR select WHERE (fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
+        AND fn::wp012_model_registry_active_row($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action))
+        OR fn::wp012_model_registry_prior_selection($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
     FOR create, update WHERE fn::wp012_model_registry_request(object::extend($this, { workspace_id: record::id(workspace_id) }), true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         AND fn::wp012_model_registry_active_row($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
     FOR delete NONE;

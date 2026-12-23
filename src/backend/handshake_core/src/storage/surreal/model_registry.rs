@@ -405,6 +405,19 @@ struct ActiveReadBindings {
 }
 
 #[derive(Debug, SurrealValue)]
+struct PriorSelectionBindings {
+    scope: ExactScopeBindings,
+    purpose: String,
+    runtime_role: String,
+}
+
+#[derive(Clone, Debug, SurrealValue)]
+struct PriorActiveSelection {
+    selection_id: String,
+    artifact_sha256: String,
+}
+
+#[derive(Debug, SurrealValue)]
 struct ActiveSelectBindings {
     scope: ExactScopeBindings,
     purpose: String,
@@ -805,6 +818,51 @@ FOR $row IN $rows {
     };
 };
 RETURN $rows;
+COMMIT TRANSACTION;
+"#;
+
+/// The newest choice of an earlier login of the same account, principal, access space and workspace. It is
+/// offered only while the present login has no row for the purpose and has the chosen model registered.
+///
+/// A choice is a row that `select_active_model` changed, so its revision is above 1. A start writes revision 1,
+/// for its own candidate and for a carried-over choice, and that never counts: a login that had to start without
+/// the chosen model does not replace the choice. The row of the choice stays stored, so later logins still find it.
+const PRIOR_ACTIVE_SELECTION_QUERY: &str = r#"
+BEGIN TRANSACTION;
+LET $own = (SELECT id FROM model_runtime_active_selection
+WHERE owner_account_id = $scope.owner_account_id
+  AND actor_principal_id = $scope.actor_principal_id
+  AND authenticated_session_id = $scope.authenticated_session_id
+  AND access_space_id = $scope.access_space_id
+  AND workspace_id = $scope.workspace_id
+  AND purpose = $purpose
+LIMIT 1);
+LET $prior = (SELECT id, selection_id, artifact_sha256, selection_updated_at_utc
+FROM model_runtime_active_selection
+WHERE owner_account_id = $scope.owner_account_id
+  AND actor_principal_id = $scope.actor_principal_id
+  AND authenticated_session_id != $scope.authenticated_session_id
+  AND access_space_id = $scope.access_space_id
+  AND workspace_id = $scope.workspace_id
+  AND purpose = $purpose
+  AND runtime_role = $runtime_role
+  AND lifecycle_state = 'active'
+  AND selection_revision > 1
+ORDER BY selection_updated_at_utc DESC, id DESC
+LIMIT 1);
+LET $registered = (SELECT id FROM model_runtime_registry
+WHERE owner_account_id = $scope.owner_account_id
+  AND actor_principal_id = $scope.actor_principal_id
+  AND authenticated_session_id = $scope.authenticated_session_id
+  AND access_space_id = $scope.access_space_id
+  AND workspace_id = $scope.workspace_id
+  AND artifact_sha256 = $prior[0].artifact_sha256
+  AND runtime_role = $runtime_role
+  AND lifecycle_state = 'active'
+LIMIT 2);
+RETURN IF array::len($own) = 0 AND array::len($prior) = 1 AND array::len($registered) = 1 {
+    [{ selection_id: $prior[0].selection_id, artifact_sha256: $prior[0].artifact_sha256 }]
+} ELSE { [] };
 COMMIT TRANSACTION;
 "#;
 
@@ -1417,6 +1475,50 @@ impl SurrealModelRegistryStore {
             .collect()
     }
 
+    /// The model that an earlier login of the same person chose for `purpose`, with the row that says so.
+    /// The start never fails on it: without a usable earlier choice the caller keeps its own candidate.
+    async fn prior_active_choice(
+        &self,
+        scope: &ExactResourceScopeAttribution,
+        purpose: ModelRuntimeSelectionPurpose,
+    ) -> Option<(String, [u8; 32])> {
+        let bindings = PriorSelectionBindings {
+            scope: exact_scope_bindings(scope),
+            purpose: purpose.as_str().to_owned(),
+            runtime_role: purpose.runtime_role().as_str().to_owned(),
+        };
+        let rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values_at::<PriorActiveSelection, _>(
+                            PRIOR_ACTIVE_SELECTION_QUERY,
+                            bindings,
+                            4,
+                        )
+                        .await
+                })
+            })
+            .await;
+        let prior = match rows {
+            Ok(rows) => rows.into_iter().next()?,
+            Err(error) => {
+                tracing::warn!(
+                    target: "handshake_core::model_registry",
+                    purpose = purpose.as_str(),
+                    error = %error,
+                    "the model choice of an earlier login could not be read; the first candidate is used"
+                );
+                return None;
+            }
+        };
+        let artifact_sha256 = hex::decode(&prior.artifact_sha256).ok()?.try_into().ok()?;
+        Some((prior.selection_id, artifact_sha256))
+    }
+
+    /// Gives every purpose without a row of this login its first row. The model is the newest choice of an
+    /// earlier login while it is registered here, otherwise the candidate of the caller.
     pub async fn ensure_active_defaults(
         &self,
         scope: &ExactResourceScopeAttribution,
@@ -1440,7 +1542,15 @@ impl SurrealModelRegistryStore {
         }
         let mut rows = Vec::with_capacity(candidates.len());
         let mut purposes = Vec::with_capacity(candidates.len());
-        for (purpose, artifact_sha256) in candidates {
+        for (purpose, candidate) in candidates {
+            let (artifact_sha256, reason) = match self.prior_active_choice(scope, *purpose).await {
+                Some((selection_id, chosen)) if chosen != *candidate => (
+                    chosen,
+                    format!("active default carried over from selection {selection_id}"),
+                ),
+                _ => (*candidate, "initial active default selected during boot".to_owned()),
+            };
+            let artifact_sha256 = &artifact_sha256;
             let mutation_fingerprint =
                 active_default_fingerprint(scope, *purpose, artifact_sha256)?;
             let selection_id = active_selection_id(scope, *purpose);
@@ -1452,7 +1562,7 @@ impl SurrealModelRegistryStore {
                 1,
                 &mutation_fingerprint,
                 KernelActor::System("model-runtime-registry".to_owned()),
-                "initial active default selected during boot",
+                &reason,
             )?;
             let receipt = scoped_receipt_write(event, scope)?;
             let event_record = RecordId::new("kernel_event_ledger", receipt.event_id.clone());
