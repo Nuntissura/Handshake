@@ -6204,6 +6204,35 @@ impl SurrealStorage {
         }
     }
 
+    /// Of the blocks `view_ids`, the saved views in `workspace_id` that the signed-in person created in this account
+    /// and access space, in this or an earlier login. Nothing else leaves this read: a person may not read earlier
+    /// sessions, not even the own ones, and a view has no resource row that names its creator.
+    ///
+    /// The person comes from the session of the running request, never from the caller. The answer gives no right:
+    /// the write that uses it runs as the signed-in user and checks the block again.
+    pub(crate) async fn views_created_by_the_signed_in_person(
+        &self, workspace_id: &str, view_ids: Vec<String>,
+    ) -> Result<Vec<String>, ResourceAuthorityError> {
+        let session = super::current_record_user_scope()
+            .ok_or(ResourceAuthorityError::InvalidInput("a signed-in user is required"))?.session_id;
+        if view_ids.is_empty() { return Ok(Vec::new()); }
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let session = RecordId::new("authenticated_sessions", session);
+        let workspace = RecordId::new("workspaces", workspace_id.to_owned());
+        Ok(self.with_lease(move |client| Box::pin(async move {
+            let authority = client.clone();
+            authority.use_ns(namespace).use_db(database).await?;
+            // SurrealDB refuses a parameter named `session`.
+            // An absent session would make NONE equal to NONE, so its fields must exist first.
+            let mut response = handshake_storage_support::diagnostics::observe_result("authority_resource_query", authority.query(
+                "SELECT VALUE block_id FROM loom_blocks WHERE workspace_id = $workspace AND block_id IN $view_ids AND content_type = 'view_def' AND source_rich_document_id = NONE AND created_in_session_id != NONE AND $session_record.account_id != NONE AND $session_record.principal_id != NONE AND $session_record.access_space_id != NONE AND created_in_session_id.account_id = $session_record.account_id AND created_in_session_id.principal_id = $session_record.principal_id AND created_in_session_id.access_space_id = $session_record.access_space_id;",
+            ).bind(("workspace", workspace)).bind(("view_ids", view_ids)).bind(("session_record", session))).await?.check()?;
+            let views: Vec<String> = response.take(0)?;
+            Ok(views)
+        })).await?)
+    }
+
     /// Identity metadata only; adoption must recheck the parent and grant in its guarded transaction.
     pub(crate) async fn canonical_watcher_workspace_parent(
         &self, watcher_id: Uuid,

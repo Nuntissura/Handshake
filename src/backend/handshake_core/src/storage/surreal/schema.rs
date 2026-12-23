@@ -16100,6 +16100,231 @@ mod tests {
         reopened.shutdown().await.expect("close restarted store");
     }
 
+    /// One batch of the indexing of older blocks, with the rights and the receipt that the activation gives it.
+    #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+    async fn index_older_blocks(
+        login: &crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture,
+    ) -> crate::storage::surreal::knowledge::DocumentIndexBatch {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        let database = SurrealDatabase::new(login.storage.clone());
+        let workspace = login.identity.workspace_id.clone();
+        let stop = tokio_util::sync::CancellationToken::new();
+        login
+            .operation(ResourceKind::Workspace, &workspace, ResourceAction::Create, "fs.write")
+            .await
+            .expect("the person may create in the workspace")
+            .run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+                crate::kernel::KernelActor::Operator(login.identity.actor_id.clone()),
+                workspace.clone(),
+                async {
+                    database
+                        .index_own_blocks_batch(&workspace, "", 50, &stop)
+                        .await
+                        .map_err(crate::swarm_orchestration::model_lane::ModelLaneError::from)
+                },
+            ))
+            .await
+            .expect("the batch runs")
+    }
+
+    /// Red before this change: nothing indexed an older view or an older block without a document, so its creator
+    /// never found it again after the upgrade. The rows are those of revision 163, written by the database owner. Two
+    /// people share the workspace. It goes red as well if a view without a proven creator got an owner, if a person
+    /// got the view of the other one, or if the renamed block lost the receipt of its rename.
+    #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn after_the_upgrade_of_revision_163_a_person_finds_the_own_older_views_and_blocks() {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use crate::storage::{LoomBlockUpdate, WriteContext};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        use crate::test_harness::crdt_workspace::{
+            AuthenticatedModelLaneFixture as Login, AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES,
+        };
+        const OWNER: &str = "revision163-owner";
+        const COLLEAGUE: &str = "revision163-colleague";
+        let id = || uuid::Uuid::now_v7().to_string();
+        let (account, space, workspace) = (id(), id(), id());
+        let capabilities = serde_json::to_string(&AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES).expect("capabilities");
+        let view_definition = serde_json::to_string(&crate::storage::BlockViewDefinition {
+            kind: crate::storage::BlockViewKind::Table,
+            query: Default::default(),
+            columns: Vec::new(),
+            group_by: None,
+            sort: None,
+            calendar_date_field: None,
+        })
+        .expect("view definition");
+
+        let mut seed = format!(
+            "CREATE type::record('local_accounts', '{account}') SET account_key = '{OWNER}', account_role = 'Owner', status = 'enabled', revocation_epoch = 0, policy_version = 1, created_at = time::now(), updated_at = time::now(); \
+             CREATE type::record('access_spaces', '{space}') SET space_key = '{OWNER}', account_id = type::record('local_accounts', '{account}'), name = '{OWNER}', status = 'active', revocation_epoch = 0, policy_version = 1, created_at = time::now(), updated_at = time::now();"
+        );
+        // (person, earlier session) of the owner and of the colleague.
+        let people = [(OWNER, "a"), (COLLEAGUE, "b")].map(|(key, digit)| {
+            let (person, session) = (id(), id());
+            seed.push_str(&format!(
+                "CREATE type::record('principals', '{person}') SET principal_key = '{key}', account_id = type::record('local_accounts', '{account}'), principal_kind = 'human_account', actor_kind = 'operator', actor_id = '{key}', capability_profile_id = 'Operator', delegated_capabilities = {capabilities}, status = 'enabled', revocation_epoch = 0, policy_version = 1, created_at = time::now(), updated_at = time::now(); \
+                 CREATE type::record('authenticated_sessions', '{session}') SET account_id = type::record('local_accounts', '{account}'), principal_id = type::record('principals', '{person}'), access_space_id = type::record('access_spaces', '{space}'), token_hash = '{}', authentication_strength = 'local_opaque', delegated_capabilities = {capabilities}, delegation_chain = ['{person}'], account_revocation_epoch = 0, principal_revocation_epoch = 0, space_revocation_epoch = 0, policy_version = 1, issued_at = time::now(), expires_at = time::now() + 1h;",
+                digit.repeat(64)
+            ));
+            (person, session)
+        });
+        let [owner_key, colleague_key] = &people;
+        let resource = |kind: &str, external: &str, creator: &(String, String), parent: &str| {
+            let resource = id();
+            let statement = format!(
+                "CREATE type::record('protected_resources', '{resource}') SET resource_kind = '{kind}', external_resource_id = '{external}', owner_account_id = type::record('local_accounts', '{account}'), created_by_principal_id = type::record('principals', '{}'), created_in_session_id = type::record('authenticated_sessions', '{}'), access_space_id = type::record('access_spaces', '{space}'), parent_resource_id = {parent}, schema_version = 1, lifecycle_state = 'active', policy_version = 1, classification = 'account_private', storage_locator_hash = '{}', created_at = time::now(), updated_at = time::now();",
+                creator.0, creator.1, "0".repeat(64)
+            );
+            (resource, statement)
+        };
+        let grant = |resource: &str, person: &str| {
+            format!(
+                "CREATE type::record('resource_grants', '{}') SET account_id = type::record('local_accounts', '{account}'), principal_id = type::record('principals', '{person}'), access_space_id = type::record('access_spaces', '{space}'), resource_id = type::record('protected_resources', '{resource}'), actions = ['read', 'create', 'update', 'delete'], capability_ids = ['fs.read', 'fs.write'], delegation_chain = ['{person}'], status = 'active', grant_version = 1, policy_version = 1, created_at = time::now(), updated_at = time::now();",
+                id()
+            )
+        };
+        seed.push_str(&format!(
+            "CREATE type::record('workspaces', '{workspace}') SET name = 'revision163-workspace';"
+        ));
+        let (root, statement) = resource("workspace", &workspace, owner_key, "NONE");
+        seed.push_str(&statement);
+        seed.push_str(&grant(&root, &owner_key.0));
+        seed.push_str(&grant(&root, &colleague_key.0));
+        // A view has no resource row at revision 163; only the session names its creator.
+        let mut block = |content_type: &str, title: &str, creator: Option<&(String, String)>| {
+            let block = id();
+            let session = creator.map_or("NONE".to_owned(), |creator| {
+                format!("type::record('authenticated_sessions', '{}')", creator.1)
+            });
+            let special = match content_type {
+                "view_def" => format!(", view_definition_json = '{view_definition}'"),
+                "journal" => ", journal_date = '2026-10-01'".to_owned(),
+                _ => String::new(),
+            };
+            seed.push_str(&format!(
+                "CREATE type::record('loom_blocks', '{block}') SET block_id = '{block}', workspace_id = type::record('workspaces', '{workspace}'), content_type = '{content_type}', title = '{title}', created_in_session_id = {session}{special}; \
+                 CREATE type::record('loom_block_search_index', '{block}') SET block_id = type::record('loom_blocks', '{block}'), workspace_id = type::record('workspaces', '{workspace}'), content_type = '{content_type}', search_text = '{title}';"
+            ));
+            if let (Some(creator), true) = (creator, content_type != "view_def") {
+                let parent = format!("type::record('protected_resources', '{root}')");
+                let (resource, statement) = resource("loom_block", &block, creator, &parent);
+                seed.push_str(&statement);
+                seed.push_str(&grant(&resource, &creator.0));
+            }
+            block
+        };
+        let mut untouched = ["note", "file", "tag_hub", "journal", "canvas", "view_def"]
+            .map(|content_type| block(content_type, &format!("granite {content_type}"), Some(owner_key)))
+            .to_vec();
+        untouched.sort();
+        let renamed = block("note", "basalt", Some(owner_key));
+        let unproven = block("view_def", "granite without a creator", None);
+        let of_colleague = [
+            block("view_def", "granite of the colleague", Some(colleague_key)),
+            block("note", "granite of the colleague", Some(colleague_key)),
+        ];
+
+        let previous_schema = restore_pre_mt168_lookup_schema(SCHEMA.to_owned());
+        assert_eq!(sha256_hex(previous_schema.as_bytes()), PRE_MT168_LOOKUP_GENERATED_SHA256);
+        let directory = tempfile::tempdir().expect("temporary revision-163 store");
+        let storage = open_test_storage(&directory).await.expect("open the revision-163 store");
+        storage
+            .with_admin_operation(move |database| {
+                Box::pin(async move {
+                    let script = fresh_bootstrap_script(&previous_schema).expect("split the revision-163 bootstrap");
+                    let bindings = || BootstrapBindings {
+                        schema_version: SCHEMA_VERSION.to_owned(),
+                        schema_revision: PRE_MT168_LOOKUP_REVISION,
+                        namespace: DEFAULT_NAMESPACE.to_owned(),
+                        database: DEFAULT_DATABASE.to_owned(),
+                        source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
+                        generated_surql_sha256: PRE_MT168_LOOKUP_GENERATED_SHA256.to_owned(),
+                    };
+                    database.query_bound(script.definitions, bindings()).await?;
+                    database.query_bound(script.indexes_and_rest, bindings()).await?;
+                    ensure_knowledge_schema_registry(&database).await?;
+                    database
+                        .query(format!(
+                            "UPDATE ONLY {BOOTSTRAP_STATE_ID} SET apply_state = 'complete', info_fingerprint_sha256 = '{PRE_MT168_LOOKUP_INFO_SHA256}'; {seed}"
+                        ))
+                        .await?;
+                    Ok(())
+                })
+            })
+            .await
+            .expect("the store of revision 163 with its rows");
+        storage.shutdown().await.expect("close the revision-163 store");
+
+        let storage = open_test_storage(&directory).await.expect("reopen the store");
+        let upgraded = bootstrap_schema(&storage).await.expect("upgrade the store");
+        assert_eq!(upgraded.outcome, SchemaBootstrapOutcome::UpgradedSupportedPredecessor);
+
+        let first = Box::pin(Login::sign_in_to_stored_workspace(&storage, OWNER, OWNER, &workspace))
+            .await
+            .expect("the owner signs in");
+        assert_eq!(first.identity.principal_id, owner_key.0, "the person of revision 163");
+        // A rename after the upgrade writes index row and receipt, but the block itself still names no owner.
+        let database = SurrealDatabase::new(storage.clone());
+        let context = WriteContext::human(Some(first.identity.actor_id.clone()));
+        first
+            .operation(ResourceKind::LoomBlock, &renamed, ResourceAction::Update, "fs.write")
+            .await
+            .expect("the owner may update the block")
+            .run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+                crate::kernel::KernelActor::Operator(first.identity.actor_id.clone()),
+                workspace.clone(),
+                async {
+                    let update = LoomBlockUpdate { title: Some("granite renamed".to_owned()), ..Default::default() };
+                    database
+                        .update_loom_block(&context, &workspace, &renamed, update)
+                        .await
+                        .map_err(ModelLaneError::from)
+                },
+            ))
+            .await
+            .expect("the rename");
+        assert!(first.search_loom("granite").await.expect("search").is_empty(), "nothing is found yet");
+
+        let owner = Box::pin(first.log_in_again()).await.expect("a later login");
+        let batch = |indexed, of_others| crate::storage::surreal::knowledge::DocumentIndexBatch {
+            indexed,
+            of_others,
+            ..Default::default()
+        };
+        // The colleague's view and the view without a creator are counted; the colleague's note is not visible here.
+        assert_eq!(index_older_blocks(&owner).await, batch(untouched.len() as u64 + 1, 2));
+        assert_eq!(index_older_blocks(&owner).await, batch(0, 2), "a second run writes nothing");
+        let own = |login: &Login| Some((login.identity.principal_id.clone(), login.identity.session_id.clone()));
+        for block in &untouched {
+            assert_eq!(owner.document_indexed_by(block).await.expect("index row"), own(&owner));
+        }
+        assert_eq!(owner.document_indexed_by(&renamed).await.expect("index row"), own(&first),
+            "the receipt of the rename stays");
+        for block in of_colleague.iter().chain([&unproven]) {
+            assert_eq!(owner.document_indexed_by(block).await.expect("index row"), None);
+        }
+        let hits = |blocks: &[String]| {
+            let mut hits = blocks.iter().map(|block| (block.clone(), 0)).collect::<Vec<_>>();
+            hits.sort();
+            hits
+        };
+        let all = [untouched.as_slice(), std::slice::from_ref(&renamed)].concat();
+        assert_eq!(owner.search_loom("granite").await.expect("search"), hits(&all));
+
+        let colleague = Box::pin(Login::sign_in_to_stored_workspace(&storage, OWNER, COLLEAGUE, &workspace))
+            .await
+            .expect("the colleague signs in");
+        assert_eq!(colleague.identity.principal_id, colleague_key.0, "the person of revision 163");
+        assert!(colleague.search_loom("granite").await.expect("search").is_empty(), "nothing of the owner");
+        assert_eq!(index_older_blocks(&colleague).await, batch(2, 1));
+        assert_eq!(colleague.search_loom("granite").await.expect("search"), hits(&of_colleague));
+        assert_eq!(colleague.document_indexed_by(&unproven).await.expect("index row"), None, "still nobody's");
+
+        drop((first, owner, colleague, database));
+        storage.shutdown().await.expect("close the upgraded store");
+    }
+
     #[tokio::test]
     async fn mt168_revision_163_upgrade_preserves_data_and_restarts_current() {
         const WRONG_PRE_MT168_LOOKUP_GENERATED_SHA256: &str =

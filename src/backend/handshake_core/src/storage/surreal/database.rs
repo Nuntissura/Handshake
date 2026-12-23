@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use super::keyed_lock::{KeyedLockRegistry, LockKey, LockWaitTimeout};
 use super::retry::{
@@ -410,6 +411,212 @@ impl SurrealDatabase {
                     .map_err(StorageError::from)?
             }
         })
+        .await
+    }
+}
+
+/// A block without a document that search cannot find yet: the block names no owner, or its index row has no receipt.
+#[derive(SurrealValue)]
+struct UnindexedBlock {
+    block_id: String,
+    is_view: bool,
+    created_in_session_id: Option<RecordId>,
+    own_resource: bool,
+}
+
+#[derive(SurrealValue)]
+struct UnindexedBlocksBinding {
+    workspace: RecordId,
+    after: String,
+    limit: i64,
+}
+
+const UNINDEXED_BLOCKS: &str = "SELECT block_id, (content_type = 'view_def') AS is_view, created_in_session_id, \
+    (array::len((SELECT VALUE id FROM protected_resources WHERE resource_kind = 'loom_block' AND external_resource_id = $parent.block_id AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active')) = 1) AS own_resource \
+    FROM loom_blocks WHERE workspace_id = $workspace AND source_rich_document_id = NONE \
+    AND content_type IN ['note', 'file', 'annotated_file', 'tag_hub', 'journal', 'canvas', 'view_def'] \
+    AND block_id > $after AND (owner_account_id = NONE OR type::record('loom_block_search_index', block_id).index_event_id = NONE) \
+    ORDER BY block_id LIMIT $limit;";
+
+const BLOCK_INDEX_SKIPPED: &str = "HSK-LOOM-INDEX-SKIPPED";
+
+#[derive(SurrealValue)]
+struct OwnBlockIndexBinding {
+    block: RecordId,
+    block_id: String,
+    workspace: RecordId,
+    search: RecordId,
+    content_type: String,
+    title: Option<String>,
+    updated_at: Datetime,
+    created_in_session_id: RecordId,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    index_content: super::loom_search::IndexContent,
+    index_key: String,
+    index_event: super::loom_search::KernelReceiptWrite,
+}
+
+/// Checks the proof again and then does one of two things. An index row with a receipt of this person stays as it is,
+/// with its embedding, and only gives its scope to the block: that is a block renamed after the upgrade. Otherwise the
+/// receipt, the index row and the scope of the block are written together. A row or block that names anybody else, or
+/// a block that changed since it was read, ends the transaction without a write.
+const INDEX_OWN_BLOCK: &str = "BEGIN TRANSACTION; \
+    IF array::len((SELECT VALUE id FROM $block WHERE workspace_id = $workspace AND source_rich_document_id = NONE AND content_type = $content_type AND title = $title AND updated_at = $updated_at AND created_in_session_id = $created_in_session_id \
+        AND ((owner_account_id = NONE AND actor_principal_id = NONE AND authenticated_session_id = NONE AND access_space_id = NONE) OR (owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id)))) != 1 { THROW 'HSK-LOOM-INDEX-SKIPPED'; }; \
+    IF $content_type != 'view_def' AND array::len((SELECT VALUE id FROM protected_resources WHERE resource_kind = 'loom_block' AND external_resource_id = $block_id AND created_by_principal_id = $auth.principal_id AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id AND lifecycle_state = 'active')) != 1 { THROW 'HSK-LOOM-INDEX-SKIPPED'; }; \
+    LET $entry = (SELECT owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, index_event_id FROM $search)[0]; \
+    IF $entry.index_event_id != NONE { \
+        IF $entry.owner_account_id != $owner_account_id OR $entry.actor_principal_id != $actor_principal_id OR $entry.access_space_id != $access_space_id OR (SELECT VALUE owner_account_id FROM $block)[0] != NONE { THROW 'HSK-LOOM-INDEX-SKIPPED'; }; \
+        IF array::len((UPDATE $block SET owner_account_id = $entry.owner_account_id, actor_principal_id = $entry.actor_principal_id, authenticated_session_id = $entry.authenticated_session_id, access_space_id = $entry.access_space_id RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    } ELSE { \
+        IF $entry.owner_account_id != NONE OR $entry.actor_principal_id != NONE OR $entry.authenticated_session_id != NONE OR $entry.access_space_id != NONE { THROW 'HSK-LOOM-INDEX-SKIPPED'; }; \
+        LET $indexed_receipts = (SELECT * FROM kernel_event_ledger WHERE idempotency_key = $index_key LIMIT 2); \
+        IF array::len($indexed_receipts) = 0 { IF array::len((CREATE type::record('kernel_event_ledger', $index_event.event_id) CONTENT $index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE IF array::len($indexed_receipts) != 1 OR $indexed_receipts[0].payload_hash != $index_event.payload_hash OR $indexed_receipts[0].payload != $index_event.payload OR $indexed_receipts[0].source_component != $index_event.source_component OR $indexed_receipts[0].aggregate_type != $index_event.aggregate_type OR $indexed_receipts[0].aggregate_id != $index_event.aggregate_id OR $indexed_receipts[0].actor_kind != $index_event.actor_kind OR $indexed_receipts[0].actor_id != $index_event.actor_id OR $indexed_receipts[0].wsids != $index_event.wsids OR $indexed_receipts[0].authority_session_id != $index_event.authority_session_id { THROW 'HSK-LOOM-INDEX-RECEIPT-CONFLICT'; }; \
+        IF array::len((UPSERT $search CONTENT object::extend($index_content, { index_event_id: IF array::len($indexed_receipts) = 0 { $index_content.index_event_id } ELSE { $indexed_receipts[0].id } }) RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+        IF array::len((UPDATE $block SET owner_account_id = $owner_account_id, actor_principal_id = $actor_principal_id, authenticated_session_id = $authenticated_session_id, access_space_id = $access_space_id RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    }; \
+    COMMIT TRANSACTION;";
+
+impl SurrealDatabase {
+    /// Makes up to `limit` saved views and blocks without a document, after `after`, findable for the person who
+    /// created them. The caller must run as a signed-in user under the session receipt of the workspace; the table
+    /// rules of that user decide every write.
+    ///
+    /// The creator is never guessed. For a block its resource row names the person. For a view only the session that
+    /// created it does, and [`SurrealStorage::views_created_by_the_signed_in_person`] reads that. Everything else
+    /// stays without an owner and is only counted.
+    pub(crate) async fn index_own_blocks_batch(
+        &self,
+        workspace_id: &str,
+        after: &str,
+        limit: u32,
+        stop: &tokio_util::sync::CancellationToken,
+    ) -> StorageResult<super::knowledge::DocumentIndexBatch> {
+        if super::current_record_user_scope().is_none() {
+            return Err(StorageError::Guard("HSK-403-PROTECTED-RESOURCE"));
+        }
+        let binding = UnindexedBlocksBinding {
+            workspace: RecordId::new("workspaces", workspace_id.to_owned()),
+            after: after.to_owned(),
+            limit: i64::from(limit),
+        };
+        let rows = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<UnindexedBlock, _>(UNINDEXED_BLOCKS, binding)
+                        .await
+                })
+            })
+            .await?;
+        let views = rows
+            .iter()
+            .filter(|row| row.is_view)
+            .map(|row| row.block_id.clone())
+            .collect();
+        // Without this answer the views count as failed; the other blocks of the batch and the batches after it go on.
+        let own_views = self
+            .storage
+            .views_created_by_the_signed_in_person(workspace_id, views)
+            .await
+            .ok();
+        let mut batch = super::knowledge::DocumentIndexBatch::default();
+        if rows.len() == limit as usize {
+            batch.next = rows.last().map(|row| row.block_id.clone());
+        }
+        for row in rows {
+            if stop.is_cancelled() {
+                batch.next = None;
+                break;
+            }
+            let own = match &own_views {
+                _ if !row.is_view => row.own_resource,
+                Some(own_views) => own_views.contains(&row.block_id),
+                None => {
+                    batch.failed += 1;
+                    continue;
+                }
+            };
+            let Some(created_in) = row.created_in_session_id.filter(|_| own) else {
+                batch.of_others += 1;
+                continue;
+            };
+            match self
+                .index_own_block(workspace_id, row.block_id, created_in)
+                .await
+            {
+                Ok(true) => batch.indexed += 1,
+                Ok(false) => batch.skipped += 1,
+                Err(_) => batch.failed += 1,
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Indexes one block, or returns `false` if it no longer qualifies or this person may not update it. A rename at
+    /// the same time writes the same block, so one of the two runs again.
+    async fn index_own_block(
+        &self,
+        workspace_id: &str,
+        block_id: String,
+        created_in: RecordId,
+    ) -> StorageResult<bool> {
+        self.guarded_storage_mutation(
+            vec![LockKey::record(LOOM_BLOCKS_TABLE, block_id.clone())],
+            Replay::idempotent(format!("loom-block-index:{block_id}")),
+            (workspace_id.to_owned(), block_id, created_in),
+            |database, (workspace_id, block_id, created_in)| {
+                Box::pin(async move {
+                    let block =
+                        match super::loom_store::get_loom_block(&database, &workspace_id, &block_id)
+                            .await
+                        {
+                            Err(StorageError::NotFound(_)) => return Ok(false),
+                            block => block?,
+                        };
+                    let exact =
+                        super::event_ledger::current_loom_exact_scope(&database, &workspace_id)
+                            .await?;
+                    let (index_content, index_event) =
+                        super::loom_search::keyword_index(&exact, &block)?;
+                    let binding = OwnBlockIndexBinding {
+                        block: RecordId::new(LOOM_BLOCKS_TABLE, block_id.clone()),
+                        search: RecordId::new("loom_block_search_index", block_id.clone()),
+                        block_id,
+                        workspace: RecordId::new("workspaces", workspace_id),
+                        content_type: block.content_type.as_str().to_owned(),
+                        title: block.title,
+                        updated_at: Datetime::from(block.updated_at),
+                        created_in_session_id: created_in,
+                        owner_account_id: exact.owner_account_id.to_string(),
+                        actor_principal_id: exact.actor_principal_id.to_string(),
+                        authenticated_session_id: exact.authenticated_session_id.to_string(),
+                        access_space_id: exact.access_space_id.to_string(),
+                        index_content,
+                        index_key: index_event.idempotency_key.clone(),
+                        index_event,
+                    };
+                    match database.query_bound(INDEX_OWN_BLOCK, binding).await {
+                        Ok(()) => Ok(true),
+                        Err(error) => {
+                            let message = error.to_string();
+                            // The second text: the table rules refused a write.
+                            if message.contains(BLOCK_INDEX_SKIPPED)
+                                || super::loom_store::is_protected_denial(&message)
+                            {
+                                Ok(false)
+                            } else {
+                                Err(StorageError::from(error))
+                            }
+                        }
+                    }
+                })
+            },
+        )
         .await
     }
 }

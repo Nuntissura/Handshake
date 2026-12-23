@@ -368,7 +368,8 @@ impl WorkspaceActivationRequest {
 
 const DOCUMENT_INDEX_BATCH: u32 = 16;
 
-/// Indexes the documents that the signed-in person created before documents wrote a search receipt. It holds the
+/// Indexes the documents, the saved views and the blocks without a document that the signed-in person created before
+/// they wrote a search receipt, first the documents. The counts of the report cover all of them. It holds the
 /// issued credentials of the activation, never the service client, and checks them again before every batch, so a
 /// logout or a withdrawn right ends it. No `Debug`: the headers carry the session token.
 pub(crate) struct DocumentIndexCatchUp {
@@ -388,18 +389,18 @@ struct DocumentIndexReport {
 }
 
 impl DocumentIndexCatchUp {
-    /// Runs until every document was looked at, `stop` is cancelled or the authority ends. `stop` takes effect
-    /// between two documents, so whoever cancels it waits for this future. A failure is logged and goes no further.
+    /// Runs until every document and block was looked at, `stop` is cancelled or the authority ends. `stop` takes effect
+    /// between two of them, so whoever cancels it waits for this future. A failure is logged and goes no further.
     pub(crate) async fn run(self, stop: tokio_util::sync::CancellationToken) {
         let report = self.index_batches(&stop, DOCUMENT_INDEX_BATCH).await;
         if matches!(report.outcome, "complete" | "stopped") && report.failed == 0 {
             tracing::info!(target: "handshake_core::document_index", outcome = report.outcome,
                 indexed = report.indexed, of_others = report.of_others, skipped = report.skipped,
-                "indexing of older documents ended");
+                "indexing of older documents and blocks ended");
         } else {
             tracing::warn!(target: "handshake_core::document_index", outcome = report.outcome,
                 indexed = report.indexed, of_others = report.of_others, skipped = report.skipped,
-                failed = report.failed, "indexing of older documents ended with failures");
+                failed = report.failed, "indexing of older documents and blocks ended with failures");
         }
     }
 
@@ -412,7 +413,9 @@ impl DocumentIndexCatchUp {
         let mut report = DocumentIndexReport {
             outcome: "complete", indexed: 0, of_others: 0, skipped: 0, failed: 0,
         };
+        let workspace = self.scope.workspace_id.as_str();
         let mut after = String::new();
+        let mut blocks = false;
         loop {
             if stop.is_cancelled() {
                 report.outcome = "stopped";
@@ -420,12 +423,23 @@ impl DocumentIndexCatchUp {
             }
             let batch = with_registry_initializer_authority(
                 &self.state, &self.headers, &self.scope,
-                Box::pin(database.index_own_documents_batch(
-                    self.scope.workspace_id.as_str(), &after, limit, stop,
-                )),
+                Box::pin(async {
+                    if blocks {
+                        database.index_own_blocks_batch(workspace, &after, limit, stop).await
+                    } else {
+                        database.index_own_documents_batch(workspace, &after, limit, stop).await
+                    }
+                }),
             ).await;
             let batch = match batch {
                 Ok(Ok(batch)) => batch,
+                Ok(Err(_)) if !blocks => {
+                    // The blocks do not wait for documents that cannot be read.
+                    report.outcome = "batch_failed";
+                    blocks = true;
+                    after.clear();
+                    continue;
+                }
                 Ok(Err(_)) => { report.outcome = "batch_failed"; return report; }
                 Err(_) => { report.outcome = "authority_ended"; return report; }
             };
@@ -435,6 +449,10 @@ impl DocumentIndexCatchUp {
             report.failed += batch.failed;
             match batch.next {
                 Some(next) => after = next,
+                None if !blocks && !stop.is_cancelled() => {
+                    blocks = true;
+                    after.clear();
+                }
                 None => {
                     if stop.is_cancelled() { report.outcome = "stopped"; }
                     return report;
@@ -1804,6 +1822,22 @@ mod local_account_http_tests {
             assert_eq!(owner.document_indexed_by(document).await.expect("index row"),
                 Some((owner.identity.principal_id.clone(), owner.identity.session_id.clone())));
         }
+
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        let create = owner.operation(ResourceKind::Workspace, &owner.identity.workspace_id, ResourceAction::Create,
+            "fs.write").await.expect("workspace create");
+        let mut blocks = Vec::new();
+        for title in ["ferry", "ford", "tunnel"] {
+            let block = create.create_loom_note(title).await.expect("a block without a document");
+            owner.forget_search_receipt(&block).await.expect("as an older block");
+            blocks.push(block);
+        }
+        assert_eq!(activation().index_batches(&run, 2).await, report("complete", 3), "the blocks follow the documents");
+        for block in &blocks {
+            assert_eq!(owner.document_indexed_by(block).await.expect("index row"),
+                Some((owner.identity.principal_id.clone(), owner.identity.session_id.clone())));
+        }
+        drop(create);
 
         let late = owner.create_document_without_receipt("bridge").await.expect("an older document");
         let after_logout = activation();

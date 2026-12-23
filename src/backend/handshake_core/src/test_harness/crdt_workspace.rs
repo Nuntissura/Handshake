@@ -323,10 +323,6 @@ impl AuthenticatedModelLaneFixture {
         channel_binding_hash: Option<&str>,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
-        use crate::swarm_orchestration::resource_scope::{
-            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
-            OwnerAccountId, ResourceScope, WorkspaceScopeRef,
-        };
         use sha2::{Digest, Sha256};
         fn setup(stage: &'static str) -> impl Fn(crate::storage::surreal::resource_authority::ResourceAuthorityError) -> ModelLaneError {
             move |error| ModelLaneError::AuthorityDenied(format!("authenticated fixture {stage}: {error}"))
@@ -344,13 +340,50 @@ impl AuthenticatedModelLaneFixture {
             &key, &key, "human_account", &key, "Operator", &delegated, &key,
             Some(&channel_binding_hash), std::time::Duration::from_secs(3600),
         ).await.map_err(setup("Owner principal and session"))?;
-        let context = storage.authenticate_local_session(&principal.session.token, &channel_binding_hash)
-            .await.map_err(setup("session authentication"))?;
         let workspace = AuthenticatedModelLaneTestOperation::create_workspace(
             storage, &principal.session.token, &channel_binding_hash,
             crate::storage::NewWorkspace { name: format!("authenticated-fixture-{label}") },
         ).await.map_err(setup("workspace producer"))?;
         Self::compose_module_schemas(storage).await?;
+        Self::from_login(storage, principal, channel_binding_hash, workspace.id).await
+    }
+
+    /// Signs in a person who is already stored under these keys, with a workspace that is already stored, as after an
+    /// upgrade of an older store. The access space has the key of the account, as in [`Self::create`].
+    pub async fn sign_in_to_stored_workspace(
+        storage: &crate::storage::surreal::SurrealStorage,
+        account_key: &str,
+        principal_key: &str,
+        workspace_id: &str,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        use sha2::{Digest, Sha256};
+        Self::compose_module_schemas(storage).await?;
+        if !storage.reconciliation_principal_is_provisioned().await? {
+            storage.provision_reconciliation_principal(&[], None).await?;
+        }
+        let channel_binding_hash = format!("{:x}", Sha256::digest(
+            format!("authenticated-fixture-binding-{}", uuid::Uuid::now_v7()).as_bytes()));
+        let person = storage.provision_principal(
+            account_key, principal_key, "human_account", principal_key, "Operator",
+            &AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.map(str::to_owned), account_key,
+            Some(&channel_binding_hash), std::time::Duration::from_secs(3600)).await?;
+        Self::from_login(storage, person, channel_binding_hash, workspace_id.to_owned()).await
+    }
+
+    async fn from_login(
+        storage: &crate::storage::surreal::SurrealStorage,
+        principal: crate::storage::surreal::resource_authority::ProvisionedPrincipal,
+        channel_binding_hash: String,
+        workspace_id: String,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+            OwnerAccountId, ResourceScope, WorkspaceScopeRef,
+        };
+        let context = storage.authenticate_local_session(&principal.session.token, &channel_binding_hash)
+            .await.map_err(|error| ModelLaneError::AuthorityDenied(
+                format!("authenticated fixture session authentication: {error}")))?;
         let uuid = |value: &str| uuid::Uuid::parse_str(value).map_err(|_|
             ModelLaneError::AuthorityDenied("authenticated fixture identity is not a UUID".into()));
         let scope = ResourceScope::new(
@@ -359,7 +392,7 @@ impl AuthenticatedModelLaneFixture {
         )
         .with_session(AuthenticatedSessionRef::from_uuid(uuid(&principal.session.session_id)?))
         .with_access_space(AccessSpaceRef::from_uuid(uuid(&principal.identity.access_space_id)?))
-        .with_workspace(WorkspaceScopeRef::new(workspace.id.clone()).map_err(|_|
+        .with_workspace(WorkspaceScopeRef::new(workspace_id.clone()).map_err(|_|
             ModelLaneError::AuthorityDenied("authenticated fixture workspace id is blank".into()))?);
         let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).map_err(|_|
             ModelLaneError::AuthorityDenied("authenticated fixture scope is incomplete".into()))?;
@@ -372,7 +405,7 @@ impl AuthenticatedModelLaneFixture {
                 account_id: principal.identity.account_id, principal_id: principal.identity.principal_id,
                 access_space_id: principal.identity.access_space_id, session_id: principal.session.session_id,
                 actor_kind: context.actor_kind.clone(), actor_id: context.actor_id.clone(),
-                workspace_id: workspace.id,
+                workspace_id,
             },
         })
     }
@@ -505,7 +538,15 @@ impl AuthenticatedModelLaneFixture {
     pub async fn create_document_without_receipt(&self, title: &str)
         -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {
         let document = self.create_document(title).await?;
-        let key = json!({ "id": document });
+        self.forget_search_receipt(&document).await?;
+        Ok(document)
+    }
+
+    /// Empties the scope and receipt fields of a block and its index row as the database owner, as both were stored
+    /// before they had these fields.
+    pub async fn forget_search_receipt(&self, block_id: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        let key = json!({ "id": block_id });
         self.storage.with_data_operation(move |database| Box::pin(async move {
             database.query_bound("UPDATE type::record('loom_block_search_index', $id) SET owner_account_id = NONE, \
                 actor_principal_id = NONE, authenticated_session_id = NONE, access_space_id = NONE, \
@@ -513,7 +554,7 @@ impl AuthenticatedModelLaneFixture {
                 UPDATE type::record('loom_blocks', $id) SET owner_account_id = NONE, actor_principal_id = NONE, \
                 authenticated_session_id = NONE, access_space_id = NONE;", key).await
         })).await?;
-        Ok(document)
+        Ok(())
     }
 
     /// The person and the login that the block, the index row and its receipt of a document name alike, or `None` if
