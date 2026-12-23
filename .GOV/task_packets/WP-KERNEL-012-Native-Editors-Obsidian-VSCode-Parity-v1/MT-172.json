@@ -51023,5 +51023,22 @@
     "what": "kill of a Cloud Hypervisor handle with one VM for each exec only marks the handle, the VM runs on until the guest ends or the time limit passes, and the reclaim then writes the STOP. By the reviewer this is the product path of local llama.cpp sessions that ask for Tier 3.",
     "decision": "BLOCKS under F5 and slice S5, although 98efa4d0 did the same. It goes into patch_124c with gVisor, author ac958711ea80ac78b. The author also follows whether an ordinary end of a session waits for the running generation before the STOP.",
     "windows_jail": "suspected: kill answers after job.terminate without waiting for the end; ad1ca30f2ac10807d checks it with 112b"
+  },
+  "host_lead_20261223_commit_release_2_done": {
+    "recorded_at_utc": "2026-12-23T05:39:39.949400+00:00",
+    "head": "0e994004f3e7f8c291e5a2347164c14291f9eabc",
+    "tree": "2f4a547c09cbcd840bc83202c6353db281b1f87a",
+    "commits": {
+      "114": "c133538577e608b34ad74c27eb70160aba66c2bf",
+      "113-v2": "c3a91ed9ce6ca38b0c0fc914211f545b07d26004",
+      "107": "11d13031cbed201c381e2277203b4077db71c9dc",
+      "120": "0e994004f3e7f8c291e5a2347164c14291f9eabc"
+    },
+    "checked_by_host_lead": "head, tree and clean state; not pushed"
+  },
+  "host_lead_20261223_decision_116_receipt": {
+    "recorded_at_utc": "2026-12-23T05:39:39.949400+00:00",
+    "author": "af7b957f013b5deab",
+    "decision": "before activation the field bootstrap_receipt_event_id is left out of the page answer, and receipt is null with receipt_reason; an explicit null would make the whole page unreadable in the native app, whose file is outside the paths of MT-172"
   }
 }
