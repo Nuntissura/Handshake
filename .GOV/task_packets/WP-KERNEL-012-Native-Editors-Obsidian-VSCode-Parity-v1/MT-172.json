@@ -60310,5 +60310,23 @@
     },
     "checked": "both contents equal to the blobs in git right before the removal; untracked",
     "approval": "used up, covers nothing else"
+  },
+  "host_lead_20261223_exceptions_v11": {
+    "recorded_at_utc": "2026-12-23T11:06:48.859102+00:00",
+    "file": "r52/closeout-drafts/validator-exceptions-v11.tsv",
+    "sha256": "341b39d0eb32c489fb6b1da7e373b82aafe80522d6e32e2ede507b8bc8a45ce3",
+    "rows": 623,
+    "kinds": {
+      "limit": 382,
+      "open condition": 99,
+      "exception requested": 78,
+      "blocker": 31,
+      "known red test": 17,
+      "protection": 14,
+      "changed on purpose": 2
+    },
+    "waiting_for_the_operator": "63 rows, 20 questions; Q1 has no row, 21 with it",
+    "doubtful": 154,
+    "accepts_nothing": "working table; the final validator decides"
   }
 }
