@@ -52291,5 +52291,10 @@
     "stack": "replayed by the host lead: the committed set plus 127-v2, 108b-v2, 136, 141, 127b, 125-v2, 134b and 150 gives tree 10597e381d75a678de112aac5f4245084d043170",
     "artifact_store": "independent reading confirms the losses against 98efa4d0: governance export with a file in its root, a second simultaneous write, a write while a process stands in the root, handles left open after a failure, overwrite into a filled folder. New: overwrite deletes the old root file before the rename fails, so that file is lost. The change came with 9044e6fc. All of it blocks and belongs to patch 146.",
     "silent_edit": "the diagnostic of a refused AI creation of a workspace (workspaces.rs 781) has no owner and stays unseen; 98efa4d0 showed it: LOSS, repaired in 137-v2"
+  },
+  "host_lead_20261223_checkpoint_row_no_loss": {
+    "recorded_at_utc": "2026-12-23T06:29:21.820064+00:00",
+    "corrects": "gap-read-h.tsv, the row about a checkpoint whose event sequence was changed; gap-read-f.tsv line 412 is right",
+    "decision": "NO LOSS, no test in patch 144: recovery rebuilds a checkpoint from its receipt and does not read the sequence of the row (storage/surreal/model_lane.rs 10682, 11242); recovery_reconstructs_projection_drift_from_canonical_checkpoint_then_denies_corrupt_receipt expects success with the sequence 999999 and then the refusal of a changed receipt. Read by the host lead."
   }
 }
