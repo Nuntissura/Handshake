@@ -51589,5 +51589,16 @@
     "130": "GO a2539380c15b9591e with one test to change; a7712e22ec5e7484e open",
     "decision_130": "an event set aside for good stays stored and is reported in the log with its id and reason at each shutdown, but it does not make the shutdown fail; otherwise one such row would fail every shutdown for ever. Events that can still be delivered and are not delivered make it fail as before.",
     "markdown_import_event": "the check of its type refuses it, at 98efa4d0 too, so it was never stored: open condition, no loss"
+  },
+  "host_lead_20261223_patch_126b_received": {
+    "recorded_at_utc": "2026-12-23T06:02:59.415803+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "a36b730e513afd1adf1554c1e7f1ac681eb95ac434bd3b04adab8e99ad072f2d",
+    "checked_by_host_lead": "hash, the change in reclaim.rs; the whole stack applies, tree 1c450c57f9a576380b2cd682a7215a9eac77b683",
+    "open": "a6addd25ecae27ab8 and a6b0cac3c7533c6be",
+    "accepted_differences": [
+      "an answer InProgress or Failed leads to a kill under the same kill operation, and a STOP follows only when that kill succeeds; a container that stays in the state created would otherwise keep its row open for ever",
+      "a pending row is asked again in the next pass without waiting for the lease"
+    ]
   }
 }
