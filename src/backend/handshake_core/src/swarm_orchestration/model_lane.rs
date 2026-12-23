@@ -3620,6 +3620,17 @@ impl ModelLaneStore {
             ));
         }
 
+        self.complete_cloud_revocation_cleanup(target.identity, terminal_event_id, resource_evicted_event_id)
+            .await
+    }
+
+    /// Completes the open receipt of a revocation cleanup. The caller holds the proof that the program ended for it.
+    pub(super) async fn complete_cloud_revocation_cleanup(
+        &self,
+        identity: CloudRevocationCleanupIdentity,
+        terminal_event_id: Uuid,
+        resource_evicted_event_id: Uuid,
+    ) -> ModelLaneResult<VerifiedCloudRevocationCleanup> {
         let scope = self.surreal_write_scope("record cloud revocation cleanup completion")?;
         let provider = self.provider().await?.clone();
         let writer = provider.clone();
@@ -3629,9 +3640,9 @@ impl ModelLaneStore {
             crate::storage::surreal::ContextCoordinationPurpose::CloudConsentRevocation,
             scope,
             move || async move {
-                store.verify_cloud_revocation_cleanup_identity(&target.identity).await?;
+                store.verify_cloud_revocation_cleanup_identity(&identity).await?;
                 let completion = CloudRevocationCleanupCompletion {
-                    identity: target.identity,
+                    identity,
                     terminal_event_id,
                     resource_evicted_event_id,
                 };
@@ -3642,11 +3653,12 @@ impl ModelLaneStore {
         ).await
     }
 
-    pub(crate) async fn cloud_revocation_cleanup_completion(
+    /// The receipt of this cleanup in whatever phase it is, read under the caller's workspace Update.
+    pub(super) async fn cloud_revocation_cleanup_receipt(
         &self,
         identity: CloudRevocationCleanupIdentity,
     ) -> ModelLaneResult<Option<VerifiedCloudRevocationCleanup>> {
-        let scope = self.surreal_write_scope("verify cloud revocation cleanup completion")?;
+        let scope = self.surreal_write_scope("read cloud revocation cleanup receipt")?;
         let provider = self.provider().await?.clone();
         let reader = provider.clone();
         let store = self.clone();
@@ -3656,10 +3668,35 @@ impl ModelLaneStore {
             scope,
             move || async move {
                 store.verify_cloud_revocation_cleanup_identity(&identity).await?;
-                let receipt = reader.cloud_revocation_cleanup_readback(&identity, &write_scope).await?;
-                Ok(receipt.filter(|verified| verified.receipt.status == "completed"))
+                Ok(reader.cloud_revocation_cleanup_readback(&identity, &write_scope).await?)
             },
         ).await
+    }
+
+    /// Whether the process ledger holds the STOP that the cleanup of this revocation writes: of exactly this process
+    /// and scope, with its reason and exit code. A STOP by a reclaimer or by an ordinary cleanup has another reason.
+    ///
+    /// A signed-in caller cannot see the rows of cloud programs in that table. As for every session cleanup, the read
+    /// runs in a task of its own, without the caller's operation, and the statement filters by the five scope fields.
+    /// It returns only yes or no, and only for a process that `cloud_revocation_cleanup_receipt` verified as the
+    /// caller's own.
+    pub(super) async fn cloud_revocation_stop_is_stored(
+        &self,
+        identity: &CloudRevocationCleanupIdentity,
+    ) -> ModelLaneResult<bool> {
+        let scope = self.surreal_read_scope("verify the STOP of a cloud revocation cleanup")?;
+        let provider = self.provider().await?.clone();
+        let (process_uuid, reason) = (identity.process_uuid, identity.reason.clone());
+        tokio::spawn(async move {
+            provider.process_stopped_as(process_uuid, -1, &reason, &scope).await
+        })
+        .await
+        .map_err(|_| {
+            ModelLaneError::IntegrityViolation(
+                "the read of the STOP of a cloud revocation cleanup did not finish".into(),
+            )
+        })?
+        .map_err(Into::into)
     }
 
     async fn verify_cloud_revocation_cleanup_identity(&self, identity: &CloudRevocationCleanupIdentity) -> ModelLaneResult<()> {

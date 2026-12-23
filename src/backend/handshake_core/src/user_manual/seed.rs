@@ -6207,7 +6207,10 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  cleanup still stops the runtime under its own reason, and \
                  `provider_call_cancelled` stays false. When such a cleanup does not finish in time \
                  the call returns an error: the consent is already revoked, so repeat the revocation \
-                 with the same actor and reason. A cloud session that completes after its consent \
+                 with the same actor and reason. If the program of a covered lane does not end, or the \
+                 call breaks off before its turn, a cancel, an expired lease or an orderly shutdown can end it later. The lane stays open until the revocation is repeated, \
+                 and the repeat then sets `provider_call_cancelled` only when the stored STOP of that program \
+                 carries the reason of the revocation. A cloud session that completes after its consent \
                  ran out ends as `Failed` with the reason \
                  `cloud_consent_expired_before_completion` in its terminal event and cleanup \
                  receipt. The completing call then returns an error that contains that reason; the \

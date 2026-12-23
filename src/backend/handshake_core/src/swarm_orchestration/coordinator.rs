@@ -5008,9 +5008,7 @@ impl SwarmCoordinator {
                 continue;
             }
             let lane_id = identity.lane_id.clone();
-            if store.cloud_revocation_cleanup_completion(identity).await
-                .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?.is_some()
-            {
+            if self.settle_cloud_revocation_cleanup(store, identity).await? {
                 provider_cancelled_lane_ids.insert(lane_id);
             }
         }
@@ -5034,6 +5032,51 @@ impl SwarmCoordinator {
                 .collect::<Vec<_>>()
                 .join(" | "),
         ))
+    }
+
+    /// Whether it is proven that this revocation ended the program of a covered lane. Its completed receipt proves it.
+    /// When a cancel, the reaper or a shutdown ended the program instead, also before a restart, the receipt is still
+    /// open. Then the stored STOP of exactly this process proves it, if it is the one that this cleanup intent writes,
+    /// and the receipt is completed here. There is no receipt at all when the revocation broke off before the turn of
+    /// this lane: only its own owner writes the first one. The same STOP proves the end then too. Without that proof
+    /// nothing is claimed and nothing is written.
+    async fn settle_cloud_revocation_cleanup(
+        &self,
+        store: &ModelLaneStore,
+        identity: CloudRevocationCleanupIdentity,
+    ) -> SwarmResult<bool> {
+        let failed = |error: super::model_lane::ModelLaneError| SwarmError::LedgerFailed(error.to_string());
+        let receipt = store
+            .cloud_revocation_cleanup_receipt(identity.clone())
+            .await
+            .map_err(failed)?
+            .map(|verified| verified.receipt);
+        if receipt.as_ref().is_some_and(|receipt| receipt.status == "completed") {
+            return Ok(true);
+        }
+        if !store
+            .cloud_revocation_stop_is_stored(&identity)
+            .await
+            .map_err(failed)?
+        {
+            return Ok(false);
+        }
+        // The ids of the two session events are known only to the owner that ended the program, so no receipt is made up.
+        let Some(receipt) = receipt else {
+            return Ok(true);
+        };
+        // The owner that ended the program sends the two events with the ids of this receipt after its STOP; only a
+        // crash between the two loses them. They are not sent again here: after a restart they would carry another trace
+        // id, and the outbox refuses that as other content.
+        store
+            .complete_cloud_revocation_cleanup(
+                identity,
+                receipt.terminal_event_id,
+                receipt.resource_evicted_event_id,
+            )
+            .await
+            .map_err(failed)?;
+        Ok(true)
     }
 
     /// The process that a covered cloud lane names. `None` when it names no coordinator process.
@@ -9329,7 +9372,9 @@ impl SwarmCoordinator {
                 ))
             })?;
             match (pending.cloud_revocation.as_ref(), revocation) {
-                (None, None) => {}
+                // A cancel, the reaper or a shutdown may end the program that a revocation left running. Such an
+                // owner has no `authority`, and `record_cleanup_receipt` leaves the revocation's receipt to it.
+                (_, None) => {}
                 (Some(intent), Some((identity, authority))) if intent.matches(identity, authority)
                     && identity.process_uuid == handle.process_record_id.as_uuid()
                     && handle.dexterity_lane_id.as_deref() == Some(identity.lane_id.as_str())
@@ -9687,6 +9732,7 @@ impl SwarmCoordinator {
             };
             let Some(lane_id) = handle.dexterity_lane_id.clone().filter(|_| {
                 handle.dexterity_model_lane_persisted
+                    && cleanup.cloud_revocation.is_none()
                     && !cleanup.terminal_lane_committed
                     && !cleanup.superseded_by_revocation
             }) else {
@@ -10102,6 +10148,7 @@ impl SwarmCoordinator {
             let stop_result = self.persist_session_stop(
                 instance_id, spawn_generation, ledger_lifecycle, stop, exit_code, reason,
             ).await;
+            let acknowledged = stop_result.is_ok();
             if let Err(err) = stop_result {
                 let mut detail = err.to_string();
                 // The store may hold a STOP of this process although none was acknowledged here: that
@@ -10141,7 +10188,9 @@ impl SwarmCoordinator {
                 .ok_or(SwarmError::UnknownInstance(instance_id))?;
             let cleanup = handle.cleanup.as_mut().expect("cleanup initialized");
             cleanup.stop_succeeded = true;
-            if let Some(intent) = &mut cleanup.cloud_revocation {
+            // Without the acknowledgement, a revocation repeated while this session is still registered is refused until
+            // an ordinary owner has finished the cleanup. After that the stored STOP proves the end.
+            if let Some(intent) = cleanup.cloud_revocation.as_mut().filter(|_| acknowledged) {
                 intent.stop = Some(CloudRevocationStopAck { process_uuid: process_record_id.as_uuid(), spawn_generation });
             }
         }
@@ -10324,6 +10373,9 @@ impl SwarmCoordinator {
     /// this session's lane was saved, nothing is written: a restarted routing stage has an older row
     /// under the same lane id, and a receipt naming it would refuse every later one. The cleanup
     /// keeps the failed decision as its error, so it never reaches `Completed` in that state.
+    ///
+    /// The receipt of a revocation needs the operation of that revocation. For an owner without it nothing is written
+    /// either: the receipt stays open and `settle_cloud_revocation_cleanup` completes it when the revocation is repeated.
     async fn record_cleanup_receipt(
         &self,
         owner: &CleanupReceiptOwner<'_>,
@@ -10384,6 +10436,18 @@ impl SwarmCoordinator {
                     ledger_error,
                     "no cleanup receipt is written while the lane save of this session is undecided"
                 );
+                return Ok(());
+            }
+            if cloud.is_some() && owner.authority.is_none() {
+                if let OwnedCleanupReceipt::TeardownSucceeded(Some(ledger_error)) = &phase {
+                    tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        %instance_id,
+                        %process_uuid,
+                        ledger_error,
+                        "the STOP of a revoked cloud session was not acknowledged"
+                    );
+                }
                 return Ok(());
             }
             let write = async {

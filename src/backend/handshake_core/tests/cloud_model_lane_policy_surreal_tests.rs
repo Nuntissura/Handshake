@@ -31,7 +31,7 @@ use handshake_core::model_runtime::{
 use handshake_core::process_ledger::{
     LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEvent, LedgerEventKind,
     NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessLedgerStore,
-    ProcessOwnershipRecordId, ProcessStart, RowAdmissionCheck,
+    ProcessOwnershipRecordId, ProcessStart, ProcessStop, RowAdmissionCheck,
 };
 use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind,
@@ -1721,6 +1721,9 @@ struct StartedLane {
     process: Uuid,
 }
 
+/// Holds the teardown of every lane.
+const ANY_CALL: usize = usize::MAX;
+
 /// The factory calls are counted from 1. A number of 0 switches the behaviour off.
 #[derive(Default)]
 struct BatchProbe {
@@ -1799,9 +1802,10 @@ impl ModelSessionFactory for BatchFactory {
         let teardown: SessionTeardown = Arc::new(move || {
             let probe = probe.clone();
             Box::pin(async move {
-                if probe.held_teardown.load(Ordering::SeqCst) == call {
+                let held = || [call, ANY_CALL].contains(&probe.held_teardown.load(Ordering::SeqCst));
+                if held() {
                     probe.teardown_arrived.notify_one();
-                    while probe.held_teardown.load(Ordering::SeqCst) == call {
+                    while held() {
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
                 }
@@ -1936,6 +1940,21 @@ impl BatchRig {
         scope: &ResourceScope,
         max_lanes: usize,
     ) -> Self {
+        Self::with_config(
+            storage,
+            store,
+            scope,
+            SwarmConfig::new(RunBudget::defaulted(max_lanes).with_concurrency(max_lanes)),
+        )
+        .await
+    }
+
+    async fn with_config(
+        storage: &SurrealStorage,
+        store: ModelLaneStore,
+        scope: &ResourceScope,
+        config: SwarmConfig,
+    ) -> Self {
         let refused_stop = Arc::new(Mutex::new(None));
         let (ledger, writer) = LedgerBatcher::spawn(
             Arc::new(StopOutageStore {
@@ -1949,8 +1968,7 @@ impl BatchRig {
         );
         let probe = Arc::new(BatchProbe::default());
         let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
-            SwarmConfig::new(RunBudget::defaulted(max_lanes).with_concurrency(max_lanes))
-                .with_teardown_timeout(Duration::from_secs(60)),
+            config.with_teardown_timeout(Duration::from_secs(60)),
             Arc::new(BatchFactory {
                 ledger: ledger.clone(),
                 scope: ExactResourceScopeAttribution::try_from_resource_scope(scope)
@@ -3660,6 +3678,354 @@ fn a_failed_cleanup_of_an_ended_lane_does_not_keep_another_lane_open() {
 
         server.abort();
         let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Every JSON text in `field` of the rows of one run, read as the database owner.
+async fn stored_json(harness: &Harness, table: &str, field: &str, run: &str) -> Vec<serde_json::Value> {
+    currency_kinds(&harness.storage.test_inspector(), table, field, run)
+        .await
+        .iter()
+        .map(|text| serde_json::from_str(text).expect("stored JSON"))
+        .collect()
+}
+
+/// The cleanup receipts of one program.
+async fn cleanup_receipts(harness: &Harness, run: &str, lane: &StartedLane) -> Vec<serde_json::Value> {
+    stored_json(harness, "model_lane_authority", "record_json", run)
+        .await
+        .into_iter()
+        .filter(|record| {
+            record["process_uuid"] == json!(lane.process) && record.get("resource_evicted_event_id").is_some()
+        })
+        .collect()
+}
+
+/// The phase of the cleanup receipt of one program.
+async fn cleanup_phase(harness: &Harness, run: &str, lane: &StartedLane) -> serde_json::Value {
+    let receipts = cleanup_receipts(harness, run, lane).await;
+    assert_eq!(receipts.len(), 1, "cleanup receipts of {lane:?}");
+    receipts[0]["status"].clone()
+}
+
+/// The ends that a revocation stored: lane id and `provider_call_cancelled`.
+async fn revoked_ends(harness: &Harness, run: &str) -> std::collections::BTreeMap<String, serde_json::Value> {
+    stored_json(harness, "model_lane_cloud_event_ledger", "payload_json", run)
+        .await
+        .into_iter()
+        .filter(|payload| payload["schema_id"] == "hsk.model_lane_terminal@1")
+        .map(|payload| {
+            let lane = payload["lane_id"].as_str().expect("lane of the end").to_owned();
+            (lane, payload["provider_call_cancelled"].clone())
+        })
+        .collect()
+}
+
+async fn revoke_batch(
+    harness: &Harness,
+    rig: &BatchRig,
+    run: &str,
+) -> Result<Vec<ModelLaneRecord>, OperatorChatError> {
+    let consent = batch_consent_id(run);
+    update_as(
+        harness,
+        rig.service.revoke_single_run_cloud_consent(&consent, BATCH_REVOKER, BATCH_REVOKE_REASON),
+    )
+    .await
+}
+
+/// Two lanes run and the consent is revoked, but the program of the first lane does not end. It can end from now on.
+async fn revoke_while_the_first_program_stays(
+    harness: &Harness,
+    rig: &BatchRig,
+    checkout: &BatchCheckout,
+    run: &str,
+) -> Vec<StartedLane> {
+    launch_batch(harness, rig, batch_request(&harness.scope, run, checkout.two_providers()))
+        .await
+        .expect("launch two lanes");
+    let started = rig.probe.started();
+    rig.probe.failing_teardown.store(1, Ordering::SeqCst);
+    revoke_batch(harness, rig, run)
+        .await
+        .expect_err("the program of the first lane does not end");
+    rig.probe.failing_teardown.store(0, Ordering::SeqCst);
+    assert_eq!(started.len(), 2);
+    assert!(rig.coordinator.session_state(started[0].instance).is_some());
+    assert_eq!(stop_count(harness, started[0].process).await, 0);
+    assert_eq!(cleanup_phase(harness, run, &started[0]).await, "cleanup_pending");
+    assert_eq!(cleanup_phase(harness, run, &started[1]).await, "completed");
+    started
+}
+
+/// The program is gone with one STOP, but what belongs to the revocation is still open.
+async fn assert_ended_for_an_open_revocation(harness: &Harness, rig: &BatchRig, run: &str, lane: &StartedLane) {
+    assert!(rig.coordinator.session_state(lane.instance).is_none(), "{lane:?} is still registered");
+    assert_eq!(stop_count(harness, lane.process).await, 1, "STOPs of {lane:?}");
+    assert_eq!(cleanup_phase(harness, run, lane).await, "cleanup_pending");
+    assert!(revoked_ends(harness, run).await.is_empty());
+}
+
+/// Nobody holds the operation of the revocation any more. Red when `claim_cleanup` refuses an owner without that
+/// operation, or when `record_cleanup_receipt` asks such an owner for it: the session and its checkout then stay.
+#[test]
+fn the_reaper_ends_the_program_of_a_failed_revocation_after_its_login_ended() {
+    run_batch_test("batch-revoked-reaped", || async {
+        let run = "run-batch-revoked-reaped";
+        let harness = Harness::create("batch-revoked-reaped").await;
+        // The leases are over at once, but the reaper only starts below and scans once.
+        let rig = BatchRig::with_config(
+            &harness.storage,
+            harness.store.clone(),
+            &harness.scope,
+            SwarmConfig::new(RunBudget::defaulted(4).with_concurrency(4))
+                .with_lease_ttl(Duration::from_millis(1))
+                .with_reaper_scan_interval(Duration::from_secs(3600)),
+        )
+        .await;
+        let checkout = BatchCheckout::new();
+        let started = revoke_while_the_first_program_stays(&harness, &rig, &checkout, run).await;
+
+        let other = harness.second_account_context("batch-revoked-reaped-other").await;
+        let other_rig = BatchRig::new(&harness.storage, other.store.clone(), &other.scope, 4).await;
+        let launch = || async {
+            let request = other_rig
+                .service
+                .build_spawn_request(&checkout.cli())
+                .expect("build the launch of the other account");
+            other
+                .as_create(async { Ok(other_rig.coordinator.spawn_session(request).await) })
+                .await
+                .expect("authenticate the other account")
+        };
+        assert!(is_checkout_conflict(&launch().await));
+
+        harness
+            .storage
+            .revoke_session(&harness.account.owner.session_id)
+            .await
+            .expect("end the login of the revocation");
+        rig.coordinator.start_reaper();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while rig.coordinator.session_state(started[0].instance).is_some() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the reaper ends the program");
+        rig.coordinator.stop_reaper();
+        assert_ended_for_an_open_revocation(&harness, &rig, run, &started[0]).await;
+
+        let instance = launch().await.expect("the checkout is free");
+        other
+            .as_create(async { Ok(other_rig.coordinator.cancel_session(instance, "end the test").await) })
+            .await
+            .expect("authenticate the other account")
+            .expect("end the launch of the other account");
+        other_rig.close().await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Ends the program that a revocation left running, starts the service again and repeats the revocation.
+fn a_repeated_revocation_after(name: &'static str, shutdown: bool) {
+    run_batch_test(name, move || async move {
+        let run = format!("run-{name}");
+        let harness = Harness::create(name).await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let started = revoke_while_the_first_program_stays(&harness, &rig, &checkout, &run).await;
+        if shutdown {
+            rig.coordinator.drain_all().await.expect("an orderly shutdown ends every program");
+        } else {
+            end_session(&harness, &rig, started[0].instance).await;
+            let foreign = foreign_launch(&harness, &rig, &checkout)
+                .await
+                .expect("the cancel frees the checkout");
+            end_session(&harness, &rig, foreign).await;
+        }
+        assert_ended_for_an_open_revocation(&harness, &rig, &run, &started[0]).await;
+        rig.close().await;
+
+        let rig = BatchRig::of(&harness).await;
+        let cancelled = revoke_batch(&harness, &rig, &run).await.expect("repeat the revocation");
+        assert_eq!(cancelled.len(), 2);
+        let ends = revoked_ends(&harness, &run).await;
+        assert_eq!(ends.len(), 2);
+        for lane in &started {
+            assert_eq!(ends[&lane.lane_id], json!(true), "{lane:?}");
+            assert_eq!(cleanup_phase(&harness, &run, lane).await, "completed");
+            assert_ended_once(&harness, &rig, lane).await;
+        }
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red at the cancel when `claim_cleanup` or `record_cleanup_receipt` refuses an owner without the operation of the
+/// revocation. Red at the claim when `settle_cloud_revocation_cleanup` does not read the stored STOP.
+#[test]
+fn a_cancel_ends_the_program_of_a_failed_revocation_and_its_repeat_proves_the_end() {
+    a_repeated_revocation_after("batch-revoked-cancelled", false);
+}
+
+/// Red at `drain_all` for the same two lines as the cancel: the shutdown then reports an error.
+#[test]
+fn a_shutdown_ends_the_program_of_a_failed_revocation_and_its_repeat_proves_the_end() {
+    a_repeated_revocation_after("batch-revoked-drained", true);
+}
+
+/// Red when `process_stopped_as` does not compare the reason: the STOP of somebody else then counts as a provider call
+/// that this revocation cancelled.
+#[test]
+fn a_repeated_revocation_claims_no_cancelled_call_for_the_stop_of_somebody_else() {
+    run_batch_test("batch-revoked-foreign-stop", || async {
+        let run = "run-batch-revoked-foreign-stop";
+        let harness = Harness::create("batch-revoked-foreign-stop").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let started = revoke_while_the_first_program_stays(&harness, &rig, &checkout, run).await;
+        let start = rig
+            .ledger
+            .recorded_start(started[0].process)
+            .expect("START of the first program");
+        // Same process, scope and exit code as the STOP of the revocation.
+        rig.ledger
+            .record_stop(ProcessStop::from_start(&start, Some(-1)).with_stop_reason("ended by somebody else"))
+            .expect("queue the STOP of somebody else");
+        rig.close().await;
+        assert_eq!(stop_count(&harness, started[0].process).await, 1);
+
+        let rig = BatchRig::of(&harness).await;
+        let cancelled = revoke_batch(&harness, &rig, run).await.expect("repeat the revocation");
+        assert_eq!(cancelled.len(), 2);
+        let ends = revoked_ends(&harness, run).await;
+        assert_eq!(ends[&started[0].lane_id], json!(false));
+        assert_eq!(ends[&started[1].lane_id], json!(true));
+        assert_eq!(cleanup_phase(&harness, run, &started[0]).await, "cleanup_pending");
+        assert_eq!(stop_count(&harness, started[0].process).await, 1);
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Two lanes run and their revocation is dropped while it ends the first program, as when the client of the HTTP route
+/// disconnects. That end goes on. Returns the lane that had its turn and the one that did not, whose program still runs.
+/// The coordinator takes the lanes in no fixed order; the lane at its turn is the one that has a receipt.
+async fn drop_the_revocation_in_its_first_teardown(
+    harness: &Harness,
+    rig: &BatchRig,
+    checkout: &BatchCheckout,
+    run: &str,
+) -> (StartedLane, StartedLane) {
+    launch_batch(harness, rig, batch_request(&harness.scope, run, checkout.two_providers()))
+        .await
+        .expect("launch two lanes");
+    rig.probe.held_teardown.store(ANY_CALL, Ordering::SeqCst);
+    tokio::select! {
+        result = revoke_batch(harness, rig, run) => {
+            panic!("the revocation ended before it was dropped: {:?}", result.map(|lanes| lanes.len()))
+        }
+        _ = rig.probe.teardown_arrived.notified() => {}
+    }
+    let started = rig.probe.started();
+    assert_eq!(started.len(), 2);
+    let (mut ended, mut waiting) = (Vec::new(), Vec::new());
+    for lane in started {
+        if cleanup_receipts(harness, run, &lane).await.is_empty() {
+            waiting.push(lane);
+        } else {
+            ended.push(lane);
+        }
+    }
+    assert_eq!((ended.len(), waiting.len()), (1, 1), "one lane had its turn");
+    let (ended, waiting) = (ended.remove(0), waiting.remove(0));
+    rig.probe.held_teardown.store(0, Ordering::SeqCst);
+    wait_until("the program at its turn has ended", || async {
+        rig.coordinator.session_state(ended.instance).is_none()
+    })
+    .await;
+    assert_eq!(cleanup_phase(harness, run, &ended).await, "completed");
+    assert!(rig.coordinator.session_state(waiting.instance).is_some());
+    assert_eq!(stop_count(harness, waiting.process).await, 0);
+    assert!(cleanup_receipts(harness, run, &waiting).await.is_empty());
+    assert!(revoked_ends(harness, run).await.is_empty());
+    (ended, waiting)
+}
+
+/// Red at the claim for the second lane when `settle_cloud_revocation_cleanup` does not read the stored STOP of a lane
+/// without a receipt.
+#[test]
+fn the_reaper_ends_a_lane_that_a_dropped_revocation_did_not_reach_and_the_repeat_proves_the_end() {
+    run_batch_test("batch-revoked-dropped", || async {
+        let run = "run-batch-revoked-dropped";
+        let harness = Harness::create("batch-revoked-dropped").await;
+        // The leases are over at once, but the reaper only starts below and scans once.
+        let rig = BatchRig::with_config(
+            &harness.storage,
+            harness.store.clone(),
+            &harness.scope,
+            SwarmConfig::new(RunBudget::defaulted(4).with_concurrency(4))
+                .with_lease_ttl(Duration::from_millis(1))
+                .with_reaper_scan_interval(Duration::from_secs(3600)),
+        )
+        .await;
+        let checkout = BatchCheckout::new();
+        let (ended, waiting) =
+            drop_the_revocation_in_its_first_teardown(&harness, &rig, &checkout, run).await;
+        rig.coordinator.start_reaper();
+        wait_until("the reaper ends the other program", || async {
+            rig.coordinator.session_state(waiting.instance).is_none()
+        })
+        .await;
+        rig.coordinator.stop_reaper();
+        assert_eq!(stop_count(&harness, waiting.process).await, 1);
+        assert!(cleanup_receipts(&harness, run, &waiting).await.is_empty());
+
+        let cancelled = revoke_batch(&harness, &rig, run).await.expect("repeat the revocation");
+        assert_eq!(cancelled.len(), 2);
+        let ends = revoked_ends(&harness, run).await;
+        assert_eq!(ends.len(), 2);
+        for lane in [&ended, &waiting] {
+            assert_eq!(ends[&lane.lane_id], json!(true), "{lane:?}");
+            assert_eq!(stop_count(&harness, lane.process).await, 1, "{lane:?}");
+        }
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when a lane without a receipt is claimed for any stored STOP, whatever its reason is.
+#[test]
+fn a_lane_without_a_receipt_is_not_claimed_for_the_stop_of_somebody_else() {
+    run_batch_test("batch-dropped-foreign-stop", || async {
+        let run = "run-batch-dropped-foreign-stop";
+        let harness = Harness::create("batch-dropped-foreign-stop").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (ended, waiting) =
+            drop_the_revocation_in_its_first_teardown(&harness, &rig, &checkout, run).await;
+        let start = rig
+            .ledger
+            .recorded_start(waiting.process)
+            .expect("START of the other program");
+        // Same process, scope and exit code as the STOP of the revocation.
+        rig.ledger
+            .record_stop(ProcessStop::from_start(&start, Some(-1)).with_stop_reason("ended by somebody else"))
+            .expect("queue the STOP of somebody else");
+        rig.close().await;
+        assert_eq!(stop_count(&harness, waiting.process).await, 1);
+
+        let rig = BatchRig::of(&harness).await;
+        let cancelled = revoke_batch(&harness, &rig, run).await.expect("repeat the revocation");
+        assert_eq!(cancelled.len(), 2);
+        let ends = revoked_ends(&harness, run).await;
+        assert_eq!(ends[&ended.lane_id], json!(true));
+        assert_eq!(ends[&waiting.lane_id], json!(false));
+        assert!(cleanup_receipts(&harness, run, &waiting).await.is_empty());
         rig.close().await;
         harness.close().await;
     });

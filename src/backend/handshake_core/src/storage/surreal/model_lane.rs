@@ -4053,6 +4053,7 @@ struct ProcessClosureBindings {
 
 #[derive(Debug, SurrealValue)]
 struct StoredProcessClosure {
+    started_at: DateTime<Utc>,
     stopped_at: Option<DateTime<Utc>>,
     exit_code: Option<i64>,
     stop_reason: Option<String>,
@@ -10974,6 +10975,31 @@ COMMIT TRANSACTION;
         process_uuid: uuid::Uuid,
         scope: &ModelLaneScope,
     ) -> Result<bool, SurrealStorageError> {
+        Ok(self.process_closure(process_uuid, scope).await?.is_some_and(|row| {
+            row.stopped_at.is_some() && row.exit_code.is_some() && row.stop_reason.is_some()
+        }))
+    }
+
+    /// Whether the ledger holds a STOP of exactly this process with this exit code and reason, not before its START.
+    pub(crate) async fn process_stopped_as(
+        &self,
+        process_uuid: uuid::Uuid,
+        exit_code: i64,
+        stop_reason: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<bool, SurrealStorageError> {
+        Ok(self.process_closure(process_uuid, scope).await?.is_some_and(|row| {
+            row.stopped_at.is_some_and(|stopped_at| stopped_at >= row.started_at)
+                && row.exit_code == Some(exit_code)
+                && row.stop_reason.as_deref() == Some(stop_reason)
+        }))
+    }
+
+    async fn process_closure(
+        &self,
+        process_uuid: uuid::Uuid,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<StoredProcessClosure>, SurrealStorageError> {
         validate_scope(scope)?;
         let bindings = ProcessClosureBindings {
             process_uuid,
@@ -10983,13 +11009,13 @@ COMMIT TRANSACTION;
             access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(),
         };
-        let rows = self
+        let mut rows = self
             .storage
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values::<StoredProcessClosure, _>(
-                            "SELECT stopped_at, exit_code, stop_reason FROM kernel_process_lifecycle WHERE process_uuid = $process_uuid AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2;",
+                            "SELECT started_at, stopped_at, exit_code, stop_reason FROM kernel_process_lifecycle WHERE process_uuid = $process_uuid AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2;",
                             bindings,
                         )
                         .await
@@ -11001,9 +11027,7 @@ COMMIT TRANSACTION;
                 reason: "process closure identity is ambiguous in exact scope",
             });
         }
-        Ok(rows.first().is_some_and(|row| {
-            row.stopped_at.is_some() && row.exit_code.is_some() && row.stop_reason.is_some()
-        }))
+        Ok(rows.pop())
     }
 
     pub(crate) async fn schema_registry(
