@@ -45200,5 +45200,18 @@
     "also": "check-coverage.py is to name every test file changed by MT-172 that is neither planned nor listed.",
     "space": "f holds with 0.24 GB in the high case; the mounts must be counted before they are taken in.",
     "open": "full simulation on the final head after the hold"
+  },
+  "host_lead_20261223_five_files_decision": {
+    "recorded_at_utc": "2026-12-23T02:09:39.957584+00:00",
+    "refines": "host_lead_20261223_draft_9_review",
+    "facts_by": "a668e1b86ce6575e9, source reading only",
+    "local_execution_authority_surreal_tests": "No mount: storage/surreal/preferences.rs includes the file in the library, module mt196_local_execution_authority_contract. All seven are planned as library selectors in stage a. The two contracts that were red, authenticated_store_integration_contract and submitted_store_settlement_integration_contract, were repaired by the MT-172 commits e786fb42 and a0704bbe.",
+    "if_red": "Judged by the one measure like every other test, with the owner note as a fact; no result is excused beforehand.",
+    "mt_cancellation_tests": "Mounted by patch 57.",
+    "mt_executor_integration_tests": "Mounted as well if it works as a module unchanged: schema and storage changed since its green run, and mt_189_embedded_orchestrator_persists_completion_and_releases_claim is covered by no planned test.",
+    "patch_57_v1": {
+      "sha256": "d7152054b2b9f16b1b4995a790182bbd33d43575225ed8e15353d39c73ed88bc",
+      "state": "Superseded by v2 if the second mount is possible."
+    }
   }
 }
