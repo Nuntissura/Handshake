@@ -64504,5 +64504,23 @@
     ],
     "native_check": "one check of the native app, its tests and the crates of the crash watcher, once, when h1 and h2 are in the chain and before the final head; prepared by the same agent",
     "state": "NOT released"
+  },
+  "host_lead_20261223_rights_e2_n12_a3": {
+    "recorded_at_utc": "2026-12-23T13:53:31.700862+00:00",
+    "by": "af19d44964f4edc04, by reading; nothing compiled or run",
+    "ACCEPT": [
+      "101-e2 94ef92c8: the condition on 101-b-v2 and 101-e-schema is met, the three are accepted together",
+      "N12 885a00d4",
+      "A3 fecafa93: both conditions met"
+    ],
+    "remarks": [
+      "that type::uuid(NONE) is an error is a reading of the engine source",
+      "A3: the limit of 10 minutes is checked between rounds only; the right is proven before every write, so a logout ends it"
+    ],
+    "code_reviews_open": [
+      "N12: a7712e22ec5e7484e",
+      "A2b-c1: a6addd25ecae27ab8",
+      "A3: a6b0cac3c7533c6be"
+    ]
   }
 }
