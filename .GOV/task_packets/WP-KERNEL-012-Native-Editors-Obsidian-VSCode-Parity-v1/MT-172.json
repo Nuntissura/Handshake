@@ -50476,5 +50476,21 @@
     "file": "edit_scripts.py of draft-11, 8898734d, for make-stage.py 08238490",
     "verdict": "GO a7712e22ec5e7484e for changes 5 and 6 by reading",
     "open": "change 7 has no reviewer yet; given to a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_reviews_sixteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:24:49.162542+00:00",
+    "reviewer": "a2539380c15b9591e",
+    "basis": "source reading, nothing compiled or run",
+    "patch_109": "GO, complete; limit: a changed reason shows only at the next power-of-two attempt",
+    "patch_78b": "GO, complete",
+    "patch_108": "GO, complete with 106; some sentences become more exact in patch 108b, abdb3223ddf00424f: nothing is revoked is too strong, a folder with neither marker is reported as reclaimed although the machine may still run, exec folders, several restore folders"
+  },
+  "host_lead_20261223_decisions_115": {
+    "recorded_at_utc": "2026-12-23T05:24:49.162542+00:00",
+    "author": "ac958711ea80ac78b",
+    "creation": "A fault or refusal inside the creation worker reaches the API only as TransactionSettlementPending, from storage/surreal/workspaces.rs, which the source map gives to MT-173. No exception for that file: the answer stays 403, the worker logs phase and class. Limit against 98efa4d0, owner MT-173.",
+    "corrected": "The order said that invalid input was 400 and that the cause is written nowhere. By the author the one 400 at 98efa4d0 was an unknown actor kind, which present tests send as operator; it does not come back. And the worker does log.",
+    "silent_edit": "98efa4d0 refused a creation that is marked as made by an AI without job and workflow and recorded it; today the mark is ignored and the row is stored as HUMAN. The refusal and its diagnostic come back in api/workspaces.rs, patch 115b. That an AI creation with job and workflow is stored as HUMAN lies in the file of MT-173 and is a named limit.",
+    "model_list": "local models without a profile are listed; first the author follows whether the routing really runs one. If it does, ready keeps the true state of the runtime and a separate field names the missing profile; if not, ready is false. A profile read that fails as a whole leaves the other models in the answer with a note."
   }
 }
