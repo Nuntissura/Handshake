@@ -10,7 +10,11 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 #[cfg(feature = "test-utils")]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use surrealdb::types::SurrealValue;
 use thiserror::Error;
 use uuid::Uuid;
@@ -377,10 +381,32 @@ pub enum AbortReportFault {
 #[cfg(feature = "test-utils")]
 pub const DELAYED_REPORT_ACKNOWLEDGEMENT: Duration = Duration::from_secs(2);
 
+/// Unfinished sessions that the last pass did not finish and that its report does not explain.
+/// `ResumeReport` has no field and no error kind that says this truthfully, so startup logs it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SessionsLeftOpen {
+    /// Examined, but records that a replay needs have no complete scope: a checkpoint not older than
+    /// the usable one, or an event after it. The session is neither resumed nor failed.
+    pub(crate) incomplete_records: Vec<IncompleteSessionRecords>,
+    /// Same account, principal, access space and workspace, but another sign-in; not touched.
+    pub(crate) other_sign_in: Vec<String>,
+    /// Rows without a complete scope that name no other account, principal, access space or
+    /// workspace. They belong to no provable account, so only their number is kept.
+    pub(crate) without_scope: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct IncompleteSessionRecords {
+    pub(crate) session_run_id: String,
+    pub(crate) checkpoints: usize,
+    pub(crate) events: usize,
+}
+
 #[derive(Clone)]
 pub struct SurrealRestartResumeRunner {
     storage: SurrealStorage,
     resource_scope: ReclaimResourceScope,
+    left_open: Arc<Mutex<SessionsLeftOpen>>,
     idempotency: Arc<IdempotencyLedger>,
     orphan_reclaimer: Arc<dyn RestartOrphanReclaimer>,
     #[cfg(feature = "test-utils")]
@@ -444,6 +470,7 @@ impl SurrealRestartResumeRunner {
     ) -> Self {
         Self {
             resource_scope,
+            left_open: Arc::default(),
             idempotency: Arc::new(IdempotencyLedger::new(storage.clone())),
             storage,
             orphan_reclaimer,
@@ -463,6 +490,17 @@ impl SurrealRestartResumeRunner {
     ) -> Result<Self, RestartResumeRuntimeError> {
         // The caller supplies the actual cleanup owner; opening never substitutes a no-op.
         Ok(Self::new(storage, resource_scope, orphan_reclaimer))
+    }
+
+    /// What the last pass left open; after a pass that did not end, what it had found by then.
+    pub(crate) fn sessions_left_open(&self) -> SessionsLeftOpen {
+        self.left_open_guard().clone()
+    }
+
+    fn left_open_guard(&self) -> std::sync::MutexGuard<'_, SessionsLeftOpen> {
+        self.left_open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[cfg(feature = "test-utils")]
@@ -698,6 +736,9 @@ impl SurrealRestartResumeRunner {
     ) -> Result<ResumeReport, RestartResumeRuntimeError> {
         let started_at_utc = Utc::now();
         let started = std::time::Instant::now();
+        *self.left_open_guard() = SessionsLeftOpen::default();
+        let left_open = self.load_sessions_left_open().await?;
+        *self.left_open_guard() = left_open;
         let candidates = self.load_candidates().await?;
         let mut report = ResumeReport {
             report_id: Uuid::now_v7(),
@@ -730,6 +771,11 @@ impl SurrealRestartResumeRunner {
 
             if let Some(hold) = self.open_process_hold(&candidate).await? {
                 self.record_hold(&mut report, &candidate, hold).await;
+                continue;
+            }
+
+            if let Some(incomplete) = self.incomplete_records(&candidate).await? {
+                self.left_open_guard().incomplete_records.push(incomplete);
                 continue;
             }
 
@@ -871,6 +917,164 @@ impl SurrealRestartResumeRunner {
             });
         }
         Ok(candidates)
+    }
+
+    /// The unfinished rows that `load_candidates` leaves out: those of another sign-in of the same
+    /// person in the same place, and the number of those without a complete scope. Rows of another
+    /// account, principal, access space or workspace are neither read out nor counted.
+    async fn load_sessions_left_open(&self) -> Result<SessionsLeftOpen, RestartResumeRuntimeError> {
+        #[derive(SurrealValue)]
+        struct OtherSignInBindings {
+            states: Vec<String>,
+            owner_account_id: String,
+            actor_principal_id: String,
+            authenticated_session_id: String,
+            access_space_id: String,
+            workspace_id: String,
+        }
+        #[derive(SurrealValue)]
+        struct WithoutScopeBindings {
+            states: Vec<String>,
+            owner_account_id: String,
+            actor_principal_id: String,
+            access_space_id: String,
+            workspace_id: String,
+        }
+
+        let scope = self.resource_scope.clone();
+        let (mut other_sign_in, without_scope): (Vec<String>, Vec<String>) = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    let without_scope_bindings = WithoutScopeBindings {
+                        states: resumable_states(),
+                        owner_account_id: scope.account_uuid.to_string(),
+                        actor_principal_id: scope.actor_uuid.to_string(),
+                        access_space_id: scope.access_space_uuid.to_string(),
+                        workspace_id: scope.workspace_id.clone(),
+                    };
+                    let other_sign_in = database
+                        .query_values::<String, _>(
+                            "SELECT VALUE session_run_id FROM kernel_session_queue \
+                             WHERE state IN $states \
+                             AND owner_account_id = $owner_account_id \
+                             AND actor_principal_id = $actor_principal_id \
+                             AND access_space_id = $access_space_id \
+                             AND workspace_id = $workspace_id \
+                             AND authenticated_session_id != NONE \
+                             AND authenticated_session_id != $authenticated_session_id;",
+                            OtherSignInBindings {
+                                states: resumable_states(),
+                                owner_account_id: scope.account_uuid.to_string(),
+                                actor_principal_id: scope.actor_uuid.to_string(),
+                                authenticated_session_id: scope.session_uuid.to_string(),
+                                access_space_id: scope.access_space_uuid.to_string(),
+                                workspace_id: scope.workspace_id,
+                            },
+                        )
+                        .await?;
+                    let without_scope = database
+                        .query_values::<String, _>(
+                            "SELECT VALUE session_run_id FROM kernel_session_queue \
+                             WHERE state IN $states \
+                             AND (owner_account_id = NONE OR actor_principal_id = NONE \
+                             OR authenticated_session_id = NONE OR access_space_id = NONE \
+                             OR workspace_id = NONE) \
+                             AND owner_account_id IN [NONE, $owner_account_id] \
+                             AND actor_principal_id IN [NONE, $actor_principal_id] \
+                             AND access_space_id IN [NONE, $access_space_id] \
+                             AND workspace_id IN [NONE, $workspace_id];",
+                            without_scope_bindings,
+                        )
+                        .await?;
+                    Ok((other_sign_in, without_scope))
+                })
+            })
+            .await?;
+        other_sign_in.sort();
+        Ok(SessionsLeftOpen {
+            incomplete_records: Vec::new(),
+            other_sign_in,
+            without_scope: without_scope.len(),
+        })
+    }
+
+    /// The records of a candidate that recovery would have to use but cannot attribute: checkpoints
+    /// not older than its usable one (all of them if it has none), and events after that one, without
+    /// a complete scope. Without them the replay would end in an old state and report success, or the
+    /// session would fail for a checkpoint that exists. An older checkpoint changes no replay.
+    async fn incomplete_records(
+        &self,
+        candidate: &ResumeCandidate,
+    ) -> Result<Option<IncompleteSessionRecords>, RestartResumeRuntimeError> {
+        #[derive(SurrealValue)]
+        struct CheckpointsBinding {
+            session_id: Uuid,
+            usable_since: Option<DateTime<Utc>>,
+        }
+        #[derive(SurrealValue)]
+        struct EventsBindings {
+            session_run_id: String,
+            after_seq: i64,
+        }
+
+        let checkpoints_of = CheckpointsBinding {
+            session_id: candidate.session_id,
+            usable_since: candidate
+                .checkpoint
+                .as_ref()
+                .map(|checkpoint| checkpoint.created_at_utc),
+        };
+        let events_of = candidate
+            .checkpoint
+            .as_ref()
+            .map(|checkpoint| EventsBindings {
+                session_run_id: candidate.session_run_id.clone(),
+                after_seq: checkpoint.last_event_ledger_seq,
+            });
+        let (checkpoints, events): (Vec<Uuid>, Vec<i64>) = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    let checkpoints = database
+                        .query_values::<Uuid, _>(
+                            "SELECT VALUE checkpoint_id FROM kernel_session_checkpoint \
+                             WHERE session_id = $session_id AND state_kind != 'recovery_failed' \
+                             AND (owner_account_id = NONE OR actor_principal_id = NONE \
+                             OR authenticated_session_id = NONE OR access_space_id = NONE \
+                             OR workspace_id = NONE) \
+                             AND ($usable_since = NONE OR created_at_utc >= $usable_since);",
+                            checkpoints_of,
+                        )
+                        .await?;
+                    let events = match events_of {
+                        Some(events_of) => {
+                            database
+                                .query_values::<i64, _>(
+                                    "SELECT VALUE event_sequence FROM kernel_event_ledger \
+                                     WHERE session_run_id = $session_run_id \
+                                     AND event_sequence > $after_seq \
+                                     AND (owner_account_id = NONE OR actor_principal_id = NONE \
+                                     OR authenticated_session_id = NONE OR access_space_id = NONE \
+                                     OR workspace_id = NONE);",
+                                    events_of,
+                                )
+                                .await?
+                        }
+                        None => Vec::new(),
+                    };
+                    Ok((checkpoints, events))
+                })
+            })
+            .await?;
+        if checkpoints.is_empty() && events.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(IncompleteSessionRecords {
+            session_run_id: candidate.session_run_id.clone(),
+            checkpoints: checkpoints.len(),
+            events: events.len(),
+        }))
     }
 
     /// The latest checkpoint that a recovery may start from.
@@ -3547,10 +3751,16 @@ mod tests {
         ];
         // Reads without the exact scope, each deliberate: the ledger sequence is global, an open
         // process of any scope must hold its session, and a decision request has no scope fields.
-        const UNSCOPED: [(&str, usize); 3] = [
+        // The last four look for what the exact scope leaves out: unfinished rows of another sign-in
+        // of the same person, and queue rows, checkpoints and events without a complete scope.
+        const UNSCOPED: [(&str, usize); 7] = [
             ("FROM kernel_event_ledger WHERE event_sequence > $after_seq", 1),
             ("FROM kernel_process_lifecycle WHERE parent_session_id = $session_run_id", 2),
             ("FROM role_mailbox_message WHERE message_type = 'decision_request'", 1),
+            ("FROM kernel_session_queue WHERE state IN $states AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND authenticated_session_id != NONE AND authenticated_session_id != $authenticated_session_id", 1),
+            ("FROM kernel_session_queue WHERE state IN $states AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND owner_account_id IN [NONE, $owner_account_id] AND actor_principal_id IN [NONE, $actor_principal_id] AND access_space_id IN [NONE, $access_space_id] AND workspace_id IN [NONE, $workspace_id]", 1),
+            ("FROM kernel_session_checkpoint WHERE session_id = $session_id AND state_kind != 'recovery_failed' AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND ($usable_since = NONE OR created_at_utc >= $usable_since)", 1),
+            ("FROM kernel_event_ledger WHERE session_run_id = $session_run_id AND event_sequence > $after_seq AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE)", 1),
         ];
         // Claims of the idempotency ledger, whose rows are keyed by session and event.
         const UNSCOPED_CLAIMS: [&str; 2] = ["CREATE $queue_claim", "CREATE $checkpoint_claim"];
@@ -3756,6 +3966,308 @@ mod tests {
         );
         drop(runner);
         storage.shutdown().await.expect("close unclosable-row store");
+    }
+
+    /// MT-172 patch 193: a checkpoint or a later event without a complete scope is left out by the
+    /// scoped reads. The session is then held, not resumed from an old state and not failed.
+    #[tokio::test]
+    async fn mt172_session_with_records_without_scope_is_held_and_named() {
+        #[derive(SurrealValue)]
+        struct EventBindings {
+            record: surrealdb::types::RecordId,
+            event_id: String,
+            event_sequence: i64,
+            session_run_id: String,
+            owner_account_id: Option<String>,
+            actor_principal_id: Option<String>,
+            authenticated_session_id: Option<String>,
+            access_space_id: Option<String>,
+            workspace_id: Option<String>,
+        }
+
+        async fn seed_event(
+            storage: &SurrealStorage,
+            session_run_id: &str,
+            event_sequence: i64,
+            scope: Option<ReclaimResourceScope>,
+        ) {
+            let event_id = format!("KE-{}", Uuid::now_v7());
+            let field = |read: fn(&ReclaimResourceScope) -> String| scope.as_ref().map(read);
+            let bindings = EventBindings {
+                record: surrealdb::types::RecordId::new("kernel_event_ledger", event_id.clone()),
+                event_id,
+                event_sequence,
+                session_run_id: session_run_id.to_owned(),
+                owner_account_id: field(|scope| scope.account_uuid.to_string()),
+                actor_principal_id: field(|scope| scope.actor_uuid.to_string()),
+                authenticated_session_id: field(|scope| scope.session_uuid.to_string()),
+                access_space_id: field(|scope| scope.access_space_uuid.to_string()),
+                workspace_id: field(|scope| scope.workspace_id.clone()),
+            };
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .execute_returning(
+                                "CREATE $record CONTENT { \
+                                 event_id: $event_id, event_sequence: $event_sequence, \
+                                 event_version: 'kernel_event_v1', \
+                                 kernel_task_run_id: 'KTR-MT137-RESTART', \
+                                 session_run_id: $session_run_id, aggregate_type: 'session_run', \
+                                 aggregate_id: $session_run_id, idempotency_key: $event_id, \
+                                 event_type: 'MODEL_RESPONSE_RECORDED', actor_kind: 'session_broker', \
+                                 actor_id: 'mt172-restart-proof', payload_hash: string::repeat('0', 64), \
+                                 source_component: 'restart_resume_tests', payload: { by: 5 }, \
+                                 wsids: [], owner_account_id: $owner_account_id, \
+                                 actor_principal_id: $actor_principal_id, \
+                                 authenticated_session_id: $authenticated_session_id, \
+                                 access_space_id: $access_space_id, workspace_id: $workspace_id, \
+                                 created_at: time::now() };",
+                                bindings,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("seed a ledger event");
+        }
+
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let sessions: [Uuid; 5] = std::array::from_fn(|_| Uuid::now_v7());
+        for session_id in sessions {
+            seed_running_session(&storage, test_scope(), session_id, Uuid::now_v7()).await;
+        }
+        let run_ids = sessions.map(|session_id| format!("SR-{session_id}"));
+        let [later_event, only_checkpoint, second_checkpoint, healthy, no_checkpoint] = &run_ids;
+
+        let next = 1 + runner
+            .load_global_sequences_through(0, i64::MAX)
+            .await
+            .expect("read the stored event numbers")
+            .last()
+            .copied()
+            .unwrap_or(0);
+        seed_event(&storage, later_event, next, None).await;
+        seed_event(&storage, healthy, next + 1, Some(test_scope())).await;
+        for (statement, run_id, session_id) in [
+            (
+                "UPDATE kernel_session_checkpoint SET workspace_id = NONE WHERE session_id = <uuid>$value;",
+                only_checkpoint,
+                sessions[1],
+            ),
+            (
+                "DELETE kernel_session_checkpoint WHERE session_id = <uuid>$value RETURN BEFORE;",
+                no_checkpoint,
+                sessions[4],
+            ),
+        ] {
+            mutate_queue_row(&storage, statement, run_id, &session_id.to_string()).await;
+        }
+        mutate_queue_row(
+            &storage,
+            "CREATE type::record('kernel_session_checkpoint', $value) CONTENT { \
+             checkpoint_id: <uuid>$value, model_session_id: <uuid>$value, \
+             session_id: <uuid>string::replace($session_run_id, 'SR-', ''), \
+             last_event_ledger_seq: 0, compact_state: { counter: 9 }, state_kind: 'periodic', \
+             pending_artifacts: [], created_at_utc: time::now(), created_by_process: 137, \
+             schema_version: 1 };",
+            second_checkpoint,
+            &Uuid::now_v7().to_string(),
+        )
+        .await;
+
+        let held = |run_id: &String, checkpoints, events| IncompleteSessionRecords {
+            session_run_id: run_id.clone(),
+            checkpoints,
+            events,
+        };
+        let expected = [
+            held(later_event, 0, 1),
+            held(only_checkpoint, 1, 0),
+            held(second_checkpoint, 1, 0),
+        ];
+        // The held sessions are examined again at every start; the other two are finished by the first.
+        for (examined, finished) in [(5, 1), (3, 0)] {
+            let report = runner.run().await.expect("a hold does not stop startup");
+            assert_eq!(report.sessions_examined, examined);
+            assert_eq!(report.sessions_resumed.len(), finished, "{report:?}");
+            assert_eq!(
+                report.sessions_recovery_failed.len(),
+                finished,
+                "{report:?}"
+            );
+            if finished == 1 {
+                assert_eq!(report.sessions_resumed[0].session_id, sessions[3]);
+                assert_eq!(report.sessions_resumed[0].events_applied, 1);
+                assert_eq!(
+                    report.sessions_recovery_failed[0],
+                    (sessions[4], ResumeError::NoCheckpoint)
+                );
+            }
+            let left_open = runner.sessions_left_open();
+            assert_eq!(
+                left_open.incomplete_records.len(),
+                expected.len(),
+                "{left_open:?}"
+            );
+            for expected in &expected {
+                assert!(
+                    left_open.incomplete_records.contains(expected),
+                    "{left_open:?}"
+                );
+            }
+            for index in 0..3 {
+                assert_eq!(
+                    resume_effects(&storage, sessions[index], &run_ids[index]).await,
+                    ("RUNNING".to_owned(), 0, 0),
+                    "nothing of a held session is written"
+                );
+            }
+        }
+        drop(runner);
+        storage
+            .shutdown()
+            .await
+            .expect("close incomplete-records store");
+    }
+
+    /// MT-172 patch 193: an unattributed checkpoint that is older than the usable one changes no
+    /// replay, so it does not hold the session. The newer one is in the test above.
+    #[tokio::test]
+    async fn mt172_an_older_checkpoint_without_scope_does_not_hold_the_session() {
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_running_session(&storage, test_scope(), session_id, Uuid::now_v7()).await;
+        mutate_queue_row(
+            &storage,
+            "CREATE type::record('kernel_session_checkpoint', $value) CONTENT { \
+             checkpoint_id: <uuid>$value, model_session_id: <uuid>$value, \
+             session_id: <uuid>string::replace($session_run_id, 'SR-', ''), \
+             last_event_ledger_seq: 0, compact_state: { counter: 9 }, state_kind: 'periodic', \
+             pending_artifacts: [], created_at_utc: time::now() - 1h, created_by_process: 137, \
+             schema_version: 1 };",
+            &session_run_id,
+            &Uuid::now_v7().to_string(),
+        )
+        .await;
+
+        let report = runner.run().await.expect("startup recovery");
+        assert_eq!(report.sessions_resumed.len(), 1, "{report:?}");
+        assert_eq!(report.sessions_resumed[0].session_id, session_id);
+        assert_eq!(runner.sessions_left_open(), SessionsLeftOpen::default());
+        assert_eq!(
+            resume_effects(&storage, session_id, &session_run_id)
+                .await
+                .0,
+            "RETRY_SCHEDULED"
+        );
+        drop(runner);
+        storage
+            .shutdown()
+            .await
+            .expect("close older-checkpoint store");
+    }
+
+    /// MT-172 patch 193: unfinished sessions of another sign-in of the same person are named and
+    /// not touched; those of anybody or anywhere else are not even counted.
+    #[tokio::test]
+    async fn mt172_sessions_of_another_sign_in_are_named_and_not_touched() {
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let own = Uuid::now_v7();
+        seed_running_session(&storage, test_scope(), own, Uuid::now_v7()).await;
+
+        let other = Uuid::from_u128(13799);
+        let changes: [fn(&mut ReclaimResourceScope, Uuid); 5] = [
+            |scope, other| scope.session_uuid = other,
+            |scope, other| scope.account_uuid = other,
+            |scope, other| scope.actor_uuid = other,
+            |scope, other| scope.access_space_uuid = other,
+            |scope, other| scope.workspace_id = other.to_string(),
+        ];
+        let mut foreign = Vec::new();
+        for change in changes {
+            let mut scope = test_scope();
+            // Every foreign row also has another sign-in, as a real one would.
+            scope.session_uuid = other;
+            change(&mut scope, other);
+            let session_id = Uuid::now_v7();
+            seed_running_session(&storage, scope, session_id, Uuid::now_v7()).await;
+            foreign.push((session_id, format!("SR-{session_id}")));
+        }
+        let mut other_sign_in = test_scope();
+        other_sign_in.session_uuid = other;
+        let finished = Uuid::now_v7();
+        let finished_run_id = format!("SR-{finished}");
+        seed_running_session(&storage, other_sign_in, finished, Uuid::now_v7()).await;
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_session_queue SET state = $value WHERE session_run_id = $session_run_id;",
+            &finished_run_id,
+            "FAILED",
+        )
+        .await;
+        let unscoped = Uuid::now_v7();
+        let unscoped_run_id = format!("SR-{unscoped}");
+        seed_running_session(&storage, test_scope(), unscoped, Uuid::now_v7()).await;
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_session_queue SET authenticated_session_id = NONE WHERE session_run_id = $session_run_id;",
+            &unscoped_run_id,
+            "",
+        )
+        .await;
+        foreign.push((unscoped, unscoped_run_id));
+        // Incomplete as well: another sign-in is no contradiction and counts, another account,
+        // principal, access space or workspace does.
+        let changes: [fn(&mut ReclaimResourceScope, Uuid); 5] = [
+            |scope, other| scope.session_uuid = other,
+            |scope, other| scope.account_uuid = other,
+            |scope, other| scope.actor_uuid = other,
+            |scope, other| scope.access_space_uuid = other,
+            |scope, other| scope.workspace_id = other.to_string(),
+        ];
+        for (index, change) in changes.into_iter().enumerate() {
+            let mut scope = test_scope();
+            change(&mut scope, other);
+            let session_id = Uuid::now_v7();
+            let session_run_id = format!("SR-{session_id}");
+            seed_running_session(&storage, scope, session_id, Uuid::now_v7()).await;
+            let clear = if index == 0 {
+                "UPDATE kernel_session_queue SET workspace_id = NONE WHERE session_run_id = $session_run_id;"
+            } else {
+                "UPDATE kernel_session_queue SET authenticated_session_id = NONE WHERE session_run_id = $session_run_id;"
+            };
+            mutate_queue_row(&storage, clear, &session_run_id, "").await;
+            foreign.push((session_id, session_run_id));
+        }
+
+        let report = runner.run().await.expect("startup recovery");
+        assert_eq!(report.sessions_examined, 1);
+        assert_eq!(report.sessions_resumed.len(), 1, "{report:?}");
+        assert_eq!(report.sessions_resumed[0].session_id, own);
+        assert_eq!(
+            runner.sessions_left_open(),
+            SessionsLeftOpen {
+                incomplete_records: Vec::new(),
+                other_sign_in: vec![foreign[0].1.clone()],
+                without_scope: 2,
+            }
+        );
+        for (session_id, session_run_id) in &foreign {
+            assert_eq!(
+                resume_effects(&storage, *session_id, session_run_id).await,
+                ("RUNNING".to_owned(), 0, 0)
+            );
+        }
+        drop(runner);
+        storage.shutdown().await.expect("close other-sign-in store");
     }
 
     #[tokio::test]

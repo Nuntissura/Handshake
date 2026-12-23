@@ -13,15 +13,18 @@ pub(super) async fn perform_startup_recovery(
         process_store,
         startup_cleanup,
     ));
-    let restart_outcome = SurrealRestartResumeRunner::open(
+    let runner = SurrealRestartResumeRunner::open(
         surreal.clone(),
         reclaim_resource_scope.clone(),
         orphan_reclaimer,
     )
-    .await?
-    .run_with_bound(restart_resume_boot_timeout())
     .await?;
-    let restart_report = match restart_outcome {
+    let restart_outcome = runner.run_with_bound(restart_resume_boot_timeout()).await;
+    // Before the outcome is judged: a pass that failed or ran out of time has found them too.
+    for warning in left_open_warnings(&runner.sessions_left_open()) {
+        tracing::warn!(target: "handshake_core::restart_resume", "{warning}");
+    }
+    let restart_report = match restart_outcome? {
         BoundedRestartResumeOutcome::Completed(report) => report,
         BoundedRestartResumeOutcome::TimedOut {
             timeout,
@@ -35,6 +38,34 @@ pub(super) async fn perform_startup_recovery(
         }
     };
     Ok(restart_report)
+}
+
+/// The unfinished sessions that startup recovery left as they are. The stored report has no field
+/// for them, so without these lines a pass that finished nothing would read like a clean one.
+fn left_open_warnings(
+    left_open: &crate::process_ledger::restart_resume::SessionsLeftOpen,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for held in &left_open.incomplete_records {
+        warnings.push(format!(
+            "startup recovery holds session {}: {} checkpoints and {} events after its checkpoint are stored without a complete owner; it is neither resumed nor failed",
+            held.session_run_id, held.checkpoints, held.events
+        ));
+    }
+    if !left_open.other_sign_in.is_empty() {
+        warnings.push(format!(
+            "startup recovery left {} unfinished sessions untouched because they belong to another sign-in of the same account: {}",
+            left_open.other_sign_in.len(),
+            left_open.other_sign_in.join(", ")
+        ));
+    }
+    if left_open.without_scope > 0 {
+        warnings.push(format!(
+            "startup recovery left {} unfinished sessions untouched because they are stored without a complete owner",
+            left_open.without_scope
+        ));
+    }
+    warnings
 }
 
 pub(super) fn record_startup_recovery_report(
@@ -94,4 +125,32 @@ fn restart_resume_boot_timeout() -> Duration {
         .filter(|millis| *millis > 0)
         .map(Duration::from_millis)
         .unwrap_or(RESTART_RESUME_BOOT_TIMEOUT_DEFAULT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::left_open_warnings;
+    use crate::process_ledger::restart_resume::{IncompleteSessionRecords, SessionsLeftOpen};
+
+    #[test]
+    fn mt172_sessions_left_open_are_named_and_rows_without_owner_only_counted() {
+        assert!(left_open_warnings(&SessionsLeftOpen::default()).is_empty());
+        let warnings = left_open_warnings(&SessionsLeftOpen {
+            incomplete_records: vec![IncompleteSessionRecords {
+                session_run_id: "SR-held".to_owned(),
+                checkpoints: 1,
+                events: 2,
+            }],
+            other_sign_in: vec!["SR-one".to_owned(), "SR-two".to_owned()],
+            without_scope: 3,
+        });
+        assert_eq!(
+            warnings,
+            [
+                "startup recovery holds session SR-held: 1 checkpoints and 2 events after its checkpoint are stored without a complete owner; it is neither resumed nor failed",
+                "startup recovery left 2 unfinished sessions untouched because they belong to another sign-in of the same account: SR-one, SR-two",
+                "startup recovery left 3 unfinished sessions untouched because they are stored without a complete owner",
+            ]
+        );
+    }
 }
