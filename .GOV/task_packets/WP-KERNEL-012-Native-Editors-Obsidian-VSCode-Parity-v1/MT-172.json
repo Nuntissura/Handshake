@@ -68052,5 +68052,17 @@
       }
     },
     "release": "One production (release profile) build of this head after the final compile has ended clean, from its own fresh clone, by r52/final-head-3."
+  },
+  "host_lead_20261224_backend_test_build_43c51d6a_release": {
+    "recorded_by": "host lead",
+    "head": "43c51d6aa834d573a63901c09805676091f73641",
+    "owner": "a668e1b86ce6575e9",
+    "release": "Build the handshake_core test programs that the test plan needs from a clean clone of this head into the warm target C:/.temp/WP-KERNEL-012/team-b/target, -j 8. Start only after the production build on D: is running (its scripts refuse to start beside another compile). No test run until the production build has ended; then store tests one at a time as before, own results folder for this head. The 17 credential-store tests stay held."
+  },
+  "host_lead_20261224_asset_host_check_43c51d6a_release": {
+    "recorded_by": "host lead",
+    "head": "43c51d6aa834d573a63901c09805676091f73641",
+    "owner": "a672583dc5aa3fd19",
+    "release": "After the production build has ended: build the handshake-native unit test program of this head with cargo's JSON report saved to a file, then run the host check of handshake_rich_formatting 0.1.1 (staged commit 7d7822096463297fded3f51c44adebdcddb6bbcf) as a5a91c24c4ca84445 instructs. No publication by this record."
   }
 }
