@@ -64094,5 +64094,14 @@
       "N8"
     ],
     "older_routes": "read once by ac958711ea80ac78b"
+  },
+  "host_lead_20261223_part_b_only_with_e": {
+    "recorded_at_utc": "2026-12-23T13:41:20.530551+00:00",
+    "patch": "101-b-v2 f5e7e138",
+    "error": "the read rule of kernel_event_ledger lost ' OR fn::wp012_palmistry_registration_receipt($this, false)' in the move onto the combined chain, so the login that registered a watcher cannot read its own registration receipt; nobody gets too many rights",
+    "found_by": "its author abdb3223ddf00424f, who compared all nine files with the version before the move: the only loss",
+    "decision": "b-v2 stays; the schema part of e writes that line. b and the schema of e are committed one after the other in one release; nothing is compiled, probed or run on b without e",
+    "test_that_shows_it": "mt172_the_rows_of_a_watcher_are_read_only_by_its_own_login",
+    "for_the_reviewers": "judge that line on the patch of e"
   }
 }
