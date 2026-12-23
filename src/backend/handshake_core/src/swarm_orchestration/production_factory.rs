@@ -84,6 +84,10 @@ const WARM_VM_WORKTREE_GUEST_ROOT: &str = "/worktree";
 /// 30s keeps the wait bounded while leaving room for a contended local disk.
 const PIDLESS_SESSION_START_DURABILITY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long one drain of the factory waits for all its GenieX sessions and children together. The
+/// shutdown gives the whole coordinator drain 35 s, and the steps after the factory need their part.
+const GENIE_X_DRAIN_LIMIT: Duration = Duration::from_secs(10);
+
 #[cfg(test)]
 type WarmAgentPackageValidator =
     fn(&std::path::Path) -> Result<WarmAgentGuestPackageManifest, WarmAgentPackageError>;
@@ -6959,74 +6963,21 @@ pub(crate) mod tests {
     #[async_trait]
     impl ModelSessionFactory for GenieXSessionFactory {
         async fn create(&self, request: &SpawnRequest) -> SwarmResult<LiveSession> {
-            use crate::swarm_orchestration::resource_scope::{
-                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
-                WorkspaceScopeRef,
-            };
-            use handshake_dexterity::{
-                Device, Engine, EngineProfile, HostBinding, Model, ModelFormat, Preset, Registry,
-                RuntimeCapability, Sampling,
-            };
+            use handshake_dexterity::{Device, Engine, HostBinding, Registry, RuntimeCapability};
 
-            let digest = "ab".repeat(32);
-            let snapshot = crate::model_runtime::EngineProfileSnapshotV1::new(EngineProfile {
-                id: "session-end-profile".into(),
-                revision: 1,
-                model: Model {
-                    id: "session-end-model".into(),
-                    format: ModelFormat::GgufQ4_0,
-                    content_sha256: digest.clone(),
-                    compiled_context: None,
-                },
-                engine: Engine::GenieXLlamaCpp,
-                device: Device::Cpu,
-                preset: Preset {
-                    name: "session-end-preset".into(),
-                    context_limit: 2048,
-                    max_tokens: 128,
-                    sampling: Sampling::LlamaCpp {
-                        temperature: 0.7,
-                        top_k: 40,
-                        top_p: 0.95,
-                        min_p: 0.05,
-                    },
-                },
-            })
-            .expect("valid engine profile");
-            let scope = ExactResourceScopeAttribution {
-                owner_account_id: OwnerAccountId::mint(),
-                actor_principal_id: ActorPrincipalId::mint(),
-                authenticated_session_id: AuthenticatedSessionRef::mint(),
-                access_space_id: AccessSpaceRef::mint(),
-                workspace_id: WorkspaceScopeRef::new("workspace-genie-x-session-end")
-                    .expect("valid workspace scope"),
-            };
+            let snapshot = genie_x_snapshot();
+            let digest = snapshot.profile.model.content_sha256.clone();
+            let scope = genie_x_scope();
             let session_id = ProcessOwnershipRecordId::new_v7();
             let start = genie_x_process_start(request, &snapshot, &scope)
                 .with_process_uuid(session_id.as_uuid());
-            let supervisor =
-                hsk_studio_worker::Supervisor::new(hsk_studio_worker::SupervisorConfig {
-                    program: "no-such-program".into(),
-                    args: Vec::new(),
-                    env: Vec::new(),
-                    max_workers: 1,
-                    max_in_flight_bytes: 1,
-                    spawn_timeout: Duration::from_secs(1),
-                    os_limits: None,
-                    reply_buffer: Some(1),
-                    io_thread_name: "genie-x-session-end".into(),
-                });
             let operations = GenieXOperationOwner::new(
-                supervisor,
+                genie_x_supervisor(),
                 self.ledger.clone(),
                 request.instance_id.to_string(),
                 start.clone(),
                 Arc::default(),
-                hsk_studio_worker::OutputBounds {
-                    chunk_bytes: std::num::NonZeroUsize::MIN,
-                    stdout_bytes: 1,
-                    stderr_bytes: 1,
-                },
+                GENIE_X_BOUNDS,
                 1,
                 None,
                 None,
@@ -7097,6 +7048,73 @@ pub(crate) mod tests {
         async fn cancel_pending_create(&self, request: &SpawnRequest) -> SwarmResult<()> {
             self.production.cancel_pending_create(request).await
         }
+    }
+
+    const GENIE_X_BOUNDS: hsk_studio_worker::OutputBounds = hsk_studio_worker::OutputBounds {
+        chunk_bytes: std::num::NonZeroUsize::MIN,
+        stdout_bytes: 1,
+        stderr_bytes: 1,
+    };
+
+    fn genie_x_supervisor() -> hsk_studio_worker::Supervisor {
+        hsk_studio_worker::Supervisor::new(hsk_studio_worker::SupervisorConfig {
+            program: "no-such-program".into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            max_workers: 1,
+            max_in_flight_bytes: 1,
+            spawn_timeout: Duration::from_secs(1),
+            os_limits: None,
+            reply_buffer: Some(1),
+            io_thread_name: "genie-x-session-end".into(),
+        })
+    }
+
+    fn genie_x_scope() -> ExactResourceScopeAttribution {
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+            WorkspaceScopeRef,
+        };
+
+        ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::mint(),
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: WorkspaceScopeRef::new("workspace-genie-x-session-end")
+                .expect("valid workspace scope"),
+        }
+    }
+
+    fn genie_x_snapshot() -> crate::model_runtime::EngineProfileSnapshotV1 {
+        use handshake_dexterity::{
+            Device, Engine, EngineProfile, Model, ModelFormat, Preset, Sampling,
+        };
+
+        crate::model_runtime::EngineProfileSnapshotV1::new(EngineProfile {
+            id: "session-end-profile".into(),
+            revision: 1,
+            model: Model {
+                id: "session-end-model".into(),
+                format: ModelFormat::GgufQ4_0,
+                content_sha256: "ab".repeat(32),
+                compiled_context: None,
+            },
+            engine: Engine::GenieXLlamaCpp,
+            device: Device::Cpu,
+            preset: Preset {
+                name: "session-end-preset".into(),
+                context_limit: 2048,
+                max_tokens: 128,
+                sampling: Sampling::LlamaCpp {
+                    temperature: 0.7,
+                    top_k: 40,
+                    top_p: 0.95,
+                    min_p: 0.05,
+                },
+            },
+        })
+        .expect("valid engine profile")
     }
 
     struct SilentRecorder;
@@ -7335,6 +7353,668 @@ pub(crate) mod tests {
         assert_eq!(coordinator.live_session_count(), 0);
         let rows = drain_spawned(&ledger, writer, store).await;
         assert_one_lifecycle(&rows, Some(&owner), Some(0), "completed");
+    }
+
+    /// Passes the rows of a GenieX child on to `rows`, unless the test gives another answer.
+    struct GenieXChildStore {
+        rows: Arc<dyn ProcessLedgerStore>,
+        refuse_row: bool,
+        refuse_start: bool,
+        refused_stops: std::sync::atomic::AtomicUsize,
+        /// While this is false, a STOP waits in the store.
+        answers_stops: tokio::sync::watch::Sender<bool>,
+        stops: Mutex<Vec<crate::process_ledger::ProcessStop>>,
+    }
+
+    impl GenieXChildStore {
+        fn new(rows: Arc<dyn ProcessLedgerStore>) -> Self {
+            Self {
+                rows,
+                refuse_row: false,
+                refuse_start: false,
+                refused_stops: Default::default(),
+                answers_stops: tokio::sync::watch::channel(true).0,
+                stops: Default::default(),
+            }
+        }
+
+        fn ledger(
+            self: &Arc<Self>,
+        ) -> (LedgerBatcher, tokio::task::JoinHandle<Result<(), ProcessLedgerError>>) {
+            LedgerBatcher::spawn(
+                self.clone(),
+                Arc::new(NoopOverflowSink),
+                LedgerBatcherConfig::default(),
+            )
+        }
+
+        fn stops(&self) -> Vec<crate::process_ledger::ProcessStop> {
+            self.stops.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl ProcessLedgerStore for GenieXChildStore {
+        fn row_admission(&self) -> crate::process_ledger::RowAdmissionCheck {
+            let refuse_row = self.refuse_row;
+            Arc::new(move |_| {
+                if refuse_row {
+                    return Err(ProcessLedgerError::Store("refused before the queue".into()));
+                }
+                Ok(())
+            })
+        }
+
+        async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+            for event in &events {
+                match event {
+                    LedgerEvent::Start(start) if self.refuse_start => {
+                        return Err(ProcessLedgerError::StartIdentityConflict {
+                            process_uuid: start.process_uuid,
+                            conflicting_start: Box::new(start.clone()),
+                        });
+                    }
+                    LedgerEvent::Start(_) => {}
+                    LedgerEvent::Stop(stop) => {
+                        self.stops.lock().unwrap().push(stop.clone());
+                        let refused = self.refused_stops.fetch_update(
+                            std::sync::atomic::Ordering::SeqCst,
+                            std::sync::atomic::Ordering::SeqCst,
+                            |left| left.checked_sub(1),
+                        );
+                        if refused.is_ok() {
+                            return Err(ProcessLedgerError::StopIdentityConflict {
+                                process_uuid: stop.process_uuid,
+                                conflicting_stop: Box::new(stop.clone()),
+                            });
+                        }
+                        let mut answers = self.answers_stops.subscribe();
+                        answers
+                            .wait_for(|answers| *answers)
+                            .await
+                            .expect("the store keeps its sender");
+                    }
+                }
+            }
+            self.rows.write_batch(events).await
+        }
+    }
+
+    /// The host decision that every GenieX operation carries. Only its form matters here.
+    fn genie_x_verified_invocation(
+        engine: &crate::model_runtime::EngineProfileSnapshotV1,
+        scope: &ExactResourceScopeAttribution,
+        request: &SpawnRequest,
+    ) -> crate::kernel::local_execution_authority::VerifiedLocalExecutionInvocation {
+        use crate::kernel::local_execution_authority::LocalExecutionPolicySource;
+        use crate::preferences::{
+            LocalExecutionAuthoritySnapshot, PreferenceChangeReceipt, PreferenceRecord,
+        };
+        use sha2::Digest;
+
+        let policies = json!([{
+            "policy_id": "policy", "revision": 1,
+            "owner_account_id": scope.owner_account_id.to_string(),
+            "access_space_id": scope.access_space_id.to_string(),
+            "workspace_id": scope.workspace_id.to_string(),
+            "work_profile_id": "profile", "work_profile_version": 1, "role_id": "writer",
+            "capability_profile_ref": "caps", "model_ref": engine.profile.id,
+            "engine_id": engine.profile.engine, "artifact_id": engine.profile.model.id,
+            "artifact_sha256": engine.profile.model.content_sha256,
+            "trust_class": crate::sandbox::TrustClass::Reviewed,
+            "isolation_tier": crate::sandbox::IsolationTier::Tier1Container,
+            "required_capabilities": [
+                crate::sandbox::RequiredCapability::Win32NativeFidelity,
+                crate::sandbox::RequiredCapability::HighStdioThroughput,
+            ],
+            "requested_net_policy": crate::sandbox::NetPolicy::DenyAll,
+            "effective_attached_network_mode": crate::sandbox::AttachedNetworkMode::DenyAll,
+            "resource_limits": crate::sandbox::ResourceLimits {
+                memory_bytes: Some(1024),
+                cpu_cores: Some(1),
+                timeout_ms: Some(1000),
+                ..Default::default()
+            },
+            "startup_timeout_ms": 100,
+        }]);
+        let bytes: Arc<[u8]> = serde_json::to_vec(&json!({ "local_execution_policies": policies }))
+            .expect("policy file")
+            .into();
+        let source = LocalExecutionPolicySource::from_captured_configuration(
+            std::env::current_dir().expect("working directory").join("policies.json"),
+            bytes.clone(),
+            hex::encode(sha2::Sha256::digest(bytes.as_ref())),
+            serde_json::from_value(policies).expect("policy records"),
+        )
+        .expect("policy source");
+
+        let registry = json!({
+            "schema_id": "schema", "registry_id": "registry", "folded_stub_ids": [],
+            "profile_storage_ref": "storage", "selected_profile_id": "profile",
+            "profiles": [{
+                "profile_id": "profile", "profile_version": 1, "profile_id_is_immutable": true,
+                "display_name": "profile", "created_at_utc": "today",
+                "role_routes": [{
+                    "role_id": "writer", "model_ref": engine.profile.id,
+                    "provider_ref": "local_runtime", "capability_profile_ref": "caps",
+                }],
+                "autonomy": {
+                    "max_auto_actions": 1, "requires_operator_approval_for_promotion": true,
+                    "allow_parallel_agents": false, "allow_network": false,
+                },
+            }],
+            "profile_receipts": [], "action_requests": [], "product_authority_refs": [],
+            "folded_source_refs": [],
+        });
+        let selection = json!({
+            "profile_id": "profile", "profile_version": 1, "role_id": "writer",
+            "registry_revision": 1,
+        });
+        let record = |key: &str, value: &serde_json::Value| PreferenceRecord {
+            schema_id: "schema".into(),
+            preference_id: key.into(),
+            namespace: "work-profiles".into(),
+            value_type: "object".into(),
+            value: value.clone(),
+            scope: "workspace".into(),
+            scope_ref: scope.workspace_id.to_string(),
+            default_value: json!({}),
+            source: "operator".into(),
+            revision: 1,
+            redaction_class: "public".into(),
+            updated_by: "operator".into(),
+            event_ledger_event_id: format!("event-{key}"),
+        };
+        let receipt = |record: &PreferenceRecord| PreferenceChangeReceipt {
+            schema_id: "schema".into(),
+            receipt_id: format!("receipt-{}", record.preference_id),
+            preference_id: record.preference_id.clone(),
+            scope: record.scope.clone(),
+            scope_ref: record.scope_ref.clone(),
+            before_revision: None,
+            after_revision: 1,
+            old_value: None,
+            new_value: record.value.clone(),
+            source: "operator".into(),
+            actor: record.updated_by.clone(),
+            event_ledger_event_id: record.event_ledger_event_id.clone(),
+            created_at: "today".into(),
+        };
+        let registry_record = record("work-profiles.registry", &registry);
+        let selection_record = record("work-profiles.selection", &selection);
+        let canonical = LocalExecutionAuthoritySnapshot {
+            owner_account_id: scope.owner_account_id.to_string(),
+            actor_principal_id: scope.actor_principal_id.to_string(),
+            actor_id: "operator".into(),
+            registry_receipt: receipt(&registry_record),
+            selection_receipt: receipt(&selection_record),
+            registry_record,
+            selection_record,
+            registry: serde_json::from_value(registry).expect("work profile registry"),
+            selection: serde_json::from_value(selection).expect("work profile selection"),
+        };
+        let mut capabilities = crate::sandbox::AdapterCapabilities::default_no_op_capabilities();
+        capabilities.adapter_id = crate::sandbox::AdapterId::new(
+            crate::sandbox::HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
+        );
+        capabilities.runtime_available = true;
+        capabilities.win32_native_fidelity = true;
+        capabilities.stdio_throughput_class = crate::sandbox::ThroughputClass::High;
+        source
+            .resolve_invocation(scope, &canonical, engine, &capabilities, "caps", request)
+            .expect("verified invocation")
+    }
+
+    /// A process that has already ended.
+    struct EndedProcess;
+
+    impl hsk_studio_worker::OneShotProcess for EndedProcess {
+        fn pid(&self) -> u32 {
+            41_001
+        }
+
+        fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+            Ok(None)
+        }
+
+        fn terminate(&mut self, _patience: Duration) -> hsk_studio_worker::Terminated {
+            hsk_studio_worker::Terminated {
+                killed: false,
+                reaped: true,
+                exit_code: Some(0),
+            }
+        }
+
+        fn try_read(
+            &mut self,
+            _stream: hsk_studio_worker::OutputStream,
+            _buffer: &mut [u8],
+        ) -> std::io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    /// One GenieX child whose process has ended with an answer. Its ledger rows, its cleanup and the
+    /// repetition of the cleanup are the production code; no program is started.
+    struct GenieXChild {
+        owner: Arc<GenieXOperationOwner>,
+        entry: Arc<GenieXOperationEntry>,
+        process_uuid: uuid::Uuid,
+    }
+
+    impl GenieXChild {
+        fn new(
+            ledger: &LedgerBatcher,
+            scope: ExactResourceScopeAttribution,
+            store: Option<DurableWorktreeVmStore>,
+            stop_timeout: Duration,
+        ) -> Self {
+            let snapshot = genie_x_snapshot();
+            let request = genie_x_request(instance(0));
+            let process_uuid = uuid::Uuid::now_v7();
+            let start = genie_x_process_start(&request, &snapshot, &scope)
+                .with_process_uuid(process_uuid)
+                .with_os_pid(41_001);
+
+            // The supervisor itself records that this process was reaped.
+            let supervisor = genie_x_supervisor();
+            let program = std::env::current_exe().expect("test program");
+            let started = supervisor.start_one_shot_with_spawner(
+                supervisor.admit(1).expect("one worker"),
+                hsk_studio_worker::OneShotRequest {
+                    owner_session: "ended-child",
+                    launch: hsk_studio_worker::ExactLaunch {
+                        executable: &program,
+                        cwd: program.parent().expect("program directory"),
+                        args: &[],
+                        env: &Default::default(),
+                    },
+                    bounds: GENIE_X_BOUNDS,
+                    keepalive: None,
+                },
+                Default::default(),
+                std::time::Instant::now() + Duration::from_secs(60),
+                |_, _, _| Ok(Box::new(EndedProcess) as Box<dyn hsk_studio_worker::OneShotProcess>),
+                |_| Err(()),
+            );
+            assert!(
+                matches!(
+                    &started,
+                    Err(hsk_studio_worker::OneShotObservedStartError::AfterSpawn { cleanup, .. })
+                        if cleanup.reaped
+                ),
+                "the process was reaped"
+            );
+            let row = supervisor.ledger().remove(0);
+            let ended = hsk_studio_worker::Terminated {
+                killed: row.killed,
+                reaped: row.reaped,
+                exit_code: row.exit_code,
+            };
+
+            let root = std::env::current_dir().expect("working directory");
+            let plan = handshake_dexterity::Registry::new(vec![snapshot.profile.clone()])
+                .and_then(|registry| registry.resolve(&snapshot.profile.id))
+                .expect("resolve the engine profile")
+                .plan(
+                    handshake_dexterity::HostBinding {
+                        executable: root.join("no-such-program.exe"),
+                        cwd: root.clone(),
+                        data: root.join("no-such-data"),
+                        model_selector: "local/fixture-model:Q4_0".into(),
+                        content_sha256: snapshot.profile.model.content_sha256.clone(),
+                        capabilities: vec![handshake_dexterity::RuntimeCapability {
+                            engine: snapshot.profile.engine,
+                            device: snapshot.profile.device,
+                        }],
+                        environment: Default::default(),
+                    },
+                    "prompt",
+                )
+                .expect("launch plan");
+            let plan = Arc::new(plan);
+            let answer = GenieXBlockingOutcome {
+                result: Ok(GenieXRawCompletion {
+                    plan: plan.clone(),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    terminal: hsk_studio_worker::OneShotTerminal {
+                        reason: hsk_studio_worker::OneShotReason::Exited {
+                            success: true,
+                            code: Some(0),
+                        },
+                        cleanup: ended,
+                    },
+                }),
+                reaped: true,
+                ledger_identity_missing: false,
+            };
+            let reservation = ledger
+                .try_reserve_lifecycles(1)
+                .expect("reserve the child lifecycle")
+                .remove(0);
+            let owner = GenieXOperationOwner::new(
+                supervisor.clone(),
+                ledger.clone(),
+                request.instance_id.to_string(),
+                start.clone(),
+                Arc::default(),
+                GENIE_X_BOUNDS,
+                1,
+                None,
+                None,
+                None,
+            );
+            let inner = Arc::new(GenieXOperationInner {
+                _verified: Arc::new(genie_x_verified_invocation(&snapshot, &scope, &request)),
+                plan,
+                host_cancel: CancellationToken::new(),
+                worker_cancel: Default::default(),
+                deadline: std::time::Instant::now() + Duration::from_secs(300),
+                supervisor,
+                cleanup_gate: Default::default(),
+                blocking: tokio::sync::Mutex::new(Some(tokio::spawn(async move { answer }))),
+                lifecycle: Mutex::new(Some(GenieXLedgerLifecycle::begin(reservation, start))),
+                ledger: ledger.clone(),
+                store,
+                stop_timeout,
+                spawn_observation: Mutex::new(Some(GenieXSpawnObservation {
+                    pid: row.pid,
+                    birth_100ns: Some(1),
+                    failure: None,
+                    cleanup: Some(ended),
+                    birth_query_failed: false,
+                    worker_ledger_identity: Some(GenieXWorkerLedgerIdentity {
+                        index: 0,
+                        owner_session: row.owner_session,
+                        started_unix_ms: row.started_unix_ms,
+                        pid: row.pid,
+                    }),
+                })),
+                sandbox_receipt: Mutex::new(None),
+                activity: Mutex::new(None),
+                result: Mutex::new(None),
+                cleanup_confirmed: Default::default(),
+                settled: Default::default(),
+            });
+            let entry = Arc::new(GenieXOperationEntry {
+                driver: tokio::sync::Mutex::new(Some(tokio::spawn(genie_x_drive(inner.clone())))),
+                inner,
+            });
+            genie_x_lock(&owner.gate).entries.push(entry.clone());
+            Self {
+                owner,
+                entry,
+                process_uuid,
+            }
+        }
+
+        /// What an unload of the model does with its children. True if nothing is left.
+        async fn unload(&self) -> bool {
+            let drained = self.owner.drain(Duration::from_secs(60)).await.is_ok();
+            // Only without an unfinished child can the model be used again.
+            assert_eq!(self.owner.resume().is_ok(), drained);
+            drained
+        }
+
+        fn answered(&self) -> bool {
+            matches!(&*genie_x_lock(&self.entry.inner.result), Some(Ok(_)))
+        }
+    }
+
+    /// Enough for a store in memory, and short enough to wait for in a test.
+    const GENIE_X_TEST_STOP_TIMEOUT: Duration = Duration::from_secs(1);
+
+    /// The ledger can refuse a START before or after its queue. Both ways there is no row.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_child_with_a_refused_start_frees_its_model() {
+        for refuse_row in [true, false] {
+            println!("refused before the queue: {refuse_row}");
+            let rows = Arc::new(InMemoryStore::default());
+            let store = Arc::new(GenieXChildStore {
+                refuse_row,
+                refuse_start: true,
+                ..GenieXChildStore::new(rows.clone())
+            });
+            let (ledger, writer) = store.ledger();
+            let child = GenieXChild::new(&ledger, genie_x_scope(), None, GENIE_X_TEST_STOP_TIMEOUT);
+            assert!(child.unload().await, "a refused START leaves nothing to end");
+            assert!(!child.answered(), "a child without a START gives no answer");
+            assert!(rows.events.lock().unwrap().is_empty());
+            assert!(store.stops().is_empty(), "no STOP is made up");
+            writer.abort();
+        }
+    }
+
+    /// Nobody knows whether this START was stored, so no STOP is sent and the model stays held.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_child_with_an_unconfirmed_start_keeps_its_model() {
+        let (ledger, drain) = ledger_pair();
+        let child = GenieXChild::new(&ledger, genie_x_scope(), None, GENIE_X_TEST_STOP_TIMEOUT);
+        drop(drain);
+        for _ in 0..2 {
+            assert!(!child.unload().await);
+        }
+        assert!(!child.answered());
+        let lifecycle = genie_x_lock(&child.entry.inner.lifecycle);
+        let active = lifecycle.as_ref().and_then(|lifecycle| lifecycle.active.as_ref());
+        assert!(active.expect("the START was queued").queued_stop().is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_child_sends_a_refused_stop_again() {
+        let rows = Arc::new(InMemoryStore::default());
+        let store = Arc::new(GenieXChildStore {
+            refused_stops: std::sync::atomic::AtomicUsize::new(1),
+            ..GenieXChildStore::new(rows.clone())
+        });
+        let (ledger, writer) = store.ledger();
+        let child = GenieXChild::new(&ledger, genie_x_scope(), None, Duration::from_secs(10));
+        assert!(child.unload().await, "the second STOP is accepted");
+        let events = rows.events.lock().unwrap().clone();
+        assert_one_lifecycle(&events, None, Some(0), "genie_x_child_reaped");
+        let stops = store.stops();
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0], stops[1], "exactly the same STOP is sent again");
+        writer.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_child_sends_an_unacknowledged_stop_again() {
+        let rows = Arc::new(InMemoryStore::default());
+        let store = Arc::new(GenieXChildStore::new(rows.clone()));
+        store.answers_stops.send_replace(false);
+        let (ledger, writer) = store.ledger();
+        let child = GenieXChild::new(&ledger, genie_x_scope(), None, GENIE_X_TEST_STOP_TIMEOUT);
+        assert!(!child.unload().await, "no STOP is acknowledged yet");
+        store.answers_stops.send_replace(true);
+        assert!(child.unload().await, "a later unload finishes the cleanup");
+        let stops = store.stops();
+        assert!(stops.len() >= 2 && stops.iter().all(|stop| *stop == stops[0]), "{stops:?}");
+        writer.abort();
+    }
+
+    /// The host of a factory that creates no child in its test.
+    struct UnusedGenieXHost;
+
+    impl GenieXHostBindingResolver for UnusedGenieXHost {
+        fn resource_scope(&self) -> &ExactResourceScopeAttribution {
+            unreachable!("no child is created")
+        }
+
+        fn resolve(
+            &self,
+            _request: &SpawnRequest,
+            _snapshot: &crate::model_runtime::EngineProfileSnapshotV1,
+        ) -> SwarmResult<handshake_dexterity::HostBinding> {
+            unreachable!("no child is created")
+        }
+
+        fn execution_policy(&self) -> GenieXExecutionPolicy {
+            GenieXExecutionPolicy::new(
+                genie_x_supervisor(),
+                GENIE_X_BOUNDS,
+                Duration::from_secs(60),
+            )
+            .expect("execution policy")
+        }
+
+        fn local_execution_policy_source(
+            &self,
+        ) -> &crate::kernel::local_execution_authority::LocalExecutionPolicySource {
+            unreachable!("no child is created")
+        }
+
+        fn sandbox_adapter(&self) -> Arc<dyn crate::sandbox::SandboxAdapter> {
+            unreachable!("no child is created")
+        }
+
+        fn sandbox_binds(
+            &self,
+            _request: &SpawnRequest,
+            _snapshot: &crate::model_runtime::EngineProfileSnapshotV1,
+        ) -> SwarmResult<Vec<crate::sandbox::BindSpec>> {
+            unreachable!("no child is created")
+        }
+    }
+
+    /// The store of two held children answers no STOP. The drain of the coordinator still gets to
+    /// its last steps: the session that its first pass could not end is ended by the second one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_children_with_a_silent_store_leave_time_for_the_rest_of_the_drain() {
+        let config =
+            GenieXFactoryConfig::new(Arc::new(UnusedGenieXHost), Arc::new(SilentRecorder));
+        let silent = Arc::new(GenieXChildStore::new(Arc::new(InMemoryStore::default())));
+        silent.answers_stops.send_replace(false);
+        let mut children = Vec::new();
+        for _ in 0..2 {
+            let (ledger, writer) = silent.ledger();
+            let child = GenieXChild::new(
+                &ledger,
+                genie_x_scope(),
+                None,
+                PIDLESS_SESSION_START_DURABILITY_TIMEOUT,
+            );
+            config.pending.retain(child.entry.clone());
+            children.push((child, writer));
+        }
+
+        let store = Arc::new(GenieXChildStore::new(Arc::new(InMemoryStore::default())));
+        let (ledger, writer) = store.ledger();
+        let factory = Arc::new(GenieXSessionFactory {
+            production: ProductionModelSessionFactory::local_only(ledger.clone())
+                .with_genie_x_worker(config.clone()),
+            ledger: ledger.clone(),
+        });
+        let teardown = Duration::from_secs(1);
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            crate::swarm_orchestration::SwarmConfig::new(RunBudget::defaulted(2))
+                .with_teardown_timeout(teardown),
+            factory,
+            Arc::new(RecordingSwarmSink::new()),
+            ledger,
+        );
+        coordinator
+            .spawn_session(genie_x_request(instance(0)))
+            .await
+            .expect("start the GenieX session");
+        store.answers_stops.send_replace(false);
+
+        let answer_after_the_first_pass = async {
+            while store.stops().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(teardown * 3).await;
+            store.answers_stops.send_replace(true);
+        };
+        let (drained, ()) = tokio::join!(
+            tokio::time::timeout(GENIE_X_DRAIN_LIMIT * 2, coordinator.drain_all()),
+            answer_after_the_first_pass,
+        );
+        let error = drained
+            .expect("the drain keeps its limit")
+            .expect_err("two children are still held")
+            .to_string();
+        assert!(error.contains("pending factory create drain failed"), "{error}");
+        assert!(!error.contains("live-session drain left"), "{error}");
+        assert_eq!(coordinator.live_session_count(), 0);
+        assert_eq!(genie_x_lock(&config.pending.entries).len(), 2, "both stay held");
+
+        // Their cleanup went on meanwhile, so the next drain only takes its result.
+        silent.answers_stops.send_replace(true);
+        config
+            .drain_pending_operations()
+            .await
+            .expect("both children are settled");
+        assert!(genie_x_lock(&config.pending.entries).is_empty());
+        for (_, writer) in children {
+            writer.abort();
+        }
+        writer.abort();
+    }
+
+    /// The first STOP is stored after its acknowledgement was given up on. Asked for it, the store
+    /// says so and gets no second STOP. A child that cannot ask sends the same STOP again, and the
+    /// real store then keeps its one end event.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_child_accepts_a_stop_that_was_stored_late() {
+        use crate::storage::surreal::{bootstrap_schema, SurrealProcessLedgerStore};
+
+        let lanes = scoped_test_model_lane_store().await;
+        let storage = lanes.surreal_storage().clone();
+        bootstrap_schema(&storage).await.expect("shared schema");
+        let rows = SurrealProcessLedgerStore::open(storage.clone())
+            .await
+            .expect("process ledger store");
+        for asks in [true, false] {
+            println!("the child asks the store: {asks}");
+            let store = Arc::new(GenieXChildStore::new(Arc::new(rows.clone())));
+            store.answers_stops.send_replace(false);
+            let (ledger, writer) = store.ledger();
+            // The limit also applies to the reads and writes of the real store.
+            let child = GenieXChild::new(
+                &ledger,
+                lanes.access().exact_read_scope().expect("complete scope").clone(),
+                asks.then(|| DurableWorktreeVmStore {
+                    storage: storage.clone(),
+                    access: lanes.access().clone(),
+                }),
+                Duration::from_secs(5),
+            );
+            assert!(!genie_x_join_entry(&child.entry).await, "the STOP is not acknowledged");
+            store.answers_stops.send_replace(true);
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            while !lanes
+                .cleanup_process_is_durably_closed(child.process_uuid)
+                .await
+                .expect("read the lifecycle row")
+            {
+                assert!(tokio::time::Instant::now() < deadline, "the STOP was never stored");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+
+            assert!(child.unload().await, "the stored STOP ends the cleanup");
+            let stops = store.stops();
+            assert_eq!(stops.len(), if asks { 1 } else { 2 });
+            assert!(stops.iter().all(|stop| *stop == stops[0]));
+            let mut bindings = surrealdb::types::Object::new();
+            bindings.insert("process_uuid", child.process_uuid.to_string());
+            let ends = storage
+                .with_data_operation(|database| {
+                    Box::pin(async move {
+                        database
+                            .query_first::<i64, _>(
+                                "RETURN array::len((SELECT VALUE id FROM kernel_event_ledger WHERE aggregate_id = $process_uuid AND event_type = 'PROCESS_STOP'));",
+                                surrealdb::types::Value::Object(bindings),
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("count the end events");
+            assert_eq!(ends, Some(1), "one end event");
+            writer.abort();
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -7740,8 +8420,30 @@ fn genie_x_launch_binding_sha256(plan: &handshake_dexterity::LaunchPlan) -> Stri
 }
 
 struct GenieXLedgerLifecycle {
-    active: std::sync::Arc<crate::process_ledger::ActiveProcessLifecycle>,
+    os_pid: Option<u32>,
+    /// Missing when the ledger refused the START before its queue.
+    active: Option<std::sync::Arc<crate::process_ledger::ActiveProcessLifecycle>>,
     start_ack: Option<crate::process_ledger::ProcessLedgerDurabilityAck>,
+    start_result: Option<Result<(), GenieXStartFailure>>,
+}
+
+impl GenieXLedgerLifecycle {
+    fn begin(
+        reservation: crate::process_ledger::ReservedProcessLifecycle,
+        start: crate::process_ledger::ProcessStart,
+    ) -> Self {
+        let os_pid = start.os_pid;
+        match reservation.begin_with_durable_ack(start) {
+            Ok((active, ack)) => Self {
+                os_pid, active: Some(std::sync::Arc::new(active)), start_ack: Some(ack), start_result: None,
+            },
+            // Nothing was queued, so this START can never become a row.
+            Err(error) => Self {
+                os_pid, active: None, start_ack: None,
+                start_result: Some(Err(GenieXStartFailure::Rejected(error.to_string()))),
+            },
+        }
+    }
 }
 
 struct GenieXBlockingOutcome {
@@ -7777,6 +8479,9 @@ struct GenieXOperationInner {
     cleanup_gate: std::sync::Arc<std::sync::Mutex<()>>,
     blocking: tokio::sync::Mutex<Option<tokio::task::JoinHandle<GenieXBlockingOutcome>>>,
     lifecycle: std::sync::Mutex<Option<GenieXLedgerLifecycle>>,
+    ledger: crate::process_ledger::LedgerBatcher,
+    store: Option<DurableWorktreeVmStore>,
+    stop_timeout: std::time::Duration,
     spawn_observation: std::sync::Mutex<Option<GenieXSpawnObservation>>,
     sandbox_receipt: std::sync::Mutex<Option<crate::sandbox::adapter::AttachedSandboxReceipt>>,
     activity: std::sync::Mutex<Option<crate::model_runtime::activity::RuntimeActivityGuard>>,
@@ -7810,14 +8515,16 @@ impl GenieXPendingOperations {
         let entries = genie_x_lock(&self.entries).clone();
         for entry in &entries { entry.inner.worker_cancel.cancel(); entry.inner.host_cancel.cancel(); }
         async move {
-        let mut complete = true;
-        for entry in &entries {
-            if !genie_x_join_entry(entry).await { genie_x_retry_entry(entry).await; }
-            complete &= genie_x_join_entry(entry).await;
-        }
+        // At the limit only the wait ends. A cleanup runs on in its own task, and the next drain
+        // finds its result.
+        let settled = futures::future::join_all(entries.iter().map(|entry| genie_x_settle_entry(entry)));
+        let _ = tokio::time::timeout(GENIE_X_DRAIN_LIMIT, settled).await;
         genie_x_lock(&self.entries).retain(|entry| !entry.inner.settled.load(std::sync::atomic::Ordering::Acquire));
-        if complete { Ok(()) } else {
-            Err(super::error::SwarmError::FactoryFailed("GenieX pending process or ledger cleanup remains owned".into()))
+        let held = entries.iter()
+            .filter(|entry| !entry.inner.settled.load(std::sync::atomic::Ordering::Acquire)).count();
+        if held == 0 { Ok(()) } else {
+            Err(super::error::SwarmError::FactoryFailed(format!(
+                "GenieX pending process or ledger cleanup remains owned for {held} of {} children", entries.len())))
         }
         }
     }
@@ -7961,7 +8668,11 @@ impl GenieXOperationOwner {
                 plan: plan.clone(), host_cancel: cancel, worker_cancel: worker_cancel.clone(), deadline,
                 supervisor: self.supervisor.clone(), cleanup_gate: self.cleanup_gate.clone(),
                 blocking: tokio::sync::Mutex::new(None),
-                lifecycle: std::sync::Mutex::new(None), spawn_observation: std::sync::Mutex::new(None),
+                lifecycle: std::sync::Mutex::new(None),
+                ledger: self.ledger.clone(),
+                store: self.live_authority.as_ref().map(|live| live.store.clone()),
+                stop_timeout: PIDLESS_SESSION_START_DURABILITY_TIMEOUT,
+                spawn_observation: std::sync::Mutex::new(None),
                 sandbox_receipt: std::sync::Mutex::new(None),
                 activity: std::sync::Mutex::new(Some(activity_guard)),
                 result: std::sync::Mutex::new(None),
@@ -8016,7 +8727,7 @@ impl GenieXOperationOwner {
         async move {
             let drain = async {
                 let mut complete = true;
-                for entry in &entries { complete &= genie_x_join_entry(entry).await; }
+                for entry in &entries { complete &= genie_x_settle_entry(entry).await; }
                 complete
             };
             if matches!(tokio::time::timeout(timeout, drain).await, Ok(true)) {
@@ -8123,16 +8834,11 @@ fn genie_x_run_child(
             start.metadata_jsonb["sandbox_capabilities"] = serde_json::json!(receipt.capabilities);
         }
         drop(receipt);
-        match reservation.begin_with_durable_ack(start) {
-            Ok((active, ack)) => {
-                *genie_x_lock(&inner.lifecycle) = Some(GenieXLedgerLifecycle {
-                    active: std::sync::Arc::new(active), start_ack: Some(ack),
-                });
-                // Even a missing receipt records the real adopted PID/birth before rejection.
-                if receipt_valid { Ok(()) } else { Err(()) }
-            }
-            Err(_) => Err(()),
-        }
+        let lifecycle = GenieXLedgerLifecycle::begin(reservation, start);
+        let start_queued = lifecycle.active.is_some();
+        *genie_x_lock(&inner.lifecycle) = Some(lifecycle);
+        // Even a missing receipt records the real adopted PID/birth before rejection.
+        if start_queued && receipt_valid { Ok(()) } else { Err(()) }
     };
     let mut session = match inner.supervisor.start_one_shot_with_spawner(
         permit, request, inner.worker_cancel.clone(), inner.deadline,
@@ -8252,7 +8958,10 @@ async fn genie_x_drive(inner: std::sync::Arc<GenieXOperationInner>) {
         };
         genie_x_close_ledger(&inner, exit_code).await
     };
-    if !clean && outcome.result.is_ok() {
+    // Without a stored START the answer is refused, although its cleanup can be complete.
+    let recorded = genie_x_lock(&inner.lifecycle).as_ref()
+        .is_some_and(|lifecycle| matches!(lifecycle.start_result, Some(Ok(()))));
+    if !(clean && recorded) && outcome.result.is_ok() {
         outcome.result = Err(if !outcome.reaped {
             crate::llm::LlmError::ProviderError("GenieX exact child reap is unconfirmed; canonical reconciliation remains pending".into())
         } else { genie_x_execution_error() });
@@ -8261,20 +8970,59 @@ async fn genie_x_drive(inner: std::sync::Arc<GenieXOperationInner>) {
     inner.cleanup_confirmed.store(clean, std::sync::atomic::Ordering::Release);
 }
 
+/// Ends the ledger row of a reaped child. After a failed STOP a later call goes on from there.
 async fn genie_x_close_ledger(inner: &GenieXOperationInner, exit_code: Option<i32>) -> bool {
-    let lifecycle = {
-        let mut lifecycle = genie_x_lock(&inner.lifecycle);
-        lifecycle.as_mut().map(|lifecycle| (lifecycle.active.clone(), lifecycle.start_ack.take()))
-    };
-    if let Some((active, Some(ack))) = lifecycle {
-        if ack.wait_unbounded().await.is_ok() {
-            matches!(active.stop_with_durable_ack(exit_code, "genie_x_child_reaped", PIDLESS_SESSION_START_DURABILITY_TIMEOUT).await,
-                Ok(crate::process_ledger::StopRecordOutcome::Recorded))
-        } else { false }
-    } else {
-        // No child was spawned, so there is no START/STOP to manufacture.
-        genie_x_lock(&inner.lifecycle).is_none()
+    let start_ack = genie_x_lock(&inner.lifecycle).as_mut().and_then(|lifecycle| lifecycle.start_ack.take());
+    if let Some(ack) = start_ack {
+        let result = ack.wait_unbounded().await.map_err(GenieXStartFailure::from_ledger);
+        if let Some(lifecycle) = genie_x_lock(&inner.lifecycle).as_mut() { lifecycle.start_result = Some(result); }
     }
+    let active = match genie_x_lock(&inner.lifecycle).as_ref() {
+        // No child was spawned, so there is no START/STOP to manufacture.
+        None => return true,
+        Some(lifecycle) => match (&lifecycle.start_result, &lifecycle.active) {
+            (Some(Ok(())), Some(active)) => active.clone(),
+            // A refused START stored nothing. If the store has a row with this identity all the same,
+            // something else has ended it, and it needs no STOP from here. An unconfirmed START may
+            // still have left an open row.
+            (start, _) => return matches!(start, Some(Err(GenieXStartFailure::Rejected(_)))),
+        },
+    };
+    let Some(stop) = active.queued_stop() else {
+        return matches!(active.stop_with_durable_ack(exit_code, "genie_x_child_reaped", inner.stop_timeout).await,
+            Ok(crate::process_ledger::StopRecordOutcome::Recorded));
+    };
+    // An earlier STOP was refused, or its acknowledgement did not come. It may be stored by now;
+    // otherwise exactly the same STOP is sent again, which the store accepts without a second event.
+    if genie_x_process_is_closed(inner, stop.process_uuid).await { return true; }
+    let ack = inner.ledger.try_reserve_reclaim_stop()
+        .and_then(|reservation| reservation.commit_with_durable_ack(stop));
+    match ack {
+        Ok(ack) => ack.wait(inner.stop_timeout).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// Whether the store holds a durable STOP of the child. A failed or late read counts as no.
+async fn genie_x_process_is_closed(inner: &GenieXOperationInner, process_uuid: uuid::Uuid) -> bool {
+    let Some(store) = inner.store.as_ref() else { return false; };
+    let store = ModelLaneStore::new(store.storage.clone(), store.access.clone());
+    let error = match tokio::time::timeout(inner.stop_timeout,
+        store.cleanup_process_is_durably_closed(process_uuid)).await {
+        Ok(Ok(closed)) => return closed,
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => format!("the read exceeded {:?}", inner.stop_timeout),
+    };
+    tracing::warn!(target: "handshake_core::swarm_orchestration", %process_uuid, %error,
+        "could not read whether the process of a GenieX child is already closed");
+    false
+}
+
+/// Joins the entry and repeats an unfinished cleanup once.
+async fn genie_x_settle_entry(entry: &GenieXOperationEntry) -> bool {
+    if genie_x_join_entry(entry).await { return true; }
+    genie_x_retry_entry(entry).await;
+    genie_x_join_entry(entry).await
 }
 
 async fn genie_x_retry_entry(entry: &GenieXOperationEntry) {
@@ -8282,9 +9030,11 @@ async fn genie_x_retry_entry(entry: &GenieXOperationEntry) {
     if driver_slot.is_some() || entry.inner.cleanup_confirmed.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
-    // A missing identity or a consumed failed durability acknowledgement needs canonical
-    // reconciliation, not a second invented START/STOP. Retain the entry and report failure.
-    if !genie_x_lock(&entry.inner.lifecycle).as_ref().is_some_and(|lifecycle| lifecycle.start_ack.is_some()) {
+    // Without an identity, or while it is unknown whether the START was stored, there is no row that
+    // a STOP could name: retain the entry and report failure. A STOP that was refused or not
+    // acknowledged can be repeated, because the ledger keeps exactly the STOP that was sent.
+    if !genie_x_lock(&entry.inner.lifecycle).as_ref().is_some_and(|lifecycle|
+        !matches!(lifecycle.start_result, Some(Err(GenieXStartFailure::Unconfirmed(_))))) {
         return;
     }
     let inner = entry.inner.clone();
@@ -8325,7 +9075,7 @@ fn genie_x_identity_captured(inner: &GenieXOperationInner) -> bool {
     let Some(observation) = observation.as_ref() else { return false; };
     if observation.birth_100ns.is_none() || observation.worker_ledger_identity.is_none() { return false; }
     genie_x_lock(&inner.lifecycle).as_ref()
-        .is_some_and(|lifecycle| lifecycle.active.start().os_pid == Some(observation.pid))
+        .is_some_and(|lifecycle| lifecycle.os_pid == Some(observation.pid))
 }
 
 fn genie_x_exact_reap(inner: &GenieXOperationInner) -> Option<hsk_studio_worker::Terminated> {
@@ -8338,7 +9088,7 @@ fn genie_x_exact_reap(inner: &GenieXOperationInner) -> Option<hsk_studio_worker:
         identity
     };
     if !genie_x_lock(&inner.lifecycle).as_ref()
-        .is_some_and(|lifecycle| lifecycle.active.start().os_pid == Some(identity.pid)) { return None; }
+        .is_some_and(|lifecycle| lifecycle.os_pid == Some(identity.pid)) { return None; }
     let ledger = inner.supervisor.ledger();
     let row = ledger.get(identity.index)?;
     if row.owner_session != identity.owner_session || row.started_unix_ms != identity.started_unix_ms
@@ -8977,6 +9727,13 @@ enum GenieXStartFailure {
 }
 
 impl GenieXStartFailure {
+    fn from_ledger(error: crate::process_ledger::ProcessLedgerError) -> Self {
+        match error {
+            crate::process_ledger::ProcessLedgerError::DurabilityRejected { .. } => Self::Rejected(error.to_string()),
+            _ => Self::Unconfirmed(error.to_string()),
+        }
+    }
+
     fn into_swarm(self) -> SwarmError {
         match self { Self::Rejected(message) | Self::Unconfirmed(message) =>
             SwarmError::LedgerFailed(message) }
@@ -9023,11 +9780,7 @@ impl PendingGenieXCreate {
         let ack = slot.as_mut().ok_or_else(|| {
             SwarmError::LedgerFailed("GenieX START acknowledgement is missing".into())
         })?;
-        let result = ack.await.map_err(|error| match error {
-            crate::process_ledger::ProcessLedgerError::DurabilityRejected { .. } =>
-                GenieXStartFailure::Rejected(error.to_string()),
-            _ => GenieXStartFailure::Unconfirmed(error.to_string()),
-        });
+        let result = ack.await.map_err(GenieXStartFailure::from_ledger);
         slot.take();
         *self.start_result.lock().map_err(|_| {
             SwarmError::FactoryFailed("GenieX START result is poisoned".into())
@@ -9325,11 +10078,18 @@ impl ProductionModelSessionFactory {
             SwarmError::FactoryFailed("GenieX session owner is poisoned".into())
         })?.values().cloned().collect();
         for session in &sessions { session.cancel(); }
-        let mut failure = None;
-        for session in sessions {
-            if let Err(error) = session.compensate().await { failure = Some(error); }
-        }
-        if let Some(config) = &self.genie_x { config.pending.drain().await?; }
+        let cleanup = async {
+            let sessions = futures::future::join_all(sessions.iter().map(|session| session.compensate()));
+            let children = async {
+                match &self.genie_x { Some(config) => config.pending.drain().await, None => Ok(()) }
+            };
+            let (sessions, children) = tokio::join!(sessions, children);
+            children.err().or_else(|| sessions.into_iter().find_map(Result::err))
+        };
+        let failure = tokio::time::timeout(GENIE_X_DRAIN_LIMIT, cleanup).await.unwrap_or_else(|_| {
+            Some(SwarmError::FactoryFailed(format!(
+                "GenieX session or child cleanup remains owned after {GENIE_X_DRAIN_LIMIT:?}")))
+        });
         self.genie_x_creates.lock().map_err(|_| {
             SwarmError::FactoryFailed("GenieX session owner is poisoned".into())
         })?.retain(|_, session| !session.closed.load(std::sync::atomic::Ordering::Acquire));

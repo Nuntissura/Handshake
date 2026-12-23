@@ -4853,7 +4853,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  normalizes via the Dexterity registry, and persists a no-OS ModelLaneRun/ModelLane; \
                  a missing ModelLaneStore fails closed. \
                  The operator's own prompt is persisted as a HUMAN_OPERATOR ModelLane message \
-                 (launch_authority=Operator, runtime_binding=HUMAN). \
+                 (launch_authority=Operator, runtime_binding=HUMAN). The lanes of the operator and of an \
+                 operator subagent have no process of their own: they stay `Ready`, and nothing ends them. \
                  After an accepted launch, choose Refresh transcript (`operator-chat.action.refresh-transcript`) to fetch the latest captured turns for that run.",
             ),
             section_with_json(
@@ -5291,7 +5292,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  ruled out and the session keeps its slot. While it is undecided whether the lane was \
                  saved, no cleanup receipt is written, but the runtime is still stopped. After a crash \
                  in that state there is no cleanup receipt to recover from, and the lane may keep its \
-                 last recorded status. A cancel \
+                 last recorded status. After a crash in the middle of a cleanup, the unfinished receipt \
+                 and its lane also stay as they are: no restart continues that cleanup. A cancel \
                  during the save waits for it for a bounded time, and a save that timed out but was \
                  applied is closed like any other lane, unless it was applied only after the final \
                  lookup; such a lane keeps its last recorded status. \
