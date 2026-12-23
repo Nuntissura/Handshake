@@ -4770,6 +4770,20 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  and that this run does not resume the session. Both leave held sessions out of \
                  `sessions_recovery_failed`; the stored \
                  `kernel_restart_resume_report` row lists them in that field with the same text. \
+                 A session is held for a second reason when records that a replay needs have no complete owner: at \
+                 least one of account, principal, sign-in, access space and workspace is missing. These records are \
+                 a checkpoint that is not older than the usable one, any checkpoint when there is no usable one, and \
+                 an event after the usable checkpoint. Held then means that recovery neither resumes nor fails the \
+                 session and leaves its rows as they are, because a replay without these records could end in an \
+                 old state. No later start ends this hold by itself. A record with a complete owner other than the \
+                 one of its session is left out of the replay without a warning. Unfinished sessions of another \
+                 sign-in of the same account, principal, access space and workspace are named and not finished. \
+                 Unfinished sessions stored without a complete owner are only counted, and not even that when they \
+                 name another account, principal, access space or workspace. The hold, the named and the counted \
+                 sessions stand only in the server log, as warnings of the target \
+                 `handshake_core::restart_resume` that begin with `startup recovery holds session` or \
+                 `startup recovery left`. They are not in `sessions_held`, `sessions_held_reasons`, the JSON file or \
+                 the stored report; a session held for this second reason only counts there as examined. \
                  Fail-closed would permanently \
                  brick boot on non-Windows hosts, where the native reclaim adapter is unavailable and \
                  always returns Failed, and it cannot distinguish a correct refusal-to-kill (the \
