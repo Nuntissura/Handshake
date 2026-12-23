@@ -3502,7 +3502,7 @@ async fn recovery_checkpoint_write_requires_the_held_run_and_lane_fences() {
         let other_store = other.store();
         assert_eq!(other_create.run_with_configured_registry(other.capabilities.clone(),
             other_store.test_checkpoint_receipt_visible(&receipt, &posture.run_id, &posture.run_id, false))
-            .await.unwrap_or(0), 0, "another account and session see no checkpoint receipt");
+            .await.expect("the read itself succeeds"), 0, "another account and session see no checkpoint receipt");
     }
     for tamper in ["drop_run_proof", "wrong_token", "stale_revision", "drop_lane_proofs"] {
         let mut attempt = checkpoint(&posture, &message, &format!("checkpoint-fence-{tamper}"));

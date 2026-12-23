@@ -19,15 +19,17 @@ use handshake_core::kernel::crdt::{
     actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1},
     state_vector::KnowledgeStateVectorV1,
 };
-use handshake_core::storage::surreal::{bootstrap_production_schemas, SurrealStorage};
+use handshake_core::storage::surreal::{
+    bootstrap_production_schemas, RowFilter, SurrealStorage, SurrealStorageError,
+};
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneCrdtProposalDecision, ModelLaneCrdtUpdateAppendOutcome, ModelLaneStore,
+    ModelLaneCrdtProposalDecision, ModelLaneCrdtUpdateAppendOutcome, ModelLaneError, ModelLaneStore,
     NewModelLaneCrdtProposal, NewModelLaneCrdtUpdate,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
     AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
     OwnerAccountId, ResourceAccessContext, ResourceAccessLifecycleRegistry, ResourceScope,
-    WorkspaceScopeRef,
+    ScopeDenied, WorkspaceScopeRef,
 };
 use handshake_core::test_harness::crdt_workspace::{
     build_surreal_admissible_crdt_posture_authenticated, SurrealAdmissibleCrdtPosture,
@@ -355,6 +357,14 @@ async fn mt018_scope_stale_revoked_mixed_and_incomplete_rows_deny_without_mutati
         .test_crdt_authority_counts()
         .await
         .expect("capture exact authority watermark");
+    assert_eq!(message_rows(&harness.storage).await, (0, 0), "no message exists before the refusals");
+    // The same message under another id and idempotency key, so that no refusal can come from a retry.
+    let renamed = |suffix: &str| {
+        let mut message = posture.message.clone();
+        message.message_id = format!("{}-{suffix}", message.message_id);
+        message.idempotency_key = format!("{}-{suffix}", message.idempotency_key);
+        message
+    };
 
     for (dimension, denied_scope) in one_field_mismatches(&harness.scope) {
         let denied = harness.scoped_store(denied_scope);
@@ -374,53 +384,80 @@ async fn mt018_scope_stale_revoked_mixed_and_incomplete_rows_deny_without_mutati
             Default::default(),
             "{dimension} mismatch must expose zero exact rows"
         );
-        let mut message = posture.message.clone();
-        message.message_id = format!("{}-{dimension}", message.message_id);
-        message.idempotency_key = format!("{}-{dimension}", message.idempotency_key);
+        // The workspace fence compares the scope of the store with the signed-in decision.
+        let refused = harness
+            .workspace_create
+            .run(denied.record_message(renamed(dimension)))
+            .await;
         assert!(
-            harness
-                .workspace_create
-                .run(denied.record_message(message))
-                .await
-                .is_err(),
-            "{dimension} mismatch must deny before mutation"
+            matches!(&refused, Err(ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired))),
+            "{dimension} mismatch must deny before mutation: {refused:?}"
         );
+        assert_eq!(message_rows(&harness.storage).await, (0, 0), "{dimension} mismatch stored a message");
     }
 
     let exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
         .expect("complete exact scope");
-    let revoked_writer = ModelLaneStore::new(
+    // The signed-in operation stays valid; only the lifecycle of the store has ended.
+    for (state, expected) in [("stale", ScopeDenied::LifecycleStale), ("revoked", ScopeDenied::LifecycleRevoked)] {
+        let lifecycle = ResourceAccessLifecycleRegistry::new();
+        lifecycle.register_active(exact.clone()).expect("register the full scope");
+        let ended = ModelLaneStore::new_scoped_with_lifecycle(
+            harness.storage.clone(),
+            harness.scope.clone(),
+            lifecycle.clone(),
+        );
+        assert!(ended
+            .crdt_proposal(&posture.proposal.proposal_id)
+            .await
+            .expect("the active store reads its proposal")
+            .is_some());
+        if state == "stale" {
+            lifecycle.mark_stale(&exact).expect("mark the scope stale");
+        } else {
+            lifecycle.revoke(&exact).expect("revoke the scope");
+        }
+        let refused = harness
+            .workspace_create
+            .run(ended.record_message(renamed(state)))
+            .await;
+        assert!(
+            matches!(&refused, Err(ModelLaneError::ScopeDenied(denied)) if *denied == expected),
+            "a {state} store must not write a message: {refused:?}"
+        );
+        assert_eq!(message_rows(&harness.storage).await, (0, 0), "a {state} store stored a message");
+    }
+
+    let read_only = ModelLaneStore::new(
         harness.storage.clone(),
         ResourceAccessContext::for_exact_reader_with_lifecycle(exact, harness.lifecycle.clone()),
     );
-    assert!(revoked_writer
+    assert!(read_only
         .crdt_proposal(&posture.proposal.proposal_id)
         .await
-        .expect("revoked write context keeps exact read")
+        .expect("a read-only context keeps exact read")
         .is_some());
-    let mut revoked_message = posture.message.clone();
-    revoked_message.message_id.push_str("-revoked");
-    revoked_message.idempotency_key.push_str("-revoked");
+    let refused = harness
+        .workspace_create
+        .run(read_only.record_message(renamed("read-only")))
+        .await;
     assert!(
-        harness
-            .workspace_create
-            .run(revoked_writer.record_message(revoked_message))
-            .await
-            .is_err(),
-        "read-only/revoked context must not regain write authority"
+        matches!(&refused, Err(ModelLaneError::AuthorityDenied(reason))
+            if reason == "ModelLaneMessage CRDT admission requires scoped write authority"),
+        "a read-only context must not regain write authority: {refused:?}"
     );
+    assert_eq!(message_rows(&harness.storage).await, (0, 0), "a read-only context stored a message");
 
     let incomplete = ResourceScope::new(
         harness.scope.owner_account_id,
         harness.scope.actor_principal_id,
     );
     let incomplete_store = ModelLaneStore::new_scoped(harness.storage.clone(), incomplete);
+    let refused = incomplete_store.crdt_proposal(&posture.proposal.proposal_id).await;
     assert!(
-        incomplete_store
-            .crdt_proposal(&posture.proposal.proposal_id)
-            .await
-            .is_err(),
-        "incomplete attribution must fail before querying"
+        matches!(&refused, Err(ModelLaneError::AuthorityDenied(reason)) if reason == "read CRDT proposal requires \
+            exact owner, Principal, authenticated session, AccessSpace, and workspace authority"),
+        "incomplete attribution must fail before querying: {refused:?}"
     );
     assert_eq!(
         harness
@@ -430,7 +467,31 @@ async fn mt018_scope_stale_revoked_mixed_and_incomplete_rows_deny_without_mutati
             .expect("verify original watermark after all denials"),
         baseline
     );
+
+    // Control: with the full scope the renamed message is accepted, so only the scope refused the others.
+    let accepted = harness
+        .workspace_create
+        .run(harness.store.record_message(renamed("accepted")))
+        .await
+        .expect("the owner store accepts the renamed message");
+    assert_eq!(accepted.message_id, renamed("accepted").message_id);
+    assert_eq!(message_rows(&harness.storage).await, (1, 1), "one message with one receipt");
     harness.cleanup().await;
+}
+
+/// All message rows and all message receipts in the store, counted without a signed-in user.
+async fn message_rows(storage: &SurrealStorage) -> (u64, u64) {
+    let inspector = storage.test_inspector();
+    let mut counts = Vec::new();
+    for (table, field) in [("model_lane_authority", "record_kind"), ("kernel_event_ledger", "aggregate_type")] {
+        let table = inspector.table_selector(table).await.expect("inspect table");
+        let filter = RowFilter::FieldEquals {
+            field: table.field(field).expect("inspect field"),
+            value: "message".into(),
+        };
+        counts.push(inspector.row_count(&table, filter).await.expect("count message rows"));
+    }
+    (counts[0], counts[1])
 }
 
 #[tokio::test]
