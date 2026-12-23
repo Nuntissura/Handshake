@@ -10320,6 +10320,37 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
+    /// The consent page tells in which order an operator-chat cloud launch binds its two artifacts.
+    #[test]
+    fn cloud_projection_consent_page_documents_operator_chat_artifact_binding_order() {
+        let corpus = seed_corpus();
+        let page = corpus
+            .pages
+            .iter()
+            .find(|page| page.slug == "model-lane-cloud-projection-consent")
+            .expect("cloud ProjectionPlan/ConsentReceipt page is seeded");
+        let body = page
+            .sections
+            .iter()
+            .map(|section| section.body_md.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut rest = body.as_str();
+        for required in [
+            "operator-chat cloud launches precompute deterministic ArtifactStore refs",
+            "cloud-input.json",
+            "cloud-projection-payload.json",
+            "after `spawn_session` records the ModelLaneRun",
+            "ModelLaneStore::record_context_bundle_artifact_binding",
+            "before output capture",
+        ] {
+            let at = rest.find(required).unwrap_or_else(|| {
+                panic!("cloud ProjectionPlan/ConsentReceipt page must document {required} in this order")
+            });
+            rest = &rest[at + required.len()..];
+        }
+    }
+
     #[test]
     fn corpus_slugs_are_unique_and_kebab() {
         let corpus = seed_corpus();

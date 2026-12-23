@@ -1010,6 +1010,954 @@ async fn model_lane_context_bundle_user_manual_entry_is_current_proof(backend: &
     ));
 }
 
+/// Reads one UserManual page over HTTP and requires every term in the answer.
+async fn manual_page_with_terms(fx: &ApiFixture<'_>, slug: &str, required: &[&str]) -> Value {
+    let response = fx
+        .http
+        .get(format!("{}/usermanual/pages/{slug}", fx.base))
+        .send()
+        .await
+        .expect("read UserManual page");
+    assert_eq!(response.status(), 200, "UserManual page {slug}");
+    let page: Value = response.json().await.expect("manual page json");
+    let body = page.to_string();
+    for term in required {
+        assert!(
+            body.contains(term),
+            "UserManual page {slug} must mention {term}"
+        );
+    }
+    page
+}
+
+/// Requires the terms in each named field of one wired `wp1_model_lane` tool entry.
+/// `schema_fields` lists names, so a term must equal one of them; elsewhere it may be part of a text.
+async fn assert_manual_tool_terms(
+    fx: &ApiFixture<'_>,
+    tool_id: &str,
+    required: &[(&str, &[&str])],
+) {
+    let tools: Value = fx
+        .http
+        .get(format!(
+            "{}/usermanual/tools?origin=wp1_model_lane",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("list model-lane manual tools")
+        .json()
+        .await
+        .expect("tools json");
+    let tool = tools["tools"]
+        .as_array()
+        .expect("tools array")
+        .iter()
+        .find(|tool| tool["tool_id"] == tool_id)
+        .unwrap_or_else(|| panic!("UserManual must list tool {tool_id}"));
+    assert_eq!(tool["status"], "wired", "status of tool {tool_id}");
+    for (field, terms) in required {
+        let values: Vec<&str> = match &tool[*field] {
+            Value::String(text) => vec![text.as_str()],
+            Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+            other => panic!("tool {tool_id} field {field} is no text: {other}"),
+        };
+        for term in *terms {
+            let found = if *field == "schema_fields" {
+                values.contains(term)
+            } else {
+                values.iter().any(|value| value.contains(term))
+            };
+            assert!(found, "tool {tool_id} field {field} must mention {term}");
+        }
+    }
+}
+
+/// The launch page and the two tool entries behind it.
+#[tokio::test]
+async fn model_lane_launch_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(model_lane_launch_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_launch_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "model-lane-launch-adapters",
+        &[
+            "DexterityLaunchAdapterRegistry",
+            "DexterityNormalizedLaunch",
+            "SwarmCoordinator::spawn_session",
+            "CloudLane/BYOK",
+            "CliBridge",
+            "SubagentManager",
+            "ValidatorRunner",
+            "BYOK cloud",
+            "official CLI",
+            "HandshakeNative attached-sandbox",
+            "LiveCliSpawner::spawn",
+            "HandshakeNativeSandboxAdapter::spawn_attached",
+            "GuardedCliChild::terminate_and_collect",
+            "ProcessOwnershipLedger START/STOP",
+            "terminate/reap-before-STOP",
+            "timeout, cancellation, or unwind",
+            "durable STOP recording fails",
+            "cleanup-pending",
+            "human/operator",
+            "direct endpoint",
+            "app/src-tauri",
+            "terminal-only",
+            "unmanaged external model-server proof",
+            "ModelLaneStore-backed coordinator",
+            "SpawnRequest::with_dexterity_launch",
+            "Tauri IPC (`kernel_swarm_spawn_session`)",
+            "scheduled spin-up",
+            "DexterityLaunchContract::attach_to_spawn_request",
+            "core-generated Dexterity contract",
+            "byok_cloud_provider",
+            "model launch startup fails closed",
+            "cancellation token boundary",
+            "reclaim policy",
+            "terminal status mapping",
+            "startup_failure_code",
+            "process_ownership_ref",
+            "no_os_process_reason_ref",
+            "unsupported tool capability",
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
+            "SwarmCoordinator::revoke_cloud_consent_receipt",
+            "Cancelled/CX-MM-007",
+            "context switched in any one scope dimension observes absence",
+            "original exact owner retains scoped audit and recovery access",
+            "SwarmCoordinator::retry_pending_session_cleanups",
+            "retries the original terminal intent",
+            "without double teardown",
+            "Flight Recorder/EventLedger",
+            "model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope",
+            "model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority",
+            "model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch",
+            "model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass",
+            "dexterity_launch_records_real_swarm_spawn_session_runtime_path",
+            "explicit_failed_terminate_leaves_start_open_without_stop",
+            "failed_termination_with_never_eof_pipe_returns_within_cleanup_deadline",
+            "continuous_output_cannot_starve_live_timeout_polling",
+            "continuous_output_cannot_starve_live_cancellation_polling",
+            "same-lane-id mutable projection collision",
+            "docs/model-manual",
+            "app/MODEL_MANUAL.md",
+            "npm/JavaScript proof",
+            "reference-only and never launch authority",
+            "cleanup owner's observable progress",
+            "coordinator-owned task",
+            "restart_generation",
+            "generation-scoped",
+            "No-OS caller receipts are minted from a live",
+            "not offline bearer tokens",
+            "terminal-failure://dexterity/<lane_id>",
+        ],
+    )
+    .await;
+    assert_internal_diagnostics_and_palmistry_wired(&page.to_string());
+    assert_manual_tool_terms(
+        &fx,
+        "model_lane_launch_tests",
+        &[
+            (
+                "description",
+                &[
+                    "runtime-owned launch paths",
+                ],
+            ),
+            (
+                "expected_output",
+                &[
+                    "launches for every lane kind with owner and exact five-field scope",
+                    "cloud launch refused with no egress when authority is missing",
+                    "live-launch revocation and context-switch behavior",
+                    "scoped revoke denied without Workspace Update authority",
+                    "direct endpoint/frontend/Tauri/terminal bypass rejection",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "DexterityLaunchAdapterRegistry",
+                    "DexterityNormalizedLaunch",
+                    "SwarmCoordinator::spawn_session",
+                    "cancellation_ref",
+                    "reclaim_policy_ref",
+                    "terminal_status_mapping_ref",
+                    "process_ownership_ref",
+                    "no_os_process_reason_ref",
+                    "event_ledger_stream_id",
+                    "DexterityNoOsLaunchCaller",
+                    "model_lane_terminal",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "direct endpoint launch bypass",
+                    "without SpawnRequest::with_dexterity_launch",
+                    "Ready transition before ModelLane persistence commit",
+                    "terminal state write failure before runtime teardown",
+                    "stale no-OS caller receipt after authority session removal",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "authorize from a live Ready/Generating authority session",
+                    "live handle still exists",
+                    "terminal writes serialize by lane_id",
+                    "internal_diagnostics is WIRED through the native producer and Problems projection",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                ],
+            ),
+        ],
+    )
+    .await;
+    assert_manual_tool_terms(
+        &fx,
+        "official_cli_attached_lifecycle_tests",
+        &[
+            (
+                "expected_output",
+                &[
+                    "LiveCliSpawner::spawn",
+                    "HandshakeNativeSandboxAdapter::spawn_attached",
+                    "success, failure, timeout, cancellation, and unwind",
+                    "GuardedCliChild::terminate_and_collect",
+                    "STOP is recorded only after termination and reap succeed",
+                    "unreaped termination leaves the durable START open with no fabricated STOP",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "LiveCliSpawner::spawn",
+                    "GuardedCliChild::terminate_and_collect",
+                    "ProcessOwnershipLedger START",
+                    "ProcessOwnershipLedger STOP",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "outside the HandshakeNative attached-sandbox",
+                    "termination or reap fails",
+                    "STOP is fabricated",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "preserve it as cleanup-pending evidence",
+                    "do not synthesize STOP",
+                ],
+            ),
+        ],
+    )
+    .await;
+}
+
+/// The cloud consent page, the policy tool entry and the scope privacy entry.
+#[tokio::test]
+async fn cloud_model_lane_policy_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(cloud_model_lane_policy_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn cloud_model_lane_policy_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "model-lane-cloud-projection-consent",
+        &[
+            "ModelLaneCloudProjectionPlanRecord",
+            "NewModelLaneCloudProjectionPlan",
+            "ModelLaneCloudConsentReceiptRecord",
+            "NewModelLaneCloudConsentReceipt",
+            "ModelLaneStore::record_cloud_projection_plan",
+            "ModelLaneStore::record_cloud_consent_receipt",
+            "ModelLaneStore::replay_cloud_consent_authority",
+            "ModelLaneStore::preflight_cloud_spawn_request",
+            "SwarmCoordinator::revoke_cloud_consent_receipt",
+            "SwarmCoordinator::spawn_session",
+            "factory.create",
+            "hsk.model_lane_cloud_projection_plan@2",
+            "hsk.model_lane_cloud_consent_receipt@2",
+            "hsk.model_lane_cloud_consent_denial@1",
+            "model_lane_cloud_authority",
+            "model_lane_cloud_event_ledger",
+            "model_lane_cloud_consent_denial",
+            "model_lane_terminal",
+            "CX-MM-007",
+            "consent_status",
+            "provider_call_attempted = false",
+            "partial_authority_state_created",
+            "/operator-chat/cloud/single-run/grant-launch",
+            "/operator-chat/cloud/single-run/revoke",
+            "checks for `single_lane` cover",
+            "Checks for `single_run` cover",
+            "target_bindings",
+            "reject top-level lane identity fields",
+            "projection_plan_hash",
+            "model_session_id",
+            "provider_kind",
+            "requested_model_id",
+            "scope_hash",
+            "retention",
+            "fan-out",
+            "Direct Flight Recorder event emission",
+            "FR-EVT-CLOUD",
+            "DEFERRED-with-reason",
+            "cloud_projection_and_consent_receipts_persist_and_replay",
+            "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+            "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence",
+            "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
+            "generic `/operator-chat/launch` cloud handlers require the scoped product router",
+            "record_prepared_launch",
+            "reject every cloud write without complete exact scope",
+            "cannot create a runtime lane or launch EventLedger side effect",
+            "denial payload and its idempotency basis carry",
+            "prompt-only",
+            "synthetic refs",
+            "frontend/Tauri launch authority",
+            "model_lane_cloud_consent_scope_surreal_tests",
+        ],
+    )
+    .await;
+    assert_internal_diagnostics_and_palmistry_wired(&page.to_string());
+    assert_manual_tool_terms(
+        &fx,
+        "cloud_model_lane_policy_surreal_tests",
+        &[
+            (
+                "description",
+                &[
+                    "ProjectionPlan/ConsentReceipt persistence",
+                ],
+            ),
+            (
+                "expected_output",
+                &[
+                    "EventLedger-backed ModelLaneCloudProjectionPlanRecord and ModelLaneCloudConsentReceiptRecord rows",
+                    "model_lane_cloud_authority and model_lane_cloud_event_ledger",
+                    "ModelLaneStore::replay_cloud_consent_authority",
+                    "missing/expired/mismatched/revoked consent rejected with CX-MM-007 before provider call",
+                    "revocation cancels durable covered lanes with failstate_code CX-MM-007",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "NewModelLaneCloudProjectionPlan",
+                    "ModelLaneCloudProjectionPlanRecord",
+                    "NewModelLaneCloudConsentReceipt",
+                    "ModelLaneCloudConsentReceiptRecord",
+                    "ModelLaneCloudConsentAuthorityReplay",
+                    "ModelLaneStore::record_cloud_projection_plan",
+                    "ModelLaneStore::record_cloud_consent_receipt",
+                    "ModelLaneStore::preflight_cloud_spawn_request",
+                    "SwarmCoordinator::revoke_cloud_consent_receipt",
+                    "hsk.model_lane_cloud_projection_plan@2",
+                    "hsk.model_lane_cloud_consent_receipt@2",
+                    "hsk.model_lane_cloud_consent_denial@1",
+                    "model_lane_cloud_authority",
+                    "model_lane_cloud_event_ledger",
+                    "model_lane_cloud_consent_denial",
+                    "CX-MM-007",
+                    "consent_status",
+                    "provider_call_attempted",
+                    "projection_plan_hash",
+                    "scope_hash",
+                    "retention_policy",
+                    "export_posture",
+                    "fan_out_targets",
+                    "redaction_policy_ref",
+                    "user_manual_behavior_ref",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "ProjectionPlan is not durable",
+                    "ConsentReceipt is not durable",
+                    "validity window is not current",
+                    "ConsentReceipt is revoked",
+                    "scope, retention, export, and fan-out",
+                    "cloud lane launch denied before provider call",
+                    "PromotionGate resolution",
+                    "hidden provider/session memory",
+                    "idempotency conflict",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "model_lane_cloud_event_ledger",
+                    "For single_lane verify projection_plan_hash/run_id/lane_id/model_session_id/provider_kind/requested_model_id/scope_hash/retention/export/fan_out_targets",
+                    "for single_run verify projection_plan_hash/run_id/scope_hash/target_bindings/retention/export/fan_out_targets",
+                    "exactly one target binding equals the lane",
+                    "provider_call_attempted = false",
+                    "failstate_code CX-MM-007",
+                    "ModelLaneAuthority::Advisory",
+                    "PromotionGate decision",
+                    "direct Flight Recorder event emission is DEFERRED-with-reason",
+                    "internal_diagnostics is WIRED through the native producer and Problems projection",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                ],
+            ),
+        ],
+    )
+    .await;
+    assert_manual_tool_terms(
+        &fx,
+        "model_lane_cloud_consent_scope_surreal_tests",
+        &[
+            (
+                "cli_flag",
+                &["two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority"],
+            ),
+            (
+                "expected_output",
+                &[
+                    "the second account's replay of the same run shows no rows",
+                    "refused with CX-MM-007",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "owner_account_id",
+                    "actor_principal_id",
+                    "authenticated_session_id",
+                    "access_space_id",
+                    "workspace_id",
+                    "AccountBoundAuthority",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "RESOURCE_SCOPE_REQUIRED",
+                    "RESOURCE_SCOPE_MISMATCH",
+                    "CX-MM-007",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "never copy scope fields from a client payload or foreign row",
+                    "Missing or mismatched exact-scope boundary requests",
+                    "five-dimension-attributed",
+                ],
+            ),
+        ],
+    )
+    .await;
+}
+
+/// The recovery page and its tool entry.
+#[tokio::test]
+async fn model_lane_recovery_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(model_lane_recovery_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_recovery_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "model-lane-recovery",
+        &[
+            "ModelLaneStore::recover_run_after_restart",
+            "hsk.model_lane_recovery_checkpoint@1",
+            "hsk.model_lane_recovery_event@1",
+            "hsk.model_lane_lease@1",
+            "hsk.model_lane_diagnostic_tier@1",
+            "hsk.model_lane_mt_runtime_status@1",
+            "model_lane_recovery_checkpoints",
+            "model_lane_recovery_events",
+            "model_lane_leases",
+            "model_lane_diagnostic_tier_statuses",
+            "model_lane_mt_runtime_statuses",
+            "model_lane_context_bundle_artifacts",
+            "kernel_event_ledger",
+            "last_event_ledger_seq",
+            "last_message_id",
+            "idempotency_scope",
+            "recovery_state",
+            "ArtifactStore",
+            "CRDT",
+            "cloud_consent_denials",
+            "expired active lease orphans",
+            "orphan_detected",
+            "current lease authority",
+            "post-checkpoint lease",
+            "CX-MM-006",
+            "CX-MM-009",
+            "Flight Recorder/EventLedger evidence alone must fail",
+            "DEFERRED-with-reason",
+            "five-dimensional resource scope",
+            "RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE",
+            "stale successor session",
+            "recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart",
+            "recovery_bounds_returned_replay_but_reconciles_current_leases_and_forward_messages",
+            "recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read",
+            "recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation",
+            "recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states",
+            "recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint",
+            "recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event",
+            "recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation",
+            "recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation",
+            "recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context",
+        ],
+    )
+    .await;
+    assert_internal_diagnostics_and_palmistry_wired(&page.to_string());
+    assert_manual_tool_terms(
+        &fx,
+        "worktree_model_lane_live_surreal_tests",
+        &[
+            (
+                "description",
+                &[
+                    "checkpoint/EventLedger recovery",
+                ],
+            ),
+            (
+                "expected_output",
+                &[
+                    "EventLedger-backed ModelLaneRecoveryCheckpointRecord",
+                    "ModelLaneRecoveryEventRecord",
+                    "ModelLaneLeaseRecord",
+                    "ModelLaneDiagnosticTierStatusRecord",
+                    "ModelLaneMtRuntimeStatusRecord",
+                    "checkpoint-bounded replay through ModelLaneStore::recover_run_after_restart",
+                    "model_lane_context_bundle_artifacts plus kernel_event_ledger",
+                    "CRDT base/state-vector validation",
+                    "active versus expired lease classification",
+                    "current lease authority",
+                    "post-checkpoint lease",
+                    "orphan_detected",
+                    "divergent idempotency rejected",
+                    "CX-MM-006 and CX-MM-009 failure paths",
+                    "Flight Recorder-only HBR-INT-009 evidence rejected",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "NewModelLaneRecoveryCheckpoint",
+                    "ModelLaneRecoveryCheckpointRecord",
+                    "NewModelLaneRecoveryEvent",
+                    "ModelLaneRecoveryEventRecord",
+                    "NewModelLaneLease",
+                    "ModelLaneLeaseRecord",
+                    "NewModelLaneDiagnosticTierStatus",
+                    "ModelLaneDiagnosticTierStatusRecord",
+                    "NewModelLaneMtRuntimeStatus",
+                    "ModelLaneMtRuntimeStatusRecord",
+                    "ModelLaneStore::recover_run_after_restart",
+                    "hsk.model_lane_recovery_checkpoint@1",
+                    "hsk.model_lane_recovery_event@1",
+                    "hsk.model_lane_lease@1",
+                    "hsk.model_lane_diagnostic_tier@1",
+                    "hsk.model_lane_mt_runtime_status@1",
+                    "model_lane_recovery_checkpoints",
+                    "model_lane_recovery_events",
+                    "model_lane_leases",
+                    "model_lane_diagnostic_tier_statuses",
+                    "model_lane_mt_runtime_statuses",
+                    "model_lane_context_bundle_artifacts",
+                    "CX-MM-006",
+                    "CX-MM-009",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "missing_payload_authority",
+                    "event_ledger_sequence_gap",
+                    "stale_crdt_base",
+                    "orphaned_subagent",
+                    "idempotency conflict",
+                    "FlightRecorder-only",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "checkpoint high-watermark",
+                    "recovery_events replay_order_seq",
+                    "CX-MM-006",
+                    "lease_expires_at_utc",
+                    "CX-MM-009",
+                    "internal_diagnostics is WIRED through the native producer and Problems projection",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                ],
+            ),
+        ],
+    )
+    .await;
+}
+
+/// The diagnostics page and its tool entry.
+#[tokio::test]
+async fn model_lane_diagnostics_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(model_lane_diagnostics_user_manual_entry_is_current_proof(
+            backend,
+        ))
+    })
+    .await;
+}
+
+async fn model_lane_diagnostics_user_manual_entry_is_current_proof(backend: &ManualTestBackend) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "model-lane-diagnostics",
+        &[
+            "Dexterity Lane Diagnostics",
+            "native_swarm_lane_diagnostics",
+            "ModelLaneStore::diagnostics_projection",
+            "ModelLaneStore::latest_diagnostics_projection",
+            "GET /swarm/model-lanes/diagnostics/latest",
+            "GET /swarm/model-lanes/diagnostics/{run_id}",
+            "settings.feature.open.swarm-lane-diagnostics",
+            "settings.feature.open.problems",
+            "swarm-lane-diagnostics.surface",
+            "swarm-lane-diagnostics.filter.run",
+            "swarm-lane-diagnostics.filter.lane",
+            "swarm-lane-diagnostics.filter.message",
+            "swarm-lane-diagnostics.action.refresh",
+            "swarm-lane-diagnostics.error",
+            "payload and promotion drilldowns",
+            "EventLedger event IDs",
+            "flight_recorder_correlation_id",
+            "EventLedger-backed alias",
+            "FlightRecorder correlation",
+            "trace/span/link IDs",
+            "CRDT",
+            "Locus/Loom/FEMS refs",
+            "ContextBundle",
+            "memory pack refs",
+            "ArtifactStore refs",
+            "HBR-INT-009",
+            "flight_recorder",
+            "palmistry",
+            "DEFERRED-with-reason",
+            "Argus",
+            "never from chat history",
+            "Tauri/WebView authority",
+            "React state",
+            "diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
+            "diagnostics_route_requires_persisted_session_capability_and_workspace_grant",
+            "swarm_lane_diagnostics_argus_lists_filters_and_drills_down",
+            "swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch",
+        ],
+    )
+    .await;
+    assert_internal_diagnostics_and_palmistry_wired(&page.to_string());
+    assert_manual_tool_terms(
+        &fx,
+        "swarm_lane_diagnostics_runtime_proof",
+        &[
+            (
+                "description",
+                &[
+                    "native pane",
+                    "module-tab and Settings paths",
+                ],
+            ),
+            (
+                "expected_output",
+                &[
+                    "native_swarm_lane_diagnostics projection",
+                    "GET /swarm/model-lanes/diagnostics/latest",
+                    "GET /swarm/model-lanes/diagnostics/{run_id}",
+                    "swarm-lane-diagnostics.surface",
+                    "payload and promotion drilldowns",
+                    "metadata-safe denial posture",
+                    "linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS",
+                    "HBR-INT-009 tier",
+                    "MT runtime status refs",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "ModelLaneDiagnosticsProjection",
+                    "SwarmLaneDiagnosticsProjection",
+                    "SwarmLaneDiagnosticsPaneFactory",
+                    "SwarmLaneDiagnosticsClient",
+                    "ModelLaneStore::diagnostics_projection",
+                    "ModelLaneStore::latest_diagnostics_projection",
+                    "native_swarm_lane_diagnostics",
+                    "swarm-lane-diagnostics.surface",
+                    "swarm-lane-diagnostics.filter.run",
+                    "swarm-lane-diagnostics.filter.lane",
+                    "swarm-lane-diagnostics.filter.message",
+                    "kernel_event_ledger",
+                    "model_lane_diagnostic_tier_statuses",
+                    "model_lane_mt_runtime_statuses",
+                    "FlightRecorder",
+                    "internal_diagnostics",
+                    "Palmistry",
+                    "Locus",
+                    "Loom",
+                    "FEMS",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "projection_contract_mismatch",
+                    "lane_message_count_mismatch",
+                    "missing_stable_author_id",
+                    "missing_payload_ref",
+                    "missing_eventledger_evidence",
+                    "missing_flightrecorder_correlation",
+                    "missing_hbr_int_009_tier",
+                    "schema_id_mismatch",
+                    "missing_hbr_tier_state",
+                    "missing_deferred_follow_up_ref",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "swarm-lane-diagnostics.error",
+                    "ModelLaneStore::replay_run",
+                    "Argus inspection",
+                    "EventLedger or FlightRecorder refs",
+                    "diagnostics_require_complete_hbr_posture_and_project_canonical_receipts",
+                    "explicitly rejects FlightRecorder-only posture",
+                    "internal_diagnostics is WIRED through the native producer and Problems projection",
+                    "Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake",
+                ],
+            ),
+        ],
+    )
+    .await;
+}
+
+/// The page of the mixed-lane validation harness and its tool entry, with every proof that they name.
+#[tokio::test]
+async fn model_lane_validation_harness_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(model_lane_validation_harness_user_manual_entry_is_current_proof(backend))
+    })
+    .await;
+}
+
+async fn model_lane_validation_harness_user_manual_entry_is_current_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "model-lane-validation-harness",
+        &[
+            "Dexterity Mixed-Lane Validation Harness",
+            "mixed local/cloud/subagent ModelLaneRun",
+            "native_swarm_lane_diagnostics",
+            "hsk.user_manual_behavior_coverage@1",
+            "model_lane_behavior_coverage_matrix",
+            "verify_model_lane_behavior_coverage",
+            "FlightRecorder-only",
+            "Ordinary generated routing text is an advisory Proposal",
+            "remain null for all six routing policies",
+            "canonical embedded SurrealDB Yjs bytes",
+            "post-update state vector",
+            "inventing a `crdt-*://` URI",
+            "SwarmCoordinator::launch_operator_subagent_model_lane",
+            "restart_generation",
+            "row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority",
+            "row7_local_only_run_persists_and_replays_without_cloud_authority",
+            "row7_parallel_debate_disagreement_is_adjudicated_and_recorded",
+            "initial_creation_retry_extra_event_and_restart_share_one_event_authority",
+            "stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation",
+            "operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+            "operator_chat_surreal_terminal_commit_failure_retry_releases_session",
+            "operator_chat_surreal_terminal_retry_after_login_revocation_is_refused",
+            "operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+            "mixed_model_lane_run_is_inspectable_through_argus",
+            "mixed_model_lane_behaviors_have_manual_coverage",
+            "--target-dir ..\\\\Handshake_Artifacts\\\\handshake-cargo-target",
+        ],
+    )
+    .await;
+    assert_internal_diagnostics_and_palmistry_wired(&page.to_string());
+    assert_manual_tool_terms(
+        &fx,
+        "worktree_model_lane_live_surreal_tests",
+        &[
+            ("description", &["mixed local/cloud/subagent ModelLaneRun"]),
+            (
+                "expected_input",
+                &[
+                    "ProjectionPlan/ConsentReceipt",
+                    "CRDT",
+                    "recovery checkpoints",
+                    "native AccessKit Argus harness",
+                ],
+            ),
+            (
+                "expected_output",
+                &[
+                    "only the cloud lane carries cloud authority",
+                    "adjudicated parallel-debate disagreement",
+                    "denies stale, revoked, mixed, and incomplete rows without mutation",
+                    "one event authority with stale CAS and stale fence refusal",
+                    "bounded cleanup receipts",
+                    "Rust coverage matrix/contract entries",
+                    "FlightRecorder/internal_diagnostics/Palmistry",
+                ],
+            ),
+            (
+                "schema_fields",
+                &[
+                    "hsk.user_manual_behavior_coverage@1",
+                    "ModelLaneStore::replay_run",
+                    "ModelLaneStore::recover_run_after_restart",
+                    "ModelLaneStore::diagnostics_projection",
+                    "model_lane_behavior_coverage_matrix",
+                    "verify_model_lane_behavior_coverage",
+                    "native_swarm_lane_diagnostics",
+                    "restart_generation",
+                    "CRDT",
+                    "Locus",
+                    "Loom",
+                    "FEMS",
+                ],
+            ),
+            (
+                "common_errors",
+                &[
+                    "direct_endpoint_bypass",
+                    "missing_cloud_consent",
+                    "missing_payload_authority",
+                    "stale_crdt_base",
+                    "replay_order_gap",
+                    "argus_count_mismatch",
+                    "missing_manual_coverage",
+                    "FlightRecorder-only",
+                    "model_lane_restart_generation_conflict",
+                    "orphaned_session_teardown",
+                ],
+            ),
+            (
+                "recovery_steps",
+                &[
+                    "row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority",
+                    "row7_local_only_run_persists_and_replays_without_cloud_authority",
+                    "row7_parallel_debate_disagreement_is_adjudicated_and_recorded",
+                    "initial_creation_retry_extra_event_and_restart_share_one_event_authority",
+                    "stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation",
+                    "operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery",
+                    "operator_chat_surreal_terminal_commit_failure_retry_releases_session",
+                    "operator_chat_surreal_terminal_retry_after_login_revocation_is_refused",
+                    "operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end",
+                    "mixed_model_lane_run_is_inspectable_through_argus",
+                    "mixed_model_lane_behaviors_have_manual_coverage",
+                    "ModelLaneStore::replay_run",
+                    "ModelLaneStore::recover_run_after_restart",
+                    "not with claim.attempt",
+                    "generation-scoped model_lane/model_lane_terminal",
+                    "Repair missing payloads",
+                    "Reject stale CRDT bases",
+                    "Repair UserManual gaps",
+                    "--target-dir ..\\Handshake_Artifacts\\handshake-cargo-target",
+                ],
+            ),
+        ],
+    )
+    .await;
+}
+
+/// The page of the microVM worktree lane, without the statements that were true before it was wired.
+#[tokio::test]
+async fn microvm_worktree_model_lane_user_manual_entry_is_current() {
+    with_manual_store(|backend| {
+        Box::pin(microvm_worktree_model_lane_user_manual_entry_is_current_proof(backend))
+    })
+    .await;
+}
+
+async fn microvm_worktree_model_lane_user_manual_entry_is_current_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
+    let page = manual_page_with_terms(
+        &fx,
+        "microvm-sandbox-kvm",
+        &[
+            "ModelLaneStore",
+            "SwarmCoordinator",
+            "ProductionModelSessionFactory",
+            "WorktreeVmRegistry",
+            "CloudHypervisorAdapter",
+            "build_production_swarm_coordinator_with_sandbox_registry",
+            "production_process_sandbox_registry_async",
+            "ProcessReclaimRuntime",
+            "routes_with_process_reclaim_runtime",
+            "process_runtime.sandbox_registry()",
+            "IsolationTier::Tier3Microvm",
+            "with_warm_vm_execution()",
+            "/worktree/AGENTS.md",
+            "owner_account_id",
+            "actor_principal_id",
+            "authenticated_session_id",
+            "access_space_id",
+            "workspace_id",
+            "worktree_id",
+            "cross-account",
+            "ProcessOwnershipLedger",
+            "worktree_model_lane_live_surreal_tests",
+            "mt023_real_worktree_model_lane_runs_inside_microvm",
+            "--ignored",
+            "fresh adapter",
+            "WorktreeVmRegistry::teardown_worktree_vm",
+            "Public `/operator-chat/launch`",
+        ],
+    )
+    .await;
+    assert_eq!(page["page"]["manual_version"], USER_MANUAL_VERSION);
+    let body = page.to_string();
+    for stale in [
+        "NOT YET WIRED",
+        "The proven run was driven directly against the VMM",
+        "compiled-in default VMM and kernel paths are machine-local",
+        "does not yet register that adapter",
+        "full host-process restart is not proven",
+    ] {
+        assert!(
+            !body.contains(stale),
+            "microVM worktree-lane page must not retain the stale statement {stale}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn model_lane_navigation_user_manual_entries_are_current() {
     with_manual_store(|backend| {
@@ -1667,6 +2615,35 @@ async fn mt201_search_finds_pages_and_tools_proof(backend: &ManualTestBackend) {
     assert!(
         found["count"].as_u64().unwrap() > 0,
         "seeded corpus documents backlinks"
+    );
+    assert_eq!(found["query"], "backlinks");
+
+    // The page list names its route namespace, and a page answers under its own slug.
+    let navigation: Value = fx
+        .http
+        .get(format!("{}/usermanual/pages", fx.base))
+        .send()
+        .await
+        .expect("list pages")
+        .json()
+        .await
+        .expect("page list json");
+    assert_eq!(navigation["route_namespace"], "/usermanual");
+    let page: Value = fx
+        .http
+        .get(format!(
+            "{}/usermanual/pages/model-runtime-registry-and-loom-degrade",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("read page")
+        .json()
+        .await
+        .expect("page json");
+    assert_eq!(
+        page["page"]["slug"],
+        "model-runtime-registry-and-loom-degrade"
     );
 
     let empty = fx

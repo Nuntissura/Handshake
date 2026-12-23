@@ -333,25 +333,92 @@ mod mt_082_kind_registry {
             .expect("projected kind row exists")
     }
 
+    const STALE_KIND: &str = "legacy_kind";
+
+    #[derive(SurrealValue)]
+    struct StaleKindBinding {
+        kind_key: String,
+    }
+
+    async fn plant_stale_kind(storage: &SurrealStorage) {
+        let planted: Vec<String> = storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "CREATE type::record('knowledge_ingestion_kind_registry', $kind_key) CONTENT { kind_key: $kind_key, display_name: 'Legacy', capabilities: {}, extensions: [], mime_types: [], registry_version: 'v0' } RETURN VALUE kind_key;",
+                            StaleKindBinding {
+                                kind_key: STALE_KIND.to_owned(),
+                            },
+                        )
+                        .await
+                })
+            })
+            .await
+            .expect("plant stale projection row");
+        assert_eq!(planted, [STALE_KIND]);
+    }
+
+    /// Every stored kind key, sorted.
+    async fn stored_kind_keys(storage: &SurrealStorage) -> Vec<String> {
+        #[derive(SurrealValue)]
+        struct NoBindings {}
+
+        let mut keys: Vec<String> = storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT VALUE kind_key FROM knowledge_ingestion_kind_registry;",
+                            NoBindings {},
+                        )
+                        .await
+                })
+            })
+            .await
+            .expect("read stored kind keys");
+        keys.sort_unstable();
+        keys
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn projection_sync_mirrors_code_registry_and_removes_stale_rows() {
         let Some(env) = open_embedded_ingestion_fixture().await else {
             eprintln!("SKIP projection_sync_mirrors_code_registry: embedded store unavailable");
             return;
         };
-        // The embedded projection is synchronized through the typed database
-        // API. The old direct-insert stale-row probe had no public equivalent.
+        // Plant a row of a kind that the code no longer ships; the sync must remove it.
+        plant_stale_kind(&env.store.storage).await;
+        assert_eq!(
+            stored_kind_keys(&env.store.storage)
+                .await
+                .iter()
+                .filter(|key| key.as_str() == STALE_KIND)
+                .count(),
+            1,
+            "the stale row is stored before the sync"
+        );
+        let mut shipped: Vec<String> = registry()
+            .iter()
+            .map(|spec| spec.kind_key.to_owned())
+            .collect();
+        shipped.sort_unstable();
+
         let projected = sync_kind_projection(&env.store.db)
             .await
             .expect("sync projection");
         assert_eq!(projected, registry().len());
         assert_eq!(projected, 8, "the eight MT-082 primary kinds");
 
+        assert_eq!(
+            stored_kind_keys(&env.store.storage).await,
+            shipped,
+            "stale row purged, code registry projected"
+        );
         let mut rows = Vec::with_capacity(registry().len());
         for spec in registry() {
             rows.push(read_projected_kind(&env.store.storage, spec.kind_key).await);
         }
-        assert_eq!(rows.len(), 8, "stale row purged, code registry projected");
         for row in &rows {
             assert_eq!(row.registry_version, KIND_REGISTRY_VERSION);
         }
@@ -370,6 +437,7 @@ mod mt_082_kind_registry {
         // Re-sync is idempotent (upsert, no duplicates, version stable).
         let projected_again = sync_kind_projection(&env.store.db).await.expect("re-sync");
         assert_eq!(projected_again, 8);
+        assert_eq!(stored_kind_keys(&env.store.storage).await, shipped);
         for spec in registry() {
             let row = read_projected_kind(&env.store.storage, spec.kind_key).await;
             assert_eq!(row.registry_version, KIND_REGISTRY_VERSION);

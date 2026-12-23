@@ -493,6 +493,18 @@ async fn mt202_bundle_cites_manual_page_with_version_and_anchor_proof(kpg: &Manu
         40,
         0.95,
     );
+    // The candidate names the mirrored entity and carries the full drift hash and the seed receipt.
+    assert_eq!(candidate.ref_id, entity.entity_id);
+    let snippet = candidate
+        .snippet
+        .as_ref()
+        .expect("manual candidate carries a citation");
+    assert_eq!(snippet.content_sha256, page.content_hash);
+    assert!(
+        page.ledger_event_id.is_some(),
+        "a seeded page has a receipt"
+    );
+    assert_eq!(snippet.extraction_receipt_event_id, page.ledger_event_id);
     let compiled = ContextBundleCompilerV2::new(&kpg.db)
         .compile(
             &workspace_id,

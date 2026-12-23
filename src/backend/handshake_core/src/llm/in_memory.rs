@@ -149,3 +149,45 @@ impl LlmClient for InMemoryLlmClient {
         &self.profile
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    async fn usage_of(client: InMemoryLlmClient) -> TokenUsage {
+        client
+            .completion(CompletionRequest::new(
+                Uuid::now_v7(),
+                "One two three".to_string(),
+                "ignored".to_string(),
+            ))
+            .await
+            .expect("the in-memory completion succeeds")
+            .usage
+    }
+
+    /// Ten tokens per word: three prompt words and two answer words.
+    #[tokio::test]
+    async fn test_in_memory_llm_client_emits_deterministic_usage_by_default() {
+        let usage = usage_of(InMemoryLlmClient::new("Hello world".to_string())).await;
+
+        assert_eq!(usage.prompt_tokens, 30);
+        assert_eq!(usage.completion_tokens, 20);
+        assert_eq!(usage.total_tokens, 50);
+    }
+
+    #[tokio::test]
+    async fn test_in_memory_llm_client_usage_override_is_respected() {
+        let client = InMemoryLlmClient::new("Hello world".to_string()).with_usage(TokenUsage {
+            prompt_tokens: 1,
+            completion_tokens: 2,
+            total_tokens: 3,
+        });
+        let usage = usage_of(client).await;
+
+        assert_eq!(usage.prompt_tokens, 1);
+        assert_eq!(usage.completion_tokens, 2);
+        assert_eq!(usage.total_tokens, 3);
+    }
+}
