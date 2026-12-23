@@ -57845,5 +57845,33 @@
     ],
     "answer_to_the_question_in_host_lead_20261223_patches_207_and_191c": "the row may be open, but then it belongs to a later login and names another VM; the code relied on that without checking",
     "early_run": "the note on case 18 in input.json no longer applies"
+  },
+  "host_lead_20261223_lost_database_permissions": {
+    "recorded_at_utc": "2026-12-23T08:51:31.162754+00:00",
+    "by": "a2539380c15b9591e, source reading and scripts only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-permissions.tsv",
+    "sha256": "b3504cd574b86eb0b99d986303df46d0d419ef9fe1453a64b4fad3b0dda4d95a",
+    "rows": 352,
+    "result": "805 of 808 table actions have the same text as at 34fb6f34~1, no way found for a stranger to do more; the bodies of the mt154_stage functions and some wp012 helpers were not read",
+    "for_the_operator_list": "on 125 account tables the owner may also change and delete own receipts and logs, for 108 of them no code does it"
+  },
+  "host_lead_20261223_workspace_delete_after_a_search": {
+    "recorded_at_utc": "2026-12-23T08:51:31.162754+00:00",
+    "found_by": "a2539380c15b9591e",
+    "basis": "source reading only, no run",
+    "checked_by_host_lead": [
+      "fn::mt120_workspace_delete and the statement in workspaces.rs refuse as soon as one row of the workspace stands in knowledge_retrieval_traces",
+      "every new search-v2 writes such a row since 34fb6f34",
+      "34fb6f34~1 wrote none, at 98efa4d0 the delete ran without this check"
+    ],
+    "effect": "after one search the owner can no longer delete the workspace",
+    "judgement": "BLOCKS: an ordinary action is lost with 34fb6f34",
+    "decision": "218, author a2539380c15b9591e, reviewers a7712e22ec5e7484e and af19d44964f4edc04: the traces that the own search wrote go with the workspace, every other child keeps its check; all other rows that ordinary use writes since 34fb6f34 are checked for the same effect first",
+    "schema": "changes fn::mt120_workspace_delete in schema.surql, joins the one round before 81 and the pins; entry in schema_revision171.rs",
+    "path_exception": {
+      "src/storage/surreal/workspaces.rs": "the check of knowledge_retrieval_traces in the delete statement",
+      "src/storage/surreal/schema_revision171.rs": "the entry of this function"
+    },
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
   }
 }
