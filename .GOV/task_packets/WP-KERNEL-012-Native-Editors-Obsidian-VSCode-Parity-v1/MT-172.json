@@ -65062,5 +65062,18 @@
       "af19d44964f4edc04: c3"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_watcher_import_reviews_closed": {
+    "recorded_at_utc": "2026-12-23T14:10:32.022382+00:00",
+    "code": "a7712e22ec5e7484e: GO for 101-e-rust with c1, c2 and c3, for 101-h1-c1, 101-h2 and 101-h2-c1 (v2)",
+    "rights": "af19d44964f4edc04: ACCEPT for 101-e-rust, c1, c2, c3 and 101-h2",
+    "condition_for_101_h2": "met with c2 and c3",
+    "basis": "by reading; nothing compiled or run",
+    "still_open": [
+      "error codes of watcher parts c and d2 against the app",
+      "the two conditions for part c",
+      "compile check",
+      "a run with a real palmistry.exe"
+    ]
   }
 }
