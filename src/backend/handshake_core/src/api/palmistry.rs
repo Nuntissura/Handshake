@@ -6321,10 +6321,10 @@ mod adoption_lock_tests {
         }
     }
 
-    /// Red when the inspection counts the finished registration of a watcher as an earlier adoption. Every other
-    /// permit of the watcher still stands in the way, also one of the past.
+    /// Red when the inspection counts the finished registration of a watcher as an earlier adoption. All permits of
+    /// the list below still stand in the way, also a registration of the past that never finished.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mt172_only_a_finished_registration_does_not_stand_in_the_way_of_an_adoption() {
+    async fn mt172_a_finished_registration_does_not_stand_in_the_way_of_an_adoption() {
         let case = Case::open("adoption-permit-purpose").await;
         let operation = case.begin().await;
         assert_eq!(case.obstacle(&operation).await, None, "nothing is stored");
@@ -6340,11 +6340,13 @@ mod adoption_lock_tests {
             (other, "register", "issued", -5),
             (other, "register", "consuming", 5),
             (other, "adopt", "issued", 5),
-            (other, "adopt", "issued", -5),
             (other, "adopt", "consuming", 5),
+            (other, "adopt", "consuming", -5),
             (other, "adopt", "finalized", 5),
+            (other, "adopt", "finalized", -5),
             (operation.id, "register", "finalized", 5),
             (operation.id, "adopt", "issued", 5),
+            (operation.id, "adopt", "issued", -5),
         ] {
             case.only_permit(&operation, permit_operation, purpose, state, valid_minutes).await;
             assert_eq!(
@@ -6369,6 +6371,140 @@ mod adoption_lock_tests {
             Some("canonical admission manifest is missing or ambiguous"),
         );
         drop(operation);
+        case.close().await;
+    }
+
+    impl Case {
+        /// A later operation of the same login for the same watcher.
+        async fn begin_again(&self, earlier: &Operation) -> Operation {
+            let id = Uuid::now_v7();
+            let mut request = earlier.request.clone();
+            request.adoption_operation_id = Some(id);
+            let (token, channel) = (&earlier.authentication.token, &earlier.authentication.caller.channel);
+            let context = self.storage.authenticate_local_session(token, channel).await.expect("signed in");
+            let authentication = AdoptionCallerAuthentication::new(token, channel, context);
+            let watcher = request.adopt_existing.as_ref().expect("the watcher of the request").process_uuid;
+            let authority = capture_adoption_authority(&self.state, &authentication, id, watcher).await
+                .expect("this login may adopt this watcher");
+            let owner = Arc::new(OwnedWatcherAdoption::begin(
+                request.clone(), authentication.caller.clone(), authority,
+                WatcherAdmissionBudget {
+                    limit: Duration::from_secs(300),
+                    credential_not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                },
+            ));
+            self.state.adoption_operations.lock().unwrap().insert(id, Arc::clone(&owner));
+            Operation {
+                id, session: earlier.session.clone(), grant: earlier.grant.clone(), request, authentication, owner,
+            }
+        }
+    }
+
+    const ANOTHER: &str = "another admission of this watcher is under way or has committed";
+
+    /// Red when a permit that was installed and never used blocks its watcher for every later operation. For its own
+    /// operation it still stands: nothing is issued a second time under one id.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_permit_that_was_never_used_blocks_its_watcher_only_until_it_ends() {
+        let case = Case::open("adoption-unused-permit").await;
+        let first = case.begin().await;
+        let second = case.begin_again(&first).await;
+
+        case.only_permit(&first, first.id, "adopt", "issued", 5).await;
+        assert!(case.obstacle(&second).await.is_some(), "the first operation can still use it");
+        case.only_permit(&first, first.id, "adopt", "issued", -5).await;
+        assert_eq!(case.obstacle(&second).await, None, "its time is over");
+        assert!(case.obstacle(&first).await.is_some(), "the first operation stays uncertain");
+
+        case.add_permit(&first, Uuid::now_v7(), "adopt", "issued", -5).await;
+        assert_eq!(case.obstacle(&second).await, None, "both are over");
+        case.add_permit(&first, Uuid::now_v7(), "adopt", "issued", 5).await;
+        assert!(case.obstacle(&second).await.is_some(), "one of three can still be used");
+        drop((first, second));
+        case.close().await;
+    }
+
+    /// Red when the second operation trusts its look at the database alone. The ends are reported by a test function
+    /// and store no adoption. So the look finds nothing, like one that read before the other operation committed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_two_admissions_of_one_watcher_never_overlap() {
+        let case = Case::open("adoption-two-operations").await;
+        let first = case.begin().await;
+        let second = case.begin_again(&first).await;
+        let third = case.begin_again(&first).await;
+        assert_eq!(case.obstacle(&second).await, None, "nothing is under way");
+
+        // The first one is under way. Its commit can be sent already, so the end of its permit changes nothing.
+        case.storage.open_watcher_admission(case.prepare(&first).await);
+        case.only_permit(&first, first.id, "adopt", "issued", -5).await;
+        assert_eq!(case.obstacle(&second).await.as_deref(), Some(ANOTHER), "the first operation is open");
+        let prepared = case.prepare(&second).await;
+        assert!(case.storage.refuses_watcher_admission(Arc::clone(&prepared)), "the first operation is open");
+        assert_eq!(case.storage.watcher_admission_end(second.id), None, "a refusal leaves no entry");
+
+        // It ends without a commit: the way is free.
+        case.storage.report_watcher_admission_end(first.id, Some(false)).await;
+        assert_eq!(case.obstacle(&second).await, None, "the first operation stored nothing");
+        case.storage.open_watcher_admission(prepared);
+
+        // The second one commits and ends between the two looks of the third.
+        let prepared = case.prepare(&third).await;
+        case.storage.report_watcher_admission_end(second.id, Some(true)).await;
+        assert_eq!(case.obstacle(&third).await.as_deref(), Some(ANOTHER), "the second operation has committed");
+        assert!(case.storage.refuses_watcher_admission(prepared), "the second operation has committed");
+
+        // Another watcher is not concerned. Its rights are given while no earlier operation holds the lock.
+        for operation in [&first, &second, &third] {
+            spawn_adoption_worker(&operation.owner, async { Ok(()) });
+            assert!(worker_ended(operation).await, "the worker ends");
+        }
+        let elsewhere = case.begin().await;
+        assert_eq!(case.obstacle(&elsewhere).await, None, "another watcher");
+        case.storage.open_watcher_admission(case.prepare(&elsewhere).await);
+        case.storage.report_watcher_admission_end(elsewhere.id, Some(false)).await;
+        drop((first, second, third, elsewhere));
+        case.close().await;
+    }
+
+    /// Red without the check in the adoption statement. After a restart of the backend there are no entries, and then
+    /// this check is what is left beside the look. It asks for the adoption alone, so it does not depend on whether the
+    /// statement finds the verifier and the START of the watcher stored already. A whole adoption needs a real watcher,
+    /// so this runs the one line, taken from the source, as owner of the database.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_an_adopted_watcher_is_not_adopted_again_by_another_operation() {
+        #[derive(surrealdb::types::SurrealValue)]
+        struct Asked { process_uuid: Uuid, operation_id: Uuid }
+        const ALREADY: &str = "HSK-409-WATCHER-ALREADY-ADOPTED";
+        let source = include_str!("../storage/surreal/palmistry.rs");
+        let mut lines = source.lines().filter(|line| line.contains(ALREADY));
+        let check = lines.next().expect("the adoption looks for an earlier one");
+        assert!(lines.next().is_none(), "one place looks for an earlier adoption");
+        let place = |text: &str| source.find(text).expect("a part of the adoption");
+        assert!(place("LET $custodians = ") < place(check), "the check follows the look for the custodian");
+        assert!(place(check) < place("event_type: 'PALMISTRY_WATCHER_ADOPTED'"), "and comes before the event");
+
+        let case = Case::open("adoption-second-statement").await;
+        let (watcher, first, second) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        // A complete row needs a real watcher, so the table loses its rules here, in the database of this test.
+        case.admin(format!(
+            "REMOVE TABLE palmistry_watcher_adoption; \
+             DEFINE TABLE palmistry_watcher_adoption SCHEMALESS PERMISSIONS NONE; \
+             CREATE palmistry_watcher_adoption SET operation_id = u'{first}', process_uuid = u'{watcher}';",
+        )).await;
+
+        for (process_uuid, operation_id, refused, label) in [
+            (watcher, second, true, "another operation"),
+            (watcher, first, false, "the same operation again"),
+            (Uuid::now_v7(), second, false, "another watcher"),
+        ] {
+            let answer = case.storage.test_admin_query_bound(check.to_owned(), Asked { process_uuid, operation_id })
+                .await.map_err(|error| error.to_string())
+                .and_then(|answer| answer.check().map_err(|error| error.to_string()));
+            match answer {
+                Ok(_) => assert!(!refused, "{label}"),
+                Err(error) => assert!(refused && error.contains(ALREADY), "{label}: {error}"),
+            }
+        }
         case.close().await;
     }
 

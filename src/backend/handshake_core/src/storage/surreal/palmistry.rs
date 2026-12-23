@@ -984,10 +984,12 @@ impl SurrealPalmistryStore {
         }
         let bindings = SummaryBindings { operation_id, watcher: authority.watcher_id(), purpose: purpose.as_str().into() };
         // A finished registration of the watcher comes before every adoption, so it does not stand in the way of one.
-        // Every other permit of the watcher that this login may read does, whatever its state.
+        // Neither does the permit of another adoption that was installed and never used, once its time is over: the
+        // rules of the database refuse every step under it. Every other permit of the watcher that this login may
+        // read does. An adoption whose commit is still under way is seen by `retain_watcher_admission_uncertainty`.
         let rows = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<Summary, _>(r#"RETURN [{
-                permits: (SELECT purpose, manifest, manifest_hash, state FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id OR (manifest.verifier.process_uuid = <string>$watcher AND !($purpose = 'adopt' AND purpose = 'register' AND state = 'finalized')) LIMIT 2),
+                permits: (SELECT purpose, manifest, manifest_hash, state FROM palmistry_watcher_operation_permit WHERE operation_id = $operation_id OR (manifest.verifier.process_uuid = <string>$watcher AND !($purpose = 'adopt' AND ((purpose = 'register' AND state = 'finalized') OR (purpose = 'adopt' AND state = 'issued' AND expires_at <= time::now())))) LIMIT 2),
                 custodians: array::len(SELECT VALUE id FROM palmistry_watcher_custodian WHERE registration_operation_id = $operation_id OR ($purpose = 'register' AND process_uuid = $watcher) LIMIT 2),
                 adoptions: array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE operation_id = $operation_id OR process_uuid = $watcher LIMIT 2),
                 verifiers: array::len(SELECT VALUE id FROM palmistry_durable_verifier WHERE process_uuid = $watcher LIMIT 2),
@@ -1319,6 +1321,7 @@ LET $grant = type::record('resource_grants', $authority_grant_id);
 IF !fn::wp012_palmistry_watcher_grant($resource, $authority_parent_resource_id, $grant, $auth.id) { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 LET $custodians = SELECT * FROM type::record('palmistry_watcher_custodian', $custodian_registration_id) WHERE process_uuid = $process_uuid AND diagnostic_session_id = $session_id AND launch_nonce = $launch_nonce AND parent_pid = $parent_pid AND watcher_pid = $watcher_pid AND parent_creation_time_100ns = $parent_creation_time_100ns AND watcher_creation_time_100ns = $watcher_creation_time_100ns AND executable_sha256 = $executable_sha256 AND verifying_key_hex = $verifying_key_hex AND original_started_at = type::datetime($original_started_at) AND original_start_hash = $original_start_hash AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND authority_resource_id = $resource AND authority_parent_resource_id = $authority_parent_resource_id LIMIT 2;
 IF array::len($custodians) != 1 { THROW 'Palmistry original authenticated custodian is missing or differs'; };
+IF array::len(SELECT VALUE id FROM palmistry_watcher_adoption WHERE process_uuid = $process_uuid AND operation_id != $operation_id LIMIT 1) != 0 { THROW 'HSK-409-WATCHER-ALREADY-ADOPTED'; };
 LET $prior = SELECT true AS already_applied, { operation_id: operation_id, process_uuid: process_uuid, diagnostic_session_id: diagnostic_session_id, original_started_at: <string>original_started_at, custodian_registration_id: record::id(original_custodian), verifier_record_id: record::id(verifier), start_record_id: start_record_id, event_ledger_event_id: record::id(event_ledger_event_id), input_hash: input_hash } AS receipt FROM type::record('palmistry_watcher_adoption', $adoption_record_id) WHERE operation_id = $operation_id LIMIT 2;
 IF array::len($prior) > 1 { THROW 'Palmistry adoption receipt is ambiguous'; } ELSE IF array::len($prior) = 1 {
     IF $prior[0].receipt.input_hash != $input_hash { THROW 'Palmistry same-operation input conflict'; };

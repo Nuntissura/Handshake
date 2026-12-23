@@ -676,6 +676,18 @@ enum WatcherAdmissionEntry {
     Ended(EndedWatcherAdmission),
 }
 
+impl WatcherAdmissionEntry {
+    /// Whether this entry stands in the way of another operation for the same watcher: while it is open, and after it
+    /// has committed. A registration that has committed comes before every adoption and does not.
+    fn excludes_another(&self, watcher_id: uuid::Uuid, purpose: WatcherAdmissionPurpose) -> bool {
+        match self {
+            Self::Open(controller) => controller.prepared.authorization().authority().watcher_id() == watcher_id,
+            Self::Ended(ended) => ended.watcher_id == watcher_id && ended.committed
+                && !(purpose == WatcherAdmissionPurpose::Adopt && ended.purpose == WatcherAdmissionPurpose::Register),
+        }
+    }
+}
+
 struct EndedWatcherAdmission {
     scope: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
     watcher_id: uuid::Uuid,
@@ -3147,7 +3159,19 @@ impl SurrealStorage {
         }
         let registry = self.inner.watcher_admissions.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(entry) = registry.get(&operation_id) else { return Ok(inspection); };
+        let Some(entry) = registry.get(&operation_id) else {
+            // The database was read before this lock was taken. The entry of an admission that committed in between
+            // tells what that look could not see.
+            let another = registry.values().any(|entry| entry.excludes_another(authority.watcher_id(), purpose));
+            return Ok(match inspection {
+                WatcherAdmissionInspection::NoPriorRelevantAdmission if another =>
+                    WatcherAdmissionInspection::ExistingReadOnly(PalmistryWatcherAdoptionResult::Uncertain {
+                        operation_id, canonical_receipt: None,
+                        diagnostic: "another admission of this watcher is under way or has committed".into(),
+                    }),
+                inspection => inspection,
+            });
+        };
         let (scope, watcher_id, admitted, diagnostic) = match entry {
             WatcherAdmissionEntry::Open(controller) => {
                 let retained = controller.prepared.authorization().authority();
@@ -3294,6 +3318,12 @@ impl SurrealStorage {
     pub(crate) fn open_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
         let (_, is_new) = self.watcher_admission_controller(prepared).expect("the admission is valid");
         assert!(is_new, "the operation is new");
+    }
+
+    /// True when a new admission gets no entry. Otherwise it is open afterwards.
+    #[cfg(test)]
+    pub(crate) fn refuses_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) -> bool {
+        self.watcher_admission_controller(prepared).is_err()
     }
 
     /// The request of a new admission ends before its transaction has a worker.
@@ -3498,7 +3528,12 @@ impl SurrealStorage {
         prepared.validate_binding()?;
         let mut registry = self.inner.watcher_admissions.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Asked again under the lock that makes the entry, so two admissions of one watcher never overlap.
+        let another = registry.values().any(|entry| entry.excludes_another(
+            prepared.authorization().authority().watcher_id(), prepared.manifest().purpose(),
+        ));
         match registry.entry(prepared.operation_id()) {
+            std::collections::btree_map::Entry::Vacant(_) if another => Err(SurrealPalmistryError::PermissionDenied),
             std::collections::btree_map::Entry::Vacant(entry) => {
                 let controller = WatcherAdmissionController::new(prepared)?;
                 entry.insert(WatcherAdmissionEntry::Open(controller.clone()));
