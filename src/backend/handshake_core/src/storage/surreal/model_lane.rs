@@ -10209,6 +10209,8 @@ COMMIT TRANSACTION;
         scope: &ModelLaneScope,
     ) -> Result<Vec<SurrealModelLaneRecord>, SurrealStorageError> {
         validate_scope(scope)?;
+        // Without a login the table permission is not asked, and the connection of the program gets every row.
+        super::current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         self.query_rows(
             "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id != $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_seq ASC;",
             scoped_bindings(ModelLaneRecordKind::Message, "", run_id, "", scope),
@@ -10225,6 +10227,7 @@ COMMIT TRANSACTION;
         scope: &ModelLaneScope,
     ) -> Result<(Vec<EarlierChatKey>, Vec<EarlierChatSummaryRow>), SurrealStorageError> {
         validate_scope(scope)?;
+        super::current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let bindings = EarlierChatBindings {
             owner_account_id: scope.owner_account_id.clone(),
             actor_principal_id: scope.actor_principal_id.clone(),

@@ -837,13 +837,32 @@ async fn scoped_revoke_single_run_cloud_consent(
     })))
 }
 
+/// Runs a read under the login and the right that the guard of the route has checked, so that the rules of the tables decide
+/// about every row. Without it the statements run on the connection of the program, which these rules do not ask.
+async fn read_as_caller<T>(
+    caller: crate::api::authority::AuthorizedResourceContext,
+    scope: &ExactResourceScopeAttribution,
+    read: impl std::future::Future<Output = T>,
+) -> T {
+    let workspace = crate::storage::surreal::ModelLaneOperationSubject {
+        kind: crate::storage::surreal::resource_authority::ResourceKind::Workspace,
+        external_id: scope.workspace_id.as_str().to_owned(),
+    };
+    crate::storage::surreal::with_current_record_user_scope(
+        caller.record_user_scope,
+        crate::storage::surreal::with_model_lane_subject(workspace, read),
+    )
+    .await
+}
+
 async fn scoped_fetch_transcript(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
     run_id: Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
-    fetch_transcript(state, run_id).await
+    read_as_caller(caller, scope.exact(), fetch_transcript(state, run_id)).await
 }
 
 #[derive(Deserialize)]
@@ -857,6 +876,7 @@ struct EarlierChatsPage {
 async fn scoped_list_earlier_chats(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
     Query(page): Query<EarlierChatsPage>,
 ) -> Result<Json<crate::swarm_orchestration::model_lane::EarlierChats>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
@@ -867,11 +887,15 @@ async fn scoped_list_earlier_chats(
             Json(json!({"error": "earlier_runs_not_listed_yet"})),
         ));
     }
-    store
-        .earlier_chats(page.before, page.limit.unwrap_or(20).clamp(1, 50))
-        .await
-        .map(Json)
-        .map_err(|error| launch_api_error(error.into()))
+    let limit = page.limit.unwrap_or(20).clamp(1, 50);
+    read_as_caller(
+        caller,
+        scope.exact(),
+        store.earlier_chats(page.before, limit),
+    )
+    .await
+    .map(Json)
+    .map_err(|error| launch_api_error(error.into()))
 }
 
 fn require_operator_chat_exact_scope(
