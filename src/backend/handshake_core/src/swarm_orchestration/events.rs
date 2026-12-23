@@ -31,6 +31,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use surrealdb::types::SurrealValue;
 
 use crate::flight_recorder::{FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType};
 use crate::storage::surreal::{SurrealSwarmOutboxPersistOutcome, SurrealSwarmOutboxStore};
@@ -583,6 +584,9 @@ impl DurableSwarmFrBridge {
             let mut retry_tick = tokio::time::interval(Duration::from_millis(100));
             // Terminal events that the outbox refused and that no repeat has stored since.
             let mut refused = HashSet::new();
+            // Outbox rows that the recorder refused for good. They stay stored, and the next worker
+            // of the same scope tries them once more.
+            let mut set_aside = HashSet::new();
             loop {
                 tokio::select! {
                     biased;
@@ -598,6 +602,8 @@ impl DurableSwarmFrBridge {
                                     command,
                                     &task_retry_count,
                                     &mut refused,
+                                    &mut set_aside,
+                                    &|| !terminal_rx.is_empty(),
                                 ).await;
                             }
                             // The fence may be lifted by now, but these events are not stored.
@@ -622,11 +628,13 @@ impl DurableSwarmFrBridge {
                             }
                             if let Some(outbox) = outbox.as_ref() {
                                 loop {
-                                    match retry_one_terminal_outbox(outbox, &recorder, &task_retry_count).await {
-                                        Ok(true) => {
+                                    match retry_one_terminal_outbox(
+                                        outbox, &recorder, &task_retry_count, &mut set_aside,
+                                    ).await {
+                                        Ok(Some(_)) => {
                                             task_terminal_fenced.store(false, Ordering::Release);
                                         }
-                                        Ok(false) => break,
+                                        Ok(None) => break,
                                         Err(error) => {
                                             task_drain_failed.store(true, Ordering::Release);
                                             tracing::warn!(
@@ -636,6 +644,35 @@ impl DurableSwarmFrBridge {
                                             );
                                             break;
                                         }
+                                    }
+                                }
+                                // A row that can never be delivered is reported with its reason. It does not
+                                // fail the shutdown: nothing removes it, so every later one would fail too.
+                                match undelivered_terminal_events(outbox).await {
+                                    Ok(rows) => for row in rows {
+                                        if let Some(reason) = row.undeliverable_reason(&set_aside) {
+                                            tracing::error!(
+                                                target: "handshake_core::swarm_orchestration",
+                                                event_id = %row.event_id,
+                                                reason,
+                                                "terminal swarm event can never be delivered; it stays in the outbox"
+                                            );
+                                        } else {
+                                            task_drain_failed.store(true, Ordering::Release);
+                                            tracing::error!(
+                                                target: "handshake_core::swarm_orchestration",
+                                                event_id = %row.event_id,
+                                                "terminal swarm event is not delivered at shutdown"
+                                            );
+                                        }
+                                    },
+                                    Err(error) => {
+                                        task_drain_failed.store(true, Ordering::Release);
+                                        tracing::warn!(
+                                            target: "handshake_core::swarm_orchestration",
+                                            %error,
+                                            "the terminal swarm outbox was not readable at shutdown"
+                                        );
                                     }
                                 }
                             }
@@ -650,6 +687,8 @@ impl DurableSwarmFrBridge {
                             command,
                             &task_retry_count,
                             &mut refused,
+                            &mut set_aside,
+                            &|| !terminal_rx.is_empty() || !rx.is_empty(),
                         ).await;
                     },
                     event = rx.recv() => match event {
@@ -677,7 +716,9 @@ impl DurableSwarmFrBridge {
                         if let Some(outbox) = outbox.as_ref() {
                             // The fence holds no event: a refused producer has its error and may repeat.
                             // A readable outbox is enough to lift it, also when no row waits.
-                            if retry_one_terminal_outbox(outbox, &recorder, &task_retry_count).await.is_ok() {
+                            if retry_one_terminal_outbox(
+                                outbox, &recorder, &task_retry_count, &mut set_aside,
+                            ).await.is_ok() {
                                 task_terminal_fenced.store(false, Ordering::Release);
                             }
                         }
@@ -800,6 +841,8 @@ impl crate::flight_recorder::FlightRecorder for UnavailableFlightRecorder {
     }
 }
 
+/// Stores the event and acknowledges it. Then it delivers from the oldest waiting row until this
+/// event is out, a delivery fails, or `others_wait` says that the worker has other work.
 async fn persist_and_attempt_terminal(
     recorder: &Arc<dyn crate::flight_recorder::FlightRecorder>,
     outbox: Option<&SurrealSwarmOutboxStore>,
@@ -807,6 +850,8 @@ async fn persist_and_attempt_terminal(
     command: DurableTerminalCommand,
     retry_count: &AtomicU64,
     refused: &mut HashSet<Uuid>,
+    set_aside: &mut HashSet<String>,
+    others_wait: &(dyn Fn() -> bool + Sync),
 ) {
     let DurableTerminalCommand { event, ack } = command;
     if let Some(outbox) = outbox {
@@ -817,14 +862,21 @@ async fn persist_and_attempt_terminal(
                 if outcome == SurrealSwarmOutboxPersistOutcome::AlreadyCommitted {
                     return;
                 }
-                if let Err(error) = deliver_terminal_outbox_event(outbox, recorder, &event).await {
-                    retry_count.fetch_add(1, Ordering::Relaxed);
-                    tracing::warn!(
-                        target: "handshake_core::swarm_orchestration",
-                        %error,
-                        event_id = %event.event_id,
-                        "terminal swarm event remains in durable embedded outbox"
-                    );
+                let event_id = event.event_id.to_string();
+                loop {
+                    match retry_one_terminal_outbox(outbox, recorder, retry_count, set_aside).await {
+                        Ok(Some(settled)) if settled != event_id && !others_wait() => {}
+                        Ok(_) => break,
+                        Err(error) => {
+                            tracing::warn!(
+                                target: "handshake_core::swarm_orchestration",
+                                %error,
+                                %event_id,
+                                "terminal swarm event remains in durable embedded outbox"
+                            );
+                            break;
+                        }
+                    }
                 }
             }
             Err(error) => {
@@ -860,51 +912,174 @@ async fn persist_terminal_outbox(
         .map_err(|error| error.to_string())
 }
 
-async fn deliver_terminal_outbox_event(
-    outbox: &SurrealSwarmOutboxStore,
-    recorder: &Arc<dyn crate::flight_recorder::FlightRecorder>,
-    event: &FlightRecorderEvent,
-) -> Result<(), String> {
-    match recorder.record_event(event.clone()).await {
-        Ok(()) => {
-            outbox
-                .mark_delivered(&event.event_id.to_string())
-                .await
-                .map_err(|error| error.to_string())?;
-            Ok(())
-        }
-        Err(error) => {
-            outbox
-                .record_failure(&event.event_id.to_string(), &error.to_string())
-                .await
-                .map_err(|update_error| update_error.to_string())?;
-            Err(error.to_string())
-        }
-    }
-}
-
+/// Delivers the oldest waiting row and returns its id, or `None` when no row waits. An error means
+/// that the recorder or the outbox is down: the row stays the oldest one. A row whose content is
+/// refused can never be delivered. It is set aside with its reason, so that later rows get out.
 async fn retry_one_terminal_outbox(
     outbox: &SurrealSwarmOutboxStore,
     recorder: &Arc<dyn crate::flight_recorder::FlightRecorder>,
     retry_count: &AtomicU64,
-) -> Result<bool, String> {
-    let Some(row) = outbox
-        .next_pending()
-        .await
-        .map_err(|error| error.to_string())?
-    else {
-        return Ok(false);
+    set_aside: &mut HashSet<String>,
+) -> Result<Option<String>, String> {
+    use crate::flight_recorder::RecorderError;
+
+    let Some((event_id, event_json)) = next_terminal_row(outbox, set_aside).await? else {
+        return Ok(None);
     };
-    let event: FlightRecorderEvent =
-        serde_json::from_str(&row.event_json).map_err(|error| error.to_string())?;
-    if event.event_id.to_string() != row.event_id {
-        return Err("embedded swarm outbox event identity mismatch".to_string());
+    let recorded = match serde_json::from_str::<FlightRecorderEvent>(&event_json) {
+        Ok(event) if event.event_id.to_string() == event_id => recorder.record_event(event).await,
+        Ok(_) => Err(RecorderError::InvalidEvent(
+            "embedded swarm outbox event identity mismatch".to_string(),
+        )),
+        Err(error) => Err(RecorderError::InvalidEvent(error.to_string())),
+    };
+    let Err(error) = recorded else {
+        outbox.mark_delivered(&event_id).await.map_err(|error| error.to_string())?;
+        return Ok(Some(event_id));
+    };
+    retry_count.fetch_add(1, Ordering::Relaxed);
+    let refused = matches!(error, RecorderError::InvalidEvent(_));
+    if refused {
+        tracing::error!(
+            target: "handshake_core::swarm_orchestration",
+            %error,
+            %event_id,
+            "terminal swarm event is refused for good; it stays in the outbox and later events pass it"
+        );
+        set_aside.insert(event_id.clone());
     }
-    if let Err(error) = deliver_terminal_outbox_event(outbox, recorder, &event).await {
-        retry_count.fetch_add(1, Ordering::Relaxed);
-        return Err(error);
+    outbox
+        .record_failure(&event_id, &error.to_string())
+        .await
+        .map_err(|update_error| update_error.to_string())?;
+    if refused { Ok(Some(event_id)) } else { Err(error.to_string()) }
+}
+
+#[derive(SurrealValue)]
+struct TerminalRowBindings {
+    set_aside: Vec<String>,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+impl TerminalRowBindings {
+    fn new(scope: &ExactResourceScopeAttribution, set_aside: &HashSet<String>) -> Self {
+        Self {
+            set_aside: set_aside.iter().cloned().collect(),
+            owner_account_id: scope.owner_account_id.as_uuid().to_string(),
+            actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
+            authenticated_session_id: scope.authenticated_session_id.as_uuid().to_string(),
+            access_space_id: scope.access_space_id.as_uuid().to_string(),
+            workspace_id: scope.workspace_id.as_str().to_owned(),
+        }
     }
-    Ok(true)
+}
+
+#[derive(SurrealValue)]
+struct TerminalRow {
+    event_id: String,
+    event_json: String,
+}
+
+#[derive(SurrealValue)]
+struct UndeliveredTerminalEvent {
+    event_id: String,
+    last_error: Option<String>,
+    receipt_matches: bool,
+}
+
+impl UndeliveredTerminalEvent {
+    /// Why no delivery can ever succeed, or `None` when the event can still be delivered.
+    fn undeliverable_reason(&self, set_aside: &HashSet<String>) -> Option<&str> {
+        if !self.receipt_matches {
+            Some("its ledger receipt belongs to another scope or source")
+        } else if set_aside.contains(&self.event_id) {
+            Some(self.last_error.as_deref().unwrap_or("the recorder refused its content"))
+        } else {
+            None
+        }
+    }
+}
+
+/// `SurrealSwarmOutboxStore::next_pending` without the rows that are set aside.
+const NEXT_TERMINAL_ROW: &str = "\
+SELECT event_id, event_json, created_at FROM swarm_terminal_event_outbox \
+WHERE owner_account_id = $owner_account_id \
+  AND actor_principal_id = $actor_principal_id \
+  AND authenticated_session_id = $authenticated_session_id \
+  AND access_space_id = $access_space_id \
+  AND workspace_id = $workspace_id \
+  AND storage_authority = 'embedded_surrealdb' \
+  AND event_ledger_event_id.owner_account_id = $owner_account_id \
+  AND event_ledger_event_id.actor_principal_id = $actor_principal_id \
+  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id \
+  AND event_ledger_event_id.access_space_id = $access_space_id \
+  AND event_ledger_event_id.workspace_id = $workspace_id \
+  AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' \
+  AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event' \
+  AND event_id NOT IN $set_aside \
+ORDER BY created_at ASC, event_id ASC LIMIT 1;";
+
+/// Every row of the scope. `receipt_matches` is the condition of `NEXT_TERMINAL_ROW` on the receipt.
+const UNDELIVERED_TERMINAL_ROWS: &str = "\
+SELECT event_id, last_error, created_at, \
+  (event_ledger_event_id.owner_account_id = $owner_account_id \
+  AND event_ledger_event_id.actor_principal_id = $actor_principal_id \
+  AND event_ledger_event_id.authenticated_session_id = $authenticated_session_id \
+  AND event_ledger_event_id.access_space_id = $access_space_id \
+  AND event_ledger_event_id.workspace_id = $workspace_id \
+  AND event_ledger_event_id.source_component = 'swarm_terminal_outbox' \
+  AND event_ledger_event_id.aggregate_type = 'swarm_terminal_event') AS receipt_matches \
+FROM swarm_terminal_event_outbox \
+WHERE owner_account_id = $owner_account_id \
+  AND actor_principal_id = $actor_principal_id \
+  AND authenticated_session_id = $authenticated_session_id \
+  AND access_space_id = $access_space_id \
+  AND workspace_id = $workspace_id \
+ORDER BY created_at ASC, event_id ASC;";
+
+async fn next_terminal_row(
+    outbox: &SurrealSwarmOutboxStore,
+    set_aside: &HashSet<String>,
+) -> Result<Option<(String, String)>, String> {
+    let head = outbox.next_pending().await.map_err(|error| error.to_string())?;
+    match head {
+        Some(row) if set_aside.contains(&row.event_id) => {}
+        head => return Ok(head.map(|row| (row.event_id, row.event_json))),
+    }
+    let (storage, scope) = outbox.storage_and_scope();
+    let bindings = TerminalRowBindings::new(scope, set_aside);
+    let rows = storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database.query_values::<TerminalRow, _>(NEXT_TERMINAL_ROW, bindings).await
+            })
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(rows.into_iter().next().map(|row| (row.event_id, row.event_json)))
+}
+
+/// All events of the scope that are still in the outbox, oldest first.
+async fn undelivered_terminal_events(
+    outbox: &SurrealSwarmOutboxStore,
+) -> Result<Vec<UndeliveredTerminalEvent>, String> {
+    outbox.prepare().await.map_err(|error| error.to_string())?;
+    let (storage, scope) = outbox.storage_and_scope();
+    let bindings = TerminalRowBindings::new(scope, &HashSet::new());
+    storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<UndeliveredTerminalEvent, _>(UNDELIVERED_TERMINAL_ROWS, bindings)
+                    .await
+            })
+        })
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn is_terminal_flight_recorder_event(event: &FlightRecorderEvent) -> bool {
@@ -1486,6 +1661,21 @@ pub(super) mod tests {
         }
     }
 
+    fn terminal_scope() -> ExactResourceScopeAttribution {
+        use super::super::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+            WorkspaceScopeRef,
+        };
+        ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::mint(),
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: WorkspaceScopeRef::new("workspace-terminal-repeat")
+                .expect("valid workspace scope"),
+        }
+    }
+
     /// The production sink on a bridge with its own outbox in an isolated database.
     struct DurableSwarmEvents {
         backend: crate::storage::tests::EmbeddedTestBackend,
@@ -1497,18 +1687,7 @@ pub(super) mod tests {
 
     impl DurableSwarmEvents {
         async fn open(recorder: Arc<dyn crate::flight_recorder::FlightRecorder>) -> Self {
-            use super::super::resource_scope::{
-                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
-                WorkspaceScopeRef,
-            };
-            let scope = ExactResourceScopeAttribution {
-                owner_account_id: OwnerAccountId::mint(),
-                actor_principal_id: ActorPrincipalId::mint(),
-                authenticated_session_id: AuthenticatedSessionRef::mint(),
-                access_space_id: AccessSpaceRef::mint(),
-                workspace_id: WorkspaceScopeRef::new("workspace-terminal-repeat")
-                    .expect("valid workspace scope"),
-            };
+            let scope = terminal_scope();
             let backend = crate::storage::tests::embedded_test_backend()
                 .await
                 .expect("isolated embedded database");
@@ -1718,6 +1897,187 @@ pub(super) mod tests {
             .expect_err("the producer stays fenced");
         assert!(error.contains("fenced"), "{error}");
         assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        durable.close().await;
+    }
+
+    /// The id of every remaining row, and why it can never be delivered.
+    async fn remaining(
+        outbox: &SurrealSwarmOutboxStore,
+        set_aside: &[String],
+    ) -> Vec<(String, Option<String>)> {
+        let set_aside = set_aside.iter().cloned().collect();
+        let rows = undelivered_terminal_events(outbox).await.expect("read the outbox");
+        rows.iter()
+            .map(|row| {
+                let reason = row.undeliverable_reason(&set_aside).map(str::to_string);
+                (row.event_id.clone(), reason)
+            })
+            .collect()
+    }
+
+    /// Is down until the outbox holds `needed`, and refuses the content of `refused`.
+    struct SelectiveRecorder {
+        outbox: std::sync::OnceLock<SurrealSwarmOutboxStore>,
+        needed: Uuid,
+        refused: Option<Uuid>,
+        events: Arc<Mutex<Vec<FlightRecorderEvent>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::flight_recorder::FlightRecorder for SelectiveRecorder {
+        async fn record_event(
+            &self,
+            event: FlightRecorderEvent,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            use crate::flight_recorder::RecorderError;
+            let down = |reason: &str| RecorderError::SinkError(reason.to_string());
+            let outbox = self.outbox.get().ok_or_else(|| down("the test is not ready"))?;
+            let waiting = undelivered_terminal_events(outbox).await.map_err(|error| down(&error))?;
+            if !waiting.iter().any(|row| row.event_id == self.needed.to_string()) {
+                return Err(down("the needed event is not stored yet"));
+            }
+            if Some(event.event_id) == self.refused {
+                return Err(RecorderError::InvalidEvent("refused by the test".to_string()));
+            }
+            self.events.lock().unwrap().push(event);
+            Ok(())
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, crate::flight_recorder::RecorderError> {
+            Ok(self.events.lock().unwrap().clone())
+        }
+    }
+
+    /// The recorder is up again exactly when the second event is stored. The first one still waits
+    /// then and goes out first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_waiting_terminal_event_is_delivered_before_a_later_one() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let (first_id, first) = session_end(1, "the recorder is down");
+        let (second_id, second) = session_end(2, "the recorder is up again");
+        let recorder = Arc::new(SelectiveRecorder {
+            outbox: Default::default(),
+            needed: second_id,
+            refused: None,
+            events: recorded.clone(),
+        });
+        let durable = DurableSwarmEvents::open(recorder.clone()).await;
+        assert!(recorder.outbox.set(durable.outbox.clone()).is_ok());
+        durable.sink.emit(first).expect("the first event is stored");
+        durable.sink.emit(second).expect("the second event is stored");
+        for _ in 0..200 {
+            if recorded_ids(&recorded).len() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(recorded_ids(&recorded), [first_id, second_id]);
+        assert!(durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        durable.close().await;
+    }
+
+    /// Neither an unreadable row nor one that the recorder refuses for its content holds back the
+    /// rows behind it. Both stay stored with their reason, and they do not fail the shutdown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_terminal_event_refused_for_good_does_not_hold_back_later_ones() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let (refused_id, refused) = session_end(1, "refused content");
+        let (later_id, later) = session_end(2, "good content");
+        let recorder = Arc::new(SelectiveRecorder {
+            outbox: Default::default(),
+            needed: later_id,
+            refused: Some(refused_id),
+            events: recorded.clone(),
+        });
+        let durable = DurableSwarmEvents::open(recorder.clone()).await;
+        durable.outbox.persist("unreadable", "{}".to_string(), 8).await.expect("store a bad row");
+        durable.sink.emit(refused).expect("the refused event is stored");
+        durable.sink.emit(later).expect("the later event is stored");
+        assert!(recorder.outbox.set(durable.outbox.clone()).is_ok());
+
+        assert!(durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        assert_eq!(recorded_ids(&recorded), [later_id]);
+        let refused_id = refused_id.to_string();
+        let rows = remaining(&durable.outbox, &["unreadable".to_string(), refused_id.clone()]).await;
+        let [(first, Some(_)), (second, Some(reason))] = rows.as_slice() else {
+            panic!("both rows stay stored with a reason: {rows:?}");
+        };
+        assert_eq!([first.as_str(), second.as_str()], ["unreadable", refused_id.as_str()]);
+        assert!(reason.contains("refused by the test"), "{reason}");
+        durable.close().await;
+    }
+
+    /// A row that can still be delivered fails the shutdown, also beside one that never can.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_shutdown_fails_for_a_terminal_event_that_can_still_be_delivered() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let durable = DurableSwarmEvents::open(Arc::new(RecoveringRecorder {
+            failures_remaining: AtomicU64::new(u64::MAX),
+            events: recorded.clone(),
+        }))
+        .await;
+        durable.outbox.persist("unreadable", "{}".to_string(), 8).await.expect("store a bad row");
+        let (event_id, event) = session_end(1, "the recorder stays down");
+        durable.sink.emit(event).expect("the event is stored");
+
+        assert!(!durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        assert!(recorded_ids(&recorded).is_empty());
+        let rows = remaining(&durable.outbox, &["unreadable".to_string()]).await;
+        let [(first, Some(_)), (second, None)] = rows.as_slice() else {
+            panic!("only the second row can still be delivered: {rows:?}");
+        };
+        assert_eq!([first.as_str(), second.as_str()], ["unreadable", &event_id.to_string()]);
+        assert_eq!(durable.bridge.dropped_count(), 0, "only the remaining row fails the drain");
+        assert!(!durable.bridge.terminal_is_fenced());
+        durable.close().await;
+    }
+
+    /// No delivery can reach a row whose ledger receipt belongs to another scope. The shutdown
+    /// reports it with that reason and does not fail.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_shutdown_reports_a_terminal_event_that_no_delivery_can_reach() {
+        let durable = DurableSwarmEvents::open(Arc::new(RecoveringRecorder {
+            failures_remaining: AtomicU64::new(u64::MAX),
+            events: Arc::new(Mutex::new(Vec::new())),
+        }))
+        .await;
+        let (event_id, event) = session_end(1, "its receipt is replaced");
+        durable.sink.emit(event).expect("the event is stored");
+        SurrealSwarmOutboxStore::new_exact(durable.backend.storage.clone(), terminal_scope())
+            .persist("foreign", "{}".to_string(), 8)
+            .await
+            .expect("store an event of another scope");
+        // The worker updates the same row after each failed delivery, so this can meet a conflict.
+        let storage = &durable.backend.storage;
+        crate::storage::surreal::retry::retry_transaction_conflicts(
+            storage,
+            format!("replace-receipt-{event_id}"),
+            || {
+                storage.test_admin_query(format!(
+                    "UPDATE swarm_terminal_event_outbox SET event_ledger_event_id = \
+                     (SELECT VALUE event_ledger_event_id FROM swarm_terminal_event_outbox \
+                     WHERE event_id = 'foreign')[0] WHERE event_id = '{event_id}';"
+                ))
+            },
+        )
+        .await
+        .expect("replace the receipt");
+        assert_eq!(durable.outbox.next_pending().await.unwrap(), None, "no delivery reaches it");
+
+        assert!(durable.drain.drain_and_join(Duration::from_secs(30)).await);
+        let rows = remaining(&durable.outbox, &[]).await;
+        let [(remaining_id, Some(reason))] = rows.as_slice() else {
+            panic!("the row stays stored with a reason: {rows:?}");
+        };
+        assert_eq!(*remaining_id, event_id.to_string());
+        assert!(reason.contains("another scope"), "{reason}");
         durable.close().await;
     }
 
