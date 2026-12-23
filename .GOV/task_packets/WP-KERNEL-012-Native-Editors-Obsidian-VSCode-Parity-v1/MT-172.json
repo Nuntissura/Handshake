@@ -56110,5 +56110,56 @@
     "what": "a git apply meant for scratch changed model_lane_schema.surql in c2 at 09:00, taken back by the same agent at 09:01",
     "checked_by_host_lead": "HEAD 2f368984, tree 8b58a7f6, status clean",
     "compile_check_5": "not touched, it runs in app-clone"
+  },
+  "host_lead_20261223_reviews_eighty_first_round": {
+    "recorded_at_utc": "2026-12-23T08:04:37.792569+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "182-v2": "ACCEPT WITH CONDITIONS",
+      "184": "ACCEPT WITH CONDITIONS",
+      "186": "ACCEPT WITH CONDITIONS",
+      "187": "ACCEPT WITH CONDITIONS",
+      "191a": "ACCEPT WITH CONDITIONS"
+    },
+    "conditions": "the test build compiles and the named suites pass; 191a also needs probe 14; 186 also needs its new answer field in the manual registry",
+    "both_reviewers_have_accepted": [
+      "182-v2",
+      "191a"
+    ],
+    "open": {
+      "184, 184b, 176b-v2": "a672583dc5aa3fd19",
+      "186, 187": "a2539380c15b9591e",
+      "195": "a7712e22ec5e7484e and a6b0cac3c7533c6be"
+    },
+    "186b_ordered": "payload_sha256 in user_manual/registry.rs, entry model_lane.cloud_single_run.grant_launch",
+    "limits": [
+      "187 proves the kind of the lane, not the person: a login that may store messages may also store an operator lane",
+      "184: a stored update that is not Yjs, sent again, is refused as invalid instead of already stored",
+      "186: artifact references stay the caller's words"
+    ]
+  },
+  "host_lead_20261223_patch_194": {
+    "recorded_at_utc": "2026-12-23T08:04:37.792569+00:00",
+    "author": "a6addd25ecae27ab8",
+    "sha256": "39add83d80654ead7a5c60ca45f9980ea0b82a6b251ed7269ef59f859a6b21fe",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a37e1919321a7c901"
+    ],
+    "content": "tests only: empty source spans, unmapped actor kind for proposal and lease, stale promotion in the joint chain",
+    "n4": "needs one more variant of the test hook MessageAdmissionTamper in two allowed files, ordered as 194b, because N4 is on the list that must be settled before AC1",
+    "limit": "a decision of the PromotionGate is compared with the binding stored in the message, not with the current head of the document; only the promotion of the CRDT proposal checks the head; whether that is intended is not known"
+  },
+  "host_lead_20261223_boot_cleanup_196_sheet": {
+    "recorded_at_utc": "2026-12-23T08:04:37.792569+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/196-boot-cleanup-design-1.txt",
+    "sha256": "e67a6bbfed22904dde19ab79855e2e47bb64e4e9f037cf3db27217a598117691"
+  },
+  "host_lead_20261223_incident_c2_git_init": {
+    "recorded_at_utc": "2026-12-23T08:04:37.792569+00:00",
+    "agent": "af19d44964f4edc04",
+    "addition_to": "host_lead_20261223_incident_c2_written",
+    "what": "a git init also ran in c2 and rewrote .git/config; its content looks usual, a copy from before does not exist",
+    "rule": "scripts stop at the first error before they change a folder"
   }
 }
