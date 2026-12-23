@@ -66148,5 +66148,30 @@
       "af19d44964f4edc04 (its condition)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_probe_25_result": {
+    "recorded_at_utc": "2026-12-23T15:12:52.324557+00:00",
+    "result": "PASSED: SAME 112, DIFFERENT 0, PROVES NOTHING 0, NOT MEASURED 0, no group without a full result; one compile, one run, exit 0, 272.6 s",
+    "source": "released/main-25c.rs 60ce687e95bb4da15bebbe443ed2e134d60c4df16da94a322edca4f843488b21, schema text of tree a58ac09c",
+    "files": {
+      "run.log": "f0077dd25fa182d1653d7074fca07bb5be085d0e7644ab2f9ed4bcf37de874ec",
+      "receipt.json": "3f49b74d5c7893535392ff3d7e28d702a9bd598a6e3e00b471ce6cfcf41702ce"
+    },
+    "run_by": "a668e1b86ce6575e9",
+    "read_by_the_host_lead": "the final line, all lines of B4, D 10, 1e, 1f and asks for changes, the times",
+    "proves": [
+      "the end of an operator stage and the signed end of a validator stage fit into the call depth: 12 and 10 free levels",
+      "the refusals of 1f are real, because every line of 1e is SAME",
+      "text that is not JSON is refused by the engine and nothing is stored"
+    ],
+    "time_for_a_commit": "accepted 366: middle 4.3 s, highest 10.2 s; refused 70: middle 2.6 s; eight groups at once on debug libraries, so not the speed of the finished app",
+    "decision": "no time limit of product or contract broke, so ROUTING_COMMIT_QUERY and wp012_routing_authority_snapshot stay; the time in the release build is read in the trial copy",
+    "does_not_show": [
+      "the upgrade of an older store",
+      "the pins",
+      "the Rust checks",
+      "RocksDB as store"
+    ],
+    "follows": "the schema text is settled at a58ac09c; the number patch 4650/943 is ordered from af7b957f013b5deab, review ad1ca30f2ac10807d"
   }
 }
