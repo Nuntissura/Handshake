@@ -46983,5 +46983,26 @@
     "recorded_at_utc": "2026-12-23T03:23:39.237284+00:00",
     "reason": "Promotion, extended runs and ended lanes had blocking faults in paths that no recorded run ever reached.",
     "order": "a7712e22ec5e7484e lists every write and read purpose of the schema with its product caller and the last recorded green run that reached its end; paths without one are read first, before the final head"
+  },
+  "host_lead_20261223_ended_lane_scope": {
+    "recorded_at_utc": "2026-12-23T03:24:06.982777+00:00",
+    "refines": [
+      "host_lead_20261223_ended_lanes_unreadable",
+      "host_lead_20261223_patch_78_decisions"
+    ],
+    "table_by": "a6b0cac3c7533c6be, source reading only",
+    "origin_corrected": "By blame: the version 1 demand is 34fb6f34, navigation fe4eb4a4, recovery 9044e6fc and 035ea8f6, the lease and status branch 5f85c747, the closed list and receipt rule 232bc32e and 20fdcb56. This replaces the commits named earlier.",
+    "patch_78a": "reading an ended or restarted lane: recovery_execute, replay_run, recovery_checkpoint_record, navigation_read, final_promotion_read (row only), consume and handoff for the source lane",
+    "patch_78b": "a RESTARTED lane that is running again may write as before its restart: guarded_message, consume and handoff as downstream lane, lane_lease_record, document, workspace and index run claims, lease renew, release and expiry",
+    "rules": [
+      "a really ended lane stays refused for every new message, claim and lease; that refusal gets its own test per group",
+      "repeating an already stored CRDT message or lease after the end of its lane returns the stored record",
+      "no gap: mt_runtime_status_record, diagnostic_record, cloud_consent_revocation; they stay unchanged"
+    ],
+    "to_check_by_author": [
+      "profile_*, artifact_binding, crdt_update, crdt_snapshot and proposal_* share the identity rule",
+      "the watermark must include the receipt of the lane end"
+    ],
+    "judgement": "78a blocks. 78b blocks as well: a restart is MT-172's own feature, and a restarted lane that can neither send a message nor hold a lease does not work."
   }
 }
