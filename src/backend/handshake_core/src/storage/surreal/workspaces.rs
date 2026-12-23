@@ -1000,9 +1000,13 @@ IF array::len((CREATE $original.grant SET account_id = $original.account,
  policy_version = $original.policy_version, expires_at = $original.expires_at, revoked_at = NONE,
  created_at = $original.created_at, updated_at = $original.created_at RETURN VALUE id)) != 1
  { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+LET $original_account = $original.account;
+LET $original_principal = $original.principal;
+LET $original_space = $original.space;
+LET $original_resource = $original.resource;
 LET $issued = SELECT VALUE id FROM resource_grants
- WHERE account_id = $original.account AND principal_id = $original.principal
- AND access_space_id = $original.space AND resource_id = $original.resource
+ WHERE account_id = $original_account AND principal_id = $original_principal
+ AND access_space_id = $original_space AND resource_id = $original_resource
  AND capability_ids CONTAINS 'diagnostics.read' AND actions CONTAINS 'read'
  AND status = 'active' AND revoked_at = NONE LIMIT 2;
 IF $issued != [$original.grant] OR fn::mt172_diagnostics_approved($original.grant) != true

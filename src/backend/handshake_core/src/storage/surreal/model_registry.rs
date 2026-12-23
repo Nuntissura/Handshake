@@ -163,8 +163,8 @@ mod tests {
             .expect("run the production read query")
             .check()
             .expect("the production read query succeeds when a row exists");
-        // Statement 7 is the query's `RETURN $rows` (see `load_by_artifact_sha256`).
-        let rows: Value = response.take(7).expect("decode the returned rows");
+        // Statement 12 is the query's `RETURN $rows` (see `load_by_artifact_sha256`).
+        let rows: Value = response.take(12).expect("decode the returned rows");
         let Value::Array(rows) = rows else {
             panic!("the read query must return an array, got {rows:?}");
         };
@@ -441,11 +441,16 @@ struct TestOrphanReceiptBindings {
     event: KernelReceiptWrite,
 }
 
-/// The receipt reads of this file name their key by a LET. The engine uses an index for a literal, a parameter
-/// or such a name, not for `$rows[0].x` or `$event.x`; without it a login pays the ledger's select rule for
-/// every scanned receipt.
+/// The reads of this file name their keys by a LET. The engine uses an index for a literal, a parameter or such
+/// a name, not for `$scope.x`, `$rows[0].x` or `$event.x`; without it a login pays the select rule of the
+/// table for every scanned row.
 const READ_REGISTRATION_QUERY: &str = r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
     last_observed_runtime_model_id, runtime_binding, runtime_role,
     capabilities_schema_id, capabilities, provider, base_model_tag,
@@ -456,11 +461,11 @@ LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locato
     last_observed_at_utc, mutation_fingerprint, current_selection_fingerprint,
     latest_mutation_fingerprint, last_rebind_request_fingerprint
 FROM model_runtime_registry
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND artifact_sha256 = $artifact_sha256
 LIMIT 2);
 LET $latest_event_id = $rows[0].selection_updated_event_id;
@@ -509,6 +514,11 @@ COMMIT TRANSACTION;
 
 const READ_REGISTRATION_SET_QUERY: &str = r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
     last_observed_runtime_model_id, runtime_binding, runtime_role,
     capabilities_schema_id, capabilities, provider, base_model_tag,
@@ -519,11 +529,11 @@ LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locato
     last_observed_at_utc, mutation_fingerprint, current_selection_fingerprint,
     latest_mutation_fingerprint, last_rebind_request_fingerprint
 FROM model_runtime_registry
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND artifact_sha256 IN $artifact_sha256
 ORDER BY artifact_sha256 ASC
 LIMIT 4097);
@@ -569,18 +579,24 @@ COMMIT TRANSACTION;
 const PERSIST_BOOT_SET_QUERY: &str = r#"
 BEGIN TRANSACTION;
 FOR $item IN $rows {
+    LET $item_owner_account_id = $item.content.owner_account_id;
+    LET $item_actor_principal_id = $item.content.actor_principal_id;
+    LET $item_authenticated_session_id = $item.content.authenticated_session_id;
+    LET $item_access_space_id = $item.content.access_space_id;
+    LET $item_workspace_id = $item.content.workspace_id;
+    LET $item_artifact_sha256 = $item.content.artifact_sha256;
     LET $existing = (SELECT id, registry_row_id, lifecycle_state,
         mutation_fingerprint, current_selection_fingerprint, latest_mutation_fingerprint,
         selection_revision,
         record::id(selection_created_event_id) AS selection_created_event_id,
         record::id(selection_updated_event_id) AS selection_updated_event_id
     FROM model_runtime_registry
-    WHERE owner_account_id = $item.content.owner_account_id
-      AND actor_principal_id = $item.content.actor_principal_id
-      AND authenticated_session_id = $item.content.authenticated_session_id
-      AND access_space_id = $item.content.access_space_id
-      AND workspace_id = $item.content.workspace_id
-      AND artifact_sha256 = $item.content.artifact_sha256
+    WHERE owner_account_id = $item_owner_account_id
+      AND actor_principal_id = $item_actor_principal_id
+      AND authenticated_session_id = $item_authenticated_session_id
+      AND access_space_id = $item_access_space_id
+      AND workspace_id = $item_workspace_id
+      AND artifact_sha256 = $item_artifact_sha256
     LIMIT 2);
     LET $latest_receipt = IF array::len($existing) = 1 {
         LET $latest_event_id = $existing[0].selection_updated_event_id;
@@ -646,6 +662,11 @@ FOR $item IN $rows {
         CREATE $item.record CONTENT $item.content;
     };
 };
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 RETURN SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
     last_observed_runtime_model_id, runtime_binding, runtime_role,
     capabilities_schema_id, capabilities, provider, base_model_tag,
@@ -656,11 +677,11 @@ RETURN SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
     last_observed_at_utc, mutation_fingerprint, current_selection_fingerprint,
     latest_mutation_fingerprint, last_rebind_request_fingerprint
 FROM model_runtime_registry
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND artifact_sha256 IN $artifact_sha256
 ORDER BY artifact_sha256 ASC;
 COMMIT TRANSACTION;
@@ -676,16 +697,21 @@ static PERSIST_BOOT_SET_PRECOMMIT_FAILURE_QUERY: std::sync::LazyLock<String> =
 
 const REBIND_SELECTION_QUERY: &str = r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $rows = (SELECT id, registry_row_id, lifecycle_state, runtime_role,
     selection_revision, current_selection_fingerprint,
     latest_mutation_fingerprint, last_rebind_request_fingerprint,
     record::id(selection_updated_event_id) AS selection_updated_event_id
 FROM model_runtime_registry
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND artifact_sha256 = $artifact_sha256
 LIMIT 2);
 LET $latest_receipt = IF array::len($rows) = 1 {
@@ -773,6 +799,11 @@ COMMIT TRANSACTION;
 
 const ACTIVE_SELECTION_READ_QUERY: &str = r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $rows = (SELECT purpose, runtime_role, artifact_sha256, lifecycle_state,
     selection_revision,
     record::id(selection_created_event_id) AS selection_created_event_id,
@@ -780,11 +811,11 @@ LET $rows = (SELECT purpose, runtime_role, artifact_sha256, lifecycle_state,
     selection_created_at_utc, selection_updated_at_utc,
     latest_mutation_fingerprint, last_request_fingerprint
 FROM model_runtime_active_selection
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
 ORDER BY purpose ASC
 LIMIT 3);
 IF array::len($rows) > 2 {
@@ -819,13 +850,14 @@ FOR $row IN $rows {
        AND access_space_id = $scope.access_space_id
        AND workspace_id = record::id($scope.workspace_id)
      LIMIT 2);
+    LET $row_artifact_sha256 = $row.artifact_sha256;
     LET $selected = (SELECT runtime_role, lifecycle_state FROM model_runtime_registry
-     WHERE owner_account_id = $scope.owner_account_id
-       AND actor_principal_id = $scope.actor_principal_id
-       AND authenticated_session_id = $scope.authenticated_session_id
-       AND access_space_id = $scope.access_space_id
-       AND workspace_id = $scope.workspace_id
-       AND artifact_sha256 = $row.artifact_sha256
+     WHERE owner_account_id = $scope_owner_account_id
+       AND actor_principal_id = $scope_actor_principal_id
+       AND authenticated_session_id = $scope_authenticated_session_id
+       AND access_space_id = $scope_access_space_id
+       AND workspace_id = $scope_workspace_id
+       AND artifact_sha256 = $row_artifact_sha256
      LIMIT 2);
     IF array::len($receipt) != 1 OR array::len($created_receipt) != 1
        OR array::len($selected) != 1
@@ -846,34 +878,40 @@ COMMIT TRANSACTION;
 /// the chosen model does not replace the choice. The row of the choice stays stored, so later logins still find it.
 const PRIOR_ACTIVE_SELECTION_QUERY: &str = r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $own = (SELECT id FROM model_runtime_active_selection
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND purpose = $purpose
 LIMIT 1);
 LET $prior = (SELECT id, selection_id, artifact_sha256, selection_updated_at_utc
 FROM model_runtime_active_selection
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id != $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id != $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND purpose = $purpose
   AND runtime_role = $runtime_role
   AND lifecycle_state = 'active'
   AND selection_revision > 1
 ORDER BY selection_updated_at_utc DESC, id DESC
 LIMIT 1);
+LET $prior_artifact_sha256 = $prior[0].artifact_sha256;
 LET $registered = (SELECT id FROM model_runtime_registry
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
-  AND artifact_sha256 = $prior[0].artifact_sha256
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
+  AND artifact_sha256 = $prior_artifact_sha256
   AND runtime_role = $runtime_role
   AND lifecycle_state = 'active'
 LIMIT 2);
@@ -886,34 +924,42 @@ COMMIT TRANSACTION;
 const ENSURE_ACTIVE_DEFAULTS_QUERY: &str = r#"
 BEGIN TRANSACTION;
 FOR $item IN $rows {
+    LET $item_owner_account_id = $item.content.owner_account_id;
+    LET $item_actor_principal_id = $item.content.actor_principal_id;
+    LET $item_authenticated_session_id = $item.content.authenticated_session_id;
+    LET $item_access_space_id = $item.content.access_space_id;
+    LET $item_workspace_id = $item.content.workspace_id;
+    LET $item_artifact_sha256 = $item.content.artifact_sha256;
+    LET $item_purpose = $item.content.purpose;
     LET $candidate = (SELECT runtime_role, lifecycle_state FROM model_runtime_registry
-     WHERE owner_account_id = $item.content.owner_account_id
-       AND actor_principal_id = $item.content.actor_principal_id
-       AND authenticated_session_id = $item.content.authenticated_session_id
-       AND access_space_id = $item.content.access_space_id
-       AND workspace_id = $item.content.workspace_id
-       AND artifact_sha256 = $item.content.artifact_sha256
+     WHERE owner_account_id = $item_owner_account_id
+       AND actor_principal_id = $item_actor_principal_id
+       AND authenticated_session_id = $item_authenticated_session_id
+       AND access_space_id = $item_access_space_id
+       AND workspace_id = $item_workspace_id
+       AND artifact_sha256 = $item_artifact_sha256
      LIMIT 2);
     LET $existing = (SELECT id, purpose, artifact_sha256, runtime_role,
         lifecycle_state, selection_revision, latest_mutation_fingerprint,
         record::id(selection_created_event_id) AS selection_created_event_id,
         record::id(selection_updated_event_id) AS selection_updated_event_id
      FROM model_runtime_active_selection
-     WHERE owner_account_id = $item.content.owner_account_id
-       AND actor_principal_id = $item.content.actor_principal_id
-       AND authenticated_session_id = $item.content.authenticated_session_id
-       AND access_space_id = $item.content.access_space_id
-       AND workspace_id = $item.content.workspace_id
-       AND purpose = $item.content.purpose
+     WHERE owner_account_id = $item_owner_account_id
+       AND actor_principal_id = $item_actor_principal_id
+       AND authenticated_session_id = $item_authenticated_session_id
+       AND access_space_id = $item_access_space_id
+       AND workspace_id = $item_workspace_id
+       AND purpose = $item_purpose
      LIMIT 2);
     LET $selected = IF array::len($existing) = 1 {
+        LET $existing_artifact_sha256 = $existing[0].artifact_sha256;
         LET $hsk_rows = (SELECT runtime_role, lifecycle_state FROM model_runtime_registry
-         WHERE owner_account_id = $item.content.owner_account_id
-           AND actor_principal_id = $item.content.actor_principal_id
-           AND authenticated_session_id = $item.content.authenticated_session_id
-           AND access_space_id = $item.content.access_space_id
-           AND workspace_id = $item.content.workspace_id
-           AND artifact_sha256 = $existing[0].artifact_sha256
+         WHERE owner_account_id = $item_owner_account_id
+           AND actor_principal_id = $item_actor_principal_id
+           AND authenticated_session_id = $item_authenticated_session_id
+           AND access_space_id = $item_access_space_id
+           AND workspace_id = $item_workspace_id
+           AND artifact_sha256 = $existing_artifact_sha256
          LIMIT 2);
         $hsk_rows
     } ELSE { [] };
@@ -979,6 +1025,11 @@ FOR $item IN $rows {
         CREATE $item.record CONTENT $item.content;
     };
 };
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 RETURN SELECT purpose, runtime_role, artifact_sha256, lifecycle_state,
     selection_revision,
     record::id(selection_created_event_id) AS selection_created_event_id,
@@ -986,11 +1037,11 @@ RETURN SELECT purpose, runtime_role, artifact_sha256, lifecycle_state,
     selection_created_at_utc, selection_updated_at_utc,
     latest_mutation_fingerprint, last_request_fingerprint
 FROM model_runtime_active_selection
-WHERE owner_account_id = $scope.owner_account_id
-  AND actor_principal_id = $scope.actor_principal_id
-  AND authenticated_session_id = $scope.authenticated_session_id
-  AND access_space_id = $scope.access_space_id
-  AND workspace_id = $scope.workspace_id
+WHERE owner_account_id = $scope_owner_account_id
+  AND actor_principal_id = $scope_actor_principal_id
+  AND authenticated_session_id = $scope_authenticated_session_id
+  AND access_space_id = $scope_access_space_id
+  AND workspace_id = $scope_workspace_id
   AND purpose IN $purposes
 ORDER BY purpose ASC;
 COMMIT TRANSACTION;
@@ -1000,12 +1051,17 @@ macro_rules! select_active_model_query {
     ($audit_append:literal) => {
         concat!(r#"
 BEGIN TRANSACTION;
+LET $scope_owner_account_id = $scope.owner_account_id;
+LET $scope_actor_principal_id = $scope.actor_principal_id;
+LET $scope_authenticated_session_id = $scope.authenticated_session_id;
+LET $scope_access_space_id = $scope.access_space_id;
+LET $scope_workspace_id = $scope.workspace_id;
 LET $target = (SELECT runtime_role, lifecycle_state FROM model_runtime_registry
- WHERE owner_account_id = $scope.owner_account_id
-   AND actor_principal_id = $scope.actor_principal_id
-   AND authenticated_session_id = $scope.authenticated_session_id
-   AND access_space_id = $scope.access_space_id
-   AND workspace_id = $scope.workspace_id
+ WHERE owner_account_id = $scope_owner_account_id
+   AND actor_principal_id = $scope_actor_principal_id
+   AND authenticated_session_id = $scope_authenticated_session_id
+   AND access_space_id = $scope_access_space_id
+   AND workspace_id = $scope_workspace_id
    AND artifact_sha256 = $target_artifact_sha256
  LIMIT 2);
 LET $rows = (SELECT id, purpose, runtime_role, artifact_sha256,
@@ -1013,11 +1069,11 @@ LET $rows = (SELECT id, purpose, runtime_role, artifact_sha256,
     last_request_fingerprint,
     record::id(selection_updated_event_id) AS selection_updated_event_id
  FROM model_runtime_active_selection
- WHERE owner_account_id = $scope.owner_account_id
-   AND actor_principal_id = $scope.actor_principal_id
-   AND authenticated_session_id = $scope.authenticated_session_id
-   AND access_space_id = $scope.access_space_id
-   AND workspace_id = $scope.workspace_id
+ WHERE owner_account_id = $scope_owner_account_id
+   AND actor_principal_id = $scope_actor_principal_id
+   AND authenticated_session_id = $scope_authenticated_session_id
+   AND access_space_id = $scope_access_space_id
+   AND workspace_id = $scope_workspace_id
    AND purpose = $purpose
  LIMIT 2);
 LET $latest_receipt = IF array::len($rows) = 1 {
@@ -1450,7 +1506,7 @@ impl SurrealModelRegistryStore {
                                 scope: scope_bindings,
                                 artifact_sha256: hashes,
                             },
-                            2,
+                            7,
                         )
                         .await
                 })
@@ -1522,7 +1578,7 @@ impl SurrealModelRegistryStore {
                         .query_values_at::<PriorActiveSelection, _>(
                             PRIOR_ACTIVE_SELECTION_QUERY,
                             bindings,
-                            4,
+                            10,
                         )
                         .await
                 })
@@ -1633,7 +1689,7 @@ impl SurrealModelRegistryStore {
                                 scope: scope_bindings,
                                 purposes,
                             },
-                            2,
+                            7,
                         )
                         .await
                 })
@@ -1667,7 +1723,7 @@ impl SurrealModelRegistryStore {
                             ActiveReadBindings {
                                 scope: scope_bindings,
                             },
-                            4,
+                            9,
                         )
                         .await
                 })
@@ -1767,7 +1823,7 @@ impl SurrealModelRegistryStore {
                                 request_fingerprint,
                                 event: event_write,
                             },
-                            5,
+                            10,
                         )
                         .await
                 })
@@ -1880,7 +1936,7 @@ impl SurrealModelRegistryStore {
                                 request_fingerprint,
                                 event: event_write,
                             },
-                            4,
+                            9,
                         )
                         .await
                 })
@@ -2120,7 +2176,7 @@ impl SurrealModelRegistryStore {
                                 scope: scope_bindings,
                                 artifact_sha256: artifact_sha256_hex,
                             },
-                            7,
+                            12,
                         )
                         .await
                 })
@@ -2187,7 +2243,7 @@ impl SurrealModelRegistryStore {
                                 scope: scope_bindings,
                                 artifact_sha256,
                             },
-                            4,
+                            9,
                         )
                         .await
                 })
