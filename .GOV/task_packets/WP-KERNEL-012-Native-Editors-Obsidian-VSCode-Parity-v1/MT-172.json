@@ -45703,5 +45703,31 @@
     "gui": "Three native GUI tests are lost with the menu entry, setting and palette command they tested, already absent at 34fb6f34; the files are not owned by MT-172. Open condition, owner UNASSIGNED.",
     "gui_tests_expected_red": "test_swarm_lane_diagnostics_argus.rs and test_wp1_console_stream_pane_argus.rs:74 click MODELS, a label the native source no longer has; outside MT-172's lists; belongs to the row 11 condition.",
     "manual": "user_manual/seed.rs 6458-6480, 8971-8973 and 3769 describe controls that no longer exist. MT-172 owns the file; corrected in one manual patch together with the test_names lists."
+  },
+  "host_lead_20261223_mapping_part_2_checked": {
+    "recorded_at_utc": "2026-12-23T02:26:15.963662+00:00",
+    "refines": "host_lead_20261223_mapping_part_2_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "result": "ACCEPT WITH CONDITIONS; nothing further shown to BLOCK.",
+    "read": "All 77 COVERED rows; bodies compared only where marked, the rest judged by row text and plan.",
+    "corrected": "ac9_outbox_projection_and_pointer_tamper_fail_eventledger_replay is LOST in part (error, durability): no planned test changes a stored outbox row. Added to patch 61.",
+    "also_added_to_61": [
+      "empty list of active selections under each foreign scope, with a stored selection as control",
+      "a changed run attachment on the navigation read"
+    ],
+    "limits": [
+      "the read does not compare lease and fence in the ledger receipt payload of the routing outbox; only the store owner could change it and no other command would run",
+      "small limits by row text as in the review: concurrent read and write, recorder down on resend, others"
+    ],
+    "open_conditions": [
+      "Recovery reads do not notice a changed run attachment, and navigation reads not every lane field; only the store owner can cause it. Owner UNASSIGNED."
+    ]
+  },
+  "host_lead_20261223_two_rule_decisions": {
+    "recorded_at_utc": "2026-12-23T02:26:15.963662+00:00",
+    "basis": "operator_delegation_20261221; findings of af19d44964f4edc04",
+    "boot_recovery_scope": "Decided: boot recovery stays within the exact five-field scope. It came with 035ea8f6 without a stated reason; it is stricter than the older rule across accounts and breaks no protection. The comment in resource_scope.rs that says it spans every account is wrong.",
+    "reaped_session": "Decided for MT-172: the reaper ends the session; the stored lane is ended only under the Create grant of its own launch, as the restart rules already say. The older rule, in which the reaper stored Cancelled itself, does not return.",
+    "reaped_session_open": "When that login has expired, nobody can finish the stored lane. Open condition: who may end the lane of another login; owner UNASSIGNED."
   }
 }
