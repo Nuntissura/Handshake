@@ -51383,5 +51383,102 @@
       "added_to_127-v2": "a repeated launch may take up a watcher whose kill failed and that never became ready, and answers with a successful receipt; reattach_durable_launch has to check that the watcher is ready",
       "limit": "the wait after a kill blocks a runtime thread for at most 5 seconds"
     }
+  },
+  "host_lead_20261223_loss_own_data_after_new_login": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "found_by": "a7712e22ec5e7484e, part D; the host lead read the queries, nothing was run",
+    "status": "BLOCKS; design 140 first, by a3a61f433a76b1283, no code before the host lead decides",
+    "cause": "at 98efa4d0 the five scope fields came from a file that was kept across restarts (app/src-tauri/src/product_local_scope.rs). Today authenticated_session_id is the real login, which ends after 12 hours or at a logout. Exact comparisons with it now hide the own stored data of the person.",
+    "found": [
+      "Loom search (storage/surreal/loom_search.rs, SEARCH_ROWS_QUERY and SEARCH_EDGES_QUERY, 34fb6f34): after a new login no earlier block is found and the answer is an empty success; rich documents are never found because their rows lack the scope fields; an older block is not indexed again after an edit",
+      "the chosen default model (storage/surreal/model_registry.rs) has the login in its key and is replaced by the first candidate after a new login",
+      "restart recovery (process_ledger/restart_resume.rs) looks only for work of the present login; lane diagnostics, lane navigation and routing executions have the same tie"
+    ],
+    "rule": "the login belongs into a receipt as the writer, not into the condition for reading the own stored data. Account, access space, workspace and the rights of today stay in every condition. Consent, leases, claims, open approvals and everything that acts for a login stay bound to it.",
+    "not_decided": "what a later login may finish or end for an earlier one is part of the open question to the Operator on half-finished runs; the design describes it without code",
+    "path_note": "loom_search.rs, knowledge.rs and model_registry.rs are given to MT-173 by the source map, but the search queries came with 34fb6f34 and no contract of another MT names the fault"
+  },
+  "host_lead_20261223_gap_read_a": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "by": "a3a61f433a76b1283",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-a.tsv",
+    "sha256": "a042526353b98a181ae8163fe5d8f9cb443925ca9c1da2fee820d8658bd6b08a",
+    "rows": 312,
+    "patch_134": "abdb3223ddf00424f, coordinator.rs and events.rs: a refused start without a recorded START is torn down before the check for START; every sink gets an event even when one fails; the STOP of an expired lease names its trigger and the respawn limit again; the stop reason of a start whose own event was refused is true; an orphan that somebody else finished meanwhile is no error",
+    "patch_135": "aae5c5a0251ecda21, model_lane.rs: the cause of a store fault in the diagnostics is logged; a handoff to an ended lane is stored again unless the database refuses it; one message without a stored artifact does not stop the whole recovery",
+    "protection": "a consent for one run that ends more than 12 hours ahead is refused (69a); 98efa4d0 had no limit; for the final validator by name",
+    "settled": "context rows without final event data can only come from stores of 98efa4d0, which this version does not open (known limit)"
+  },
+  "host_lead_20261223_desktop_app_signature": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "found_by": "a3a61f433a76b1283, read again by the host lead",
+    "what": "34fb6f34 changed the callback of FlightRecorderSwarmSink to one that returns a Result; app/src-tauri/src/commands/swarm_runtime.rs still passes one without a result, so by reading the old desktop app does not compile. A consumed source check of this MT (proof/consumed_source_checks/38) runs a test in that app.",
+    "status": "OPEN; first a check-only build, prepared by a668e1b86ce6575e9 and released separately"
+  },
+  "host_lead_20261223_gap_read_c": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "by": "a37e1919321a7c901",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/gap-read-c.tsv",
+    "sha256": "2fee13c2fced8fd09be86d0ce3f8cc8096087c910914402d0de77a821b04e11d",
+    "rows": 640,
+    "patch_136": "af7b957f013b5deab: in api/jobs.rs, knowledge_documents.rs, knowledge_code_nav.rs, model_access.rs and palmistry.rs a store fault is 500 with a log line and bad input after a valid login is 400 with its reason again; a refused right stays the constant 403",
+    "patch_137": "aae5c5a0251ecda21: the routes /diagnostics, /diagnostics/problems and /diagnostics/:id answer 403 to everyone since 34fb6f34; a signed-in person reads and writes the own ones again, foreign ones stay hidden",
+    "patch_138": "abdb3223ddf00424f: the lost input and error texts of about 25 Loom entries and the native ways into the manual come back in user_manual/registry.rs; title hits come before section hits in the search; GenieX rows are not ready while the profiles cannot be read",
+    "open": "a local model without an engine profile was launched at 98efa4d0 and is refused since 3fca9514; a37e1919321a7c901 looks for a contract that demands the profile",
+    "item_13": "no loss: the check of provider_ref stood at 98efa4d0 and its purpose is named (MT-014 AC-3)"
+  },
+  "host_lead_20261223_loss_claim_after_a_crash": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "found_by": "a6b0cac3c7533c6be, read again by the host lead",
+    "status": "BLOCKS, patch_139 by a672583dc5aa3fd19",
+    "what": "a crash during the recovery of a session leaves a claim that counts for 30 seconds; a start within that time fails as a whole and the workspace is not served. At 98efa4d0 claim and work were one transaction. The change came with 4ed7b60a.",
+    "path_exception": {
+      "authority": "packet.json#/operator_delegation_20261221",
+      "path": "src/backend/handshake_core/src/session_checkpoint/idempotency.rs",
+      "limit": "only the take-over of a claim of an earlier program start, the release of a dropped claim, and tests of these",
+      "shown_to": "final validator and Operator list"
+    }
+  },
+  "host_lead_20261223_member_administrator_confirmation": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "found_by": "a672583dc5aa3fd19",
+    "status": "open whole-WP condition, not repaired in 132",
+    "what": "an owner who logs out between the first workspace and the confirmation as administrator of members can never confirm, and so never enrol members; the same after the deletion of the first workspace. The code is newer than 98efa4d0 (fb5624af), so nothing is lost; the file local_accounts.rs is outside the paths and the repair would change what proves an administrator.",
+    "proposal": "a live login of the same person with the password as today, and the unchanged original of the origin"
+  },
+  "host_lead_20261223_patch_128_received": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "7d9534376048f52c552691ed5ab9fed3ce2cba0fabc0c63c8ba5751effa57ac4",
+    "checked_by_host_lead": "the whole stack applies with 128, 119, 115b-v2 and 116-v2, tree 15a7a233b365f33e20aa18d456df10493dcb5806",
+    "reviewers": "a2539380c15b9591e and a6b0cac3c7533c6be",
+    "block_rule": "accepted: an event for exactly the authorized block belongs to the login of the request; it is written only after the storage call accepted block and workspace, and it is read only by the own logins with a right on that workspace",
+    "patch_128b": "events that are recorded after or outside the login of the request get their owner too: removal of a pin, granted decisions of a signed-in person, the three stage events, the two export events. The audit row of a deleted workspace stays hidden, because nobody can read that workspace any more.",
+    "path_exception": {
+      "authority": "packet.json#/operator_delegation_20261221",
+      "paths": [
+        "src/backend/handshake_core/src/api/loom.rs",
+        "src/backend/handshake_core/src/api/stage.rs",
+        "src/backend/handshake_core/src/api/memory.rs",
+        "src/backend/handshake_core/src/bundles/exporter.rs"
+      ],
+      "limit": "only the recording of these events under the login of the request; no change of rights, routes or answers",
+      "shown_to": "final validator and Operator list"
+    },
+    "refused_loom_events": "each of the seven is compared with 98efa4d0 and with the branch before 34fb6f34; those that were stored then are repaired in 128b, the others become an open condition"
+  },
+  "host_lead_20261223_reviews_twenty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T05:58:25.553778+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "119": "GO",
+      "129": "GO, complete",
+      "131": "GO, complete",
+      "112a-v2 and 112b": "GO, reads only the difference to the new versions"
+    },
+    "a2539380c15b9591e": {
+      "115b-v2": "GO; af19d44964f4edc04 open"
+    },
+    "limit": "an unknown actor kind was a 400 at 98efa4d0 and is accepted; decided in host_lead_20261223_decisions_115"
   }
 }
