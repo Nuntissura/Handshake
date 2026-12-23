@@ -11887,6 +11887,7 @@ enum LaneEnd {
     Completed,
     Failed,
     Cancelled,
+    /// Nothing writes this end yet, and the database does not know it before MT-172 part A1.
     Crashed,
 }
 
@@ -11934,7 +11935,7 @@ impl LaneEnd {
 }
 
 /// An ended lane as it is stored, with the id and the payload of its ledger event. The database compares the payload
-/// as a whole, so every end is built here.
+/// as a whole, so every ordinary end is built here.
 struct EndedLane {
     stored: SurrealStoredModelLane,
     event_id: String,
@@ -12026,7 +12027,8 @@ fn choose_cleanup<'a>(
             if receipt.process_uuid != process_uuid {
                 return Keep("row_damaged");
             }
-            if receipt.lane_id.is_none() {
+            // A receipt without a lane beside a stored lane contradicts itself. The check below keeps it.
+            if receipt.lane_id.is_none() && lane.is_none() {
                 return EventsOnly { end };
             }
             Some((receipt, end))
@@ -22194,9 +22196,10 @@ mod lane_end_tests {
         }
     }
 
-    /// The expected record and payload are written out here, because the database compares them as a whole.
+    /// The expected record and payload are written out here. This test asks no database: whether the database takes
+    /// an end is shown by the tests that store one, and it does not take that of a crash before part A1.
     #[test]
-    fn every_end_of_a_lane_has_the_record_and_payload_that_the_database_demands() {
+    fn every_end_of_a_lane_has_the_record_and_payload_written_out_here() {
         for (cloud, anchor) in [(false, None), (true, Some("anchor".to_owned()))] {
             let existing = open_lane(cloud, Uuid::now_v7());
             let id = existing.lane_id.clone();
@@ -22279,6 +22282,7 @@ mod lane_end_tests {
         let lane = open_lane(false, process);
         let lost = receipt(None, process, "Failed");
         assert_eq!(choose_cleanup(process, None, Some((&lost, false))), EventsOnly { end: LaneEnd::Failed });
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&lost, false))), Keep("row_damaged"));
         let named = receipt(Some(&lane), process, "Failed");
         assert_eq!(choose_cleanup(process, None, Some((&named, false))), Keep("lane_missing"));
         assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&named, true))), Keep("revocation_receipt"));

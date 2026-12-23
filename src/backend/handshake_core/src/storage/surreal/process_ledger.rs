@@ -338,6 +338,70 @@ impl SurrealModelLaneStaleSessionSource {
         Ok(candidates)
     }
 
+    /// The other runtime instances of this host that own process rows, open or ended, at most [`OWNERS_PER_PASS`] at
+    /// a time, the newest first: the ids begin with the time of their start. `before` is the `next` of the page before.
+    /// An instance that is named by more than one descriptor is left out, because its lease proves nothing. This
+    /// only reads: it looks at no lease and says nothing about an end. The same `before` gives the same group again,
+    /// which a caller needs, because an owner counts as dead only after two looks.
+    #[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which calls this, comes with part A2b.
+    pub(crate) async fn other_owners_of_this_host(
+        &self,
+        before: Option<Uuid>,
+    ) -> Result<RuntimeOwnerPage, ProcessLedgerError> {
+        self.owner_page(before, OWNERS_PER_PASS).await
+    }
+
+    async fn owner_page(
+        &self,
+        before: Option<Uuid>,
+        limit: usize,
+    ) -> Result<RuntimeOwnerPage, ProcessLedgerError> {
+        refuse_signed_in_reader("the walk over runtime owners")?;
+        let bindings = OwnerPageBindings {
+            before: before.unwrap_or(Uuid::max()),
+            own_instance_id: self.runtime_instance.instance_id,
+            // One more than a page, to see whether another page follows.
+            row_limit: i64::try_from(limit + 1)
+                .map_err(|_| ProcessLedgerError::InvalidConfig("owner page is too large".to_owned()))?,
+        };
+        let mut rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<OwnerDescriptorRow, _>(OWNER_DESCRIPTORS_BEFORE, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        let mut next = None;
+        if rows.len() > limit {
+            // The last instance may have more descriptors than were read, so the next page starts with it. An instance
+            // that fills a whole page has too many of them and is passed over.
+            let cut = rows[limit].owner_runtime_instance_id;
+            if rows[0].owner_runtime_instance_id != cut {
+                rows.retain(|row| row.owner_runtime_instance_id != cut);
+            }
+            next = rows.last().map(|row| row.owner_runtime_instance_id);
+        }
+        let mut owners = Vec::new();
+        for descriptors in rows.chunk_by(|a, b| a.owner_runtime_instance_id == b.owner_runtime_instance_id) {
+            let [descriptor] = descriptors else {
+                tracing::warn!(
+                    target: "handshake::process_ledger::reclaim",
+                    runtime_instance_id = %descriptors[0].owner_runtime_instance_id,
+                    descriptors = descriptors.len(),
+                    "a runtime instance is named by more than one lease and is left out"
+                );
+                continue;
+            };
+            // Another host, an older kind of lease or an incomplete row: nothing here could look at that lease.
+            owners.extend(descriptor.lease_on(&self.runtime_instance.host_scope_id));
+        }
+        Ok(RuntimeOwnerPage { owners, next })
+    }
+
     /// The descriptors of all open rows by runtime instance. An instance that is named
     /// by more than one descriptor proves nothing about its death.
     async fn open_owner_descriptors(
@@ -593,6 +657,119 @@ impl SurrealProcessLedgerStore {
 
     pub fn storage(&self) -> &SurrealStorage {
         &self.storage
+    }
+
+    /// What the process rows say about the lane `lane_id` of `scope`, for the clean-up after a crash. The inner `Err`
+    /// holds the word for the log.
+    ///
+    /// It reads as the program and not as a login, so its caller must check first who may know the answer, and of the
+    /// other rows it tells only whether one is open. It writes nothing. Its reads do not share one snapshot, so a
+    /// caller that acts on the answer compares it again in the transaction that writes.
+    #[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which calls this, comes with part A2b.
+    pub(crate) async fn lane_process_state(
+        &self,
+        scope: &ReclaimResourceScope,
+        lane_id: &str,
+    ) -> Result<Result<LaneProcessState, &'static str>, ProcessLedgerError> {
+        refuse_signed_in_reader("the supervision read of a lane")?;
+        validate_inspection_scope(scope)?;
+        let bindings = LaneRecordBindings {
+            lane_id: lane_id.to_owned(),
+            owner_account_id: scope.account_uuid.to_string(),
+            actor_principal_id: scope.actor_uuid.to_string(),
+            authenticated_session_id: scope.session_uuid.to_string(),
+            access_space_id: scope.access_space_uuid.to_string(),
+            workspace_id: scope.workspace_id.clone(),
+        };
+        let lanes = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<LaneRecordRow, _>(LANE_RECORD_FOR_SUPERVISION, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        let lane = match lanes.as_slice() {
+            [] => return Ok(Err("lane_missing")),
+            [lane] => lane,
+            _ => return Ok(Err("row_damaged")),
+        };
+        let (process_uuid, instance) = match lane_process_reference(&lane.record_json) {
+            Ok(reference) => reference,
+            Err(word) => return Ok(Err(word)),
+        };
+        let bindings = InspectionProcessBindings::new(
+            scope,
+            process_uuid,
+            RecordId::new(PROCESS_LEDGER_TABLE_NAME, process_uuid.to_string()),
+        );
+        let rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<InspectionLifecycleRow, _>(INSPECT_EXACT_PROCESS_ROWS, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        let row = match rows.as_slice() {
+            [] => return Ok(Err("process_row_missing")),
+            [row] => row,
+            _ => return Ok(Err("row_damaged")),
+        };
+        let Ok(owner) = inspection_runtime_owner(row) else {
+            return Ok(Err("row_damaged"));
+        };
+        let sibling_open = match &owner {
+            Some(owner) => self.sibling_is_open(owner, process_uuid, instance).await?,
+            // Without an owner nobody can ask for the other rows of the same program.
+            None => true,
+        };
+        Ok(Ok(LaneProcessState {
+            process_uuid,
+            started_at: row.started_at,
+            stopped_at: row.stopped_at,
+            stop_reason: row.stop_reason.clone(),
+            exit_code: row.exit_code,
+            owner,
+            sibling_open,
+        }))
+    }
+
+    /// Whether another process of the same session, started by the same program, has no proven end. A crash watcher
+    /// does not count: it does no work for a lane, and it outlives the program on purpose.
+    async fn sibling_is_open(
+        &self,
+        owner: &ProcessRuntimeOwner,
+        process_uuid: Uuid,
+        instance: String,
+    ) -> Result<bool, ProcessLedgerError> {
+        let bindings = SiblingBindings {
+            runtime_instance_id: owner.runtime_instance_id,
+            host_scope_id: owner.host_scope_id.clone(),
+            process_uuid,
+            instance,
+            watcher_adapters: CRASH_WATCHER_ADAPTERS.map(str::to_owned).to_vec(),
+        };
+        let siblings = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<SiblingStopRow, _>(SIBLING_STOPS, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        Ok(siblings.iter().any(|row| {
+            stop_proves_process_end(row.started_at, row.stopped_at, row.exit_code, row.stop_reason.as_deref()).is_err()
+        }))
     }
 
     pub async fn inspect_ownership_by_process_uuid(
@@ -1449,7 +1626,9 @@ const STOP_REASONS_WITHOUT_AN_END: [&str; 2] =
 /// decides and not `reclaim_state`, because a STOP written by the holder of a claim leaves that field set.
 ///
 /// An exit code counts as a proof although it is not always the real one: every writer that gives a code writes after
-/// a proven end. The reclaim pass writes `reclaim` with an invented -1, but only after a confirmed kill.
+/// a proven end. The reclaim pass writes `reclaim` with an invented -1, but only after a confirmed kill. The swarm
+/// coordinator stores codes that it did not measure, that of its caller or -1 for an orphan, but only after the
+/// teardown succeeded. `every_place_that_ends_a_process_row_is_known` lists the writers.
 #[allow(dead_code)] // MT-172 part A0: the clean-up after a crash, which calls this, comes with part A2.
 pub(crate) fn stop_proves_process_end(
     started_at: DateTime<Utc>,
@@ -1475,6 +1654,66 @@ pub(crate) fn stop_proves_process_end(
         return Err("stop_reason_unknown");
     }
     Ok(())
+}
+
+/// The adapter names of the crash watcher. The launch stores the first, and the adoption demands the second.
+const CRASH_WATCHER_ADAPTERS: [&str; 2] =
+    [crate::sandbox::palmistry_watcher::PALMISTRY_WATCHER_ADAPTER_ID, "palmistry-watcher"];
+
+/// How many runtime owners [`SurrealModelLaneStaleSessionSource::other_owners_of_this_host`] returns at most.
+const OWNERS_PER_PASS: usize = 64;
+
+/// The stored process of a lane. See [`SurrealProcessLedgerStore::lane_process_state`].
+#[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which reads this, comes with part A2b.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LaneProcessState {
+    /// The process that the lane names now. After a restart this is the newer one.
+    pub(crate) process_uuid: Uuid,
+    pub(crate) started_at: DateTime<Utc>,
+    pub(crate) stopped_at: Option<DateTime<Utc>>,
+    pub(crate) stop_reason: Option<String>,
+    pub(crate) exit_code: Option<i64>,
+    pub(crate) owner: Option<ProcessRuntimeOwner>,
+    /// Also `true` when the row has no owner, because then nobody can ask.
+    pub(crate) sibling_open: bool,
+}
+
+/// One page of runtime owners.
+#[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which reads this, comes with part A2b.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RuntimeOwnerPage {
+    pub(crate) owners: Vec<ProcessRuntimeOwner>,
+    /// Where the next page starts. `None` after the last one.
+    pub(crate) next: Option<Uuid>,
+}
+
+/// These reads need the rights of the program. A login would get no rows and no error, and an empty answer would look
+/// like "nothing is open".
+fn refuse_signed_in_reader(what: &str) -> Result<(), ProcessLedgerError> {
+    if super::current_record_user_scope().is_some() {
+        return Err(ProcessLedgerError::InvalidConfig(format!("{what} must not run inside a login")));
+    }
+    Ok(())
+}
+
+/// The process and the session instance that a stored lane names.
+fn lane_process_reference(record_json: &str) -> Result<(Uuid, String), &'static str> {
+    let record: Value = serde_json::from_str(record_json).map_err(|_| "row_damaged")?;
+    let process = match record.get("process_ownership_ref") {
+        None | Some(Value::Null) => return Err("no_process"),
+        Some(process) => process
+            .as_str()
+            .and_then(|process| process.strip_prefix("process-ledger://"))
+            .and_then(|process| Uuid::parse_str(process).ok())
+            .ok_or("row_damaged")?,
+    };
+    let instance = record
+        .get("model_session_id")
+        .and_then(Value::as_str)
+        .and_then(|session| session.strip_prefix("swarm-session:"))
+        .filter(|instance| !instance.is_empty())
+        .ok_or("row_damaged")?;
+    Ok((process, instance.to_owned()))
 }
 
 /// The STOP of a row that ended together with its runtime: nothing is killed, no exit
@@ -1763,6 +2002,76 @@ impl InspectionProcessBindings {
             access_space_id: scope.access_space_uuid.to_string(),
             workspace_id: scope.workspace_id.clone(),
         }
+    }
+}
+
+#[derive(Debug, SurrealValue)]
+struct LaneRecordBindings {
+    lane_id: String,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
+#[derive(Debug, SurrealValue)]
+struct LaneRecordRow {
+    record_json: String,
+}
+
+#[derive(Debug, SurrealValue)]
+struct SiblingBindings {
+    runtime_instance_id: Uuid,
+    host_scope_id: String,
+    process_uuid: Uuid,
+    instance: String,
+    watcher_adapters: Vec<String>,
+}
+
+#[derive(Debug, SurrealValue)]
+struct SiblingStopRow {
+    started_at: DateTime<Utc>,
+    stopped_at: Option<DateTime<Utc>>,
+    exit_code: Option<i64>,
+    stop_reason: Option<String>,
+}
+
+#[derive(Debug, SurrealValue)]
+struct OwnerPageBindings {
+    before: Uuid,
+    own_instance_id: Uuid,
+    row_limit: i64,
+}
+
+#[derive(Debug, SurrealValue)]
+struct OwnerDescriptorRow {
+    owner_runtime_instance_id: Uuid,
+    owner_host_scope_id: Option<String>,
+    owner_lease_schema_id: Option<String>,
+    owner_lease_protocol: Option<String>,
+    owner_lease_address: Option<String>,
+    owner_lease_port: Option<i64>,
+}
+
+impl OwnerDescriptorRow {
+    /// The descriptor, when it is complete and names a loopback lease on the host `host_scope_id`.
+    fn lease_on(&self, host_scope_id: &str) -> Option<ProcessRuntimeOwner> {
+        let owner = ProcessRuntimeOwner {
+            runtime_instance_id: self.owner_runtime_instance_id,
+            host_scope_id: self.owner_host_scope_id.clone()?,
+            lease_schema_id: self.owner_lease_schema_id.clone()?,
+            lease_protocol: self.owner_lease_protocol.clone()?,
+            lease_address: self.owner_lease_address.clone()?,
+            lease_port: self
+                .owner_lease_port
+                .and_then(|port| u16::try_from(port).ok())
+                .filter(|port| *port != 0)?,
+        };
+        (owner.host_scope_id == host_scope_id
+            && owner.lease_schema_id == EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID
+            && owner.lease_protocol == EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL)
+            .then_some(owner)
     }
 }
 
@@ -3753,6 +4062,45 @@ WHERE stopped_at = NONE AND stop_reason = NONE AND sandbox_adapter_id = NONE
 ORDER BY started_at, process_uuid;
 "#;
 
+/// The lane a supervision read asks for. The five ids and the kind belong to the key of the record.
+const LANE_RECORD_FOR_SUPERVISION: &str = r#"
+SELECT record_json FROM model_lane_authority
+WHERE record_kind = 'lane' AND aggregate_id = $lane_id
+    AND owner_account_id = $owner_account_id
+    AND actor_principal_id = $actor_principal_id
+    AND authenticated_session_id = $authenticated_session_id
+    AND access_space_id = $access_space_id
+    AND workspace_id = $workspace_id
+LIMIT 2;
+"#;
+
+/// The stored ends of the other processes that the same program started for the same session.
+const SIBLING_STOPS: &str = r#"
+SELECT started_at, stopped_at, exit_code, stop_reason FROM kernel_process_lifecycle
+WHERE owner_runtime_instance_id = $runtime_instance_id
+    AND owner_host_scope_id = $host_scope_id
+    AND process_uuid != $process_uuid
+    AND sandbox_adapter_id NOT IN $watcher_adapters
+    AND (metadata.instance_id = $instance
+        OR metadata.session_id = $instance
+        OR parent_process_id = $process_uuid);
+"#;
+
+/// Every descriptor of the runtime instances before `$before`, of all hosts, so that two descriptors of one instance are
+/// seen together.
+const OWNER_DESCRIPTORS_BEFORE: &str = r#"
+SELECT owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
+    owner_lease_protocol, owner_lease_address, owner_lease_port
+FROM kernel_process_lifecycle
+WHERE owner_runtime_instance_id != NONE
+    AND owner_runtime_instance_id < $before
+    AND owner_runtime_instance_id != $own_instance_id
+GROUP BY owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
+    owner_lease_protocol, owner_lease_address, owner_lease_port
+ORDER BY owner_runtime_instance_id DESC
+LIMIT $row_limit;
+"#;
+
 const STALE_LIFECYCLE_ROWS: &str = r#"
 SELECT process_uuid, parent_session_id, owner_runtime_instance_id,
     owner_host_scope_id, owner_account_id, actor_principal_id,
@@ -5081,6 +5429,221 @@ mod tests {
         assert_eq!(stop_proves_process_end(start, Some(start), Some(0), Some("exit")), Ok(()));
         let earlier = Some(start - chrono::Duration::seconds(1));
         assert_eq!(stop_proves_process_end(start, earlier, Some(0), Some("exit")), Err("stop_before_start"));
+    }
+
+    /// The product source of the crate by path under `src`, without test modules, comment lines and white space.
+    fn product_source() -> BTreeMap<String, String> {
+        fn collect(root: &std::path::Path, dir: &std::path::Path, out: &mut BTreeMap<String, String>) {
+            for entry in std::fs::read_dir(dir).expect("read a source directory") {
+                let path = entry.expect("read a directory entry").path();
+                let name = path.file_name().expect("a file name").to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if name != "tests" && name != "test_harness" {
+                        collect(root, &path, out);
+                    }
+                } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
+                    let source = std::fs::read_to_string(&path).expect("read a source file");
+                    let relative = path.strip_prefix(root).expect("under src").to_string_lossy().replace('\\', "/");
+                    out.insert(relative, without_tests(&source));
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = BTreeMap::new();
+        collect(&root, &root, &mut files);
+        assert!(files.len() > 100, "the scan must reach the whole crate, found {} files", files.len());
+        files
+    }
+
+    fn without_tests(source: &str) -> String {
+        let lines = source.lines().collect::<Vec<_>>();
+        let mut kept = String::new();
+        let mut at = 0;
+        while at < lines.len() {
+            if lines[at].starts_with("#[cfg(test)]") || lines[at].starts_with("#[cfg(all(test") {
+                let item = at + lines[at..].iter().take_while(|line| line.starts_with("#[")).count();
+                let is_module = lines.get(item).is_some_and(|line| {
+                    let line = line.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+                    line.starts_with("mod ") && line.ends_with('{')
+                });
+                if is_module {
+                    let length = lines[item..].iter().position(|line| *line == "}").expect("the end of a test module");
+                    at = item + length + 1;
+                    continue;
+                }
+            }
+            if !lines[at].trim_start().starts_with("//") {
+                kept.extend(lines[at].split_whitespace());
+            }
+            at += 1;
+        }
+        kept
+    }
+
+    fn calls(source: &str, pattern: &str) -> usize {
+        source.matches(pattern).count() - source.matches(&format!("fn{pattern}")).count()
+    }
+
+    /// `stop_proves_process_end` takes an exit code for a proven end, so whoever stores one must write after the end.
+    /// This test cannot see whether a place does that. It fails when a place is added or removed, so that somebody
+    /// looks. A wrapper with a name of its own is seen only at the call inside it.
+    #[test]
+    fn every_place_that_ends_a_process_row_is_known() {
+        const PATTERNS: [&str; 11] = [
+            "ProcessStop::from_start(", "ProcessStop{process_uuid", ".reclaim_stop(", ".stop_with_durable_ack(",
+            ".stop_with_metadata_and_durable_ack(", "lifecycle.stop(", ".record_stop(", "record_stop_once(",
+            "record_foreground_stop(", "wait_stop_durability_blocking(", "persist_session_stop(",
+        ];
+        // File, calls by pattern, and why the end is proven there.
+        let known: [(&str, &[(&str, usize)], &str); 12] = [
+            ("api/palmistry.rs", &[(".stop_with_durable_ack(", 2)], "after the wait for the watcher or its proven kill"),
+            ("backend_runtime/genie_x.rs", &[(".stop_with_durable_ack(", 1)], "no exit code; after the unload"),
+            ("distillation/peft_pipeline.rs", &[("ProcessStop::from_start(", 1), (".record_stop(", 1)],
+                "after the wait for the output of the child"),
+            ("llm/embedded_ledger.rs", &[(".stop_with_durable_ack(", 1), ("lifecycle.stop(", 1)],
+                "after the unload of a model that has no process of its own"),
+            ("model_runtime/cloud/official_cli_bridge.rs",
+                &[(".stop_with_durable_ack(", 1), (".record_stop(", 8), ("record_foreground_stop(", 2),
+                    ("wait_stop_durability_blocking(", 2)],
+                "after the process tree was ended and waited for"),
+            ("process_ledger/reclaim.rs", &[("ProcessStop{process_uuid", 2), (".reclaim_stop(", 3)],
+                "-1 after a confirmed kill"),
+            ("process_ledger/restart_resume.rs", &[(".reclaim_stop(", 1)], "-1 after a confirmed kill"),
+            ("process_ledger/writer.rs",
+                &[("ProcessStop::from_start(", 3), (".stop_with_metadata_and_durable_ack(", 1)],
+                "passes on the code of its caller; a dropped holder gives none"),
+            ("sandbox/ledger_decorator.rs", &[("ProcessStop::from_start(", 1), ("record_stop_once(", 6)],
+                "a code only when the adapter says that the process exited"),
+            ("storage/surreal/process_ledger.rs", &[("ProcessStop{process_uuid", 1), (".reclaim_stop(", 1)],
+                "no exit code after the end of the runtime; the other only prepares metadata"),
+            ("swarm_orchestration/coordinator.rs",
+                &[("ProcessStop::from_start(", 4), (".stop_with_durable_ack(", 1),
+                    (".stop_with_metadata_and_durable_ack(", 1), ("persist_session_stop(", 1)],
+                "the code of the caller, or -1 for an orphan, after the teardown succeeded"),
+            ("swarm_orchestration/production_factory.rs", &[(".stop_with_durable_ack(", 2), ("lifecycle.stop(", 1)],
+                "after the child was reaped; the others give no exit code"),
+        ];
+        let expected = known
+            .iter()
+            .flat_map(|(file, calls, _)| calls.iter().map(move |(pattern, count)| ((file.to_string(), *pattern), *count)))
+            .collect::<BTreeMap<_, _>>();
+        let mut found = BTreeMap::new();
+        for (file, source) in product_source() {
+            for pattern in PATTERNS {
+                let count = calls(&source, pattern);
+                if count > 0 {
+                    found.insert((file.clone(), pattern), count);
+                }
+            }
+        }
+        assert_eq!(found, expected, "check that a new place writes its STOP after a proven end, then list it here");
+    }
+
+    /// Both reads see rows of every person. Whoever calls one must check first who may know the answer.
+    #[test]
+    fn the_supervision_reads_have_no_caller_yet() {
+        for (file, source) in product_source() {
+            for read in ["lane_process_state(", "other_owners_of_this_host("] {
+                assert_eq!(calls(&source, read), 0, "{file} calls {read}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lane_names_its_process_and_its_session_or_the_word_for_the_log() {
+        let process = Uuid::now_v7();
+        let reference = format!("process-ledger://{process}");
+        let read = |process: Value, session: Value| {
+            let record = serde_json::json!({ "process_ownership_ref": process, "model_session_id": session });
+            lane_process_reference(&record.to_string())
+        };
+        let session = serde_json::json!("swarm-session:model#1");
+        assert_eq!(read(serde_json::json!(&reference), session.clone()), Ok((process, "model#1".to_owned())));
+        assert_eq!(read(Value::Null, session.clone()), Err("no_process"));
+        assert_eq!(lane_process_reference("{}"), Err("no_process"));
+        for damaged in [
+            read(serde_json::json!("process-ledger://subagent"), session.clone()),
+            read(serde_json::json!(process.to_string()), session.clone()),
+            read(serde_json::json!(7), session),
+            read(serde_json::json!(&reference), serde_json::json!("model#1")),
+            read(serde_json::json!(&reference), serde_json::json!("swarm-session:")),
+            read(serde_json::json!(&reference), Value::Null),
+            lane_process_reference("{ not JSON"),
+        ] {
+            assert_eq!(damaged, Err("row_damaged"));
+        }
+    }
+
+    /// The rows are written by the store itself. Red when a page is cut inside the descriptors of one instance.
+    #[tokio::test]
+    async fn the_owner_walk_names_each_other_instance_of_this_host_once_and_the_newest_first() {
+        let (_directory, storage, store) = open_test_store().await;
+        let owner = |number: u128, host: &str, port: u16| ProcessRuntimeOwner {
+            runtime_instance_id: Uuid::from_u128(number),
+            host_scope_id: host.to_owned(),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+            lease_address: "127.0.0.1".to_owned(),
+            lease_port: port,
+        };
+        let mut old_kind = owner(5, "this-host", 5005);
+        old_kind.lease_schema_id = "another-lease".to_owned();
+        let owners = [
+            owner(1, "this-host", 5001),
+            // Two rows of one instance are one owner.
+            owner(2, "this-host", 5002),
+            owner(2, "this-host", 5002),
+            // Two leases, or two hosts, of one instance prove nothing.
+            owner(3, "this-host", 5003),
+            owner(3, "this-host", 5103),
+            owner(4, "this-host", 5004),
+            owner(4, "another-host", 5004),
+            old_kind,
+            owner(6, "another-host", 5006),
+            owner(7, "this-host", 5007),
+            // The program that asks.
+            owner(8, "this-host", 5008),
+            owner(9, "this-host", 5009),
+        ];
+        let mut events = vec![LedgerEvent::Start(scoped_start(Uuid::now_v7()))];
+        for owner in &owners {
+            let start = scoped_start(Uuid::now_v7()).with_runtime_owner(owner.clone());
+            events.push(LedgerEvent::Start(start.clone()));
+            if owner.runtime_instance_id == Uuid::from_u128(1) {
+                // An owner whose rows all ended is named too: its lane may still be open.
+                events.push(LedgerEvent::Stop(ProcessStop::from_start(&start, Some(0)).with_stop_reason("exit")));
+            }
+        }
+        store.write_batch(events).await.expect("store the process rows");
+        let source = SurrealModelLaneStaleSessionSource::new(
+            storage.clone(),
+            EmbeddedRuntimeInstanceDescriptor {
+                instance_id: Uuid::from_u128(8),
+                host_scope_id: "this-host".to_owned(),
+                lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+                loopback_address: "127.0.0.1".parse().expect("a loopback address"),
+                loopback_port: 5008,
+            },
+        );
+        let expected = [&owners[11], &owners[9], &owners[1], &owners[0]].map(Clone::clone);
+        let page = source.other_owners_of_this_host(None).await.expect("walk in one page");
+        assert_eq!(page, RuntimeOwnerPage { owners: expected.to_vec(), next: None });
+        for limit in 1..=owners.len() {
+            let (mut seen, mut before, mut pages) = (Vec::new(), None, 0);
+            loop {
+                let page = source.owner_page(before, limit).await.expect("walk page by page");
+                assert!(page.owners.len() <= limit, "at most {limit} owners in a page");
+                seen.extend(page.owners);
+                pages += 1;
+                assert!(pages <= 20, "the walk with pages of {limit} must end");
+                before = page.next;
+                if before.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(seen, expected, "pages of {limit}");
+        }
+        storage.shutdown().await.expect("shutdown test store");
     }
 
     #[test]

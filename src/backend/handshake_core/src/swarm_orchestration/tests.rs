@@ -7500,6 +7500,95 @@ mod stage_enrollment {
         enrollment.cleanup().await;
     }
 
+    /// The lane is stored by its login. Its process rows are built here and written by the real process store, because
+    /// the runtime of this fixture keeps its ledger in memory.
+    #[tokio::test]
+    async fn the_supervision_read_finds_the_process_of_a_stored_lane_and_its_open_siblings() {
+        use crate::process_ledger::{ProcessRuntimeOwner, ProcessStop, ReclaimResourceScope,
+            EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID, EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL};
+        let enrollment = Enrollment::create("lane-process-state").await;
+        let (_, lane) = enrollment.enroll(&enrollment.run, enrollment.records()).await.expect("store the lane");
+        let exact = &enrollment.authority.identity.exact;
+        let scope = ReclaimResourceScope::from_exact(exact).expect("the ids of the login");
+        let processes = crate::storage::surreal::SurrealProcessLedgerStore::open(enrollment.authority.storage.clone())
+            .await.expect("open the process store");
+        macro_rules! state {
+            () => { processes.lane_process_state(&scope, &lane.lane_id).await.expect("read as the program") };
+        }
+
+        let process = lane.process_ownership_ref.as_deref().and_then(|process| process.strip_prefix("process-ledger://"))
+            .and_then(|process| uuid::Uuid::parse_str(process).ok()).expect("the process of the lane");
+        let instance = lane.model_session_id.strip_prefix("swarm-session:").expect("the session of the lane").to_owned();
+        assert_eq!(instance, enrollment.request.instance_id.to_string());
+        let owner = ProcessRuntimeOwner {
+            runtime_instance_id: uuid::Uuid::now_v7(), host_scope_id: "this-host".into(),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.into(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.into(),
+            lease_address: "127.0.0.1".into(), lease_port: 43210,
+        };
+        let start = |process: uuid::Uuid, session: Option<(&str, &str)>| {
+            let mut metadata = json!({
+                "owner_account_id": exact.owner_account_id.to_string(),
+                "actor_principal_id": exact.actor_principal_id.to_string(),
+                "authenticated_session_id": exact.authenticated_session_id.to_string(),
+                "access_space_id": exact.access_space_id.to_string(),
+                "workspace_id": exact.workspace_id.as_str(),
+            });
+            if let Some((key, session)) = session { metadata[key] = json!(session); }
+            ProcessStart::new(ProcessEngineKind::LlamaCpp, "swarm_test", Some("WP-KERNEL-012".into()))
+                .with_process_uuid(process).with_runtime_owner(owner.clone()).with_metadata_jsonb(metadata)
+        };
+
+        assert_eq!(state!(), Err("process_row_missing"));
+        assert_eq!(processes.lane_process_state(&scope, "no-such-lane").await.expect("read"), Err("lane_missing"));
+        let named = Some(("instance_id", instance.as_str()));
+        let main = start(process, named);
+        // Rows that are no siblings: another session, and the crash watcher in both spellings of its adapter.
+        let mut others = vec![LedgerEvent::Start(main.clone()),
+            LedgerEvent::Start(start(uuid::Uuid::now_v7(), Some(("instance_id", "another-session"))))];
+        for watcher in ["palmistry_watcher", "palmistry-watcher"] {
+            others.push(LedgerEvent::Start(start(uuid::Uuid::now_v7(), named).with_sandbox_adapter_id(watcher)
+                .with_parent_process_id(process)));
+        }
+        processes.write_batch(others).await.expect("store the process rows");
+        let running = state!().expect("the process of the lane");
+        assert_eq!((running.process_uuid, running.owner.as_ref()), (process, Some(&owner)));
+        assert_eq!((running.stopped_at, running.stop_reason.as_deref(), running.exit_code), (None, None, None));
+        assert!(!running.sibling_open, "a crash watcher does not keep a lane open");
+
+        let stop = ProcessStop::from_start(&main, Some(0)).with_stop_reason("exit");
+        processes.write_batch(vec![LedgerEvent::Stop(stop.clone())]).await.expect("store the STOP");
+        let ended = state!().expect("the ended process");
+        assert_eq!((ended.stop_reason.as_deref(), ended.exit_code), (Some("exit"), Some(0)));
+        assert!(ended.stopped_at.is_some_and(|stopped| stopped >= ended.started_at));
+
+        // A sibling is found by either name of the session or by its parent process, and counts until its end is proven.
+        // The children of the official command-line programs carry only `session_id`.
+        for sibling in [start(uuid::Uuid::now_v7(), named),
+            start(uuid::Uuid::now_v7(), Some(("session_id", instance.as_str()))),
+            start(uuid::Uuid::now_v7(), None).with_parent_process_id(process)] {
+            processes.write_batch(vec![LedgerEvent::Start(sibling.clone())]).await.expect("store a sibling");
+            assert!(state!().expect("the process of the lane").sibling_open);
+            let stop = ProcessStop::from_start(&sibling, None).with_stop_reason("kill:kill");
+            processes.write_batch(vec![LedgerEvent::Stop(stop)]).await.expect("end the sibling");
+            assert!(!state!().expect("the process of the lane").sibling_open);
+        }
+        // A request to end is not an end: this row has a stop time and still counts. A stored STOP is final, so it is the last.
+        let asked = start(uuid::Uuid::now_v7(), named);
+        let stop = ProcessStop::from_start(&asked, None).with_stop_reason("kill:term");
+        processes.write_batch(vec![LedgerEvent::Start(asked), LedgerEvent::Stop(stop)]).await.expect("store a request to end");
+        assert!(state!().expect("the process of the lane").sibling_open);
+
+        let refused = signed_in(&enrollment.authority, ResourceAction::Read,
+            async { Ok(processes.lane_process_state(&scope, &lane.lane_id).await) }).await.expect("a signed-in caller");
+        assert!(matches!(&refused, Err(ProcessLedgerError::InvalidConfig(_))), "{refused:?}");
+        let mut foreign = scope.clone();
+        foreign.session_uuid = uuid::Uuid::now_v7();
+        assert_eq!(processes.lane_process_state(&foreign, &lane.lane_id).await.expect("read"), Err("lane_missing"));
+        drop(processes);
+        enrollment.cleanup().await;
+    }
+
     #[tokio::test]
     async fn an_update_refuses_a_changed_or_foreign_run_and_stores_no_lane() {
         let enrollment = Enrollment::create("enroll-refused").await;
