@@ -49439,5 +49439,45 @@
       "two clean-ups of the same dead root at once can give one of them an error; a repeat succeeds",
       "signals and deletion are proven only by a run in a real WSL"
     ]
+  },
+  "host_lead_20261223_design_101_98_received": {
+    "recorded_at_utc": "2026-12-23T04:49:21.420727+00:00",
+    "refines": [
+      "host_lead_20261223_palmistry_not_connected",
+      "host_lead_20261223_cleanup_after_restart_design"
+    ],
+    "author": "abdb3223ddf00424f",
+    "basis": "source reading; not reviewed yet",
+    "confirmed_by_host_lead": [
+      "the native app starts one signed watcher itself (handshake_native/src/main.rs)",
+      "api/palmistry.rs is in both path lists; storage/surreal/palmistry.rs, palmistry_schema.surql, resource_authority.rs, src/frontend/palmistry and native app.rs are in neither",
+      "maintain_palmistry has no caller, and only the receipt route is mounted",
+      "picotask_plan/items/11 still demands the whole chain"
+    ],
+    "claimed_by_the_author": [
+      "mounting the old routes would start a second watcher against the recorded sole-watcher decision",
+      "registration of a watcher is specified (WP012-ADOPT-013 to 022) but not built",
+      "a later sign-in has neither the match nor the right to finish what an earlier one left"
+    ],
+    "decision": "The old connection does not come back. The finding stays BLOCKING. Whether the watcher link and the clean-up after a restart are built inside MT-172 or in a task of their own is a scope decision of the Operator and is asked. Nothing is moved or waived before the answer. No schema part of 101 or 98 is written before it.",
+    "started_now": "patch 104: the manual says what is true today; needed with either answer",
+    "reviewers_of_the_design": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_patch_96_first_go": {
+    "recorded_at_utc": "2026-12-23T04:49:21.420727+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches",
+    "sha256": "b69724946c9b06820a3662e4ccfb030087bf4836841fce3ebe8b7cedba2f5ccc",
+    "a6b0cac3c7533c6be": "GO by reading",
+    "open": "review of af19d44964f4edc04",
+    "exception_requested": "the stored answer of an operator or validator (fn::wp012_routing_ack_fence, fn::wp012_routing_ack_read_source): Rust forms the hash raw, so an answer with a control character is refused; the reviewer found no writer of such an answer in src; blocks as soon as a product route writes one",
+    "not_inspected": "the fingerprint of an engine profile snapshot in the crate handshake_dexterity",
+    "review_table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/open-conditions-review.tsv",
+      "sha256": "7250529f2d36ea88f359a4c9d5605674276d5905cde74c1a42567d7393175690",
+      "rows": 37
+    }
   }
 }
