@@ -7595,6 +7595,64 @@ pub(crate) mod tests {
         }
     }
 
+    fn genie_x_plan(
+        snapshot: &crate::model_runtime::EngineProfileSnapshotV1,
+    ) -> Arc<handshake_dexterity::LaunchPlan> {
+        let root = std::env::current_dir().expect("working directory");
+        let plan = handshake_dexterity::Registry::new(vec![snapshot.profile.clone()])
+            .and_then(|registry| registry.resolve(&snapshot.profile.id))
+            .expect("resolve the engine profile")
+            .plan(
+                handshake_dexterity::HostBinding {
+                    executable: root.join("no-such-program.exe"),
+                    cwd: root.clone(),
+                    data: root.join("no-such-data"),
+                    model_selector: "local/fixture-model:Q4_0".into(),
+                    content_sha256: snapshot.profile.model.content_sha256.clone(),
+                    capabilities: vec![handshake_dexterity::RuntimeCapability {
+                        engine: snapshot.profile.engine,
+                        device: snapshot.profile.device,
+                    }],
+                    environment: Default::default(),
+                },
+                "prompt",
+            )
+            .expect("launch plan");
+        Arc::new(plan)
+    }
+
+    /// An operation whose child has not been started.
+    fn genie_x_operation(
+        verified: Arc<crate::kernel::local_execution_authority::VerifiedLocalExecutionInvocation>,
+        plan: Arc<handshake_dexterity::LaunchPlan>,
+        supervisor: hsk_studio_worker::Supervisor,
+        ledger: &LedgerBatcher,
+        store: Option<DurableWorktreeVmStore>,
+        stop_timeout: Duration,
+    ) -> GenieXOperationInner {
+        GenieXOperationInner {
+            _verified: verified,
+            start_state: GenieXStartState::new(&plan.binding().model_selector),
+            plan,
+            host_cancel: CancellationToken::new(),
+            worker_cancel: Default::default(),
+            deadline: std::time::Instant::now() + Duration::from_secs(300),
+            supervisor,
+            cleanup_gate: Default::default(),
+            blocking: tokio::sync::Mutex::new(None),
+            lifecycle: Mutex::new(None),
+            ledger: ledger.clone(),
+            store,
+            stop_timeout,
+            spawn_observation: Mutex::new(None),
+            sandbox_receipt: Mutex::new(None),
+            activity: Mutex::new(None),
+            result: Mutex::new(None),
+            cleanup_confirmed: Default::default(),
+            settled: Default::default(),
+        }
+    }
+
     /// One GenieX child whose process has ended with an answer. Its ledger rows, its cleanup and the
     /// repetition of the cleanup are the production code; no program is started.
     struct GenieXChild {
@@ -7653,27 +7711,7 @@ pub(crate) mod tests {
                 exit_code: row.exit_code,
             };
 
-            let root = std::env::current_dir().expect("working directory");
-            let plan = handshake_dexterity::Registry::new(vec![snapshot.profile.clone()])
-                .and_then(|registry| registry.resolve(&snapshot.profile.id))
-                .expect("resolve the engine profile")
-                .plan(
-                    handshake_dexterity::HostBinding {
-                        executable: root.join("no-such-program.exe"),
-                        cwd: root.clone(),
-                        data: root.join("no-such-data"),
-                        model_selector: "local/fixture-model:Q4_0".into(),
-                        content_sha256: snapshot.profile.model.content_sha256.clone(),
-                        capabilities: vec![handshake_dexterity::RuntimeCapability {
-                            engine: snapshot.profile.engine,
-                            device: snapshot.profile.device,
-                        }],
-                        environment: Default::default(),
-                    },
-                    "prompt",
-                )
-                .expect("launch plan");
-            let plan = Arc::new(plan);
+            let plan = genie_x_plan(&snapshot);
             let answer = GenieXBlockingOutcome {
                 result: Ok(GenieXRawCompletion {
                     plan: plan.clone(),
@@ -7706,38 +7744,26 @@ pub(crate) mod tests {
                 None,
                 None,
             );
-            let inner = Arc::new(GenieXOperationInner {
-                _verified: Arc::new(genie_x_verified_invocation(&snapshot, &scope, &request)),
-                plan,
-                host_cancel: CancellationToken::new(),
-                worker_cancel: Default::default(),
-                deadline: std::time::Instant::now() + Duration::from_secs(300),
-                supervisor,
-                cleanup_gate: Default::default(),
-                blocking: tokio::sync::Mutex::new(Some(tokio::spawn(async move { answer }))),
-                lifecycle: Mutex::new(Some(GenieXLedgerLifecycle::begin(reservation, start))),
-                ledger: ledger.clone(),
-                store,
-                stop_timeout,
-                spawn_observation: Mutex::new(Some(GenieXSpawnObservation {
+            let mut inner = genie_x_operation(
+                Arc::new(genie_x_verified_invocation(&snapshot, &scope, &request)),
+                plan, supervisor, ledger, store, stop_timeout,
+            );
+            inner.blocking = tokio::sync::Mutex::new(Some(tokio::spawn(async move { answer })));
+            inner.lifecycle = Mutex::new(Some(GenieXLedgerLifecycle::begin(reservation, start)));
+            inner.spawn_observation = Mutex::new(Some(GenieXSpawnObservation {
+                pid: row.pid,
+                birth_100ns: Some(1),
+                failure: None,
+                cleanup: Some(ended),
+                birth_query_failed: false,
+                worker_ledger_identity: Some(GenieXWorkerLedgerIdentity {
+                    index: 0,
+                    owner_session: row.owner_session,
+                    started_unix_ms: row.started_unix_ms,
                     pid: row.pid,
-                    birth_100ns: Some(1),
-                    failure: None,
-                    cleanup: Some(ended),
-                    birth_query_failed: false,
-                    worker_ledger_identity: Some(GenieXWorkerLedgerIdentity {
-                        index: 0,
-                        owner_session: row.owner_session,
-                        started_unix_ms: row.started_unix_ms,
-                        pid: row.pid,
-                    }),
-                })),
-                sandbox_receipt: Mutex::new(None),
-                activity: Mutex::new(None),
-                result: Mutex::new(None),
-                cleanup_confirmed: Default::default(),
-                settled: Default::default(),
-            });
+                }),
+            }));
+            let inner = Arc::new(inner);
             let entry = Arc::new(GenieXOperationEntry {
                 driver: tokio::sync::Mutex::new(Some(tokio::spawn(genie_x_drive(inner.clone())))),
                 inner,
@@ -7833,6 +7859,410 @@ pub(crate) mod tests {
         let stops = store.stops();
         assert!(stops.len() >= 2 && stops.iter().all(|stop| *stop == stops[0]), "{stops:?}");
         writer.abort();
+    }
+
+    /// A sandbox whose attached start stays open until the test settles it.
+    #[cfg(windows)]
+    struct UnsettledSandbox {
+        settlement: Mutex<
+            Option<tokio::sync::oneshot::Receiver<crate::sandbox::adapter::SettledAttachedStart>>,
+        >,
+    }
+
+    #[cfg(windows)]
+    fn unsettled_sandbox_capabilities() -> crate::sandbox::AdapterCapabilities {
+        let mut capabilities = crate::sandbox::AdapterCapabilities::default_no_op_capabilities();
+        capabilities.adapter_id = crate::sandbox::AdapterId::new(
+            crate::sandbox::HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
+        );
+        capabilities.runtime_available = true;
+        capabilities.win32_native_fidelity = true;
+        capabilities.stdio_throughput_class = crate::sandbox::ThroughputClass::High;
+        capabilities
+    }
+
+    #[cfg(windows)]
+    #[async_trait]
+    impl crate::sandbox::SandboxAdapter for UnsettledSandbox {
+        async fn spawn(
+            &self,
+            _spec: crate::sandbox::ProcessSpec,
+        ) -> Result<crate::sandbox::ProcessHandle, crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn exec(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _cmd: crate::sandbox::Command,
+        ) -> Result<crate::sandbox::ExecResult, crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn fs_bind(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _host_path: std::path::PathBuf,
+            _guest_path: std::path::PathBuf,
+            _mode: crate::sandbox::BindMode,
+        ) -> Result<(), crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn net_policy(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _policy: crate::sandbox::NetPolicy,
+        ) -> Result<(), crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn kill(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _signal: crate::sandbox::Signal,
+        ) -> Result<(), crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn status(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<crate::sandbox::ProcessStatus, crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn exit_code(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<Option<i32>, crate::sandbox::SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        fn validate_attached_network_mode(
+            &self,
+            _mode: crate::sandbox::AttachedNetworkMode,
+        ) -> Result<(), crate::sandbox::SandboxAdapterError> {
+            Ok(())
+        }
+
+        async fn spawn_attached_owned_with_stdio(
+            &self,
+            _spec: crate::sandbox::AttachedProcessSpec,
+            _stdio: crate::sandbox::adapter::AttachedStdioContract,
+            _cancel: CancellationToken,
+            _deadline: std::time::Instant,
+        ) -> Result<
+            Box<dyn crate::sandbox::adapter::AttachedSandboxProcess>,
+            crate::sandbox::adapter::OwnedAttachedSpawnError,
+        > {
+            let settlement = self.settlement.lock().unwrap().take().expect("one start");
+            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::Unsettled {
+                error: crate::sandbox::SandboxAdapterError::SpawnFailed {
+                    adapter_id: self.capabilities().adapter_id,
+                    reason: "the test start hangs in the grant for C:\\private\\model".into(),
+                },
+                step: "ACL grant application",
+                settlement: Box::pin(async move { settlement.await.ok() }),
+            })
+        }
+
+        fn capabilities(&self) -> crate::sandbox::AdapterCapabilities {
+            unsettled_sandbox_capabilities()
+        }
+    }
+
+    /// A late child that has ended. It names this test process, whose birth time can be read.
+    #[cfg(windows)]
+    struct LateChild;
+
+    #[cfg(windows)]
+    impl crate::sandbox::adapter::AttachedSandboxProcess for LateChild {
+        fn pid(&self) -> u32 {
+            std::process::id()
+        }
+
+        fn receipt(&self) -> Option<crate::sandbox::adapter::AttachedSandboxReceipt> {
+            let capabilities = unsettled_sandbox_capabilities();
+            Some(crate::sandbox::adapter::AttachedSandboxReceipt {
+                adapter_id: capabilities.adapter_id.clone(),
+                capabilities,
+                sandbox_internal_id: "late-child".into(),
+            })
+        }
+
+        fn terminate_tree_and_wait_with_timeout(
+            &mut self,
+            _timeout: Duration,
+        ) -> Result<
+            crate::sandbox::adapter::AttachedTerminationOutcome,
+            crate::sandbox::SandboxAdapterError,
+        > {
+            Ok(crate::sandbox::adapter::AttachedTerminationOutcome {
+                status: self.wait()?,
+                killed: true,
+            })
+        }
+
+        fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            None
+        }
+
+        fn take_stderr(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            None
+        }
+
+        fn try_wait(
+            &mut self,
+        ) -> Result<Option<std::process::ExitStatus>, crate::sandbox::SandboxAdapterError> {
+            self.wait().map(Some)
+        }
+
+        fn wait(
+            &mut self,
+        ) -> Result<std::process::ExitStatus, crate::sandbox::SandboxAdapterError> {
+            use std::os::windows::process::ExitStatusExt;
+            Ok(std::process::ExitStatus::from_raw(1))
+        }
+
+        fn terminate_tree_and_wait(
+            &mut self,
+        ) -> Result<std::process::ExitStatus, crate::sandbox::SandboxAdapterError> {
+            self.wait()
+        }
+    }
+
+    /// A GenieX start that its sandbox leaves open. Everything but the sandbox is the production
+    /// code; no program is started.
+    #[cfg(windows)]
+    struct OpenGenieXStart {
+        owner: Arc<GenieXOperationOwner>,
+        entry: Arc<GenieXOperationEntry>,
+        /// Dropping it is the loss of the start's owner.
+        settle: Option<tokio::sync::oneshot::Sender<crate::sandbox::adapter::SettledAttachedStart>>,
+        rows: Arc<InMemoryStore>,
+        writer: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+    }
+
+    #[cfg(windows)]
+    impl OpenGenieXStart {
+        async fn new() -> Self {
+            let rows = Arc::new(InMemoryStore::default());
+            let (ledger, writer) = Arc::new(GenieXChildStore::new(rows.clone())).ledger();
+            let snapshot = genie_x_snapshot();
+            let scope = genie_x_scope();
+            let request = genie_x_request(instance(0));
+            let verified = Arc::new(genie_x_verified_invocation(&snapshot, &scope, &request));
+            let policy = verified.policy().clone();
+            let (settle, settlement) = tokio::sync::oneshot::channel();
+            let sandbox = GenieXSandboxLaunchBinding::new(
+                Arc::new(UnsettledSandbox { settlement: Mutex::new(Some(settlement)) }),
+                crate::sandbox::AttachedProcessSpec {
+                    executable_path: Default::default(),
+                    args: Vec::new(),
+                    env: Default::default(),
+                    cwd: None,
+                    binds: Vec::new(),
+                    network_mode: policy.effective_attached_network_mode,
+                    trust_class: policy.trust_class,
+                    required_capabilities: policy.required_capabilities.clone(),
+                    requested_isolation_tier: policy.isolation_tier,
+                    requested_net_policy: policy.requested_net_policy.clone(),
+                    resource_limits: policy.resource_limits.clone(),
+                    startup_timeout_ms: policy.startup_timeout_ms,
+                    ephemeral_cleanup_paths: Vec::new(),
+                    execution_policy_ref: policy.effective_ref.clone(),
+                    resolved_execution_policy: Some(policy),
+                    swarm_id: None,
+                    worktree_id: None,
+                    checkout_lease_id: None,
+                    checkout_lease_owner_generation: None,
+                    checkout_lease_canonical_working_dir: None,
+                },
+            )
+            .expect("sandbox binding");
+            let supervisor = genie_x_supervisor();
+            let owner = GenieXOperationOwner::new(
+                supervisor.clone(),
+                ledger.clone(),
+                request.instance_id.to_string(),
+                genie_x_process_start(&request, &snapshot, &scope),
+                Arc::default(),
+                GENIE_X_BOUNDS,
+                1,
+                None,
+                None,
+                None,
+            );
+            let inner = Arc::new(genie_x_operation(
+                verified,
+                genie_x_plan(&snapshot),
+                supervisor,
+                &ledger,
+                None,
+                Duration::from_secs(10),
+            ));
+            let reservation =
+                ledger.try_reserve_lifecycles(1).expect("reserve the child lifecycle").remove(0);
+            let permit = owner.admit().expect("the one place is free");
+            let entry = owner
+                .start_child(inner, permit, reservation, sandbox)
+                .unwrap_or_else(|error| panic!("start the child: {error}"));
+            genie_x_lock(&owner.gate).entries.push(entry.clone());
+            let start = Self { owner, entry, settle: Some(settle), rows, writer };
+            start.until("the start is open", || !start.owner.pending.open_starts().is_empty()).await;
+            start
+        }
+
+        async fn until(&self, what: &str, reached: impl Fn() -> bool) {
+            for _ in 0..500 {
+                if reached() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("never reached: {what}");
+        }
+
+        fn settle(&mut self, end: crate::sandbox::adapter::SettledAttachedStart) {
+            let settle = self.settle.take().expect("the start is settled once");
+            assert!(settle.send(end).is_ok(), "the start still waits for its end");
+        }
+
+        /// The one answer that the caller of the start gets.
+        async fn answer(&self) -> String {
+            tokio::time::timeout(Duration::from_secs(10), genie_x_answer(self.entry.clone()))
+                .await
+                .expect("the caller gets its answer while the start is open")
+                .err()
+                .expect("an open start has no completion")
+                .to_string()
+        }
+
+        /// The place is taken, and the error of the next start says by an earlier start.
+        fn assert_place_is_taken(&self) {
+            let error = self.owner.admit().err().expect("the place is taken").to_string();
+            Self::assert_open_start_is_told_to_others(&error);
+            assert!(!self.entry.inner.settled.load(std::sync::atomic::Ordering::Acquire));
+        }
+
+        fn assert_open_start_is_told_to_others(error: &str) {
+            assert!(error.contains("an earlier GenieX start is open for "), "{error}");
+            assert!(error.contains(" s and not proven ended, step: ACL grant application"), "{error}");
+            for private in ["fixture-model", "private", "hangs"] {
+                assert!(!error.contains(private), "{private}: {error}");
+            }
+        }
+
+        async fn assert_place_becomes_free(&self) {
+            self.until("the place is free", || self.owner.admit().is_ok()).await;
+            assert!(self.owner.drain(Duration::from_secs(60)).await.is_ok());
+            assert_eq!(self.owner.pending.open_starts(), "");
+        }
+
+        fn assert_no_rows(&self) {
+            assert!(self.rows.events.lock().unwrap().is_empty());
+        }
+
+        fn assert_late_child_has_its_rows(&self) {
+            let rows = self.rows.events.lock().unwrap().clone();
+            assert_one_lifecycle(&rows, None, Some(1), "genie_x_child_reaped");
+            let LedgerEvent::Start(start) = &rows[0] else { panic!("{rows:?}") };
+            let pid = std::process::id();
+            assert_eq!(start.os_pid, Some(pid));
+            assert_eq!(
+                start.metadata_jsonb["os_creation_time_100ns"],
+                json!(crate::sandbox::handshake_native::process_creation_time_100ns(pid)
+                    .expect("birth time of this process"))
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_open_start_keeps_its_place_until_it_ends_without_a_child() {
+        let mut start = OpenGenieXStart::new().await;
+        let error = start.answer().await;
+        for part in ["local/fixture-model:Q4_0", "not proven ended", "C:\\private\\model"] {
+            assert!(error.contains(part), "{part}: {error}");
+        }
+        start.assert_place_is_taken();
+        start.settle(crate::sandbox::adapter::SettledAttachedStart::NoChild);
+        start.assert_place_becomes_free().await;
+        start.assert_no_rows();
+        start.writer.abort();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_late_child_gets_its_real_rows_and_no_second_answer() {
+        // Also when nobody waits for the answer any more.
+        for answered in [true, false] {
+            let mut start = OpenGenieXStart::new().await;
+            if answered {
+                start.answer().await;
+            }
+            start.assert_place_is_taken();
+            start.settle(crate::sandbox::adapter::SettledAttachedStart::Ended(Box::new(LateChild)));
+            start.assert_place_becomes_free().await;
+            start.assert_late_child_has_its_rows();
+            start.writer.abort();
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_cancel_and_drain_leave_an_open_start_to_its_owner() {
+        let mut start = OpenGenieXStart::new().await;
+        start.entry.inner.host_cancel.cancel();
+        start.entry.inner.worker_cancel.cancel();
+        for _ in 0..2 {
+            let error = start
+                .owner
+                .drain(Duration::from_millis(300))
+                .await
+                .expect_err("the start is open")
+                .to_string();
+            OpenGenieXStart::assert_open_start_is_told_to_others(&error);
+            assert!(start.owner.resume().is_err());
+            start.assert_place_is_taken();
+        }
+        start.assert_no_rows();
+        start.settle(crate::sandbox::adapter::SettledAttachedStart::Ended(Box::new(LateChild)));
+        start.assert_place_becomes_free().await;
+        start.assert_late_child_has_its_rows();
+        start.writer.abort();
+    }
+
+    /// The test also ends its runtime while the thread of the lost start still exists.
+    #[cfg(windows)]
+    #[test]
+    fn genie_x_start_without_an_owner_is_never_taken_for_no_child() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let mut start = OpenGenieXStart::new().await;
+            start.settle.take();
+            start
+                .until("the loss is known", || {
+                    start.owner.pending.open_starts().contains("until Handshake restarts")
+                })
+                .await;
+            assert!(start.answer().await.contains("until Handshake restarts"));
+            start.assert_place_is_taken();
+            assert!(start.owner.drain(Duration::from_millis(300)).await.is_err());
+            start.assert_no_rows();
+            start.writer.abort();
+        });
+        let (ended, end) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(runtime);
+            let _ = ended.send(());
+        });
+        end.recv_timeout(Duration::from_secs(20)).expect("the runtime ends");
     }
 
     /// The host of a factory that creates no child in its test.
@@ -8309,7 +8739,8 @@ impl hsk_studio_worker::OneShotProcess for GenieXSandboxProcess {
     fn terminate(&mut self, patience: std::time::Duration) -> hsk_studio_worker::Terminated {
         self.stdout.take();
         self.stderr.take();
-        // This additive Sandbox method must retain native/tree/ACL/ephemeral custody on Err.
+        // This additive Sandbox method must retain native/tree custody on Err. A clean-up of ACL
+        // or ephemeral folders that is not done yet goes on in the background and gives Ok.
         match self.process.terminate_tree_and_wait_with_timeout(patience) {
             Ok(outcome) => {
                 self.observed_exit = Some(outcome.status);
@@ -8344,10 +8775,11 @@ fn genie_x_sandbox_spawn(
     cancel: &hsk_studio_accord::CancellationToken,
     host_cancel: &crate::model_runtime::CancellationToken,
     receipt_slot: &std::sync::Mutex<Option<crate::sandbox::adapter::AttachedSandboxReceipt>>,
+    start_state: &GenieXStartState,
     deadline: std::time::Instant,
 ) -> Result<Box<dyn hsk_studio_worker::OneShotProcess>, hsk_studio_worker::OneShotLaunchError> {
     #[cfg(not(windows))]
-    { let _ = (binding, runtime, launch, cancel, host_cancel, receipt_slot, deadline); Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn) }
+    { let _ = (binding, runtime, launch, cancel, host_cancel, receipt_slot, start_state, deadline); Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn) }
     #[cfg(windows)]
     {
         if cancel.check().is_err() { host_cancel.cancel(); }
@@ -8359,20 +8791,33 @@ fn genie_x_sandbox_spawn(
             host_cancel.clone(), deadline,
         )) {
             Ok(process) => (process, false),
-            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(_)) =>
-                return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn),
+            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::BeforeSpawn(error)) => {
+                *genie_x_lock(&start_state.refusal) = Some(error.to_string());
+                return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn);
+            }
             Err(crate::sandbox::adapter::OwnedAttachedSpawnError::AfterSpawn { process, .. }) => (process, true),
-            // An open start is never "no child": the slot of the model stays taken until its true end.
-            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::Unsettled { error, settlement, .. }) => {
-                tracing::error!(%error, "GenieX start is not proven ended; its model slot stays taken");
-                match runtime.block_on(settlement) {
-                    Some(crate::sandbox::adapter::SettledAttachedStart::NoChild) =>
-                        return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn),
-                    Some(crate::sandbox::adapter::SettledAttachedStart::Ended(process)) => (process, true),
+            // An open start is never "no child". This thread keeps the place of the model until the
+            // true end; the caller gets its error meanwhile.
+            Err(crate::sandbox::adapter::OwnedAttachedSpawnError::Unsettled { error, step, settlement }) => {
+                let reason = error.to_string();
+                let model = &start_state.model;
+                tracing::error!(%model, %reason, "GenieX start is not proven ended; its model place stays taken");
+                start_state.set_open(&reason, step, false);
+                let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
+                    runtime.block_on(settlement))).unwrap_or(None);
+                match settled {
+                    Some(settled) => {
+                        start_state.open.send_replace(None);
+                        match settled {
+                            crate::sandbox::adapter::SettledAttachedStart::NoChild =>
+                                return Err(hsk_studio_worker::OneShotLaunchError::BeforeSpawn),
+                            crate::sandbox::adapter::SettledAttachedStart::Ended(process) => (process, true),
+                        }
+                    }
                     None => {
-                        tracing::error!(
-                            "GenieX start lost its owner; its model slot stays taken until Handshake restarts"
-                        );
+                        tracing::error!(%model, %reason,
+                            "the owner of an open GenieX start went away; its model place stays taken until Handshake restarts");
+                        start_state.set_open(&reason, step, true);
                         loop { std::thread::park(); }
                     }
                 }
@@ -8388,6 +8833,59 @@ fn genie_x_sandbox_spawn(
             process, stdout, stderr, observed_exit: None, confirmed_killed: false,
         });
         if failed { Err(hsk_studio_worker::OneShotLaunchError::AfterSpawn(process)) } else { Ok(process) }
+    }
+}
+
+/// What the thread of a start tells its caller and later starts.
+struct GenieXStartState {
+    model: String,
+    begun: std::time::Instant,
+    /// Set while nobody can say whether a child of this start exists.
+    open: tokio::sync::watch::Sender<Option<GenieXOpenStart>>,
+    /// Why the sandbox created no child.
+    refusal: std::sync::Mutex<Option<String>>,
+}
+
+struct GenieXOpenStart {
+    /// The full reason, only for the caller of this start and for the log.
+    reason: String,
+    step: &'static str,
+    owner_lost: bool,
+}
+
+impl GenieXStartState {
+    fn new(model: &str) -> Self {
+        Self {
+            model: model.to_owned(),
+            begun: std::time::Instant::now(),
+            open: tokio::sync::watch::channel(None).0,
+            refusal: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn set_open(&self, reason: &str, step: &'static str, owner_lost: bool) {
+        self.open.send_replace(Some(GenieXOpenStart { reason: reason.to_owned(), step, owner_lost }));
+    }
+
+    /// The open start for its own caller.
+    fn describe(&self) -> Option<String> {
+        self.open.borrow().as_ref().map(|open| format!(
+            "the start of GenieX model {} is open for {} s and not proven ended: {}{}",
+            self.model, self.begun.elapsed().as_secs(), open.reason, open.place()))
+    }
+
+    /// The open start for every other caller. It may belong to somebody else, so neither its model
+    /// nor its reason is named.
+    fn describe_to_others(&self) -> Option<String> {
+        self.open.borrow().as_ref().map(|open| format!(
+            "; an earlier GenieX start is open for {} s and not proven ended, step: {}{}",
+            self.begun.elapsed().as_secs(), open.step, open.place()))
+    }
+}
+
+impl GenieXOpenStart {
+    fn place(&self) -> &'static str {
+        if self.owner_lost { "; its owner went away, so its place stays taken until Handshake restarts" } else { "" }
     }
 }
 
@@ -8498,6 +8996,7 @@ struct GenieXOperationInner {
     ledger: crate::process_ledger::LedgerBatcher,
     store: Option<DurableWorktreeVmStore>,
     stop_timeout: std::time::Duration,
+    start_state: GenieXStartState,
     spawn_observation: std::sync::Mutex<Option<GenieXSpawnObservation>>,
     sandbox_receipt: std::sync::Mutex<Option<crate::sandbox::adapter::AttachedSandboxReceipt>>,
     activity: std::sync::Mutex<Option<crate::model_runtime::activity::RuntimeActivityGuard>>,
@@ -8515,9 +9014,23 @@ struct GenieXOperationEntry {
 #[derive(Default)]
 struct GenieXPendingOperations {
     entries: std::sync::Mutex<Vec<std::sync::Arc<GenieXOperationEntry>>>,
+    /// Every start of this host, so that an error can name the ones that are still open.
+    starts: std::sync::Mutex<Vec<std::sync::Weak<GenieXOperationInner>>>,
 }
 
 impl GenieXPendingOperations {
+    fn register(&self, inner: &std::sync::Arc<GenieXOperationInner>) {
+        let mut starts = genie_x_lock(&self.starts);
+        starts.retain(|start| start.strong_count() > 0);
+        starts.push(std::sync::Arc::downgrade(inner));
+    }
+
+    /// The open starts as the end of the error text of another caller; empty without one.
+    fn open_starts(&self) -> String {
+        genie_x_lock(&self.starts).iter().filter_map(std::sync::Weak::upgrade)
+            .filter_map(|start| start.start_state.describe_to_others()).collect()
+    }
+
     fn retain(&self, entry: std::sync::Arc<GenieXOperationEntry>) {
         entry.inner.worker_cancel.cancel();
         entry.inner.host_cancel.cancel();
@@ -8540,7 +9053,8 @@ impl GenieXPendingOperations {
             .filter(|entry| !entry.inner.settled.load(std::sync::atomic::Ordering::Acquire)).count();
         if held == 0 { Ok(()) } else {
             Err(super::error::SwarmError::FactoryFailed(format!(
-                "GenieX pending process or ledger cleanup remains owned for {held} of {} children", entries.len())))
+                "GenieX pending process or ledger cleanup remains owned for {held} of {} children{}",
+                entries.len(), self.open_starts())))
         }
         }
     }
@@ -8614,6 +9128,54 @@ impl GenieXOperationOwner {
         })
     }
 
+    /// A place for one child. The refusal names the open starts that may hold it.
+    fn admit(&self) -> Result<hsk_studio_worker::Permit, crate::llm::LlmError> {
+        self.supervisor.admit(self.admission_bytes).map_err(|_| {
+            let open = self.pending.open_starts();
+            if open.is_empty() { return genie_x_execution_error(); }
+            crate::llm::LlmError::ProviderError(format!("GenieX has no free place for this start{open}"))
+        })
+    }
+
+    /// Runs the child on a thread of its own: the end of the runtime waits for blocking tasks, and
+    /// an open start may never return.
+    fn start_child(
+        &self,
+        inner: std::sync::Arc<GenieXOperationInner>,
+        permit: hsk_studio_worker::Permit,
+        reservation: crate::process_ledger::ReservedProcessLifecycle,
+        sandbox: GenieXSandboxLaunchBinding,
+    ) -> Result<std::sync::Arc<GenieXOperationEntry>, crate::llm::LlmError> {
+        let operation = inner.clone();
+        let start_template = self.child_start_template.clone();
+        let owner_session = self.owner_session.clone();
+        let bounds = self.bounds;
+        let runtime = tokio::runtime::Handle::current();
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        // No await can interrupt installing either handle in its owner.
+        let mut blocking_slot = inner.blocking.try_lock().map_err(|_| genie_x_execution_error())?;
+        std::thread::Builder::new().name("handshake-genie-x".into()).spawn(move || {
+            let _context = runtime.enter();
+            let _ = answer.send(genie_x_run_child(&operation, permit, reservation, start_template,
+                owner_session, bounds, sandbox, runtime.clone()));
+        }).map_err(|_| genie_x_execution_error())?;
+        self.pending.register(&inner);
+        let observed = inner.clone();
+        *blocking_slot = Some(tokio::spawn(async move {
+            // A thread that ended without an answer has proven nothing.
+            answered.await.unwrap_or_else(|_| GenieXBlockingOutcome {
+                result: Err(genie_x_execution_error()), reaped: false,
+                ledger_identity_missing: !genie_x_identity_captured(&observed),
+            })
+        }));
+        drop(blocking_slot);
+        let driver_inner = inner.clone();
+        let driver = tokio::spawn(async move { genie_x_drive(driver_inner).await; });
+        Ok(std::sync::Arc::new(GenieXOperationEntry {
+            inner, driver: tokio::sync::Mutex::new(Some(driver)),
+        }))
+    }
+
     async fn preflight(self: &Arc<Self>, plan: Arc<handshake_dexterity::LaunchPlan>)
         -> Result<GenieXInvocationPreflight, crate::llm::LlmError> {
         use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceKind};
@@ -8678,7 +9240,7 @@ impl GenieXOperationOwner {
             // Reserve both ledger events and worker admission before the only spawn boundary.
             let mut reservations = self.ledger.try_reserve_lifecycles(1).map_err(|_| genie_x_execution_error())?;
             let reservation = reservations.pop().ok_or_else(genie_x_execution_error)?;
-            let permit = self.supervisor.admit(self.admission_bytes).map_err(|_| genie_x_execution_error())?;
+            let permit = self.admit()?;
             let inner = std::sync::Arc::new(GenieXOperationInner {
                 _verified: verified,
                 plan: plan.clone(), host_cancel: cancel, worker_cancel: worker_cancel.clone(), deadline,
@@ -8688,6 +9250,7 @@ impl GenieXOperationOwner {
                 ledger: self.ledger.clone(),
                 store: self.live_authority.as_ref().map(|live| live.store.clone()),
                 stop_timeout: PIDLESS_SESSION_START_DURABILITY_TIMEOUT,
+                start_state: GenieXStartState::new(&plan.binding().model_selector),
                 spawn_observation: std::sync::Mutex::new(None),
                 sandbox_receipt: std::sync::Mutex::new(None),
                 activity: std::sync::Mutex::new(Some(activity_guard)),
@@ -8695,23 +9258,7 @@ impl GenieXOperationOwner {
                 cleanup_confirmed: std::sync::atomic::AtomicBool::new(false),
                 settled: std::sync::atomic::AtomicBool::new(false),
             });
-            let operation = inner.clone();
-            let start_template = self.child_start_template.clone();
-            let owner_session = self.owner_session.clone();
-            let bounds = self.bounds;
-            let runtime = tokio::runtime::Handle::current();
-            let blocking = tokio::task::spawn_blocking(move || {
-                genie_x_run_child(&operation, permit, reservation, start_template, owner_session, bounds, sandbox, runtime)
-            });
-            // No await can interrupt installing either handle in its owner.
-            let mut blocking_slot = inner.blocking.try_lock().map_err(|_| genie_x_execution_error())?;
-            *blocking_slot = Some(blocking);
-            drop(blocking_slot);
-            let driver_inner = inner.clone();
-            let driver = tokio::spawn(async move { genie_x_drive(driver_inner).await; });
-            let entry = std::sync::Arc::new(GenieXOperationEntry {
-                inner, driver: tokio::sync::Mutex::new(Some(driver)),
-            });
+            let entry = self.start_child(inner, permit, reservation, sandbox)?;
             gate.entries.retain(|entry| !entry.inner.settled.load(std::sync::atomic::Ordering::Acquire));
             gate.entries.push(entry.clone());
             Ok(entry)
@@ -8720,13 +9267,7 @@ impl GenieXOperationOwner {
             // Captured synchronously, including when this returned future is never polled.
             let _cancel_on_drop = cancel_on_drop;
             let _expected_input = expected_input;
-            let entry = entry?;
-            let settled = genie_x_join_entry(&entry).await;
-            let result = genie_x_lock(&entry.inner.result).take().unwrap_or_else(|| Err(genie_x_execution_error()));
-            if settled { result } else { match result {
-                Err(error) => Err(error),
-                Ok(_) => Err(genie_x_execution_error()),
-            } }
+            genie_x_answer(entry?).await
         }
     }
 
@@ -8751,7 +9292,8 @@ impl GenieXOperationOwner {
                 Ok(())
             } else {
                 Err(crate::model_runtime::activity::RuntimeQuiesceError::Unsupported {
-                    adapter: "genie_x: process or durable ledger cleanup remains pending".into(),
+                    adapter: format!("genie_x: process or durable ledger cleanup remains pending{}",
+                        self.pending.open_starts()),
                 })
             }
         }
@@ -8761,7 +9303,7 @@ impl GenieXOperationOwner {
         let mut gate = genie_x_lock(&self.gate);
         if gate.entries.iter().any(|entry| !entry.inner.settled.load(std::sync::atomic::Ordering::Acquire)) {
             return Err(crate::model_runtime::activity::RuntimeQuiesceError::Unsupported {
-                adapter: "genie_x: unsettled native generation".into(),
+                adapter: format!("genie_x: unsettled native generation{}", self.pending.open_starts()),
             });
         }
         gate.entries.clear();
@@ -8859,13 +9401,13 @@ fn genie_x_run_child(
     let mut session = match inner.supervisor.start_one_shot_with_spawner(
         permit, request, inner.worker_cancel.clone(), inner.deadline,
         |launch, cancel, deadline| genie_x_sandbox_spawn(&sandbox, &runtime, launch, cancel,
-            &inner.host_cancel, &inner.sandbox_receipt, deadline), observer,
+            &inner.host_cancel, &inner.sandbox_receipt, &inner.start_state, deadline), observer,
     ) {
         Ok(session) => session,
         Err(hsk_studio_worker::OneShotObservedStartError::BeforeSpawn(_)) => {
-            return GenieXBlockingOutcome {
-                result: Err(genie_x_execution_error()), reaped: true, ledger_identity_missing: false,
-            };
+            let error = genie_x_lock(&inner.start_state.refusal).take().map_or_else(genie_x_execution_error,
+                |refusal| crate::llm::LlmError::ProviderError(format!("GenieX did not start: {refusal}")));
+            return GenieXBlockingOutcome { result: Err(error), reaped: true, ledger_identity_missing: false };
         }
         Err(hsk_studio_worker::OneShotObservedStartError::AfterSpawn { pid, cause, cleanup }) => {
             inner.worker_cancel.cancel();
@@ -9115,6 +9657,27 @@ fn genie_x_exact_reap(inner: &GenieXOperationInner) -> Option<hsk_studio_worker:
     Some(hsk_studio_worker::Terminated { killed: row.killed, reaped: true, exit_code: row.exit_code })
 }
 
+/// The one answer of a start: its end, or the error of a start that is still open. The end of an
+/// open start is joined in the background and is not published a second time.
+async fn genie_x_answer(entry: std::sync::Arc<GenieXOperationEntry>) -> GenieXExecutionResult {
+    let mut open = entry.inner.start_state.open.subscribe();
+    let settled = tokio::select! {
+        biased;
+        settled = genie_x_join_entry(&entry) => Some(settled),
+        true = async { open.wait_for(Option::is_some).await.is_ok() } => None,
+    };
+    let Some(settled) = settled else {
+        let open = entry.inner.start_state.describe().unwrap_or_else(|| "a GenieX start has ended late".to_string());
+        drop(tokio::spawn(async move { genie_x_join_entry(&entry).await }));
+        return Err(crate::llm::LlmError::ProviderError(open));
+    };
+    let result = genie_x_lock(&entry.inner.result).take().unwrap_or_else(|| Err(genie_x_execution_error()));
+    match result {
+        Ok(_) if !settled => Err(genie_x_execution_error()),
+        result => result,
+    }
+}
+
 async fn genie_x_join_entry(entry: &GenieXOperationEntry) -> bool {
     let mut slot = entry.driver.lock().await;
     if let Some(driver) = slot.as_mut() {
@@ -9243,7 +9806,8 @@ impl GenieXModelRegistrationState {
                 }
             }
             self.operations.drain(self.operation_timeout).await.map_err(|_|
-                crate::model_runtime::ModelRuntimeError::UnloadError("GenieX registration cleanup remains pending".into()))?;
+                crate::model_runtime::ModelRuntimeError::UnloadError(format!(
+                    "GenieX registration cleanup remains pending{}", self.operations.pending.open_starts())))?;
             let mut status = self.status.lock().map_err(|_| genie_x_registration_error())?;
             if *status != GenieXModelRegistrationStatus::Retiring(id) {
                 return Err(genie_x_registration_error());
@@ -9395,7 +9959,8 @@ impl crate::model_runtime::ModelRuntime for GenieXRuntime {
         self.state.ensure_model(id)?;
         self.state.operations.stop_admission();
         self.state.operations.drain(self.state.operation_timeout).await.map_err(|_|
-            crate::model_runtime::ModelRuntimeError::UnloadError("GenieX cleanup remains pending".into()))?;
+            crate::model_runtime::ModelRuntimeError::UnloadError(format!(
+                "GenieX cleanup remains pending{}", self.state.operations.pending.open_starts())))?;
         self.state.activity.quiesce_model(id, std::time::Duration::ZERO).await.map_err(|_|
             crate::model_runtime::ModelRuntimeError::UnloadError("GenieX activity remains pending".into()))?;
         let mut slot = self.state.registration.lock().map_err(|_| genie_x_registration_error())?;
@@ -9840,8 +10405,8 @@ impl PendingGenieXCreate {
             *slot = Some(Box::pin(async move {
                 if !unloaded.load(std::sync::atomic::Ordering::Acquire) {
                     let mut facade = GenieXRuntime { state: runtime };
-                    facade.unload(model_id).await.map_err(|_| {
-                        SwarmError::FactoryFailed("GenieX resource cleanup remains pending".into())
+                    facade.unload(model_id).await.map_err(|error| {
+                        SwarmError::FactoryFailed(format!("GenieX resource cleanup remains pending: {error}"))
                     })?;
                     unloaded.store(true, std::sync::atomic::Ordering::Release);
                 }
@@ -10104,7 +10669,8 @@ impl ProductionModelSessionFactory {
         };
         let failure = tokio::time::timeout(GENIE_X_DRAIN_LIMIT, cleanup).await.unwrap_or_else(|_| {
             Some(SwarmError::FactoryFailed(format!(
-                "GenieX session or child cleanup remains owned after {GENIE_X_DRAIN_LIMIT:?}")))
+                "GenieX session or child cleanup remains owned after {GENIE_X_DRAIN_LIMIT:?}{}",
+                self.genie_x.as_ref().map(|config| config.pending.open_starts()).unwrap_or_default())))
         });
         self.genie_x_creates.lock().map_err(|_| {
             SwarmError::FactoryFailed("GenieX session owner is poisoned".into())
