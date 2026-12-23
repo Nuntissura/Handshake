@@ -2089,7 +2089,12 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
         }
         ui.horizontal(|ui| {
             if let Some(approval) = approval {
-                if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") {
+                // This place can be the one of "Show the whole text" a moment before, so a double click must not approve.
+                let is_repeated = ui.input(|input| {
+                    input.pointer.button_double_clicked(egui::PointerButton::Primary)
+                        || input.pointer.button_triple_clicked(egui::PointerButton::Primary)
+                });
+                if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") && !is_repeated {
                     step = Some((WaitingAct::Approve, approval, WAITING_APPROVE_AUTHOR_ID));
                 }
                 let parts = work.work.text.as_deref().map_or(1, parts_of);
