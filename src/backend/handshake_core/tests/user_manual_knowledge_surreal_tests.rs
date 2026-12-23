@@ -39,6 +39,16 @@ mod llm_boot;
 mod storage_lifecycle;
 #[path = "kernel_crdt_snapshot_surreal_tests.rs"]
 mod crdt_account;
+#[path = "process_ledger_reclaim_tests.rs"]
+mod ledger_reclaim;
+#[path = "wp1_console_stream_scope_surreal_tests.rs"]
+mod console_scope;
+#[path = "wp1_console_stream_sse_tests.rs"]
+mod console_sse;
+#[path = "surreal_workspace_crud_tests.rs"]
+mod workspace_crud;
+#[path = "surreal_document_crud_tests.rs"]
+mod document_crud;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
