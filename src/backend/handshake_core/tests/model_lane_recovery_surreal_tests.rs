@@ -1615,6 +1615,20 @@ async fn ended_and_restarted_lanes_and_an_extended_run_are_compared_with_their_l
     with_diagnostics_owner("latest-receipts", check_latest_receipts).await;
 }
 
+/// A lane whose receipt was damaged disappears with its receipt, so the comparison with the receipts cannot notice it. A
+/// message or a lease that still names the lane does: both diagnostics reads then refuse and name the kind. Lanes with
+/// both that ended or were started again are no false alarm. Red without `require_named_lanes`: the run answers without
+/// the lane.
+///
+/// The store owner changes the hash of the receipt, which the ledger grants to no signed-in user. This test replaces no
+/// old one. Not proven here: a damaged receipt of a lane that no readable message or lease names, or of any other
+/// record, is not noticed. The sender of a message that is bound to a CRDT update is refused earlier, by the check of
+/// that binding, without the name of the kind.
+#[tokio::test]
+async fn diagnostics_refuse_a_run_whose_message_or_lease_names_a_lane_with_a_damaged_receipt() {
+    with_diagnostics_owner("damaged-lane-receipt", check_damaged_lane_receipts).await;
+}
+
 const TIERS: [ModelLaneDiagnosticTier; 3] = [ModelLaneDiagnosticTier::FlightRecorder,
     ModelLaneDiagnosticTier::InternalDiagnostics, ModelLaneDiagnosticTier::Palmistry];
 
@@ -1699,6 +1713,63 @@ async fn check_changed_records(harness: Harness<&mut IsolatedSurrealTestStore>) 
     harness.swap_record("lane", &posture.lane_id, &lane).await;
     assert!(matches!(&answer, Err(handshake_core::swarm_orchestration::model_lane::ModelLaneError::NotFound(_))),
         "a changed run with a changed lane: {answer:?}");
+}
+
+async fn check_damaged_lane_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError::IntegrityViolation;
+    let posture = harness.posture("damaged-lane-receipt").await;
+    let run_id = posture.run_id.as_str();
+    harness.record_tiers(&posture).await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let send = async |lane: &ModelLaneRecord| {
+        harness.create_record(harness.store.record_message(message_between(&posture, &lane.lane_id, None, &lane.lane_id)))
+            .await.unwrap_or_else(|error| panic!("a message of {}: {error}", lane.lane_id));
+    };
+    let hold = async |lane: &ModelLaneRecord| {
+        harness.create_record(harness.store.record_lane_lease(lease_of(&posture, lane, &format!("lease-{}", lane.lane_id))))
+            .await.unwrap_or_else(|error| panic!("a lease of {}: {error}", lane.lane_id));
+    };
+
+    let sender = harness.launch(&run, &source, "lane-sender", &ModelId::new_v7()).await;
+    send(&sender).await;
+    let holder = harness.launch(&run, &source, "lane-holder", &ModelId::new_v7()).await;
+    hold(&holder).await;
+    let live = harness.launch(&run, &source, "lane-ended", &ModelId::new_v7()).await;
+    send(&live).await;
+    hold(&live).await;
+    let ended = harness.end_lane("lane-ended", ModelLaneStatus::Failed).await;
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-restarted", &planned).await;
+    send(&first).await;
+    harness.end_lane("lane-restarted", ModelLaneStatus::Failed).await;
+    let restarted = harness.restart(&first, &planned).await;
+    hold(&restarted).await;
+
+    let assert_complete = async |case: &str| {
+        let shown = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!((shown.lanes.len(), shown.messages.len(), shown.active_lease_count), (5, 3, 3), "{case}");
+        for stored in [&sender, &holder, &ended, &restarted] {
+            assert!(shown.lanes.iter().any(|lane| lane.lane_id == stored.lane_id
+                && lane.event_ledger_event_id == stored.event_ledger_event_id && lane.status == stored.status.as_str()),
+                "{case}, {}: {:?}", stored.lane_id, shown.lanes);
+        }
+    };
+    assert_complete("an ended and a restarted lane").await;
+
+    let expected = format!("a recorded lane of this run is not readable or damaged (run {run_id})");
+    for lane in [&sender, &holder] {
+        let hash = harness.set_payload_hash(&lane.event_ledger_event_id, &"0".repeat(64)).await;
+        assert_ne!(hash, "0".repeat(64), "{}: the receipt is changed", lane.lane_id);
+        let named = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.map(|_| ());
+        let latest = harness.diagnostics(harness.store.latest_diagnostics_projection()).await.map(|_| ());
+        harness.set_payload_hash(&lane.event_ledger_event_id, &hash).await;
+        for (read, answer) in [("by run", named), ("latest", latest)] {
+            assert!(matches!(&answer, Err(IntegrityViolation(reason)) if *reason == expected),
+                "{}, {read}: {answer:?}", lane.lane_id);
+        }
+        assert_complete(&format!("{}: the restored receipt", lane.lane_id)).await;
+    }
 }
 
 async fn check_latest_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) {

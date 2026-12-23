@@ -8032,16 +8032,33 @@ impl ModelLaneStore {
             (SurrealRecordKind::MtRuntimeStatus, "MT runtime status"),
         ] {
             if provider.has_unreadable_record(kind, run_id, scope).await? {
-                tracing::error!(
-                    target: "handshake_core::model_lane_diagnostics",
-                    run_id = %run_id,
-                    kind = %name,
-                    "model_lane_diagnostics_record_unreadable"
-                );
-                return Err(ModelLaneError::IntegrityViolation(format!(
-                    "a recorded {name} of this run is not readable or damaged (run {run_id})"
-                )));
+                return Err(Self::diagnostics_record_unreadable(name, run_id));
             }
+        }
+        Ok(())
+    }
+
+    fn diagnostics_record_unreadable(name: &str, run_id: &str) -> ModelLaneError {
+        tracing::error!(
+            target: "handshake_core::model_lane_diagnostics",
+            run_id = %run_id,
+            kind = %name,
+            "model_lane_diagnostics_record_unreadable"
+        );
+        ModelLaneError::IntegrityViolation(format!(
+            "a recorded {name} of this run is not readable or damaged (run {run_id})"
+        ))
+    }
+
+    /// A message and a lease are only stored for a stored lane of the same run. If one names a lane that is not in the
+    /// list, that lane is hidden, also when its receipt was damaged too and `require_readable_diagnostics` cannot see it.
+    /// The lanes that the run plans and the targets of messages are not used: they need not be stored.
+    fn require_named_lanes(replay: &ModelLaneReplay, leases: &[ModelLaneLeaseRecord]) -> ModelLaneResult<()> {
+        let readable = replay.lanes.iter().map(|lane| lane.lane_id.as_str()).collect::<BTreeSet<_>>();
+        let mut named = replay.messages.iter().map(|message| message.from_lane_id.as_str())
+            .chain(leases.iter().filter_map(|lease| lease.lane_id.as_deref()));
+        if named.any(|lane_id| !readable.contains(lane_id)) {
+            return Err(Self::diagnostics_record_unreadable("lane", &replay.run.run_id));
         }
         Ok(())
     }
@@ -8143,6 +8160,7 @@ impl ModelLaneStore {
                 .await)?;
             leases.push(surreal_lease_record(stored)?);
         }
+        step!("projection_named_lanes", Self::require_named_lanes(&replay, &leases))?;
         let active_lease_count = leases
             .iter()
             .filter(|lease| lease.state == ModelLaneLeaseState::Active)
