@@ -56642,5 +56642,28 @@
       "no launch contract"
     ],
     "their_state": "files are EXCLUDED_REFERENCE_ONLY in the source map; they belong to the open question to the Operator about the old app and to its list"
+  },
+  "host_lead_20261223_review_197a": {
+    "recorded_at_utc": "2026-12-23T08:17:17.087458+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "197a": "635f3d48f7192c0a7166488be53743aea7c629694c7740129f0fa3b080ae8f7c",
+    "entry_for_revision_171": "1f894f012e2245d8b97a2a7e8529f9c55467fba8a6a77be703bb7027a68c19ad",
+    "rule": "both in one commit, never one without the other",
+    "a7712e22ec5e7484e": "GO as one unit, source reading and text scripts only",
+    "open": "af19d44964f4edc04",
+    "entry_allowed": "the entry in schema_revision171.rs is recorded with this",
+    "tree_after_release_10_with_197a": "d9e99d82a4e16246c8613db3a5a17f58ee02d01b",
+    "limits": [
+      "views stored earlier are not found until 197c",
+      "the same id again in the same login is refused as before by the knowledge entity that remains"
+    ],
+    "to_run": [
+      "the two new tests in loom_search_v2_tests.rs",
+      "loom_block_collection_views_tests.rs",
+      "mt153_owner_workspace_delete_removes_saved_view",
+      "upgrade tests from 164, 165, 166 and 171",
+      "the measured pins"
+    ],
+    "for_my_list_of_expected_changes": "fn::wp012_search_contributors"
   }
 }
