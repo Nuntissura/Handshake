@@ -47376,5 +47376,48 @@
       "no stage_launch test completes a cloud review successfully"
     ],
     "gaps_state": "a6b0cac3c7533c6be reads the three paths first; then the host lead decides on tests"
+  },
+  "host_lead_20261223_patch_77_review_a7712e22": {
+    "recorded_at_utc": "2026-12-23T03:35:58.788600+00:00",
+    "refines": "host_lead_20261223_patch_77_review_af19",
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "GO, source reading only",
+    "old_stores": "the author's statement is right; not a case for MT-172",
+    "limits": [
+      "the test does not turn red without the write and purpose guard or with an empty original_operation in the new branch",
+      "its foreign session is refused at the scope gate already, so it does not prove the row check",
+      "the lane branch of the event is covered by probe 8b, not by this test",
+      "no run extension was ever green in a recorded run; this test and signed_in_second_launch_attaches_its_lane_to_the_existing_run are the first real proof"
+    ]
+  },
+  "host_lead_20261223_commit_release_77_59c_73b": {
+    "recorded_at_utc": "2026-12-23T03:35:58.788600+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "a3f74f0494be22c3f125145ae09c99eb5e5bab7a",
+    "order": [
+      "77 36a9df48f4d10cb1fe42715a33f0006457b631e50ee21128b3f81d6607480b67",
+      "59c 689748ad72533f467f560fcb1444aed44a75b46d1795f4a578484c9e65c7f45b",
+      "73b 85e09c6a80a706e2711b472a8b1b47bc189a7cc36fb46b3e2e023111ad99c682"
+    ],
+    "expected_trees": [
+      "afcbcf961ba318382f918b294186f7e2dade7a18",
+      "804d2d16dc85b3ec87595a2221460bb8d56eb94e",
+      "9ebed5eedb90931e7d49238d73b737c532d08540"
+    ],
+    "note": "64 follows after its own review",
+    "proof": "source reading and probe 8b; not compiled"
+  },
+  "host_lead_20261223_diagnosis_scripts_accepted": {
+    "recorded_at_utc": "2026-12-23T03:35:58.788600+00:00",
+    "refines": "host_lead_20261223_early_diagnosis_review",
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "GO, reading only",
+    "sha256_prefix": {
+      "build.py": "4b0fa7d2",
+      "run.py": "586954a5",
+      "build.sh": "49044f76",
+      "run.sh": "2c79d4d3"
+    },
+    "state": "NOT RELEASED: input.json changes with the routing cases; a changed script needs a new look"
   }
 }
