@@ -62047,5 +62047,50 @@
     "condition_2": "NAMED LIMIT: one running chat launch cannot be stopped by itself; signing out or closing the app stops it; the manual says so; a stop route is proposed for MT-212, UNASSIGNED; the final validator reads it by name",
     "low": "the check of the access does not see a disabled principal, a withdrawn capability or a raised epoch alone; such a launch can store nothing and ends with its lifetime of 300 s",
     "note": "a process that runs keeps working on its folder up to about 30 s after the end of the login, by the limits in the code"
+  },
+  "host_lead_20261223_reviews_of_250_250n_249": {
+    "recorded_at_utc": "2026-12-23T12:24:33.220720+00:00",
+    "by": "a7712e22ec5e7484e, reading",
+    "250": "GO; both reviewers now",
+    "250n": "GO; both reviewers now; only together with 250; the exception covers the diff exactly",
+    "249": "version 1 changes what it says, but a command-line turn still ends after 30 s without output, because its first lines come before the model has thought; taken into 249-v2: no idle limit for sessions of the official command-line programs",
+    "basis_corrected": "at 98efa4d0 the 30 s limit was the same; just before 34fb6f34 this branch had no operator_chat.rs and no such chat. So the limit is no loss against 98efa4d0; it is repaired as a fault of a product path of this MT",
+    "limits": [
+      "a cloud or command-line launch that needs more than 330 s in total loses its caller and is stopped without a stored answer, unless 250b can count the lifetime from the end of the loading",
+      "while the caller is there the access is not checked during the launch, unless 250b can do it in a few lines"
+    ]
+  },
+  "host_lead_20261223_review_a7712_of_design_101_v3": {
+    "recorded_at_utc": "2026-12-23T12:24:33.220720+00:00",
+    "verdict": "code side not accepted, three points for version 4",
+    "points": [
+      "S11: no version step in the receipt of the palmistry module; verify_schema_receipt demands exactly the compiled version, so every existing database would refuse to start; the revision list of S12 carries the changed texts",
+      "S6: the reserved id prefixes of the import row and the retirement row are missing; the reserved check stands outside the whole IF chain",
+      "S4 and S14: an empty line after each added function"
+    ],
+    "further": [
+      "the new operation is answered as refused or busy, never as uncertain",
+      "reattachment rests on ADOPT-009 with 039 and is a new publication attempt with its own deadline that does not claim to settle the first operation; into clauses 041 to 043",
+      "a value that is set but no unicode counts as malformed",
+      "S4 registration_grant needs the lower bound on policy_version"
+    ],
+    "version_4": "ordered now from abdb3223ddf00424f"
+  },
+  "host_lead_20261223_patches_252_252b": {
+    "recorded_at_utc": "2026-12-23T12:24:33.220720+00:00",
+    "252": {
+      "sha256": "a71ae6c53bc1133ba72d96b03e54e4cef66908e983e39a74c57beea5675dc97a",
+      "af19d44964f4edc04": "accepted with conditions",
+      "order_252_v2": "texts only: a registration does not block only if it writes no verifier row and no event with source palmistry, which today's register() does; part b brings the test with one real registration through the product path"
+    },
+    "252b": {
+      "sha256": "03239260ce469f8f7e58b79f13849c9f9fb385b46bea83a522a47b9c374ef308",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a6addd25ecae27ab8"
+      ]
+    },
+    "order_252c": "own patch after 252b: a new operation that another one blocks is answered as refused with reason and end time, not as uncertain; older than 252b, a wrong text and no lost protection; first read what the native app does with the answers (internal_diagnostics.rs 357, 408, 433, 451)",
+    "line_1339": "not now; together with the schema change that removes the slow read, second schema round"
   }
 }
