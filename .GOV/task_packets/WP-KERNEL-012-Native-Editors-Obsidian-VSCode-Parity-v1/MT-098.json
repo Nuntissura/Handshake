@@ -3086,5 +3086,12 @@
     ],
     "acceptance_ref": "#/scope/acceptance_criteria",
     "proof_ref": "#/scope/proof_targets"
+  },
+  "host_lead_20261223_chat_beside_start_widths": {
+    "at": "2026-12-23T21:50:30Z",
+    "decision": "The three-pane work surface starts with about 35 percent code, 35 percent notes and 30 percent chat (start value vertical 0.7, horizontal 0.55). SplitWeights::default() stays 0.5 / 0.55.",
+    "why": "The Operator wants a good daily work layout. With chat beside the editors the old value 0.5 would give chat half of the width; it comes from the 2x2 grid of the old web app (WP-KERNEL-011 MT-006 scope/implementation_notes/1, 'initial values').",
+    "effect": "Departs from that note for this layout only. Saved layouts stay; 'Reset layout' gives the new one. When the chat pane is too narrow, Send and Cancel stand below the input.",
+    "patch": "MT-172/r52/patches/routes-4, not yet reviewed, compiled or run; no verdict of MT-098 is changed by this record."
   }
 }
