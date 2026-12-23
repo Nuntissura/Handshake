@@ -1143,6 +1143,9 @@ struct Inner {
     routing_before_authority_request_commit_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(any(test, feature = "test-utils"))]
+    routing_before_acknowledgement_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(any(test, feature = "test-utils"))]
     reaper_after_snapshot_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(any(test, feature = "test-utils"))]
@@ -2674,6 +2677,8 @@ impl SwarmCoordinator {
             routing_before_dispatch_error_cleanup_pause: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             routing_before_authority_request_commit_pause: Mutex::new(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            routing_before_acknowledgement_pause: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
             reaper_after_snapshot_pause: Mutex::new(None),
             #[cfg(any(test, feature = "test-utils"))]
@@ -5790,6 +5795,20 @@ impl SwarmCoordinator {
             .expect("routing authority-request pause poisoned") = Some((arrived, release));
     }
 
+    /// Holds the next acknowledgement after its capture and before its transaction.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn set_routing_before_acknowledgement_pause_for_test(
+        &self,
+        arrived: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+    ) {
+        *self
+            .inner
+            .routing_before_acknowledgement_pause
+            .lock()
+            .expect("routing acknowledgement pause poisoned") = Some((arrived, release));
+    }
+
     #[cfg(any(test, feature = "test-utils"))]
     pub fn pending_spawn_count_for_test(&self) -> usize {
         self.inner
@@ -8668,6 +8687,19 @@ impl SwarmCoordinator {
         message_id: &str,
     ) -> Result<RoutingAuthorityAcknowledgement, RoutingAuthorityCompletionError> {
         let operation_id = permit.operation_id();
+        #[cfg(any(test, feature = "test-utils"))]
+        let acknowledgement_pause = {
+            self.inner
+                .routing_before_acknowledgement_pause
+                .lock()
+                .expect("routing acknowledgement pause poisoned")
+                .take()
+        };
+        #[cfg(any(test, feature = "test-utils"))]
+        if let Some((arrived, release)) = acknowledgement_pause {
+            arrived.notify_one();
+            release.notified().await;
+        }
         let completion =
             self.complete_authority_routing_stage(permit, execution_id, stage_id, message_id);
         let execution = Box::pin(completion).await?;

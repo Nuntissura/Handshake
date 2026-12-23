@@ -1481,7 +1481,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/routing/authority",
         "Complete an awaiting Operator authority stage with the Operator approval and resume its canonical routing lifecycle; a validator stage cannot be completed at present.",
-        "JSON execution_id, stage_id, message_id, and the original routing_request; execution ids must match.",
+        "JSON execution_id, stage_id, the original routing_request, and either the candidate {artifact_ref, artifact_sha256, attempt} that the waiting stage asks about or the message_id of an answer that is already stored; execution ids must match; an unknown field or a null is refused.",
         "JSON hsk.model_lane_routing_execution@5 state; mismatched execution authority returns bad_request without mutation."
     ),
     surface!(

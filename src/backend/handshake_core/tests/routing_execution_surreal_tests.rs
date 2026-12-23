@@ -3265,6 +3265,14 @@ mod stage_launch {
         }
         /// As [`Self::post`], for a task of its own.
         fn answer_to(&self, action: &str, payload: Value) -> impl Future<Output = (StatusCode, Value)> + Send + 'static {
+            let answer = self.raw_answer_to(action, payload);
+            async move {
+                let (status, body) = answer.await;
+                (status, serde_json::from_slice(&body).expect("routing response JSON"))
+            }
+        }
+        /// As [`Self::answer_to`], for an answer that is no JSON.
+        fn raw_answer_to(&self, action: &str, payload: Value) -> impl Future<Output = (StatusCode, Vec<u8>)> + Send + 'static {
             let router = self.router.clone();
             let request = Request::post(format!("/operator-chat/routing/{action}"))
                 .header("content-type", "application/json")
@@ -3275,7 +3283,7 @@ mod stage_launch {
                 let response = Box::pin(router.oneshot(request)).await.expect("dispatch the mounted routing route");
                 let status = response.status();
                 let body = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded routing response");
-                (status, serde_json::from_slice(&body).expect("routing response JSON"))
+                (status, body.to_vec())
             }
         }
         async fn dispatch_plan(&self, action: &str, plan: &StagePlan) -> ModelLaneRoutingDispatchBatch {
@@ -3854,10 +3862,8 @@ mod stage_launch {
                 assert_eq!(value.as_deref(), None, "{field}");
             }
         }
-        /// Stores the approval that the operator gives to the request of the waiting decision stage. Returns it with the
-        /// payload that acknowledges the stage with it.
-        async fn record_operator_answer(&self, label: &str, execution: &ModelLaneRoutingExecutionState)
-            -> (ModelLaneMessageRecord, Value) {
+        /// The approval that the operator gives to the request of the waiting decision stage.
+        async fn operator_answer(&self, label: &str, execution: &ModelLaneRoutingExecutionState) -> NewModelLaneMessage {
             const DECISION: &str = "operator-decision";
             let seeded = &self.seeded;
             let waiting = &execution.stages[DECISION];
@@ -3880,6 +3886,14 @@ mod stage_launch {
             routing.correlation_id = request.routing.as_ref().expect("request routing").correlation_id.clone();
             routing.requires_ack = false; routing.ack_for = Some(request.message_id.clone());
             response.diagnostic_payload = json!({ "execution_id": seeded.execution_id, "stage_id": DECISION });
+            response
+        }
+        /// Stores that approval. Returns it with the payload that acknowledges the stage with it.
+        async fn record_operator_answer(&self, label: &str, execution: &ModelLaneRoutingExecutionState)
+            -> (ModelLaneMessageRecord, Value) {
+            const DECISION: &str = "operator-decision";
+            let seeded = &self.seeded;
+            let response = self.operator_answer(label, execution).await;
             let response = signed_in(&seeded.authority, ResourceAction::Create, seeded.store.record_message(response)).await
                 .expect("the operator answers signed in");
             let payload = serde_json::to_value(OperatorChatRoutingAuthorityRequest {
@@ -3887,6 +3901,36 @@ mod stage_launch {
                 routing_request: self.plan.request.clone(),
             }).expect("authority request JSON");
             (response, payload)
+        }
+        /// The approval of the waiting `stage_id` in `execution`, with the candidate as that answer of the route shows it.
+        fn approval_of(&self, execution: &ModelLaneRoutingExecutionState, stage_id: &str) -> Value {
+            let waiting = &execution.stages[stage_id];
+            let source = execution.stages.values()
+                .find(|stage| stage.output_ref.as_ref().is_some_and(|output| waiting.input_refs.contains(output)))
+                .expect("the stage whose output the waiting stage asks about");
+            json!({ "execution_id": self.seeded.execution_id, "stage_id": stage_id, "routing_request": self.payload(),
+                "candidate": { "artifact_ref": source.output_ref, "artifact_sha256": source.output_sha256, "attempt": waiting.attempt } })
+        }
+        /// Waits until a heartbeat has raised the revision of the stored execution.
+        async fn pass_a_renewal(&self) {
+            let revision = || async { self.seeded.snapshot().await.expect("the stored execution").revision };
+            let before = revision().await;
+            timeout(Duration::from_secs(25), async {
+                while revision().await == before { sleep(Duration::from_millis(100)).await; }
+            }).await.expect("the waiting stage renews its lease");
+        }
+        /// Holds the next acknowledgement between its capture and its transaction.
+        fn hold_acknowledgement(&self) -> Hold {
+            let hold = Hold::default();
+            self.coordinator.set_routing_before_acknowledgement_pause_for_test(hold.arrived.clone(), hold.release.clone());
+            hold
+        }
+        /// The stored answers to the request of the waiting `stage_id`.
+        async fn answers_to(&self, execution: &ModelLaneRoutingExecutionState, stage_id: &str) -> Vec<ModelLaneMessageRecord> {
+            let request = execution.stages[stage_id].authority_request_message_ref.clone();
+            assert!(request.is_some(), "the stage has asked");
+            self.plan.replay(&self.seeded.authority).await.messages.into_iter()
+                .filter(|message| message.routing.as_ref().is_some_and(|routing| routing.ack_for == request)).collect()
         }
         /// As [`Self::finish`], when a withdrawn login or grant kept the end of a session from being stored. The
         /// shutdown closes that session and changes nothing in the lane.
@@ -4979,6 +5023,243 @@ mod stage_launch {
             (seeded.execution_id.as_str(), DECISION, launch.plan.selection.operator_authority_ref.as_deref()));
         drop(other);
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The refusal of an approval that already completed its stage.
+    fn already_used() -> (StatusCode, Value) {
+        (StatusCode::CONFLICT, json!({ "error": "routing_approval_already_used",
+            "detail": "the stage has already succeeded with this approval" }))
+    }
+
+    /// The operator names the execution, the stage and the candidate. The server stores the answer once, and nothing for
+    /// a request that it refuses.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_operator_approval_without_a_message_stores_its_answer_and_completes_the_execution() {
+        const DECISION: &str = "operator-decision";
+        let bad_request = || (StatusCode::BAD_REQUEST, json!({ "error": "bad_request" }));
+        let launch = StageLaunch::open("stage-unnamed-answer", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        let counts = launch.stored_messages_and_artifacts().await;
+
+        let approval = launch.approval_of(&batch.execution, DECISION);
+        let changed = |change: &dyn Fn(&mut Value)| { let mut other = approval.clone(); change(&mut other); other };
+        for (name, refused) in [
+            ("another execution", changed(&|other| other["execution_id"] = "another-execution".into())),
+            ("another run", changed(&|other| other["routing_request"]["context"]["trace_id"] = "another-trace".into())),
+            ("no such stage", changed(&|other| other["stage_id"] = "no-such-stage".into())),
+            ("a model stage", changed(&|other| other["stage_id"] = "operator-candidate".into())),
+            ("no candidate", changed(&|other| { other.as_object_mut().expect("the body").remove("candidate"); })),
+            ("a candidate and a message", changed(&|other| other["message_id"] = "a-message".into())),
+        ] {
+            assert_eq!(launch.post("authority", refused).await, bad_request(), "{name}");
+        }
+        let candidate_changed = (StatusCode::CONFLICT, json!({ "error": "routing_approval_candidate_changed",
+            "detail": "the stage asks about another candidate or in another attempt; nothing was stored" }));
+        for (field, value) in [("artifact_ref", json!("artifact://another")), ("artifact_sha256", json!("0".repeat(64))),
+            ("attempt", json!(2))] {
+            assert_eq!(launch.post("authority", changed(&|other| other["candidate"][field] = value.clone())).await,
+                candidate_changed, "another {field}");
+        }
+        for (name, unread) in [
+            ("a misspelled message_id", changed(&|other| other["messageId"] = "a-message".into())),
+            ("a null message_id", changed(&|other| other["message_id"] = Value::Null)),
+            ("a null candidate", changed(&|other| other["candidate"] = Value::Null)),
+            ("an unknown field of the candidate", changed(&|other| other["candidate"]["stage_id"] = DECISION.into())),
+        ] {
+            let (status, body) = launch.raw_answer_to("authority", unread).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}: {}", String::from_utf8_lossy(&body));
+        }
+        // An empty id is not a missing one.
+        let blank = changed(&|other| {
+            other.as_object_mut().expect("the body").remove("candidate");
+            other["message_id"] = "".into();
+        });
+        assert_eq!(launch.post("authority", blank).await,
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "model_lane_error" })));
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts, "a refused approval stores no answer");
+
+        let completed = dispatched(launch.post("authority", approval.clone()).await);
+        let stage = &completed.execution.stages[DECISION];
+        assert_eq!((completed.execution.status, stage.state),
+            (ModelLaneRoutingExecutionStatus::Succeeded, ModelLaneRoutingStageStateKind::Succeeded));
+        let answers = launch.answers_to(&batch.execution, DECISION).await;
+        let [answer] = answers.as_slice() else { panic!("one answer: {answers:?}") };
+        let execution_id = &launch.seeded.execution_id;
+        assert_eq!(answer.message_id, format!("routing-authority-response:{execution_id}:{DECISION}:1"));
+        assert_eq!(stage.output_message_ref.as_ref(), Some(&answer.message_id));
+        assert_eq!((&answer.authority, &answer.kind), (&ModelLaneAuthority::OperatorDecision, &ModelLaneMessageKind::Status));
+        assert_eq!(Some(&answer.from_lane_id), stage.lane_id.as_ref());
+        assert_eq!(answer.operator_decision_ref, launch.plan.selection.operator_authority_ref);
+        // The answer approves the input. The output of the candidate is only named.
+        assert_eq!(answer.payload_sha256, launch.plan.request.context.initial_input_sha256);
+        let candidate = &batch.execution.stages["operator-candidate"];
+        assert_eq!(answer.diagnostic_payload["candidate_artifact_ref"], json!(candidate.output_ref));
+        assert_eq!(answer.diagnostic_payload["candidate_artifact_sha256"], json!(candidate.output_sha256));
+        signed_in(&launch.seeded.authority, ResourceAction::Read,
+            launch.seeded.store.test_routing_authority_ack_receipt(execution_id, DECISION)).await
+            .expect("the acknowledgement receipt is stored");
+
+        let counts = launch.stored_messages_and_artifacts().await;
+        assert_eq!(launch.post("authority", approval.clone()).await, already_used(), "the stage has ended with it");
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts);
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// An earlier approval stored its answer and then failed, here because nothing went on after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_repeated_operator_approval_uses_the_answer_that_is_already_stored() {
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::open("stage-repeated-answer", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        let mut answer = launch.operator_answer("stage-repeated-answer", &batch.execution).await;
+        answer.message_id = format!("routing-authority-response:{}:{DECISION}:1", launch.seeded.execution_id);
+        answer.message_span_id = "span-of-the-first-answer".into();
+        answer.idempotency_key = answer.message_id.clone();
+        let stored = signed_in(&launch.seeded.authority, ResourceAction::Create, launch.seeded.store.record_message(answer)).await
+            .expect("the answer of the first approval");
+
+        let completed = dispatched(launch.post("authority", launch.approval_of(&batch.execution, DECISION)).await);
+        assert_eq!(completed.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(completed.execution.stages[DECISION].output_message_ref.as_ref(), Some(&stored.message_id));
+        let answers = launch.answers_to(&batch.execution, DECISION).await;
+        let spans: Vec<_> = answers.iter().map(|answer| answer.message_span_id.as_str()).collect();
+        assert_eq!(spans, ["span-of-the-first-answer"], "no second answer");
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// A double click. Two equal approvals arrive together, and then again while the first is held after its capture, so
+    /// that the second one completes the stage under it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_equal_operator_approvals_at_once_complete_the_stage_once() {
+        const DECISION: &str = "operator-decision";
+        for (label, held) in [("stage-double-click", false), ("stage-overtaken-click", true)] {
+            let launch = StageLaunch::open(label, ModelLaneRoutingPolicy::OperatorLane,
+                ProviderKind::OfficialCli, End::AtOnce, true).await;
+            let batch = launch.dispatch("lifecycle").await;
+            let approval = launch.approval_of(&batch.execution, DECISION);
+            let (first, second) = if held {
+                let hold = launch.hold_acknowledgement();
+                let overtake = async {
+                    hold.reached("acknowledgement").await;
+                    let second = launch.post("authority", approval.clone()).await;
+                    hold.release.notify_one();
+                    second
+                };
+                let (first, second) = tokio::join!(launch.post("authority", approval.clone()), overtake);
+                assert_eq!(second.0, StatusCode::OK, "{label}: {}", second.1);
+                (first, second)
+            } else {
+                tokio::join!(launch.post("authority", approval.clone()), launch.post("authority", approval.clone()))
+            };
+            let (completed, refused) = if first.0 == StatusCode::OK { (first, second) } else { (second, first) };
+            let completed = dispatched(completed);
+            assert_eq!(refused, already_used(), "{label}");
+            let answers = launch.answers_to(&batch.execution, DECISION).await;
+            let [answer] = answers.as_slice() else { panic!("{label}: one answer: {answers:?}") };
+            let stored = launch.seeded.snapshot().await.expect("the stored execution");
+            assert_eq!((stored.status, stored.stages[DECISION].output_message_ref.as_ref()),
+                (ModelLaneRoutingExecutionStatus::Succeeded, Some(&answer.message_id)), "{label}");
+            assert_eq!(stored, completed.execution, "{label}");
+            // The read refuses a second receipt of the stage.
+            signed_in(&launch.seeded.authority, ResourceAction::Read,
+                launch.seeded.store.test_routing_authority_ack_receipt(&launch.seeded.execution_id, DECISION)).await
+                .expect("one acknowledgement receipt");
+            launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+            launch.finish().await;
+        }
+    }
+
+    /// The lease of the waiting stage is renewed between the capture and the acknowledgement. One renewal does not matter
+    /// to the operator. After a second one the approval completes nothing and says so, and the same request succeeds later.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_operator_approval_is_captured_once_more_after_a_renewal_of_the_lease() {
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::open("stage-renewed-approval", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        let approval = launch.approval_of(&batch.execution, DECISION);
+        for renewals in [2, 1] {
+            let mut hold = launch.hold_acknowledgement();
+            let renew = async {
+                for renewal in 1..=renewals {
+                    hold.reached("acknowledgement").await;
+                    launch.pass_a_renewal().await;
+                    let release = hold.release.clone();
+                    if renewal < renewals { hold = launch.hold_acknowledgement(); }
+                    release.notify_one();
+                }
+            };
+            let (answer, ()) = tokio::join!(launch.post("authority", approval.clone()), renew);
+            let stored = launch.seeded.snapshot().await.expect("the stored execution");
+            if renewals == 2 {
+                assert_eq!(answer, (StatusCode::CONFLICT, json!({ "error": "routing_execution_changed", "detail":
+                    "another write came in while the approval was checked; nothing was completed, send the same request again" })));
+                assert_eq!(stored.stages[DECISION].state, ModelLaneRoutingStageStateKind::AwaitingAuthority);
+            } else {
+                assert_eq!(dispatched(answer).execution, stored);
+                assert_eq!(stored.status, ModelLaneRoutingExecutionStatus::Succeeded);
+            }
+            assert_eq!(launch.answers_to(&batch.execution, DECISION).await.len(), 1, "one answer");
+        }
+        signed_in(&launch.seeded.authority, ResourceAction::Read,
+            launch.seeded.store.test_routing_authority_ack_receipt(&launch.seeded.execution_id, DECISION)).await
+            .expect("one acknowledgement receipt");
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    /// The worker that asked has stopped and its lease has ended. Red when the answer is stored before that is seen.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_operator_approval_after_the_lease_has_ended_stores_no_answer() {
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::open("stage-lapsed-approval", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        // Just after a renewal, so that no other one meets the change. The next one is refused, because the lease has ended.
+        launch.pass_a_renewal().await;
+        let mut lapsed = launch.seeded.snapshot().await.expect("the stored execution");
+        let revision = lapsed.revision;
+        lapsed.revision += 1;
+        let stage = lapsed.stages.get_mut(DECISION).expect("the waiting stage");
+        stage.lease_expires_at_unix_ms = Some(now_ms() - 1_000);
+        stage.updated_at_unix_ms = now_ms();
+        let stage = stage.clone();
+        let events = required_events(&lapsed, &stage, "heartbeat", "claimed");
+        launch.seeded.commit(revision, "claimed", (lapsed, stage, events)).await.expect("store the ended lease");
+
+        let (stored, counts) = (launch.seeded.stored().await, launch.stored_messages_and_artifacts().await);
+        assert_eq!(launch.post("authority", launch.approval_of(&batch.execution, DECISION)).await,
+            (StatusCode::BAD_REQUEST, json!({ "error": "bad_request" })));
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts, "no answer is stored");
+        assert_eq!(launch.seeded.stored().await, stored, "no routing row changes");
+        let (status, cancelled) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "test over" })).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        launch.finish().await;
+    }
+
+    /// The operator cannot answer for a validator, and no answer is stored for the attempt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_operator_approval_without_a_message_is_refused_for_a_validator_stage() {
+        const VERDICT: &str = "validator-verdict";
+        let launch = StageLaunch::create("stage-unnamed-verdict", ModelLaneRoutingPolicy::ValidatorLane, End::AtOnce).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.execution.stages[VERDICT].state, ModelLaneRoutingStageStateKind::AwaitingAuthority);
+        let counts = launch.stored_messages_and_artifacts().await;
+        assert_eq!(launch.post("authority", launch.approval_of(&batch.execution, VERDICT)).await,
+            (StatusCode::BAD_REQUEST, json!({ "error": "bad_request" })));
+        assert_eq!(launch.stored_messages_and_artifacts().await, counts);
+        assert_eq!(launch.stored_stage(VERDICT).await.state, ModelLaneRoutingStageStateKind::AwaitingAuthority);
+        // The heartbeat of the waiting stage ends with its execution.
+        let (status, cancelled) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": "test over" })).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
         launch.finish().await;
     }
 

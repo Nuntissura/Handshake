@@ -41,11 +41,13 @@ use crate::swarm_orchestration::operator_chat::{
     OPERATOR_CHAT_FAILED_SINGLE_RUN_REASON, OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
     OperatorChatCloudRow, OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchRequest,
     OperatorChatLaunchService, OperatorChatModelInventory, OperatorChatModelRow,
-    OperatorChatRoutingAuthorityRequest, OperatorChatRoutingCancelRequest,
+    OperatorChatRoutingCancelRequest,
     OperatorChatRoutingLifecycleRequest, OperatorChatSessionRow,
     OperatorChatSingleRunCloudLaunchRequest, OperatorChatSingleRunCloudRevokeRequest,
-    OperatorChatSubagentRow,
+    OperatorChatSubagentRow, RoutingApprovalCandidate,
 };
+#[cfg(feature = "runtime-full")]
+use crate::swarm_orchestration::operator_chat::OperatorRoutingAnswer;
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::workflows::{SessionRegistry, SessionSchedulerConfig};
 
@@ -428,7 +430,7 @@ async fn scoped_complete_routing_authority(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
     headers: HeaderMap,
-    request: Json<OperatorChatRoutingAuthorityRequest>,
+    request: Json<RoutingAuthorityBody>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     Box::pin(complete_routing_authority(state, headers, request)).await
@@ -802,10 +804,136 @@ async fn recover_routing_lifecycle(
     ))
 }
 
+/// The approval of the operator for a waiting stage. It names the candidate that the operator saw, and the server stores
+/// the answer itself; or it names an answer that is already stored.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+struct RoutingAuthorityBody {
+    execution_id: String,
+    stage_id: String,
+    #[serde(default, deserialize_with = "given")]
+    message_id: Option<String>,
+    #[serde(default, deserialize_with = "given")]
+    candidate: Option<RoutingApprovalCandidate>,
+    routing_request: OperatorChatRoutingLifecycleRequest,
+}
+
+/// A field that may be left out, but may not be null.
+fn given<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+/// An approval that the server does not complete, although the request is well formed.
+#[cfg(feature = "runtime-full")]
+fn approval_conflict(error: &str, detail: &str) -> ApiError {
+    (StatusCode::CONFLICT, Json(json!({ "error": error, "detail": detail })))
+}
+
+#[cfg(feature = "runtime-full")]
+type RoutingBatch = crate::swarm_orchestration::routing_execution::ModelLaneRoutingDispatchBatch;
+
+/// Type-erased, because the nested futures are too deep for the compiler to prove `Send`.
+#[cfg(feature = "runtime-full")]
+type RoutingFuture<'a, T, E> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, E>> + Send + 'a>>;
+
+/// One request of the operator to approve a waiting stage, with the login that sent it.
+#[cfg(feature = "runtime-full")]
+struct RoutingApproval<'a> {
+    state: &'a OperatorChatState,
+    headers: &'a HeaderMap,
+    bootstrap: &'a crate::AccountBootstrapState,
+    service: &'a OperatorChatLaunchService,
+    authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+    body: &'a RoutingAuthorityBody,
+}
+
+#[cfg(feature = "runtime-full")]
+impl RoutingApproval<'_> {
+    /// Captures the waiting stage again at each call, under the login of the request.
+    fn complete_with(&self, message_id: &str) -> RoutingFuture<'_, RoutingBatch, OperatorChatError> {
+        let request = crate::swarm_orchestration::operator_chat::OperatorChatRoutingAuthorityRequest {
+            execution_id: self.body.execution_id.clone(),
+            stage_id: self.body.stage_id.clone(),
+            message_id: message_id.to_owned(),
+            routing_request: self.body.routing_request.clone(),
+        };
+        Box::pin(self.service.complete_routing_authority(self.bootstrap, self.authentication.clone(), request))
+    }
+
+    fn answer<'b>(&'b self, candidate: &'b RoutingApprovalCandidate) -> RoutingFuture<'b, OperatorRoutingAnswer, ApiError> {
+        Box::pin(with_routing_request_authority(self.state, self.headers,
+            crate::storage::surreal::resource_authority::ResourceAction::Update,
+            Box::pin(self.service.operator_routing_answer(&self.body.execution_id, &self.body.stage_id,
+                &self.body.routing_request, candidate))))
+    }
+
+    /// Stores the answer of the operator to `candidate` and completes the stage with it. The answer is stored first, so an
+    /// approval that fails later finds it again when it is repeated.
+    async fn approve(&self, candidate: &RoutingApprovalCandidate) -> Result<RoutingBatch, ApiError> {
+        use crate::storage::surreal::retry::{classify_surreal_storage_error, RetryClass};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let already_used = || approval_conflict("routing_approval_already_used",
+            "the stage has already succeeded with this approval");
+        let (message_id, mut revision) = match self.answer(candidate).await? {
+            OperatorRoutingAnswer::Stored(message_id, revision) => (message_id, revision),
+            OperatorRoutingAnswer::Missing(message, revision) => {
+                let message_id = message.message_id.clone();
+                let stored = with_routing_request_authority(self.state, self.headers,
+                    crate::storage::surreal::resource_authority::ResourceAction::Create,
+                    Box::pin(self.service.record_operator_routing_answer(*message))).await;
+                match stored {
+                    Ok(_) => (message_id, revision),
+                    // An equal request can have stored the answer first.
+                    Err(error) => match self.answer(candidate).await {
+                        Ok(OperatorRoutingAnswer::Stored(message_id, revision)) => (message_id, revision),
+                        Ok(OperatorRoutingAnswer::Used) => return Err(already_used()),
+                        _ => return Err(error),
+                    },
+                }
+            }
+            OperatorRoutingAnswer::Used => return Err(already_used()),
+            OperatorRoutingAnswer::CandidateChanged => return Err(approval_conflict("routing_approval_candidate_changed",
+                "the stage asks about another candidate or in another attempt; nothing was stored")),
+        };
+        let mut repeated = false;
+        loop {
+            let error = match self.complete_with(&message_id).await {
+                Ok(batch) => return Ok(batch),
+                Err(error) => error,
+            };
+            if matches!(error, OperatorChatError::AcknowledgementCommitted { .. }) {
+                return Err(launch_api_error(error));
+            }
+            let conflicted = matches!(&error, OperatorChatError::ModelLane(ModelLaneError::Surreal(error))
+                if matches!(classify_surreal_storage_error(error), RetryClass::RetryableTransient));
+            let error = launch_api_error(error);
+            // A renewal of the lease raises the revision, and then the captured execution is refused. Another write at the
+            // same moment is a conflict. The stage still waits for the same candidate, so it is captured once more, with
+            // every check.
+            match self.answer(candidate).await {
+                Ok(OperatorRoutingAnswer::Used) => return Err(already_used()),
+                Ok(OperatorRoutingAnswer::Stored(_, now)) if conflicted || now != revision => {
+                    if repeated {
+                        return Err(approval_conflict("routing_execution_changed",
+                            "another write came in while the approval was checked; nothing was completed, send the same request again"));
+                    }
+                    (repeated, revision) = (true, now);
+                }
+                _ => return Err(error),
+            }
+        }
+    }
+}
+
 async fn complete_routing_authority(
     State(state): State<OperatorChatState>,
     headers: HeaderMap,
-    Json(request): Json<OperatorChatRoutingAuthorityRequest>,
+    Json(request): Json<RoutingAuthorityBody>,
 ) -> Result<Json<Value>, ApiError> {
     #[cfg(feature = "runtime-full")]
     {
@@ -825,13 +953,23 @@ async fn complete_routing_authority(
             session.channel_binding_hash,
         );
         let service = routing_service(&state)?;
-        let completion: std::pin::Pin<Box<dyn std::future::Future<Output = Result<
-            crate::swarm_orchestration::routing_execution::ModelLaneRoutingDispatchBatch,
-            OperatorChatError,
-        >> + Send + '_>> = Box::pin(
-            service.complete_routing_authority(bootstrap, authentication, request),
-        );
-        let batch = completion.await.map_err(launch_api_error)?;
+        let approval = RoutingApproval {
+            state: &state,
+            headers: &headers,
+            bootstrap,
+            service: &service,
+            authentication,
+            body: &request,
+        };
+        let batch = match (&request.message_id, &request.candidate) {
+            (Some(message_id), None) => approval.complete_with(message_id).await.map_err(launch_api_error)?,
+            (None, Some(candidate)) => {
+                let approved: RoutingFuture<'_, RoutingBatch, ApiError> = Box::pin(approval.approve(candidate));
+                approved.await?
+            }
+            _ => return Err(launch_api_error(OperatorChatError::Invalid(
+                "a routing approval names either its candidate or the message_id of a stored answer".into()))),
+        };
         Ok(Json(
             serde_json::to_value(batch).unwrap_or_else(|_| json!({})),
         ))

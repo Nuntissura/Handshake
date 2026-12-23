@@ -5272,7 +5272,27 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `/routing/recover` reloads and resumes the durable execution, one wave of ready stages for each \
                  call. Posting the same lifecycle request again also resumes it, and runs wave after wave until \
                  the execution waits for authority or has ended, or until no stage can be claimed. `/routing/authority` \
-                 supplies the Operator approval for the exact execution, stage and message and resumes; and \
+                 supplies the Operator approval for the exact execution, stage and candidate and resumes. \
+                 The `candidate` is `{artifact_ref, artifact_sha256, attempt}`, and the answer that shows the waiting \
+                 stage holds all three: `attempt` is that of the waiting stage, and the other two are the `output_ref` \
+                 and the `output_sha256` of the stage whose `output_ref` is in the `input_refs` of the waiting stage. Read \
+                 that output before you approve it. The server stores the answer of the Operator first, with the id \
+                 `routing-authority-response:<execution_id>:<stage_id>:<attempt>`; a repeated request uses that same \
+                 answer. It names the input that the Operator approved with the selecting decision, and the candidate in \
+                 its `diagnostic_payload`. In place of `candidate` a request can give the `message_id` of an answer that \
+                 is already stored, never both. \
+                 A 409 with `routing_approval_candidate_changed` means that the stage asks about another output or in \
+                 another attempt: read the execution again. A 409 with `routing_approval_already_used` means that the \
+                 stage has already succeeded with this approval, which counts once. You also get it when you repeat an \
+                 approval whose reply was lost; `/routing/recover` then returns the stored execution. A 409 with \
+                 `routing_execution_changed` means that another write came in twice while the approval was checked: \
+                 nothing was completed, so send the same request again. A repeat with `message_id` after a lost reply \
+                 answers 500 with `model_lane_error`, so read the execution before you repeat it. \
+                 A 400 stores nothing. It means that the stage is not an Operator stage, that it does not wait for \
+                 authority, for example because it was cancelled or has ended with another answer, or that its lease has \
+                 ended. The lease ends about five minutes after the backend that asked has stopped. `/routing/recover` \
+                 then starts a new attempt of the stage, but that attempt cannot ask again once the lane of the \
+                 candidate has ended, and the last attempt fails the execution. Start a new execution in that case; and \
                  `/routing/cancel` cancels with a durable reason. It answers 500 with \
                  `routing_cancel_cleanup_incomplete` when the end of the execution is stored but the cleanup of the \
                  sessions in `cleanup_pending_instance_ids` failed; send the same cancel again until it answers 200. \

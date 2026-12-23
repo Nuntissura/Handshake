@@ -1072,6 +1072,16 @@ pub struct OperatorChatRoutingAuthorityRequest {
     pub routing_request: OperatorChatRoutingLifecycleRequest,
 }
 
+/// The output that a waiting stage asks about, as the operator saw it, and the attempt of that waiting stage.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "runtime-full"), allow(dead_code))]
+pub(crate) struct RoutingApprovalCandidate {
+    pub(crate) artifact_ref: String,
+    pub(crate) artifact_sha256: String,
+    pub(crate) attempt: u32,
+}
+
 impl OperatorChatSelection {
     fn work_packet(&self) -> &str {
         self.work_packet_id
@@ -1475,6 +1485,104 @@ struct CloudProjectionArtifactBindingPlan {
     cloud_payload_artifact_ref: String,
     cloud_input_payload: Value,
     projected_payload: Value,
+}
+
+/// The answer of the operator to a stage, under the id that the server gives it. A waiting stage comes with the revision
+/// of its execution.
+#[cfg(feature = "runtime-full")]
+pub(crate) enum OperatorRoutingAnswer {
+    Stored(String, u64),
+    Missing(Box<NewModelLaneMessage>, u64),
+    /// The stage has succeeded with this answer.
+    Used,
+    /// The stage asks about another candidate than the one that the operator names, or in another attempt.
+    CandidateChanged,
+}
+
+/// The approval of the operator for `stage`, as the answer to its `request`. It names the first input of the execution,
+/// because that is the artifact that the approval receipt of the selecting decision covers. The output that the stage
+/// asked about is named beside it.
+/// `None` when a record that the answer needs is missing.
+#[cfg(feature = "runtime-full")]
+fn operator_answer_message(
+    message_id: String,
+    execution: &ModelLaneRoutingExecutionState,
+    stage: &super::routing_execution::ModelLaneRoutingStageState,
+    request: &super::model_lane::ModelLaneMessageRecord,
+    replay: &super::model_lane::ModelLaneReplay,
+) -> Option<NewModelLaneMessage> {
+    let input_id = execution.initial_input_ref.as_deref()?.strip_prefix("model-lane-message://")?;
+    let input = replay.messages.iter().find(|message| message.message_id == input_id)?;
+    let lane = replay.lanes.iter().find(|lane| Some(&lane.lane_id) == stage.lane_id.as_ref())?;
+    let (execution_id, stage_id) = (&execution.execution_id, &stage.stage_id);
+    Some(NewModelLaneMessage {
+        run_id: execution.run_id.clone(),
+        trace_id: execution.trace_id.clone(),
+        message_span_id: Uuid::now_v7().to_string(),
+        parent_span_id: Some(request.message_span_id.clone()),
+        linked_span_contexts: vec![request.message_span_id.clone()],
+        from_lane_id: lane.lane_id.clone(),
+        to_lane: ModelLaneTarget::Coordinator,
+        routing: Some(ModelLaneRoutingMetadata {
+            target_role: "operator_chat_coordinator".into(),
+            target_session: execution.coordinator_session_id.clone(),
+            correlation_id: request.routing.as_ref()?.correlation_id.clone(),
+            requires_ack: false,
+            ack_for: Some(request.message_id.clone()),
+        }),
+        kind: ModelLaneMessageKind::Status,
+        payload_ref: input.payload_ref.clone(),
+        payload_sha256: input.payload_sha256.clone(),
+        event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+        summary: format!("operator approval for routing stage {stage_id}"),
+        authority: ModelLaneAuthority::OperatorDecision,
+        promotion_decision_id: None,
+        promotion_gate_ref: None,
+        promotion_receipt_ref: None,
+        validator_verdict_ref: None,
+        operator_decision_ref: Some(stage.authority_ref.clone()?),
+        promoted_artifact_ref: None,
+        promoted_artifact_sha256: None,
+        promoted_artifact_version: None,
+        tool_gate_decision_refs: Vec::new(),
+        coordinator_session_id: execution.coordinator_session_id.clone(),
+        work_packet_id: Some(execution.work_packet_id.clone()),
+        micro_task_id: execution.micro_task_id.clone(),
+        task_board_id: Some(execution.task_board_id.clone()),
+        owner_session: execution.owner_session.clone(),
+        locus_binding: Some(ModelLaneLocusBinding {
+            work_packet_id: execution.work_packet_id.clone(),
+            micro_task_id: execution.micro_task_id.clone()?,
+            task_board_id: Some(execution.task_board_id.clone()),
+            coordinator_session_id: execution.coordinator_session_id.clone(),
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            owner_session: execution.owner_session.clone(),
+            locus_binding_ref: execution.locus_ref.clone(),
+        }),
+        idempotency_key: message_id.clone(),
+        message_id,
+        replay_order_key: format!("routing/{execution_id}/{stage_id}/authority-response/{:04}", stage.attempt),
+        replay_after_event_ledger_seq: Some(request.event_ledger_seq),
+        proposal_ref: None,
+        crdt_update_ref: None,
+        crdt_base_snapshot_ref: None,
+        crdt_state_vector: None,
+        crdt_proposal_ref: None,
+        crdt_stale_base_ref: None,
+        failstate_code: None,
+        reason_ref: None,
+        recovery_hint_ref: None,
+        created_at_utc: Utc::now().to_rfc3339(),
+        diagnostic_payload: json!({
+            "schema_id": "hsk.model_lane_routing_authority_response@1",
+            "execution_id": execution_id,
+            "stage_id": stage_id,
+            "attempt": stage.attempt,
+            "candidate_artifact_ref": request.payload_ref,
+            "candidate_artifact_sha256": request.payload_sha256,
+        }),
+    })
 }
 
 /// The initial execution is stored, so a later failure names its event.
@@ -3290,6 +3398,72 @@ impl OperatorChatLaunchService {
         // The sources ended with the preflight, see `execute_routing_lifecycle`.
         Box::pin(self.coordinator.recover_routing_execution(&request.execution_id, launches)).await
             .map_err(OperatorChatError::from)
+    }
+
+    /// Finds the answer of the operator to `candidate` of the stage `stage_id`, or makes it when the stage waits. Stores
+    /// nothing, and refuses a request that does not fit the execution or the stage.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn operator_routing_answer(
+        &self,
+        execution_id: &str,
+        stage_id: &str,
+        routing_request: &OperatorChatRoutingLifecycleRequest,
+        candidate: &RoutingApprovalCandidate,
+    ) -> Result<OperatorRoutingAnswer, OperatorChatError> {
+        use super::{routing::ModelLaneRoutingDispatchTarget, routing_execution::ModelLaneRoutingStageStateKind};
+        let refused = |reason: &str| OperatorChatError::Invalid(format!(
+            "no answer is stored for routing stage {stage_id}: {reason}"));
+        if execution_id != routing_request.execution_id {
+            return Err(refused("authority execution_id differs from routing request"));
+        }
+        let store = self.coordinator.routing_execution_store()
+            .ok_or_else(|| refused("authority completion requires a scoped ModelLaneStore"))?;
+        let (execution, replay) = Box::pin(store.transition_snapshot_with_replay(execution_id)).await
+            .map_err(SwarmError::LedgerFailed)?
+            .ok_or_else(|| refused("the execution is unknown"))?;
+        let stage = execution.stages.get(stage_id).ok_or_else(|| refused("the execution has no such stage"))?;
+        if stage.dispatch_target != ModelLaneRoutingDispatchTarget::Operator {
+            return Err(refused("the operator does not decide this stage"));
+        }
+        self.routing_launches_from_canonical_run(routing_request, &replay.run, &execution.canonical_launch_plan)?;
+        let message_id = format!("routing-authority-response:{execution_id}:{stage_id}:{}", stage.attempt);
+        let used = stage.state == ModelLaneRoutingStageStateKind::Succeeded
+            && stage.output_message_ref.as_ref() == Some(&message_id);
+        if !used && stage.state != ModelLaneRoutingStageStateKind::AwaitingAuthority {
+            return Err(refused("it does not wait for authority"));
+        }
+        let request = replay.messages.iter()
+            .find(|message| Some(&message.message_id) == stage.authority_request_message_ref.as_ref())
+            .ok_or_else(|| refused("its request is missing"))?;
+        if (&candidate.artifact_ref, &candidate.artifact_sha256, candidate.attempt)
+            != (&request.payload_ref, &request.payload_sha256, stage.attempt)
+        {
+            return Ok(OperatorRoutingAnswer::CandidateChanged);
+        }
+        if used {
+            return Ok(OperatorRoutingAnswer::Used);
+        }
+        // The completion would refuse it too, but only after the answer is stored.
+        let now = u64::try_from(Utc::now().timestamp_millis()).unwrap_or_default();
+        if stage.lease_expires_at_unix_ms.is_none_or(|ends| ends <= now) {
+            return Err(refused("its lease has ended"));
+        }
+        if replay.messages.iter().any(|message| message.message_id == message_id) {
+            return Ok(OperatorRoutingAnswer::Stored(message_id, execution.revision));
+        }
+        operator_answer_message(message_id, &execution, stage, request, &replay)
+            .map(|message| OperatorRoutingAnswer::Missing(Box::new(message), execution.revision))
+            .ok_or_else(|| refused("its input, its lane or its authority is missing"))
+    }
+
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn record_operator_routing_answer(
+        &self,
+        answer: NewModelLaneMessage,
+    ) -> Result<String, OperatorChatError> {
+        let store = self.coordinator.model_lane_store().ok_or_else(||
+            OperatorChatError::Invalid("an operator answer requires a scoped ModelLaneStore".into()))?;
+        Ok(Box::pin(store.record_message(answer)).await?.message_id.clone())
     }
 
     #[cfg(feature = "runtime-full")]
