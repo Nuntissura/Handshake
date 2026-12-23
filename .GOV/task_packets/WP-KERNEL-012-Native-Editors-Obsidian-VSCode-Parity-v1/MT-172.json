@@ -61834,5 +61834,29 @@
       "probe 20"
     ],
     "files_outside": "by this review knowledge.rs, wiki_store.rs and fems_memory.rs hold nothing beyond the reads"
+  },
+  "host_lead_20261223_review_af19_of_234i1": {
+    "recorded_at_utc": "2026-12-23T12:14:29.269016+00:00",
+    "verdict": "accepted with one condition",
+    "order_234i1_v2": "both blocks end with RETURN SELECT instead of a LET with the rows, because a LET turns a time limit or a cancelled query into a refusal (api/workspaces.rs 673 counts it as no right); a comment that the macro may not stand inside BEGIN and COMMIT; a test that shows the index as a login; the same look at every LET with a SELECT in 234h, 234i2 and 234k",
+    "probe_20": "measures the new form, that the array stays and that the kind of error stays"
+  },
+  "host_lead_20261223_order_252b": {
+    "recorded_at_utc": "2026-12-23T12:14:29.269016+00:00",
+    "basis": "a6b0cac3c7533c6be GO and af19d44964f4edc04 accepted with conditions on design-101-v3 4.1",
+    "content": "defect 13 for the adoption: the installed permit of another operation is ignored only under the four conditions of the design",
+    "conditions": [
+      "the look refuses also on an entry of this watcher that ended with a commit, not only on an open one",
+      "under the lock it already holds, watcher_admission_controller refuses a new entry while another entry of the same watcher is open, so two admissions of one watcher never overlap",
+      "tests: A ends between the two looks of B; two adoptions when verifier and START are already stored"
+    ],
+    "part_b": "a unique index on palmistry_watcher_adoption.process_uuid and the select branch for the own register permits",
+    "author": "abdb3223ddf00424f",
+    "path": "storage/surreal/palmistry.rs by the exception of 252, widened to the look at permits and the adoption check"
+  },
+  "host_lead_20261223_release_19_cut": {
+    "recorded_at_utc": "2026-12-23T12:14:29.269016+00:00",
+    "decision": "release 19 ends with 248: 251, 254, 244-v3, 246, 245-v2, 234h, 243b, 247-v2, 248; 234i1-v2 and 234i2 go into release 20 with 234k, 249, 250, 252, 252b, 253 and 255",
+    "waits_for": "a6addd25ecae27ab8 on 254, then list and messages of af7b957f013b5deab"
   }
 }
