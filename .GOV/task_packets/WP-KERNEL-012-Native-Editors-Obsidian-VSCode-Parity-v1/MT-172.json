@@ -44064,5 +44064,17 @@
     "decision_test_stores": "Test stores that stamp the scope at write time stamp first and then ask the real check; their tests are no proof for 41.",
     "open_point_known_now": "Rows of a CLI login or sign-in status check left by a crash have no session and are closed by no pass; they hold no session. They were never stored before 41. Final list, owner UNASSIGNED.",
     "limit": "37 does not close local rows in every case: owner not confirmed dead, two descriptors, other host scope, missing owner or a failing STOP keep the session held."
+  },
+  "host_lead_20261223_patch_47_received": {
+    "recorded_at_utc": "2026-12-23T01:11:17.603929+00:00",
+    "refines": "host_lead_20261223_test_consent_expires",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/47-relative-consent-expiry-in-tests.patch",
+    "sha256": "05ca88955966286b95af5c369914b4f7ce7a4377dd0e5ffc0ab5eb919041b4be",
+    "base_tree": "70fd99dc3b48a2a486ff7d3dd46eb09b96f8cf9f",
+    "tree": "4ee435897e654e35dd8c3eedbb983caf0f0f8d62",
+    "what": "The test consent is valid for 12 hours from the run instead of until 2027-01-01, in two test files.",
+    "verified": "hash, tree and changed lines read by the host",
+    "state": "In review with a6b0cac3c7533c6be; not committed, not compiled, not run."
   }
 }
