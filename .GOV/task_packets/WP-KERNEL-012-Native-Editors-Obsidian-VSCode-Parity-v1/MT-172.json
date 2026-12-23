@@ -59847,5 +59847,36 @@
       "two rows must not make the whole session answer fail"
     ],
     "reviews": "open"
+  },
+  "host_lead_20261223_reviews_236_237": {
+    "recorded_at_utc": "2026-12-23T10:11:12.654870+00:00",
+    "patch_236": {
+      "sha256": "fe3333f4691cf5581ff63816aca3aff9bb3c0f6eaf0857720f4d8ca8991861bc",
+      "reviews": {
+        "a7712e22ec5e7484e": "GO by reading: a store fault at the extra sign-in answers 503; one row at most, read through an index; two rows impossible today",
+        "a37e1919321a7c901": "GO by reading; no assertion removed or weakened; the test cannot prove it before order 238 is settled"
+      },
+      "state": "accepted, not run; release 17"
+    },
+    "patch_237": {
+      "sha256": "e19cf6aa6a834a6d6e78920f9ce34f7a7ca85707da2031ed7b5dcc43a11d23ac",
+      "author": "abdb3223ddf00424f",
+      "tree_on_ec76f34a": "6f11fd7c24681102c36f4894348cd2b35773b040",
+      "checked_by_me": "patch and tree reproduced, restore to revision 171 EQUAL, counts 374 and 167",
+      "reviews": {
+        "ac958711ea80ac78b": "GO by reading, on condition that part U of probe 17 confirms the fault",
+        "aae5c5a0251ecda21": "open"
+      },
+      "path_exception": "storage/surreal/workspaces.rs one DELETE line, granted on the delegation of 2026-12-21 only if the probe confirms; goes on the list for the Operator"
+    }
+  },
+  "host_lead_20261223_order_238_member_workspace": {
+    "recorded_at_utc": "2026-12-23T10:11:12.654870+00:00",
+    "finding": "the required proof foreign_scope_run_and_lane_cannot_manufacture_message_append_authority lets an enrolled Member create a workspace; fn::mt120_workspace_create allows only the role Owner",
+    "by": "a37e1919321a7c901, by reading",
+    "age": "rule 456dc63a (2026-09-20), test step fb5624af (2026-10-22)",
+    "decision": "the rule is not loosened; the spec does not say who may create a workspace, so a wider right has no authority",
+    "order": "a3a61f433a76b1283 checks the finding and designs a way that keeps every original assertion and a really enrolled Member; if none exists it becomes a question for the Operator",
+    "effect": "blocks MT-172 until the proof can turn green"
   }
 }
