@@ -43135,5 +43135,39 @@
       "local_accounts pair stays open until the engine probe",
       "consumed_source_checks of AC2 get one line each: owner, or replacement test; ordered from a7712e22"
     ]
+  },
+  "host_lead_20261223_commits_29_to_34a": {
+    "recorded_at_utc": "2026-12-23T00:31:25.231467+00:00",
+    "head": "0e3726f771a562dee48524bc1f69be00df115ace",
+    "tree": "202bbca69ba34835acd6c3958ae09d4ef76752fe",
+    "verified": "head, tree and clean status read by the host",
+    "commits": {
+      "29": "9d5f927a58c3a22bfdd9d67f329ec940d09392bd",
+      "29b": "42084fed3fe8d65169a783c2281ff4c525e1385a",
+      "33": "e55a94518679d228467d5ccc4170855468442a15",
+      "34a": "0e3726f771a562dee48524bc1f69be00df115ace"
+    },
+    "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_patches_34_35_received": {
+    "recorded_at_utc": "2026-12-23T00:31:25.231467+00:00",
+    "base": "0e3726f771a562dee48524bc1f69be00df115ace",
+    "34": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/34-recovery-scope-separation.patch",
+      "sha256": "9d661a65cdbea79fb66396b1b48e0a52fef2fcbeceea1a9e9f142c696129da67",
+      "tree": "8426501b25dbd9798e0940592fdc2e5f140c20e0"
+    },
+    "35": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/35-workspace-delete-retry-deadline.patch",
+      "sha256": "673694029784f7c59ec3156f6f05c3960277ead74e5eaf1bbb307a5b5fe0904d"
+    },
+    "tree_34_35": "652cfc2def1c2eee9febbdb7cf0a75cb91484bdb",
+    "decisions": [
+      "the test of 35 lies in api/workspaces.rs, an allowed path, because its fixtures are private there: confirmed; workspaces.rs then carries only the product change of the waiver",
+      "the user manual text on workspace deletes (user_manual/seed.rs) is corrected as patch 35b"
+    ],
+    "effect_of_35": "By reading: up to 8 attempts within one statement timeout, 300 s by default; the writer gate stays held during that time, so repeated slow conflicts can delay other authority writes for up to 300 s.",
+    "limit": "If the budget ends during an attempt the outcome is unknown and the fence stays.",
+    "state": "In review, not committed, not compiled, not run."
   }
 }
