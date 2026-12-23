@@ -53559,5 +53559,23 @@
     "use_on_c_gb": 180.7,
     "limit_on_c_gb": 218.5,
     "mounts": "mounts-3 and mounts-4 may be added in app-clone for the next check; for the final head they become reviewed commits"
+  },
+  "host_lead_20261223_events_without_an_owner": {
+    "recorded_at_utc": "2026-12-23T07:09:35.873106+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/events-without-owner.tsv",
+    "sha256": "bccdc6fd95a48753a89501eabd578d5df2ecf52052549c4604d35f74a2628bae",
+    "author": "af7b957f013b5deab",
+    "basis": "source reading only",
+    "rows": {
+      "LOSS": 0,
+      "NO_LOSS": 50,
+      "KNOWN": 26,
+      "NOT_REACHED": 32
+    },
+    "decision": "the 20 rows that rest on the debug bundle of a time window or job without a workspace are PROTECTION: MT-156 AC-156-2 demands the refusal; the event kinds are accepted with it (LLM client events, session spawn requested, accepted and rejected, work packet activated and gate transition, workspace safety, role mailbox, atelier, palmistry, CLI agent activity, GovernancePackExport)",
+    "for_the_final_validator": "named with these kinds",
+    "not_built": "a common owner for events without a workspace would give system events to one person",
+    "correction_147c": "98efa4d0 showed the chat events on GET /flight_recorder only with all five scope fields in the payload, which they had not; 147c is an improvement, not the repair of a loss; the commit message says so",
+    "ended_in_harnesses": "no weaker proof: Docker and Podman answered Orphaned there before 124b, which the harness did not accept either"
   }
 }
