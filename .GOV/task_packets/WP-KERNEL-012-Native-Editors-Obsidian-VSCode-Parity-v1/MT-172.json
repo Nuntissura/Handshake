@@ -47150,5 +47150,34 @@
     ],
     "clone_path_decision": "r52/f1 is used again for the final head only if a library source of handshake_core differs between the diagnostic head and the final head, shown by git diff before the final build. Patch 64 (seed.rs) is expected to do that. Otherwise the final head gets another clone path, because Cargo would reuse the core library and stage a would refuse itself.",
     "state": "NOT RELEASED"
+  },
+  "host_lead_20261223_commits_75_75c_76_done": {
+    "recorded_at_utc": "2026-12-23T03:28:18.343257+00:00",
+    "refines": "host_lead_20261223_commit_release_75_75c_76",
+    "head": "a3f74f0494be22c3f125145ae09c99eb5e5bab7a",
+    "tree": "e3193f0aa6adf2833dc0ef1e7396ee72e26b4990",
+    "verified_by": "host lead: order, trees and clean work tree",
+    "proof": "not compiled, not run"
+  },
+  "host_lead_20261223_lane_receipt_columns": {
+    "recorded_at_utc": "2026-12-23T03:28:18.343257+00:00",
+    "refines": [
+      "host_lead_20261223_patch_78_decisions",
+      "host_lead_20261223_silent_lane_loss"
+    ],
+    "author": "af7b957f013b5deab",
+    "settled_by_reading": [
+      "the first receipt of an ended lane is visible under recovery_execute and hidden under recovery_checkpoint_record",
+      "the receipt of the lane end is hidden under both"
+    ],
+    "decision_bound": "Recovery bounds lanes by their first receipt, not by their last event. A lane that existed at the checkpoint stays in with its current state; a lane created later stays out.",
+    "decision_columns": "Lane receipts may be read as columns with the body masked, for the comparison in recovery and replay_run.",
+    "conditions": [
+      "only the receipts of lanes, in the exact five scope fields, bound to session, grant and fs.read, for recovery also to the held run fence",
+      "an own flag set only by the shared comparison, on the pattern of the existing head-only flag; payload, payload.* and payload_hash stay masked",
+      "every other reader keeps today's rule, so a changed receipt never counts as valid evidence",
+      "the comparison only refuses; it never returns or repairs a lane",
+      "one test that the masked read shows no body and that a normal read of a changed receipt still returns nothing"
+    ]
   }
 }
