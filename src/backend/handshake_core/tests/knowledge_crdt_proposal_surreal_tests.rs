@@ -3,6 +3,8 @@
 mod surreal_test_store_support;
 #[path = "model_lane_cloud_consent_scope_surreal_tests.rs"]
 mod consent_scope;
+#[path = "kernel_crdt_persistence_tests.rs"]
+mod crdt_persistence;
 
 use handshake_core::storage::surreal::{CrdtProposalLedgerTamper, SurrealStorage, SurrealStorageError};
 use handshake_core::swarm_orchestration::model_lane::{
