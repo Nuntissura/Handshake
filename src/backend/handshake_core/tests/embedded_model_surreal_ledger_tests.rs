@@ -898,31 +898,42 @@ struct ExactSeedBindings {
     workspace_id: String,
 }
 
-impl ExactSeedBindings {
-    fn new(scope: &ReclaimResourceScope, record: RecordId, mut content: Value) -> Self {
-        let object = content.as_object_mut().expect("seed content is an object");
-        object.extend(
-            scope_metadata(scope)
-                .as_object()
-                .expect("scope metadata is an object")
-                .clone(),
-        );
-        Self {
-            record,
-            content,
-            owner_account_id: scope.account_uuid.to_string(),
-            actor_principal_id: scope.actor_uuid.to_string(),
-            authenticated_session_id: scope.session_uuid.to_string(),
-            access_space_id: scope.access_space_uuid.to_string(),
-            workspace_id: scope.workspace_id.clone(),
-        }
-    }
+/// Seed values with the types that the schema demands. Every restart seed statement gets all of
+/// them and uses its own.
+#[derive(Clone, Debug, SurrealValue)]
+struct RestartSeedBindings {
+    record: RecordId,
+    session_id: Uuid,
+    session_run_id: String,
+    kernel_task_run_id: String,
+    checkpoint_id: Uuid,
+    model_session_id: Uuid,
+    compact_state: Value,
+    event_id: String,
+    idempotency_key: String,
+    payload: Value,
+    seed_scope: Value,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
 }
 
-const CREATE_AND_VERIFY_EXACT_RECORD: &str = r#"
-IF true {
-CREATE $record CONTENT $content;
-LET $verified = array::len(SELECT VALUE id FROM ONLY $record
+/// Creates one record with the given typed fields and the scope in `$seed_scope`, and counts it
+/// back by the exact scope bindings.
+macro_rules! create_and_verify_exact_record {
+    ($fields:literal) => {
+        concat!(
+            "IF true {\nCREATE $record CONTENT {\n",
+            $fields,
+            r#"
+    owner_account_id: $seed_scope.owner_account_id,
+    actor_principal_id: $seed_scope.actor_principal_id,
+    authenticated_session_id: $seed_scope.authenticated_session_id,
+    access_space_id: $seed_scope.access_space_id, workspace_id: $seed_scope.workspace_id
+};
+LET $verified = array::len(SELECT VALUE id FROM $record
     WHERE owner_account_id = $owner_account_id
         AND actor_principal_id = $actor_principal_id
         AND authenticated_session_id = $authenticated_session_id
@@ -933,22 +944,44 @@ IF $verified != 1 {
 };
 RETURN [$verified];
 };
-"#;
+"#
+        )
+    };
+}
+
+const SEED_QUEUE: &str = create_and_verify_exact_record!(
+    r#"    session_run_id: $session_run_id, kernel_task_run_id: $kernel_task_run_id,
+    adapter_id: 'mt013-surreal-restart', state: 'RUNNING', claimed_by: 'prior-worker',
+    lease_expires_at: time::now(), attempt_count: 1, available_at: time::now(),
+    created_at: time::now(), updated_at: time::now(),"#
+);
+
+const SEED_CHECKPOINT: &str = create_and_verify_exact_record!(
+    r#"    checkpoint_id: $checkpoint_id, session_id: $session_id,
+    model_session_id: $model_session_id, last_event_ledger_seq: 0,
+    compact_state: $compact_state, state_kind: 'periodic', pending_artifacts: [],
+    created_at_utc: time::now(), created_by_process: 1234, schema_version: 1,"#
+);
+
+const SEED_EVENT: &str = create_and_verify_exact_record!(
+    r#"    event_id: $event_id, event_sequence: 1, event_version: 'kernel_event_v1',
+    kernel_task_run_id: $kernel_task_run_id, session_run_id: $session_run_id,
+    aggregate_type: 'session_run', aggregate_id: $session_run_id,
+    idempotency_key: $idempotency_key, event_type: 'MODEL_RESPONSE_RECORDED',
+    actor_kind: 'session_broker', actor_id: 'mt013-surreal-restart',
+    payload_hash: '0000000000000000000000000000000000000000000000000000000000000000',
+    source_component: 'embedded_model_surreal_ledger_tests', payload: $payload,
+    wsids: [$workspace_id], created_at: time::now(),"#
+);
 
 async fn create_exact_record(
     storage: &SurrealStorage,
-    scope: &ReclaimResourceScope,
-    record: RecordId,
-    content: Value,
+    statement: &'static str,
+    bindings: RestartSeedBindings,
 ) {
-    let bindings = ExactSeedBindings::new(scope, record, content);
     let verified = storage
         .with_data_operation(|database| {
-            Box::pin(async move {
-                database
-                    .query_values::<i64, _>(CREATE_AND_VERIFY_EXACT_RECORD, bindings)
-                    .await
-            })
+            Box::pin(async move { database.query_values::<i64, _>(statement, bindings).await })
         })
         .await
         .expect("create and verify exact-scope restart fixture");
@@ -977,67 +1010,36 @@ async fn restart_resume_replays_canonical_events_on_the_same_exact_scope_storage
     let scope = harness.resource_scope().clone();
     let session_id = Uuid::now_v7();
     let queue_record = RecordId::new("kernel_session_queue", session_id.to_string());
-    create_exact_record(
-        &storage,
-        &scope,
-        queue_record.clone(),
-        json!({
-            "session_run_id": session_id.to_string(),
-            "kernel_task_run_id": format!("KTR-{session_id}"),
-            "adapter_id": "mt013-surreal-restart",
-            "state": "RUNNING",
-            "claimed_by": "prior-worker",
-            "lease_expires_at": Utc::now(),
-            "attempt_count": 1,
-            "available_at": Utc::now(),
-            "created_at": Utc::now(),
-            "updated_at": Utc::now(),
-        }),
-    )
-    .await;
     let checkpoint_id = Uuid::now_v7();
-    create_exact_record(
-        &storage,
-        &scope,
-        RecordId::new("kernel_session_checkpoint", checkpoint_id.to_string()),
-        json!({
-            "checkpoint_id": checkpoint_id,
-            "session_id": session_id,
-            "model_session_id": Uuid::now_v7(),
-            "last_event_ledger_seq": 0,
-            "compact_state": { "counter": 4 },
-            "state_kind": "periodic",
-            "pending_artifacts": [],
-            "created_at_utc": Utc::now(),
-            "created_by_process": 1234,
-            "schema_version": 1,
-        }),
-    )
-    .await;
     let event_id = format!("KE-{}", Uuid::now_v7());
+    let seed = RestartSeedBindings {
+        record: queue_record.clone(),
+        session_id,
+        session_run_id: session_id.to_string(),
+        kernel_task_run_id: format!("KTR-{session_id}"),
+        checkpoint_id,
+        model_session_id: Uuid::now_v7(),
+        compact_state: json!({ "counter": 4 }),
+        event_id: event_id.clone(),
+        idempotency_key: format!("restart-{session_id}-1"),
+        payload: json!({ "by": 3 }),
+        seed_scope: scope_metadata(&scope),
+        owner_account_id: scope.account_uuid.to_string(),
+        actor_principal_id: scope.actor_uuid.to_string(),
+        authenticated_session_id: scope.session_uuid.to_string(),
+        access_space_id: scope.access_space_uuid.to_string(),
+        workspace_id: scope.workspace_id.clone(),
+    };
+    create_exact_record(&storage, SEED_QUEUE, seed.clone()).await;
+    let checkpoint = RecordId::new("kernel_session_checkpoint", checkpoint_id.to_string());
     create_exact_record(
         &storage,
-        &scope,
-        RecordId::new("kernel_event_ledger", event_id.clone()),
-        json!({
-            "event_id": event_id,
-            "event_sequence": 1,
-            "event_version": "kernel_event_v1",
-            "kernel_task_run_id": format!("KTR-{session_id}"),
-            "session_run_id": session_id.to_string(),
-            "aggregate_type": "session_run",
-            "aggregate_id": session_id.to_string(),
-            "idempotency_key": format!("restart-{session_id}-1"),
-            "event_type": "MODEL_RESPONSE_RECORDED",
-            "actor_kind": "session_broker",
-            "actor_id": "mt013-surreal-restart",
-            "payload_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-            "source_component": "embedded_model_surreal_ledger_tests",
-            "payload": { "by": 3 },
-            "created_at": Utc::now(),
-        }),
+        SEED_CHECKPOINT,
+        RestartSeedBindings { record: checkpoint, ..seed.clone() },
     )
     .await;
+    let event = RecordId::new("kernel_event_ledger", event_id);
+    create_exact_record(&storage, SEED_EVENT, RestartSeedBindings { record: event, ..seed }).await;
 
     let report = harness
         .restart_runner()
