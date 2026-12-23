@@ -61162,5 +61162,33 @@
     "state": "accepted by reading, not compiled, not run",
     "release_18_end_tree": "42952b215570a1856c455fb7a13b6f249879807f",
     "open": "no existing test compares the catalog hash of a production store of revision 166; the upgrade of such a store has to be proven on the final head"
+  },
+  "host_lead_20261223_patch_245": {
+    "recorded_at_utc": "2026-12-23T11:46:46.551573+00:00",
+    "sha256": "5f485543db6303787d4d6e90b8c0e5ab19cd76e11407c04c743917dd8855d95f",
+    "base_tree": "98002f258bc2409ef3b2e6b849eebe768bae90f3",
+    "tree": "c30a8280b9c86df13a4516d2b50d96110af7b23a",
+    "author": "abdb3223ddf00424f",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "af19d44964f4edc04"
+    ],
+    "content": "part a of design 101: the adoption of a watcher gives the authority lock back",
+    "to_be_judged": "ADOPT-030: a lost answer to the permit installation drops the signed native proof together with the rights",
+    "named": [
+      "a logout can still wait up to 300 s for a slow start",
+      "no test runs an admission transaction in the engine or starts a watcher"
+    ]
+  },
+  "host_lead_20261223_probe_18_v2_ended": {
+    "recorded_at_utc": "2026-12-23T11:46:46.551573+00:00",
+    "run_log_sha256": "fe3ec6495b16c9ef5527bf9454ab999d1fe93b86786c71366bd127a7433512e1",
+    "result": "SAME 1794 DIFFERENT 1 PROVES NOTHING 1 NOT MEASURED 0 parts without a result 0",
+    "open_lines": [
+      "read 55, id is another value in the call: old and new text gave the same, the expected value of the probe seems wrong",
+      "read 29, two rows: refused by a unique index"
+    ],
+    "judged_by": "a672583dc5aa3fd19, open",
+    "release_18": "waits for that judgement and for probe 15c"
   }
 }
