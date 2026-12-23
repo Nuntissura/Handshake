@@ -63589,5 +63589,27 @@
       "N8": "store the answer of the second review as artifact-store://validator-review/{operation_id}/output with its manifest, with the operation_id given to capture_validator_stage_issuance",
       "N12": "keep the runner live and the signed review object until the stage has ended; a repeated call with the same operation gives the same receipts"
     }
+  },
+  "host_lead_20261223_rights_reviews_n10_to_text_4": {
+    "recorded_at_utc": "2026-12-23T13:29:36.029676+00:00",
+    "reviewer": "af19d44964f4edc04, source only",
+    "ACCEPT": [
+      "N10 188a0130",
+      "N11 5893857c",
+      "N6 v3 7286d9e8",
+      "258-v2 581b3747",
+      "259-v3 f9baa7fe",
+      "text package 4 334e2856 (difference)",
+      "B0-c1 e48cc17b and 258-v2-c1 488f7dc5 by text comparison"
+    ],
+    "261": "ACCEPT with condition P1: put the check for the Owner account and a human back for the three kinds a person starts (authorize_validator_delegation_parent), because an enrolled Member is stored as operator too; no product path found today that gives a Member a Create right, so no open hole found; ordered as patch 261b on top of 262",
+    "combination": "a6addd25ecae27ab8 read the hand-resolved places of A1-c1 2d95d6d3, 243c-c1 5c3f2498, B0-c1 e48cc17b, 258-v2-c1 488f7dc5: right, 438/179 after the last"
+  },
+  "host_lead_20261223_spec_change_question": {
+    "recorded_at_utc": "2026-12-23T13:29:36.029676+00:00",
+    "text": "spec-and-packet-text-package-4.md 334e2856a24547c88ca11001963b0cde11cb66e726500c5700f8becefaa9b00e, final",
+    "rule": "Codex CX-105, explicit Operator instruction",
+    "put_to_operator": "one plain question: write these points into the Master Specification as a new version, with the matching exception in the contract of WP-1; written by the host lead's team, the old version stays in the archive",
+    "state": "no approval yet; nothing is written before it"
   }
 }
