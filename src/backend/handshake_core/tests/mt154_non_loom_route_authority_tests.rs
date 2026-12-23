@@ -1696,7 +1696,16 @@ fn knowledge_crdt_envelope(
     let before = KnowledgeStateVectorV1::new();
     let mut after = before.clone();
     after.increment(&site.site_id);
-    let bytes = format!("mt154-{update_id}").into_bytes();
+    let bytes = {
+        use yrs::{Doc, ReadTxn, Text, Transact};
+        let draft = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let empty = draft.transact().state_vector();
+        draft
+            .get_or_insert_text("body")
+            .push(&mut draft.transact_mut(), &format!("mt154-{update_id}"));
+        let update = draft.transact().encode_diff_v1(&empty);
+        update
+    };
     let envelope = YjsUpdateEnvelopeV1 {
         schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_string(),
         workspace_id: workspace_id.to_string(),
