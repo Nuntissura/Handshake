@@ -44665,5 +44665,22 @@
       "50",
       "44"
     ]
+  },
+  "host_lead_20261223_patches_43c_43d_release": {
+    "recorded_at_utc": "2026-12-23T01:41:42.988044+00:00",
+    "refines": "host_lead_20261223_patches_43b_v2_43c_43d_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": {
+      "43c": "GO",
+      "43d": "GO",
+      "43b-v2": "NO-GO"
+    },
+    "on_head": "9feaa60def195701fc10df0563d1e861479c6888",
+    "trees": {
+      "43c": "22bcf832635b4d9eab0b4cd5e8b24a132f841f34",
+      "43d": "24fbe0d8a39b4ba3ecb2dbb42d89730776ee39f7"
+    },
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "43b_v3": "The exception holds only while a workspace is mounted; before that these routes answer 503 workspace_activation_required from the fallback in backend_runtime/mod.rs. The recovery step must not name an ended mount as a cause of the 403. Follows after 43d from aae5c5a0251ecda21."
   }
 }
