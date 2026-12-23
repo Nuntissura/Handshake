@@ -53385,5 +53385,51 @@
       "af19d44964f4edc04"
     ],
     "open_condition": "process_ledger/reclaim.rs 1520: an owner's STOP during a failed kill ends the pass and leaves the other claims of the session to their 30 s lease; same at 98efa4d0 line 1348"
+  },
+  "host_lead_20261223_reviews_fifty_second_round": {
+    "recorded_at_utc": "2026-12-23T07:03:00.182512+00:00",
+    "basis": "source reading only",
+    "GO": {
+      "a6b0cac3c7533c6be": [
+        "155",
+        "137b-v3",
+        "146-v2 (needs a run on Windows)"
+      ],
+      "a6addd25ecae27ab8": [
+        "126c-v2",
+        "144-v2"
+      ]
+    },
+    "NO_GO": {
+      "151": "both database tests would fail",
+      "144-v2": "one test part would fail; corrects the earlier GO of a6b0cac3c7533c6be"
+    },
+    "both_reviewers_have_accepted": [
+      "126c-v2",
+      "137b-v3",
+      "155"
+    ],
+    "limits_146_v2": [
+      "after a cancelled upload with a running worker the files stay closed to others until the next artifact operation",
+      "a reader of the payload stops a removal, the caller tries again"
+    ]
+  },
+  "host_lead_20261223_diagnostics_leave_out_damaged_rows": {
+    "recorded_at_utc": "2026-12-23T07:03:00.182512+00:00",
+    "found_by": "a6b0cac3c7533c6be",
+    "checked_by_host_lead": "model_lane_schema.surql 1018-1075 at a26f58ef",
+    "basis": "source reading only, a run must confirm",
+    "finding": "the select permission of model_lane_authority compares record and sequence columns with the receipt, so a damaged row is hidden before Rust compares it; a damaged run gives NotFound, a tier InvalidInput, a lane, message, lease or MT status is missing from a list that looks complete",
+    "decision": "151-v2 compares the readable rows with the receipts of the run and refuses by name; 144-v3 follows; ordered from a2539380c15b9591e"
+  },
+  "host_lead_20261223_patch_157_decision": {
+    "recorded_at_utc": "2026-12-23T07:03:00.182512+00:00",
+    "decision": "option A: bundle_bridge.rs uses the scoped store as at 98efa4d0, AC-8 of WP-1 MT-022 kept literally",
+    "exception_requested": [
+      "a repeat after a new login or by another member is refused (98efa4d0 created a second entity)",
+      "knowledge_entities admits no signed-in person for a manual page, so the proof is at store level only",
+      "no product caller"
+    ],
+    "not_chosen": "B, reading without the login, would change the words of an acceptance criterion"
   }
 }
