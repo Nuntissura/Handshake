@@ -62106,5 +62106,74 @@
       "the table as in points a to g of the review"
     ],
     "version_5": "by a3a61f433a76b1283 after a6b0cac3c7533c6be and a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_release_19": {
+    "recorded_at_utc": "2026-12-23T12:25:33.152567+00:00",
+    "released": true,
+    "base_head": "5a76fd06bf29943ab3b87fbbac7b9eb0f117ca01",
+    "base_tree": "42952b215570a1856c455fb7a13b6f249879807f",
+    "end_tree": "6ab55a1ff090ad2dab897539bc52cc864e8e5c8c",
+    "list": "p56v2/r19-v4-final.json",
+    "list_sha256": "461912f3656b02de612e67a73f2c1bb9c4669a22a325fe5ffada0475486cc062",
+    "script": "p56v2/r19commit-v2.py",
+    "script_sha256": "eae44cbc438fcf884a7595b3ff0ee3840042de4fe26a1a2ae3f6e328374513a7",
+    "order": [
+      "251",
+      "254",
+      "244-v3",
+      "246",
+      "245-v2",
+      "234h",
+      "243b",
+      "247-v2",
+      "248",
+      "256"
+    ],
+    "committer": "af7b957f013b5deab",
+    "checked_by_host_lead": [
+      "ten patch hashes, trees and message hashes agree",
+      "restore to revision 171 EQUAL",
+      "334 functions, 2153 calls, 0 wrong",
+      "query check without a fault; one new place against release 18, a test text in api/palmistry.rs",
+      "no double top-level name left",
+      "base head clean"
+    ],
+    "state": "not compiled, not run; no store opens on it before the pins; not published"
+  },
+  "host_lead_20261223_design_101_v3_reviews_complete": {
+    "recorded_at_utc": "2026-12-23T12:25:33.152567+00:00",
+    "by": "af19d44964f4edc04 on 1.2 and 4.7, accepted with conditions, by reading",
+    "for_version_4": [
+      "the earlier custodian needs the proven STOP with no OR, in rule, statement and backend, also in recovery_receipt",
+      "stopped_at alone is no proven end, because the reclaim pass sets it while it only claims a row; a closed list of reasons written after a proven end is demanded",
+      "the retirement inside the import needs its own text: update rule for retired_at once, read-back, create branch of its ledger row, a freeze report of a living watcher imports but does not retire; this text needs a fresh review",
+      "when the login differs the rule demands payload.end_proof and the text says that the database cannot verify it",
+      "both id prefixes reserved",
+      "transaction before the Flight Recorder event",
+      "none set is tested on the raw environment; an empty value denies; the copies of the secret in the sign-in parameters are named; the manual recommends a short end date"
+    ],
+    "from_a6b0cac3c7533c6be": [
+      "the seen-dead record is no proof for clause 041",
+      "a refused import names one reason of a closed list",
+      "how a crash report belongs to a run is defined, with four states: none, not imported, watcher not proven ended, imported",
+      "042 excepts the retirement time"
+    ]
+  },
+  "host_lead_20261223_252b_go_and_252c": {
+    "recorded_at_utc": "2026-12-23T12:25:33.152567+00:00",
+    "252b": "GO of a6addd25ecae27ab8; a7712e22ec5e7484e open",
+    "252": "GO of a6addd25ecae27ab8 and af19d44964f4edc04; version 2 changes texts only; 252 and 252b go in together",
+    "252c_also": [
+      "resolve_canonical_watcher_adoption_input finds the custodian only for the same login, so that another login is refused before it installs a permit",
+      "adoption_credentials answers 503 and not 401 when the store gives no answer"
+    ],
+    "path": "the exception for storage/surreal/palmistry.rs is widened to that look"
+  },
+  "host_lead_20261223_cleanup_design_4_a6b0": {
+    "recorded_at_utc": "2026-12-23T12:25:33.152567+00:00",
+    "verdict": "accepted for the contracts with six conditions, sent to the author",
+    "decision_events_only": "within the Operator's yes, because it ends nothing and only completes a receipt; it gets its own sentence in R2-013",
+    "recommendation_taken": "the list also shows the number of open earlier runs that it leaves out, if that can be counted without showing anything of them",
+    "crash_report": "part of what the Operator was told; if it is not in the list by the PASS, it is named openly"
   }
 }
