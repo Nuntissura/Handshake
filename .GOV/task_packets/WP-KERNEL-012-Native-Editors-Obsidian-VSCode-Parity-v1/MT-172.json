@@ -46703,5 +46703,39 @@
     "second_reader": "a6b0cac3c7533c6be reads the whole path from request to stored approval independently of the author",
     "plan": "one approved promotion runs early in its stage, before the other promotion tests",
     "status": "not yet proven by a run"
+  },
+  "host_lead_20261223_navigation_of_extended_run": {
+    "recorded_at_utc": "2026-12-23T03:08:52.403033+00:00",
+    "refines": "host_lead_20261223_patch_61b_received",
+    "found_by": "a672583dc5aa3fd19",
+    "confirmed_by": "a6b0cac3c7533c6be; the host lead read model_lane_schema.surql 940-943, 1014, 4505-4521 and 4554-4568",
+    "status": "source reading, not run",
+    "finding": "A run extended by a second launch cannot be navigated. Its identity check reads the extension receipt, which asks for source access under navigation_read, which applies the navigation selector to a receipt that is no stored authority row.",
+    "to_settle": "a6b0cac3 describes an endless recursion that also breaks navigation of other runs in the same scope; the exact mechanism is to be settled by the author, by an engine probe if reading does not decide it.",
+    "origin": "f96d076e, MT-172's own commit; before it only the extended run's own row was hidden",
+    "decision": "BLOCKING, patch 77 by aae5c5a0251ecda21 before 59c, 76 and 64; reviewers af19d44964f4edc04 and a7712e22ec5e7484e",
+    "conditions": [
+      "under navigation_read the check of an extension receipt does not call the selector",
+      "the selector stays enforced once on the row and on the ledger read",
+      "account, session, workspace and grant checks of the receipt stay",
+      "no other purpose changes"
+    ],
+    "tests": [
+      "an extended run navigated by run, lane and message",
+      "another run in the same scope",
+      "a changed extension receipt hides the run",
+      "a foreign session sees nothing",
+      "a run extended twice"
+    ],
+    "expected_schema_changes": "the author names every changed definition; the list of 26 grows accordingly"
+  },
+  "host_lead_20261223_commit_release_61c_1": {
+    "recorded_at_utc": "2026-12-23T03:08:52.403033+00:00",
+    "committer": "af7b957f013b5deab",
+    "patch": "61c-1 a7897359fc87da682c6ccea168e545cc53516682e4c4037656cc800d6992a863",
+    "after": "patch 74, tree 21ca1bde7694746333b660b29cf1bad63a1dc9e6",
+    "expected_tree": "7843da461e84e37b4d396f1d2d6b5329070676c8",
+    "review": "a6b0cac3c7533c6be GO, source reading only",
+    "limit": "without the lock the race test turns red with practical certainty, not formally guaranteed"
   }
 }
