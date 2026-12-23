@@ -65565,5 +65565,17 @@
     "for": "host_lead_20261223_resume_of_a_job only: the time a job waits for a person is not counted against its limit, and what the own task of a run needs",
     "reason": "without it a consent of the Operator after more than an hour is stored but useless; the consent repair is an item of the fixed finish line",
     "authority": "operator delegation; the file is named to the Operator with the final list"
+  },
+  "host_lead_20261223_call_depth_b_ordered": {
+    "recorded_at_utc": "2026-12-23T14:39:54.564332+00:00",
+    "finding": "ac958711ea80ac78b, by counting: the final promotion decision writes two ledger rows at 110 and 112 of 120 levels with the first depth patch (131 and 133 without it), up to 119 in the worst case of the method; only the login of the workspace owner makes this write",
+    "decision": "one statement of fn::wp012_promotion_current_body is split, 13 levels less, same checks and order; taken now because the schema is still open and a failure in the test round would cost a second round",
+    "by": "af7b957f013b5deab",
+    "reviewers": [
+      "ac958711ea80ac78b (count and code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "test": "promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts makes exactly this write; no new test",
+    "follows": "main-25.rs of probe 25 and the trial list are made again; c6018ccf must not be run"
   }
 }
