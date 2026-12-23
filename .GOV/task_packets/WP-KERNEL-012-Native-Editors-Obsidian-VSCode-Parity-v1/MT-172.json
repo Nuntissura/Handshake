@@ -60026,5 +60026,30 @@
       "doubtful": 160
     },
     "stray_files": "ml98.rs written by af19d44964f4edc04 (model_lane.rs of 98efa4d0, blob 2437b2f3 confirmed), ac.rs by ad1ca30f2ac10807d (blob 72c95820 confirmed); removal asked of the Operator, not done"
+  },
+  "host_lead_20261223_patch_237_v2_and_orders_240_241": {
+    "recorded_at_utc": "2026-12-23T10:21:00.861495+00:00",
+    "patch_237_v2": {
+      "author": "abdb3223ddf00424f",
+      "sha256": "62dfda4e41692c8f300120022f403b6d01334e669e8359204bd6008f25c0eda3",
+      "base": "07079fc03954ace52cf14aae1e46c410d6ff016e",
+      "result": "5b31e718202b7013e0405555632f37cd2dd1f373",
+      "content": "237 plus the two guard lines for receipt_id and resolved_receipt_id; counts 379 and 172",
+      "reviewers": [
+        "aae5c5a0251ecda21",
+        "ac958711ea80ac78b"
+      ],
+      "release": "only after part U of probe 17"
+    },
+    "order_240": {
+      "finding": "workspace_cascade_graph_is_cycle_safe_and_checks_transitive_provenance is red without any patch: its generator writes six loops in an older form and does not know loom_block_knowledge_bridge; confirmed by me for the loops",
+      "order": "repair of the generator, tests only, exact form, with a red run by script for every guard line taken out",
+      "path_exception": "storage/surreal/workspaces.rs, cfg(test) code only, on the delegation of 2026-12-21; goes on the list for the Operator"
+    },
+    "order_241": {
+      "finding": "the delete rule of canvas placements and others ask the whole workspace delete check before the ordinary right, so that removing one card scans tables of the whole store",
+      "order": "the ordinary right first where both parts cannot raise an error; same result, less work",
+      "age": "rule older than MT-172 (28 calls at 34fb6f34~1), none at 98efa4d0"
+    }
   }
 }
