@@ -47035,5 +47035,24 @@
     ],
     "disclosure": "The reviewer ran wsl.exe --version once during the review of 59b, against the order to run nothing. It printed the version only.",
     "repeat": "on the final head with the ports in r52/projection/source-reading-ports"
+  },
+  "host_lead_20261223_early_diagnosis_scripts": {
+    "recorded_at_utc": "2026-12-23T03:25:09.147428+00:00",
+    "refines": "host_lead_20261223_early_diagnosis_place",
+    "author": "a668e1b86ce6575e9",
+    "place": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/early-diagnosis",
+    "sha256_prefix": {
+      "build.py": "44707ced",
+      "build.sh": "49044f76",
+      "run.py": "02698683",
+      "run.sh": "2c79d4d3"
+    },
+    "decisions": [
+      "no copy of R48's handshake_core.exe: by the author's search it is not bound in the R48 receipt, and its old hash is recorded before the build",
+      "clone M/r52/f1, used again at the same path for the final head, so that the final build replaces the diagnostic files; that effect is UNVERIFIED until the second build",
+      "test stores in M/r52/ed/NN because of the path length; they are kept",
+      "growth allowed: 12.0 GB"
+    ],
+    "state": "scripts in review with a7712e22ec5e7484e; input.json is a draft; build and run each need their own release"
   }
 }
