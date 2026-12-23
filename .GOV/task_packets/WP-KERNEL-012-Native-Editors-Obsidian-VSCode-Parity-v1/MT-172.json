@@ -45110,5 +45110,25 @@
     "finding": "The folders phase-00-handoff-20261010-042350 and phase-01-preparation-20261010-044056 are not under the artifact root. The approved removal of 2026-12-17 (cleanup-20261217/deletion-result.json, 36 entries) does not list them. When and how they went is not known.",
     "not_checked": "Other disks and backups; the search through the whole record history was stopped because of the hold.",
     "effect": "The 268 contracts and 3173 items are present in git and equal, so nothing of the contracts is lost by it. Stated as a gap to the final validator."
+  },
+  "host_lead_20261223_commit_index": {
+    "recorded_at_utc": "2026-12-23T02:04:17.969588+00:00",
+    "refines": "host_lead_20261223_original_history_first_result",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/result-dd48be24/commit-index.tsv",
+    "sha256": "9f24c5d2e3329f4aa77739291cb145d8a61d4c8966fceed612ac2e72f0056501",
+    "of_261": {
+      "named": 12,
+      "earlier_version_named": 71,
+      "inside_a_named_range": 48,
+      "work_described_without_id": 65,
+      "no_record_in_MT-172_or_packet": 65
+    },
+    "of_the_65": {
+      "described_or_named_in_another_MT": 34,
+      "no_describing_record_found": 31
+    },
+    "decision": "The 31 are read one by one by a7712e22ec5e7484e: what changed, the reason the commit gives, and whether a protection was weakened. No reason is invented afterwards; an unknown reason is stated as unknown.",
+    "limit": "Being named or inside a range does not show that a record explains the commit."
   }
 }
