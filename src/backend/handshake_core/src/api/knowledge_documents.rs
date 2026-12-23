@@ -291,7 +291,9 @@ pub fn routes(state: AppState) -> Router {
 tokio::task_local! {
     static DOCUMENT_AUTHORITY: crate::api::authority::AuthorizedResourceContext;
     static DOCUMENT_STATE: AppState;
-    static DOCUMENT_BATCH_AUTHORITIES: std::collections::BTreeMap<String, crate::api::authority::AuthorizedResourceContext>;
+    /// The rights of each document of a batch. A refused document is absent; `None` says that the
+    /// store failed while its rights were checked.
+    static DOCUMENT_BATCH_AUTHORITIES: std::collections::BTreeMap<String, Option<crate::api::authority::AuthorizedResourceContext>>;
 }
 
 async fn document_authority(
@@ -322,6 +324,51 @@ async fn document_authority(
         .await
 }
 
+/// The workspace of an authorized document.
+async fn document_workspace(
+    state: &AppState,
+    authority: &crate::api::authority::AuthorizedResourceContext,
+) -> Result<String, ApiError> {
+    match state
+        .surreal
+        .authorized_document_workspace(
+            &authority.resource_id,
+            &authority.account_id,
+            &authority.access_space_id,
+        )
+        .await
+    {
+        Ok(Some(workspace)) => Ok(workspace),
+        Ok(None) => Err(crate::api::authority::constant_denial()),
+        Err(error) => Err(crate::api::authority::store_refusal_or_fault(
+            "documents.workspace",
+            &error,
+        )),
+    }
+}
+
+/// The rights of one batch item, bound to the workspace of its document.
+async fn batch_item_authority(
+    state: &AppState,
+    headers: &HeaderMap,
+    document: &str,
+) -> Result<crate::api::authority::AuthorizedResourceContext, ApiError> {
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    let mut item = crate::api::authority::authorize_request_or_fault(
+        "documents.batch_rights",
+        state,
+        headers,
+        "fs.write",
+        ResourceKind::RichDocument,
+        document,
+        ResourceAction::Update,
+    )
+    .await?;
+    let workspace = document_workspace(state, &item).await?;
+    item.record_user_scope.workspace_id = Some(workspace);
+    Ok(item)
+}
+
 async fn document_authority_inner(
     State(state): State<AppState>,
     mut request: Request,
@@ -337,17 +384,21 @@ async fn document_authority_inner(
     let read = request.method() == Method::GET;
     let (kind, external, action) = if path == "/batch" {
         let (parts, body) = request.into_parts();
-        let bytes = match axum::body::to_bytes(body, 8 * 1024 * 1024).await {
-            Ok(bytes) => bytes,
-            Err(_) => return denial(),
+        let batch = match axum::body::to_bytes(body, 8 * 1024 * 1024).await {
+            Ok(bytes) => match serde_json::from_slice::<BatchBody>(&bytes) {
+                Ok(batch) => batch_size_problem(&batch).map_or(Ok((bytes, batch)), Err),
+                Err(error) => Err(format!("batch body is not valid: {error}")),
+            },
+            Err(_) => Err(BODY_NOT_READ.to_owned()),
         };
-        let batch = match serde_json::from_slice::<BatchBody>(&bytes) {
+        let (bytes, batch) = match batch {
             Ok(batch) => batch,
-            Err(_) => return denial(),
+            Err(detail) => {
+                return crate::api::authority::bad_input_after_login(&state, &parts.headers, detail)
+                    .await
+                    .into_response()
+            }
         };
-        if batch.operations.is_empty() || batch.operations.len() > BATCH_MAX_OPERATIONS {
-            return denial();
-        }
         request = Request::from_parts(parts, axum::body::Body::from(bytes));
         let mut authorities = std::collections::BTreeMap::new();
         for operation in &batch.operations {
@@ -355,37 +406,25 @@ async fn document_authority_inner(
             if authorities.contains_key(document) {
                 continue;
             }
-            let Ok(mut item) = crate::api::authority::authorize_request(
-                &state,
-                request.headers(),
-                "fs.write",
-                ResourceKind::RichDocument,
-                document,
-                ResourceAction::Update,
-            )
-            .await
-            else {
-                continue;
-            };
-            let Ok(Some(workspace)) = state
-                .surreal
-                .authorized_document_workspace(
-                    &item.resource_id,
-                    &item.account_id,
-                    &item.access_space_id,
-                )
-                .await
-            else {
-                continue;
-            };
-            item.record_user_scope.workspace_id = Some(workspace);
-            authorities.insert(document.to_owned(), item);
+            match batch_item_authority(&state, request.headers(), document).await {
+                Ok(item) => {
+                    authorities.insert(document.to_owned(), Some(item));
+                }
+                Err((status, _)) if status.is_server_error() => {
+                    authorities.insert(document.to_owned(), None);
+                }
+                Err(_) => {}
+            }
         }
         // Do not distinguish missing resources from inaccessible ones. A wholly
         // unauthorized request retains the constant denial; mixed batches report
         // unavailable items without ever executing them under another item's scope.
-        let Some(authority) = authorities.values().next().cloned() else {
-            return denial();
+        let Some(authority) = authorities.values().flatten().next().cloned() else {
+            if authorities.is_empty() {
+                return denial();
+            }
+            // Nothing can be done and the store failed for at least one document.
+            return crate::api::authority::internal_error().into_response();
         };
         let scope = authority.record_user_scope.clone();
         return DOCUMENT_BATCH_AUTHORITIES
@@ -416,14 +455,18 @@ async fn document_authority_inner(
             .unwrap_or("");
         let document = match state.surreal.document_for_embed(embed).await {
             Ok(Some(document)) => document,
-            _ => return denial(),
+            Ok(None) => return denial(),
+            Err(error) => {
+                return crate::api::authority::store_refusal_or_fault("documents.embed", &error)
+                    .into_response()
+            }
         };
         (ResourceKind::RichDocument, document, ResourceAction::Update)
     } else if path.is_empty() || path == "/import" {
         let workspace = if read {
             match Query::<ListDocumentsParams>::try_from_uri(request.uri()) {
-                Ok(Query(params)) => params.workspace_id,
-                Err(_) => return denial(),
+                Ok(Query(params)) => Ok(params.workspace_id),
+                Err(error) => Err(error.body_text()),
             }
         } else {
             let (parts, body) = request.into_parts();
@@ -435,19 +478,40 @@ async fn document_authority_inner(
             .await
             {
                 Ok(bytes) => bytes,
-                Err(_) => return denial(),
+                Err(_) => {
+                    return crate::api::authority::bad_input_after_login(
+                        &state,
+                        &parts.headers,
+                        BODY_NOT_READ.to_owned(),
+                    )
+                    .await
+                    .into_response()
+                }
             };
-            let workspace = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .and_then(|body| {
-                    body.get("workspace_id")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                });
+            let workspace = match serde_json::from_slice::<Value>(&bytes) {
+                Ok(body) => Ok(body
+                    .get("workspace_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()),
+                Err(error) => Err(format!("request body is not valid JSON: {error}")),
+            };
             request = Request::from_parts(parts, axum::body::Body::from(bytes));
-            match workspace {
-                Some(workspace) => workspace,
-                None => return denial(),
+            workspace
+        };
+        let workspace = match workspace {
+            Ok(workspace) if !workspace.trim().is_empty() => workspace,
+            wrong => {
+                let detail = wrong
+                    .err()
+                    .unwrap_or_else(|| "workspace_id is required".to_owned());
+                return crate::api::authority::bad_input_after_login(
+                    &state,
+                    request.headers(),
+                    detail,
+                )
+                .await
+                .into_response();
             }
         };
         (
@@ -481,7 +545,8 @@ async fn document_authority_inner(
     let is_document = kind == ResourceKind::RichDocument;
     let mut authority = match observe_document_phase(
         "middleware_authorize",
-        crate::api::authority::authorize_request(
+        crate::api::authority::authorize_request_or_fault(
+            "documents.rights",
             &state,
             request.headers(),
             if read { "fs.read" } else { "fs.write" },
@@ -499,17 +564,13 @@ async fn document_authority_inner(
     if is_document {
         authority.record_user_scope.workspace_id = match observe_document_phase(
             "middleware_workspace_lookup",
-            state.surreal.authorized_document_workspace(
-                &authority.resource_id,
-                &authority.account_id,
-                &authority.access_space_id,
-            ),
-            |result| !matches!(result, Ok(Some(_))),
+            document_workspace(&state, &authority),
+            Result::is_err,
         )
         .await
         {
-            Ok(Some(workspace)) => Some(workspace),
-            _ => return denial(),
+            Ok(workspace) => Some(workspace),
+            Err(error) => return error.into_response(),
         };
     }
     let scope = authority.record_user_scope.clone();
@@ -1049,6 +1110,20 @@ struct BatchBody {
 /// Bound on one batch request (MT-157): keeps a batch a bounded, reviewable
 /// unit instead of an unbounded sweep.
 const BATCH_MAX_OPERATIONS: usize = 100;
+
+const BODY_NOT_READ: &str = "request body could not be read or is larger than 8 MiB";
+
+fn batch_size_problem(batch: &BatchBody) -> Option<String> {
+    if batch.operations.is_empty() {
+        Some("batch requires at least one operation".to_owned())
+    } else if batch.operations.len() > BATCH_MAX_OPERATIONS {
+        Some(format!(
+            "batch is limited to {BATCH_MAX_OPERATIONS} operations per request"
+        ))
+    } else {
+        None
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Handlers.
@@ -1967,13 +2042,8 @@ async fn batch_documents(
     ctx.require(DocumentAction::Write)?;
     let db = db_for(&state);
 
-    if body.operations.is_empty() {
-        return Err(bad_request("batch requires at least one operation"));
-    }
-    if body.operations.len() > BATCH_MAX_OPERATIONS {
-        return Err(bad_request(format!(
-            "batch is limited to {BATCH_MAX_OPERATIONS} operations per request"
-        )));
+    if let Some(problem) = batch_size_problem(&body) {
+        return Err(bad_request(problem));
     }
 
     let mut results: Vec<Value> = Vec::with_capacity(body.operations.len());
@@ -1985,16 +2055,23 @@ async fn batch_documents(
         let authority = DOCUMENT_BATCH_AUTHORITIES
             .try_with(|items| items.get(&document_id).cloned())
             .map_err(|_| crate::api::authority::constant_denial())?;
-        let Some(authority) = authority else {
-            failed += 1;
-            results.push(json!({
-                "document_id": document_id,
-                "op": op_name,
-                "ok": false,
-                "error": "not_found",
-                "detail": "HSK-403-PROTECTED-RESOURCE",
-            }));
-            continue;
+        let authority = match authority {
+            Some(Some(authority)) => authority,
+            unavailable => {
+                failed += 1;
+                let (error, detail) = match unavailable {
+                    Some(_) => ("internal", "internal_error"),
+                    None => ("not_found", "HSK-403-PROTECTED-RESOURCE"),
+                };
+                results.push(json!({
+                    "document_id": document_id,
+                    "op": op_name,
+                    "ok": false,
+                    "error": error,
+                    "detail": detail,
+                }));
+                continue;
+            }
         };
         let scope = authority.record_user_scope.clone();
         DOCUMENT_AUTHORITY
@@ -2081,7 +2158,15 @@ async fn batch_documents(
                                 | StorageError::ConflictDetails { code: detail, .. } => {
                                     ("conflict", detail.to_string())
                                 }
-                                other => ("internal", other.to_string()),
+                                other => {
+                                    tracing::error!(
+                                        target: "handshake_core",
+                                        op = op_name,
+                                        cause = crate::api::authority::storage_error_cause(other),
+                                        "knowledge_document_batch_item_failed"
+                                    );
+                                    ("internal", other.to_string())
+                                }
                             };
                             results.push(json!({
                                 "document_id": document_id,
@@ -2298,5 +2383,176 @@ impl handshake_document::operations::DocumentStore for SurrealDatabase {
         value: NewKnowledgeEntity,
     ) -> Result<KnowledgeEntity, StorageError> {
         KnowledgeStore::upsert_knowledge_entity(self, value).await
+    }
+}
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, break_stored_field, create_owned_test_workspace, forged_login,
+        owned_route_json, post_owned_rich_document, setup_state, workspace_test_principal,
+        WorkspaceBindingFixture,
+    };
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn denial() -> (StatusCode, Value) {
+        (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        )
+    }
+
+    fn fault() -> (StatusCode, Value) {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": "internal_error"}),
+        )
+    }
+
+    fn rename(document: &str) -> Value {
+        json!({"op": "rename", "document_id": document, "title": "renamed"})
+    }
+
+    /// Wrong input is named to a caller with a login and to nobody else.
+    #[tokio::test]
+    async fn document_routes_name_wrong_input_only_after_the_login() -> TestResult {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "documents-wrong-input").await?;
+        let documents = "/knowledge/documents";
+        let batch = "/knowledge/documents/batch";
+        let too_many = vec![rename("KRD-none"); BATCH_MAX_OPERATIONS + 1];
+        for (method, uri, body, reason) in [
+            ("POST", batch, json!({"operations": []}), "at least one operation"),
+            ("POST", batch, json!({"operations": too_many}), "limited to 100 operations"),
+            ("POST", batch, json!({"operations": [{"op": "unknown"}]}), "batch body is not valid"),
+            ("POST", documents, json!({"title": "no workspace"}), "workspace_id is required"),
+            ("POST", documents, json!({"workspace_id": " "}), "workspace_id is required"),
+            ("POST", "/knowledge/documents/import", json!({}), "workspace_id is required"),
+            ("GET", documents, Value::Null, "workspace_id"),
+            ("GET", "/knowledge/documents?workspace_id=", Value::Null, "workspace_id is required"),
+        ] {
+            let router = || routes(state.clone());
+            let (status, answer) =
+                owned_route_json(router(), method, uri, &headers, Some(body.clone())).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri}: {answer}");
+            assert_eq!(answer["error"], "bad_request", "{method} {uri}");
+            let detail = answer["detail"].as_str().unwrap_or_default();
+            assert!(detail.contains(reason), "{method} {uri}: {detail}");
+            let forged = forged_login(&headers);
+            let answer = owned_route_json(router(), method, uri, &forged, Some(body)).await?;
+            assert_eq!(answer, denial(), "without a login: {method} {uri}");
+        }
+        Ok(())
+    }
+
+    /// In a batch a document whose rights cannot be read is "internal", an unknown one "not_found".
+    #[tokio::test]
+    async fn document_batch_tells_a_store_fault_from_an_unknown_document() -> TestResult {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "documents-batch-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let mut documents = Vec::new();
+        for title in ["healthy", "broken"] {
+            let (status, created) =
+                post_owned_rich_document(&state, &headers, &workspace.id, title).await?;
+            assert!(status.is_success(), "{created}");
+            let id = created["document"]["rich_document_id"].as_str();
+            documents.push(id.ok_or("the created document has no id")?.to_owned());
+        }
+        let (healthy, broken) = (documents[0].as_str(), documents[1].as_str());
+        break_stored_field(
+            &state,
+            "protected_resources",
+            "parent_resource_id",
+            "external_resource_id",
+            broken,
+        )
+        .await?;
+        let batch = |items: Vec<Value>| {
+            let (router, headers) = (routes(state.clone()), headers.clone());
+            async move {
+                let body = json!({ "operations": items });
+                let uri = "/knowledge/documents/batch";
+                owned_route_json(router, "POST", uri, &headers, Some(body)).await
+            }
+        };
+        let unknown = "KRD-00000000000000000000000000000000";
+        let (status, answer) =
+            batch(vec![rename(healthy), rename(broken), rename(unknown)]).await?;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let results = answer["results"].as_array().ok_or("no results")?;
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0]["ok"], true, "{answer}");
+        for (result, error, detail) in [
+            (&results[1], "internal", "internal_error"),
+            (&results[2], "not_found", "HSK-403-PROTECTED-RESOURCE"),
+        ] {
+            assert_eq!(result["ok"], false, "{answer}");
+            assert_eq!(result["error"], error, "{answer}");
+            assert_eq!(result["detail"], detail, "{answer}");
+        }
+        assert_eq!(batch(vec![rename(broken), rename(unknown)]).await?, fault());
+        assert_eq!(batch(vec![rename(unknown)]).await?, denial());
+
+        // The routes of one document tell the same three cases apart.
+        for (document, expected) in [(broken, fault()), (unknown, denial())] {
+            let uri = format!("/knowledge/documents/{document}");
+            let answer =
+                owned_route_json(routes(state.clone()), "GET", &uri, &headers, None).await?;
+            assert_eq!(answer, expected, "{document}");
+        }
+        Ok(())
+    }
+
+    /// The lookup of an embed's document and the rights check of a workspace.
+    #[tokio::test]
+    async fn document_routes_report_a_store_fault_in_front_of_the_handler_as_500() -> TestResult {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "documents-store-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let embed = format!("KEMB-{}", "a".repeat(32));
+        state
+            .surreal
+            .test_admin_query(format!(
+                "DEFINE FIELD OVERWRITE rich_document_id ON TABLE knowledge_document_embeds TYPE any;
+                 CREATE type::record('knowledge_document_embeds', '{embed}') SET embed_id = '{embed}',
+                    rich_document_id = 7, block_id = 'block', ref_kind = 'artifact', ref_value = 'artifact';"
+            ))
+            .await?
+            .check()?;
+        let unknown = format!("KEMB-{}", "b".repeat(32));
+        let forged = forged_login(&headers);
+        let repair = json!({"action": "remove"});
+        for (embed, headers, expected) in [
+            (&embed, &headers, fault()),
+            (&unknown, &headers, denial()),
+            (&embed, &forged, denial()),
+        ] {
+            let uri = format!("/knowledge/documents/embeds/{embed}/repair");
+            let router = routes(state.clone());
+            let answer =
+                owned_route_json(router, "POST", &uri, headers, Some(repair.clone())).await?;
+            assert_eq!(answer, expected, "{uri}");
+        }
+
+        let uri = format!("/knowledge/documents?workspace_id={}", workspace.id);
+        let (status, listed) =
+            owned_route_json(routes(state.clone()), "GET", &uri, &headers, None).await?;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        break_rights_audit(&state).await?;
+        for (headers, expected) in [(&headers, fault()), (&forged, denial())] {
+            let answer =
+                owned_route_json(routes(state.clone()), "GET", &uri, headers, None).await?;
+            assert_eq!(answer, expected);
+        }
+        Ok(())
     }
 }

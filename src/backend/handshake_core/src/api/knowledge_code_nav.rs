@@ -127,7 +127,7 @@ async fn code_nav_authority(State(state): State<AppState>, request: Request, nex
     let (mut parts, body) = request.into_parts();
     let params = match Path::<std::collections::HashMap<String, String>>::from_request_parts(&mut parts, &state).await {
         Ok(Path(params)) => params,
-        Err(_) => return super::authority::constant_denial().into_response(),
+        Err(error) => return bad_request(error.body_text()).into_response(),
     };
     let workspace_id = if let Some(entity_id) = params.get("entity_id") {
         // Resolve only through record-user permissions: an inaccessible entity is indistinguishable
@@ -138,17 +138,20 @@ async fn code_nav_authority(State(state): State<AppState>, request: Request, nex
             session_id: credentials.context.session_id, capability_id: "memory.read".into(), action: ResourceAction::Read,
         };
         let database = db_for(&state);
-        match state.surreal.with_record_user_scope(scope, database.get_knowledge_entity(entity_id)).await {
+        match state.surreal.with_record_user_scope(scope.clone(), database.get_knowledge_entity(entity_id)).await {
             Ok(Some(entity)) if entity.entity_kind == KnowledgeEntityKind::Symbol => entity.workspace_id,
-            _ => return super::authority::constant_denial().into_response(),
+            Ok(_) => return super::authority::constant_denial().into_response(),
+            Err(error) => return super::authority::read_refusal_or_fault(
+                &state.surreal, &scope, "code_nav.symbol", &error).await.into_response(),
         }
     } else {
         match Query::<NavAuthorityQuery>::try_from_uri(&parts.uri) {
-            Ok(Query(NavAuthorityQuery { workspace_id: Some(id) })) if !id.is_empty() => id,
-            _ => return super::authority::constant_denial().into_response(),
+            Ok(Query(NavAuthorityQuery { workspace_id: Some(id) })) if !id.trim().is_empty() => id,
+            Ok(_) => return bad_request("workspace_id is required").into_response(),
+            Err(error) => return bad_request(error.body_text()).into_response(),
         }
     };
-    let authority = match super::authority::authorize_request(&state, &headers, "memory.read",
+    let authority = match super::authority::authorize_request_or_fault("code_nav.rights", &state, &headers, "memory.read",
         ResourceKind::Workspace, &workspace_id, ResourceAction::Read).await {
         Ok(authority) => authority,
         Err(error) => return error.into_response(),
@@ -986,5 +989,78 @@ mod tests {
     fn decode_path_handles_encoded_slash() {
         assert_eq!(decode_path("src%2Flib.rs"), "src/lib.rs");
         assert_eq!(decode_path("src/lib.rs"), "src/lib.rs");
+    }
+}
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod authority_tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, create_owned_test_workspace, forged_login, owned_route_json,
+        setup_state, workspace_test_principal, WorkspaceBindingFixture,
+    };
+
+    /// Wrong input is named after the login, a fault of the store is a 500, and an unknown symbol
+    /// stays the constant denial.
+    #[tokio::test]
+    async fn code_nav_tells_wrong_input_a_store_fault_and_a_refusal_apart(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "code-nav-store-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let forged = forged_login(&headers);
+        let get = |uri: String, headers: &HeaderMap| {
+            let (router, headers) = (routes(state.clone()), headers.clone());
+            async move { owned_route_json(router, "GET", &uri, &headers, None).await }
+        };
+        let denial = (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        );
+        let fault = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": "internal_error"}),
+        );
+
+        for uri in [
+            "/knowledge/code/symbols?name=alpha",
+            "/knowledge/code/symbols?name=alpha&workspace_id=",
+            "/knowledge/code/files/probe.rs/lens",
+        ] {
+            let wrong = json!({"error": "bad_request", "detail": "workspace_id is required"});
+            let answer = get(uri.to_owned(), &headers).await?;
+            assert_eq!(answer, (StatusCode::BAD_REQUEST, wrong), "{uri}");
+            assert_eq!(get(uri.to_owned(), &forged).await?, denial, "without a login: {uri}");
+        }
+
+        // The row permissions are opened and one symbol gets a name that no longer decodes: the
+        // read reaches the row and fails there.
+        state
+            .surreal
+            .test_admin_query_bound(
+                "DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FULL;
+                 DEFINE FIELD OVERWRITE display_name ON TABLE knowledge_entities TYPE any;
+                 CREATE type::record('knowledge_entities', 'KEN-broken') SET entity_id = 'KEN-broken',
+                    workspace_id = type::record('workspaces', $workspace), entity_kind = 'symbol',
+                    entity_key = 'rust:probe.rs#alpha', display_name = 7;"
+                    .to_owned(),
+                json!({"workspace": workspace.id}),
+            )
+            .await?
+            .check()?;
+        for tail in ["", "/references", "/tests", "/spans"] {
+            let uri = |symbol: &str| format!("/knowledge/code/symbols/{symbol}{tail}");
+            assert_eq!(get(uri("KEN-broken"), &headers).await?, fault, "{tail}");
+            assert_eq!(get(uri("KEN-broken"), &forged).await?, denial, "{tail}");
+            assert_eq!(get(uri("KEN-unknown"), &headers).await?, denial, "{tail}");
+        }
+
+        break_rights_audit(&state).await?;
+        let uri = format!("/knowledge/code/symbols?name=alpha&workspace_id={}", workspace.id);
+        assert_eq!(get(uri.clone(), &headers).await?, fault);
+        assert_eq!(get(uri, &forged).await?, denial);
+        Ok(())
     }
 }

@@ -892,6 +892,13 @@ impl PalmistryLaunchError {
     fn receipt_permission_denied() -> Self {
         Self { status: StatusCode::FORBIDDEN, code: "HSK-403-PROTECTED-RESOURCE", detail: "Argus receipt permission denied".to_owned() }
     }
+
+    /// The store failed while a receipt was authenticated or its rights were checked. The cause is
+    /// in the log.
+    fn receipt_store_failed() -> Self {
+        Self { status: StatusCode::INTERNAL_SERVER_ERROR, code: "internal_error", detail: "the store failed while the Argus receipt was checked".to_owned() }
+    }
+
     fn bad_request(detail: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_REQUEST,
@@ -3689,6 +3696,35 @@ fn is_symlink_or_reparse(path: &Path) -> std::io::Result<bool> {
     Ok(false)
 }
 
+/// Writes the mirror of a receipt unless the recorder already holds it, and says whether the
+/// recorder holds exactly this event now. A recorder that cannot list is still asked to write.
+async fn mirror_argus_receipt(
+    recorder: &dyn FlightRecorder,
+    filter: EventFilter,
+    event: FlightRecorderEvent,
+) -> bool {
+    let events = match recorder.list_events(filter.clone()).await {
+        Ok(events) if !events.is_empty() => Ok(events),
+        _ => {
+            // A concurrent writer can win the insert, so confirm what the recorder stored.
+            let _ = recorder.record_event(event.clone()).await;
+            recorder.list_events(filter).await
+        }
+    };
+    events.is_ok_and(|events| {
+        let [stored] = events.as_slice() else {
+            return false;
+        };
+        stored.event_id == event.event_id
+            && stored.trace_id == event.trace_id
+            && stored.event_type == event.event_type
+            && stored.actor == event.actor
+            && stored.actor_id == event.actor_id
+            && stored.wsids == event.wsids
+            && stored.payload == event.payload
+    })
+}
+
 async fn record_argus_receipt(
     State(state): State<PalmistryLaunchState>,
     headers: axum::http::HeaderMap,
@@ -3701,7 +3737,13 @@ async fn record_argus_receipt(
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(PalmistryLaunchError::receipt_authentication_required)?;
     let context = state.receipt_storage.authenticate_local_session(token, &channel.binding_hash)
-        .await.map_err(|_| PalmistryLaunchError::receipt_authentication_required())?;
+        .await.map_err(|error| {
+            if crate::api::authority::login_refused(&error) {
+                return PalmistryLaunchError::receipt_authentication_required();
+            }
+            crate::api::authority::store_refusal_or_fault("argus_receipt.login", &error);
+            PalmistryLaunchError::receipt_store_failed()
+        })?;
     let scope = &state.receipt_scope;
     if context.identity.account_id != scope.owner_account_id.to_string()
         || context.identity.principal_id != scope.actor_principal_id.to_string()
@@ -3718,7 +3760,14 @@ async fn record_argus_receipt(
         session_token: token.to_owned(), channel_binding_hash: Some(channel.binding_hash.clone()),
         capability_id: "fr.ingest.native_editor".to_owned(), resource_kind: ResourceKind::FlightRecorder,
         external_resource_id: scope.workspace_id.to_string(), action: ResourceAction::Create,
-    }).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
+    }).await.map_err(|error| {
+        let (status, _) = crate::api::authority::store_refusal_or_fault("argus_receipt.rights", &error);
+        if status.is_server_error() {
+            PalmistryLaunchError::receipt_store_failed()
+        } else {
+            PalmistryLaunchError::receipt_permission_denied()
+        }
+    })?;
     if !state.receipt_capability_registry.as_ref().is_some_and(|registry|
         registry.profile_can(&decision.capability_profile_id, "fr.ingest.native_editor").unwrap_or(false)) {
         return Err(PalmistryLaunchError::receipt_permission_denied());
@@ -3821,26 +3870,8 @@ async fn record_argus_receipt(
         ),
         ..EventFilter::default()
     };
-    let events = match state.recorder.list_events(mirror_filter.clone()).await {
-        Ok(events) if events.is_empty() => {
-            // A concurrent writer can win the insert, so confirm what the recorder stored.
-            let _ = state.recorder.record_event(flight_event.clone()).await;
-            state.recorder.list_events(mirror_filter).await
-        }
-        result => result,
-    };
-    let flight_recorder_mirrored = events.is_ok_and(|events| {
-        let [stored] = events.as_slice() else {
-            return false;
-        };
-        stored.event_id == flight_event.event_id
-            && stored.trace_id == flight_event.trace_id
-            && stored.event_type == flight_event.event_type
-            && stored.actor == flight_event.actor
-            && stored.actor_id == flight_event.actor_id
-            && stored.wsids == flight_event.wsids
-            && stored.payload == flight_event.payload
-    });
+    let flight_recorder_mirrored =
+        mirror_argus_receipt(state.recorder.as_ref(), mirror_filter, flight_event).await;
     Ok(Json(ArgusActionDurabilityReceipt {
         event_ledger_event_id,
         flight_recorder_event_id: flight_recorder_mirrored.then_some(flight_recorder_event_id),
@@ -5444,5 +5475,172 @@ mod adoption_wire_tests {
         malformed = original.clone();
         malformed.adopt_existing.as_mut().unwrap().control_socket = "../foreign".into();
         assert!(validate_adopt_existing_shape(&malformed).is_err());
+    }
+}
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod argus_receipt_tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, break_stored_field, create_owned_test_workspace, forged_login,
+        setup_state, workspace_test_principal, WorkspaceBindingFixture,
+    };
+    use crate::flight_recorder::RecorderError;
+    use crate::process_ledger::{
+        KillError, LedgerBatcherConfig, NoopOverflowSink, ReclaimKillOperationStatus,
+        ReclaimResourceScope, ScopedSandboxKill,
+    };
+    use crate::storage::surreal::SurrealProcessLedgerStore;
+    use crate::swarm_orchestration::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+        OwnerAccountId, WorkspaceScopeRef,
+    };
+
+    struct NoKill;
+    #[async_trait::async_trait]
+    impl ScopedSandboxKill for NoKill {
+        async fn kill(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid) -> Result<(), KillError> {
+            Ok(())
+        }
+        async fn kill_operation_status(
+            &self,
+            _: &ReclaimResourceScope,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<ReclaimKillOperationStatus, KillError> {
+            Ok(ReclaimKillOperationStatus::Succeeded)
+        }
+    }
+
+    /// Holds what it was given; its first `broken_lists` listings fail.
+    #[derive(Default)]
+    struct ListFaultRecorder {
+        broken_lists: Mutex<usize>,
+        stored: Mutex<Vec<FlightRecorderEvent>>,
+    }
+    #[async_trait::async_trait]
+    impl FlightRecorder for ListFaultRecorder {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            self.stored.lock().expect("stored events").push(event);
+            Ok(())
+        }
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            Ok(0)
+        }
+        async fn list_events(
+            &self,
+            _: EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            let mut broken = self.broken_lists.lock().expect("broken listings");
+            if *broken > 0 {
+                *broken -= 1;
+                return Err(RecorderError::SinkError("the listing is broken".to_owned()));
+            }
+            Ok(self.stored.lock().expect("stored events").clone())
+        }
+    }
+
+    /// A recorder that cannot list still gets the event. Only a listing that shows it counts as
+    /// mirrored, and an event that is already there is not written again.
+    #[tokio::test]
+    async fn a_failed_listing_does_not_stop_the_mirror_of_an_argus_receipt() {
+        let event = FlightRecorderEvent::new(
+            FlightRecorderEventType::Diagnostic,
+            FlightRecorderActor::Agent,
+            Uuid::now_v7(),
+            json!({"type": "argus.action_receipt"}),
+        );
+        for (broken_lists, mirrored) in [(0, true), (1, true), (2, false)] {
+            let recorder = ListFaultRecorder {
+                broken_lists: Mutex::new(broken_lists),
+                ..ListFaultRecorder::default()
+            };
+            let answer =
+                mirror_argus_receipt(&recorder, EventFilter::default(), event.clone()).await;
+            assert_eq!(answer, mirrored, "{broken_lists} broken listings");
+            assert_eq!(recorder.stored.lock().expect("stored events").len(), 1);
+            assert!(mirror_argus_receipt(&recorder, EventFilter::default(), event.clone()).await);
+            assert_eq!(recorder.stored.lock().expect("stored events").len(), 1);
+        }
+    }
+
+    /// A fault of the store is a 500, a missing login stays 401 and a missing right 403.
+    #[tokio::test]
+    async fn an_argus_receipt_tells_a_store_fault_from_a_refusal(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) =
+            workspace_test_principal(&state, &binding, "argus-receipt-store-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let scope = ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::from_uuid(Uuid::parse_str(&owner.identity.account_id)?),
+            actor_principal_id: ActorPrincipalId::from_uuid(Uuid::parse_str(
+                &owner.identity.principal_id,
+            )?),
+            authenticated_session_id: AuthenticatedSessionRef::from_uuid(Uuid::parse_str(
+                &owner.session.session_id,
+            )?),
+            access_space_id: AccessSpaceRef::from_uuid(Uuid::parse_str(
+                &owner.identity.access_space_id,
+            )?),
+            workspace_id: WorkspaceScopeRef::new(&workspace.id)?,
+        };
+        let processes = Arc::new(SurrealProcessLedgerStore::open(state.surreal.clone()).await?);
+        let (ledger, writer) = LedgerBatcher::spawn(
+            processes.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let reclaim = Arc::new(ScopedReclaim::new(
+            processes,
+            Arc::new(NoKill),
+            Arc::new(ledger.clone()),
+        ));
+        // Without a capability registry the last step of the rights check always refuses.
+        let launch = PalmistryLaunchState::new(
+            ledger,
+            state.flight_recorder.clone(),
+            state.surreal.clone(),
+            scope,
+            reclaim,
+        );
+        let ask = |headers: HeaderMap| {
+            let launch = launch.clone();
+            async move {
+                let request = ArgusActionReceiptRequest {
+                    diagnostics_session_id: Uuid::now_v7(),
+                    action_id: format!("argus-action-{}", Uuid::now_v7()),
+                    action: "argus.click".to_owned(),
+                    connection_id: "mcp-connection-1".to_owned(),
+                    agent_id: "agent-a1b2c3d4".to_owned(),
+                    agent_label: "reviewer-lane-1".to_owned(),
+                    window_id: "main".to_owned(),
+                    author_id: "model-runtime.action.refresh".to_owned(),
+                    before_revision: 4,
+                    after_revision: Some(5),
+                    status: "applied".to_owned(),
+                    proof: "ab".repeat(32),
+                };
+                let error = record_argus_receipt(State(launch), headers, Json(request))
+                    .await
+                    .err()
+                    .expect("no receipt is stored here");
+                (error.status, error.code)
+            }
+        };
+        let refused = (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE");
+        let failed = (StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
+        let no_login = (StatusCode::UNAUTHORIZED, "HSK-401-FR-SESSION");
+        assert_eq!(ask(headers.clone()).await, refused);
+        break_rights_audit(&state).await?;
+        assert_eq!(ask(headers.clone()).await, failed);
+        // The identity behind the login no longer decodes.
+        let principal = &owner.identity.principal_id;
+        break_stored_field(&state, "principals", "actor_id", "record::id(id)", principal).await?;
+        assert_eq!(ask(headers.clone()).await, failed);
+        assert_eq!(ask(forged_login(&headers)).await, no_login);
+        writer.abort();
+        Ok(())
     }
 }

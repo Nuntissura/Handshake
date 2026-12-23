@@ -893,6 +893,36 @@ async fn get_providers_reflects_configured_and_excludes_gemini() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broken_provider_probe_still_answers_the_list_with_nothing_available() {
+    struct BrokenProbe;
+    impl CliBridgeAuthStatusProbe for BrokenProbe {
+        fn auth_status(&self, _provider: CliBridgeProvider) -> CliBridgeAuthStatus {
+            panic!("injected probe failure")
+        }
+    }
+    let provider = InMemoryProvider {
+        vault: Arc::new(InMemorySecretsVault::default()),
+    };
+    let state =
+        ModelAccessState::with_provider_and_cli_auth_probe(Arc::new(provider), Arc::new(BrokenProbe));
+    let (base, server) = start_server(state).await;
+    let answer = reqwest::get(format!("{base}/model-access/providers"))
+        .await
+        .expect("enumerate");
+    assert_eq!(answer.status().as_u16(), 200);
+    let listed: Value = answer.json().await.expect("json");
+    for (kind, field) in [("byok", "status"), ("cli_bridge", "auth_status")] {
+        let rows = listed[kind].as_array().expect("provider rows");
+        assert!(!rows.is_empty(), "{kind}: {listed}");
+        assert!(
+            rows.iter().all(|row| row[field] == "unavailable"),
+            "{kind}: {listed}"
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_bridge_typed_status_wire_mapping_excludes_account_fields_and_gemini() {
     let vault = Arc::new(InMemorySecretsVault::default());
     let probe = Arc::new(TypedCliAuthProbe::default());

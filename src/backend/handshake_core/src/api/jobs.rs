@@ -138,11 +138,13 @@ fn job_denied() -> JobRouteError {
 }
 
 /// Error of the job-creation routes. `Message` keeps the previous plain-text body shape of the
-/// non-Locus paths; `Denied` is the MT-158 constant denial.
+/// non-Locus paths; `Denied` is the MT-158 constant denial; `StoreFault` is a fault of the store,
+/// logged where it was found.
 #[derive(Debug)]
 pub enum JobRouteError {
     Message(String),
     Denied,
+    StoreFault,
 }
 
 impl std::fmt::Display for JobRouteError {
@@ -150,6 +152,7 @@ impl std::fmt::Display for JobRouteError {
         match self {
             JobRouteError::Message(message) => f.write_str(message),
             JobRouteError::Denied => f.write_str("HSK-403-PROTECTED-RESOURCE"),
+            JobRouteError::StoreFault => f.write_str("HSK-500-DB"),
         }
     }
 }
@@ -161,7 +164,36 @@ impl IntoResponse for JobRouteError {
         match self {
             JobRouteError::Message(message) => message.into_response(),
             JobRouteError::Denied => crate::api::authority::constant_denial().into_response(),
+            JobRouteError::StoreFault => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: "HSK-500-DB",
+                }),
+            )
+                .into_response(),
         }
+    }
+}
+
+/// The job route's form of an answer that `api::authority` already decided and logged.
+fn refusal_or_fault((status, _): (StatusCode, Json<Value>)) -> JobRouteError {
+    if status.is_server_error() {
+        JobRouteError::StoreFault
+    } else {
+        JobRouteError::Denied
+    }
+}
+
+/// The admission form of a [`JobRouteError`]: a fault of the store stays one, with the fixed word of
+/// the job routes as its text.
+fn admission_error(error: JobRouteError) -> crate::jobs::JobAdmissionError {
+    use crate::jobs::JobAdmissionError;
+    match error {
+        JobRouteError::Denied => JobAdmissionError::Denied,
+        JobRouteError::StoreFault => JobAdmissionError::Storage(
+            crate::storage::StorageError::Database(error.to_string()),
+        ),
+        JobRouteError::Message(_) => JobAdmissionError::InvalidCommand("invalid job input"),
     }
 }
 
@@ -210,7 +242,8 @@ async fn job_workspace_context(
     action: crate::storage::surreal::resource_authority::ResourceAction,
 ) -> Result<(String, crate::api::authority::AuthorizedResourceContext), JobRouteError> {
     let workspace_id = workspace_id.ok_or_else(job_denied)?;
-    let authority = crate::api::authority::authorize_request(
+    let authority = crate::api::authority::authorize_request_or_fault(
+        "jobs.workspace_rights",
         state,
         headers,
         "fs.write",
@@ -219,7 +252,7 @@ async fn job_workspace_context(
         action,
     )
     .await
-    .map_err(|_| job_denied())?;
+    .map_err(refusal_or_fault)?;
     Ok((workspace_id, authority))
 }
 
@@ -240,19 +273,25 @@ async fn job_session_scope(
     .map_err(|_| job_denied())
 }
 
-/// MT-159 (02:2759): resolves a job as the account record user. An unknown id, another account's
-/// job and any read failure are the same constant denial.
+/// MT-159 (02:2759): resolves a job as the account record user. An unknown id and another account's
+/// job are the same constant denial; a fault of the store is a 500.
 async fn visible_job(
     state: &AppState,
     headers: &HeaderMap,
     id: &str,
 ) -> Result<AiJob, JobRouteError> {
     let scope = job_session_scope(state, headers).await?;
-    state
+    let read = state
         .surreal
-        .with_record_user_scope(scope, state.storage.get_ai_job(id))
-        .await
-        .map_err(|_| job_denied())
+        .with_record_user_scope(scope.clone(), state.storage.get_ai_job(id))
+        .await;
+    match read {
+        Ok(job) => Ok(job),
+        Err(error) => Err(refusal_or_fault(
+            crate::api::authority::read_refusal_or_fault(&state.surreal, &scope, "jobs.read", &error)
+                .await,
+        )),
+    }
 }
 
 fn job_workspace(job: &AiJob) -> Option<String> {
@@ -400,7 +439,7 @@ pub async fn prepare_job_admission(
         crate::storage::surreal::resource_authority::ResourceAction::Create,
     )
     .await
-    .map_err(|_| JobAdmissionError::Denied)?;
+    .map_err(admission_error)?;
     let profile_kind = if matches!(job_kind, JobKind::ModelRun) {
         JobKind::WorkflowRun
     } else {
@@ -419,10 +458,7 @@ pub async fn prepare_job_admission(
             prepare_job_input(&state, &payload, workspace_id, job_kind, profile_id),
         )
         .await
-        .map_err(|error| match error {
-            JobRouteError::Denied => JobAdmissionError::Denied,
-            JobRouteError::Message(_) => JobAdmissionError::InvalidCommand("invalid job input"),
-        })?;
+        .map_err(admission_error)?;
     crate::jobs::prepare_job_admission(state, session, input).await
 }
 
@@ -1353,5 +1389,179 @@ mod tests {
             "expected mismatched FEMS alias/protocol to be rejected"
         );
         Ok(())
+    }
+
+    /// A job whose stored row no longer decodes is a fault on every route that reads a job. An
+    /// unknown job and a missing login stay the constant denial.
+    #[tokio::test]
+    async fn job_routes_report_a_store_fault_as_500_and_an_unknown_job_as_403(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::{break_stored_field, forged_login, owned_route_json};
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let trace_id = uuid::Uuid::now_v7();
+        let job = state
+            .storage
+            .create_ai_job(NewAiJob {
+                trace_id,
+                job_kind: JobKind::ModelRun,
+                protocol_id: "p1".into(),
+                profile_id: "profile1".into(),
+                capability_profile_id: "cap1".into(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: vec![EntityRef {
+                    entity_id: workspace_id,
+                    entity_kind: "workspace".into(),
+                }],
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: None,
+            })
+            .await?;
+        let uri = format!("/jobs/{}", job.job_id);
+        let consent = json!({"request_id": "request", "approved": true, "user_id": "user"});
+        let routes_of = |uri: &str| {
+            [
+                ("GET", uri.to_owned(), None),
+                ("POST", format!("{uri}/resume"), None),
+                (
+                    "POST",
+                    format!("{uri}/cloud_escalation/consent"),
+                    Some(consent.clone()),
+                ),
+            ]
+        };
+        let (status, body) =
+            owned_route_json(routes(state.clone()), "GET", &uri, &headers, None).await?;
+        assert_eq!(status, StatusCode::OK, "the healthy job is read: {body}");
+
+        break_stored_field(&state, "ai_jobs", "trace_id", "trace_id", &trace_id.to_string()).await?;
+        let denial = (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        );
+        for (method, uri, body) in routes_of(&uri) {
+            let answer =
+                owned_route_json(routes(state.clone()), method, &uri, &headers, body.clone()).await?;
+            assert_eq!(
+                answer,
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"error": "HSK-500-DB"})
+                ),
+                "{method} {uri}"
+            );
+            let forged = forged_login(&headers);
+            let answer =
+                owned_route_json(routes(state.clone()), method, &uri, &forged, body).await?;
+            assert_eq!(answer, denial, "without a login: {method} {uri}");
+        }
+        for (method, uri, body) in routes_of(&format!("/jobs/{}", uuid::Uuid::now_v7())) {
+            let answer = owned_route_json(routes(state.clone()), method, &uri, &headers, body).await?;
+            assert_eq!(answer, denial, "unknown job: {method} {uri}");
+        }
+        Ok(())
+    }
+
+    /// The same storage error is a fault while the login lives and a refusal once it ended.
+    #[tokio::test]
+    async fn a_read_error_is_a_fault_only_while_the_login_lives(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::authority::read_refusal_or_fault;
+        use crate::storage::StorageError;
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, _workspace_id) = authenticated_workspace(&state).await?;
+        let scope = job_session_scope(&state, &headers).await?;
+        let error = StorageError::Database("a text that nobody may see".to_owned());
+
+        for hidden in [StorageError::NotFound("ai job"), StorageError::Guard("guard")] {
+            let (status, _) = read_refusal_or_fault(&state.surreal, &scope, "test", &hidden).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{hidden:?}");
+        }
+        let (status, Json(body)) =
+            read_refusal_or_fault(&state.surreal, &scope, "test", &error).await;
+        assert_eq!(
+            (status, body),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "internal_error"})
+            )
+        );
+
+        state.surreal.revoke_session(&scope.session_id).await?;
+        let (status, Json(body)) =
+            read_refusal_or_fault(&state.surreal, &scope, "test", &error).await;
+        assert_eq!(
+            (status, body),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+            )
+        );
+        Ok(())
+    }
+
+    /// A prepared job whose workspace rights cannot be read fails with the fault of the store. An
+    /// unknown workspace and a missing login stay the denial.
+    #[tokio::test]
+    async fn preparing_a_job_tells_a_store_fault_from_a_refusal(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::api::workspaces::tests::{break_rights_audit, forged_login};
+        use crate::jobs::JobAdmissionError;
+        let (state, _store) = setup_state().await?;
+        let (_binding, headers, workspace_id) = authenticated_workspace(&state).await?;
+        let state = Arc::new(state);
+        let prepare = |headers: &HeaderMap, workspace_id: &str| {
+            let payload = CreateJobRequest {
+                job_kind: "model_run".to_owned(),
+                protocol_id: "protocol-default".to_owned(),
+                doc_id: None,
+                job_inputs: None,
+                workspace_id: Some(workspace_id.to_owned()),
+            };
+            let prepared = prepare_job_admission(state.clone(), headers.clone(), payload);
+            async move { prepared.await.err() }
+        };
+        let unknown = uuid::Uuid::now_v7().to_string();
+        let error = prepare(&headers, &unknown).await;
+        assert!(matches!(error, Some(JobAdmissionError::Denied)), "{error:?}");
+        let error = prepare(&headers, &workspace_id).await;
+        assert!(
+            !matches!(
+                error,
+                Some(JobAdmissionError::Denied | JobAdmissionError::Storage(_))
+            ),
+            "{error:?}"
+        );
+
+        break_rights_audit(&state).await?;
+        let error = prepare(&headers, &workspace_id).await;
+        assert!(
+            matches!(
+                &error,
+                Some(JobAdmissionError::Storage(crate::storage::StorageError::Database(text)))
+                    if text == "HSK-500-DB"
+            ),
+            "{error:?}"
+        );
+        let error = prepare(&forged_login(&headers), &workspace_id).await;
+        assert!(matches!(error, Some(JobAdmissionError::Denied)), "{error:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn every_job_route_error_keeps_its_kind_in_the_admission() {
+        use crate::jobs::JobAdmissionError;
+        assert!(matches!(admission_error(JobRouteError::Denied), JobAdmissionError::Denied));
+        assert!(matches!(
+            admission_error(JobRouteError::StoreFault),
+            JobAdmissionError::Storage(_)
+        ));
+        assert!(matches!(
+            admission_error(JobRouteError::Message("a text that nobody may see".to_owned())),
+            JobAdmissionError::InvalidCommand("invalid job input")
+        ));
     }
 }

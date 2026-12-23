@@ -394,7 +394,7 @@ impl ModelAccessState {
         let resource = authority.surreal.canonical_resource_locator(
             crate::storage::surreal::resource_authority::ResourceKind::Workspace,
             owner.workspace_id.as_str(),
-        ).await.map_err(|_| crate::api::authority::constant_denial())?
+        ).await.map_err(|error| crate::api::authority::store_refusal_or_fault("model_access.workspace", &error))?
             .ok_or_else(crate::api::authority::constant_denial)?;
         if resource.owner_account_id != surrealdb::types::RecordId::new("local_accounts", session.context.identity.account_id)
             || resource.access_space_id != surrealdb::types::RecordId::new("access_spaces", session.context.identity.access_space_id)
@@ -402,8 +402,8 @@ impl ModelAccessState {
         {
             return Err(crate::api::authority::constant_denial());
         }
-        let admission = crate::api::authority::authorize_request(
-            authority, headers, "fs.read",
+        let admission = crate::api::authority::authorize_request_or_fault(
+            "model_access.rights", authority, headers, "fs.read",
             crate::storage::surreal::resource_authority::ResourceKind::Workspace,
             owner.workspace_id.as_str(),
             crate::storage::surreal::resource_authority::ResourceAction::Read,
@@ -558,7 +558,7 @@ async fn list_providers(State(state): State<ModelAccessState>, headers: HeaderMa
     let owned_state = state.clone();
     let owned_headers = headers.clone();
     let runtime = tokio::runtime::Handle::current();
-    let enumeration: CloudAccessEnumeration = tokio::task::spawn_blocking(move || {
+    let probed = tokio::task::spawn_blocking(move || {
         runtime.block_on(owned_state.ensure_authority(&owned_headers, "fs.read", crate::storage::surreal::resource_authority::ResourceAction::Read))?;
         // Keychain disabled / backend error: still return a well-formed
         // enumeration (BYOK unavailable, typed CLI auth statuses) rather than
@@ -571,8 +571,20 @@ async fn list_providers(State(state): State<ModelAccessState>, headers: HeaderMa
             ),
         })
     })
-    .await
-    .map_err(|_| crate::api::authority::constant_denial())??;
+    .await;
+    let enumeration: CloudAccessEnumeration = match probed {
+        Ok(enumeration) => enumeration?,
+        Err(error) => {
+            // The probe itself broke. The picker still gets its list, with nothing available. The
+            // text of the error can hold what the probe was working on, so it is not logged.
+            tracing::error!(
+                target: "handshake_core::model_access",
+                panicked = error.is_panic(),
+                "model_access_probe_failed"
+            );
+            enumerate_with_cli_auth_probe(&InMemoryAccessRegistry::new(), &UnavailableCliAuthProbe)
+        }
+    };
     state.ensure_authority(&headers, "fs.read", crate::storage::surreal::resource_authority::ResourceAction::Read).await?;
     Ok(Json(serde_json::to_value(enumeration).unwrap_or_else(
         |_| json!({"byok": [], "cli_bridge": [], "excluded": ["gemini"]}),
@@ -798,4 +810,77 @@ pub fn routes(state: ModelAccessState) -> Router {
             post(cancel_cli_login_session),
         )
         .with_state(state)
+}
+
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, create_owned_test_workspace, forged_login, owned_route_json,
+        setup_state, workspace_test_principal, WorkspaceBindingFixture,
+    };
+    use crate::swarm_orchestration::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+        OwnerAccountId, WorkspaceScopeRef,
+    };
+    use uuid::Uuid;
+
+    struct NoVault;
+    impl CloudAccessProvider for NoVault {
+        fn access(&self) -> Result<CloudModelAccess, AccessConfigError> {
+            Err(AccessConfigError::KeychainUnavailable)
+        }
+    }
+
+    /// The rights check in front of the provider list tells a fault of the store from a refusal.
+    #[tokio::test]
+    async fn the_provider_list_reports_a_store_fault_as_500(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (owner, headers) =
+            workspace_test_principal(&state, &binding, "model-access-store-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let mut access = ModelAccessState::with_provider(Arc::new(NoVault));
+        access.component_only = false;
+        access.authority = Some(state.clone());
+        access.owner = Some(ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::from_uuid(Uuid::parse_str(&owner.identity.account_id)?),
+            actor_principal_id: ActorPrincipalId::from_uuid(Uuid::parse_str(
+                &owner.identity.principal_id,
+            )?),
+            authenticated_session_id: AuthenticatedSessionRef::from_uuid(Uuid::parse_str(
+                &owner.session.session_id,
+            )?),
+            access_space_id: AccessSpaceRef::from_uuid(Uuid::parse_str(
+                &owner.identity.access_space_id,
+            )?),
+            workspace_id: WorkspaceScopeRef::new(&workspace.id)?,
+        });
+        let list = |headers: &HeaderMap| {
+            let (router, headers) = (routes(access.clone()), headers.clone());
+            async move {
+                owned_route_json(router, "GET", "/model-access/providers", &headers, None).await
+            }
+        };
+        let (status, listed) = list(&headers).await?;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+
+        break_rights_audit(&state).await?;
+        assert_eq!(
+            list(&headers).await?,
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "internal_error"})
+            )
+        );
+        assert_eq!(
+            list(&forged_login(&headers)).await?,
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+            )
+        );
+        Ok(())
+    }
 }

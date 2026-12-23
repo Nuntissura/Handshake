@@ -2729,6 +2729,136 @@ pub(crate) async fn authorize_request(
         capability_id, resource_kind, external_resource_id, action).await
 }
 
+/// [`authorize_request`] for a route that tells a refusal from a fault of the store: the refusal
+/// stays the [`constant_denial`], the fault is a 500. A caller whose login is known to be over gets the
+/// refusal. If the store cannot answer that question either, a caller with a false token gets the 500
+/// too: it depends on no id and shows only that the store fails.
+pub(crate) async fn authorize_request_or_fault(
+    operation: &'static str,
+    state: &AppState,
+    headers: &HeaderMap,
+    capability_id: &'static str,
+    resource_kind: ResourceKind,
+    external_resource_id: &str,
+    action: ResourceAction,
+) -> Result<AuthorizedResourceContext, (StatusCode, Json<Value>)> {
+    let error = match decide_resource_request(&state.surreal, &state.capability_registry, headers,
+        capability_id, resource_kind, external_resource_id, action).await {
+        Ok(authority) => return Ok(authority),
+        Err(Some(error)) => error,
+        Err(None) => return Err(constant_denial()),
+    };
+    let answer = store_refusal_or_fault(operation, &error);
+    let token = headers.get(HSK_HEADER_SESSION_TOKEN).and_then(|value| value.to_str().ok());
+    let channel = crate::api::stage::capture_channel_binding(headers);
+    if let (true, Some(token), Ok(channel)) = (answer.0.is_server_error(), token, channel) {
+        if login_is_over(&state.surreal, token.trim(), &channel.binding_hash).await {
+            return Err(constant_denial());
+        }
+    }
+    Err(answer)
+}
+
+/// Whether the store refused the login itself. At its sign-in an ended login is "not found" too.
+pub(crate) fn login_refused(error: &ResourceAuthorityError) -> bool {
+    super::workspaces::is_not_found(error) || super::workspaces::workspace_store_cause(error).0
+}
+
+/// A second look at a login that was proven before, for an error that does not tell whether the
+/// login ended in between. A fault of this look is not an ended login.
+pub(crate) async fn login_is_over(
+    surreal: &crate::storage::surreal::SurrealStorage,
+    token: &str,
+    channel_binding_hash: &str,
+) -> bool {
+    surreal
+        .authenticate_local_session(token, channel_binding_hash)
+        .await
+        .is_err_and(|error| login_refused(&error))
+}
+
+/// The answer for a fault of the store.
+pub(crate) fn internal_error() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error": "internal_error"})),
+    )
+}
+
+/// Logs a fault of the store and answers it. `operation` and `cause` are fixed words: the text of
+/// the error can hold record ids or stored values and goes neither to the caller nor to the log.
+fn store_fault(operation: &'static str, cause: &'static str) -> (StatusCode, Json<Value>) {
+    tracing::error!(target: "handshake_core::resource_authority", operation, cause,
+        "protected_resource_store_failed");
+    internal_error()
+}
+
+/// The answer to an error of the rights store: a refusal is the [`constant_denial`], everything
+/// else is a fault.
+pub(crate) fn store_refusal_or_fault(
+    operation: &'static str,
+    error: &ResourceAuthorityError,
+) -> (StatusCode, Json<Value>) {
+    let (refused, cause) = super::workspaces::workspace_store_cause(error);
+    if refused {
+        tracing::warn!(target: "handshake_core::resource_authority", operation, cause,
+            "protected_resource_authorization_denied");
+        return constant_denial();
+    }
+    store_fault(operation, cause)
+}
+
+/// The kind of a storage error as a fixed word, without its text.
+pub(crate) fn storage_error_cause(error: &crate::storage::StorageError) -> &'static str {
+    use crate::storage::StorageError;
+    match error {
+        StorageError::NotFound(_) => "not_found",
+        StorageError::Guard(_) => "guard",
+        StorageError::Validation(_) => "validation",
+        StorageError::Conflict(_) | StorageError::ConflictDetails { .. } => "conflict",
+        StorageError::NotImplemented(_) => "not_implemented",
+        StorageError::Serialization(_) => "serialization",
+        StorageError::Database(_) => "database",
+        StorageError::Migration(_) => "migration",
+    }
+}
+
+/// The answer to an error of a read under `scope`: a row that is missing or hidden is the
+/// [`constant_denial`], everything else is a fault. A login that ended since its check arrives here
+/// as a plain database error, so only a second look at the login tells it apart.
+pub(crate) async fn read_refusal_or_fault(
+    surreal: &crate::storage::surreal::SurrealStorage,
+    scope: &RecordUserScope,
+    operation: &'static str,
+    error: &crate::storage::StorageError,
+) -> (StatusCode, Json<Value>) {
+    use crate::storage::StorageError;
+    if matches!(error, StorageError::NotFound(_) | StorageError::Guard(_)) {
+        return constant_denial();
+    }
+    let channel = scope.channel_binding_hash.as_deref().unwrap_or_default();
+    if login_is_over(surreal, &scope.session_token, channel).await {
+        return constant_denial();
+    }
+    store_fault(operation, storage_error_cause(error))
+}
+
+/// The answer to a request whose input is wrong: a proven login learns the reason, every other
+/// caller gets the [`constant_denial`].
+pub(crate) async fn bad_input_after_login(
+    state: &AppState,
+    headers: &HeaderMap,
+    detail: String,
+) -> (StatusCode, Json<Value>) {
+    match authenticated_session(state, headers).await {
+        Ok(_) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "bad_request", "detail": detail})),
+        ),
+        Err(denial) => denial,
+    }
+}
+
 pub(crate) async fn authorize_bootstrap_request(
     state: &AccountBootstrapState,
     headers: &HeaderMap,
@@ -2854,15 +2984,40 @@ async fn authorize_resource_request(
     external_resource_id: &str,
     action: ResourceAction,
 ) -> Result<AuthorizedResourceContext, (StatusCode, Json<Value>)> {
+    decide_resource_request(storage, registry, headers,
+        capability_id, resource_kind, external_resource_id, action).await
+        .map_err(|error| {
+            if let Some(error) = error {
+                tracing::warn!(
+                    target: "handshake_core::resource_authority",
+                    error = %error,
+                    capability_id,
+                    "protected_resource_authorization_denied"
+                );
+            }
+            constant_denial()
+        })
+}
+
+/// Checks the rights of a request. `None` is a refusal before the store was asked.
+async fn decide_resource_request(
+    storage: &crate::storage::surreal::SurrealStorage,
+    registry: &crate::capabilities::CapabilityRegistry,
+    headers: &HeaderMap,
+    capability_id: &'static str,
+    resource_kind: ResourceKind,
+    external_resource_id: &str,
+    action: ResourceAction,
+) -> Result<AuthorizedResourceContext, Option<ResourceAuthorityError>> {
     let session_token = headers
         .get(HSK_HEADER_SESSION_TOKEN)
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(constant_denial)?
+        .ok_or(None::<ResourceAuthorityError>)?
         .to_owned();
     let channel =
-        crate::api::stage::capture_channel_binding(headers).map_err(|_| constant_denial())?;
+        crate::api::stage::capture_channel_binding(headers).map_err(|_| None::<ResourceAuthorityError>)?;
     let channel_binding_hash = channel.binding_hash;
     let decision = storage
         .authorize_profiled_resource(registry, AuthorizationRequest {
@@ -2874,15 +3029,7 @@ async fn authorize_resource_request(
             action,
         })
         .await
-        .map_err(|error| {
-            tracing::warn!(
-                target: "handshake_core::resource_authority",
-                error = %error,
-                capability_id,
-                "protected_resource_authorization_denied"
-            );
-            constant_denial()
-        })?;
+        .map_err(Some)?;
 
     Ok(AuthorizedResourceContext {
         policy_version: decision.policy_version,

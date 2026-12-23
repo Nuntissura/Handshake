@@ -645,7 +645,7 @@ fn protected_workspace_denial() -> (StatusCode, Json<ErrorResponse>) {
 
 /// Says whether a store error is a refusal, and names its cause without the text of the error.
 /// That text can hold record ids or stored values, so it goes neither to the caller nor to the log.
-fn workspace_store_cause(
+pub(crate) fn workspace_store_cause(
     error: &crate::storage::surreal::resource_authority::ResourceAuthorityError,
 ) -> (bool, &'static str) {
     use crate::storage::surreal::resource_authority::ResourceAuthorityError;
@@ -678,7 +678,7 @@ fn workspace_store_cause(
     }
 }
 
-fn is_not_found(error: &crate::storage::surreal::resource_authority::ResourceAuthorityError) -> bool {
+pub(crate) fn is_not_found(error: &crate::storage::surreal::resource_authority::ResourceAuthorityError) -> bool {
     use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
     matches!(error, ResourceAuthorityError::Storage(SurrealStorageError::Database(error)) if error.is_not_found())
 }
@@ -911,11 +911,10 @@ async fn list_workspaces_bootstrap(
         Err(error) => {
             // A login that ended after the check above is "not found" at the store's sign-in, and so
             // is a missing table. Only a second look at the login tells them apart.
-            if is_not_found(&error) {
-                let login = state.surreal.authenticate_local_session(token, &channel.binding_hash).await;
-                if login.is_err_and(|error| is_not_found(&error) || workspace_store_cause(&error).0) {
-                    return Err(protected_workspace_denial());
-                }
+            if is_not_found(&error)
+                && crate::api::authority::login_is_over(&state.surreal, token, &channel.binding_hash).await
+            {
+                return Err(protected_workspace_denial());
             }
             return Err(workspace_store_error("list", &error));
         }
@@ -1793,7 +1792,7 @@ pub(crate) mod tests {
 
     /// WP-KERNEL-012 MT-144: see the equivalent helper in `api::jobs`. The state is now created
     /// unconditionally from an isolated authoritative store, so there is no skip branch.
-    async fn setup_state(
+    pub(crate) async fn setup_state(
     ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
     {
         let backend = embedded_test_backend().await?;
@@ -1917,6 +1916,56 @@ pub(crate) mod tests {
         headers.insert("x-hsk-channel-binding-token", binding.token.parse()?);
         Ok((principal, headers))
     }
+    /// Stores a number in a field that the product reads as something else, so that every read of the
+    /// row with this key is a fault of the store and not a refusal.
+    pub(crate) async fn break_stored_field(
+        state: &AppState,
+        table: &str,
+        field: &str,
+        key_field: &str,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        state
+            .surreal
+            .test_admin_query(format!("DEFINE FIELD OVERWRITE {field} ON TABLE {table} TYPE any;"))
+            .await?
+            .check()?;
+        let mut response = state
+            .surreal
+            .test_admin_query_bound(
+                format!("UPDATE {table} SET {field} = 7 WHERE {key_field} = $key RETURN VALUE {field};"),
+                json!({"key": key}),
+            )
+            .await?
+            .check()?;
+        let changed: Vec<i64> = response.take(0)?;
+        assert!(!changed.is_empty(), "no row of {table} was broken");
+        Ok(())
+    }
+
+    /// The audit row of a rights check can no longer be stored, so every rights check ends in a
+    /// fault of the store.
+    pub(crate) async fn break_rights_audit(
+        state: &AppState,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        state
+            .surreal
+            .test_admin_query(
+                "DEFINE FIELD OVERWRITE requested_resource_hash ON TABLE authorization_audit_events TYPE int;"
+                    .to_owned(),
+            )
+            .await?
+            .check()?;
+        Ok(())
+    }
+
+    /// The same request with a login that does not exist.
+    pub(crate) fn forged_login(headers: &HeaderMap) -> HeaderMap {
+        let mut forged = headers.clone();
+        forged.insert("x-hsk-session-token", "0".repeat(64).parse().expect("header value"));
+        forged
+    }
+
     pub(crate) async fn create_owned_test_workspace(
         state: &AppState,
         headers: &HeaderMap,
@@ -1933,7 +1982,7 @@ pub(crate) mod tests {
         .map_err(|(status, Json(error))| format!("{status}: {}", error.error))
     }
 
-    async fn post_owned_rich_document(
+    pub(crate) async fn post_owned_rich_document(
         state: &AppState,
         headers: &HeaderMap,
         workspace_id: &str,
@@ -3186,7 +3235,7 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    async fn owned_route_json(
+    pub(crate) async fn owned_route_json(
         router: axum::Router,
         method: &str,
         uri: &str,
