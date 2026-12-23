@@ -43012,5 +43012,31 @@
     "tree_29_29b_33": "d680a82ced4c9c9e00450c608675e7d7e89f9926",
     "state": "In review, not committed, not compiled, not run.",
     "settings_receipt_rule": "By source fn::mt120_workspace_state_receipt does not compare the row's own owner, person and access space; the table rule and the final check stop such a save and roll it back. No schema change in MT-172; limit for the final validator."
+  },
+  "host_lead_20261223_startup_reclaim_order_design": {
+    "recorded_at_utc": "2026-12-23T00:26:49.206871+00:00",
+    "refines": "host_lead_20261223_startup_reclaim_order_decision",
+    "design_by": "a672583dc5aa3fd19, source reading only",
+    "chosen": "Version (a): hold while any process row of the session is open, in any scope; resume at a later start. No second resume pass.",
+    "patch_36": [
+      "hold before the checkpoint check and again inside the rescheduling statement, without THROW",
+      "report through the existing ResumeError::OrphanProcessReclaim with fixed text, held counted apart from failed in log and report file",
+      "reason waiting_for_reclaim or cannot_be_closed_automatically; for the latter one operator decision request, not repeated at every start",
+      "tests mt172_real_startup_holds_session_with_owned_orphan_then_resumes_once_after_stop, mt172_real_startup_continues_and_holds_session_after_failed_kill, mt172_resume_candidate_holds_when_a_process_row_is_open",
+      "fixture of the four crash tests closes the old process with a real STOP first"
+    ],
+    "patch_37": "Separate: the reconcile pass writes STOP without a kill for rows that provably died with the host: no adapter, complete scope and runtime owner on the same host, owner seen dead twice by the existing rule, and a stored in-process marker. Needed because patch 36 would otherwise hold local-model sessions for good. Counter-cases: real pid, no marker, living owner, partial scope.",
+    "limits": [
+      "a held session is not found again after a new sign-in, because the session id changes; already so today",
+      "recovery-only starts never reach the second look, a normal runtime of more than 30 s is needed",
+      "the check in the transaction does not collide with a START written at the same moment; at boot no such writer is known",
+      "MissingEvent becomes more likely because the STOP comes before the resume, see host_lead_20261223_event_sequence_gap"
+    ],
+    "preconditions_for_connecting_the_queue": [
+      "second resume pass or an equal trigger",
+      "repair of the event number gap",
+      "session identity across sign-in"
+    ],
+    "correction": "By source an official CLI child ends with the host on Windows (job object with kill on close); only a run proves it."
   }
 }
