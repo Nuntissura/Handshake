@@ -2239,8 +2239,8 @@ fn scan_survivors(paths: &InternalDiagnosticsPaths) -> io::Result<Vec<RecoveredS
     let mut records = Vec::new();
     let (paths_to_scan, next_cursor) = select_survivor_scan_page(paths, MAX_SURVIVOR_FILES)?;
     for path in paths_to_scan {
+        // A file that cannot be read now may be readable in a later pass.
         let Ok(file_type) = fs::symlink_metadata(&path) else {
-            quarantine_survivor(paths, &path);
             continue;
         };
         if file_type.file_type().is_symlink() || !file_type.is_file() {
@@ -2256,7 +2256,6 @@ fn scan_survivors(paths: &InternalDiagnosticsPaths) -> io::Result<Vec<RecoveredS
             continue;
         }
         let Ok(bytes) = fs::read(&path) else {
-            quarantine_survivor(paths, &path);
             continue;
         };
         let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
@@ -3284,6 +3283,18 @@ mod tests {
             found,
             "rotating scan must eventually reach the valid record"
         );
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_DELETE: u32 = 4;
+            let path = survivor_dir.join(&valid_name);
+            fs::write(survivor_dir.join("survivor-index.jsonl"), format!("{valid_name}\n")).expect("index");
+            // While this handle is open, others can move the file but not read it.
+            let held = OpenOptions::new().read(true).share_mode(FILE_SHARE_DELETE).open(&path).expect("hold");
+            scan_survivors(&paths).expect("scan of a file that cannot be read now");
+            drop(held);
+            assert!(path.is_file(), "a report that cannot be read at this moment stays for a later scan");
+        }
     }
 
     #[test]
