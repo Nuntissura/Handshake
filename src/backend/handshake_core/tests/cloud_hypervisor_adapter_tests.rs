@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use handshake_core::sandbox::{
-    AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, Command, ImageRef, IsolationTier,
-    NetPolicy, ProcessSpec, ProcessStatus, ResourceLimits, SandboxAdapter, SandboxAdapterError,
-    Signal, TrustClass, CLOUD_HYPERVISOR_ADAPTER_ID, SANDBOX_MODE_METADATA_KEY,
-    SANDBOX_MODE_PERSISTENT,
+    AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, Command, DetachedProcessIdentity,
+    ImageRef, IsolationTier, NetPolicy, ProcessSpec, ProcessStatus, ResourceLimits, SandboxAdapter,
+    SandboxAdapterError, Signal, TrustClass, CLOUD_HYPERVISOR_ADAPTER_ID,
+    SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
 };
 
 fn skip_message(error: &SandboxAdapterError) -> String {
@@ -63,6 +63,59 @@ fn persistent_spec() -> ProcessSpec {
         SANDBOX_MODE_PERSISTENT.to_string(),
     );
     spec
+}
+
+/// A durable process handle must remain inspectable and reclaimable after the
+/// owning adapter instance is reconstructed. This is the exact crash/restart
+/// boundary used by ProcessLedger reclaim; an in-memory-only handle lookup
+/// leaves a live microVM unreachable after an app restart.
+#[tokio::test]
+async fn cloud_hypervisor_fresh_adapter_reclaims_detached_persistent_vm() {
+    let owner = match CloudHypervisorAdapter::try_new(CloudHypervisorConfig::default()).await {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            require_or_skip(&error);
+            return;
+        }
+    };
+    let handle = owner
+        .spawn(persistent_spec())
+        .await
+        .expect("spawn persistent microVM owned by adapter A");
+    let identity = DetachedProcessIdentity {
+        process_uuid: uuid::Uuid::now_v7(),
+        handle: handle.clone(),
+        executable_sha256: None,
+        os_creation_time_100ns: None,
+    };
+
+    let restarted = CloudHypervisorAdapter::try_new(CloudHypervisorConfig::default())
+        .await
+        .expect("construct fresh adapter B against the same WSL/KVM host");
+    let detached_status = restarted.detached_status(&identity).await;
+    let detached_reclaim = restarted.reclaim_detached(&identity, Signal::Kill).await;
+    let detached_reclaim_again = restarted.reclaim_detached(&identity, Signal::Kill).await;
+    let detached_status_after = restarted.detached_status(&identity).await;
+
+    // Always clean through the original owner before making the RED assertions,
+    // so a failed detached-reclaim implementation cannot leak the live VM.
+    owner
+        .kill(&handle, Signal::Kill)
+        .await
+        .expect("cleanup persistent microVM through adapter A");
+
+    assert_eq!(
+        detached_status.expect("fresh adapter B must inspect the durable handle"),
+        ProcessStatus::Running,
+        "fresh adapter B must prove the exact durable VM is still live"
+    );
+    detached_reclaim.expect("fresh adapter B must reclaim the exact durable VM");
+    detached_reclaim_again.expect("a second reclaim of the ended VM must succeed");
+    assert_eq!(
+        detached_status_after.expect("fresh adapter B must verify detached reclaim"),
+        ProcessStatus::Orphaned,
+        "fresh adapter B must independently prove the durable VM is no longer live"
+    );
 }
 
 fn last_tick(serial: &str) -> Option<u64> {
@@ -504,10 +557,7 @@ async fn cloud_hypervisor_enumerate_and_reclaim_orphans() {
     // Fabricate an on-disk orphan the adapter does NOT own (simulating a VM left
     // by a crashed prior run).
     let wd = adapter.config().work_dir().to_string();
-    let orphan = format!(
-        "{wd}/persistent-orphan-test-{}",
-        uuid::Uuid::now_v7().simple()
-    );
+    let orphan = format!("{wd}/persistent-{}", uuid::Uuid::now_v7().simple());
     let mk = std::process::Command::new("wsl.exe")
         .args([
             "-d",
