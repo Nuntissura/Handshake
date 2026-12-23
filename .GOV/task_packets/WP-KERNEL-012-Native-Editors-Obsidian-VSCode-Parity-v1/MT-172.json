@@ -47782,5 +47782,39 @@
     "list_sha256": "32c4543617216fd18e3f99693c658b689f717753248161131a8c5e5bc7859db7",
     "comparison": "compared by the host lead with the names taken from the patch records, result in the commit message",
     "still_to_come": "69a, 78a and 82; 82 adds the part model_registry"
+  },
+  "host_lead_20261223_patch_69b_received": {
+    "recorded_at_utc": "2026-12-23T03:53:26.193881+00:00",
+    "refines": "host_lead_20261223_commit_69a_done",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/69b-v2-tests-one-consent-for-several-cloud-lanes.patch",
+    "sha256": "5b98ed3be91a979cc072dffe334c0c09e21824b7f0e7f7b04770177061acb49d",
+    "base": "4286b44963db9b75020198a5f320f93b8fda13f5",
+    "tree": "4999196d6817ec080a784fc342fd135a1496205a",
+    "tree_with_78a_on_top": "bb99ecb917305ec456c32ab18da206ebc28bc4c9",
+    "verified_by": "host lead: hashes, both trees and both path lists",
+    "replaces": "69b-tests-one-consent-for-several-cloud-lanes.patch, which is not used",
+    "design": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/single-run-consent-design-v2.md",
+    "design_sha256": "742f90b11478f366d56f51e16611717b70f1835e54fdab49c1df8a9656a36fb8",
+    "content": "22 new tests in cloud_model_lane_policy_surreal_tests, 4 unit tests in checkout_lease, one hook under test-utils, manual sentences without a version change",
+    "not_coverable": [
+      "an empty lane list at the database rule: Rust refuses it first",
+      "a failure between storing the run and the lane from outside; the workaround uses a lane id that belongs to another run"
+    ],
+    "limits": [
+      "revocation while the second lane starts turns red only if both protections are missing",
+      "the expiry test waits about 50 seconds",
+      "a revocation written only to the database holds the checkout until it is repeated in the app",
+      "payload_sha256, redaction_summary and the source references of such a consent still come from the caller"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_64_v2_moved": {
+    "recorded_at_utc": "2026-12-23T03:53:26.193881+00:00",
+    "decision": "64-v2 goes from aae5c5a0 to a672583d, so that the manual runs beside patch 82. aae5c5a0 keeps probe 9, 82 and 61c part 2."
   }
 }
