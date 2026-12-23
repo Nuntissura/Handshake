@@ -61949,5 +61949,42 @@
     "250n_new": [
       "operator_chat_launch_waits_for_an_answer_that_takes_longer_than_15_s"
     ]
+  },
+  "host_lead_20261223_probe_22_release": {
+    "recorded_at_utc": "2026-12-23T12:19:08.485533+00:00",
+    "released": true,
+    "folder": "r52/engine-probe/proposed-22-search-times",
+    "main_sha256": "7c913cc0b562cbc3697fece5d1a565ef63c8962ba4f8debfc2557cea9d41ecdb",
+    "parts_sha256": "8e4ee106a26cdd4332abd065ec0b65f6dd035be12b6b8d4203a5d2c51b827c20",
+    "gen_sha256": "a9781260f1baf1db28ade5c956e55768eb48c094382b4516229bff3a5c89a03c",
+    "probe_py": "2441211f",
+    "expected": "SAME 100 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "checked_by": "af19d44964f4edc04, accepted by reading",
+    "runner": "a668e1b86ce6575e9",
+    "once": true,
+    "condition": "after core-check-5 and the native check have ended, before core-check-6; the usual quiet samples; nothing beside it",
+    "decides": [
+      "243c"
+    ],
+    "reading_rule": "if part S is DIFFERENT the counts of part N are ignored; the times of N are printed and judged by a reader, never by SAME",
+    "before_a_product_patch": "for variants C and D raw CREATEs by the login with a hand-made receipt: foreign block, wrong fingerprint or event, double result id or block, wrong total, block without a right, existing result id, a single hit written directly, and one accepted control"
+  },
+  "host_lead_20261223_design_cleanup_4": {
+    "recorded_at_utc": "2026-12-23T12:19:08.485533+00:00",
+    "file": "r52/closeout-drafts/design-boot-cleanup-4.md",
+    "sha256": "0b1ceb4d1b06dd4fdccf979fb1fc6b3f87dcefd2645abc072ce5dd2d5f9d777b",
+    "author": "a3a61f433a76b1283",
+    "reviewers": {
+      "af19d44964f4edc04": "departures 1 to 3 and what the clean-up sees of a lane without proof",
+      "a6b0cac3c7533c6be": "the marked sentence of R2-013, lanes shown only in the log, a lane without a process row, the hashed host id",
+      "a6addd25ecae27ab8": "events_only, 64 owners per pass, the summary table against a normal table"
+    },
+    "decided_by_host_lead": {
+      "A2a": "may be written now, no schema",
+      "B0": "in the same second schema round as A1, if its form is settled by then",
+      "form_of_the_list_table": "open: the proposed table has no working index and its definition stops an upgrade at a damaged record; the normal table filled by an event is the fallback and must be weighed before the measurement",
+      "pane_words": "need the Operator's approval, asked once the design is settled",
+      "native_paths": "decided with the pane patch"
+    }
   }
 }
