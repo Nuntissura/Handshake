@@ -152,8 +152,8 @@ pub use process_ledger::{
 };
 pub(crate) use process_ledger::{lane_process_reference, stop_proves_process_end};
 pub(crate) use session_clean_up::{
-    record_key, row_of_an_earlier_login, rows_of_earlier_logins, stop_facts, write_clean_up, CleanUpWrite,
-    CleanUpWriteError, EarlierRow, ROWS_PER_PAGE,
+    record_key, row_of_an_earlier_login, row_with_key, rows_of_earlier_logins, stop_facts, write_clean_up,
+    CleanUpWrite, CleanUpWriteError, EarlierRow, ROWS_PER_PAGE,
 };
 pub use swarm_outbox::{
     bootstrap_swarm_outbox_schema, SurrealSwarmOutboxError, SurrealSwarmOutboxEvent,
@@ -3164,6 +3164,7 @@ struct SurrealStorageInner {
     watcher_admission_credentials: Option<Arc<WatcherAdmissionCredentials>>,
     watcher_admission_configured: AtomicBool,
     run_summary_filled: AtomicBool,
+    session_clean_up_works: AtomicBool,
     watcher_admission_bootstrap_failure: StdMutex<Option<WatcherAdmissionBootstrapFailure>>,
     watcher_admissions: StdMutex<BTreeMap<uuid::Uuid, WatcherAdmissionEntry>>,
     resource_access_lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry,
@@ -3874,6 +3875,7 @@ impl SurrealStorage {
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
                 watcher_admission_configured: AtomicBool::new(false),
                 run_summary_filled: AtomicBool::new(false),
+                session_clean_up_works: AtomicBool::new(false),
                 watcher_admission_bootstrap_failure: StdMutex::new(None),
                 resource_access_lifecycle: crate::swarm_orchestration::resource_scope::ResourceAccessLifecycleRegistry::new(),
                 config,
@@ -6126,6 +6128,15 @@ impl SurrealStorage {
             Box::pin(async move { admin.query_bound(statement, bindings).await })
         })
         .await
+    }
+
+    /// Whether the clean-up of the current login still works. The list of earlier runs says so.
+    pub(crate) fn session_clean_up_works(&self) -> bool {
+        self.inner.session_clean_up_works.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_session_clean_up_works(&self, works: bool) {
+        self.inner.session_clean_up_works.store(works, Ordering::Release);
     }
 
     /// Whether the start of this process completed the list of earlier runs.

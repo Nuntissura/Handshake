@@ -7406,10 +7406,13 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  connected when the run began), `watcher_not_proven_ended` (the watcher may still run), \
                  `not_imported` (the watcher has ended, and no report from the time after the start of the run was \
                  imported) or `imported`, with the id, kind and time of the newest report when the login may read \
-                 it. Such a report does not say that this crash ended the run.\n\n\
+                 it. Such a report does not say that this crash ended the run. For an open lane `open_because` \
+                 gives one of the words below, or `waiting` while the clean-up still works. For a lane that the \
+                 clean-up ended, `closed` says when and why.\n\n\
                  Handshake ends such sessions by itself. It begins about 35 seconds after a login opened the \
-                 workspace, looks again every 30 seconds while a session waits, and stops after 10 minutes, at the \
-                 logout or when the workspace closes. The next login goes on with the rest. It ends only sessions \
+                 workspace and looks again every 30 seconds while a session waits, but begins no new look after 10 \
+                 minutes. It stops at the logout or when the workspace closes. The next login goes on with the \
+                 rest. It ends only sessions \
                  of the same person in the same workspace from an earlier login, and only when the end of the \
                  process is recorded, its program was seen dead twice, no other process of the session is open and \
                  the login may create in the workspace. A lane takes the end that its session had recorded. Without \

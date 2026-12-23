@@ -7981,7 +7981,12 @@ impl ModelLaneStore {
             provider.list_earlier_runs(before.unwrap_or(i64::MAX), limit, &scope),
         ).await?;
         let (open_runs, at_least) = provider.count_open_earlier_runs(&scope).await?;
-        Ok(earlier_runs_of(page, before.is_none(), EarlierRunsNotListed { open_runs, at_least }))
+        let acting = require_active_exact_scope(&self.access, || {
+            ModelLaneError::AuthorityDenied("earlier run list requires an exact scope".into())
+        })?;
+        let open = page.lanes.iter().filter(|lane| lane.state == "open").map(|lane| lane.record_id.clone()).collect();
+        let words = session_clean_up::why_open(self.storage.clone(), acting.clone(), open).await;
+        Ok(earlier_runs_of(page, before.is_none(), EarlierRunsNotListed { open_runs, at_least }, &words))
     }
 
     /// The chats that the same person had in this workspace under other logins, the newest first: at most `limit`, and only
@@ -15439,7 +15444,13 @@ impl Deref for ModelLaneRunRecord {
     }
 }
 
-fn earlier_runs_of(page: crate::storage::surreal::EarlierRunsPage, first_page: bool, not_listed: EarlierRunsNotListed) -> EarlierRuns {
+/// `words` says why an open lane is still open, by the key of its row.
+fn earlier_runs_of(
+    page: crate::storage::surreal::EarlierRunsPage,
+    first_page: bool,
+    not_listed: EarlierRunsNotListed,
+    words: &BTreeMap<String, &'static str>,
+) -> EarlierRuns {
     let runs = page.runs.iter().map(|(run_key, run)| {
         let content = run.as_ref().filter(|run| run.state == "run").and_then(|run| {
             let shown = serde_json::from_value::<EarlierRunNames>(run.shown.clone()).ok()?;
@@ -15453,7 +15464,8 @@ fn earlier_runs_of(page: crate::storage::surreal::EarlierRunsPage, first_page: b
         });
         EarlierRun {
             run_id: run.as_ref().map(|run| run.aggregate_id.clone()), damaged: content.is_none(), content,
-            lanes: page.lanes.iter().filter(|lane| &lane.run_key == run_key).map(earlier_run_lane).collect(),
+            lanes: page.lanes.iter().filter(|lane| &lane.run_key == run_key)
+                .map(|lane| earlier_run_lane(lane, words)).collect(),
         }
     }).collect::<Vec<_>>();
     let empty_because = (first_page && runs.is_empty()).then_some("none_found");
@@ -15469,9 +15481,12 @@ fn earlier_run_report(summary: &Value) -> Option<EarlierRunReport> {
 }
 
 /// A value of another type than expected makes the lane damaged. Then only its id is shown.
-fn earlier_run_lane(row: &crate::storage::surreal::EarlierRunRow) -> EarlierRunLane {
-    let content = serde_json::from_value::<EarlierRunLaneContent>(row.shown.clone()).ok()
+fn earlier_run_lane(row: &crate::storage::surreal::EarlierRunRow, words: &BTreeMap<String, &'static str>) -> EarlierRunLane {
+    let mut content = serde_json::from_value::<EarlierRunLaneContent>(row.shown.clone()).ok()
         .filter(|lane| row.state != "damaged" && lane.closed.is_some() == (row.state == "closed_by_clean_up"));
+    if let Some(lane) = content.as_mut().filter(|_| row.state == "open") {
+        lane.open_because = Some(words.get(&row.record_id).copied().unwrap_or("store_error").to_owned());
+    }
     EarlierRunLane { lane_id: row.aggregate_id.clone(), damaged: content.is_none(), content }
 }
 
@@ -15555,6 +15570,9 @@ pub struct EarlierRunLaneContent {
     pub failstate_code: Option<String>,
     pub reason_ref: Option<String>,
     pub recovery_hint_ref: Option<String>,
+    /// Why the lane is still open, in a word of the clean-up; `null` for a lane that ended. It is worked out for each answer.
+    #[serde(skip_deserializing)]
+    pub open_because: Option<String>,
     /// How the clean-up closed the lane; `null` for a lane that is still open or that ended by itself.
     pub closed: Option<EarlierRunLaneClose>,
 }
@@ -23989,12 +24007,8 @@ mod ended_lane_write_tests {
             Self::open_with(label, &[], None).await
         }
 
-        /// As [`Self::open`], with the login bound to the native channel of this hash.
-        pub(super) async fn open_on_channel(label: &str, channel: Option<&str>) -> Self {
-            Self::open_with(label, &[], channel).await
-        }
-
-        async fn open_with(label: &str, capabilities: &[&str], channel: Option<&str>) -> Self {
+        /// As [`Self::open`], with more rights and with the login bound to the native channel of this hash.
+        pub(super) async fn open_with(label: &str, capabilities: &[&str], channel: Option<&str>) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated lane database");
             let fixture =
                 AuthenticatedModelLaneFixture::create_with_channel_binding(isolated.storage(), label, capabilities, channel)

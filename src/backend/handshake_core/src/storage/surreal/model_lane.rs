@@ -10307,7 +10307,7 @@ COMMIT TRANSACTION;
         let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
         let mut lanes = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<EarlierRunRow, _>(
-                "SELECT run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
+                "SELECT record::id(id) AS record_id, run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
                  WHERE run_key IN $run_keys AND record_kind = 'lane' AND state != 'person' ORDER BY event_seq DESC LIMIT 201;", keys,
             ).await
         })).await?;
@@ -10316,7 +10316,7 @@ COMMIT TRANSACTION;
         let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
         let runs = self.storage.with_data_operation(|database| Box::pin(async move {
             database.query_values::<EarlierRunRow, _>(
-                "SELECT run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
+                "SELECT record::id(id) AS record_id, run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
                  WHERE run_key IN $run_keys AND record_kind = 'run';", keys,
             ).await
         })).await?;
@@ -10367,9 +10367,10 @@ COMMIT TRANSACTION;
                      FROM model_lane_run_summary WHERE run_key IN $run_keys AND record_kind = 'run';
                  LET $watchers = SELECT VALUE watcher.process_uuid FROM $runs WHERE watcher != NONE;
                  LET $watcher_names = SELECT VALUE watcher.name FROM $runs WHERE watcher != NONE;
-                 LET $ended = SELECT process_uuid, os_pid, metadata.os_creation_time_100ns AS born,
-                         metadata.palmistry_original_start_hash AS start_hash FROM kernel_process_lifecycle
-                     WHERE process_uuid IN $watchers AND fn::wp012_process_end_proven($this);
+                 LET $ended = IF array::len($watchers) = 0 { [] } ELSE { (SELECT process_uuid, os_pid,
+                         metadata.os_creation_time_100ns AS born, metadata.palmistry_original_start_hash AS start_hash
+                     FROM kernel_process_lifecycle
+                     WHERE process_uuid IN $watchers AND fn::wp012_process_end_proven($this)) };
                  LET $imported = SELECT event_id, aggregate_id, payload.summary.observed_at_unix_ms AS observed
                      FROM kernel_event_ledger
                      WHERE aggregate_type = 'palmistry_watcher_recovery' AND aggregate_id IN $watcher_names;
@@ -12539,6 +12540,8 @@ struct EarlierRunReportRow {
 /// What `model_lane_run_summary` holds of a run or a lane.
 #[derive(Clone, Debug, SurrealValue)]
 pub(crate) struct EarlierRunRow {
+    /// The key of the row in `model_lane_authority` too.
+    pub(crate) record_id: String,
     pub(crate) run_key: String,
     pub(crate) aggregate_id: String,
     pub(crate) state: String,

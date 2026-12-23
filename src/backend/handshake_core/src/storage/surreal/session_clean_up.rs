@@ -100,8 +100,16 @@ pub(crate) async fn row_of_an_earlier_login(
     aggregate_id: &str,
     scope: &ModelLaneScope,
 ) -> Result<Option<EarlierRow>, SurrealStorageError> {
+    row_with_key(storage, record_key(kind, aggregate_id, scope)).await
+}
+
+/// The same by the key of its row, for a caller that does not know which login stored it.
+pub(crate) async fn row_with_key(
+    storage: &SurrealStorage,
+    record_id: String,
+) -> Result<Option<EarlierRow>, SurrealStorageError> {
     refuse_signed_in_reader()?;
-    let bindings = EarlierRowBindings { record_id: record_key(kind, aggregate_id, scope) };
+    let bindings = EarlierRowBindings { record_id };
     let rows = storage
         .with_data_operation(|database| {
             Box::pin(async move { database.query_values::<EarlierRow, _>(ROW_OF_AN_EARLIER_LOGIN, bindings).await })

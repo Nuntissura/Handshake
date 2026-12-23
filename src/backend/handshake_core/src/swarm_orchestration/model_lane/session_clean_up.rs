@@ -19,10 +19,10 @@ use serde_json::Map;
 use super::*;
 use crate::process_ledger::ReclaimResourceScope;
 use crate::storage::surreal::{
-    current_record_user_scope, lane_process_reference, record_key, row_of_an_earlier_login, rows_of_earlier_logins,
-    stop_facts, stop_proves_process_end, with_model_lane_operation, write_clean_up, CleanUpWrite, CleanUpWriteError,
-    ContextCoordinationPurpose, EarlierRow, SurrealProcessLedgerStore, SurrealSwarmOutboxError,
-    SurrealSwarmOutboxStore, ROWS_PER_PAGE,
+    current_record_user_scope, lane_process_reference, record_key, row_of_an_earlier_login, row_with_key,
+    rows_of_earlier_logins, stop_facts, stop_proves_process_end, with_model_lane_operation, write_clean_up,
+    CleanUpWrite, CleanUpWriteError, ContextCoordinationPurpose, EarlierRow, SurrealProcessLedgerStore,
+    SurrealSwarmOutboxError, SurrealSwarmOutboxStore, ROWS_PER_PAGE,
 };
 use crate::swarm_orchestration::coordinator::parse_routing_model_instance_id;
 use crate::swarm_orchestration::events::{FlightRecorderSwarmSink, SwarmEvent, SwarmEventSink};
@@ -33,6 +33,8 @@ const LOG: &str = "handshake_core::session_clean_up";
 const SESSION_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// The pause between two pages of the search, so that a store with many lanes stays usable.
 const PAGE_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+/// The longest time for all words of one answer of the list.
+const WORDS_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// As many waiting terminal events as the coordinator allows.
 const OUTBOX_CAPACITY: usize = 1024;
 
@@ -105,6 +107,50 @@ pub(crate) struct SessionCleanUp {
 /// The word of a session that has not been tried, or whose login ended before it was closed.
 const NEXT_SIGN_IN: &str = "next_sign_in";
 
+/// The stored receipt, with whether its last event names a right; the stored lane with its anchor; the version of the lane.
+type StoredSession =
+    (Option<(PendingReceipt, DurableSessionCleanupReceipt, bool)>, Option<(ModelLaneRecord, Option<String>)>, i64);
+
+/// Why each of these open lanes is still open, by the key of its row. The caller names only lanes that the rules of the
+/// list showed to its login. A login cannot read the proofs, so a task of its own reads them as the program. Nothing but
+/// the words leaves it.
+pub(crate) async fn why_open(
+    storage: SurrealStorage,
+    acting: ExactResourceScopeAttribution,
+    lanes: Vec<String>,
+) -> BTreeMap<String, &'static str> {
+    if lanes.is_empty() {
+        return BTreeMap::new();
+    }
+    let with_every_proof = if storage.session_clean_up_works() { "waiting" } else { NEXT_SIGN_IN };
+    let deadline = tokio::time::Instant::now() + WORDS_LIMIT;
+    let read = tokio::spawn(async move {
+        // It writes nothing, so its log names no program.
+        let reader = SessionCleanUp::new(storage, acting, Uuid::nil());
+        let mut words = BTreeMap::new();
+        for lane in lanes {
+            let word = match tokio::time::timeout_at(deadline, reader.proven(&lane)).await {
+                Ok(Ok(()) | Err("changed")) => with_every_proof,
+                Ok(Err(word)) => word,
+                Err(_) => "store_error",
+            };
+            words.insert(lane, word);
+        }
+        words
+    });
+    read.await.unwrap_or_default()
+}
+
+fn stored_scope(login: &ExactResourceScopeAttribution) -> SurrealModelLaneScope {
+    SurrealModelLaneScope {
+        owner_account_id: login.owner_account_id.to_string(),
+        actor_principal_id: login.actor_principal_id.to_string(),
+        authenticated_session_id: login.authenticated_session_id.to_string(),
+        access_space_id: login.access_space_id.to_string(),
+        workspace_id: login.workspace_id.as_str().to_owned(),
+    }
+}
+
 fn text(body: &Value, field: &str) -> String {
     body.get(field).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
@@ -123,21 +169,8 @@ fn lane_record_row(row: EarlierRow) -> SurrealModelLaneRecord {
 }
 
 impl SessionCleanUp {
-    /// Finds what earlier logins of the person of `acting` left behind. The caller checks first that `acting` has a
-    /// live right to create in its workspace.
-    pub(crate) async fn find(
-        storage: SurrealStorage,
-        acting: ExactResourceScopeAttribution,
-        runtime_instance: Uuid,
-    ) -> Result<Self, SurrealStorageError> {
-        let scope = SurrealModelLaneScope {
-            owner_account_id: acting.owner_account_id.to_string(),
-            actor_principal_id: acting.actor_principal_id.to_string(),
-            authenticated_session_id: acting.authenticated_session_id.to_string(),
-            access_space_id: acting.access_space_id.to_string(),
-            workspace_id: acting.workspace_id.as_str().to_owned(),
-        };
-        let mut found = Self {
+    fn new(storage: SurrealStorage, acting: ExactResourceScopeAttribution, runtime_instance: Uuid) -> Self {
+        Self {
             processes: SurrealProcessLedgerStore::new(storage.clone()),
             storage,
             acting,
@@ -145,7 +178,18 @@ impl SessionCleanUp {
             waiting: Vec::new(),
             kept: Vec::new(),
             closed: 0,
-        };
+        }
+    }
+
+    /// Finds what earlier logins of the person of `acting` left behind. The caller checks first that `acting` has a
+    /// live right to create in its workspace.
+    pub(crate) async fn find(
+        storage: SurrealStorage,
+        acting: ExactResourceScopeAttribution,
+        runtime_instance: Uuid,
+    ) -> Result<Self, SurrealStorageError> {
+        let scope = stored_scope(&acting);
+        let mut found = Self::new(storage, acting, runtime_instance);
         let mut sessions = Vec::new();
         let mut receipts = Vec::new();
         let mut after = 0;
@@ -275,16 +319,38 @@ impl SessionCleanUp {
         }
     }
 
+    async fn stored_session(&self, session: &InterruptedSession) -> Result<StoredSession, &'static str> {
+        let receipt =
+            self.stored_row(session, SurrealRecordKind::SessionCleanupReceipt, session.receipt.as_deref()).await?;
+        let lane = self.stored_row(session, SurrealRecordKind::Lane, session.lane_id.as_deref()).await?;
+        let version = lane.as_ref().map_or(0, |lane| lane.event_stream_version);
+        Ok((receipt.map(stored_receipt).transpose()?, lane.map(stored_lane).transpose()?, version))
+    }
+
+    /// Asks for the open lane of this row what a pass asks before it ends one, and writes nothing.
+    async fn proven(&self, record_id: &str) -> Result<(), &'static str> {
+        let row = row_with_key(&self.storage, record_id.to_owned()).await.map_err(|_| "store_error")?.ok_or("changed")?;
+        let scope = SurrealModelLaneScope {
+            authenticated_session_id: row.authenticated_session_id.clone(),
+            ..stored_scope(&self.acting)
+        };
+        let mut session = open_lane(&row, scope)?.ok_or("changed")?;
+        session.receipt = Some(cleanup_receipt_aggregate_id(&session.instance_id, session.process_uuid));
+        let (receipt, lane, version) = self.stored_session(&session).await?;
+        let choice = choose_cleanup(
+            session.process_uuid,
+            lane.as_ref().map(|(lane, _)| (lane, version)),
+            receipt.as_ref().map(|(_, receipt, revocation)| (receipt, *revocation)),
+        );
+        if let CleanupChoice::Keep(word) = choice {
+            return Err(word);
+        }
+        self.proven_stop(&session).await.map(|_| ())
+    }
+
     /// Step 1. A receipt that an earlier clean-up marked has it behind it.
     async fn end_lane(&self, session: &InterruptedSession, login: &dyn LoginAuthority) -> Option<StepResult> {
-        let stored = async {
-            let receipt =
-                self.stored_row(session, SurrealRecordKind::SessionCleanupReceipt, session.receipt.as_deref()).await?;
-            let lane = self.stored_row(session, SurrealRecordKind::Lane, session.lane_id.as_deref()).await?;
-            let version = lane.as_ref().map_or(0, |lane| lane.event_stream_version);
-            Ok::<_, &'static str>((receipt.map(stored_receipt).transpose()?, lane.map(stored_lane).transpose()?, version))
-        };
-        let (receipt, lane, version) = match stored.await {
+        let (receipt, lane, version) = match self.stored_session(session).await {
             Ok(stored) => stored,
             Err(word) => return Some(Err(word)),
         };
@@ -614,7 +680,10 @@ pub(crate) mod tests {
         EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID, EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL,
     };
     use crate::storage::surreal::bootstrap_production_schemas;
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
     use crate::test_harness::crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation};
+
+    const NAVIGATE: &str = "model_lane.navigation.read";
 
     /// A signed-in person whose right ends after `steps` steps.
     struct Login {
@@ -654,7 +723,7 @@ pub(crate) mod tests {
 
         /// `channel` is the hash of a live native channel, for a test that signs in with request headers.
         pub(crate) async fn open_on_channel(label: &str, channel: Option<&str>) -> Self {
-            let case = Case::open_on_channel(label, channel).await;
+            let case = Case::open_with(label, &[NAVIGATE], channel).await;
             bootstrap_production_schemas(case.isolated.storage()).await.expect("production schemas");
             let lease = std::net::UdpSocket::bind(("127.0.0.1", 0)).expect("bind a lease");
             let owner = ProcessRuntimeOwner {
@@ -767,6 +836,17 @@ pub(crate) mod tests {
             source.record_dead_owners().await.expect("the second look");
         }
 
+        /// The lanes in the list of earlier runs, by their ids, as `login` gets them.
+        async fn listed(&self, login: &AuthenticatedModelLaneFixture) -> Value {
+            let right = login
+                .operation(ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read, NAVIGATE)
+                .await
+                .expect("the right to read the list");
+            let store = login.store();
+            let list = right.run(store.earlier_runs(None, 20)).await.expect("the list of earlier runs");
+            list.runs.iter().flat_map(|run| &run.lanes).map(|lane| (lane.lane_id.clone(), json!(lane))).collect()
+        }
+
         async fn find(&self, login: &AuthenticatedModelLaneFixture) -> SessionCleanUp {
             SessionCleanUp::find(self.case.isolated.storage().clone(), login.identity.exact.clone(), Uuid::now_v7())
                 .await
@@ -828,6 +908,11 @@ pub(crate) mod tests {
 
         // The first login is signed out after the end of one lane. The next one goes on there.
         run.see_dead_programs().await;
+        let listed = run.listed(&second).await;
+        assert_eq!(listed["lane-lost"]["open_because"], "next_sign_in", "no clean-up works");
+        assert_eq!(listed[&run.case.posture.lane_id]["open_because"], "row_damaged");
+        run.storage().set_session_clean_up_works(true);
+        assert_eq!(run.listed(&second).await["lane-lost"]["open_because"], "waiting");
         assert_eq!(early.pass(&Login::creates(&first, 1).await).await, PassEnd::LoginEnded);
         let half = run.receipt_of(&lost).await;
         assert_eq!((&half["status"], &half["closed_by"]["cause"]), (&json!("cleanup_pending"), &json!("end_not_recorded")));
@@ -839,6 +924,9 @@ pub(crate) mod tests {
         let lane = run.stored("lane-lost").await;
         assert_eq!((&lane["status"], &lane["failstate_code"]), (&json!("failed"), &json!("CX-MM-013")));
         assert_eq!(lane["reason_ref"], "terminal-reason://dexterity/lane-lost/end_not_recorded");
+        let listed = run.listed(&second).await;
+        let closed = &listed["lane-lost"];
+        assert_eq!((&closed["open_because"], &closed["closed"]["cause"]), (&Value::Null, &json!("end_not_recorded")));
         let stored = run.stored("lane-cloud").await;
         assert_eq!((&stored["status"], &stored["failstate_code"]), (&json!("failed"), &json!("CX-MM-013")));
         assert_eq!(run.receipt_of(&cloud).await["status"], "completed");

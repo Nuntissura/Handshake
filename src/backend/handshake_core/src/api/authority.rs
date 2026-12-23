@@ -504,12 +504,14 @@ impl EarlierSessionCleanUp {
     /// Runs until nothing is open that a pass could end, the time is over, `stop` is cancelled or the authority ends. The
     /// session that is being ended is finished first, so whoever cancels `stop` waits for this future.
     pub(crate) async fn run(self) {
+        self.state.surreal.set_session_clean_up_works(true);
         self.rounds(CleanUpWaits {
             first: std::time::Duration::from_secs(35),
             between: std::time::Duration::from_secs(30),
             limit: std::time::Duration::from_secs(600),
         })
         .await;
+        self.state.surreal.set_session_clean_up_works(false);
     }
 
     async fn rounds(&self, waits: CleanUpWaits) -> &'static str {
