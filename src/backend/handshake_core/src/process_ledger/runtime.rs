@@ -65,11 +65,14 @@ struct OpenRowCountBindings {
     workspace_id: String,
 }
 
+/// Without the rows of adopted watchers, as in the lists of the restart pass: such a watcher belongs to the app and
+/// outlives the backend on purpose, and nobody ends it because its backend is gone.
 const OPEN_ROW_COUNT_FOR_RUNTIME: &str = r#"
 RETURN array::len(
     SELECT VALUE id FROM kernel_process_lifecycle
     WHERE stopped_at = NONE
         AND owner_runtime_instance_id = $runtime_instance_id
+        AND (sandbox_adapter_id != 'palmistry_watcher' OR metadata.palmistry_original_start_hash = NONE)
         AND owner_account_id = $owner_account_id
         AND actor_principal_id = $actor_principal_id
         AND authenticated_session_id = $authenticated_session_id
@@ -238,16 +241,24 @@ impl ProcessReclaimRuntime {
     /// sweep. It is therefore only safe when this instance owns nothing that is
     /// still running.
     async fn open_row_count_for_this_instance(&self) -> Result<i64, ProcessLedgerError> {
+        let inner = &self.inner;
+        Self::open_row_count(&inner.storage, inner.runtime_instance.instance_id, &inner.resource_scope).await
+    }
+
+    pub(crate) async fn open_row_count(
+        storage: &SurrealStorage,
+        runtime_instance_id: Uuid,
+        scope: &ReclaimResourceScope,
+    ) -> Result<i64, ProcessLedgerError> {
         let bindings = OpenRowCountBindings {
-            runtime_instance_id: self.inner.runtime_instance.instance_id,
-            owner_account_id: self.inner.resource_scope.account_uuid.to_string(),
-            actor_principal_id: self.inner.resource_scope.actor_uuid.to_string(),
-            authenticated_session_id: self.inner.resource_scope.session_uuid.to_string(),
-            access_space_id: self.inner.resource_scope.access_space_uuid.to_string(),
-            workspace_id: self.inner.resource_scope.workspace_id.clone(),
+            runtime_instance_id,
+            owner_account_id: scope.account_uuid.to_string(),
+            actor_principal_id: scope.actor_uuid.to_string(),
+            authenticated_session_id: scope.session_uuid.to_string(),
+            access_space_id: scope.access_space_uuid.to_string(),
+            workspace_id: scope.workspace_id.clone(),
         };
-        self.inner
-            .storage
+        storage
             .with_data_operation(|database| {
                 Box::pin(async move {
                     database

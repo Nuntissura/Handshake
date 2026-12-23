@@ -8655,6 +8655,13 @@ mod adoption_lock_tests {
         let identity = &person.login.identity;
         assert_eq!(columns[..5], [&identity.account_id, &identity.principal_id, &identity.session_id,
             &identity.access_space_id, &identity.workspace_id].map(String::clone));
+        let run = case.state.ledger.runtime_owner().expect("the run of the backend").runtime_instance_id;
+        let scope = crate::process_ledger::ReclaimResourceScope::try_from_stored(
+            &identity.account_id, &identity.principal_id, &identity.session_id, &identity.workspace_id,
+            &identity.access_space_id,
+        ).expect("the scope of the login");
+        assert_eq!(crate::process_ledger::ProcessReclaimRuntime::open_row_count(&case.storage, run, &scope).await
+            .expect("count the open rows"), 0, "a running watcher does not keep its backend from ending");
 
         // The backend starts again: the secret of the app is gone, and nothing is stored about the reattachment.
         let request = adoption.request.clone();
