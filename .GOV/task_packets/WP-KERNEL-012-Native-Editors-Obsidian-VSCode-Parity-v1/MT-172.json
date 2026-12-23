@@ -64168,5 +64168,33 @@
       "src/frontend/handshake_native/src/backend_client.rs: only the signal for the reattachment when an action receipt is answered as not bound to an active diagnostics session (design 4.3); the sending, the answer and the error of the receipt stay as they are"
     ],
     "author": "a37e1919321a7c901"
+  },
+  "host_lead_20261223_watcher_e_schema": {
+    "recorded_at_utc": "2026-12-23T13:44:02.181998+00:00",
+    "patch": "101-e-schema 254fcf3bcb576b0aba0b6f5a457ce04826a39ea979392a87f7090b0c96410709",
+    "by": "abdb3223ddf00424f",
+    "base": "a82cfd78916cd484cd15984f45a15a2cd1c72525 (101-b-v2)",
+    "result": "2956609c7ca6e8b878bb4c2be77bcc7b7ae60fe7, reproduced by the host lead",
+    "repairs": "the read rule that 101-b-v2 lost",
+    "order_of_the_chain": "17182027, 101-b-v2, 101-e-schema, A2b-c1, 101-g, 259b",
+    "tree_on_the_whole_chain": "c8eb38983f1f24a274063ba2c3a9c77a6fb86b23; restore EQUAL, 372 functions, 0 wrong, count 181 equals the schema",
+    "reviews": "a6addd25ecae27ab8 (code) and af19d44964f4edc04 (rights), open",
+    "state": "not compiled, not run, hashes not set"
+  },
+  "host_lead_20261223_259b_code_accepted": {
+    "recorded_at_utc": "2026-12-23T13:44:02.181998+00:00",
+    "by": "ac958711ea80ac78b, no finding, by reading",
+    "rights": "af19d44964f4edc04, open"
+  },
+  "host_lead_20261223_probe_25_final_file": {
+    "recorded_at_utc": "2026-12-23T13:44:02.181998+00:00",
+    "file": "r52/engine-probe/proposed-25-combined-schema/final/main-25.rs 9e36021a3b6bb7b941c02528117718ab0c312b7903cb75982e1fc42baf85a932",
+    "made_from": "c8eb38983f1f24a274063ba2c3a9c77a6fb86b23 with gen25.py 250a1741",
+    "expects": "SAME 105 DIFFERENT 0",
+    "waits_for": [
+      "GO of a6addd25ecae27ab8 for exactly this file",
+      "the answers whether any open patch still changes schema text"
+    ],
+    "state": "NOT released"
   }
 }
