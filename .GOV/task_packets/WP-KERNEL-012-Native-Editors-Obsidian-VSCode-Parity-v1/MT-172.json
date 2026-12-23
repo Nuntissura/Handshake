@@ -65830,5 +65830,19 @@
       "a caller that sends POST /jobs again after its time limit gets a second job; the manual says to look it up first"
     ],
     "rights": "open, af19d44964f4edc04"
+  },
+  "host_lead_20261223_ui_0_accepted": {
+    "recorded_at_utc": "2026-12-23T14:50:46.194720+00:00",
+    "code": "ac958711ea80ac78b ACCEPT",
+    "rights": "af19d44964f4edc04 ACCEPT",
+    "chain_end": "eae2d99a80d376b0d5849b4fb68584f555a97c63",
+    "note_for_later": "a terminal command without a caller now runs to its time limit, 180 s by default, and timeout_ms of a request has no upper limit; the cancel registry of the terminal has no caller; owner: cancellation of jobs, not MT-172"
+  },
+  "host_lead_20261223_ui_4a_c1_and_4c": {
+    "recorded_at_utc": "2026-12-23T14:50:46.194720+00:00",
+    "ui_4a_c1": "ui-4a-c1-the-first-login-asks-nothing.patch bf9bbd69f38432836d3d32126008c421b9124264cc8c1c02f685a8751f12ed23, replayed behind ui-4a: c6e8aa68b1b5d03f53ee4f8b709e5a980a778ee7, review open (a7712e22ec5e7484e)",
+    "ui_4c_ordered": "after a log out and a new login in the same window no workspace can be opened: the request of the old login is carried over and blocks every new choice; found by aae5c5a0251ecda21, confirmed in the code by the host lead; older than MT-172",
+    "why_it_joins": "clear screens (Operator): the sign-in cannot be used without it",
+    "limit": "only requests whose account is no longer active are dropped"
   }
 }
