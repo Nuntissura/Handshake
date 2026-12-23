@@ -43814,5 +43814,24 @@
     ],
     "gap": "The first launch, which creates the run together with the failed lane, is not exercised; ordered as patch 42b.",
     "state": "In review with a6b0cac3c7533c6be; not committed, not compiled, not run."
+  },
+  "host_lead_20261223_startup_patches_committed": {
+    "recorded_at_utc": "2026-12-23T01:01:24.270501+00:00",
+    "refines": "host_lead_20261223_startup_patches_release",
+    "head": "4d348ce9355c014d5c5559e9216994624e088f80",
+    "tree": "58864ae4a409ee46c865543f4c4835f2fa247ea8",
+    "commits": {
+      "36-v3": "ed5411e986d9befe9f400b7f318c9fd74333c5d7",
+      "36b-v2": "e036f32c5849bb5e3aa197fba41a62a4a11f7c8e",
+      "37-v2": "4d348ce9355c014d5c5559e9216994624e088f80"
+    },
+    "state": "detached, clean, not pushed, not compiled, not run"
+  },
+  "host_lead_20261223_patch_41_design": {
+    "recorded_at_utc": "2026-12-23T01:01:24.270501+00:00",
+    "refines": "host_lead_20261223_local_start_blocks_mt172",
+    "accepted": "41b: each store checks a START with the same rule as exact_scope before the writer queues it; batch rules, retry of real storage failures and the transaction stay unchanged; a refusal reaches the caller as an error.",
+    "palmistry": "The watcher START in api/palmistry.rs also carries no scope. By two inventories its start route is not mounted in the present backend, so it is an open condition for whoever mounts it. It becomes part 41d only if a mounted path reaches it or a test that passes today would break through 41b.",
+    "ordered": "A list of all callers that write a START, with scope and production reach; an unscoped one that production reaches is repaired with 41."
   }
 }
