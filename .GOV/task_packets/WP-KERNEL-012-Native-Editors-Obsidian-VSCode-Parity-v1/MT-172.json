@@ -65882,5 +65882,18 @@
     "read_by_the_host_lead": "capture_adoption_authority takes the workspace from the stored record of the watcher; the checks of the rights behind it not followed",
     "to_settle": "abdb3223ddf00424f with file and line",
     "until_then": "the sentence is out of the manual text"
+  },
+  "host_lead_20261223_ui_2_rights": {
+    "recorded_at_utc": "2026-12-23T14:54:16.072560+00:00",
+    "by": "af19d44964f4edc04",
+    "verdict": "ACCEPT WITH ONE CONDITION",
+    "condition": "a review in which the validator asks for changes is signed too, and the card shows every signed review as accepted; decide by review.report.recommendation and show summary and findings",
+    "answers": [
+      "an approval cannot cover other work than the shown one; to be checked again on ui-1",
+      "the same answer never counts twice, all three routes",
+      "the way under Details uses the same routes and login"
+    ],
+    "repair": "ui-2-c1 by a37e1919321a7c901, with both notes and the findings of a7712e22ec5e7484e",
+    "lesson": "the test of the author used an answer that the backend never gives; tests of a screen name the source line of each answer"
   }
 }
