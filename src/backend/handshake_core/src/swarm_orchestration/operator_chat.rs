@@ -2098,6 +2098,37 @@ impl ModelLaneCaptureRecorder {
         Ok(records)
     }
 
+    /// Stores one line of an answer and returns how many messages it gave. A cloud model answers in plain text, so
+    /// each of its lines is one text, also an empty one and one that happens to be JSON. Every other answer is read
+    /// as the output of a command-line tool.
+    #[allow(clippy::too_many_arguments)]
+    async fn capture_answer_line(
+        &self,
+        selection: &OperatorChatSelection,
+        run: &ModelLaneRunRecord,
+        lane: &ModelLaneRecord,
+        model_id: ModelId,
+        request_id: Uuid,
+        ordered_index: u64,
+        line: &str,
+    ) -> Result<usize, OperatorChatError> {
+        if selection.lane_kind != OperatorChatLaneKind::Cloud {
+            let records = self
+                .capture_cli_stream(run, lane, model_id, request_id, cli_kind_for_selection(selection),
+                    ordered_index, std::iter::once(line))
+                .await?;
+            return Ok(records.len());
+        }
+        // No tool runs in a cloud chat, so a line that looks like a tool result is not stored as one.
+        let activity = if is_rendered_tool_result(line) {
+            AgentActivity::Other { raw: line.to_owned() }
+        } else {
+            AgentActivity::Text { text: line.to_owned() }
+        };
+        self.record_activity(run, lane, model_id, request_id, ordered_index, &activity).await?;
+        Ok(1)
+    }
+
     /// Persist the operator's own prompt as a typed message under a
     /// `HUMAN_OPERATOR` ModelLane (contract F1 / spec 1619). The prompt is a
     /// `Status` message discriminated by `diagnostic_payload.activity_kind="text"`.
@@ -5791,19 +5822,19 @@ impl OperatorChatLaunchService {
                                 .trim_end_matches('\r')
                                 .to_string();
                             stdout_buffer.drain(..=newline_index);
-                            let records = capture
-                                .capture_cli_stream(
+                            let stored = capture
+                                .capture_answer_line(
+                                    selection,
                                     &run,
                                     &lane,
                                     model_id,
                                     capture_request_id,
-                                    cli_kind_for_selection(selection),
                                     next_capture_index,
-                                    std::iter::once(line.as_str()),
+                                    &line,
                                 )
                                 .await?;
-                            next_capture_index += records.len() as u64;
-                            captured_message_count += records.len();
+                            next_capture_index += stored as u64;
+                            captured_message_count += stored;
                         }
                     }
                 }
@@ -5822,18 +5853,17 @@ impl OperatorChatLaunchService {
         // is intentionally not promoted: only newline-complete activity blocks
         // observed before the terminal boundary are durable.
         if !stream_cancelled && !cancellation_requested() && !stdout_buffer.trim().is_empty() {
-            let records = capture
-                .capture_cli_stream(
+            captured_message_count += capture
+                .capture_answer_line(
+                    selection,
                     &run,
                     &lane,
                     model_id,
                     capture_request_id,
-                    cli_kind_for_selection(selection),
                     next_capture_index,
-                    std::iter::once(stdout_buffer.as_str()),
+                    &stdout_buffer,
                 )
                 .await?;
-            captured_message_count += records.len();
         }
         if let Some(err) = stream_error {
             return Err(OperatorChatError::Invalid(err));

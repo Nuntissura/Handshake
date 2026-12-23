@@ -162,6 +162,8 @@ struct LaunchProbe {
     load_held: AtomicBool,
     /// While set, a generation that completes has not begun to answer yet.
     answer_held: AtomicBool,
+    /// While set, a generation answers with this text, as a cloud model does, instead of the block of a tool.
+    plain_answer: Mutex<Option<&'static str>>,
     /// While set, the prefix has no line end, so the launch stores it only after the generation ended.
     open_prefix: AtomicBool,
     /// Set once the caller asks for more after the prefix, so it has finished with the prefix.
@@ -331,19 +333,21 @@ impl ModelRuntime for ProofRuntime {
             )
             .expect("the proof runtime admits generation");
         let line_end = if self.probe.open_prefix.load(Ordering::SeqCst) { "" } else { "\n" };
+        let answer = match *self.probe.plain_answer.lock().expect("plain answer") {
+            Some(answer) => answer.to_owned(),
+            None => json!({
+                "type": "item.completed",
+                "item": {
+                    "id": "operator-chat-proof-output",
+                    "type": "agent_message",
+                    "text": request.prompt.as_str()
+                }
+            })
+            .to_string(),
+        };
         let prefix = GeneratedToken {
             token_id: 1,
-            text: format!(
-                "{}{line_end}",
-                json!({
-                    "type": "item.completed",
-                    "item": {
-                        "id": "operator-chat-proof-output",
-                        "type": "agent_message",
-                        "text": request.prompt.as_str()
-                    }
-                })
-            ),
+            text: format!("{answer}{line_end}"),
             logprob: None,
             finish_reason: None,
         };
@@ -7279,9 +7283,10 @@ fn route_launch(chat: &Value, owner: &str) -> Value {
 }
 
 /// A signed-in person starts a chat with one cloud model, a command-line tool and a helper agent over the route.
-/// The prompt is stored, and the answer of the two that have a model turn; the start of a helper agent only stores
-/// its lane and the prompt. The start of the cloud chat stores the person's own consent; without a consent the same
-/// person gets no cloud session. The proof runtime stands in for the provider and for the tool.
+/// The prompt is stored, and the answer of the two that have a model turn, of the cloud model line by line as text;
+/// the start of a helper agent only stores its lane and the prompt. The start of the cloud chat stores the
+/// person's own consent; without a consent the same person gets no cloud session. The proof runtime stands in for
+/// the provider and for the tool.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_for_a_person() {
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
@@ -7348,6 +7353,9 @@ async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_f
     );
     let mut starts = 0;
     for chat in without_profile_chats() {
+        // An empty line and a line that is JSON on its own belong to the answer of a cloud model.
+        let plain_answer = (chat["lane_kind"] == json!("cloud")).then_some("The answer:\n\n42\nDone.");
+        *harness.probe.plain_answer.lock().expect("plain answer") = plain_answer;
         let (status, launched) = send_as_owner(
             &router,
             &fixture,
@@ -7374,14 +7382,17 @@ async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_f
         .await;
         assert_eq!(status, axum::http::StatusCode::OK, "{chat}: {transcript}");
         let rows = transcript["rows"].as_array().expect("rows array");
-        assert_eq!(rows.len(), 1 + usize::from(has_a_turn), "{chat}: {transcript}");
-        assert_eq!(rows[0]["role"], json!("operator"), "{chat}");
-        assert_eq!(rows[0]["text"], json!("audit the repo"), "{chat}");
-        if let Some(answer) = rows.get(1) {
-            assert_ne!(answer["role"], json!("operator"), "{chat}");
-            let answered = answer["text"].as_str().expect("answer text");
-            assert!(answered.contains("audit the repo"), "{chat}: {answered}");
+        let shown = rows
+            .iter()
+            .map(|row| (row["role"].as_str().expect("role"), row["text"].as_str().expect("text")))
+            .collect::<Vec<_>>();
+        let mut expected = vec![("operator", "audit the repo")];
+        if let Some(answer) = plain_answer {
+            expected.extend(answer.lines().map(|line| ("text", line)));
+        } else if has_a_turn {
+            expected.push(("text", "audit the repo"));
         }
+        assert_eq!(shown, expected, "{chat}");
 
         let read = fixture
             .workspace_read()
