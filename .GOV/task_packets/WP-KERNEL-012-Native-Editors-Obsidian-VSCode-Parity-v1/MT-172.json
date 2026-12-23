@@ -56964,5 +56964,14 @@
     "filters_v2": "ace4d3c43bbf0c74ce91423dfdbdceb4328c66bd7cd25b6ff570162ad2ecda62",
     "refused_revision_164": "at the default place no store of 9 to 12 October 2026 exists; a folder named once by HANDSHAKE_DATA_DIR cannot be excluded",
     "views": "renaming and deleting a saved view was possible at 98efa4d0 and is not now; rule 1, facts and design 209 ordered from a37e1919321a7c901"
+  },
+  "host_lead_20261223_review_197a_v2": {
+    "recorded_at_utc": "2026-12-23T08:23:46.493883+00:00",
+    "basis": "source reading and text script only",
+    "a7712e22ec5e7484e": "CHANGE of one search in a test; the product part and the entry are right, every place that names the block was listed",
+    "fault": "after the view is made again under the same id the test repeats the first search in the same login; its stored result set has lost a row by the cascade, so the search ends as internally inconsistent",
+    "repair": "197a-v3 ordered from ad1ca30f2ac10807d, the schema texts stay the same so that probe 15 stays valid",
+    "to_settle": "whether another kind of block can be made again under its old id on a product path and then breaks a repeated search",
+    "197b": "still GO, the Stage card has its grant at every place"
   }
 }
