@@ -55797,5 +55797,22 @@
     ],
     "reached_today": "no, the budget check refuses before",
     "old_behaviour": "of the swap in ollama.rs, not looked at yet"
+  },
+  "host_lead_20261223_review_182": {
+    "recorded_at_utc": "2026-12-23T07:56:18.751839+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "verdict": "ACCEPT WITH CONDITIONS",
+    "conditions": [
+      "the test build compiles",
+      "an_answer_above_the_capture_limit_is_an_error_on_every_finishing_path passes on Windows",
+      "the existing tests of the bridge pass, above all the two continuous_output tests"
+    ],
+    "host_lead": "182-v2 ordered: a call whose cancel was observed keeps its cancelled receipt as before, also when its answer was cut",
+    "reason": "182 turned a cancelled call into a failed one, and nobody takes a cancelled answer for complete",
+    "limits": [
+      "the auxiliary command still shortens answers between 64 KiB and 8 MiB without an error, as before",
+      "an auxiliary command with a non-zero exit and a cut answer gives the new error"
+    ],
+    "manual": "one line about the 8 MiB limit, patch 81"
   }
 }
