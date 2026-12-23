@@ -60882,5 +60882,24 @@
     "design_fault": "the lane end written by design-boot-cleanup-2 carries no authority values, so the ended lane is hidden from the login that owns the run while that login is still valid",
     "direction": "own login: ordinary path under its own Create grant; other login: named limit; test that the old login still reads its run; new design file",
     "no_code_before_the_answer": true
+  },
+  "host_lead_20261223_second_reviews_243_234f_234g_and_cleanup_design": {
+    "recorded_at_utc": "2026-12-23T11:36:05.797873+00:00",
+    "by": "af19d44964f4edc04, source reading",
+    "243": "accepted with conditions (probe 15c, the new test and mt172_owner_deletes_a_searched_workspace, schema and upgrade tests); the missing catalog line of the other reviewer stands, 243-v2",
+    "234f": "accepted, plan proof open",
+    "234g": "accepted, plan proof open",
+    "design_boot_cleanup_2": "REJECTED as written, sections 4 and 6",
+    "blocker": "the event wp012_run_attachment_update refuses every end of a lane without a login scope, so no lane could be ended after a crash",
+    "high": "the check of login and grant is weaker than the live rule",
+    "direction_for_version_3": [
+      "one narrow branch in that event which itself checks the stored STOP and allows only open to ended; no OPTION IMPORT",
+      "share fn::mt109_session_lineage_live and the live grant conditions instead of a copy",
+      "only a login that is not delegated acts in version 1",
+      "receipts of a consent revocation stay open and are logged",
+      "an already stored end counts only if kind, instance and end state are the same",
+      "one pass and one path for both classes"
+    ],
+    "proof_first": "one probe that a lane can be ended through the new branch and is refused in every other case, before product code"
   }
 }
