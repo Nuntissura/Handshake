@@ -55785,5 +55785,17 @@
     "superseded": "81a-v3",
     "a7712e22ec5e7484e": "GO",
     "open": "a37e1919321a7c901; its second place near seed.rs 4693 may need a v5"
+  },
+  "host_lead_20261223_review_181": {
+    "recorded_at_utc": "2026-12-23T07:54:27.424383+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "verdict": "GO for 181 as ordered",
+    "host_lead": "181 is held back until the design of 181b",
+    "reasons": [
+      "without metadata a choice of the micro task executor would be stored as an act of the Operator",
+      "swap_model changes the stored default model of the whole scope, so one task would change it beyond itself and past a restart"
+    ],
+    "reached_today": "no, the budget check refuses before",
+    "old_behaviour": "of the swap in ollama.rs, not looked at yet"
   }
 }
