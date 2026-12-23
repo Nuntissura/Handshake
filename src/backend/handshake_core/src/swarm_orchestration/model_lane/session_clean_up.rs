@@ -44,6 +44,11 @@ pub(crate) trait LoginAuthority: Send + Sync {
     /// Runs `step` as this login with the right to create in the workspace. `None` when that right ended; then nothing
     /// of `step` ran.
     fn run<'a>(&'a self, step: BoxFuture<'a, StepResult>) -> BoxFuture<'a, Option<StepResult>>;
+
+    /// Asked before every session. The one that is being ended is finished first.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 /// A clean-up receipt that is not completed, as it is stored or as it will be.
@@ -81,7 +86,7 @@ pub(crate) enum PassEnd {
     Done,
     /// Some sessions wait, for example until their program was seen dead twice.
     Waiting,
-    /// The acting login lost its right.
+    /// The acting login lost its right, or the caller stopped the pass.
     LoginEnded,
 }
 
@@ -92,9 +97,13 @@ pub(crate) struct SessionCleanUp {
     /// The running program, for the log.
     runtime_instance: Uuid,
     waiting: Vec<(InterruptedSession, &'static str)>,
-    kept: BTreeMap<&'static str, usize>,
-    closed: usize,
+    /// The record keys of those that no pass can end.
+    kept: Vec<(String, &'static str)>,
+    pub(crate) closed: usize,
 }
+
+/// The word of a session that has not been tried, or whose login ended before it was closed.
+const NEXT_SIGN_IN: &str = "next_sign_in";
 
 fn text(body: &Value, field: &str) -> String {
     body.get(field).and_then(Value::as_str).unwrap_or_default().to_owned()
@@ -134,7 +143,7 @@ impl SessionCleanUp {
             acting,
             runtime_instance,
             waiting: Vec::new(),
-            kept: BTreeMap::new(),
+            kept: Vec::new(),
             closed: 0,
         };
         let mut sessions = Vec::new();
@@ -184,23 +193,23 @@ impl SessionCleanUp {
                 }),
             }
         }
-        found.waiting = sessions.into_iter().map(|session| (session, "waiting")).collect();
+        found.waiting = sessions.into_iter().map(|session| (session, NEXT_SIGN_IN)).collect();
         Ok(found)
-    }
-
-    /// Whether there is something that a pass could end.
-    pub(crate) fn has_work(&self) -> bool {
-        !self.waiting.is_empty()
     }
 
     /// Tries every waiting session once. A session that cannot be ended does not hold up the others.
     pub(crate) async fn pass(&mut self, login: &dyn LoginAuthority) -> PassEnd {
         let mut sessions = std::mem::take(&mut self.waiting).into_iter();
         while let Some((session, _)) = sessions.next() {
-            let ended = tokio::time::timeout(SESSION_LIMIT, self.end_session(&session, login)).await;
-            match ended.unwrap_or(Some(Err("time_limit"))) {
+            let ended = if login.stopped() {
+                None
+            } else {
+                let ended = tokio::time::timeout(SESSION_LIMIT, self.end_session(&session, login)).await;
+                ended.unwrap_or(Some(Err("time_limit")))
+            };
+            match ended {
                 None => {
-                    self.waiting.push((session, "login_ended"));
+                    self.waiting.push((session, NEXT_SIGN_IN));
                     self.waiting.extend(sessions);
                     return PassEnd::LoginEnded;
                 }
@@ -211,22 +220,29 @@ impl SessionCleanUp {
         if self.waiting.is_empty() { PassEnd::Done } else { PassEnd::Waiting }
     }
 
-    /// The last line of the log: how many sessions were ended, and why the others stay open.
-    pub(crate) fn log_summary(&self) {
-        let mut open = self.kept.clone();
-        for (_, word) in &self.waiting {
-            *open.entry(*word).or_default() += 1;
+    /// The last lines of the log: why each other session stays open, and how many all passes ended.
+    pub(crate) fn log_summary(&self, outcome: &'static str, closed: usize) {
+        let waiting = self.waiting.iter().map(|(session, word)| {
+            let (kind, name) = match (&session.lane_id, &session.receipt) {
+                (Some(lane), _) => (SurrealRecordKind::Lane, lane.as_str()),
+                (None, receipt) => (SurrealRecordKind::SessionCleanupReceipt, receipt.as_deref().unwrap_or_default()),
+            };
+            (record_key(kind, name, &session.scope), *word)
+        });
+        let mut open = BTreeMap::<&'static str, usize>::new();
+        for (record, word) in self.kept.iter().cloned().chain(waiting) {
+            *open.entry(word).or_default() += 1;
+            tracing::info!(target: LOG, %record, word, "an interrupted session stays open");
         }
         tracing::info!(
-            target: LOG, closed = self.closed, ?open, workspace_id = self.acting.workspace_id.as_str(),
+            target: LOG, outcome, closed, ?open, workspace_id = self.acting.workspace_id.as_str(),
             acting_session_id = %self.acting.authenticated_session_id, runtime_instance = %self.runtime_instance,
             "the clean-up of interrupted sessions ended"
         );
     }
 
     fn keep(&mut self, kind: SurrealRecordKind, name: &str, scope: &SurrealModelLaneScope, word: &'static str) {
-        *self.kept.entry(word).or_default() += 1;
-        tracing::info!(target: LOG, record = %record_key(kind, name, scope), word, "an interrupted session stays open");
+        self.kept.push((record_key(kind, name, scope), word));
     }
 
     async fn end_session(&self, session: &InterruptedSession, login: &dyn LoginAuthority) -> Option<StepResult> {
@@ -543,7 +559,10 @@ fn write_word(error: CleanUpWriteError) -> &'static str {
     match error {
         CleanUpWriteError::Changed => "changed",
         CleanUpWriteError::Refused => "refused",
-        CleanUpWriteError::Storage(_) => "store_error",
+        CleanUpWriteError::Storage(error) => {
+            tracing::warn!(target: LOG, %error, "a write of the clean-up failed");
+            "store_error"
+        }
     }
 }
 
@@ -579,7 +598,7 @@ fn receipt_write(
 }
 
 #[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-mod tests {
+pub(crate) mod tests {
     //! The lanes, receipts and process rows are written by the product's own writers. Only the process itself is not
     //! real: its rows are built here, and the program that owned it is a socket that the test closes.
     use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrder};
@@ -620,7 +639,7 @@ mod tests {
         }
     }
 
-    struct Interrupted {
+    pub(crate) struct Interrupted {
         case: Case,
         processes: SurrealProcessLedgerStore,
         /// The lease of the program that ran the lanes. It is dead when this is closed.
@@ -630,7 +649,12 @@ mod tests {
 
     impl Interrupted {
         async fn open(label: &str) -> Self {
-            let case = Case::open(label).await;
+            Self::open_on_channel(label, None).await
+        }
+
+        /// `channel` is the hash of a live native channel, for a test that signs in with request headers.
+        pub(crate) async fn open_on_channel(label: &str, channel: Option<&str>) -> Self {
+            let case = Case::open_on_channel(label, channel).await;
             bootstrap_production_schemas(case.isolated.storage()).await.expect("production schemas");
             let lease = std::net::UdpSocket::bind(("127.0.0.1", 0)).expect("bind a lease");
             let owner = ProcessRuntimeOwner {
@@ -668,8 +692,21 @@ mod tests {
             self.processes.write_batch(vec![LedgerEvent::Stop(stop)]).await.expect("store the STOP");
         }
 
+        pub(crate) fn storage(&self) -> &SurrealStorage {
+            self.case.isolated.storage()
+        }
+
+        /// The login that started the lanes.
+        pub(crate) fn fixture(&self) -> &AuthenticatedModelLaneFixture {
+            &self.case.fixture
+        }
+
         /// A running lane with a process that ended. `receipt` is the end that its session had recorded.
-        async fn lane(&self, lane_id: &str, receipt: Option<&str>) -> ModelLaneRecord {
+        pub(crate) async fn lane(&self, lane_id: &str, receipt: Option<&str>) -> ModelLaneRecord {
+            self.launched(lane_id, receipt, false).await
+        }
+
+        async fn launched(&self, lane_id: &str, receipt: Option<&str>, cloud: bool) -> ModelLaneRecord {
             let process = Uuid::now_v7();
             let instance = format!("{}#1", ModelId::new_v7());
             let session = format!("swarm-session:{instance}");
@@ -682,7 +719,24 @@ mod tests {
             let locus = lane.locus_binding.as_mut().expect("lane locus");
             locus.session_id = session.clone();
             locus.model_session_id = session;
-            let lane = self.case.create.run(self.case.store.record_lane(lane)).await.expect("store the lane");
+            if cloud {
+                lane.kind = ModelLaneKind::CloudModel;
+                lane.runtime_binding = RuntimeBinding::Cloud;
+                lane.launch_authority = LaunchAuthority::CloudLane;
+                lane.provider_kind = ModelLaneProviderKind::OpenAi;
+                lane.backend = "cloud_lane_openai".into();
+                lane.adapter_id = "openai_byok".into();
+                lane.model_id = Some("consented-cloud-model".into());
+                lane.projection_plan_ref = Some(format!("projection-plan://{lane_id}"));
+                lane.consent_receipt_ref = Some(format!("cloud-consent-receipt://{lane_id}"));
+                lane.last_runtime_status_ref = lane.process_ownership_ref.clone();
+                self.fixture().record_consent_for(&lane).await.expect("store the consent");
+            }
+            let registry = self.fixture().capabilities.clone();
+            let lane = self.case.create
+                .run_with_configured_registry(registry, self.case.store.record_lane(lane))
+                .await
+                .expect("store the lane");
             self.stop(&self.start(process, &instance).await).await;
             if let Some(end) = receipt {
                 self.case.store
@@ -694,7 +748,7 @@ mod tests {
             lane
         }
 
-        async fn see_dead_programs(&mut self) {
+        pub(crate) async fn see_dead_programs(&mut self) {
             drop(self.lease.take());
             let gap = Duration::from_millis(200);
             let source = SurrealModelLaneStaleSessionSource::new(
@@ -720,13 +774,13 @@ mod tests {
         }
 
         /// The stored value of a lane or receipt, read as root.
-        async fn stored(&self, name: &str) -> Value {
+        pub(crate) async fn stored(&self, name: &str) -> Value {
             let rows = table_rows(self.case.isolated.storage(), "model_lane_authority").await;
             let row = rows.iter().find(|row| row.values["aggregate_id"] == json!(name)).unwrap_or_else(|| panic!("{name}"));
             serde_json::from_str(row.values["record_json"].as_str().expect("a stored text")).expect("a stored value")
         }
 
-        async fn close(self) {
+        pub(crate) async fn close(self) {
             let Self { case, processes, .. } = self;
             drop(processes);
             case.close().await;
@@ -760,14 +814,16 @@ mod tests {
             .await
             .expect("this lane ended before the crash");
         let ended_before = run.stored("lane-ended").await;
+        let cloud = run.launched("lane-cloud", None, true).await;
 
         let first = run.case.fixture.another_login().await.expect("the next login");
         let second = run.case.fixture.another_login().await.expect("one more login");
-        assert!(!run.find(&run.case.fixture).await.has_work(), "a login never cleans up its own lanes");
+        assert!(run.find(&run.case.fixture).await.waiting.is_empty(), "a login never cleans up its own lanes");
         let mut early = run.find(&first).await;
-        assert_eq!(early.kept, BTreeMap::from([("row_damaged", 1)]), "the lane of the fixture names no process id");
+        let kept: Vec<_> = early.kept.iter().map(|(_, word)| *word).collect();
+        assert_eq!(kept, ["row_damaged"], "the lane of the fixture names no process id");
         assert_eq!(early.pass(&Login::creates(&first, 99).await).await, PassEnd::Waiting);
-        assert_eq!(words(&early), ["owner_alive_or_unknown"; 5]);
+        assert_eq!(words(&early), ["owner_alive_or_unknown"; 6]);
         assert_eq!(run.stored("lane-lost").await["status"], "ready");
 
         // The first login is signed out after the end of one lane. The next one goes on there.
@@ -778,11 +834,14 @@ mod tests {
         let mut clean_up = run.find(&second).await;
         let end = clean_up.pass(&Login::creates(&second, 99).await).await;
         assert_eq!((end, words(&clean_up)), (PassEnd::Done, Vec::new()));
-        assert_eq!(clean_up.closed, 5);
+        assert_eq!(clean_up.closed, 6);
 
         let lane = run.stored("lane-lost").await;
         assert_eq!((&lane["status"], &lane["failstate_code"]), (&json!("failed"), &json!("CX-MM-013")));
         assert_eq!(lane["reason_ref"], "terminal-reason://dexterity/lane-lost/end_not_recorded");
+        let stored = run.stored("lane-cloud").await;
+        assert_eq!((&stored["status"], &stored["failstate_code"]), (&json!("failed"), &json!("CX-MM-013")));
+        assert_eq!(run.receipt_of(&cloud).await["status"], "completed");
         for (end, lane) in &recorded {
             let word = end.to_lowercase();
             let stored = run.stored(&lane.lane_id).await;
@@ -797,10 +856,10 @@ mod tests {
         let receipt = run.receipt_of(&lost).await;
         assert_eq!((&receipt["status"], &receipt["closed_by"]), (&json!("completed"), &half["closed_by"]));
         let events = table_rows(run.case.isolated.storage(), "swarm_terminal_event_outbox").await;
-        assert_eq!(events.len(), 10, "two events for each session, under the login that started it");
+        assert_eq!(events.len(), 12, "two events for each session, under the login that started it");
         let earlier = json!(run.case.fixture.identity.exact.authenticated_session_id.to_string());
         assert!(events.iter().all(|event| event.values["authenticated_session_id"] == earlier));
-        assert!(!run.find(&second).await.has_work(), "nothing is left");
+        assert!(run.find(&second).await.waiting.is_empty(), "nothing is left");
         assert_eq!(run.case.lane("lane-lost").await.status, ModelLaneStatus::Failed, "its own login still reads it");
         drop((early, clean_up, first, second));
         run.close().await;
@@ -850,7 +909,15 @@ mod tests {
         run.see_dead_programs().await;
         assert_eq!(straight(&clean_up, &session, &lane, &other_stop, &login).await, Err("refused"), "another STOP");
         assert!(straight(&clean_up, &session, &lane, &stop, &reads).await.is_err(), "a login that may only read");
-        assert!(!run.find(&colleague).await.has_work(), "another person finds nothing");
+        assert!(run.find(&colleague).await.waiting.is_empty(), "another person finds nothing");
+
+        let earlier = run.case.fixture.workspace_read().await.expect("the earlier login");
+        let mut held = earlier
+            .run(run.case.store.hold_context_bundle_fence_for_test(&lane.run_id, Some(&lane.lane_id)))
+            .await
+            .expect("an operation holds the lane");
+        assert_eq!(straight(&clean_up, &session, &lane, &stop, &login).await, Err("changed"), "a held operation");
+        earlier.run(async { held.release().await.map_err(ModelLaneError::from) }).await.expect("the operation ends");
 
         let sibling = run.start(Uuid::now_v7(), &instance(&lane)).await;
         assert_eq!(clean_up.pass(&login).await, PassEnd::Waiting);
@@ -862,7 +929,7 @@ mod tests {
 
         run.stop(&sibling).await;
         assert_eq!(straight(&clean_up, &session, &lane, &stop, &login).await, Ok(()), "the same write with every proof");
-        drop((clean_up, login, reads, next, colleague));
+        drop((clean_up, login, reads, next, colleague, held, earlier));
         run.close().await;
     }
 }

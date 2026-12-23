@@ -11,6 +11,7 @@ use axum::{
     Json, Router,
 };
 use chrono::Duration;
+use futures::future::BoxFuture;
 use handshake_account_activation::WorkspaceActivationInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +23,7 @@ use crate::storage::surreal::resource_authority::{
     AuthorizationRequest, IssuedSession, ProvisionedPrincipal, RecordUserScope, ResourceAction,
     ResourceAuthorityError, ResourceGrantSpec, ResourceKind,
 };
+use crate::swarm_orchestration::model_lane::session_clean_up::{LoginAuthority, PassEnd, SessionCleanUp, StepResult};
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::{AccountBootstrapState, AppState};
 
@@ -326,6 +328,21 @@ impl WorkspaceActivationRequest {
         }
     }
 
+    /// The clean-up after a crash for this activation. Take it before `acknowledge_with` consumes the request.
+    pub(crate) fn earlier_session_clean_up(
+        &self,
+        runtime_instance: uuid::Uuid,
+        stop: tokio_util::sync::CancellationToken,
+    ) -> EarlierSessionCleanUp {
+        EarlierSessionCleanUp {
+            state: self.state.clone(),
+            headers: self.headers.clone(),
+            scope: self.scope.exact().clone(),
+            runtime_instance,
+            stop,
+        }
+    }
+
     pub async fn acknowledge_with<R, F>(self, runtime: &R, publication: F) -> Result<(), (StatusCode, Json<Value>)>
     where
         R: serde::Serialize + Sync,
@@ -459,6 +476,109 @@ impl DocumentIndexCatchUp {
                 }
             }
         }
+    }
+}
+
+/// Ends the sessions that earlier logins of the person who activated left open when their program was killed. See
+/// [`SessionCleanUp`]. It holds the issued credentials of the activation, never the service client, and checks them
+/// again before every search and every write, so a logout or a withdrawn right ends it. No `Debug`: the headers carry
+/// the session token.
+pub(crate) struct EarlierSessionCleanUp {
+    state: AccountBootstrapState,
+    headers: HeaderMap,
+    scope: ExactResourceScopeAttribution,
+    /// The running program, for the log.
+    runtime_instance: uuid::Uuid,
+    stop: tokio_util::sync::CancellationToken,
+}
+
+struct CleanUpWaits {
+    /// A program counts as dead after two looks at least 30 seconds apart. Before the second there is nothing to end.
+    first: std::time::Duration,
+    between: std::time::Duration,
+    /// After this time the rest waits for the next login.
+    limit: std::time::Duration,
+}
+
+impl EarlierSessionCleanUp {
+    /// Runs until nothing is open that a pass could end, the time is over, `stop` is cancelled or the authority ends. The
+    /// session that is being ended is finished first, so whoever cancels `stop` waits for this future.
+    pub(crate) async fn run(self) {
+        self.rounds(CleanUpWaits {
+            first: std::time::Duration::from_secs(35),
+            between: std::time::Duration::from_secs(30),
+            limit: std::time::Duration::from_secs(600),
+        })
+        .await;
+    }
+
+    async fn rounds(&self, waits: CleanUpWaits) -> &'static str {
+        let started = tokio::time::Instant::now();
+        let mut wait = waits.first;
+        let mut closed = 0;
+        let mut last = None;
+        let outcome = loop {
+            tokio::select! {
+                biased;
+                _ = self.stop.cancelled() => break "stopped",
+                _ = tokio::time::sleep(wait) => {}
+            }
+            if started.elapsed() >= waits.limit {
+                break "time_over";
+            }
+            wait = waits.between;
+            // The search reads with the rights of the program, so the right of the login is checked right before it.
+            match with_registry_initializer_authority(&self.state, &self.headers, &self.scope, async {}).await {
+                Ok(()) => {}
+                Err((StatusCode::SERVICE_UNAVAILABLE, _)) => continue,
+                Err(_) => break "authority_ended",
+            }
+            // Every round searches anew, because another login may have ended a session in the meantime.
+            let found = tokio::select! {
+                biased;
+                _ = self.stop.cancelled() => break "stopped",
+                found = SessionCleanUp::find(self.state.surreal.clone(), self.scope.clone(), self.runtime_instance) => found,
+            };
+            let mut clean_up = match found {
+                Ok(clean_up) => clean_up,
+                Err(error) => {
+                    tracing::warn!(target: "handshake_core::session_clean_up", %error, "the search for interrupted sessions failed");
+                    continue;
+                }
+            };
+            let end = clean_up.pass(self).await;
+            closed += clean_up.closed;
+            last = Some(clean_up);
+            match end {
+                // Also when nothing was open at all: there is no second search before the next login.
+                PassEnd::Done => break "complete",
+                PassEnd::Waiting => {}
+                PassEnd::LoginEnded if self.stop.is_cancelled() => break "stopped",
+                PassEnd::LoginEnded => break "authority_ended",
+            }
+        };
+        match last {
+            Some(clean_up) => clean_up.log_summary(outcome, closed),
+            None => tracing::info!(target: "handshake_core::session_clean_up", outcome, "no search for interrupted sessions ended"),
+        }
+        outcome
+    }
+}
+
+impl LoginAuthority for EarlierSessionCleanUp {
+    fn run<'a>(&'a self, step: BoxFuture<'a, StepResult>) -> BoxFuture<'a, Option<StepResult>> {
+        Box::pin(async move {
+            match with_registry_initializer_authority(&self.state, &self.headers, &self.scope, step).await {
+                Ok(done) => Some(done),
+                // The store did not answer. That says nothing about the login.
+                Err((StatusCode::SERVICE_UNAVAILABLE, _)) => Some(Err("store_error")),
+                Err(_) => None,
+            }
+        })
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.is_cancelled()
     }
 }
 
@@ -1848,6 +1968,56 @@ mod local_account_http_tests {
         drop(activation);
         drop((owner, next));
         backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Red without the caller. The first two runs go red if it ignored the stop signal, or searched or wrote for a login
+    /// that is over.
+    #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_clean_up_of_earlier_sessions_runs_only_for_a_live_login_and_until_it_is_stopped() {
+        use crate::swarm_orchestration::model_lane::session_clean_up::tests::Interrupted;
+        use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture as Login;
+        use std::time::Duration;
+        let binding = BindingFile::new();
+        let mut headers = HeaderMap::new();
+        headers.insert(crate::api::stage::HSK_HEADER_CHANNEL_BINDING_TOKEN, binding.channel.parse().expect("header"));
+        let channel = crate::api::stage::capture_channel_binding(&headers).expect("native channel").binding_hash;
+        let mut run = Box::pin(Interrupted::open_on_channel("clean-up-caller", Some(&channel))).await;
+        Box::pin(run.lane("lane-lost", None)).await;
+        run.see_dead_programs().await;
+        let storage = run.storage().clone();
+        let clean_up = |login: &Login, stop: &tokio_util::sync::CancellationToken| {
+            let mut headers = headers.clone();
+            headers.insert(HSK_HEADER_SESSION_TOKEN, login.identity.session_token.parse().expect("header"));
+            EarlierSessionCleanUp {
+                state: AccountBootstrapState::new(
+                    Arc::new(crate::storage::surreal::SurrealDatabase::new(storage.clone())), storage.clone(),
+                    Arc::new(crate::capabilities::CapabilityRegistry::new())),
+                headers,
+                scope: login.identity.exact.clone(),
+                runtime_instance: uuid::Uuid::now_v7(),
+                stop: stop.clone(),
+            }
+        };
+        let waits = || CleanUpWaits {
+            first: Duration::ZERO, between: Duration::from_millis(50), limit: Duration::from_secs(60),
+        };
+
+        let ended = run.fixture().another_login().await.expect("a login");
+        let stop = tokio_util::sync::CancellationToken::new();
+        let stopped = tokio_util::sync::CancellationToken::new();
+        stopped.cancel();
+        assert_eq!(clean_up(&ended, &stopped).rounds(waits()).await, "stopped");
+        let after_logout = clean_up(&ended, &stop);
+        let next = Box::pin(ended.log_in_again()).await.expect("logout and login");
+        assert_eq!(after_logout.rounds(waits()).await, "authority_ended");
+        assert_eq!(run.stored("lane-lost").await["status"], "ready", "nothing was written");
+
+        assert_eq!(clean_up(&next, &stop).rounds(waits()).await, "complete");
+        assert_eq!(run.stored("lane-lost").await["failstate_code"], "CX-MM-013");
+        drop((after_logout, ended, next));
+        drop(storage);
+        run.close().await;
     }
 
     #[tokio::test]

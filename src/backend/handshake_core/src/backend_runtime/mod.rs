@@ -722,6 +722,9 @@ async fn run(
         tracing::info!(target: "handshake_core", listen_addr = %actual_addr, "handshake_core started");
 
         let document_index = activation.document_index_catch_up();
+        let background_stop = tokio_util::sync::CancellationToken::new();
+        let session_clean_up =
+            activation.earlier_session_clean_up(runtime_instance.instance_id, background_stop.clone());
         let mut publication = mounted.write().await;
         let publication_result = activation.acknowledge_with(&runtime_instance, || {
             *publication = Some(api::workspace_activation_readiness::MountedApi::new(
@@ -734,9 +737,10 @@ async fn run(
         }
         drop(publication);
         // Older documents get their search receipt in the background, as the person who activated the workspace.
-        let document_index_stop = tokio_util::sync::CancellationToken::new();
         let document_index_handle = publication_result.is_ok()
-            .then(|| tokio::spawn(document_index.run(document_index_stop.clone())));
+            .then(|| tokio::spawn(document_index.run(background_stop.clone())));
+        // The same person ends the sessions that a crash of an earlier program left open.
+        let session_clean_up_handle = publication_result.is_ok().then(|| tokio::spawn(session_clean_up.run()));
         let (consumer_cancel, consumer_cancelled) = tokio::sync::watch::channel(false);
         let mut consumer_work: ConsumerFuture<'_> = match (&consumer, publication_result.is_ok()) {
             (Some(consumer), true) => consumer.consume(&state, consumer_cancelled),
@@ -775,7 +779,7 @@ async fn run(
                 }
             }
         };
-        document_index_stop.cancel();
+        background_stop.cancel();
         // An open stream holds the read side of `mounted`, which the unmount below waits for.
         api_runtime.end_open_streams();
         let _ = consumer_cancel.send(true);
@@ -812,6 +816,12 @@ async fn run(
         if let Some(handle) = document_index_handle {
             if handle.await.is_err() {
                 tracing::warn!(target: "handshake_core::document_index", "indexing of older documents did not end normally");
+            }
+        }
+        // Not aborted either: the session that is being ended is finished first, within its time limit.
+        if let Some(handle) = session_clean_up_handle {
+            if handle.await.is_err() {
+                tracing::warn!(target: "handshake_core::session_clean_up", "the clean-up of interrupted sessions did not end normally");
             }
         }
 

@@ -5717,16 +5717,17 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  the refused step. Signing in again does not release it, and neither does a new \
                  grant: a withdrawn grant cannot be restored, and a new one does not take its place. \
                  Apart from the revocation of its cloud consent, only ending the Handshake process can \
-                 then free the slot, and the lane keeps its last recorded status. If the session \
+                 then free the slot. The lane keeps its last recorded status until the clean-up at a \
+                 later login ends it, see [[model-lane-navigation]]. If the session \
                  belongs to a routing execution, a recover of that \
                  execution returns an error until then; cancel the execution instead. A launch whose lane was never saved has no terminal status \
                  to write: its receipts name no lane and its slot is released, provided the store \
                  can still be asked. After a real logout the scope is inactive, so the lane cannot be \
                  ruled out and the session keeps its slot. While it is undecided whether the lane was \
                  saved, no cleanup receipt is written, but the runtime is still stopped. After a crash \
-                 in that state there is no cleanup receipt to recover from, and the lane may keep its \
-                 last recorded status. After a crash in the middle of a cleanup, the unfinished receipt \
-                 and its lane also stay as they are: no restart continues that cleanup. A cancel \
+                 in that state there is no cleanup receipt, and after a crash in the middle of a cleanup \
+                 the receipt is unfinished. In both cases the lane keeps its last recorded status until the \
+                 clean-up at a later login ends it. A cancel \
                  during the save waits for it for a bounded time, and a save that timed out but was \
                  applied is closed like any other lane, unless it was applied only after the final \
                  lookup; such a lane keeps its last recorded status. \
@@ -7320,7 +7321,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                         "GET /swarm/model-lanes/navigation/traces/{trace_id}",
                         "GET /swarm/model-lanes/navigation/diagnostics/{run_id}",
                         "GET /swarm/model-lanes/navigation/recovery/{run_id}",
-                        "GET /swarm/model-lanes/navigation/lookup"
+                        "GET /swarm/model-lanes/navigation/lookup",
+                        "GET /swarm/model-lanes/navigation/earlier-runs"
                     ],
                     "authority": [
                         "embedded SurrealDB",
@@ -7393,7 +7395,32 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  identify workspace artifacts, FEMS/MemoryPack refs identify bounded memory \
                  capsules, ContextBundle refs identify model-to-model handoff payloads, and \
                  Palmistry refs are observation evidence only; none of these replace \
-                 embedded SurrealDB/EventLedger authority.",
+                 embedded SurrealDB/EventLedger authority.\n\n\
+                 Runs that were cut off. When Handshake ends without closing its sessions, for example in a \
+                 crash, their lanes stay open, and a new login cannot open those runs. \
+                 `GET /swarm/model-lanes/navigation/earlier-runs` lists them for the person who started them, \
+                 the newest first, with `limit` from 1 to 50 and `before` for the next page. The list is for \
+                 reading only. It holds only runs that are proven to be cut off. The others may still be working, \
+                 so `not_listed` gives only their number, and their lanes stand in the log.\n\n\
+                 Handshake ends such sessions by itself. It begins about 35 seconds after a login opened the \
+                 workspace, looks again every 30 seconds while a session waits, and stops after 10 minutes, at the \
+                 logout or when the workspace closes. The next login goes on with the rest. It ends only sessions \
+                 of the same person in the same workspace from an earlier login, and only when the end of the \
+                 process is recorded, its program was seen dead twice, no other process of the session is open and \
+                 the login may create in the workspace. A lane takes the end that its session had recorded. Without \
+                 one it becomes `failed` with the code `CX-MM-013`: the process ended before the end of the \
+                 session was stored. Nothing is started again, and a lane that has already ended is not changed. \
+                 It does not run while Handshake is open for recovery only, because then nobody is signed in.\n\n\
+                 The log target `handshake_core::session_clean_up` has a line for each lane that was ended and, at \
+                 the end, one for each that stays open, with the reason: `next_sign_in`, `changed`, `time_limit` or \
+                 `store_error` (a later try can end it), `owner_alive_or_unknown` (its program may still run), \
+                 `open_sibling` (another process of the session has no recorded end), `no_process`, \
+                 `process_row_missing`, `owner_unknown`, `no_stop`, `stop_before_start` or `stop_reason_unknown` \
+                 (the end of the process is not proven), `cloud_completion` or `cloud_lane_not_ready` (a cloud \
+                 lane that cannot be ended this way), `revocation_receipt` (the withdrawal of a consent owns this \
+                 end), `lane_missing` or `receipt_without_lane` (the receipt fits no lane), `no_write_right` or \
+                 `refused` (the database did not allow it) and `row_damaged` (a stored record cannot be read). A \
+                 lane without a process of its own, for example that of a validator, stays open.",
             ),
             section(
                 "run_commands",

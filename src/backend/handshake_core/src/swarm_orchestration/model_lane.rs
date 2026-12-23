@@ -5,7 +5,6 @@
 //! lanes. The stable wire/schema names remain `ModelLaneRun`, `ModelLane`, and
 //! `ModelLaneMessage`.
 
-#[allow(dead_code)] // MT-172 part A2b: the sign-in, which starts the clean-up, calls it with part A3.
 pub(crate) mod session_clean_up;
 
 use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
@@ -3579,30 +3578,6 @@ impl ModelLaneStore {
             .validate_event_link(SurrealRecordKind::SessionCleanupReceipt, &stored, &scope)
             .await?;
         Ok(())
-    }
-
-    /// Durable cleanup intents that survived a coordinator/runtime restart.
-    /// Boot reconciliation reads only exact-scope receipts whose linked event
-    /// carries no original request authority.
-    pub(crate) async fn pending_session_cleanup_receipts(
-        &self,
-    ) -> ModelLaneResult<Vec<DurableSessionCleanupReceipt>> {
-        let scope = self.surreal_read_scope("read pending swarm-session cleanup receipts")?;
-        let provider = self.provider().await?;
-        let rows = provider
-            .list_uncredentialed_session_cleanup_receipts(&scope)
-            .await?;
-        let mut receipts = Vec::new();
-        for row in rows {
-            provider
-                .validate_event_link(SurrealRecordKind::SessionCleanupReceipt, &row, &scope)
-                .await?;
-            let receipt = cleanup_receipt_from_surreal(&row)?;
-            if receipt.status != "completed" {
-                receipts.push(receipt);
-            }
-        }
-        Ok(receipts)
     }
 
     pub(crate) async fn cleanup_process_is_durably_closed(
@@ -23981,8 +23956,13 @@ mod ended_lane_write_tests {
     impl Case {
         /// A run with one live lane whose lease on the document is given up, so that another lane can claim it.
         pub(super) async fn open(label: &str) -> Self {
+            Self::open_on_channel(label, None).await
+        }
+
+        /// As [`Self::open`], with the login bound to the native channel of this hash.
+        pub(super) async fn open_on_channel(label: &str, channel: Option<&str>) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated lane database");
-            let fixture = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[])
+            let fixture = AuthenticatedModelLaneFixture::create_with_channel_binding(isolated.storage(), label, &[], channel)
                 .await
                 .expect("canonical authenticated ModelLane fixture");
             let store = fixture.store();

@@ -85,7 +85,6 @@ pub mod resource_authority;
 pub mod retry;
 mod schema;
 mod search_store;
-#[allow(dead_code)] // MT-172 part A2b: the sign-in, which starts the clean-up, calls it with part A3.
 mod session_clean_up;
 mod session_store;
 mod state_store;

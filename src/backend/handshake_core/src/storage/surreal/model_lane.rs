@@ -10702,25 +10702,6 @@ COMMIT TRANSACTION;
         ).await
     }
 
-    pub(crate) async fn list_uncredentialed_session_cleanup_receipts(
-        &self,
-        scope: &ModelLaneScope,
-    ) -> Result<Vec<SurrealModelLaneRecord>, SurrealStorageError> {
-        validate_scope(scope)?;
-        self.query_rows(
-            "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq \
-             FROM model_lane_authority WHERE record_kind = $record_kind AND owner_account_id = $owner_account_id \
-             AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id \
-             AND access_space_id = $access_space_id AND workspace_id = $workspace_id \
-             AND event_ledger_event_id = type::record('kernel_event_ledger', event_id) \
-             AND event_ledger_event_id.event_id = event_id \
-             AND event_ledger_event_id.authority_resource_id = NONE AND event_ledger_event_id.authority_grant_id = NONE \
-             AND event_ledger_event_id.authority_session_id = NONE AND event_ledger_event_id.authority_capability_id = NONE \
-             AND event_ledger_event_id.authority_action = NONE ORDER BY event_seq ASC;",
-            scoped_bindings(ModelLaneRecordKind::SessionCleanupReceipt, "", "", "", scope),
-        ).await
-    }
-
     #[cfg(feature = "surreal-test-support")]
     pub(crate) async fn test_list_kind_bounded(
         &self,
