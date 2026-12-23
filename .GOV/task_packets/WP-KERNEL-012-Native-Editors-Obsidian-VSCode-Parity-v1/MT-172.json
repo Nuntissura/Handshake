@@ -44233,5 +44233,19 @@
       "46b": "a7712e22ec5e7484e"
     },
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_patch_49_release": {
+    "recorded_at_utc": "2026-12-23T01:24:12.180809+00:00",
+    "refines": "host_lead_20261223_draft_8_after_review",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO",
+    "patch_sha256": "a66eded83069648360fab4058314191f13093f7f32833f1052c1b2170d0083f5",
+    "commit_release": "Released for commit after 46b, subject to the verdicts on 41, 43, 43b, 48 and 46b before it.",
+    "condition": "One fresh process per exact selector; every build of this target keeps the three features of draft-8.",
+    "remarks": [
+      "two console tests can wait for ever instead of failing, because wait_until_blocked has no time limit",
+      "after 43 the console tests that connect need a real store, so they leave the merged step without a store",
+      "41 must watch surreal_concurrent_reclaim_claims_each_row_once, which writes four STARTs without a scope"
+    ]
   }
 }
