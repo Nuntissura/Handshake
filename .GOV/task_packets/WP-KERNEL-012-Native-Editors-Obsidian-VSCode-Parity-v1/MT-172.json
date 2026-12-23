@@ -64673,5 +64673,33 @@
     "finding": "project_pins_r5.py has no rule for 37 changed definitions (2 access, 3 event, 24 field, 3 index, 5 table), check_expected_r5.py stops at two checks that 101-b made untrue, count_declarations.py still uses the first restore check",
     "ordered": "new files r6; reviewer ad1ca30f2ac10807d",
     "state": "no pin is made with r5"
+  },
+  "host_lead_20261223_probe_20b_result": {
+    "recorded_at_utc": "2026-12-23T13:56:44.971798+00:00",
+    "run_by": "a668e1b86ce6575e9, once",
+    "result": "SAME 1961 DIFFERENT 0 PROVES NOTHING 0 NOT MEASURED 0",
+    "run_log": "r52/engine-probe/run-20b/run.log 1317b406c2f8d63003ec605f2ecbd552e39548cdb8b2bd19ccd09c4922510086",
+    "receipt": "2d38d51e132926709c5e39f58dfd59fd9c98418647e0676befb198f0ad926385",
+    "hashes_checked_by": "host lead",
+    "shows": "234h, the album read of 234f, 234i1-v2, 234i2 and 234k1 give the same rows as the old texts and use the index where the probe asked for it; with 10,000 rows the authorization of a request by grant takes 0.1 s where it took 19.3 s",
+    "limits": [
+      "routing tables, edges and model registry were asked with their read rule opened",
+      "the four writing statements of 234k1 were not carried out",
+      "a probe of the engine, no test of the product"
+    ],
+    "accepted_with_this": [
+      "234i1-v2",
+      "234i2",
+      "234k1"
+    ],
+    "path_exceptions_granted_on_the_delegation": [
+      "storage/surreal/resource_authority.rs and storage/surreal/knowledge.rs for 234i1-v2",
+      "storage/surreal/knowledge.rs, storage/surreal/wiki_store.rs and storage/fems_memory.rs for 234i2"
+    ]
+  },
+  "host_lead_20261223_n12_code_go": {
+    "recorded_at_utc": "2026-12-23T13:56:44.971798+00:00",
+    "by": "a7712e22ec5e7484e, by reading: GO, no change; with af19d44964f4edc04 both sides accepted",
+    "open": "that the nested futures are Send only the compiler can prove, core check 7"
   }
 }
