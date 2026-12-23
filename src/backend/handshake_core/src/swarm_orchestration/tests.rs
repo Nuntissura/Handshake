@@ -2577,6 +2577,123 @@ async fn rank6_committed_memory_saturated_local_budget_still_allows_cloud() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rank6_committed_memory_ceiling_ignores_a_memory_estimate_on_a_cloud_request() {
+    const ESTIMATE: u64 = 8 * 1024 * 1024 * 1024;
+    let (ledger, _drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let budget = RunBudget::defaulted(1)
+        .with_concurrency(1)
+        .with_committed_memory_ceiling(1024);
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(budget),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+
+    // The same estimate on a local request is over the ceiling.
+    let err = coordinator
+        .spawn_session(spawn_req(instance(33)).with_committed_memory_bytes(ESTIMATE))
+        .await
+        .expect_err("a local request over the ceiling is refused");
+    match err {
+        SwarmError::BudgetExhausted { dimension } => assert_eq!(dimension, "committed_memory"),
+        other => panic!("expected committed-memory BudgetExhausted, got {other}"),
+    }
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 0);
+
+    coordinator
+        .spawn_session(
+            spawn_req(instance(34))
+                .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o")
+                .with_committed_memory_bytes(ESTIMATE),
+        )
+        .await
+        .expect("a cloud request is not measured against the memory of this host");
+    assert_eq!(factory.create_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        coordinator.remaining().committed_memory_bytes_remaining,
+        Some(1024),
+        "a cloud session reserves no host memory, whatever estimate it carries"
+    );
+}
+
+/// Local starts fail, cloud starts succeed, and neither proceeds before both are in the factory.
+struct ProviderSplitFactory {
+    both_started: tokio::sync::Barrier,
+    local: ControllableFactory,
+    cloud: ControllableFactory,
+}
+
+#[async_trait]
+impl ModelSessionFactory for ProviderSplitFactory {
+    async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+        tokio::time::timeout(Duration::from_secs(10), self.both_started.wait())
+            .await
+            .expect("both starts are in the factory at the same time");
+        match request.provider {
+            Some(ProviderKind::ByokCloud) => self.cloud.create(request).await,
+            _ => self.local.create(request).await,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_local_start_does_not_disturb_a_cloud_start_at_the_same_time() {
+    let (ledger, _drain) = ledger_pair();
+    let part =
+        |behavior| ControllableFactory::new(behavior, Duration::from_millis(1), ledger.clone());
+    let factory = Arc::new(ProviderSplitFactory {
+        both_started: tokio::sync::Barrier::new(2),
+        local: part(FactoryBehavior::AlwaysFail),
+        cloud: part(FactoryBehavior::Succeed),
+    });
+    let budget = RunBudget::defaulted(2)
+        .with_concurrency(2)
+        .with_cold_start_concurrency(2);
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(budget),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger.clone(),
+    );
+
+    let (local, cloud) = tokio::join!(
+        coordinator.spawn_session(spawn_req(instance(1))),
+        coordinator.spawn_session(
+            spawn_req(instance(2)).with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o"),
+        ),
+    );
+
+    match local {
+        Err(SwarmError::FactoryFailed(message)) => assert_eq!(message, factory.local.fail_message),
+        other => panic!("expected the failure of the local factory, got {other:?}"),
+    }
+    let cloud = cloud.expect("the cloud start is live");
+    assert_eq!(
+        coordinator.session_state(cloud),
+        Some(ModelSessionState::Ready)
+    );
+    assert_eq!(coordinator.live_session_count(), 1);
+    assert_eq!(
+        coordinator.remaining().concurrency_permits_available,
+        1,
+        "only the cloud session holds a place; the failed local start gave its place back"
+    );
+
+    coordinator
+        .cancel_session(cloud, "test_cancel")
+        .await
+        .expect("cancel the cloud session");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(coordinator.remaining().concurrency_permits_available, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn rank6_committed_memory_provider_split_still_honors_global_token_budget_for_cloud() {
     let (ledger, _drain) = ledger_pair();
     let factory = Arc::new(ControllableFactory::new(

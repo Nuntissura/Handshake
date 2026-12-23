@@ -4429,6 +4429,39 @@ pub(crate) mod tests {
         assert!(err.contains("openai"), "{err}");
     }
 
+    /// A stored key does not open every model: the builder asks the allowed list of its provider.
+    #[tokio::test]
+    async fn vault_builder_with_a_key_refuses_a_model_outside_the_allowed_list() {
+        for (flavor, lane, allowed) in [
+            (
+                CloudProviderFlavor::Anthropic,
+                "anthropic",
+                "claude-sonnet-4",
+            ),
+            (CloudProviderFlavor::OpenAi, "openai", "gpt-4o"),
+        ] {
+            let vault: Arc<dyn SecretsVault> = Arc::new(InMemorySecretsVault::default());
+            vault.put(lane, "test-key-do-not-log").expect("store key");
+            let builder = VaultCloudRuntimeBuilder::new(flavor, vault, lane);
+
+            let err = match builder
+                .build_loaded("not-an-allowed-model", None, None)
+                .await
+            {
+                Ok(_) => panic!("{lane}: a model outside the allowed list was built"),
+                Err(e) => e,
+            };
+            assert!(
+                err.contains("model name not-an-allowed-model is not in the BYOK allowlist"),
+                "{lane}: {err}"
+            );
+            // The same builder accepts an allowed model, so the refusal is about the model.
+            if let Err(e) = builder.build_loaded(allowed, None, None).await {
+                panic!("{lane}: the allowed model {allowed} was refused: {e}");
+            }
+        }
+    }
+
     /// Through the factory: a from_vault config with a stored key dispatches a
     /// ByokCloud spawn to a real builder, records a START, and the session tears
     /// down with a matching STOP (no orphan) — the configured cloud SUCCESS path.
