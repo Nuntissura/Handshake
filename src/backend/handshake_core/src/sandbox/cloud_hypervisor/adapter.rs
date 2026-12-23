@@ -10979,4 +10979,201 @@ done
             other => panic!("expected typed AdapterUnavailable, got {other:?}"),
         }
     }
+
+    /// The programs that name `text` in their arguments, as `<pid> <program>`, searched without
+    /// the scripts of the adapter. Looks again up to `tries` times until one of them is Cloud
+    /// Hypervisor. `text` reaches `grep` through its input and stands in two pieces in the
+    /// script, so the search does not find itself. It signals nothing.
+    async fn live_programs_naming(
+        config: &CloudHypervisorConfig,
+        text: &str,
+        tries: u32,
+    ) -> Result<Vec<String>, String> {
+        let (head, tail) = text.split_at(text.len() / 2);
+        let script = format!(
+            "t={}{}; b={}; n={tries}; \
+             while :; do \
+               found=''; vm=''; \
+               for f in $(printf '%s\\n' \"$t\" | grep -alF -f - /proc/[0-9]*/cmdline 2>/dev/null); do \
+                 a=$(tr '\\n\\000' ' \\n' 2>/dev/null <\"$f\" | head -n 1); [ -n \"$a\" ] || continue; \
+                 p=${{f#/proc/}}; found=\"$found${{p%/cmdline}} $a\\n\"; \
+                 if [ \"$a\" = \"$b\" ]; then vm=1; fi; \
+               done; \
+               n=$((n-1)); if [ -n \"$vm\" ] || [ \"$n\" -le 0 ]; then break; fi; \
+               sleep 0.05; \
+             done; \
+             printf '%bEND\\n' \"$found\"",
+            sh_quote_wsl(head),
+            sh_quote_wsl(tail),
+            sh_quote_wsl(config.ch_bin()),
+        );
+        let output = run_wsl_sh(config, &script, 60_000)
+            .await
+            .map_err(|error| error.to_string())?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut lines: Vec<String> = stdout.lines().map(str::to_string).collect();
+        if output.exit_code != 0 || lines.pop().as_deref() != Some("END") {
+            return Err(format!("the search did not end: {output:?}"));
+        }
+        Ok(lines)
+    }
+
+    fn names_a_hypervisor(
+        config: &CloudHypervisorConfig,
+        found: &Result<Vec<String>, String>,
+    ) -> bool {
+        let program = format!(" {}", config.ch_bin());
+        matches!(found, Ok(lines) if lines.iter().any(|line| line.ends_with(&program)))
+    }
+
+    /// Real VMs in one new folder below `/tmp`: a kill ends the VM of a running exec, and the
+    /// reclaim of a planned start ends the VM whose start lost its caller. Both leave the VM and
+    /// the snapshot of somebody else alone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires WSL, KVM and Cloud Hypervisor; run with HANDSHAKE_CH_LIVE=1 -- --ignored"]
+    async fn live_a_killed_exec_and_a_cut_off_start_leave_no_vm() {
+        assert_eq!(
+            std::env::var("HANDSHAKE_CH_LIVE").as_deref(),
+            Ok("1"),
+            "set HANDSHAKE_CH_LIVE=1 to start real VMs"
+        );
+        let work_dir = format!("/tmp/hsk-live-vm-{}", Uuid::now_v7().simple());
+        let adapter = CloudHypervisorAdapter::try_new(
+            CloudHypervisorConfig::default().with_work_dir(work_dir.clone()),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("this test needs KVM and Cloud Hypervisor: {error}"));
+        let config = adapter.config.clone();
+        let spec = |mode: Option<&str>| ProcessSpec {
+            id: AdapterId::new("ch-live-end"),
+            image_or_root: ImageRef::new("initramfs"),
+            cmd: vec!["true".to_string()],
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: vec![],
+            net_policy: NetPolicy::DenyAll,
+            resource_limits: ResourceLimits::default(),
+            idle_timeout_ms: None,
+            required_capabilities: Default::default(),
+            trust_class: TrustClass::UntrustedAgent,
+            metadata: mode
+                .map(|mode| (SANDBOX_MODE_METADATA_KEY.to_string(), mode.to_string()))
+                .into_iter()
+                .collect(),
+        };
+        let command = |argv: [&str; 2]| Command {
+            argv: argv.map(str::to_string).to_vec(),
+            env_overlay: BTreeMap::new(),
+            stdin: None,
+            timeout_ms: Some(60_000),
+        };
+        let other = adapter
+            .spawn(spec(Some(SANDBOX_MODE_PERSISTENT)))
+            .await
+            .expect("start the other VM");
+
+        // From here on nothing panics before every VM got its kill.
+        let mut failures = Vec::new();
+        let snapshot = adapter.snapshot(&other).await;
+        if let Err(error) = &snapshot {
+            failures.push(format!("snapshot of the other VM: {error}"));
+        }
+
+        match adapter.spawn(spec(None)).await {
+            Ok(one_shot) => {
+                let exec_roots = format!("{work_dir}/exec-");
+                let (answer, (seen, killed)) =
+                    tokio::join!(adapter.exec(&one_shot, command(["sleep", "50"])), async {
+                        let seen = live_programs_naming(&config, &exec_roots, 300).await;
+                        (seen, adapter.kill(&one_shot, Signal::Kill).await)
+                    });
+                if !names_a_hypervisor(&config, &seen) {
+                    failures.push(format!("the VM of the exec never ran: {seen:?}"));
+                }
+                if let Err(error) = killed {
+                    failures.push(format!("kill of the exec: {error}"));
+                }
+                if !matches!(&answer, Err(error) if error.to_string() == exec_killed().to_string())
+                {
+                    failures.push(format!("the killed exec reported {answer:?}"));
+                }
+                let left = live_programs_naming(&config, &exec_roots, 1).await;
+                if !matches!(&left, Ok(lines) if lines.is_empty()) {
+                    failures.push(format!("left of the killed exec: {left:?}"));
+                }
+            }
+            Err(error) => failures.push(format!("one-shot handle: {error}")),
+        }
+
+        let planned = adapter.plan_start(None).expect("planned start").handle;
+        let planned_root = adapter.detached_vm_root(&planned).expect("exact root");
+        let in_planned_root = format!("{planned_root}/");
+        // The caller of the start goes away as soon as its VM runs.
+        tokio::select! {
+            started = adapter.spawn_planned(spec(Some(SANDBOX_MODE_PERSISTENT)), Some(&planned)) => {
+                failures.push(format!("the start ended before it could be cut off: {started:?}"));
+            }
+            seen = live_programs_naming(&config, &in_planned_root, 300) => {
+                if !names_a_hypervisor(&config, &seen) {
+                    failures.push(format!("the VM of the planned start never ran: {seen:?}"));
+                }
+            }
+        }
+        // The second check finds nothing any more.
+        for round in 1..=2 {
+            if let Err(error) = adapter.reclaim_planned(&planned).await {
+                failures.push(format!("reclaim {round} of the planned start: {error}"));
+            }
+        }
+        let left = live_programs_naming(&config, &in_planned_root, 1).await;
+        if !matches!(&left, Ok(lines) if lines.is_empty()) {
+            failures.push(format!("left of the planned start: {left:?}"));
+        }
+
+        // The other VM still answers, and only it and its snapshot are in the folder.
+        let other_root = adapter.detached_vm_root(&other).expect("exact root");
+        let in_other_root = format!("{other_root}/");
+        let seen = live_programs_naming(&config, &in_other_root, 1).await;
+        if !names_a_hypervisor(&config, &seen) {
+            failures.push(format!("the other VM is gone: {seen:?}"));
+        }
+        let answer = adapter.exec(&other, command(["echo", "alive"])).await;
+        if !matches!(&answer, Ok(out) if out.exit_code == 0 && out.stdout.starts_with(b"alive")) {
+            failures.push(format!("the other VM does not answer: {answer:?}"));
+        }
+        let list = format!("ls -A {}", sh_quote_wsl(&work_dir));
+        let folders = run_wsl_sh(&config, &list, PROBE_TIMEOUT_MS).await;
+        let mut expected: Vec<&str> = snapshot
+            .iter()
+            .map(|snapshot| snapshot.snapshot_dir.as_str())
+            .chain([other_root.as_str()])
+            .filter_map(|path| path.rsplit('/').next())
+            .collect();
+        expected.sort_unstable();
+        let found = folders
+            .as_ref()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default();
+        let mut names: Vec<&str> = found.lines().collect();
+        names.sort_unstable();
+        if names != expected {
+            failures.push(format!(
+                "folders {names:?} instead of {expected:?}: {folders:?}"
+            ));
+        }
+
+        if let Err(error) = adapter.kill(&other, Signal::Kill).await {
+            failures.push(format!("kill of the other VM: {error}"));
+        }
+        // Only an empty search allows the folder to be removed.
+        let left = live_programs_naming(&config, &format!("{work_dir}/"), 1).await;
+        if !matches!(&left, Ok(lines) if lines.is_empty()) {
+            failures.push(format!(
+                "a program still uses {work_dir}, it is kept: {left:?}"
+            ));
+        } else if !remove_wsl_path(&config, &work_dir).await {
+            failures.push(format!("{work_dir} is left in WSL"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 }

@@ -1526,4 +1526,269 @@ mod tests {
         assert_eq!(config.command_timeout_ms(), 60_000);
         assert!(!config.ignore_cgroups());
     }
+
+    /// One process as Linux names it: a process id alone may be given away again.
+    type LinuxProcess = (u32, u64);
+
+    /// The processes of the distribution, read without any id of a sandbox.
+    struct ProcessList {
+        /// The parent of every running process.
+        parents: HashMap<LinuxProcess, u32>,
+        /// The processes whose program or first argument is `runsc`.
+        runsc: Vec<LinuxProcess>,
+        /// The `runsc` processes whose arguments hold the mark of the searched sandbox.
+        marked: Vec<LinuxProcess>,
+    }
+
+    impl ProcessList {
+        /// Everything that the marked programs started and that did not get another parent.
+        fn tree(&self) -> Vec<LinuxProcess> {
+            let mut tree = self.marked.clone();
+            let mut next = 0;
+            while let Some(&(pid, _)) = tree.get(next) {
+                for (&child, &parent) in &self.parents {
+                    if parent == pid && !tree.contains(&child) {
+                        tree.push(child);
+                    }
+                }
+                next += 1;
+            }
+            tree.sort_unstable();
+            tree
+        }
+    }
+
+    /// Reads every process once and signals none. An ended process that only waits for its
+    /// parent is left out. The mark stands in two pieces in the script, so the script does not
+    /// find itself.
+    fn list_processes_script(mark: &str) -> String {
+        let (head, tail) = mark.split_at(mark.len() / 2);
+        format!(
+            "m={head}''{tail}; self=''; \
+             for p in /proc/[0-9]*; do \
+               pid=${{p#/proc/}}; if [ \"$pid\" = \"$$\" ]; then self=1; fi; \
+               if ! stat=$(cat \"$p/stat\" 2>/dev/null) \
+                 || ! args=$(tr '\\n\\000' ' \\n' 2>/dev/null <\"$p/cmdline\"); then \
+                 [ ! -e \"$p\" ] || echo \"UNREAD $pid\"; continue; \
+               fi; \
+               set -f; set -- ${{stat##*) }}; set +f; \
+               kind=-; name=$(readlink \"$p/exe\" 2>/dev/null); first=${{args%%[[:space:]]*}}; \
+               case \"${{name##*/}} ${{first##*/}}\" in \
+                 *runsc*) kind=R; case \"$args\" in *\"$m\"*) kind=M;; esac;; \
+               esac; \
+               echo \"P $pid $2 ${{20}} $1 $kind\"; \
+             done; \
+             [ -n \"$self\" ] && echo END"
+        )
+    }
+
+    async fn list_processes(adapter: &GvisorAdapter, mark: &str) -> Result<ProcessList, String> {
+        let output = adapter
+            .run_script(list_processes_script(mark), Uuid::nil())
+            .await
+            .map_err(|error| error.to_string())?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        if output.exit_code != 0 || text.lines().last() != Some("END") {
+            return Err(format!("incomplete list: {output:?}"));
+        }
+        let mut list = ProcessList {
+            parents: HashMap::new(),
+            runsc: Vec::new(),
+            marked: Vec::new(),
+        };
+        for line in text.lines().filter(|line| *line != "END") {
+            let words: Vec<&str> = line.split(' ').collect();
+            let ["P", pid, parent, started, state, kind] = words[..] else {
+                return Err(format!("process that cannot be read: {line:?}"));
+            };
+            if matches!(state, "Z" | "X") {
+                continue;
+            }
+            let (Ok(pid), Ok(parent), Ok(started)) = (
+                pid.parse::<u32>(),
+                parent.parse::<u32>(),
+                started.parse::<u64>(),
+            ) else {
+                return Err(format!("unexpected line: {line:?}"));
+            };
+            let process = (pid, started);
+            list.parents.insert(process, parent);
+            if kind != "-" {
+                list.runsc.push(process);
+            }
+            if kind == "M" {
+                list.marked.push(process);
+            }
+        }
+        Ok(list)
+    }
+
+    /// Waits until the sandbox has started: `runsc do` has processes below it, and they stay
+    /// the same for one second.
+    async fn started_tree(
+        adapter: &GvisorAdapter,
+        mark: &str,
+    ) -> Result<Vec<LinuxProcess>, String> {
+        let limit = Instant::now() + Duration::from_secs(45);
+        let mut before = Vec::new();
+        loop {
+            let tree = list_processes(adapter, mark).await?.tree();
+            if tree.len() > 1 && tree == before {
+                return Ok(tree);
+            }
+            if Instant::now() >= limit {
+                return Err(format!("no steady process tree below `runsc do`: {tree:?}"));
+            }
+            before = tree;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    async fn searched_status(
+        adapter: &GvisorAdapter,
+        handle: &ProcessHandle,
+    ) -> Result<ProcessStatus, SandboxAdapterError> {
+        let identity = DetachedProcessIdentity {
+            process_uuid: handle.id,
+            handle: handle.clone(),
+            executable_sha256: None,
+            os_creation_time_100ns: None,
+        };
+        adapter.detached_status(&identity).await
+    }
+
+    /// Two real sandboxes; a kill ends exactly the first with every process of it, and the
+    /// second one lives on. The processes are found by a mark in the command and by their
+    /// parents, never by the id that the adapter searches. This also decides whether a sandbox
+    /// ends together with its `runsc do`, as [`restart_cleanup_script`] assumes.
+    ///
+    /// The test itself signals nothing. A `runsc` process that is new and belongs to neither
+    /// tree fails it: it may be a left part of ours or belong to somebody else, so nothing else
+    /// may start gVisor meanwhile.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "starts real gVisor sandboxes in WSL, without KVM; run with -- --ignored"]
+    async fn live_a_kill_ends_every_process_of_exactly_its_sandbox() {
+        let adapter = GvisorAdapter::try_new(GvisorConfig::default())
+            .await
+            .unwrap_or_else(|error| panic!("this test needs WSL and a runsc that starts: {error}"));
+        let mut sandboxes = Vec::new();
+        for _ in 0..2 {
+            let spec = ProcessSpec {
+                id: AdapterId::new("gvisor-live-kill"),
+                image_or_root: crate::sandbox::ImageRef::new("runsc-do"),
+                cmd: vec!["true".to_string()],
+                env: BTreeMap::new(),
+                cwd: None,
+                binds: Vec::new(),
+                net_policy: NetPolicy::DenyAll,
+                resource_limits: ResourceLimits::default(),
+                idle_timeout_ms: None,
+                required_capabilities: Default::default(),
+                trust_class: crate::sandbox::TrustClass::UntrustedAgent,
+                metadata: BTreeMap::new(),
+            };
+            let handle = adapter.spawn(spec).await.expect("a handle, no program yet");
+            let mark = format!("hsk-live-mark-{}", Uuid::now_v7().simple());
+            sandboxes.push((handle, mark));
+        }
+        let before = list_processes(&adapter, &sandboxes[0].1)
+            .await
+            .expect("list the processes before the start");
+        // The commands end by themselves after two minutes, also when this test breaks off.
+        let mut execs: Vec<_> = sandboxes
+            .iter()
+            .map(|(handle, mark)| {
+                let (adapter, handle) = (adapter.clone(), handle.clone());
+                let command = Command {
+                    argv: vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        format!("sleep 120; : {mark}"),
+                    ],
+                    env_overlay: BTreeMap::new(),
+                    stdin: None,
+                    timeout_ms: Some(150_000),
+                };
+                tokio::spawn(async move { adapter.exec(&handle, command).await })
+            })
+            .collect();
+
+        // From here on nothing panics before both sandboxes got their kill.
+        let mut failures = Vec::new();
+        let mut trees = Vec::new();
+        for (handle, mark) in &sandboxes {
+            trees.push(started_tree(&adapter, mark).await.unwrap_or_else(|error| {
+                failures.push(format!("{mark}: {error}"));
+                Vec::new()
+            }));
+            let answer = searched_status(&adapter, handle).await;
+            if !matches!(answer, Ok(ProcessStatus::Running)) {
+                failures.push(format!("{mark}: status before the kill {answer:?}"));
+            }
+        }
+        for (index, (handle, mark)) in sandboxes.iter().enumerate() {
+            // The second kill finds nothing any more.
+            for round in 1..=2 {
+                if let Err(error) = adapter.kill(handle, Signal::Kill).await {
+                    failures.push(format!("{mark}, kill {round}: {error}"));
+                }
+            }
+            let others: &[LinuxProcess] = if index == 0 { &trees[1] } else { &[] };
+            // The kill has succeeded, so everything must be gone now, not later.
+            match list_processes(&adapter, mark).await {
+                Ok(list) => {
+                    let left: Vec<_> = trees[index]
+                        .iter()
+                        .filter(|&process| list.parents.contains_key(process))
+                        .collect();
+                    if !left.is_empty() || !list.marked.is_empty() {
+                        failures.push(format!("{mark}: left {left:?}, marked {:?}", list.marked));
+                    }
+                    let unknown: Vec<_> = list
+                        .runsc
+                        .iter()
+                        .filter(|&process| {
+                            !before.parents.contains_key(process) && !others.contains(process)
+                        })
+                        .collect();
+                    if !unknown.is_empty() {
+                        failures.push(format!("{mark}: `runsc` of unknown origin {unknown:?}"));
+                    }
+                    if !others
+                        .iter()
+                        .all(|process| list.parents.contains_key(process))
+                    {
+                        failures.push(format!("the kill of {mark} hit the other: {others:?}"));
+                    }
+                }
+                Err(error) => failures.push(format!("{mark}: after the kill: {error}")),
+            }
+            let answer = searched_status(&adapter, handle).await;
+            if !matches!(answer, Ok(ProcessStatus::Killed { .. })) {
+                failures.push(format!("{mark}: status after the kill {answer:?}"));
+            }
+            if index == 0 {
+                let answer = searched_status(&adapter, &sandboxes[1].0).await;
+                if !matches!(answer, Ok(ProcessStatus::Running)) || execs[1].is_finished() {
+                    failures.push(format!("the other sandbox after the kill: {answer:?}"));
+                }
+            }
+            match tokio::time::timeout(Duration::from_secs(10), &mut execs[index]).await {
+                Ok(Ok(Err(error))) if error.to_string() == exec_killed().to_string() => {}
+                other => failures.push(format!("{mark}: its exec reported {other:?}")),
+            }
+        }
+        // An adapter that never held the handles, as after a restart, finds the same end.
+        let restarted = GvisorAdapter {
+            config: adapter.config.clone(),
+            handles: Arc::new(Mutex::new(HashMap::new())),
+        };
+        for (handle, mark) in &sandboxes {
+            let answer = restarted.cleanup_after_restart(handle).await;
+            if !matches!(answer, Ok(RestartCleanupOutcome::AlreadyAbsent)) {
+                failures.push(format!("{mark}: search after a restart {answer:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 }

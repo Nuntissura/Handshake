@@ -33,6 +33,10 @@ use handshake_core::{
         worktree_vm_registry::{WorktreeVmBindingState, WorktreeVmError, WorktreeVmRegistry},
     },
 };
+#[cfg(windows)]
+use handshake_core::sandbox::{
+    CloudHypervisorAdapter, CloudHypervisorConfig, DetachedProcessIdentity,
+};
 use sha2::{Digest, Sha256};
 use surrealdb::types::SurrealValue;
 use uuid::Uuid;
@@ -3074,4 +3078,151 @@ async fn the_check_ends_no_bound_vm_and_keeps_the_snapshot() {
     assert_eq!(adapter.deleted_snapshots.load(Ordering::SeqCst), 0);
     drop((first, later, last));
     harness.close().await;
+}
+
+/// Runs one program in the distribution of the adapter, without a window. The path is one argument.
+#[cfg(windows)]
+fn in_wsl(config: &CloudHypervisorConfig, program: &[&str], path: &str) -> std::process::Output {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new(config.wsl_exe())
+        .args(["-d", config.distro(), "-e"])
+        .args(program)
+        .arg(path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .expect("run a program in WSL")
+}
+
+/// The registry with real VMs: a second login asks the adapter for the VM of the first one and is refused while it
+/// runs; after its end the same login starts a new one. The second adapter never held the first VM, as after a
+/// restart. Red when the adapter calls a running VM ended or an ended one running.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires WSL, KVM and Cloud Hypervisor; run with HANDSHAKE_CH_LIVE=1 -- --ignored, and alone"]
+async fn live_a_new_login_replaces_a_real_vm_only_after_its_end() {
+    assert_eq!(
+        std::env::var("HANDSHAKE_CH_LIVE").as_deref(),
+        Ok("1"),
+        "set HANDSHAKE_CH_LIVE=1 to start real VMs"
+    );
+    // Only this test reads the variable in this file. A folder of its own keeps every other VM out of its sweeps.
+    let work_dir = format!("/tmp/hsk-live-registry-{}", Uuid::now_v7().simple());
+    let given = std::env::var_os("HANDSHAKE_CH_WORK_DIR");
+    std::env::set_var("HANDSHAKE_CH_WORK_DIR", &work_dir);
+    let config = CloudHypervisorConfig::default();
+    match given {
+        Some(given) => std::env::set_var("HANDSHAKE_CH_WORK_DIR", given),
+        None => std::env::remove_var("HANDSHAKE_CH_WORK_DIR"),
+    }
+    assert_eq!(config.work_dir(), work_dir);
+    let mut adapters = Vec::new();
+    for _ in 0..2 {
+        adapters.push(Arc::new(
+            CloudHypervisorAdapter::try_new(config.clone())
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("this test needs KVM and Cloud Hypervisor: {error}")
+                }),
+        ));
+    }
+    let (first, second) = (adapters[0].clone(), adapters[1].clone());
+    let identity = |handle: &ProcessHandle| DetachedProcessIdentity {
+        process_uuid: handle.id,
+        handle: handle.clone(),
+        executable_sha256: None,
+        os_creation_time_100ns: None,
+    };
+
+    let harness = StoreHarness::create("live-new-login").await;
+    let scope = exact_scope("mt172-live-new-login");
+    let later_scope = next_login(&scope);
+    let worktree_id = format!("wt-mt172-live-{}", Uuid::now_v7());
+    let registry = |adapter: &Arc<CloudHypervisorAdapter>, scope: &ResourceScope| {
+        WorktreeVmRegistry::new_durable(
+            adapter.clone(),
+            harness.storage.clone(),
+            ResourceAccessContext::for_account(scope.clone()),
+        )
+    };
+    let old = registry(&first, &scope)
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("the first login starts a VM");
+
+    // From here on nothing panics before every VM got its kill.
+    let mut failures = Vec::new();
+    let later = registry(&second, &later_scope);
+    let running = second.detached_status(&identity(&old)).await;
+    if !matches!(running, Ok(ProcessStatus::Running)) {
+        failures.push(format!("the first VM before its end: {running:?}"));
+    }
+    let refused = later.ensure_worktree_vm(&worktree_id).await;
+    if !matches!(&refused, Err(WorktreeVmError::DurableHandleUnavailable { reason, .. })
+        if reason.contains("is not proven"))
+    {
+        failures.push(format!(
+            "a login during the life of the first VM: {refused:?}"
+        ));
+    }
+    if let Err(error) = first.kill(&old, Signal::Kill).await {
+        failures.push(format!("end of the first VM: {error}"));
+    }
+    let ended = second.detached_status(&identity(&old)).await;
+    if !matches!(ended, Ok(ProcessStatus::Ended)) {
+        failures.push(format!("the first VM after its end: {ended:?}"));
+    }
+    let replaced = later.ensure_worktree_vm(&worktree_id).await;
+    let binding = later.durable_binding(&worktree_id).await;
+    match &replaced {
+        Ok(new) => {
+            if *new == old {
+                failures.push("the ended VM was given out again".to_owned());
+            }
+            let running = first.detached_status(&identity(new)).await;
+            if !matches!(running, Ok(ProcessStatus::Running)) {
+                failures.push(format!("the new VM: {running:?}"));
+            }
+            if !matches!(&binding, Ok(Some(binding)) if binding.generation == 2 && binding.process_handle == *new)
+            {
+                failures.push(format!("the binding of the new VM: {binding:?}"));
+            }
+        }
+        Err(error) => failures.push(format!("a login after the end of the first VM: {error}")),
+    }
+
+    if let Err(error) = later.teardown_worktree_vm(&worktree_id).await {
+        failures.push(format!("teardown of the new VM: {error}"));
+    }
+    // Repeats the end of each VM that this test started, also when the registry refused it.
+    for handle in [Some(&old), refused.as_ref().ok(), replaced.as_ref().ok()]
+        .into_iter()
+        .flatten()
+    {
+        if let Err(error) = second
+            .reclaim_detached(&identity(handle), Signal::Kill)
+            .await
+        {
+            failures.push(format!("end of {}: {error}", handle.sandbox_internal_id));
+        }
+        let ended = first.detached_status(&identity(handle)).await;
+        if !matches!(
+            ended,
+            Ok(ProcessStatus::Ended | ProcessStatus::Killed { .. })
+        ) {
+            failures.push(format!(
+                "{} after the test: {ended:?}",
+                handle.sandbox_internal_id
+            ));
+        }
+    }
+    // Every VM root was removed with its VM, so an empty folder is all that is left.
+    let removed = in_wsl(&config, &["rmdir", "--"], &work_dir);
+    if !removed.status.success() {
+        let left = in_wsl(&config, &["ls", "-A", "--"], &work_dir);
+        failures.push(format!("{work_dir} is kept: {removed:?}, {left:?}"));
+    }
+    drop((later, first, second, adapters));
+    harness.close().await;
+    assert!(failures.is_empty(), "{failures:#?}");
 }

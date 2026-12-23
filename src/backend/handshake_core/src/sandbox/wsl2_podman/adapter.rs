@@ -771,4 +771,155 @@ mod restart_cleanup_tests {
             assert!(!restart_owner_matches(process_id, untrusted.as_bytes()));
         }
     }
+
+    /// A real container that this test starts and removes. It is told from every other one by
+    /// its full id, and its end also by its first process, read from `/proc` of the
+    /// distribution without Podman.
+    ///
+    /// The image is not fetched: `podman pull docker.io/library/alpine:3.20` belongs before it.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "starts a real Podman container in WSL, without KVM; run with -- --ignored"]
+    async fn live_a_canonical_windows_folder_is_mounted_and_a_kill_ends_the_container() {
+        const IMAGE: &str = "docker.io/library/alpine:3.20";
+        const LIMIT_MS: u64 = 20_000;
+        let words = |line: &str| -> Vec<String> { line.split(' ').map(str::to_string).collect() };
+        let config = Wsl2PodmanConfig::default();
+        let adapter = Wsl2PodmanAdapter::try_new(config.clone())
+            .await
+            .unwrap_or_else(|error| panic!("this test needs WSL with rootless Podman: {error}"));
+        let image = run_podman_command(
+            &config,
+            &words(&format!("--remote=false image exists {IMAGE}")),
+            None,
+            Some(LIMIT_MS),
+        )
+        .await
+        .expect("ask Podman for the image");
+        assert_eq!(image.exit_code, 0, "this test needs the image {IMAGE}");
+
+        let folder = std::env::temp_dir().join(format!("hsk-podman-{}", Uuid::now_v7().simple()));
+        std::fs::create_dir(&folder).expect("create the folder of this test");
+        std::fs::write(folder.join("given"), "from the host").expect("write the given file");
+        let canonical = std::fs::canonicalize(&folder).expect("canonical path");
+        let form = canonical.to_string_lossy().into_owned();
+        assert!(form.starts_with(r"\\?\"), "not the form to test: {form}");
+
+        let started = adapter
+            .spawn(ProcessSpec {
+                id: AdapterId::new("podman-live-canonical"),
+                image_or_root: crate::sandbox::ImageRef::new(IMAGE),
+                cmd: words("sleep 120"),
+                env: Default::default(),
+                cwd: None,
+                binds: vec![crate::sandbox::BindSpec {
+                    host_path: canonical,
+                    guest_path: PathBuf::from("/given"),
+                    mode: BindMode::ReadOnly,
+                }],
+                net_policy: NetPolicy::DenyAll,
+                resource_limits: Default::default(),
+                idle_timeout_ms: None,
+                required_capabilities: Default::default(),
+                trust_class: Default::default(),
+                metadata: Default::default(),
+            })
+            .await;
+        // From here on nothing panics before the container got its kill.
+        let mut failures = Vec::new();
+        if let Ok(handle) = &started {
+            let id = handle.sandbox_internal_id.as_str();
+            let run = |line: &str| Command {
+                argv: words(line),
+                env_overlay: Default::default(),
+                stdin: None,
+                timeout_ms: Some(LIMIT_MS),
+            };
+            let read = adapter.exec(handle, run("cat /given/given")).await;
+            if !matches!(&read, Ok(out) if out.exit_code == 0 && out.stdout == "from the host") {
+                failures.push(format!("read the given file: {read:?}"));
+            }
+            let write = adapter.exec(handle, run("touch /given/new")).await;
+            if !matches!(&write, Ok(out) if out.exit_code != 0) || folder.join("new").exists() {
+                failures.push(format!("write into a read-only folder: {write:?}"));
+            }
+            // The first process of the container: its id and its start time.
+            let inspected = run_podman_command(
+                &config,
+                &words(&format!(
+                    "--remote=false inspect --format {{{{.State.Pid}}}} {id}"
+                )),
+                None,
+                Some(LIMIT_MS),
+            )
+            .await;
+            let pid = inspected.as_ref().ok().and_then(|out| {
+                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                text.parse::<u32>().ok().filter(|pid| *pid > 0)
+            });
+            // `cat` runs without a shell in the distribution. The answer is state and start time.
+            let first_process = || async {
+                let stat = format!("/proc/{}/stat", pid.unwrap_or_default());
+                let args = ["-d", config.distro(), "-e", "cat", &stat].map(str::to_string);
+                let limit = Some(LIMIT_MS);
+                let out = super::super::podman_cli::run_host_command(
+                    config.wsl_exe(),
+                    &args,
+                    None,
+                    limit,
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+                let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                let fields = text.rsplit_once(") ").map(|(_, rest)| rest.split(' '));
+                match fields.map(|fields| fields.map(str::to_string).collect::<Vec<_>>()) {
+                    Some(fields) if fields.len() > 19 => {
+                        Ok(Some((fields[0].clone(), fields[19].clone())))
+                    }
+                    _ if out.stderr_text().contains("No such file") => Ok(None),
+                    _ => Err(format!("{out:?}")),
+                }
+            };
+            let before = first_process().await;
+            let began = match (&pid, &before) {
+                (Some(_), Ok(Some((_, time)))) => Some(time.clone()),
+                _ => None,
+            };
+            if began.is_none() {
+                failures.push(format!("first process: {inspected:?}, {before:?}"));
+            }
+            let status = adapter.status(handle).await;
+            if !matches!(status, Ok(ProcessStatus::Running)) {
+                failures.push(format!("status before the kill: {status:?}"));
+            }
+
+            // The second kill finds no container any more.
+            for round in 1..=2 {
+                if let Err(error) = adapter.kill(handle, Signal::Kill).await {
+                    failures.push(format!("container {id}, kill {round}: {error}"));
+                }
+            }
+            let status = adapter.status(handle).await;
+            if !matches!(status, Ok(ProcessStatus::Ended)) {
+                failures.push(format!("container {id} after the kill: {status:?}"));
+            }
+            if let Some(began) = began {
+                // Another process may have the id by now, and an ended one may wait for its parent.
+                let after = first_process().await;
+                let gone = match &after {
+                    Ok(None) => true,
+                    Ok(Some((state, time))) => state == "Z" || *time != began,
+                    Err(_) => false,
+                };
+                if !gone {
+                    failures.push(format!("first process after the kill: {after:?}"));
+                }
+            }
+        }
+        if let Err(error) = std::fs::remove_dir_all(&folder) {
+            failures.push(format!("{} is left: {error}", folder.display()));
+        }
+        assert!(started.is_ok(), "start the container: {started:?}");
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 }

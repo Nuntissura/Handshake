@@ -4806,3 +4806,281 @@ fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
         isolated.shutdown_and_cleanup().await.expect("remove the isolated store");
     });
 }
+
+/// The programs that the official CLI bridge started in this store: process id and reason of the end. The row of the
+/// session itself names this process, because the bridge runs in it.
+#[cfg(windows)]
+async fn cli_programs(harness: &Harness) -> Vec<(u32, Option<String>)> {
+    let inspector = harness.storage.test_inspector();
+    let table = inspector
+        .table_selector("kernel_process_lifecycle")
+        .await
+        .expect("inspect the process ledger");
+    let field = |name: &str| table.field(name).expect("process ledger field");
+    inspector
+        .project(
+            &table,
+            &[field("os_pid"), field("stop_reason")],
+            RowFilter::All,
+        )
+        .await
+        .expect("read the process ledger")
+        .into_iter()
+        .filter_map(|row| {
+            let pid = u32::try_from(row.values.get("os_pid")?.as_u64()?).ok()?;
+            let reason = row
+                .values
+                .get("stop_reason")
+                .and_then(|reason| reason.as_str())
+                .map(str::to_owned);
+            (pid != std::process::id()).then_some((pid, reason))
+        })
+        .collect()
+}
+
+/// Opens the program behind a process id, only to wait for its end. The held handle keeps the id from being given
+/// to another process.
+#[cfg(windows)]
+fn open_program(pid: u32, executable: &str) -> std::os::windows::io::OwnedHandle {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE,
+    };
+    // SAFETY: the rights allow only waiting and reading the name; the handle is checked before it gets its one owner.
+    let program = unsafe {
+        let handle = OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
+        assert!(
+            !handle.is_null(),
+            "open program {pid}: {}",
+            std::io::Error::last_os_error()
+        );
+        OwnedHandle::from_raw_handle(handle)
+    };
+    let mut name = [0_u16; 1024];
+    let mut length = name.len() as u32;
+    // SAFETY: the buffer and its length belong together and outlive the call.
+    let read = unsafe {
+        QueryFullProcessImageNameW(program.as_raw_handle(), 0, name.as_mut_ptr(), &mut length)
+    };
+    assert_ne!(
+        read,
+        0,
+        "name of program {pid}: {}",
+        std::io::Error::last_os_error()
+    );
+    let name = PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
+    assert_eq!(
+        name.file_name(),
+        std::path::Path::new(executable).file_name(),
+        "process {pid} is not the program of this test"
+    );
+    program
+}
+
+/// Whether the program has ended, after a wait of at most `limit`.
+#[cfg(windows)]
+fn program_has_ended(program: &std::os::windows::io::OwnedHandle, limit: Duration) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    // SAFETY: the owned handle is open and has the right to wait.
+    match unsafe {
+        windows_sys::Win32::System::Threading::WaitForSingleObject(
+            program.as_raw_handle(),
+            limit.as_millis() as u32,
+        )
+    } {
+        WAIT_OBJECT_0 => true,
+        WAIT_TIMEOUT => false,
+        other => panic!(
+            "wait for a program: {other:#x}, {}",
+            std::io::Error::last_os_error()
+        ),
+    }
+}
+
+/// A withdrawn consent ends a real program of an official CLI session that names it: the production factory and
+/// spawner start `cli-bridge-sleep-fixture` in the Windows sandbox, and Windows itself reports its end. Red when the
+/// withdrawal does not cancel such a session. A lane of a cloud provider has no program, so the repeat of a failed
+/// withdrawal is proven only with the stand-in provider of this file.
+#[cfg(windows)]
+#[test]
+#[ignore = "starts a real program in the Windows sandbox; run with -- --ignored"]
+fn live_a_withdrawn_consent_ends_the_running_program_of_an_official_cli() {
+    use futures::StreamExt;
+    use handshake_core::model_runtime::cloud::{
+        AllowlistedCliBridgeConfig, CliBridgeConfig, CliKind, CliModelAllowlist, CliOutputFormat,
+        LiveCliSpawner,
+    };
+    use handshake_core::model_runtime::{FinishReason, GenPrompt, SamplingParams};
+    use handshake_core::process_ledger::{
+        ProductionSandboxKill, ReclaimResourceScope, ScopedReclaim,
+    };
+    use handshake_core::swarm_orchestration::{
+        CloudLaneFactoryConfig, ProductionModelSessionFactory,
+    };
+
+    /// The fixture ends by itself after 30 seconds.
+    const LIFETIME: Duration = Duration::from_secs(30);
+
+    run_batch_test("live-cli-withdrawn", || async {
+        let run = "run-live-cli-withdrawn";
+        let harness = Harness::create("live-cli-withdrawn").await;
+        let checkout = BatchCheckout::new();
+        let executable = env!("CARGO_BIN_EXE_cli-bridge-sleep-fixture");
+
+        let process_store = Arc::new(
+            SurrealProcessLedgerStore::open(harness.storage.clone())
+                .await
+                .expect("open the production process ledger"),
+        );
+        let (ledger, writer) = LedgerBatcher::spawn(
+            process_store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let scope = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
+            .expect("exact scope of the login");
+        let registry = LiveCliSpawner::native_cli_registry();
+        let reclaim = ScopedReclaim::new(
+            process_store,
+            Arc::new(ProductionSandboxKill::with_registry(
+                harness.storage.clone(),
+                registry.clone(),
+            )),
+            Arc::new(ledger.clone()),
+        );
+        let spawner = LiveCliSpawner::new(Arc::new(ledger.clone()), registry).with_reclaim(
+            Arc::new(reclaim),
+            ReclaimResourceScope::from_exact(&scope).expect("reclaim scope of the login"),
+        );
+        let config = CliBridgeConfig {
+            cli_kind: CliKind::Other,
+            executable_path: executable.into(),
+            args_template: ["--model", "{model}", "{prompt}"]
+                .map(str::to_owned)
+                .to_vec(),
+            output_format: CliOutputFormat::RawText,
+            env_vars: std::collections::HashMap::new(),
+            working_dir: None,
+            timeout_seconds: 120,
+        };
+        let models = CliModelAllowlist::new(["gpt-5-codex".to_owned()]).expect("one CLI model");
+        let cloud = CloudLaneFactoryConfig::unconfigured().with_official_cli_provider_observed(
+            "codex",
+            Arc::new(spawner),
+            AllowlistedCliBridgeConfig::new(config, models),
+            None,
+        );
+        let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+            SwarmConfig::new(RunBudget::defaulted(4).with_concurrency(4))
+                .with_teardown_timeout(Duration::from_secs(60)),
+            Arc::new(
+                ProductionModelSessionFactory::new(ledger.clone(), cloud, None)
+                    .with_durable_worktree_vm_store(&harness.store),
+            ),
+            Arc::new(RecordingSwarmSink::new()),
+            ledger.clone(),
+            harness.store.clone(),
+        ));
+        let rig = BatchRig {
+            service: Arc::new(OperatorChatLaunchService::new(
+                coordinator.clone(),
+                ModelCatalog::empty(),
+                Arc::new(NoEgressRecorder),
+            )),
+            coordinator,
+            probe: Arc::new(BatchProbe::default()),
+            refused_stop: Arc::new(Mutex::new(None)),
+            ledger,
+            writer,
+        };
+
+        let grant = batch_grant(&harness.scope, run);
+        let plan_id = grant.projection_plan.projection_plan_id.clone();
+        approved_batch(&harness, &rig, grant, &checkout.two_providers()).await;
+        let mut request = rig
+            .service
+            .build_spawn_request(&checkout.cli())
+            .expect("build the CLI launch");
+        let launch = contract(&mut request);
+        launch.projection_plan_ref = Some(plan_id);
+        launch.consent_receipt_ref = Some(batch_consent_id(run));
+        let instance = create_as(&harness, rig.coordinator.spawn_session(request))
+            .await
+            .expect("start the CLI session");
+
+        let begun = std::time::Instant::now();
+        let stream = rig
+            .coordinator
+            .generate_session(
+                instance,
+                GenerateRequest {
+                    id: instance.model_id,
+                    prompt: GenPrompt::new("sleep"),
+                    sampling: SamplingParams::default(),
+                    lora_overrides: vec![],
+                    steering_overrides: vec![],
+                    kv_prefix_handle: None,
+                    cancel: CancellationToken::new(),
+                    max_tokens: 64,
+                    stop_sequences: vec![],
+                    speculative_mode: None,
+                    structured_decoding: None,
+                },
+            )
+            .expect("send the prompt to the program");
+        let answer = tokio::spawn(stream.collect::<Vec<_>>());
+        wait_until("the START of the program is stored", || async {
+            assert!(
+                !answer.is_finished(),
+                "the call ended before its program was stored"
+            );
+            !cli_programs(&harness).await.is_empty()
+        })
+        .await;
+        let programs = cli_programs(&harness).await;
+        let [(pid, None)] = programs[..] else {
+            panic!("exactly one program runs: {programs:?}");
+        };
+        let program = open_program(pid, executable);
+        assert!(
+            !program_has_ended(&program, Duration::ZERO),
+            "the program runs before the withdrawal"
+        );
+
+        revoke_batch(&harness, &rig, run)
+            .await
+            .expect("withdraw the consent");
+        let ended = tokio::task::spawn_blocking(move || {
+            program_has_ended(&program, Duration::from_secs(15))
+        })
+        .await
+        .expect("wait for the program");
+        assert!(ended, "program {pid} still runs after the withdrawal");
+        assert!(
+            begun.elapsed() < LIFETIME,
+            "too slow to tell: the program may have ended by itself"
+        );
+        let answer = tokio::time::timeout(Duration::from_secs(30), answer)
+            .await
+            .expect("the call ends with its program")
+            .expect("read the answer");
+        assert!(
+            matches!(answer.last(), Some(Ok(token)) if token.finish_reason == Some(FinishReason::Cancelled)),
+            "{answer:?}"
+        );
+
+        end_session(&harness, &rig, instance).await;
+        rig.close().await;
+        assert_eq!(
+            cli_programs(&harness).await,
+            [(pid, Some("official_cli_bridge_cancel_kill".to_owned()))]
+        );
+        harness.close().await;
+    });
+}
