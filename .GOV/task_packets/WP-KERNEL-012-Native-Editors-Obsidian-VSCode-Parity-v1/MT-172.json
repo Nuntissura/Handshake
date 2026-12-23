@@ -48024,5 +48024,28 @@
     "verified_by": "host lead: hash, tree, and the difference to v2 holds exactly the four ordered changes",
     "stack_with_83_and_79": "6d0d0796bb6d66ccee0ba0492a70cfb5c1e7ede1",
     "reviewer": "af19d44964f4edc04, on the difference"
+  },
+  "host_lead_20261223_patch_84_received": {
+    "recorded_at_utc": "2026-12-23T04:02:19.947121+00:00",
+    "refines": "host_lead_20261223_control_character_hash",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/84-control-character-hashes.patch",
+    "sha256": "c0ece1b2b8115ce9987fcff7a64bcb2a2077094fdad4409b11d4d2c375e2025b",
+    "base": "80770c735967a115e08b874dace817dbaf377077",
+    "tree": "fc485193eb1bdbfa3206885221650337cf954dd5",
+    "verified_by": "host lead, hash and tree",
+    "review_so_far": "a7712e22ec5e7484e gave GO on an earlier file f0db93c3, on condition of probe 10. The final file is c0ece1b2, so the reviewer names the difference and confirms this hash.",
+    "probe_10": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-control-characters/main-10.rs",
+      "sha256": "cf5a55f8e222e52f96fb1af1605eaf02d1bc138e52136545885ed3c28b4cb661",
+      "expected": "SAME 261 DIFFERENT 0",
+      "second_reader": "a668e1b86ce6575e9",
+      "state": "not released"
+    },
+    "limits": [
+      "no test sends a control character through the launch admission itself",
+      "an integer above the signed 64-bit range reaches the engine as a decimal; its hash cannot match, as today"
+    ],
+    "open_condition": "one more place of the same kind: model_registry.rs fingerprint (line 2100) against schema.surql, with free text in the request; joins the open condition on canonical_json.rs, not in 84"
   }
 }
