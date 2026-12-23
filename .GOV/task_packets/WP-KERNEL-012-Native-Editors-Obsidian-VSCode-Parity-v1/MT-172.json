@@ -62698,5 +62698,28 @@
     "fact": "the old PostgreSQL test file was deleted by abff11c7f (2026-10-11), not by eaeaace1; eaeaace1 (2026-10-15) added the new file without this test",
     "neighbour": "authenticated_routing_diagnostics_preserve_lifecycle_receipts_and_reject_corrupt_outbox carries the same check on failure_reason, which by reading cannot be met; not changed, listed",
     "test_list_10": "a37e1919321a7c901 in place of af7b957f013b5deab"
+  },
+  "operator_decision_20261223_own_earlier_chats": {
+    "recorded_at_utc": "2026-12-23T12:49:31.502324+00:00",
+    "question_verbatim": "May Handshake let you read your own earlier chats in the same workspace after you sign in again?",
+    "told_with_the_question": "It works like the one you made about cut-off jobs: reading only, only for you, and only in the same workspace. Nothing old would be continued, and no old permission would be used again.",
+    "operator_answer_verbatim": "I recommend yes. The rule could then go into the database changes I'm already planning, and MT-212 would only need to add the screen. * approved",
+    "effect": "YES: the same person may read the own earlier chats of the same workspace after a new sign-in",
+    "limits": [
+      "reading only",
+      "same account, principal, access space and workspace, and the rights of today",
+      "no continuation of an old chat or run",
+      "no consent, lease, claim or approval of the earlier login is used",
+      "no access of another person"
+    ],
+    "does_not_cover": [
+      "lists of completed runs that are no chats",
+      "changing or deleting an earlier chat"
+    ],
+    "allows": [
+      "a change of WP012-P2-AUTH-R2-010 for exactly this, through R2-013 or a unit beside it, with this decision as its source"
+    ],
+    "answers": "host_lead_20261223_stored_answer_not_found_again and question Q7 on old chats after a new login",
+    "work": "design by aae5c5a0251ecda21 after patch 257, second schema round; the screen in the app belongs to MT-212"
   }
 }
