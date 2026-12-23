@@ -47289,5 +47289,31 @@
     ],
     "consequence": "77 stays in the strict form. The parameter names of 77 and 78 must be bound nowhere else.",
     "limit": "in-memory engine with stand-ins; not a product test"
+  },
+  "host_lead_20261223_patch_64_received": {
+    "recorded_at_utc": "2026-12-23T03:33:40.866942+00:00",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/64-manual-names-and-paths-that-exist.patch",
+    "sha256": "19823a24767ff2d51b15117b1b504ae46abb803a194b1e09a285f0f9a25ec6a9",
+    "base": "a3f74f0494be22c3f125145ae09c99eb5e5bab7a, then 77, 59c, 73b",
+    "tree": "1e4fa8296a1974ecc856ed045be7f449026b3ec6",
+    "verified_by": "host lead, hash and trees",
+    "manual_version": "2.0.48",
+    "reviewer": "a7712e22ec5e7484e",
+    "limits_named_by_author": [
+      "the row on restart and display-name change is proven for the restart only",
+      "the row on a selection during an integrity fault points to a contract test"
+    ],
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_mapping_part_1_v2": {
+    "recorded_at_utc": "2026-12-23T03:33:40.866942+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/mapping-part-1-v2.tsv",
+    "sha256": "766fb7fc439be533d6a154bdb7b137d2ec3c83b8bcd342494c57caf4b592e1ef",
+    "to_do": "rows 88, 89 and 91 need a second reader; rows 17, 54, 57 and 87 change with 59c and 76"
+  },
+  "host_lead_20261223_61c_part_2_moved": {
+    "recorded_at_utc": "2026-12-23T03:33:40.866942+00:00",
+    "decision": "61c part 2, mapping rows 11, 16, 20, 24 and 27, moves from af7b957f013b5deab to aae5c5a0251ecda21, so that 78a and 78b are not held up"
   }
 }
