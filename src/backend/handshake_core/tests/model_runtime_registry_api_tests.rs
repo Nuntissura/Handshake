@@ -1298,7 +1298,9 @@ async fn unowned_rows_with_missing_foreign_or_tampered_receipts_remain_unavailab
         ])
         .await
         .expect("persist receipt-corruption predecessors");
-    fixture
+
+    // The database itself refuses two damages: a linked receipt that is deleted, and a link to nothing.
+    let error = fixture
         .ledger_store
         .test_delete_inspection_receipt(
             &fixture.process_scope,
@@ -1306,7 +1308,37 @@ async fn unowned_rows_with_missing_foreign_or_tampered_receipts_remain_unavailab
             LedgerEventKind::Start,
         )
         .await
-        .expect("remove exact receipt");
+        .expect_err("a linked receipt cannot be deleted")
+        .to_string();
+    assert!(
+        error.contains("ON DELETE REJECT")
+            && error.contains(&format!("process-lifecycle-{missing_id}-start")),
+        "{error}"
+    );
+    let error = fixture
+        .ledger_store
+        .test_set_inspection_event_link(
+            &fixture.process_scope,
+            tampered_id.as_uuid(),
+            Some(RecordId::new("kernel_event_ledger", "absent-process-receipt")),
+        )
+        .await
+        .expect_err("a link needs an existing receipt")
+        .to_string();
+    assert!(
+        error.contains("`event_ledger_event_id`")
+            && error.contains("absent-process-receipt")
+            && error.contains("field must conform to")
+            && error.contains("record::exists($value)"),
+        "{error}"
+    );
+
+    // The damages that can exist: no link, a receipt in a foreign scope, the receipt of another process.
+    fixture
+        .ledger_store
+        .test_set_inspection_event_link(&fixture.process_scope, missing_id.as_uuid(), None)
+        .await
+        .expect("remove the receipt link");
     let foreign_scope = process_scope(&exact_scope("WS-FOREIGN-RECEIPT"));
     fixture
         .ledger_store
@@ -1318,15 +1350,13 @@ async fn unowned_rows_with_missing_foreign_or_tampered_receipts_remain_unavailab
         )
         .await
         .expect("move receipt to a foreign exact scope");
+    let other_receipt = format!("process-lifecycle-{}-start", fixture.models.target_id);
     fixture
         .ledger_store
         .test_set_inspection_event_link(
             &fixture.process_scope,
             tampered_id.as_uuid(),
-            Some(RecordId::new(
-                "kernel_event_ledger",
-                "tampered-process-receipt-link",
-            )),
+            Some(RecordId::new("kernel_event_ledger", other_receipt.as_str())),
         )
         .await
         .expect("tamper lifecycle receipt link");
@@ -1351,7 +1381,7 @@ async fn unowned_rows_with_missing_foreign_or_tampered_receipts_remain_unavailab
         assert_eq!(code, MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE);
         assert!(!detail.contains(&process_id.to_string()));
         assert!(!detail.contains(&hex::encode(artifact_sha)));
-        assert!(!detail.contains("tampered-process-receipt-link"));
+        assert!(!detail.contains(&other_receipt));
     }
     server.abort();
     let _ = server.await;
