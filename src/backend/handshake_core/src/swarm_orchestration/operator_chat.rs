@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::flight_recorder::events_agent_activity::agent_activity_event;
-use crate::flight_recorder::{FlightRecorder, RecorderError};
+use crate::flight_recorder::{FlightRecorder, FlightRecorderEvent, RecorderError};
 use crate::model_runtime::catalog::ModelCatalog;
 use crate::model_runtime::cloud::{
     parse_agent_activity_line, AgentActivity, AgentActivityKind, CliKind, CliOutputFormat,
@@ -1813,6 +1813,7 @@ impl ModelLaneCaptureRecorder {
             activity,
             self.redactor.as_ref(),
         );
+        let event = event_of_the_signed_in_request(event);
         let plan = plan_from_activity(activity);
         let message = build_captured_message(run, lane, &plan, ordered_index, "model")?;
         let binding = build_message_payload_binding(&message, plan.payload)?;
@@ -1896,6 +1897,7 @@ impl ModelLaneCaptureRecorder {
             &activity,
             self.redactor.as_ref(),
         );
+        let event = event_of_the_signed_in_request(event);
         let message = build_captured_message(operator_run, operator_lane, &plan, 0, "operator")?;
         let binding = build_message_payload_binding(&message, plan.payload)?;
         let record = self
@@ -1905,6 +1907,13 @@ impl ModelLaneCaptureRecorder {
         self.recorder.record_event(event).await?;
         Ok(record)
     }
+}
+
+/// Names the workspace of the signed-in request that records `event`: the recorder stores an owner only
+/// for an event of that workspace. Without a signed-in request the event stays without an owner.
+fn event_of_the_signed_in_request(event: FlightRecorderEvent) -> FlightRecorderEvent {
+    let caller = crate::storage::surreal::current_record_user_scope();
+    event.with_wsids(caller.and_then(|scope| scope.workspace_id).into_iter().collect())
 }
 
 fn model_id_for_operator_prompt_event(
@@ -4767,6 +4776,62 @@ mod tests {
             "an unattributed approval must not present itself as an operator approval"
         );
         assert!(OPERATOR_CHAT_UNATTRIBUTED_APPROVAL_REF.starts_with("unattributed://"));
+    }
+
+    /// The chat's activity events belong to the login whose request records them: its session finds
+    /// them in its own workspace, another session does not.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn activity_events_belong_to_the_login_that_records_them() {
+        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+        use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+
+        const WORKSPACE: &str = "ws-chat-owner";
+        let recorder = DuckDbFlightRecorder::new_in_memory(7).expect("recorder");
+        let activity_event = || {
+            event_of_the_signed_in_request(agent_activity_event(
+                ModelId::new_v7(),
+                Uuid::now_v7(),
+                0,
+                Some("model-session"),
+                OPERATOR_CHAT_CLI_ADAPTER,
+                &AgentActivity::Text { text: "a line".to_owned() },
+                &PatternRedactor,
+            ))
+        };
+        let owned_by = |session: &str| {
+            DuckDbFlightRecorder::events_of_sessions(
+                &recorder.connection(),
+                EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
+                &[session.to_owned()],
+            )
+            .expect("read the events of a session")
+        };
+
+        let unsigned = activity_event();
+        assert!(unsigned.wsids.is_empty(), "no signed-in request, no workspace");
+        recorder.record_event(unsigned).await.expect("record without a login");
+
+        let session = Uuid::now_v7().to_string();
+        let caller = RecordUserScope {
+            grant_id: None,
+            workspace_id: Some(WORKSPACE.to_owned()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session.clone(),
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Create,
+        };
+        let own = crate::storage::surreal::with_current_record_user_scope(caller, async {
+            let event = activity_event();
+            let event_id = event.event_id;
+            recorder.record_event(event).await.expect("record under the login");
+            event_id
+        })
+        .await;
+        assert_eq!(owned_by(&session), [own]);
+        assert!(owned_by(&Uuid::now_v7().to_string()).is_empty());
     }
 
     #[test]

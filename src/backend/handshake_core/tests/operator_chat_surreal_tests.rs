@@ -808,6 +808,20 @@ async fn operator_chat_surreal_launch_capture_scope_restart_and_eventledger() {
         2,
         "operator prompt plus model output"
     );
+    // Both activity events name the workspace of the login that launched, which gives them their owner.
+    let activity_workspaces = harness
+        .recorder
+        .events
+        .lock()
+        .expect("recorder lock")
+        .iter()
+        .filter(|event| event.payload["type"] == json!("agent_activity"))
+        .map(|event| event.wsids.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        activity_workspaces,
+        vec![vec![fixture.identity.workspace_id.clone()]; 2]
+    );
     for record in replay
         .messages
         .iter()
