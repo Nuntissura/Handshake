@@ -50504,5 +50504,48 @@
     "open_point": "whether a junction as bound folder or as parent is refused; the two reviewers differ, the author of 112 settles it with a test",
     "change_7_of_edit_scripts": "GO; it can cost a build, it cannot hide a missing or skipped test. input.json must not change after the diagnosis build, because the guard compares with the head that is named there.",
     "unverified": "whether a change in a file of test modules makes Cargo build the library again"
+  },
+  "host_lead_20261223_patch_121_received": {
+    "recorded_at_utc": "2026-12-23T05:26:51.620428+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/121-checkpoint-order-and-failed-recovery.patch",
+    "sha256": "9b71c0711f139436dec85e3dbea95cec6b153f65402f41b8e8175264af292e00",
+    "author": "abdb3223ddf00424f",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "tree_of_the_whole_stack": "dcb65c958a317c4b4f88c2f80e1a95aba25f1151"
+  },
+  "host_lead_20261223_reviews_of_115a": {
+    "recorded_at_utc": "2026-12-23T05:26:51.620428+00:00",
+    "verdict": "GO af19d44964f4edc04 and a2539380c15b9591e by reading; complete for the list and the navigation log. No new answer or log line shows a foreign workspace.",
+    "creation": "af19d44964f4edc04 holds that faults inside the creation worker must be repaired too. The decision of host_lead_20261223_decisions_115 stays: the only place is storage/surreal/workspaces.rs, which the source map gives to MT-173, and the branch before 34fb6f34 answered the same. Limit with owner MT-173, with its proposal to classify by phase and error there. Effect for the user: the native app ends the login after such a fault.",
+    "into_115b": [
+      "a retryable storage error at sign-in counts as a refusal",
+      "a login that ends between check and list gives 500 instead of 403",
+      "an empty workspace name gives 403; 400 after the login check is right"
+    ],
+    "limits": [
+      "a store fault during the login check itself stays 403",
+      "a store fault during the check of one workspace drops it from the list without a word"
+    ]
+  },
+  "host_lead_20261223_schema_entry_for_120": {
+    "recorded_at_utc": "2026-12-23T05:26:51.620428+00:00",
+    "decision": "schema_revision171.rs gets one more recorded entry for fn::wp012_model_lane_application_evidence, one pair of new and old text. Without it an upgraded store would keep the old function. The restore script must stay EQUAL. The function joins the expected changes of the pin record.",
+    "several_snapshots_at_one_base": "refused as ambiguous, as today"
+  },
+  "host_lead_20261223_missing_tests_of_98efa4d0": {
+    "recorded_at_utc": "2026-12-23T05:26:51.620428+00:00",
+    "reader": "a2539380c15b9591e",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-consent-tests.tsv",
+    "sha256": "e84fed97beca0a44f5ed559d2bf9b1e1f7bc9d6cc18795d4244f1409bac3720a",
+    "rows": "46: 2 kept, 23 covered elsewhere, 2 covered in part, 9 lost in part, 2 lost, 8 were never tests",
+    "corrected": "seven missing consent tests were reported before; eight of the nine names never had a body",
+    "patch_125": "tests only, by the reader a2539380c15b9591e, in test files that MT-172 may change: the two lost cancel cases first, then the parts that are lost or covered in part",
+    "not_in_125": [
+      "the refusals of the public Yjs push, recorded for WP-1 MT-009",
+      "the completion of the validator policy, which waits for the answer of the Operator on the validator approval"
+    ]
   }
 }
