@@ -1550,9 +1550,9 @@ mod client_safety_tests {
 
     #[test]
     fn model_list_keeps_models_without_a_profile_and_notes_what_it_leaves_out() {
-        use crate::model_runtime::registry::{BaseModelTag, OperatorId, RuntimeBinding};
+        use crate::model_runtime::registry::{OperatorId, RuntimeBinding};
         use crate::model_runtime::{
-            EngineProfileDefinitionV1, EngineProfileError, EngineProfileRegistryV1,
+            BaseModelTag, EngineProfileDefinitionV1, EngineProfileError, EngineProfileRegistryV1,
             EngineProfileSnapshotV1, ModelCapabilities, ModelId, ModelRegistration, ModelRegistry,
             ProviderKind,
         };
