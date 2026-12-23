@@ -5622,6 +5622,90 @@ mod tests {
         assert_eq!(builder.build_count(), 1);
     }
 
+    /// Force the cloud lane for a local session that no longer exists: the receipt guards are then
+    /// reached before any session start.
+    async fn force_cloud_without_a_live_local_session(
+        state: &SwarmRuntimeState,
+        cloud_assistance_receipt: Option<CloudAssistanceReceiptContextIpc>,
+    ) -> SwarmChatGenerateWithCloudEscalationResponseIpc {
+        let mut cloud = cloud_request("gpt-4o");
+        cloud.byok_cloud_provider = Some(ByokCloudProviderIpc::OpenAi);
+        chat_generate_with_cloud_escalation_inner(
+            SwarmChatGenerateWithCloudEscalationRequestIpc {
+                local_instance_id: ModelInstanceId::new(ModelId::new_v7(), 0).to_string(),
+                prompt: "force the cloud lane".to_string(),
+                cloud,
+                task_class: Some(SwarmEscalationTaskClassIpc::ForceCloud),
+                local_confidence_basis_points: None,
+                min_local_confidence_basis_points: None,
+                validation_labels: Vec::new(),
+                cloud_assistance_receipt,
+            },
+            state,
+        )
+        .await
+        .expect("command result")
+    }
+
+    /// Asserts the exact refusal, so that a refused session start cannot take its place.
+    fn assert_refused_before_the_cloud_start(
+        response: &SwarmChatGenerateWithCloudEscalationResponseIpc,
+        refusal: &str,
+    ) {
+        assert_eq!(response.cloud_error.as_deref(), Some(refusal));
+        assert!(response.escalated);
+        assert_eq!(response.selected, None);
+        assert!(response.cloud.is_none());
+        assert!(response.cloud_instance.is_none());
+        assert!(response.cloud_assistance_receipt.is_none());
+        assert!(response.distillation_trace.is_none());
+    }
+
+    #[tokio::test]
+    async fn forced_cloud_without_receipt_context_is_refused_by_the_receipt_guard() {
+        const REFUSAL: &str = "cloud assistance receipt context is required for cloud output";
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let terminal = test_terminal_runtime();
+        let builder = Arc::new(StaticCloudBuilder::openai("cloud-output-without-context"));
+        let (state, receipt_recorder) =
+            state_with_static_openai_cloud_and_recorder(builder.clone(), tmp.path());
+        let state = state.with_terminal_capture(terminal.clone());
+
+        let response = force_cloud_without_a_live_local_session(&state, None).await;
+
+        assert_refused_before_the_cloud_start(&response, REFUSAL);
+        assert!(receipt_recorder.fallback_requests().is_empty());
+        assert!(receipt_recorder.recorded().is_empty());
+        assert_eq!(builder.build_count(), 0);
+        assert!(
+            terminal.list_sessions().is_empty(),
+            "a refused escalation must not open a terminal capture"
+        );
+
+        // The same request with a receipt context passes the guard: its fallback basis is recorded.
+        // Whether the session start behind it is allowed is not asserted here.
+        let context = cloud_receipt_context("forced-with-context");
+        let response = force_cloud_without_a_live_local_session(&state, Some(context)).await;
+        assert_ne!(response.cloud_error.as_deref(), Some(REFUSAL));
+        assert_eq!(receipt_recorder.fallback_requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn forced_cloud_without_receipt_recorder_is_refused_by_the_receipt_guard() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let builder = Arc::new(StaticCloudBuilder::openai("cloud-output-without-recorder"));
+        let state = state_with_static_openai_cloud_without_recorder(builder.clone(), tmp.path());
+
+        let context = cloud_receipt_context("forced-without-recorder");
+        let response = force_cloud_without_a_live_local_session(&state, Some(context)).await;
+
+        assert_refused_before_the_cloud_start(
+            &response,
+            "cloud assistance receipt recorder is not configured",
+        );
+        assert_eq!(builder.build_count(), 0);
+    }
+
     #[tokio::test]
     async fn generic_chat_rejects_cloud_sessions_without_receipt_gate() {
         let tmp = tempfile::tempdir().expect("tempdir");
