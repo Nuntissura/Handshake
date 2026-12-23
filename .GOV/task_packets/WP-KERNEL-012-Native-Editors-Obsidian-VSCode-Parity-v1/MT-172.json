@@ -66446,5 +66446,29 @@
       "src/frontend/handshake_native_composition_tests/tests/test_operator_chat_mounted_cancel.rs": "ui-2-c1: this test holds a changed text",
       "src/frontend/handshake_native/tests/native_gui_support/test_picture.rs": "ui-5-pictures: new test helper"
     }
+  },
+  "host_lead_20261223_finish_line_locked": {
+    "recorded_at_utc": "2026-12-23T16:10:32.944557+00:00",
+    "operator_verbatim": [
+      "i want this to be finished an validated pass ASAP without dropping the original requirements and without you adding milions of tests for no good reason",
+      "you keep moving the goalpost so this can never pass you are the problem,"
+    ],
+    "passes_when": [
+      "AC1 and AC2 with the contract's compile command on the final head",
+      "the 41 picotasks, by the tests of draft-15",
+      "B1 to B7 of the verdict of 2026-12-13 closed",
+      "the parts the Operator ordered: crash watcher, clean-up after a crash, separate validator, consent repair, slow search repair, own earlier chats and cut-off runs, clear screens",
+      "an independent PASS"
+    ],
+    "locked": "the host lead adds nothing to this list, neither requirements, tests, patches nor reviews; the 87 patches of release 21, the pins and patch 67 are the last product changes before the round",
+    "a_failure_in_the_round": "only a failed test, or a failed compile or build, is repaired; the repair reruns only the affected tests (CX-VERIFY-005)",
+    "any_other_finding": "one line with its owner; it does not block MT-172",
+    "n12_and_101_e0": "GO a7712e22ec5e7484e, code, read in b65df4971e4920d573944f1e912012d3e9a00b3e",
+    "cut": {
+      "native_check_3": "dropped",
+      "simulate_py": "dropped",
+      "quiet_disk_wait": "only before timing-sensitive steps and the first step of a stage"
+    },
+    "changes_only_by": "the Operator"
   }
 }
