@@ -53527,5 +53527,37 @@
     ],
     "estimate_hours": "30, between 15 and 56, without waiting",
     "rule": "180 s is a reporting threshold, the runner ends no test"
+  },
+  "host_lead_20261223_early_diagnosis_exchange": {
+    "recorded_at_utc": "2026-12-23T07:08:43.910834+00:00",
+    "proposed_by": "a668e1b86ce6575e9",
+    "state": "decided for the preparation, build and run are NOT released",
+    "in": [
+      "140h-v2 a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them",
+      "140c-v2 a_new_login_starts_with_the_model_that_the_same_person_chose_last",
+      "diagnostics_projection_rejects_tampered_projection_event_link",
+      "mt172_the_stop_of_the_owner_ends_a_claimed_row_with_its_own_code",
+      "an_undelivered_event_of_an_earlier_login_is_delivered_once_after_a_new_login",
+      "library test program with one case each of 140a, 140b-v2, 141b, 142"
+    ],
+    "out": [
+      "registry-select",
+      "registry-restart",
+      "consent",
+      "cloud-end-two-runs",
+      "cloud-end-generation-one",
+      "routing-coloured-cancel",
+      "storage-shutdown-type",
+      "cloud-end-no-answer",
+      "chat-profile-failure",
+      "routing-cloud-review",
+      "lane-receipt-bodies"
+    ],
+    "rule": "every case that goes out stays in the final plan",
+    "hours": 13.93,
+    "growth_allowed_gb": 25,
+    "use_on_c_gb": 180.7,
+    "limit_on_c_gb": 218.5,
+    "mounts": "mounts-3 and mounts-4 may be added in app-clone for the next check; for the final head they become reviewed commits"
   }
 }
