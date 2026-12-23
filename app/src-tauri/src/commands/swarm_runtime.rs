@@ -1978,6 +1978,20 @@ pub struct SwarmChatResponseIpc {
 // Tauri commands (thin; delegate to the managed coordinator + side-table)
 // ---------------------------------------------------------------------------
 
+/// The text of every refused session start of this app.
+pub(super) const MODEL_START_UNAVAILABLE: &str =
+    "MODEL_START_UNAVAILABLE: this desktop app cannot start model sessions any more. \
+     Session starts move to the native Handshake app; this kind of start may not be available there yet.";
+
+/// The coordinator refuses every start without the model lane store of a signed-in account.
+/// Say so before anything is created for the start.
+pub(super) fn model_start_refusal(coordinator: &SwarmCoordinator) -> Option<&'static str> {
+    coordinator
+        .model_lane_store()
+        .is_none()
+        .then_some(MODEL_START_UNAVAILABLE)
+}
+
 #[derive(Debug)]
 enum SpawnCommandError {
     Validation(String),
@@ -2058,6 +2072,9 @@ async fn spawn_session_inner(
     request: SwarmSpawnRequestIpc,
     state: &SwarmRuntimeState,
 ) -> Result<SwarmInstanceIdIpc, SpawnCommandError> {
+    if let Some(refusal) = model_start_refusal(&state.coordinator()) {
+        return Err(SpawnCommandError::Validation(refusal.to_string()));
+    }
     let WarmRestoreHydration {
         request,
         auto_attached,
@@ -2998,6 +3015,21 @@ async fn spawn_generate_cloud_escalation(
             distillation_trace: None,
         });
     };
+    // The fallback basis is a receipt for a cloud start: none is written for a start that is refused.
+    if let Some(refusal) = model_start_refusal(&state.coordinator()) {
+        return Ok(SwarmChatGenerateWithCloudEscalationResponseIpc {
+            selected: None,
+            escalated: true,
+            escalation_reason: Some(escalation_reason),
+            local_error: None,
+            local: local_trace.as_ref().map(|trace| trace.response.clone()),
+            cloud_instance: None,
+            cloud: None,
+            cloud_assistance_receipt: None,
+            cloud_error: Some(refusal.to_string()),
+            distillation_trace: None,
+        });
+    }
     let prompt_sha256 = sha256_hex(prompt.as_bytes());
     let fallback_basis = recorder
         .record_cloud_fallback_basis(CloudFallbackBasisRuntimeRequest {
@@ -4578,6 +4610,20 @@ mod tests {
         assert!(state.live_tracked_sessions().is_empty());
     }
 
+    #[tokio::test]
+    async fn a_manual_start_is_refused_before_anything_is_created() {
+        let state = SwarmRuntimeState::production(std::path::Path::new(""));
+        let request = local_request("D:/__handshake_no_such_swarm_app_model__/model.safetensors");
+
+        let error = spawn_session_inner(request, &state)
+            .await
+            .expect_err("this app cannot start a model session");
+
+        assert_eq!(error.to_string(), MODEL_START_UNAVAILABLE);
+        assert_eq!(state.coordinator().live_session_count(), 0);
+        assert!(state.live_tracked_sessions().is_empty());
+    }
+
     /// `resolve_runtime` on an instance that was never spawned returns None
     /// (the chat command then surfaces a typed "no longer live" error).
     #[tokio::test]
@@ -5860,12 +5906,12 @@ mod tests {
             "a refused escalation must not open a terminal capture"
         );
 
-        // The same request with a receipt context passes the guard: its fallback basis is recorded.
-        // Whether the session start behind it is allowed is not asserted here.
+        // The same request with a receipt context passes the guard. This app then refuses the start
+        // itself, before a fallback basis is recorded.
         let context = cloud_receipt_context("forced-with-context");
         let response = force_cloud_without_a_live_local_session(&state, Some(context)).await;
-        assert_ne!(response.cloud_error.as_deref(), Some(REFUSAL));
-        assert_eq!(receipt_recorder.fallback_requests().len(), 1);
+        assert_refused_before_the_cloud_start(&response, MODEL_START_UNAVAILABLE);
+        assert!(receipt_recorder.fallback_requests().is_empty());
     }
 
     #[tokio::test]

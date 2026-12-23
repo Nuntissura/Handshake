@@ -117,6 +117,16 @@ impl FireContext {
                     swarm_id,
                     *time_box,
                 );
+                if let Some(refusal) = super::swarm_runtime::model_start_refusal(&self.coordinator)
+                {
+                    self.emit_note(
+                        trace_id,
+                        &fire.schedule_id,
+                        swarm_id,
+                        &format!("spinup_refused: {refusal}"),
+                    );
+                    return;
+                }
                 let template = self
                     .templates
                     .lock()
@@ -1193,22 +1203,23 @@ mod tests {
         }
     }
 
-    /// THE END-TO-END PROOF: a registered SpinUp schedule fires the callback,
-    /// which builds a SpawnRequest from the stored template + the fire's
-    /// time_box + swarm_id and calls the (test) coordinator's spawn_session. We
-    /// assert the captured SpawnRequest carries exactly the template's artifact
-    /// path + sha + binding, the fire's time_box, the swarm grouping, and the
-    /// worktree. Uses a 1-second cron so the live tokio-cron scheduler fires.
+    /// A registered SpinUp schedule fires on the live scheduler (1-second cron). This app cannot
+    /// start a session, so the recorder holds the fire and its refusal under one trace id, and the
+    /// factory is not called. The request that the template describes is checked beside it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn registered_spinup_fires_and_spawns_via_coordinator_with_template_and_time_box() {
-        let (coordinator, captured, create_calls) = test_coordinator();
+    async fn registered_spinup_fires_and_its_refusal_is_recorded() {
+        let (coordinator, _captured, create_calls) = test_coordinator();
         let tmp = tempfile::tempdir().expect("tempdir");
         let store = SwarmScheduleStore::new(tmp.path());
+        let recorder: Arc<dyn FlightRecorder> = Arc::new(
+            handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+                .expect("recorder"),
+        );
 
         let state = SwarmSchedulerState::new(
             coordinator,
             store,
-            None, // no recorder -> FR notes go to stderr; not asserted here
+            Some(recorder.clone()),
             tokio::runtime::Handle::current(),
         )
         .await
@@ -1232,19 +1243,42 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("add: {e}"));
 
-        // Wait up to ~3.5s for at least one cron fire to reach the coordinator.
+        // Wait up to ~3.5s until one fire and its refusal are both stored.
+        let refused = format!(
+            "spinup_refused: {}",
+            super::super::swarm_runtime::MODEL_START_UNAVAILABLE
+        );
+        let mut recorded = false;
         let mut waited = 0u64;
-        while create_calls.load(Ordering::SeqCst) == 0 && waited < 3500 {
+        while !recorded && waited < 3500 {
             tokio::time::sleep(Duration::from_millis(100)).await;
             waited += 100;
+            let events = recorder
+                .list_events(Default::default())
+                .await
+                .expect("list events");
+            recorded = events
+                .iter()
+                .filter(|event| event.payload["note"] == refused.as_str())
+                .any(|note| {
+                    note.payload["schedule_id"] == "every-sec-spinup"
+                        && note.payload["swarm_id"] == "nightly-research"
+                        && events.iter().any(|fire| {
+                            fire.trace_id == note.trace_id
+                                && fire.payload["fr_event_id"]
+                                    == SwarmFrEventId::ScheduledSpinupFired.as_str()
+                        })
+                });
         }
-        assert!(
-            create_calls.load(Ordering::SeqCst) >= 1,
-            "the SpinUp schedule must fire and reach the coordinator's factory within 3.5s"
-        );
+        assert!(recorded, "the fire and its refusal must be recorded");
+        assert_eq!(create_calls.load(Ordering::SeqCst), 0);
 
-        let reqs = captured.lock().expect("captured poisoned").clone();
-        let first = reqs.first().expect("at least one captured spawn request");
+        let first = build_spawn_request(
+            &local_template(),
+            "nightly-research",
+            Some(Duration::from_secs(90)),
+        )
+        .expect("valid template");
         // Template fields carried through verbatim.
         assert_eq!(
             first.model_artifact_path(),
