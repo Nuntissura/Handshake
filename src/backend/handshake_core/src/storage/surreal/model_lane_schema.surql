@@ -4916,7 +4916,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_receipt($row: object, $write: bool
             $row.event_id = $wp012_promotion_original.current_consumption_event_id
                 AND $row.payload.event_payload_json = $wp012_promotion_original.current_consumption_body_json
                 AND $row.aggregate_id = $wp012_promotion_original.operation_id
-                AND $row.session_run_id = $decoded.run.run_id
+                AND $row.session_run_id = $decoded.run.run_id AND $row.kernel_task_run_id = $decoded.run.run_id
+                AND $decoded.run.run_id = $wp012_promotion_original.run_id
         } ELSE { $row.aggregate_type = 'promotion_decision'
             AND $decoded.promotion_consumption_event_id = $wp012_promotion_original.current_consumption_event_id
             AND $decoded.promotion_consumption_operation_id = $wp012_promotion_original.operation_id };

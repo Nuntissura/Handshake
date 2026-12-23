@@ -15180,9 +15180,13 @@ mod promotion_source_access_tests {
             ("another event", "{ id: type::record('kernel_event_ledger', 'other'), event_id: 'other',
                 idempotency_key: 'other' }"),
             ("another stream", "{ session_run_id: 'other' }"),
+            ("another run", "{ kernel_task_run_id: 'other', payload: { record_kind: 'role_evidence_consumption',
+                run_id: 'other', event_stream_version: 1, event_payload_json: $body } }"),
         ] {
             assert_eq!(consumption_verdict(&storage, "$frame", change).await, Some(false), "{case}");
         }
+        assert_eq!(consumption_verdict(&storage, "object::extend($frame, { run_id: 'other' })",
+            "{ event_sequence: 1 }").await, Some(false), "the decision belongs to another run");
     }
 
     async fn on_isolated_store<F>(body: impl FnOnce(SurrealStorage) -> F)
