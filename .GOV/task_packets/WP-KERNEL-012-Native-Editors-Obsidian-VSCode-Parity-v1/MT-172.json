@@ -57313,5 +57313,71 @@
     "recorded_at_utc": "2026-12-23T08:33:21.092084+00:00",
     "question": "does a search that had found a note or a view end as internally inconsistent when it is repeated in the same login after the note was deleted; a deleted note is an ordinary user action",
     "to": "ad1ca30f2ac10807d, reading only, before 197c"
+  },
+  "host_lead_20261223_reviews_ninety_fourth_round": {
+    "recorded_at_utc": "2026-12-23T08:34:04.983785+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": "GO for 197a-v3, 199-v2, 191b, 206 and 203",
+    "a2539380c15b9591e": "ACCEPT for 203",
+    "both_reviewers_have_accepted": [
+      "197a-v3 with its entry",
+      "199-v2",
+      "191b",
+      "206",
+      "203"
+    ],
+    "limits_203": [
+      "a repeat after the document right was withdrawn returns the stored approval instead of a conflict, no test",
+      "a denial for a missing artifact stays the answer under its key, the caller needs a new key and decision id",
+      "diagnostic_payload, span ids and owner_session are not compared, neither before nor now",
+      "the wording of the header, what the caller sent, is too broad"
+    ],
+    "to_run": [
+      "the five tampered rows of 199-v2 are hidden and not seen",
+      "the refused request of 203 leaves no role consumption, only through the rollback"
+    ]
+  },
+  "host_lead_20261223_decision_207_app_path": {
+    "recorded_at_utc": "2026-12-23T08:34:04.983785+00:00",
+    "facts": "no mounted product request reaches the durable warm VM registry today; the old desktop app starts warm VMs without a user, on a registry in memory, without the code that 207 changes; by reading of ac958711ea80ac78b",
+    "decision": "option A: 207 as designed for the durable registry; the app path is a named limit and belongs to the open question about the old desktop app; the choice Warm VM is not switched off",
+    "corrects": "the statement to the Operator that such starts fail today while signed in: the fault is real but no shipped request reaches it"
+  },
+  "host_lead_20261223_lost_database_rules_second_reading": {
+    "recorded_at_utc": "2026-12-23T08:34:04.983785+00:00",
+    "by": "a2539380c15b9591e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-rules-second-reading.tsv",
+    "sha256": "773a3b96eab5ce1e8f45c36c93ed577065d277e84a6e6b5e40dfc1196f6d16ed",
+    "result": "no new loss; row 11 is narrower: one active lease per scope holds per login only, no product caller today; 32 rows have the right status with wrong evidence",
+    "not_covered": [
+      "1203 rules of the 202 counted tables were not compared one by one",
+      "their table permissions"
+    ],
+    "open": "267 rows are NO_LOSS, 256 were reported; af19d44964f4edc04 explains the 11"
+  },
+  "host_lead_20261223_patch_210": {
+    "recorded_at_utc": "2026-12-23T08:34:04.983785+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "b604709610e40d47074af2593b361bf1d9d843720e3a98162019fdc67a974031",
+    "tree_on_203": "34b1bf3d4d5c445b9a21b16c817312115c39fc45",
+    "what": "tests for the rules of 13 gone tests, five files, all in both path lists",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "a6addd25ecae27ab8"
+    ],
+    "limit": "no product code calls require_approved, the tests protect the stored gate only",
+    "sample_of_part_2": "15 rows, seed 20261223: rows 257 and 275 are weaker and not equal, both MT-175; row 245 is a deliberate reversal"
+  },
+  "host_lead_20261223_chat_after_a_new_login": {
+    "recorded_at_utc": "2026-12-23T08:34:04.983785+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/earlier-login-recovery-sheet-v2.md",
+    "sha256": "16423cd49a827566afa858625bc8e4c6ddb37576569dbf3388910db86ed926e7",
+    "facts": [
+      "every send in the native chat starts a new run and the model gets only the new text, the same at 98efa4d0",
+      "old chats are not shown after a new login"
+    ],
+    "judgement": "nothing is lost for sending; reading an old run by its id worked at 98efa4d0 after a restart and is refused now by design 140: EXCEPTION REQUESTED by name, tied to the open question about showing old runs",
+    "manual": "two sentences with 81: each send is a new run without memory of the earlier turns; old chats are not shown after a new login"
   }
 }
