@@ -4484,6 +4484,14 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  the restart pass's descriptor-conflict veto, and it is readable through the \
                  exact-scope ownership inspection API. Close it manually only after confirming \
                  the owning backend process is gone; never rewrite terminal columns from age alone. \
+                 IN-PROCESS SESSION ROWS ARE A DIFFERENT CLASS: they name a `parent_session_id`, have no \
+                 sandbox adapter, and their START marks a local, cloud, GenieX or CLI session that ran \
+                 inside the Handshake runtime itself. Their STOP needs the same two observations of the dead \
+                 owning runtime on this host: the boot pass makes only the first one, and a later periodic \
+                 pass, at least 30s after it, writes the STOP with `stop_reason` `in_process_runtime_ended` \
+                 and no exit code; nothing is killed. A session held for such a row resumes at the next start \
+                 in the same signed-in session, not in the running one. A row without such a mark, complete \
+                 owner or complete five-field ResourceScope stays open. \
                  An open row whose `stop_reason` is outside the reclaim claim vocabulary matches \
                  no claim statement, so it is never killed and stays open for operator inspection; \
                  reconciliation never overwrites such terminal metadata while claiming a \
@@ -4640,8 +4648,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests` \
                    (a valid embedded load emits a pid-less START keyed on the minted UUIDv7, while \
                     invalid/duplicate returned identities receive distinct quarantine START rows; the graceful- \
-                   shutdown sequence flushes the STOP through the background writer; the hard-crash \
-                   orphan-reconcile sweep closes a stale pid-less embedded START; both the primary \
+                   shutdown sequence flushes the STOP through the background writer; after a failed \
+                   unload the pid-less embedded START stays open; both the primary \
                    chat model and optional dedicated embedding model get START/STOP rows; supplied \
                    ledger START failure fails closed instead of leaving an active unledgered client); \
                   `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_client_local_routing_tests` \
