@@ -1,6 +1,44 @@
 mod surreal_test_store_support;
 #[path = "swarm_outbox_surreal_tests.rs"]
 mod swarm_outbox;
+#[path = "user_manual_storage_tests.rs"]
+mod manual_storage;
+#[path = "mt_loop_control_tests.rs"]
+mod mt_loop;
+#[path = "kernel_crdt_snapshot_tests.rs"]
+mod crdt_snapshot;
+#[path = "process_ledger_surreal_tests.rs"]
+mod process_ledger;
+#[path = "loom_search_v2_tests.rs"]
+mod loom_search;
+#[path = "cloud_official_cli_bridge_tests.rs"]
+mod official_cli;
+#[path = "cloud_model_access_manual_coverage_tests.rs"]
+mod cloud_access_manual;
+#[path = "loom_graph_search_filters_tests.rs"]
+mod loom_graph;
+#[path = "process_ledger_writer_tests.rs"]
+mod ledger_writer;
+#[path = "llm_client_local_routing_tests.rs"]
+mod llm_routing;
+#[path = "cloud_byok_access_config_leak_tests.rs"]
+mod byok_leak;
+#[path = "process_runtime_owner_identity_surreal_tests.rs"]
+mod runtime_owner;
+#[path = "embedded_model_surreal_ledger_tests.rs"]
+mod embedded_ledger;
+#[path = "work_profile_provider_ref_tests.rs"]
+mod provider_ref;
+#[path = "user_manual_freshness_fixture_tests.rs"]
+mod manual_freshness;
+#[path = "mixed_model_lane_integration_pg_tests.rs"]
+mod routing_graph;
+#[path = "llm_default_boot_resolution_tests.rs"]
+mod llm_boot;
+#[path = "surreal_storage_lifecycle_tests.rs"]
+mod storage_lifecycle;
+#[path = "kernel_crdt_snapshot_surreal_tests.rs"]
+mod crdt_account;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,

@@ -565,7 +565,12 @@ fn continuous_output_config() -> CliBridgeConfig {
         executable_path: std::env::current_exe().expect("integration-test executable path"),
         args_template: vec![
             "--exact".to_string(),
-            "official_cli_long_running_child_helper".to_string(),
+            // This file can be a module of another test executable: the name of a test has no crate in front.
+            concat!(module_path!(), "::official_cli_long_running_child_helper")
+                .split_once("::")
+                .expect("crate name")
+                .1
+                .to_string(),
             "--ignored".to_string(),
             "--nocapture".to_string(),
             "--test-threads={prompt}".to_string(),

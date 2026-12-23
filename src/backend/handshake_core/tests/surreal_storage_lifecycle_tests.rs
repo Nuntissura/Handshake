@@ -184,7 +184,11 @@ fn from_env_defaults_are_disk_agnostic() {
         let output = child
             .args([
                 "--exact",
-                "from_env_defaults_are_disk_agnostic",
+                // This file can be a module of another test executable: the name of a test has no crate in front.
+                concat!(module_path!(), "::from_env_defaults_are_disk_agnostic")
+                    .split_once("::")
+                    .expect("crate name")
+                    .1,
                 "--test-threads=1",
             ])
             .env_remove(HANDSHAKE_DATA_DIR_ENV)
