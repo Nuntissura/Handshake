@@ -1,0 +1,73 @@
+{
+  "schema_id": "hsk.work_packet_stub_contract@1",
+  "schema_version": "work_packet_stub_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE_STUB",
+  "execution_authority": "NON_EXECUTION_STUB",
+  "wp_id": "WP-KERNEL-020-Touchstone-Local-Checks-And-Evals-v1",
+  "base_wp_id": "WP-KERNEL-020-Touchstone-Local-Checks-And-Evals",
+  "created_at_utc": "2026-12-23T16:24:09Z",
+  "updated_at_utc": "2026-12-23T16:24:09Z",
+  "lifecycle": {
+    "status": "STUB (NOT READY FOR DEV)",
+    "activation_required": true,
+    "parked_by": "Operator, 2026-12-23",
+    "revisit": "later in Handshake Desktop development, when the Operator asks; not before WP-KERNEL-012 is finished"
+  },
+  "name": {
+    "working_name": "Touchstone",
+    "meaning": "a touchstone is the stone that shows whether gold is real",
+    "state": "proposed by an agent on the Operator's request, not confirmed; one web search found no developer tool of that name in this field, no trademark check made",
+    "alternative": "Proofmark"
+  },
+  "operator_request_verbatim": [
+    "create with agents in parallel a tests suite. this must have a rust core and pure vulkan front end. use the hsrepotemplate build rules as guide for this asset.",
+    "the goal of this asset is to create evals and test suites and pre compile tests suites that are adaptable. so we stop writing tests suites ad hoc. this will later be implemented in Handshake desktop app first so it can help build itself and prevents moving goalposts in tests and proofs. you know what the contract is because its the workpackets, microtasks and picotasks.",
+    "this work per projects, per wp, per mt per pt.",
+    "i have been playing with this idea for a long time, a build in eval suite creator, with code linting and something like coderabit but local.",
+    "ok lets not work on this. can you place this somewhere in memory so we can revisit this for handshake desktop at some later point in its dev"
+  ],
+  "draft_scope": {
+    "summary": "Local, built into Handshake Desktop: tests, evals, linting and code review by a local model, driven by the contracts of a project, WP, MT or PT.",
+    "kept_from_the_request": [
+      "Rust core",
+      "Vulkan front end",
+      "adaptable suites",
+      "pre-compile checks",
+      "evals",
+      "code linting",
+      "local code review in the style of CodeRabbit",
+      "per project, WP, MT and PT"
+    ],
+    "open_questions": [
+      "own Vulkan front end or a panel in the native app, which already draws with Vulkan",
+      "what counts as an eval here"
+    ]
+  },
+  "reuse_first": [
+    "cargo-nextest as the test runner",
+    "cargo clippy for linting",
+    "the test entrypoint of the hsrepotemplate build rules (BR-TEST-ENTRY-001)",
+    "the test mapping of knowledge_code_index/tests_map.rs",
+    "the Asset Library, to be searched at activation"
+  ],
+  "evaluation_20261223": {
+    "verdict": "the idea is good, building it now is not",
+    "against": [
+      "it does not stop agents from preparing instead of running",
+      "rough count in WP-KERNEL-012: 751 proof lines, 258 with a runnable command, 13 naming their requirement; the tool cannot guess the rest",
+      "a lock that agents can edit is no lock; git cannot tell the Operator from an agent",
+      "reuse of old results can give a false pass when an input is missed"
+    ],
+    "for": [
+      "one fixed proof list per task, one command, pass, fail or not run per requirement",
+      "linting and local review before code goes in find faults earlier than a test round"
+    ],
+    "why_agents_derail": "judgement of three critics, not proven: preparing looks like progress and no limit forces a run; most of it broke existing rules (CX-VERIFY-001, GLOBAL-CLOSURE-008), but GLOBAL-PUSHBACK-010 to 020 also tells agents to always look for risks, gaps and additions",
+    "ideas_worth_testing_first": [
+      "run the fixed test command early, and again after a few patches",
+      "a patch must name a failing required test; other findings get one line for later, except data loss or a security hole",
+      "the Operator approves one short list per MT before coding"
+    ]
+  },
+  "smallest_first_version": "one command that reads the approved list of one MT, runs it with cargo-nextest and clippy, and reports per requirement; if the next MT still needs hand-written test scripts, drop it"
+}
