@@ -49,7 +49,8 @@ pub const EMBEDDED_MODEL_OWNER_ROLE: &str = "handshake-embedded-default";
 /// STOP row is emitted only through the explicit [`Self::shutdown`] seam after
 /// runtime quiescence and successful `ModelRuntime::unload` have both been
 /// proven by the owning client. Dropping an unquiesced or not-unloaded holder
-/// deliberately leaves START open for liveness reconciliation.
+/// deliberately leaves START open. Nothing closes that row later: the restart pass
+/// closes in-process rows of a session only, and these rows have no session.
 ///
 /// This is deliberately NOT keyed on an OS pid: the START/STOP rows are keyed on
 /// `process_uuid`. On the valid path it equals the model's minted UUIDv7
@@ -358,8 +359,8 @@ impl EmbeddedModelProcess {
     }
 
     /// Consume the reserved STOP capacity without publishing STOP because the
-    /// caller could not prove runtime quiescence. The open START row is then
-    /// closed only by the authoritative liveness reconciler after process death.
+    /// caller could not prove runtime quiescence. The START row then stays open;
+    /// no later pass closes it, see [`EmbeddedModelProcess`].
     pub fn leave_open_for_reconciliation(&self) -> bool {
         self.lifecycle.leave_open_for_reconciliation()
     }
@@ -368,14 +369,13 @@ impl EmbeddedModelProcess {
 impl Drop for EmbeddedModelProcess {
     fn drop(&mut self) {
         // A dropped client does not prove detached generation or blocking
-        // inference workers have stopped. Never forge a clean STOP here: leave
-        // the START row open so the OS-owned runtime lease and boot-time
-        // reconciliation remain the source of truth after an ungraceful exit.
+        // inference workers have stopped. Never forge a clean STOP here: the
+        // START row stays open, and no later pass closes it.
         if self.leave_open_for_reconciliation() {
             tracing::warn!(
                 target: "handshake_core::llm",
                 process_uuid = %self.lifecycle.process_uuid(),
-                "embedded model holder dropped without a proven graceful STOP; START remains open for reconciliation"
+                "embedded model holder dropped without a proven graceful STOP; START remains open"
             );
         }
     }

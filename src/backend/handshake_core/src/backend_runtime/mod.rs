@@ -196,8 +196,9 @@ pub(crate) async fn retire_enrollment(
 /// and the second flush only has to store what this end adds.
 ///
 /// It takes no answer away. The coordinator has cancelled its sessions, also when it did not stop, and the process
-/// ends after this. A model that a session still holds is not unloaded. Without a proven end the START stays open,
-/// and nothing closes such a row later.
+/// ends after this. A model that a session still holds is not unloaded. Without a proven end the START may stay open,
+/// and no later start of the app closes such a row. A STOP that was written just before the limit stands, and the end
+/// of a GenieX model that comes after the limit can still write a true STOP.
 pub(crate) async fn end_model_runtime(
     runtime: &api::ApiRouteRuntime,
     client: &Arc<dyn LlmClient>,
@@ -216,7 +217,7 @@ pub(crate) async fn end_model_runtime(
     if let Some(error) = error {
         client.leave_open_for_reconciliation();
         tracing::error!(target: "handshake_core::process_ledger", %error,
-            "the model runtime did not prove its end; its START stays open");
+            "the model runtime did not prove its end; its START may stay open");
     }
     runtime.store_queued_before_retention().await;
 }

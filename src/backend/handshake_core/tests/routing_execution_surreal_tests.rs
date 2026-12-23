@@ -5969,6 +5969,10 @@ mod stage_launch {
                 assert_eq!(launch.coordinator.session_state(instance), Some(ModelSessionState::Loading));
                 assert!(launch.coordinator.session_llm_client(instance).is_none(),
                     "no caller gets the client of a model whose lane is not stored");
+                assert!(launch.coordinator.session_runtime(instance).is_none(),
+                    "no caller gets the runtime of a model whose lane is not stored");
+                assert!(launch.coordinator.session_model_id(instance).is_none(),
+                    "no caller gets the id of a model whose lane is not stored");
                 let generation = launch.coordinator.generate_session(instance, GenerateRequest {
                     id: ModelId::new_v7(),
                     prompt: handshake_core::model_runtime::GenPrompt::new("too early"),

@@ -3026,15 +3026,14 @@ impl SwarmCoordinator {
     }
 
     /// The live `Arc<dyn ModelRuntime>` registered for a spawned instance, or
-    /// `None` if the instance is not (or no longer) in the registry.
+    /// `None` unless the session is `Ready` or `Generating`: a session that still
+    /// loads has no stored lane yet, and one that is being ended must not be used.
     ///
-    /// This is the production seam the distillation
-    /// [`crate::distillation::parallel_distill::SessionRuntimeResolver`] resolves
-    /// against: it lets non-test app/orchestration code drive a real
-    /// generate/score on exactly the session the coordinator spawned and owns,
-    /// without reaching into the private registry. The returned `Arc` is a clone
-    /// of the coordinator-owned handle, so the caller borrows the live engine for
-    /// the duration of its work; the coordinator retains ownership for teardown.
+    /// Only for tests. Product code generates through [`Self::generate_session`] and
+    /// its siblings, which bind the call to the session's cancellation and records.
+    /// The returned `Arc` is a clone of the coordinator-owned handle; the
+    /// coordinator retains ownership for teardown.
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn session_runtime(
         &self,
         instance_id: ModelInstanceId,
@@ -3044,19 +3043,30 @@ impl SwarmCoordinator {
             .lock()
             .expect("registry poisoned")
             .get(&instance_id)
+            .filter(|h| {
+                matches!(
+                    h.state,
+                    ModelSessionState::Ready | ModelSessionState::Generating
+                )
+            })
             .map(|h| h.runtime.clone())
     }
 
     /// The runtime-minted `ModelId` registered for a spawned instance (the id the
     /// factory's load returned, which the generate/score path needs), or `None`
-    /// if the instance is not in the registry. Production counterpart to
-    /// [`Self::session_runtime`].
+    /// unless the session is `Ready` or `Generating`.
     pub fn session_model_id(&self, instance_id: ModelInstanceId) -> Option<ModelId> {
         self.inner
             .registry
             .lock()
             .expect("registry poisoned")
             .get(&instance_id)
+            .filter(|h| {
+                matches!(
+                    h.state,
+                    ModelSessionState::Ready | ModelSessionState::Generating
+                )
+            })
             .map(|h| h.model_id)
     }
 

@@ -205,7 +205,7 @@ pub enum ParallelDistillError {
 /// reaching into coordinator internals (a layering violation), the orchestrator
 /// depends on this small resolver trait. The production implementation is
 /// [`CoordinatorSessionRuntimeResolver`], which resolves against the
-/// coordinator's public `session_runtime` / `session_model_id` accessors; tests
+/// coordinator's public `session_model_id` accessor; tests
 /// can supply their own resolver over a controllable factory.
 pub trait SessionRuntimeResolver: Send + Sync {
     fn model_id_for(&self, instance_id: ModelInstanceId) -> Option<ModelId>;
@@ -213,13 +213,13 @@ pub trait SessionRuntimeResolver: Send + Sync {
 
 /// Production [`SessionRuntimeResolver`] backed by a live [`SwarmCoordinator`].
 ///
-/// Closes the former platform gap: the coordinator now exposes public
-/// `session_runtime(instance_id)` / `session_model_id(instance_id)` accessors,
+/// Closes the former platform gap: the coordinator now exposes a public
+/// `session_model_id(instance_id)` accessor,
 /// so the production app wiring builds this resolver from the same coordinator
 /// `Arc` it hands the orchestrator. Resolution is a direct lookup against the
 /// coordinator's registry — the orchestrator drives generate/score on exactly
 /// the live session the coordinator spawned and owns. A `None` here means the
-/// session is absent (never spawned, or already torn down), which the
+/// session is absent, still loading or being ended, which the
 /// orchestrator surfaces as the typed `Teacher/StudentRuntimeMissing` error
 /// rather than a placeholder.
 pub struct CoordinatorSessionRuntimeResolver {

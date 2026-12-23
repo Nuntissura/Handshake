@@ -977,6 +977,28 @@ impl<'a> UserManualStore<'a> {
         self.rows::<ManualSectionRecord, _>("SELECT * FROM user_manual_sections WHERE page_id = $page ORDER BY position ASC LIMIT $limit;", Bindings { page: manual_thing("user_manual_pages", page_id), limit: LIST_CAP }).await?.into_iter().map(manual_section).collect()
     }
 
+    /// Every section of the page, read in steps of [`LIST_CAP`].
+    async fn all_sections_for(&self, page_id: &str) -> StorageResult<Vec<UserManualSection>> {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            page: RecordId,
+            after: i64,
+            limit: i64,
+        }
+        let mut sections: Vec<UserManualSection> = Vec::new();
+        loop {
+            let after = sections.last().map_or(-1, |section| i64::from(section.position));
+            let step = self.rows::<ManualSectionRecord, _>("SELECT * FROM user_manual_sections WHERE page_id = $page AND position > $after ORDER BY position ASC LIMIT $limit;", Bindings { page: manual_thing("user_manual_pages", page_id), after, limit: LIST_CAP }).await?;
+            let is_last = step.len() < LIST_CAP as usize;
+            for row in step {
+                sections.push(manual_section(row)?);
+            }
+            if is_last {
+                return Ok(sections);
+            }
+        }
+    }
+
     pub async fn anchors_for(&self, page_id: &str) -> StorageResult<Vec<UserManualAnchor>> {
         #[derive(SurrealValue)]
         struct Bindings {
@@ -1001,6 +1023,16 @@ impl<'a> UserManualStore<'a> {
         self.rows::<ManualPageRecord, _>("SELECT * FROM user_manual_pages WHERE ($page_kind = NONE OR page_kind = $page_kind) AND ($audience = NONE OR audience = $audience) ORDER BY slug ASC LIMIT $limit;", Bindings { page_kind: page_kind.map(str::to_owned), audience: audience.map(str::to_owned), limit: limit.clamp(1, LIST_CAP) }).await?.into_iter().map(manual_page).collect()
     }
 
+    /// The pages that follow `slug`, at most [`LIST_CAP`]. Fewer than that are the last ones.
+    async fn pages_after(&self, slug: &str) -> StorageResult<Vec<UserManualPage>> {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            after: String,
+            limit: i64,
+        }
+        self.rows::<ManualPageRecord, _>("SELECT * FROM user_manual_pages WHERE slug > $after ORDER BY slug ASC LIMIT $limit;", Bindings { after: slug.to_owned(), limit: LIST_CAP }).await?.into_iter().map(manual_page).collect()
+    }
+
     pub async fn anchors_by_kind(&self, anchor_kind: &str) -> StorageResult<Vec<UserManualAnchor>> {
         #[derive(SurrealValue)]
         struct Bindings {
@@ -1018,26 +1050,49 @@ impl<'a> UserManualStore<'a> {
             return Ok(None);
         };
         let outbound = linked_slugs(&self.anchors_for(&page.page_id).await?);
-        let pages = self.list_pages(None, None, LIST_CAP).await?;
         let mut inbound = Vec::new();
-        for candidate in pages {
-            if links_to(&self.anchors_for(&candidate.page_id).await?, slug) {
-                inbound.push(candidate.slug);
+        let mut after = String::new();
+        loop {
+            let pages = self.pages_after(&after).await?;
+            for candidate in &pages {
+                if links_to(&self.anchors_for(&candidate.page_id).await?, slug) {
+                    inbound.push(candidate.slug.clone());
+                }
+            }
+            match pages.last() {
+                Some(last) if pages.len() == LIST_CAP as usize => after = last.slug.clone(),
+                _ => break,
             }
         }
         inbound.sort();
         Ok(Some((outbound, inbound)))
     }
 
+    /// Searches every stored page, section and tool, in steps of [`LIST_CAP`]. Only the answer is limited.
     pub async fn search(&self, query: &str, limit: i64) -> StorageResult<Vec<ManualSearchHit>> {
         let Some(mut matcher) = ManualMatcher::new(query) else {
             return Ok(Vec::new());
         };
-        for page in self.list_pages(None, None, LIST_CAP).await? {
-            let sections = self.sections_for(&page.page_id).await?;
-            matcher.match_page(&page, &sections);
+        let mut after = String::new();
+        loop {
+            let pages = self.pages_after(&after).await?;
+            for page in &pages {
+                matcher.match_page(page, &self.all_sections_for(&page.page_id).await?);
+            }
+            match pages.last() {
+                Some(last) if pages.len() == LIST_CAP as usize => after = last.slug.clone(),
+                _ => break,
+            }
         }
-        matcher.match_tools(&self.list_tool_entries(None, None, LIST_CAP).await?);
+        after.clear();
+        loop {
+            let tools = self.tools_after(&after).await?;
+            matcher.match_tools(&tools);
+            match tools.last() {
+                Some(last) if tools.len() == LIST_CAP as usize => after = last.tool_id.clone(),
+                _ => break,
+            }
+        }
         Ok(matcher.into_hits(limit))
     }
 
@@ -1103,6 +1158,16 @@ impl<'a> UserManualStore<'a> {
             limit: i64,
         }
         self.rows::<ManualToolRecord, _>("SELECT * FROM user_manual_tool_entries WHERE ($status = NONE OR status = $status) AND ($origin = NONE OR origin = $origin) ORDER BY tool_id LIMIT $limit;", Bindings { status: status.map(str::to_owned), origin: origin.map(str::to_owned), limit: limit.clamp(1, LIST_CAP) }).await?.into_iter().map(manual_tool).collect()
+    }
+
+    /// The tool entries that follow `tool_id`, at most [`LIST_CAP`]. Fewer than that are the last ones.
+    async fn tools_after(&self, tool_id: &str) -> StorageResult<Vec<UserManualToolEntry>> {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            after: String,
+            limit: i64,
+        }
+        self.rows::<ManualToolRecord, _>("SELECT * FROM user_manual_tool_entries WHERE tool_id > $after ORDER BY tool_id ASC LIMIT $limit;", Bindings { after: tool_id.to_owned(), limit: LIST_CAP }).await?.into_iter().map(manual_tool).collect()
     }
 
     pub async fn upsert_feature_entry(
@@ -1694,6 +1759,75 @@ mod tests {
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[1].result_kind, "section");
         assert!(hits[1].excerpt.contains("needle"), "the excerpt shows the match");
+    }
+
+    /// One page, one tool and one section more than a read takes at once. The last of each is found, and so is
+    /// the link of the last page.
+    #[tokio::test]
+    async fn search_and_links_reach_the_rows_behind_the_first_step() {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            names: Vec<String>,
+            positions: Vec<i64>,
+            body: Value,
+            hash: String,
+        }
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("isolated embedded database");
+        let db = SurrealDatabase::new(backend.storage.clone());
+        let store = UserManualStore::new(&db);
+        let mut names: Vec<String> = (0..LIST_CAP).map(|n| format!("filler-{n:03}")).collect();
+        names.push("last-entry".to_owned());
+        store
+            .rows_at::<Value, _>(
+                "FOR $name IN $names { \
+                    CREATE type::record('user_manual_pages', $name) CONTENT { page_id: $name, slug: $name, title: 'Page', page_kind: 'purpose', audience: 'model', body: $body, content_hash: $hash, manual_version: 'steps' }; \
+                    CREATE type::record('user_manual_tool_entries', $name) CONTENT { tool_id: $name, name: 'Tool', status: 'wired', description: 'Tool', expected_input: 'none', expected_output: 'none', origin: 'wp009_surface', content_hash: $hash, manual_version: 'steps' }; \
+                }; \
+                FOR $position IN $positions { \
+                    LET $part = string::concat('part-', <string>$position); \
+                    CREATE type::record('user_manual_sections', $part) CONTENT { section_id: $part, page_id: type::record('user_manual_pages', 'filler-000'), position: $position, section_kind: 'purpose', title: $part, body_md: 'Text' }; \
+                }; \
+                CREATE type::record('user_manual_anchors', 'last-link') CONTENT { anchor_id: 'last-link', page_id: type::record('user_manual_pages', 'last-entry'), anchor_kind: 'page_link', anchor_value: 'filler-000' }; \
+                RETURN [];",
+                Bindings {
+                    names,
+                    positions: (0..=LIST_CAP).collect(),
+                    body: serde_json::json!({}),
+                    hash: "0".repeat(64),
+                },
+                3,
+            )
+            .await
+            .expect("store the rows");
+
+        let found = |hits: Vec<ManualSearchHit>| {
+            hits.into_iter().map(|hit| (hit.result_kind, hit.result_ref, hit.title)).collect::<Vec<_>>()
+        };
+        let row = |kind: &str, reference: &str, title: &str| {
+            (kind.to_owned(), reference.to_owned(), title.to_owned())
+        };
+        assert_eq!(
+            found(store.search("last-entry", 25).await.expect("search the last page and tool")),
+            [row("page", "last-entry", "Page"), row("tool", "last-entry", "Tool")]
+        );
+        let last_part = format!("part-{LIST_CAP}");
+        assert_eq!(
+            found(store.search(&last_part, 25).await.expect("search the last section")),
+            [row("section", "filler-000", &last_part)]
+        );
+        assert_eq!(
+            store.page_links("filler-000").await.expect("read the links"),
+            Some((Vec::new(), vec!["last-entry".to_owned()]))
+        );
+        assert_eq!(
+            store.search("filler", LIST_CAP).await.expect("a query with many hits").len(),
+            LIST_CAP as usize,
+            "the answer keeps its limit"
+        );
+        drop(db);
+        backend.close_and_remove().await.expect("close and remove the database");
     }
 
     use crate::user_manual::USER_MANUAL_VERSION;

@@ -531,6 +531,47 @@ async fn application_generation_crosses_llm_client_once_and_preserves_streaming(
     );
 }
 
+/// The runtime, the client and the model id of a session are handed out only while it can work.
+#[tokio::test]
+async fn a_session_hands_out_its_runtime_client_and_model_only_while_ready_or_generating() {
+    let (ledger, _drain) = ledger_pair();
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(1)),
+        Arc::new(ControllableFactory::new(
+            FactoryBehavior::Succeed,
+            Duration::from_millis(1),
+            ledger.clone(),
+        )),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+    let instance_id = instance(401);
+    let handed_out = || {
+        (
+            coordinator.session_runtime(instance_id).is_some(),
+            coordinator.session_llm_client(instance_id).is_some(),
+            coordinator.session_model_id(instance_id).is_some(),
+        )
+    };
+    assert_eq!(handed_out(), (false, false, false), "before the start");
+    coordinator
+        .spawn_session(spawn_req(instance_id))
+        .await
+        .expect("start the session");
+    assert_eq!(handed_out(), (true, true, true), "Ready");
+    for (state, expected) in [
+        (ModelSessionState::Generating, true),
+        (ModelSessionState::Cancelling, false),
+        (ModelSessionState::Cancelled, false),
+    ] {
+        coordinator
+            .transition(instance_id, state)
+            .expect("a transition the state machine allows");
+        assert_eq!(coordinator.session_state(instance_id), Some(state));
+        assert_eq!(handed_out(), (expected, expected, expected), "{state:?}");
+    }
+}
+
 fn managed_generate_request(max_tokens: u32) -> GenerateRequest {
     GenerateRequest {
         id: ModelId::new_v7(),
