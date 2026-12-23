@@ -3159,6 +3159,32 @@ impl SwarmCoordinator {
             .await
     }
 
+    /// Asks a starting or live session to stop, without choosing how it ends: the caller that runs it
+    /// notices and ends it.
+    pub(crate) fn request_session_stop(&self, instance_id: ModelInstanceId) {
+        let live = self
+            .inner
+            .registry
+            .lock()
+            .expect("registry poisoned")
+            .get(&instance_id)
+            .map(|handle| (handle.cancel.clone(), Arc::clone(&handle.runtime)));
+        if let Some((cancel, runtime)) = live {
+            cancel.cancel();
+            runtime.cancel(cancel);
+            return;
+        }
+        if let Some(pending) = self
+            .inner
+            .pending_spawns
+            .lock()
+            .expect("pending spawns poisoned")
+            .get(&instance_id)
+        {
+            pending.cancel.cancel();
+        }
+    }
+
     /// Record token/cost usage against the run budget.
     pub fn record_usage(&self, tokens: u64, cost_micros: u64) {
         let mut acc = self.inner.accounting.lock().expect("accounting poisoned");

@@ -44,7 +44,7 @@ use crate::model_runtime::{
 use crate::process_ledger::RetainedLedgerBatcher;
 
 use crate::terminal::redaction::{PatternRedactor, SecretRedactor};
-use futures::StreamExt;
+use futures::{FutureExt, StreamExt};
 
 use super::error::SwarmError;
 use super::ids::{ByokCloudProvider, ModelInstanceId, SpawnRequest};
@@ -1110,6 +1110,11 @@ pub struct OperatorChatLaunched {
 /// stdout is drained), but the local/candle lanes honor it; a generous cap keeps
 /// a real turn from being truncated mid-answer.
 const OPERATOR_CHAT_MAX_TOKENS: u32 = 4096;
+/// How long a launch whose caller went away may take to end by itself before its session is cancelled.
+const ABANDONED_LAUNCH_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long it may then still go on before it is dropped. Longer than the teardown limit of the coordinator: a
+/// start that ignores its cancellation is given up after that limit and compensated afterwards, inside the launch.
+const ABANDONED_LAUNCH_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 const OPERATOR_CHAT_CLOUD_REDACTION_SUMMARY: &str =
     "operator-chat BYOK launch exports the selected prompt and redacted context only";
 /// Unlike the launch of one lane, a launch of several lanes only starts the sessions and runs no turn.
@@ -2290,6 +2295,28 @@ pub struct OperatorChatLaunchService {
     recorder: Arc<dyn FlightRecorder>,
     instance_counter: Arc<AtomicU32>,
     _process_ledger_runtime: Option<RetainedLedgerBatcher>,
+}
+
+/// One process-backed chat launch, from its spawn to the settled end of its session. A routed stage is none: when
+/// its request goes away it stays in flight, and the recovery after its lease ends its session.
+struct ChatLaunch {
+    selection: OperatorChatSelection,
+    contract: DexterityLaunchContract,
+    instance_id: ModelInstanceId,
+    model_session_id: String,
+    /// Cancelled once nobody waits for the result any more.
+    caller_gone: CancellationToken,
+}
+
+impl ChatLaunch {
+    fn caller_present(&self) -> Result<(), OperatorChatError> {
+        if self.caller_gone.is_cancelled() {
+            return Err(OperatorChatError::Invalid(
+                "the caller of the launch went away".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct CapturedOperatorChatLaunch {
@@ -4148,7 +4175,177 @@ impl OperatorChatLaunchService {
             }
         }
         let original = self.capture_original_launch(selection, &request, request_scope)?;
-        let model_session_id = dexterity_spawn_model_session_id(&request);
+        let launch = ChatLaunch {
+            selection: selection.clone(),
+            contract,
+            instance_id: request.instance_id,
+            model_session_id: dexterity_spawn_model_session_id(&request),
+            caller_gone: CancellationToken::new(),
+        };
+        let Some(store) = self.coordinator.model_lane_store() else {
+            // The coordinator refuses this launch before it starts anything.
+            return self
+                .run_launch(&launch, request, original, cloud_artifact_binding_plan)
+                .await;
+        };
+
+        // The launch runs in its own task, under the login of this request: a caller that goes away must not
+        // drop it between the start and the end of its session.
+        let service = self.clone();
+        let storage = store.surreal_storage().clone();
+        drop(store);
+        let captured = crate::storage::surreal::capture_model_lane_operation();
+        let (mut result, launched) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let instance_id = launch.instance_id;
+            let outcome = {
+                let run = service.run_launch_for_caller(
+                    &launch,
+                    request,
+                    original,
+                    cloud_artifact_binding_plan,
+                    result.closed(),
+                );
+                crate::storage::surreal::with_captured_model_lane_operation(&storage, captured, run)
+                    .await
+            };
+            // The caller may close the store as soon as it has the result.
+            drop((storage, launch, service));
+            if let Err(unread) = result.send(outcome) {
+                let end = match unread {
+                    Ok(_) => "completed".to_owned(),
+                    Err(error) => error.to_string(),
+                };
+                tracing::warn!(
+                    target: "handshake_core::swarm_orchestration",
+                    %instance_id,
+                    %end,
+                    "an operator-chat launch ended after its caller went away"
+                );
+            }
+        });
+        launched.await.map_err(|_| {
+            OperatorChatError::Swarm(SwarmError::Internal(
+                "the operator-chat launch task ended without a result".into(),
+            ))
+        })?
+    }
+
+    /// Runs a launch to its settled end. When `caller_gone` resolves or the launch panics, its session ends
+    /// through the same path as a failed turn.
+    async fn run_launch_for_caller(
+        &self,
+        launch: &ChatLaunch,
+        request: SpawnRequest,
+        original: Option<Arc<CapturedOperatorChatLaunch>>,
+        cloud_artifact_binding_plan: Option<CloudProjectionArtifactBindingPlan>,
+        caller_gone: impl std::future::Future<Output = ()> + Send,
+    ) -> Result<OperatorChatLaunched, OperatorChatError> {
+        let mut run = std::panic::AssertUnwindSafe(Box::pin(self.run_launch(
+            launch,
+            request,
+            original,
+            cloud_artifact_binding_plan,
+        )))
+        .catch_unwind();
+        let finished = tokio::select! {
+            biased;
+            () = caller_gone => None,
+            outcome = &mut run => Some(outcome),
+        };
+        let outcome = match finished {
+            Some(outcome) => outcome,
+            None => {
+                const CALLER_GONE: &str = "the caller of the launch went away";
+                launch.caller_gone.cancel();
+                self.coordinator.request_session_stop(launch.instance_id);
+                match tokio::time::timeout(ABANDONED_LAUNCH_GRACE, &mut run).await {
+                    Ok(outcome) => outcome,
+                    // A provider can ignore the request. Ending the session stops its process. The end waits
+                    // for a lane save that is still running, and only the launch can finish that save.
+                    Err(_) => {
+                        let ((), finished) = tokio::join!(
+                            self.end_unfinished_launch(launch, CALLER_GONE),
+                            tokio::time::timeout(ABANDONED_LAUNCH_LIMIT, &mut run),
+                        );
+                        // An unfinished lane save counts as unconfirmed from here on, so the end below asks the
+                        // store for the lane instead of waiting for the save.
+                        drop(run);
+                        // The session may have been registered after the first attempt, or that attempt failed.
+                        if self.coordinator.session_state(launch.instance_id).is_some() {
+                            self.end_unfinished_launch(launch, CALLER_GONE).await;
+                            tracing::warn!(
+                                target: "handshake_core::swarm_orchestration",
+                                instance_id = %launch.instance_id,
+                                ended = self.coordinator.session_state(launch.instance_id).is_none(),
+                                "the session of an abandoned operator-chat launch was ended again after the launch"
+                            );
+                        }
+                        finished.unwrap_or_else(|_| {
+                            Ok(Err(OperatorChatError::Swarm(SwarmError::Internal(
+                                "the operator-chat launch did not end after its session was cancelled".into(),
+                            ))))
+                        })
+                    }
+                }
+            }
+        };
+        match outcome {
+            Ok(outcome) => outcome,
+            Err(_panic) => {
+                self.end_unfinished_launch(launch, "the launch panicked").await;
+                Err(OperatorChatError::Swarm(SwarmError::Internal(
+                    "the operator-chat launch panicked".into(),
+                )))
+            }
+        }
+    }
+
+    async fn end_unfinished_launch(&self, launch: &ChatLaunch, reason: &str) {
+        match self.end_failed_turn(launch, reason).await {
+            // Nothing was started, or the session has already ended.
+            Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+            Err(error) => tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                instance_id = %launch.instance_id,
+                %reason,
+                %error,
+                "the session of an operator-chat launch could not be ended; its clean-up stays pending"
+            ),
+        }
+    }
+
+    /// Ends the session of a turn that failed. The model session of a profile is closed first: see `run_launch`.
+    async fn end_failed_turn(&self, launch: &ChatLaunch, reason: &str) -> Result<(), SwarmError> {
+        let model_session_id = &launch.model_session_id;
+        match self.close_profile_session(&launch.selection, model_session_id,
+            crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed").await
+        {
+            Ok(true) => {},
+            // The turn can fail before it creates its model session.
+            // A row hidden by permission or a lane ended by another caller looks the same.
+            Ok(false) => tracing::warn!(%model_session_id, turn_error = %reason,
+                "profile model session is absent or not accessible after its turn failed"),
+            Err(close_err) => tracing::warn!(%model_session_id, error = %close_err,
+                turn_error = %reason, "profile model session was not closed after its turn failed"),
+        }
+        self.coordinator
+            .cancel_session(
+                launch.instance_id,
+                format!("operator-chat capture failed: {reason}"),
+            )
+            .await
+    }
+
+    async fn run_launch(
+        &self,
+        launch: &ChatLaunch,
+        request: SpawnRequest,
+        original: Option<Arc<CapturedOperatorChatLaunch>>,
+        cloud_artifact_binding_plan: Option<CloudProjectionArtifactBindingPlan>,
+    ) -> Result<OperatorChatLaunched, OperatorChatError> {
+        let ChatLaunch { selection, contract, model_session_id, .. } = launch;
+        launch.caller_present()?;
         let instance_id = self.coordinator
             .spawn_session_with_original_operator_chat_launch(request, None, original)
             .await?;
@@ -4172,10 +4369,17 @@ impl OperatorChatLaunchService {
             }
         }
 
-        // Drive the launched runtime and capture its real stdout as lane messages.
-        let captured_result = self
-            .drive_and_capture(selection, &contract.run_id, instance_id)
-            .await;
+        // Drive the launched runtime and capture its real stdout as lane messages. Without a caller the turn
+        // counts as failed: its generation is not started, or its output may have been cut off.
+        let captured_result = async {
+            launch.caller_present()?;
+            let count = self
+                .drive_and_capture(selection, &contract.run_id, instance_id)
+                .await?;
+            launch.caller_present()?;
+            Ok::<_, OperatorChatError>(count)
+        }
+        .await;
 
         // Per-turn fresh-invocation model (contract F6): the turn is complete once
         // its stdout is captured, so complete the session to free its concurrency
@@ -4186,7 +4390,7 @@ impl OperatorChatLaunchService {
         // A failed close never keeps the session from ending.
         let captured_message_count = match captured_result {
             Ok(count) => {
-                let closed = self.close_profile_session(selection, &model_session_id,
+                let closed = self.close_profile_session(selection, model_session_id,
                     crate::storage::ModelSessionState::Completed, "completed").await;
                 let ended = self.coordinator.complete_session(instance_id).await;
                 if let (Err(_), Err(close_err)) = (&ended, &closed) {
@@ -4203,25 +4407,7 @@ impl OperatorChatLaunchService {
             }
             Err(err) => {
                 let err_text = err.to_string();
-                match self.close_profile_session(selection, &model_session_id,
-                    crate::storage::ModelSessionState::Failed, "ordinary profile invocation failed").await
-                {
-                    Ok(true) => {},
-                    // The turn can fail before it creates its model session.
-                    // A row hidden by permission or a lane ended by another caller looks the same.
-                    Ok(false) => tracing::warn!(%model_session_id, turn_error = %err_text,
-                        "profile model session is absent or not accessible after its turn failed"),
-                    Err(close_err) => tracing::warn!(%model_session_id, error = %close_err,
-                        turn_error = %err_text, "profile model session was not closed after its turn failed"),
-                }
-                match self
-                    .coordinator
-                    .cancel_session(
-                        instance_id,
-                        format!("operator-chat capture failed: {err_text}"),
-                    )
-                    .await
-                {
+                match self.end_failed_turn(launch, &err_text).await {
                     Ok(()) => {},
                     Err(SwarmError::UnknownInstance(_)) if selection.engine_profile.is_none() => {},
                     Err(cleanup_err) => {
@@ -4237,9 +4423,9 @@ impl OperatorChatLaunchService {
         Ok(OperatorChatLaunched {
             engine_profile: selection.engine_profile.clone(),
             instance_id: instance_id.to_string(),
-            run_id: contract.run_id,
-            lane_id: contract.lane_id,
-            trace_id: contract.trace_id,
+            run_id: contract.run_id.clone(),
+            lane_id: contract.lane_id.clone(),
+            trace_id: contract.trace_id.clone(),
             lane_kind: selection.lane_kind,
             captured_message_count,
         })

@@ -6386,6 +6386,7 @@ mod stage_launch {
             }
             launch.pass_lease_of(STAGE_ID).await;
             assert_eq!(launch.stored_stage(STAGE_ID).await, left, "{label}: nothing changes the stage before the recovery");
+            assert_eq!(launch.stored_messages_and_artifacts().await, counts, "{label}: no output of the dropped generation");
 
             release.notify_one();
             let batch = launch.dispatch("recover").await;
