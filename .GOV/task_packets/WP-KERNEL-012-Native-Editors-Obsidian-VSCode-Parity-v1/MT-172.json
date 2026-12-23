@@ -61792,5 +61792,21 @@
     "tree_on_42952b21": "35682843970e83abaf2f3c6a55c69816961cb5ea",
     "read_by_host_lead": "rename only, seven calls go to the right function",
     "with_all_of_release_19_so_far": "8e701125f5cb49a3d82a8f953c3819dac1b350d1"
+  },
+  "host_lead_20261223_248_251_go_both": {
+    "recorded_at_utc": "2026-12-23T12:12:21.394259+00:00",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "248": "accepted; the second test is red without the patch already at its preparing request, so it guards the two THROW lines and does not prove the old loss by itself; that it replaces a rule function in its own store is accepted here, because the only natural refusal would write a defect down as wanted",
+    "251": "accepted; correction to the note in its header: the three PRODUCTION pins of schema_revision171.rs must NOT move, they describe the restored older text; what moves are GENERATED_SURREALQL_SHA256 and the ROUTING_SUCCESSOR pins of revision 172. Another value for the 171 pins would be a fault of the restore. The commit message must say it right",
+    "for_the_text": "only the last part of mt172_owner_deletes_a_workspace_with_a_job_artifact tells old and new apart"
+  },
+  "host_lead_20261223_agent_login_receipts": {
+    "recorded_at_utc": "2026-12-23T12:12:21.394259+00:00",
+    "finding": "session_actor of api/authority.rs calls every login an operator, so a login of an agent or system principal is refused on every account receipt, for the classification routes although they admit an agent with a model lease",
+    "since": "9538d2fc of 2026-09-23, MT-154, before 34fb6f34; no product way that creates such a login was found by a37e1919321a7c901, its callers were not all checked",
+    "weight": "whole-WP condition, owner proposed MT-154, UNASSIGNED"
   }
 }
