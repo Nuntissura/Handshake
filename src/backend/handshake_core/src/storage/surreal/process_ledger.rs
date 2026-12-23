@@ -822,48 +822,20 @@ impl SurrealProcessLedgerStore {
         Ok(outcome)
     }
 
-    /// What the process rows say about the lane `lane_id` of `scope`, for the clean-up after a crash. The inner `Err`
-    /// holds the word for the log.
+    /// What the process rows say about the process `process_uuid` of the session `instance` of `scope`, for the clean-up
+    /// after a crash. The inner `Err` holds the word for the log.
     ///
     /// It reads as the program and not as a login, so its caller must check first who may know the answer, and of the
     /// other rows it tells only whether one is open. It writes nothing. Its reads do not share one snapshot, so a
     /// caller that acts on the answer compares it again in the transaction that writes.
-    #[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which calls this, comes with part A2b.
-    pub(crate) async fn lane_process_state(
+    pub(crate) async fn session_process_state(
         &self,
         scope: &ReclaimResourceScope,
-        lane_id: &str,
-    ) -> Result<Result<LaneProcessState, &'static str>, ProcessLedgerError> {
-        refuse_signed_in_reader("the supervision read of a lane")?;
+        process_uuid: Uuid,
+        instance: String,
+    ) -> Result<Result<SessionProcessState, &'static str>, ProcessLedgerError> {
+        refuse_signed_in_reader("the supervision read of a session")?;
         validate_inspection_scope(scope)?;
-        let bindings = LaneRecordBindings {
-            lane_id: lane_id.to_owned(),
-            owner_account_id: scope.account_uuid.to_string(),
-            actor_principal_id: scope.actor_uuid.to_string(),
-            authenticated_session_id: scope.session_uuid.to_string(),
-            access_space_id: scope.access_space_uuid.to_string(),
-            workspace_id: scope.workspace_id.clone(),
-        };
-        let lanes = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<LaneRecordRow, _>(LANE_RECORD_FOR_SUPERVISION, bindings)
-                        .await
-                })
-            })
-            .await
-            .map_err(surreal_store_error)?;
-        let lane = match lanes.as_slice() {
-            [] => return Ok(Err("lane_missing")),
-            [lane] => lane,
-            _ => return Ok(Err("row_damaged")),
-        };
-        let (process_uuid, instance) = match lane_process_reference(&lane.record_json) {
-            Ok(reference) => reference,
-            Err(word) => return Ok(Err(word)),
-        };
         let bindings = InspectionProcessBindings::new(
             scope,
             process_uuid,
@@ -893,8 +865,7 @@ impl SurrealProcessLedgerStore {
             // Without an owner nobody can ask for the other rows of the same program.
             None => true,
         };
-        Ok(Ok(LaneProcessState {
-            process_uuid,
+        Ok(Ok(SessionProcessState {
             started_at: row.started_at,
             stopped_at: row.stopped_at,
             stop_reason: row.stop_reason.clone(),
@@ -1794,7 +1765,6 @@ const STOP_REASONS_WITHOUT_AN_END: [&str; 2] =
 /// a proven end. The reclaim pass writes `reclaim` with an invented -1, but only after a confirmed kill. The swarm
 /// coordinator stores codes that it did not measure, that of its caller or -1 for an orphan, but only after the
 /// teardown succeeded. `every_place_that_ends_a_process_row_is_known` lists the writers.
-#[allow(dead_code)] // MT-172 part A0: the clean-up after a crash, which calls this, comes with part A2.
 pub(crate) fn stop_proves_process_end(
     started_at: DateTime<Utc>,
     stopped_at: Option<DateTime<Utc>>,
@@ -1828,12 +1798,9 @@ const CRASH_WATCHER_ADAPTERS: [&str; 2] =
 /// How many runtime owners [`SurrealModelLaneStaleSessionSource::other_owners_of_this_host`] returns at most.
 const OWNERS_PER_PASS: usize = 64;
 
-/// The stored process of a lane. See [`SurrealProcessLedgerStore::lane_process_state`].
-#[allow(dead_code)] // MT-172 part A2a: the clean-up after a crash, which reads this, comes with part A2b.
+/// The stored process of a session. See [`SurrealProcessLedgerStore::session_process_state`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LaneProcessState {
-    /// The process that the lane names now. After a restart this is the newer one.
-    pub(crate) process_uuid: Uuid,
+pub(crate) struct SessionProcessState {
     pub(crate) started_at: DateTime<Utc>,
     pub(crate) stopped_at: Option<DateTime<Utc>>,
     pub(crate) stop_reason: Option<String>,
@@ -1861,7 +1828,7 @@ fn refuse_signed_in_reader(what: &str) -> Result<(), ProcessLedgerError> {
 }
 
 /// The process and the session instance that a stored lane names.
-fn lane_process_reference(record_json: &str) -> Result<(Uuid, String), &'static str> {
+pub(crate) fn lane_process_reference(record_json: &str) -> Result<(Uuid, String), &'static str> {
     let record: Value = serde_json::from_str(record_json).map_err(|_| "row_damaged")?;
     let process = match record.get("process_ownership_ref") {
         None | Some(Value::Null) => return Err("no_process"),
@@ -2168,21 +2135,6 @@ impl InspectionProcessBindings {
             workspace_id: scope.workspace_id.clone(),
         }
     }
-}
-
-#[derive(Debug, SurrealValue)]
-struct LaneRecordBindings {
-    lane_id: String,
-    owner_account_id: String,
-    actor_principal_id: String,
-    authenticated_session_id: String,
-    access_space_id: String,
-    workspace_id: String,
-}
-
-#[derive(Debug, SurrealValue)]
-struct LaneRecordRow {
-    record_json: String,
 }
 
 #[derive(Debug, SurrealValue)]
@@ -4284,18 +4236,6 @@ WHERE stopped_at = NONE AND sandbox_adapter_id = 'palmistry_watcher'
 ORDER BY started_at, process_uuid;
 "#;
 
-/// The lane a supervision read asks for. The five ids and the kind belong to the key of the record.
-const LANE_RECORD_FOR_SUPERVISION: &str = r#"
-SELECT record_json FROM model_lane_authority
-WHERE record_kind = 'lane' AND aggregate_id = $lane_id
-    AND owner_account_id = $owner_account_id
-    AND actor_principal_id = $actor_principal_id
-    AND authenticated_session_id = $authenticated_session_id
-    AND access_space_id = $access_space_id
-    AND workspace_id = $workspace_id
-LIMIT 2;
-"#;
-
 /// The stored ends of the other processes that the same program started for the same session.
 const SIBLING_STOPS: &str = r#"
 SELECT started_at, stopped_at, exit_code, stop_reason FROM kernel_process_lifecycle
@@ -5733,10 +5673,11 @@ mod tests {
     /// looks. A wrapper with a name of its own is seen only at the call inside it.
     #[test]
     fn every_place_that_ends_a_process_row_is_known() {
-        const PATTERNS: [&str; 11] = [
+        const PATTERNS: [&str; 14] = [
             "ProcessStop::from_start(", "ProcessStop{process_uuid", ".reclaim_stop(", ".stop_with_durable_ack(",
             ".stop_with_metadata_and_durable_ack(", "lifecycle.stop(", ".record_stop(", "record_stop_once(",
             "record_foreground_stop(", "wait_stop_durability_blocking(", "persist_session_stop(",
+            "record_stop_lossless(", "record_stop_lossless_bounded(", "commit_with_durable_ack(",
         ];
         // File, calls by pattern, and why the end is proven there.
         let known: [(&str, &[(&str, usize)], &str); 12] = [
@@ -5750,21 +5691,24 @@ mod tests {
                 &[(".stop_with_durable_ack(", 1), (".record_stop(", 8), ("record_foreground_stop(", 2),
                     ("wait_stop_durability_blocking(", 2)],
                 "after the process tree was ended and waited for"),
-            ("process_ledger/reclaim.rs", &[("ProcessStop{process_uuid", 2), (".reclaim_stop(", 3)],
+            ("process_ledger/reclaim.rs", &[("ProcessStop{process_uuid", 2), (".reclaim_stop(", 3), ("commit_with_durable_ack(", 1)],
                 "-1 after a confirmed kill"),
             ("process_ledger/restart_resume.rs", &[(".reclaim_stop(", 1)], "-1 after a confirmed kill"),
             ("process_ledger/writer.rs",
                 &[("ProcessStop::from_start(", 3), (".stop_with_metadata_and_durable_ack(", 1)],
                 "passes on the code of its caller; a dropped holder gives none"),
-            ("sandbox/ledger_decorator.rs", &[("ProcessStop::from_start(", 1), ("record_stop_once(", 6)],
+            ("sandbox/ledger_decorator.rs",
+                &[("ProcessStop::from_start(", 1), ("record_stop_once(", 6), ("record_stop_lossless(", 1)],
                 "a code only when the adapter says that the process exited"),
             ("storage/surreal/process_ledger.rs", &[("ProcessStop{process_uuid", 1), (".reclaim_stop(", 1)],
                 "no exit code after the end of the runtime or of the watcher; the other only prepares metadata"),
             ("swarm_orchestration/coordinator.rs",
                 &[("ProcessStop::from_start(", 4), (".stop_with_durable_ack(", 1),
-                    (".stop_with_metadata_and_durable_ack(", 1), ("persist_session_stop(", 1)],
+                    (".stop_with_metadata_and_durable_ack(", 1), ("persist_session_stop(", 1),
+                    ("commit_with_durable_ack(", 2)],
                 "the code of the caller, or -1 for an orphan, after the teardown succeeded"),
-            ("swarm_orchestration/production_factory.rs", &[(".stop_with_durable_ack(", 2), ("lifecycle.stop(", 1)],
+            ("swarm_orchestration/production_factory.rs", &[(".stop_with_durable_ack(", 2), ("lifecycle.stop(", 1),
+                    ("commit_with_durable_ack(", 1)],
                 "after the child was reaped; the others give no exit code"),
         ];
         let expected = known
@@ -5789,7 +5733,8 @@ mod tests {
     fn the_supervision_reads_have_only_the_known_callers() {
         for (file, source) in product_source() {
             let walk = usize::from(file == "storage/surreal/process_ledger.rs");
-            for (read, known) in [("lane_process_state(", 0), ("other_owners_of_this_host(", walk)] {
+            let clean_up = usize::from(file == "swarm_orchestration/model_lane/session_clean_up.rs");
+            for (read, known) in [("session_process_state(", clean_up), ("other_owners_of_this_host(", walk)] {
                 assert_eq!(calls(&source, read), known, "{file} calls {read}");
             }
         }

@@ -2085,7 +2085,6 @@ pub(crate) enum ContextCoordinationPurpose {
     DocumentClaim, WorkspaceClaim, SourceRootClaim, IndexRunClaim, LeaseRenew, LeaseRelease, LeaseExpiry,
     ProposalRecord, ProposalDecide, ProposalApply,
     CloudProjectionPlan, CloudConsentReceipt, CloudRun, CloudLane, CloudConsentDenial, CloudConsentRevocation,
-    #[allow(dead_code)] // MT-172 part A1: the clean-up after a crash, which uses this, comes with part A2b.
     LaneCleanup,
 }
 
@@ -13130,7 +13129,7 @@ fn report_recovery_pending(stage: &'static str, error: &SurrealStorageError) {
     eprintln!("MT172 recovery pending {stage} {category}");
 }
 
-fn stable_record_id(kind: &str, aggregate_id: &str, scope: &ModelLaneScope) -> String {
+pub(super) fn stable_record_id(kind: &str, aggregate_id: &str, scope: &ModelLaneScope) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(b"handshake.model-lane.authority.v1\0");

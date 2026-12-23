@@ -171,7 +171,7 @@ fn validate_no_os_launch_caller(
     Ok(())
 }
 
-fn parse_routing_model_instance_id(value: &str) -> SwarmResult<ModelInstanceId> {
+pub(super) fn parse_routing_model_instance_id(value: &str) -> SwarmResult<ModelInstanceId> {
     let (model_id, instance) = value.rsplit_once('#').ok_or_else(|| {
         SwarmError::LedgerFailed(format!("invalid routing model instance id {value}"))
     })?;

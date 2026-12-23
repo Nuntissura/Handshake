@@ -5,6 +5,9 @@
 //! lanes. The stable wire/schema names remain `ModelLaneRun`, `ModelLane`, and
 //! `ModelLaneMessage`.
 
+#[allow(dead_code)] // MT-172 part A2b: the sign-in, which starts the clean-up, calls it with part A3.
+pub(crate) mod session_clean_up;
+
 use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
 use std::{
     cmp::Ordering,
@@ -12017,8 +12020,8 @@ enum LaneEnd {
     Completed,
     Failed,
     Cancelled,
-    /// Nothing writes this end yet, and the database does not know it before MT-172 part A1.
-    Crashed,
+    /// The process ended before anybody stored the end of the session. Only the clean-up after a crash writes this.
+    NotRecorded,
 }
 
 impl LaneEnd {
@@ -12039,7 +12042,7 @@ impl LaneEnd {
     fn status(self) -> ModelLaneStatus {
         match self {
             Self::Completed => ModelLaneStatus::Completed,
-            Self::Failed | Self::Crashed => ModelLaneStatus::Failed,
+            Self::Failed | Self::NotRecorded => ModelLaneStatus::Failed,
             Self::Cancelled => ModelLaneStatus::Cancelled,
         }
     }
@@ -12049,7 +12052,7 @@ impl LaneEnd {
             Self::Completed => None,
             Self::Failed => Some("failed"),
             Self::Cancelled => Some("cancelled"),
-            Self::Crashed => Some(ModelLaneRecoveryFailureKind::CrashedProcess.code()),
+            Self::NotRecorded => Some(ModelLaneRecoveryFailureKind::CrashedProcess.code()),
         }
     }
 
@@ -12059,7 +12062,7 @@ impl LaneEnd {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
-            Self::Crashed => "crashed",
+            Self::NotRecorded => "end_not_recorded",
         }
     }
 }
@@ -12123,7 +12126,6 @@ impl EndedLane {
 const CRASHED_LANE_REASON: &str = "process ended before the end of the session was stored";
 
 /// What the clean-up after a crash does with one session. See [`choose_cleanup`].
-#[allow(dead_code)] // MT-172 part A0: the clean-up that calls this comes with part A2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CleanupChoice<'a> {
     /// The open lane gets this end.
@@ -12137,7 +12139,6 @@ enum CleanupChoice<'a> {
 /// Chooses the end of a session whose process `process_uuid` has a proven STOP. `lane` comes with the version of its
 /// event stream, `receipt` says whether a consent revocation wrote it. This function reads nothing and proves nothing:
 /// the STOP, the dead owner and the right of the acting login are checked by its caller.
-#[allow(dead_code)] // MT-172 part A0: the clean-up that calls this comes with part A2.
 fn choose_cleanup<'a>(
     process_uuid: Uuid,
     lane: Option<(&ModelLaneRecord, i64)>,
@@ -12157,7 +12158,6 @@ fn choose_cleanup<'a>(
             if receipt.process_uuid != process_uuid {
                 return Keep("row_damaged");
             }
-            // A receipt without a lane beside a stored lane contradicts itself. The check below keeps it.
             if receipt.lane_id.is_none() && lane.is_none() {
                 return EventsOnly { end };
             }
@@ -12168,8 +12168,15 @@ fn choose_cleanup<'a>(
     let Some((lane, version)) = lane else {
         return Keep("lane_missing");
     };
-    if stored.is_some_and(|(receipt, _)| receipt.lane_id.as_deref() != Some(lane.lane_id.as_str())) {
-        return Keep("row_damaged");
+    if let Some((receipt, _)) = stored {
+        match receipt.lane_id.as_deref() {
+            Some(lane_id) if lane_id != lane.lane_id => return Keep("row_damaged"),
+            // The save of a lane can run into its time limit and be stored after the receipt. The session decides.
+            None if lane.model_session_id != format!("swarm-session:{}", receipt.instance_id) => {
+                return Keep("receipt_without_lane");
+            }
+            _ => {}
+        }
     }
     // Before the look at the status: a lane that was started again belongs to its newer process, also when it ended.
     if lane.process_ownership_ref.as_deref() != Some(format!("process-ledger://{process_uuid}").as_str()) {
@@ -12179,7 +12186,7 @@ fn choose_cleanup<'a>(
         // The lane wins, also when the receipt says otherwise. Without a receipt there is nothing left to do.
         return if stored.is_some() { EventsOnly { end } } else { Keep("changed") };
     }
-    let (end, reason) = stored.map_or((LaneEnd::Crashed, CRASHED_LANE_REASON), |(receipt, end)| {
+    let (end, reason) = stored.map_or((LaneEnd::NotRecorded, CRASHED_LANE_REASON), |(receipt, end)| {
         (end, receipt.reason.as_str())
     });
     if is_cloud_lane_record(lane) {
@@ -22494,7 +22501,7 @@ mod lane_end_tests {
     }
 
     /// The expected record and payload are written out here. This test asks no database: whether the database takes
-    /// an end is shown by the tests that store one, and it does not take that of a crash before part A1.
+    /// an end is shown by the tests that store one.
     #[test]
     fn every_end_of_a_lane_has_the_record_and_payload_written_out_here() {
         for (cloud, anchor) in [(false, None), (true, Some("anchor".to_owned()))] {
@@ -22504,7 +22511,7 @@ mod lane_end_tests {
                 (LaneEnd::Completed, "completed", "terminal", Value::Null, "completed"),
                 (LaneEnd::Failed, "failed", "reclaimable", json!("failed"), "failed"),
                 (LaneEnd::Cancelled, "cancelled", "terminal", json!("cancelled"), "cancelled"),
-                (LaneEnd::Crashed, "failed", "reclaimable", json!("CX-MM-013"), "crashed"),
+                (LaneEnd::NotRecorded, "failed", "reclaimable", json!("CX-MM-013"), "end_not_recorded"),
             ] {
                 let ended = EndedLane::build(&existing, anchor.clone(), &scope(), end, "raw reason").expect("an end");
                 assert!(ended.event_id.starts_with("evt-model-lane-"), "{}", ended.event_id);
@@ -22572,14 +22579,20 @@ mod lane_end_tests {
             }
             assert_eq!(
                 choose_cleanup(process, Some((&lane, 3)), None),
-                EndLane { end: LaneEnd::Crashed, reason: "process ended before the end of the session was stored" }
+                EndLane { end: LaneEnd::NotRecorded, reason: "process ended before the end of the session was stored" }
             );
         }
 
         let lane = open_lane(false, process);
-        let lost = receipt(None, process, "Failed");
+        let mut lost = receipt(None, process, "Failed");
         assert_eq!(choose_cleanup(process, None, Some((&lost, false))), EventsOnly { end: LaneEnd::Failed });
-        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&lost, false))), Keep("row_damaged"));
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&lost, false))), Keep("receipt_without_lane"));
+        lost.instance_id = lane.model_session_id.replace("swarm-session:", "");
+        assert_eq!(
+            choose_cleanup(process, Some((&lane, 1)), Some((&lost, false))),
+            EndLane { end: LaneEnd::Failed, reason: "stored reason" },
+            "the save of the lane was late"
+        );
         let named = receipt(Some(&lane), process, "Failed");
         assert_eq!(choose_cleanup(process, None, Some((&named, false))), Keep("lane_missing"));
         assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&named, true))), Keep("revocation_receipt"));
@@ -22631,7 +22644,7 @@ mod lane_end_tests {
         );
         assert_eq!(
             choose_cleanup(process, Some((&lane, 1)), None),
-            EndLane { end: LaneEnd::Crashed, reason: CRASHED_LANE_REASON }
+            EndLane { end: LaneEnd::NotRecorded, reason: CRASHED_LANE_REASON }
         );
         assert_eq!(choose_cleanup(process, Some((&lane, 2)), None), Keep("cloud_lane_not_ready"));
         lane.inner.status = ModelLaneStatus::Running;
@@ -23955,19 +23968,19 @@ mod ended_lane_write_tests {
     };
     use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
 
-    struct Case {
-        isolated: IsolatedSurrealTestStore,
-        fixture: AuthenticatedModelLaneFixture,
-        store: ModelLaneStore,
-        create: AuthenticatedModelLaneTestOperation,
+    pub(super) struct Case {
+        pub(super) isolated: IsolatedSurrealTestStore,
+        pub(super) fixture: AuthenticatedModelLaneFixture,
+        pub(super) store: ModelLaneStore,
+        pub(super) create: AuthenticatedModelLaneTestOperation,
         update: AuthenticatedModelLaneTestOperation,
-        posture: SurrealAdmissibleCrdtPosture,
+        pub(super) posture: SurrealAdmissibleCrdtPosture,
         scope: SurrealModelLaneScope,
     }
 
     impl Case {
         /// A run with one live lane whose lease on the document is given up, so that another lane can claim it.
-        async fn open(label: &str) -> Self {
+        pub(super) async fn open(label: &str) -> Self {
             let isolated = IsolatedSurrealTestStore::create().await.expect("isolated lane database");
             let fixture = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[])
                 .await
@@ -23988,7 +24001,7 @@ mod ended_lane_write_tests {
             case
         }
 
-        async fn close(self) {
+        pub(super) async fn close(self) {
             let Self { mut isolated, fixture, store, create, update, .. } = self;
             drop((create, update, store, fixture));
             isolated.cleanup().await.expect("remove the lane database");
@@ -24005,7 +24018,7 @@ mod ended_lane_write_tests {
                 .unwrap_or_else(|| panic!("{lane_id} is stored"))
         }
 
-        async fn lane(&self, lane_id: &str) -> ModelLaneRecord {
+        pub(super) async fn lane(&self, lane_id: &str) -> ModelLaneRecord {
             surreal_lane_record(self.lane_row(lane_id).await).expect("lane record")
         }
 

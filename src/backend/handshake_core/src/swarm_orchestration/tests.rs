@@ -7736,14 +7736,13 @@ mod stage_enrollment {
         let scope = ReclaimResourceScope::from_exact(exact).expect("the ids of the login");
         let processes = crate::storage::surreal::SurrealProcessLedgerStore::open(enrollment.authority.storage.clone())
             .await.expect("open the process store");
-        macro_rules! state {
-            () => { processes.lane_process_state(&scope, &lane.lane_id).await.expect("read as the program") };
-        }
-
         let process = lane.process_ownership_ref.as_deref().and_then(|process| process.strip_prefix("process-ledger://"))
             .and_then(|process| uuid::Uuid::parse_str(process).ok()).expect("the process of the lane");
         let instance = lane.model_session_id.strip_prefix("swarm-session:").expect("the session of the lane").to_owned();
         assert_eq!(instance, enrollment.request.instance_id.to_string());
+        macro_rules! state {
+            () => { processes.session_process_state(&scope, process, instance.clone()).await.expect("read as the program") };
+        }
         let owner = ProcessRuntimeOwner {
             runtime_instance_id: uuid::Uuid::now_v7(), host_scope_id: "this-host".into(),
             lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.into(),
@@ -7764,7 +7763,6 @@ mod stage_enrollment {
         };
 
         assert_eq!(state!(), Err("process_row_missing"));
-        assert_eq!(processes.lane_process_state(&scope, "no-such-lane").await.expect("read"), Err("lane_missing"));
         let named = Some(("instance_id", instance.as_str()));
         let main = start(process, named);
         // Rows that are no siblings: another session, and the crash watcher in both spellings of its adapter.
@@ -7776,7 +7774,7 @@ mod stage_enrollment {
         }
         processes.write_batch(others).await.expect("store the process rows");
         let running = state!().expect("the process of the lane");
-        assert_eq!((running.process_uuid, running.owner.as_ref()), (process, Some(&owner)));
+        assert_eq!(running.owner.as_ref(), Some(&owner));
         assert_eq!((running.stopped_at, running.stop_reason.as_deref(), running.exit_code), (None, None, None));
         assert!(!running.sibling_open, "a crash watcher does not keep a lane open");
 
@@ -7804,11 +7802,12 @@ mod stage_enrollment {
         assert!(state!().expect("the process of the lane").sibling_open);
 
         let refused = signed_in(&enrollment.authority, ResourceAction::Read,
-            async { Ok(processes.lane_process_state(&scope, &lane.lane_id).await) }).await.expect("a signed-in caller");
+            async { Ok(processes.session_process_state(&scope, process, instance.clone()).await) }).await.expect("a signed-in caller");
         assert!(matches!(&refused, Err(ProcessLedgerError::InvalidConfig(_))), "{refused:?}");
         let mut foreign = scope.clone();
         foreign.session_uuid = uuid::Uuid::now_v7();
-        assert_eq!(processes.lane_process_state(&foreign, &lane.lane_id).await.expect("read"), Err("lane_missing"));
+        let read = processes.session_process_state(&foreign, process, instance.clone()).await.expect("read");
+        assert_eq!(read, Err("process_row_missing"));
         drop(processes);
         enrollment.cleanup().await;
     }

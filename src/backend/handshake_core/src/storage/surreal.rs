@@ -85,6 +85,8 @@ pub mod resource_authority;
 pub mod retry;
 mod schema;
 mod search_store;
+#[allow(dead_code)] // MT-172 part A2b: the sign-in, which starts the clean-up, calls it with part A3.
+mod session_clean_up;
 mod session_store;
 mod state_store;
 pub(crate) mod structured_collab_store;
@@ -148,6 +150,11 @@ pub(crate) use palmistry::{
 };
 pub use process_ledger::{
     ProcessOwnershipInspection, SurrealModelLaneStaleSessionSource, SurrealProcessLedgerStore,
+};
+pub(crate) use process_ledger::{lane_process_reference, stop_proves_process_end};
+pub(crate) use session_clean_up::{
+    record_key, row_of_an_earlier_login, rows_of_earlier_logins, stop_facts, write_clean_up, CleanUpWrite,
+    CleanUpWriteError, EarlierRow, ROWS_PER_PAGE,
 };
 pub use swarm_outbox::{
     bootstrap_swarm_outbox_schema, SurrealSwarmOutboxError, SurrealSwarmOutboxEvent,
