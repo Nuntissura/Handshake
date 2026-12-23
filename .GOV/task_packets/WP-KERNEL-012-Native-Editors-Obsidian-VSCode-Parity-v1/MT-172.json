@@ -67747,5 +67747,18 @@
     "list_sha256": "cd4ef4c4a497e803fdab68fe023a6ef55fd1fd07330559dfc670eca876e56ced",
     "projection_sha256": "07f03f6e13b8eecd87a62c2f6452eec50aaf0787468d4e5fb20cc6a38c4259fe",
     "compared_by_the_host_lead": "own parser over the .surql files, 3b166b85 to ba6a983f: the same 196 definitions, each changed by a named reviewed commit; the 197th entry is the ORDER row; the one extra name of the own parser, fn::mt153_loom_asset_receipt, has the same text, only the marker behind it moved"
+  },
+  "host_lead_20261223_pins_released": {
+    "recorded_at_utc": "2026-12-23T16:15:09.332597+00:00",
+    "released": true,
+    "base": "ba6a983fbb077d1065f3ddaca1b6f555045ebd82",
+    "check_expected_r6": "EXPECTED, exit 0, review file d4f46cb9a8f5a279db3b491df295d62b23b22b268456c1b9ee0f5e28f3991120",
+    "steps": [
+      "patch pins-compiled-schema-hashes.patch 7d58390b97343f639877e3e4a3238ce5b135baf6386ec4b4645dc9c47db59cb3 to tree cc471d20a9ca53e01b62b2fe28dc3c53d16e3263, read by the host lead, both values computed by him before",
+      "apply_pins.py 4cc5be0021a7ff431e7a083b0101e7a7b8f88b55c44f803bb55300cedcd69c9a with projection 07f03f6e13b8eecd87a62c2f6452eec50aaf0787468d4e5fb20cc6a38c4259fe",
+      "patch 67-branch-guard-line.patch"
+    ],
+    "these_are_projected_values": "the first steps of the round measure them on the engine",
+    "run_by": "the host lead"
   }
 }
