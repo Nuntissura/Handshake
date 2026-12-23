@@ -55464,5 +55464,26 @@
       "use": "on every candidate head before a build",
       "not_seen": "calls inside Rust strings, types and order of arguments"
     }
+  },
+  "host_lead_20261223_reviews_seventy_fourth_round": {
+    "recorded_at_utc": "2026-12-23T07:49:59.804995+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "172": "GO",
+      "168": "GO",
+      "168b": "tests GO, header not true"
+    },
+    "both_reviewers_have_accepted": [
+      "172"
+    ],
+    "open": {
+      "168, 168b-v2": "a37e1919321a7c901"
+    },
+    "ordered": {
+      "168b-v2": "true reason for the migration test that is not restored",
+      "168c": "also spawn_attached_owned_with_stdio",
+      "table": "closeout-drafts/tests-that-cannot-fail.tsv, by a6b0cac3c7533c6be"
+    },
+    "finding": "migration_version() returns the constant SCHEMA_REVISION; atelier_source_evidence_tests.rs 648-652 and mt136_database_surface_proof_a.rs 121 compare it with itself, /health reports it; none of them is proof of the stored schema version"
   }
 }
