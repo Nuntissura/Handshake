@@ -41,7 +41,8 @@ use crate::{
         ScopedReclaimTrigger, StopRecordOutcome,
     },
     sandbox::palmistry_watcher::{
-        PalmistrySpawnSpec, PalmistryWatcherAdapter, SpawnedPalmistry, PALMISTRY_WATCHER_ADAPTER_ID,
+        kill_and_prove_end, PalmistrySpawnSpec, PalmistryWatcherAdapter, SpawnedPalmistry,
+        PALMISTRY_WATCHER_ADAPTER_ID,
     },
     storage::surreal::{
         prepare_watcher_admission, PalmistryWatcherAdoptionInput,
@@ -335,6 +336,9 @@ pub struct PalmistryLaunchState {
     /// Exact five-field scope every reclaim issued by this launcher runs under.
     reclaim_scope: crate::process_ledger::ReclaimResourceScope,
     active: Arc<Mutex<HashMap<Uuid, LaunchSlot>>>,
+    /// Watchers of this backend that never became ready and whose launch is not closed. A repeated
+    /// launch must not take them up.
+    unready: Arc<Mutex<std::collections::HashSet<Uuid>>>,
     adoption_operations: Arc<Mutex<HashMap<Uuid, Arc<OwnedWatcherAdoption>>>>,
     adoption_begin_locks: Arc<Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>>,
 }
@@ -627,10 +631,21 @@ impl PalmistryLaunchAttempt {
             .expect("Palmistry child ownership transfers exactly once")
     }
 
-    fn terminate_and_wait(&mut self) -> Option<i32> {
-        let mut child = self.child.take()?;
-        let _ = child.kill();
-        child.wait().ok().and_then(|status| status.code())
+    /// Kills the watcher and answers its exit code only when its end is proven. The wait has a
+    /// limit; without a proof the caller must not ask for a STOP.
+    fn terminate_and_wait(&mut self) -> std::io::Result<Option<i32>> {
+        let mut child = self.child.take().ok_or_else(|| {
+            std::io::Error::other("the Palmistry child was already handed over")
+        })?;
+        let ended = kill_and_prove_end(&mut child);
+        if let Err(error) = &ended {
+            tracing::warn!(
+                watcher_pid = child.id(),
+                error = %error,
+                "the end of a Palmistry watcher is not proven; it may still run"
+            );
+        }
+        ended.map(|status| status.code())
     }
 }
 
@@ -702,6 +717,7 @@ impl PalmistryLaunchState {
             reclaim,
             reclaim_scope,
             active: Arc::new(Mutex::new(HashMap::new())),
+            unready: Arc::default(),
             adoption_operations: Arc::new(Mutex::new(HashMap::new())),
             adoption_begin_locks: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -714,6 +730,10 @@ impl PalmistryLaunchState {
 
     pub async fn active_count(&self) -> usize {
         self.active.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    fn unready_watchers(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<Uuid>> {
+        self.unready.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -1396,6 +1416,11 @@ async fn reattach_durable_launch(
             "active durable Palmistry launch belongs to a different native identity",
         ));
     }
+    if state.unready_watchers().contains(&verifier.process_uuid) {
+        return Err(PalmistryLaunchError::unavailable(
+            "the Palmistry watcher of this launch never became ready and its launch is not closed",
+        ));
+    }
     verify_durable_watcher_identity(state, verifier).await?;
     let watcher_pid = u32::try_from(verifier.watcher_pid)
         .map_err(|_| PalmistryLaunchError::bad_request("invalid durable watcher pid"))?;
@@ -1495,13 +1520,13 @@ async fn launch_validated(
     let (lifecycle, durable_start) = match reservation.begin_with_durable_ack(start) {
         Ok(value) => value,
         Err(error) => {
-            launch_attempt.terminate_and_wait();
+            let _ = launch_attempt.terminate_and_wait();
             return Err(PalmistryLaunchError::unavailable(error.to_string()));
         }
     };
     if let Err(error) = durable_start.wait(LEDGER_ACK_TIMEOUT).await {
         lifecycle.leave_open_for_reconciliation();
-        launch_attempt.terminate_and_wait();
+        let _ = launch_attempt.terminate_and_wait();
         return Err(PalmistryLaunchError::unavailable(error.to_string()));
     }
     let register_verifier = state
@@ -1522,8 +1547,10 @@ async fn launch_validated(
         })
         .await;
     if let Err(error) = register_verifier {
+        // The store may have kept the verifier although it answered with an error.
+        state.unready_watchers().insert(process_uuid);
         lifecycle.leave_open_for_reconciliation();
-        launch_attempt.terminate_and_wait();
+        let _ = launch_attempt.terminate_and_wait();
         return Err(PalmistryLaunchError::unavailable(format!(
             "cannot durably register Palmistry public verifier: {error}"
         )));
@@ -1536,24 +1563,14 @@ async fn launch_validated(
     )
     .await
     {
-        let exit_code = launch_attempt.terminate_and_wait();
-        match lifecycle
-            .stop_with_durable_ack(exit_code, "palmistry-readiness-failed", LEDGER_ACK_TIMEOUT)
-            .await
-        {
-            Ok(StopRecordOutcome::Recorded | StopRecordOutcome::AlreadyStopped) => {}
-            Ok(
-                StopRecordOutcome::LeftOpenForReconciliation
-                | StopRecordOutcome::DurabilityUnconfirmed,
-            )
-            | Err(_) => {
-                lifecycle.leave_open_for_reconciliation();
-            }
-        }
-        let _ = state
-            .palmistry_store
-            .retire_exact(request.session_id, request.launch_nonce, process_uuid)
-            .await;
+        close_unready_launch(
+            state,
+            &lifecycle,
+            request.session_id,
+            request.launch_nonce,
+            launch_attempt.terminate_and_wait(),
+        )
+        .await;
         return Err(error);
     }
 
@@ -1618,7 +1635,7 @@ async fn launch_validated(
             );
         });
     if let Err(error) = reaper {
-        launch_attempt.terminate_and_wait();
+        let _ = launch_attempt.terminate_and_wait();
         lifecycle.leave_open_for_reconciliation();
         return Err(PalmistryLaunchError::unavailable(error.to_string()));
     }
@@ -1638,9 +1655,8 @@ async fn launch_validated(
             },
         );
     if let Err(error) = reaper_tx.send((launch_attempt.take_child(), lifecycle)) {
-        let (mut child, lifecycle) = error.0;
-        let _ = child.kill();
-        let _ = child.wait();
+        let (child, lifecycle) = error.0;
+        let _ = PalmistryLaunchAttempt { child: Some(child) }.terminate_and_wait();
         lifecycle.leave_open_for_reconciliation();
         state
             .active
@@ -1652,6 +1668,55 @@ async fn launch_validated(
         ));
     }
     Ok((receipt, signing_secret))
+}
+
+/// Closes the launch of a watcher that did not become ready. Only a proven end gets a STOP;
+/// otherwise the row stays open. The restart pass of the reclaim closes it later by process number,
+/// creation time and executable hash, without the verifier. The verifier is retired only after a
+/// recorded STOP: the store refuses to retire it earlier, because the watcher may still run. Until
+/// then the watcher stays marked as unready, so that a repeated launch does not take it up.
+async fn close_unready_launch(
+    state: &PalmistryLaunchState,
+    lifecycle: &ActiveProcessLifecycle,
+    session_id: Uuid,
+    launch_nonce: Uuid,
+    ended: std::io::Result<Option<i32>>,
+) {
+    let process_uuid = lifecycle.process_uuid();
+    state.unready_watchers().insert(process_uuid);
+    let Ok(exit_code) = ended else {
+        lifecycle.leave_open_for_reconciliation();
+        return;
+    };
+    match lifecycle
+        .stop_with_durable_ack(exit_code, "palmistry-readiness-failed", LEDGER_ACK_TIMEOUT)
+        .await
+    {
+        Ok(StopRecordOutcome::Recorded | StopRecordOutcome::AlreadyStopped) => {}
+        unrecorded => {
+            lifecycle.leave_open_for_reconciliation();
+            tracing::warn!(
+                %session_id,
+                %launch_nonce,
+                %process_uuid,
+                outcome = ?unrecorded,
+                "the STOP of an unready Palmistry watcher is not recorded; its verifier stays"
+            );
+            return;
+        }
+    }
+    match state.palmistry_store.retire_exact(session_id, launch_nonce, process_uuid).await {
+        Ok(true) => {
+            state.unready_watchers().remove(&process_uuid);
+        }
+        outcome => tracing::warn!(
+            %session_id,
+            %launch_nonce,
+            %process_uuid,
+            ?outcome,
+            "the STOP of an unready Palmistry watcher is recorded but its verifier was not retired"
+        ),
+    }
 }
 
 fn finish_lifecycle(
@@ -4798,6 +4863,147 @@ mod tests {
         assert!(matches!(flushed, LedgerDrainJoinOutcome::Flushed), "{flushed:?}");
         drop(ledger); drop(processes); drop(inspector); drop(storage);
         drop(folder);
+        isolated.shutdown_and_cleanup().await.expect("remove the watcher database");
+    }
+
+    /// MT-172 contract slice S7: a watcher that never became ready gets a STOP only when its end
+    /// is proven, and its verifier is retired only after that STOP is recorded. Until then a repeated
+    /// launch refuses that watcher; one that was ready is taken up. This test process stands for the
+    /// watcher. Its rows name the adapter as the lookup of the store spells it.
+    #[cfg(feature = "surreal-test-support")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_an_unready_watcher_is_closed_only_with_a_proven_end() {
+        use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
+        use crate::process_ledger::{
+            drain_and_join_ledger_writer, KillError, LedgerBatcherConfig, LedgerDrainJoinOutcome, NoopOverflowSink,
+            ReclaimKillOperationStatus, ReclaimResourceScope, ScopedSandboxKill,
+        };
+        use crate::storage::surreal::SurrealProcessLedgerStore;
+        use crate::swarm_orchestration::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId,
+            WorkspaceScopeRef,
+        };
+        use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+
+        struct NoKill;
+        #[async_trait::async_trait]
+        impl ScopedSandboxKill for NoKill {
+            async fn kill(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid) -> Result<(), KillError> {
+                panic!("this test ends no process")
+            }
+            async fn kill_operation_status(&self, _: &ReclaimResourceScope, _: Uuid, _: Uuid)
+                -> Result<ReclaimKillOperationStatus, KillError> {
+                panic!("this test ends no process")
+            }
+        }
+
+        let isolated = IsolatedSurrealTestStore::create().await.expect("isolated watcher database");
+        let storage = isolated.storage().clone();
+        let scope = ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::from_uuid(Uuid::now_v7()),
+            actor_principal_id: ActorPrincipalId::from_uuid(Uuid::now_v7()),
+            authenticated_session_id: AuthenticatedSessionRef::from_uuid(Uuid::now_v7()),
+            access_space_id: AccessSpaceRef::from_uuid(Uuid::now_v7()),
+            workspace_id: WorkspaceScopeRef::new("workspace-unready-watcher").expect("workspace id"),
+        };
+        let processes = Arc::new(SurrealProcessLedgerStore::open(storage.clone()).await.expect("open the ProcessLedger"));
+        let (ledger, writer) =
+            LedgerBatcher::spawn(processes.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig::default());
+        let reclaim = Arc::new(ScopedReclaim::new(processes.clone(), Arc::new(NoKill), Arc::new(ledger.clone())));
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder"));
+        let state = PalmistryLaunchState::new(ledger.clone(), recorder, storage.clone(), scope.clone(), reclaim);
+        let store = state.palmistry_store.clone();
+        let watcher_pid = std::process::id();
+        // Only Windows can read the creation time, so only there a watcher can be taken up again.
+        let created = crate::sandbox::handshake_native::process_creation_time_100ns(watcher_pid).unwrap_or(44);
+        let created = i64::try_from(created).expect("creation time");
+
+        // `None` is a watcher that became ready: nothing closes its launch.
+        for (case, ended, stop_permit_lost, closed) in [
+            ("the end is not proven", Some(Err(std::io::Error::other("still running"))), false, false),
+            ("the STOP is not recorded", Some(Ok(Some(1))), true, false),
+            ("the end is proven", Some(Ok(Some(1))), false, true),
+            ("the watcher was ready", None, true, false),
+        ] {
+            let ready = ended.is_none();
+            let (session_id, launch_nonce, process_uuid) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let start =
+                ProcessStart::new(ProcessEngineKind::HelperSubprocess, "handshake-native", Some(OWNER_WP.to_owned()))
+                    .with_process_uuid(process_uuid)
+                    .with_os_pid(watcher_pid)
+                    .with_parent_session_id(session_id.to_string())
+                    .with_sandbox_adapter_id("palmistry-watcher")
+                    .with_sandbox_internal_id(process_uuid.to_string())
+                    .with_metadata_jsonb(json!({
+                        "executable_sha256": "11".repeat(32),
+                        "os_creation_time_100ns": created,
+                        "owner_account_id": scope.owner_account_id.to_string(),
+                        "actor_principal_id": scope.actor_principal_id.to_string(),
+                        "authenticated_session_id": scope.authenticated_session_id.to_string(),
+                        "access_space_id": scope.access_space_id.to_string(),
+                        "workspace_id": scope.workspace_id.as_str(),
+                    }));
+            let reservation = ledger.try_reserve_lifecycles(1).expect("reserve").pop().expect("one reservation");
+            let (lifecycle, durable_start) = reservation.begin_with_durable_ack(start).expect("begin the lifecycle");
+            durable_start.wait(LEDGER_ACK_TIMEOUT).await.expect("the START is stored");
+            store.register(SurrealPalmistryVerifier {
+                session_id,
+                launch_nonce,
+                parent_pid: 42,
+                watcher_pid: i64::from(watcher_pid),
+                watcher_creation_time_100ns: created,
+                process_uuid,
+                executable_sha256: "11".repeat(32),
+                verifying_key_hex: "22".repeat(32),
+            }).await.expect("store the verifier");
+            if stop_permit_lost {
+                assert!(lifecycle.leave_open_for_reconciliation());
+            }
+
+            if let Some(ended) = ended {
+                close_unready_launch(&state, &lifecycle, session_id, launch_nonce, ended).await;
+            }
+            drop(lifecycle);
+
+            assert_eq!(store.stop_is_durable(process_uuid).await.expect("read the STOP"), closed, "{case}");
+            let verifiers = store.active_for_session(session_id).await.expect("read the verifier");
+            assert_eq!(verifiers.is_empty(), closed, "{case}: {verifiers:?}");
+
+            let root = std::env::temp_dir();
+            let repeated = reattach_durable_launch(&state, &PalmistryLaunchRequest {
+                mode: PalmistryLaunchMode::Legacy,
+                adoption_operation_id: None,
+                adoption_intent: None,
+                adopt_existing: None,
+                session_id,
+                launch_nonce,
+                parent_pid: 42,
+                ring: root.join("ring"),
+                survivor_dir: root.join("survivors"),
+                panic_signal: root.join("panic"),
+                panic_ack: root.join("ack"),
+                shutdown_signal: root.join("shutdown"),
+                ready_signal: root.join("ready"),
+                transport_public_key: "11".repeat(32),
+            }).await;
+            if closed {
+                assert!(matches!(repeated, Ok(None)), "{case}: a new watcher may start");
+            } else if !ready {
+                let refusal = repeated.err().expect(case);
+                assert_eq!(refusal.status, StatusCode::SERVICE_UNAVAILABLE, "{case}: {refusal}");
+                assert!(refusal.detail.contains("never became ready"), "{case}: {refusal}");
+            } else if cfg!(windows) {
+                let (receipt, _) = repeated.expect(case).expect("the ready watcher is taken up");
+                assert_eq!((receipt.process_uuid, receipt.os_pid), (process_uuid, watcher_pid), "{case}");
+            }
+            let taken_up = state.active.lock().expect("active watchers").contains_key(&session_id);
+            assert_eq!(taken_up, ready && cfg!(windows), "{case}");
+        }
+
+        drop(state);
+        let flushed = drain_and_join_ledger_writer(&ledger, writer, Duration::from_secs(5)).await;
+        assert!(matches!(flushed, LedgerDrainJoinOutcome::Flushed), "{flushed:?}");
+        drop(ledger); drop(processes); drop(store); drop(storage);
         isolated.shutdown_and_cleanup().await.expect("remove the watcher database");
     }
 

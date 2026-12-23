@@ -3719,9 +3719,16 @@ pub fn spawn_staleness_reclaim_task(
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
-            if let Ok(session_ids) = stale_source.stale_sessions(config.ttl).await {
-                for session_id in session_ids {
-                    let _ = reclaim.run(&session_id, ReclaimTrigger::Stale).await;
+            let session_ids = match stale_source.stale_sessions(config.ttl).await {
+                Ok(session_ids) => session_ids,
+                Err(error) => {
+                    tracing::error!(error = %error, "process-ledger stale-session scan failed");
+                    continue;
+                }
+            };
+            for session_id in session_ids {
+                if let Err(error) = reclaim.run(&session_id, ReclaimTrigger::Stale).await {
+                    tracing::error!(session_id, error = %error, "process-ledger stale-session reclaim failed");
                 }
             }
         }

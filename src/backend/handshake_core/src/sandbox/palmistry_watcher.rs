@@ -12,7 +12,8 @@ use std::{
     io,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -44,6 +45,8 @@ fn palmistry_spawn_stage_error(stage: &'static str, source: io::Error) -> io::Er
 }
 
 pub const PALMISTRY_WATCHER_ADAPTER_ID: &str = "palmistry_watcher";
+/// How long a killed watcher may take to end before its end counts as unproven.
+const WATCHER_END_TIMEOUT: Duration = Duration::from_secs(5);
 pub const PALMISTRY_BIN_ENV: &str = "HANDSHAKE_PALMISTRY_BIN";
 pub const PALMISTRY_SHA256_ENV: &str = "HANDSHAKE_PALMISTRY_SHA256";
 const PALMISTRY_EMBEDDED_SHA256: Option<&str> = option_env!("HANDSHAKE_PALMISTRY_EMBEDDED_SHA256");
@@ -241,8 +244,7 @@ impl PalmistryWatcherAdapter {
         // evidence. `_executable_guard` still denies write/delete sharing while the launched image is
         // verified and remains held until after the signing seed is delivered below.
         if let Err(error) = verify_spawned_image(&child, &executable, &executable_sha256) {
-            let _ = child.kill();
-            let _ = child.wait();
+            log_unproven_end(kill_and_prove_end(&mut child));
             return Err(palmistry_spawn_stage_error(
                 "launched-image-verification",
                 error,
@@ -257,16 +259,14 @@ impl PalmistryWatcherAdapter {
                 stdin.flush()
             });
         if let Err(error) = write_secret {
-            let _ = child.kill();
-            let _ = child.wait();
+            log_unproven_end(kill_and_prove_end(&mut child));
             return Err(palmistry_spawn_stage_error("signing-pipe-delivery", error));
         }
         let os_creation_time_100ns =
             match crate::sandbox::handshake_native::process_creation_time_100ns(child.id()) {
                 Ok(value) => value,
                 Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    log_unproven_end(kill_and_prove_end(&mut child));
                     return Err(palmistry_spawn_stage_error("creation-time-query", error));
                 }
             };
@@ -396,6 +396,48 @@ impl crate::sandbox::SandboxAdapter for PalmistryWatcherAdapter {
     }
 }
 
+/// Kills a watcher and proves its end: only the exit status of the child counts.
+pub(crate) fn kill_and_prove_end(child: &mut Child) -> io::Result<ExitStatus> {
+    let killed = child.kill();
+    prove_end(killed, WATCHER_END_TIMEOUT, || child.try_wait())
+}
+
+/// Waits at most `limit` for the exit status. A failed kill is no failure when the
+/// child had already ended, so its error is only the reason of a missing proof.
+fn prove_end<S>(
+    killed: io::Result<()>,
+    limit: Duration,
+    mut try_wait: impl FnMut() -> io::Result<Option<S>>,
+) -> io::Result<S> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            let reason = match killed {
+                Ok(()) => "the kill was accepted".to_owned(),
+                Err(error) => format!("the kill failed: {error}"),
+            };
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "the Palmistry watcher did not end within {} ms; {reason}",
+                    limit.as_millis()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Before its START no ledger row names the watcher, so the log is the only trace.
+fn log_unproven_end(end: io::Result<ExitStatus>) {
+    if let Err(error) = end {
+        tracing::warn!(error = %error, "a rejected Palmistry watcher may still run");
+    }
+}
+
 fn verify_spawned_image(child: &Child, expected: &Path, expected_sha256: &str) -> io::Result<()> {
     let launched = launched_image_path(child)?;
     if fs::canonicalize(&launched)? != expected || sha256_file(&launched)? != expected_sha256 {
@@ -516,6 +558,50 @@ mod tests {
         assert_eq!(PALMISTRY_WATCHER_ADAPTER_ID, "palmistry_watcher");
         assert_eq!(PALMISTRY_BIN_ENV, "HANDSHAKE_PALMISTRY_BIN");
         assert_eq!(PALMISTRY_SHA256_ENV, "HANDSHAKE_PALMISTRY_SHA256");
+    }
+
+    /// MT-172 contract slice S7: no end without an exit status, and no wait without a limit.
+    #[test]
+    fn mt172_an_end_needs_an_exit_status_within_the_limit() {
+        let limit = Duration::from_millis(30);
+        let error = prove_end::<ExitStatus>(Err(io::Error::other("denied")), limit, || Ok(None))
+            .expect_err("a child that does not end proves nothing");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("denied"), "{error}");
+        let error = prove_end::<ExitStatus>(Ok(()), limit, || Err(io::Error::other("no status")))
+            .expect_err("a failed wait proves nothing");
+        assert!(error.to_string().contains("no status"), "{error}");
+        // The kill of a child that has already ended may fail; its exit status is the proof.
+        let ended = prove_end(Err(io::Error::other("denied")), limit, || Ok(Some(7)));
+        assert_eq!(ended.expect("the exit status proves the end"), 7);
+    }
+
+    #[test]
+    fn mt172_a_killed_child_is_reaped() {
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let mut command = Command::new("ping");
+            command.args(["-n", "60", "127.0.0.1"]).creation_flags(CREATE_NO_WINDOW);
+            command
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut command = {
+            let mut command = Command::new("sleep");
+            command.arg("60");
+            command
+        };
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start a child that outlives this test");
+        assert!(child.try_wait().expect("read the child").is_none(), "the child runs");
+
+        let status = kill_and_prove_end(&mut child).expect("the end is proven");
+        assert!(!status.success());
+        assert_eq!(child.try_wait().expect("read the child again"), Some(status));
     }
 
     #[test]
