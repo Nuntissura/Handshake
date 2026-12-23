@@ -5985,7 +5985,10 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `requested_model_id`, `capability_snapshot_ref`, and `provider_endpoint_ref`. A lane \
                  may start only when exactly one binding equals it in all six fields; the service and \
                  the database both check that. A `single_run` consent from before these bindings can \
-                 be read and revoked but starts nothing. Both scopes also bind `scope_hash`, \
+                 be read and revoked but starts nothing. After a failed batch, retry with a new run, \
+                 plan and consent id, because the failed launch revokes its consent. If Handshake \
+                 stops during that clean-up, the consent can stay valid until it expires; revoke it by \
+                 hand. Both scopes also bind `scope_hash`, \
                  source artifact refs, payload artifact refs, hashes, retention/export \
                  posture, fan-out targets, EventLedger event id/seq, `user_manual_behavior_ref`, \
                  and Locus fields. Replay uses \

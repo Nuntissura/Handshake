@@ -391,4 +391,128 @@ mod tests {
         std::fs::remove_dir_all(root).expect("remove checkout");
         std::fs::remove_dir_all(sibling).expect("remove sibling");
     }
+
+    fn cloud_request(instance: u32, worktree: &str, working_dir: &Path) -> SpawnRequest {
+        request(instance, worktree, working_dir)
+            .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o-mini")
+            .with_byok_cloud_provider(ByokCloudProvider::OpenAi)
+    }
+
+    fn is_conflict_of(kind: &str, result: SwarmResult<Option<CheckoutLeaseGuard>>) -> bool {
+        matches!(result, Err(SwarmError::CheckoutLeaseConflict { key_kind, .. }) if key_kind == kind)
+    }
+
+    /// Red when `CloudBatchCheckout::share_for` locks for itself, and when `LockedCheckout` is released before its
+    /// last share is gone.
+    #[test]
+    fn lanes_of_one_batch_share_a_checkout_that_stays_closed_to_others_until_the_last_share_is_gone() {
+        let root = checkout("checkout-lease-batch");
+        let lanes = [
+            cloud_request(1, "wt-batch-share", &root),
+            cloud_request(2, "wt-batch-share", &root),
+        ];
+        let foreign = cloud_request(3, "wt-batch-share", &root);
+
+        let batch = CloudBatchCheckout::reserve(&lanes).expect("reserve one checkout for two lanes");
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&foreign, 9)));
+        let first = batch.share_for(&lanes[0], 1).expect("first share").expect("guard");
+        let second = batch.share_for(&lanes[1], 2).expect("second share").expect("guard");
+        for (guard, lane, generation) in [(&first, &lanes[0], 1), (&second, &lanes[1], 2)] {
+            assert_eq!(guard.lease_ref().owner_instance_id, lane.instance_id);
+            assert_eq!(guard.lease_ref().owner_generation, generation);
+        }
+        assert_eq!(first.lease_ref().lease_id, second.lease_ref().lease_id);
+
+        drop(batch);
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&foreign, 9)));
+        drop(first);
+        assert!(is_conflict_of("canonical_path", CheckoutLeaseGuard::acquire(&foreign, 9)));
+        drop(second);
+        let admitted = CheckoutLeaseGuard::acquire(&foreign, 9)
+            .expect("the checkout is free after the last share")
+            .expect("guard");
+
+        drop(admitted);
+        std::fs::remove_dir_all(root).expect("remove checkout");
+    }
+
+    /// Red when `CheckoutKeys::is_same_checkout` compares one key only.
+    #[test]
+    fn a_batch_refuses_lanes_whose_checkouts_overlap_in_one_key_and_keeps_no_lock() {
+        let root = checkout("checkout-lease-overlap");
+        let sibling = checkout("checkout-lease-overlap-sibling");
+        let first = cloud_request(1, "wt-overlap", &root);
+        for (kind, other) in [
+            ("canonical_path", cloud_request(2, "wt-overlap-other", &root)),
+            ("worktree_id", cloud_request(3, "wt-overlap", &sibling)),
+        ] {
+            let refused = CloudBatchCheckout::reserve(&[first.clone(), other])
+                .expect_err("a partial overlap is not one checkout");
+            assert!(
+                matches!(&refused, SwarmError::CheckoutLeaseConflict { key_kind, .. } if key_kind == kind),
+                "{refused}"
+            );
+            // A refused batch leaves the checkout free.
+            drop(CheckoutLeaseGuard::acquire(&first, 1).expect("free again").expect("guard"));
+        }
+        std::fs::remove_dir_all(root).expect("remove checkout");
+        std::fs::remove_dir_all(sibling).expect("remove sibling");
+    }
+
+    /// Red when `require_no_local_program` admits a launch by default instead of by its positive list, separately for
+    /// the reservation and for the handover.
+    #[test]
+    fn only_cloud_api_lanes_share_a_checkout_at_the_reservation_and_at_the_handover() {
+        let root = checkout("checkout-lease-positive-list");
+        let cloud = cloud_request(1, "wt-positive-list", &root);
+        let refused = [
+            ("local", request(2, "wt-positive-list", &root)),
+            (
+                "official cli",
+                request(3, "wt-positive-list", &root)
+                    .with_cloud_provider(ProviderKind::OfficialCli, "claude-code")
+                    .with_official_cli_provider("claude_code"),
+            ),
+            ("warm vm", cloud.clone().with_warm_vm_execution()),
+            (
+                "unknown cloud provider",
+                request(4, "wt-positive-list", &root)
+                    .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o-mini"),
+            ),
+        ];
+        let is_refusal = |error: &SwarmError| matches!(error, SwarmError::CheckoutLeaseFailed(text)
+            if text == "only cloud API lanes that start no local program can share a checkout");
+        for (name, lane) in &refused {
+            let error = CloudBatchCheckout::reserve(&[cloud.clone(), lane.clone()])
+                .expect_err("no reservation for this lane");
+            assert!(is_refusal(&error), "{name}: {error}");
+        }
+        let batch = CloudBatchCheckout::reserve(&[cloud.clone()]).expect("reserve the cloud lane");
+        for (name, lane) in &refused {
+            let error = batch.share_for(lane, 1).expect_err("no share for this lane");
+            assert!(is_refusal(&error), "{name}: {error}");
+        }
+        drop(batch);
+        std::fs::remove_dir_all(root).expect("remove checkout");
+    }
+
+    /// Red when `CloudBatchCheckout::share_for` falls back to a lock of its own.
+    #[test]
+    fn a_batch_hands_out_no_share_of_a_checkout_that_it_did_not_reserve() {
+        let root = checkout("checkout-lease-unreserved");
+        let sibling = checkout("checkout-lease-unreserved-sibling");
+        let batch = CloudBatchCheckout::reserve(&[cloud_request(1, "wt-reserved", &root)])
+            .expect("reserve one checkout");
+        let error = batch
+            .share_for(&cloud_request(2, "wt-unreserved", &sibling), 1)
+            .expect_err("this checkout was never approved");
+        assert!(
+            matches!(&error, SwarmError::CheckoutLeaseFailed(text)
+                if text == "the approved cloud batch did not reserve the checkout of this lane"),
+            "{error}"
+        );
+        drop(batch);
+        std::fs::remove_dir_all(root).expect("remove checkout");
+        std::fs::remove_dir_all(sibling).expect("remove sibling");
+    }
 }

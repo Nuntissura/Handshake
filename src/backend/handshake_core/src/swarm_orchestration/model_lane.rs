@@ -10549,6 +10549,84 @@ impl ModelLaneStore {
         self.write_cloud_lane_record(input).await
     }
 
+    /// Test-only, for a faulty consent: stores a SingleRun plan and consent as they were before the consent named its
+    /// lanes, without `target_bindings`, or with an empty list when `empty_list` is set. The product refuses to write
+    /// either. It calls none of its checks, so what refuses a launch under this consent later is the check under test.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_record_faulty_cloud_consent_without_bindings(
+        &self,
+        plan: NewModelLaneCloudProjectionPlan,
+        mut consent: NewModelLaneCloudConsentReceipt,
+        empty_list: bool,
+    ) -> ModelLaneResult<()> {
+        use crate::storage::surreal::ContextCoordinationPurpose;
+        if !plan.target_bindings.is_empty() || !consent.target_bindings.is_empty() {
+            return Err(ModelLaneError::InvalidInput(
+                "a faulty consent without bindings must not name any".into(),
+            ));
+        }
+        fn with_list(mut body: Value, empty_list: bool) -> Value {
+            if empty_list {
+                body["target_bindings"] = json!([]);
+            }
+            body
+        }
+        let hash = |body: Value| dexterity_sha256_hex(canonical_json_bytes(&with_list(body, empty_list)));
+        let cloud_scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
+        let provider = self.provider().await?.clone();
+        let projection_plan_hash = hash(serde_json::to_value(&plan)?);
+        consent.projection_plan_hash = projection_plan_hash.clone();
+        let consent_receipt_hash = hash(serde_json::to_value(&consent)?);
+
+        let event_seq = next_cloud_event_sequence();
+        let plan = ModelLaneCloudProjectionPlanRecord {
+            inner: plan,
+            target_bindings_hash: None,
+            projection_plan_hash,
+            event_ledger_event_id: Uuid::now_v7().to_string(),
+            event_ledger_seq: event_seq,
+            event_stream_version: event_seq,
+            transaction_seq: event_seq,
+        };
+        let mut payload = cloud_projection_plan_event_payload(&plan);
+        payload["record"] = with_list(payload["record"].take(), empty_list);
+        let record_json = serde_json::to_string(&payload["record"])?;
+        let payload_json = serde_json::to_string(&payload)?;
+        let (store, scope) = (self.clone(), cloud_scope.clone());
+        provider.with_cloud_authority_transaction(ContextCoordinationPurpose::CloudProjectionPlan,
+            self.surreal_write_scope("test faulty cloud plan")?, move || async move {
+                store.cloud_authority().await?.put_immutable(CloudModelLaneRecordKind::ProjectionPlan,
+                    &plan.projection_plan_id, &plan.run_id, Some(&plan.projection_plan_id), None,
+                    &plan.idempotency_key, record_json, plan.event_ledger_event_id.clone(), event_seq,
+                    payload_json, &scope).await?;
+                Ok::<(), ModelLaneError>(())
+            }).await?;
+
+        let event_seq = next_cloud_event_sequence();
+        let consent = ModelLaneCloudConsentReceiptRecord {
+            inner: consent,
+            target_bindings_hash: None,
+            consent_receipt_hash,
+            event_ledger_event_id: Uuid::now_v7().to_string(),
+            event_ledger_seq: event_seq,
+            event_stream_version: event_seq,
+            transaction_seq: event_seq,
+        };
+        let mut payload = cloud_consent_receipt_event_payload(&consent);
+        payload["record"] = with_list(payload["record"].take(), empty_list);
+        let record_json = serde_json::to_string(&payload["record"])?;
+        let payload_json = serde_json::to_string(&payload)?;
+        let store = self.clone();
+        provider.with_cloud_authority_transaction(ContextCoordinationPurpose::CloudConsentReceipt,
+            self.surreal_write_scope("test faulty cloud consent")?, move || async move {
+                store.cloud_authority().await?.put_immutable(CloudModelLaneRecordKind::ConsentReceipt,
+                    &consent.consent_receipt_id, &consent.run_id, Some(&consent.projection_plan_id),
+                    Some(&consent.consent_receipt_id), &consent.idempotency_key, record_json,
+                    consent.event_ledger_event_id.clone(), event_seq, payload_json, &cloud_scope).await?;
+                Ok::<(), ModelLaneError>(())
+            }).await
+    }
+
     /// Test-only: writes a cloud_lane authority without the Rust launch check so the
     /// database create identity alone must enforce consent currency (sec-review-01 N5).
     #[cfg(feature = "test-utils")]

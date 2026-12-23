@@ -1,11 +1,15 @@
 // WP-1 MT-006 embedded-SurrealDB cloud authority and revocation proof.
 
 mod cloud_model_lane_surreal_support;
+mod large_stack_support;
 
+use std::future::Future;
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    Arc, Mutex,
 };
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Extension;
@@ -19,24 +23,53 @@ use handshake_core::flight_recorder::{
     EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError,
 };
 use handshake_core::model_runtime::catalog::ModelCatalog;
-use handshake_core::process_ledger::{LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink};
-use handshake_core::storage::surreal::SurrealStorageError;
+use handshake_core::model_runtime::{
+    CancellationToken, Embedding, GenerateRequest, KvCacheHandle, LoraStackHandle,
+    ModelCapabilities, ModelId, ModelRuntime, ModelRuntimeError, ProviderKind, Score,
+    SteeringHookHandle, TokenStream,
+};
+use handshake_core::process_ledger::{
+    LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEvent, LedgerEventKind,
+    NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessLedgerStore,
+    ProcessOwnershipRecordId, ProcessStart, RowAdmissionCheck,
+};
+use handshake_core::storage::surreal::resource_authority::{
+    AuthorizationRequest, ResourceAction, ResourceGrantSpec, ResourceKind,
+};
+use handshake_core::storage::surreal::{
+    RowFilter, SurrealProcessLedgerStore, SurrealStorage, SurrealStorageError,
+};
+use handshake_core::swarm_orchestration::coordinator::LaneSaveFaultForTest;
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope, ModelLaneError,
-    ModelLaneRecord, ModelLaneStatus, ModelLaneStore,
+    dexterity_spawn_model_session_id, DexterityLaunchContract, LaunchAuthority,
+    ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope,
+    ModelLaneCloudConsentTargetBinding, ModelLaneError, ModelLaneKind,
+    ModelLaneProviderKind, ModelLaneRecord, ModelLaneRecoveryState, ModelLaneRecoveryStatus,
+    ModelLaneReplay, ModelLaneStatus, ModelLaneStore, NewModelLane,
+    NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
+    NewModelLaneRecoveryCheckpoint, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::operator_chat::{
-    OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatSelection,
+    OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService,
+    OperatorChatRoutingLifecycleRequest, OperatorChatSelection,
     OperatorChatSingleRunCloudConsentGrant, OperatorChatSingleRunCloudLaunchRequest,
+    OperatorChatSingleRunCloudLaunched, OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
 };
 use handshake_core::swarm_orchestration::resource_scope::{
-    ExactResourceScopeAttribution, OwnerAccountId,
+    ExactResourceScopeAttribution, OwnerAccountId, ResourceScope,
 };
+use handshake_core::swarm_orchestration::routing::ModelLaneRoutingAuthority;
+use handshake_core::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionContext;
 use handshake_core::swarm_orchestration::{
-    LiveSession, ModelSessionFactory, RecordingSwarmSink, RunBudget, SpawnRequest, SwarmConfig,
-    SwarmCoordinator, SwarmError,
+    ByokCloudProvider, LiveSession, ModelInstanceId, ModelSessionFactory, ModelSessionState,
+    RecordingSwarmSink, RunBudget, SessionTeardown, SpawnRequest, SwarmConfig, SwarmCoordinator, SwarmError,
 };
-use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+use handshake_core::test_harness::crdt_workspace::{
+    AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation,
+};
+use handshake_core::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+use serde_json::json;
+use uuid::Uuid;
 
 async fn prepared_cloud_lane(
     harness: &Harness,
@@ -1362,7 +1395,7 @@ async fn cloud_http_launch_enforces_cross_account_and_delegated_audience_scope()
         },
         selections: vec![
             cloud_selection("openai", "gpt-4o-mini", "openai"),
-            cloud_selection("anthropic", "claude-3-5-haiku", "anthropic"),
+            cloud_selection("anthropic", "claude-3-5-haiku", "openai"),
         ],
     };
     let client = reqwest::Client::new();
@@ -1657,4 +1690,2380 @@ async fn cloud_run_and_lane_require_a_currently_valid_consent_without_rows() {
     assert_lane_history(&harness, &read, &expiring, None).await;
     drop(read);
     harness.close().await;
+}
+
+// ---------------------------------------------------------------------------------------------
+// One approved consent for several cloud lanes (SingleRun).
+// ---------------------------------------------------------------------------------------------
+
+const BATCH_FACTORY_FAILURE: &str = "deterministic batch factory failure";
+const BATCH_TEARDOWN_FAILURE: &str = "deterministic batch teardown failure";
+const BATCH_REVOKER: &str = "operator-action://mt006/revoke-batch";
+const BATCH_REVOKE_REASON: &str = "withdraw the batch";
+
+/// Runs a launch test with the stack that the unoptimized launch path needs.
+fn run_batch_test<F, Fut>(name: &str, body: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = ()>,
+{
+    large_stack_support::run_on_large_stack(
+        name,
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        body,
+    );
+}
+
+#[derive(Clone, Debug)]
+struct StartedLane {
+    instance: ModelInstanceId,
+    lane_id: String,
+    process: Uuid,
+}
+
+/// The factory calls are counted from 1. A number of 0 switches the behaviour off.
+#[derive(Default)]
+struct BatchProbe {
+    calls: AtomicUsize,
+    started: Mutex<Vec<StartedLane>>,
+    failing_create: AtomicUsize,
+    held_create: AtomicUsize,
+    arrived: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    failing_teardown: AtomicUsize,
+    held_teardown: AtomicUsize,
+    teardown_arrived: tokio::sync::Notify,
+}
+
+impl BatchProbe {
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    fn started(&self) -> Vec<StartedLane> {
+        self.started.lock().expect("started lanes").clone()
+    }
+}
+
+/// Stands in for the provider: it writes the real START, but no request leaves the test.
+struct BatchFactory {
+    ledger: LedgerBatcher,
+    scope: ExactResourceScopeAttribution,
+    probe: Arc<BatchProbe>,
+}
+
+#[async_trait]
+impl ModelSessionFactory for BatchFactory {
+    async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+        let call = self.probe.calls.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.probe.held_create.load(Ordering::SeqCst) == call {
+            self.probe.arrived.notify_one();
+            self.probe.release.notified().await;
+        }
+        if self.probe.failing_create.load(Ordering::SeqCst) == call {
+            return Err(SwarmError::FactoryFailed(BATCH_FACTORY_FAILURE.into()));
+        }
+        let engine = match request.provider {
+            Some(ProviderKind::OfficialCli) => ProcessEngineKind::OfficialCliBridge,
+            _ => ProcessEngineKind::HelperSubprocess,
+        };
+        let process_id = ProcessOwnershipRecordId::new_v7();
+        let os_pid = 62_000 + call as u32;
+        let start = ProcessStart::new(engine, request.owner_role.clone(), request.owner_wp.clone())
+            .with_process_uuid(process_id.as_uuid())
+            .with_os_pid(os_pid)
+            .with_parent_session_id(request.parent_session_id.clone())
+            .with_wp_id(request.wp_id.clone().expect("batch request names its WP"))
+            .with_mt_id(request.mt_id.clone().expect("batch request names its MT"))
+            .with_metadata_jsonb(json!({
+                "owner_account_id": self.scope.owner_account_id.to_string(),
+                "actor_principal_id": self.scope.actor_principal_id.to_string(),
+                "authenticated_session_id": self.scope.authenticated_session_id.to_string(),
+                "access_space_id": self.scope.access_space_id.to_string(),
+                "workspace_id": self.scope.workspace_id.to_string(),
+            }));
+        self.ledger
+            .record_start(start)
+            .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
+        self.probe.started.lock().expect("started lanes").push(StartedLane {
+            instance: request.instance_id,
+            lane_id: request
+                .dexterity_launch
+                .as_ref()
+                .expect("batch request has a launch contract")
+                .lane_id
+                .clone(),
+            process: process_id.as_uuid(),
+        });
+        let probe = self.probe.clone();
+        let teardown: SessionTeardown = Arc::new(move || {
+            let probe = probe.clone();
+            Box::pin(async move {
+                if probe.held_teardown.load(Ordering::SeqCst) == call {
+                    probe.teardown_arrived.notify_one();
+                    while probe.held_teardown.load(Ordering::SeqCst) == call {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                }
+                if probe.failing_teardown.load(Ordering::SeqCst) == call {
+                    return Err(SwarmError::LedgerFailed(BATCH_TEARDOWN_FAILURE.into()));
+                }
+                Ok(())
+            })
+        });
+        Ok(LiveSession::new(
+            Arc::new(IdleRuntime::new()),
+            ModelId::new_v7(),
+            CancellationToken::new(),
+            teardown,
+            process_id,
+            os_pid,
+        ))
+    }
+}
+
+/// A loaded model that answers nothing. These tests are about starting and ending lanes.
+struct IdleRuntime {
+    capabilities: ModelCapabilities,
+    kv: KvCacheHandle,
+    lora: LoraStackHandle,
+    steering: SteeringHookHandle,
+}
+
+impl IdleRuntime {
+    fn new() -> Self {
+        Self {
+            capabilities: ModelCapabilities::default(),
+            kv: KvCacheHandle::new("mt006-batch-kv"),
+            lora: LoraStackHandle::new("mt006-batch-lora"),
+            steering: SteeringHookHandle::new("mt006-batch-steering"),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelRuntime for IdleRuntime {
+    async fn load(
+        &mut self,
+        _spec: handshake_core::model_runtime::LoadSpec,
+    ) -> Result<ModelId, ModelRuntimeError> {
+        Ok(ModelId::new_v7())
+    }
+
+    async fn unload(&mut self, _id: ModelId) -> Result<(), ModelRuntimeError> {
+        Ok(())
+    }
+
+    fn generate(&self, _request: GenerateRequest) -> TokenStream {
+        Box::pin(futures::stream::empty())
+    }
+
+    async fn score(&self, _id: ModelId, _sequence: Vec<u32>) -> Result<Score, ModelRuntimeError> {
+        Ok(Score {
+            token_logprobs: Vec::new(),
+            mean_logprob: 0.0,
+        })
+    }
+
+    async fn embed(&self, _id: ModelId, _text: &str) -> Result<Embedding, ModelRuntimeError> {
+        Ok(Embedding { vector: Vec::new() })
+    }
+
+    fn capabilities(&self, _id: ModelId) -> Result<&ModelCapabilities, ModelRuntimeError> {
+        Ok(&self.capabilities)
+    }
+
+    fn kv_cache(&self, _id: ModelId) -> Result<KvCacheHandle, ModelRuntimeError> {
+        Ok(self.kv.clone())
+    }
+
+    fn lora_stack(&self, _id: ModelId) -> Result<LoraStackHandle, ModelRuntimeError> {
+        Ok(self.lora.clone())
+    }
+
+    fn steering_hooks(&self, _id: ModelId) -> Result<SteeringHookHandle, ModelRuntimeError> {
+        Ok(self.steering.clone())
+    }
+
+    fn cancel(&self, token: CancellationToken) {
+        token.cancel();
+    }
+}
+
+/// The production process store, which can refuse the STOP of one process as an outage would.
+struct StopOutageStore {
+    inner: SurrealProcessLedgerStore,
+    refused_stop: Arc<Mutex<Option<Uuid>>>,
+}
+
+#[async_trait]
+impl ProcessLedgerStore for StopOutageStore {
+    async fn preflight(&self) -> Result<(), ProcessLedgerError> {
+        self.inner.preflight().await
+    }
+
+    fn row_admission(&self) -> RowAdmissionCheck {
+        self.inner.row_admission()
+    }
+
+    async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+        let refused = *self.refused_stop.lock().expect("refused STOP");
+        if events.iter().any(|event| {
+            event.kind() == LedgerEventKind::Stop && Some(event.process_uuid()) == refused
+        }) {
+            return Err(ProcessLedgerError::Store(
+                "deterministic STOP outage".to_owned(),
+            ));
+        }
+        self.inner.write_batch(events).await
+    }
+}
+
+/// The product service over the production ledger writer, with only the provider replaced.
+struct BatchRig {
+    service: Arc<OperatorChatLaunchService>,
+    coordinator: Arc<SwarmCoordinator>,
+    probe: Arc<BatchProbe>,
+    refused_stop: Arc<Mutex<Option<Uuid>>>,
+    ledger: LedgerBatcher,
+    writer: tokio::task::JoinHandle<Result<(), ProcessLedgerError>>,
+}
+
+impl BatchRig {
+    async fn new(
+        storage: &SurrealStorage,
+        store: ModelLaneStore,
+        scope: &ResourceScope,
+        max_lanes: usize,
+    ) -> Self {
+        let refused_stop = Arc::new(Mutex::new(None));
+        let (ledger, writer) = LedgerBatcher::spawn(
+            Arc::new(StopOutageStore {
+                inner: SurrealProcessLedgerStore::open(storage.clone())
+                    .await
+                    .expect("open the production process ledger"),
+                refused_stop: refused_stop.clone(),
+            }),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let probe = Arc::new(BatchProbe::default());
+        let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+            SwarmConfig::new(RunBudget::defaulted(max_lanes).with_concurrency(max_lanes))
+                .with_teardown_timeout(Duration::from_secs(60)),
+            Arc::new(BatchFactory {
+                ledger: ledger.clone(),
+                scope: ExactResourceScopeAttribution::try_from_resource_scope(scope)
+                    .expect("exact batch scope"),
+                probe: probe.clone(),
+            }),
+            Arc::new(RecordingSwarmSink::new()),
+            ledger.clone(),
+            store,
+        ));
+        let service = Arc::new(OperatorChatLaunchService::new(
+            coordinator.clone(),
+            ModelCatalog::empty(),
+            Arc::new(NoEgressRecorder),
+        ));
+        Self {
+            service,
+            coordinator,
+            probe,
+            refused_stop,
+            ledger,
+            writer,
+        }
+    }
+
+    async fn of(harness: &Harness) -> Self {
+        Self::new(&harness.storage, harness.store.clone(), &harness.scope, 4).await
+    }
+
+    async fn close(self) {
+        let outcome = handshake_core::process_ledger::drain_and_join_ledger_writer(
+            &self.ledger,
+            self.writer,
+            Duration::from_secs(5),
+        )
+        .await;
+        assert!(
+            matches!(outcome, LedgerDrainJoinOutcome::Flushed),
+            "flush the batch process ledger"
+        );
+    }
+}
+
+/// A checkout of its own: the locks are machine-wide, so no two tests may share one.
+struct BatchCheckout {
+    dir: PathBuf,
+    worktree: String,
+}
+
+impl BatchCheckout {
+    fn new() -> Self {
+        let id = Uuid::now_v7();
+        let dir = std::env::temp_dir().join(format!("handshake-mt006-batch-{id}"));
+        std::fs::create_dir_all(dir.join(".git")).expect("create batch checkout marker");
+        Self {
+            dir,
+            worktree: format!("wt-mt006-batch-{id}"),
+        }
+    }
+
+    fn cloud(&self, provider: &str, model: &str) -> OperatorChatSelection {
+        OperatorChatSelection {
+            working_dir: self.dir.to_string_lossy().into_owned(),
+            worktree_id: Some(self.worktree.clone()),
+            ..cloud_selection(provider, model, "batch")
+        }
+    }
+
+    fn two_providers(&self) -> Vec<OperatorChatSelection> {
+        vec![
+            self.cloud("openai", "gpt-4o-mini"),
+            self.cloud("anthropic", "claude-3-5-haiku"),
+        ]
+    }
+
+    fn three_lanes(&self) -> Vec<OperatorChatSelection> {
+        let mut selections = self.two_providers();
+        selections.push(self.cloud("openai", "gpt-4o"));
+        selections
+    }
+
+    fn cli(&self) -> OperatorChatSelection {
+        OperatorChatSelection {
+            lane_kind: OperatorChatLaneKind::Cli,
+            cloud_provider: None,
+            cli_provider: Some("codex".into()),
+            ..self.cloud("openai", "gpt-5-codex")
+        }
+    }
+}
+
+impl Drop for BatchCheckout {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Runs a service or coordinator call under the login's workspace Create.
+async fn create_as<T>(harness: &Harness, operation: impl Future<Output = T>) -> T {
+    harness
+        .as_create(async { Ok(operation.await) })
+        .await
+        .expect("authenticate the workspace Create")
+}
+
+/// As [`create_as`], under the login's workspace Update.
+async fn update_as<T>(harness: &Harness, operation: impl Future<Output = T>) -> T {
+    harness
+        .as_update(async { Ok(operation.await) })
+        .await
+        .expect("authenticate the workspace Update")
+}
+
+fn batch_consent_id(run: &str) -> String {
+    format!("cloud-consent-receipt://{run}/single-run")
+}
+
+/// What the Operator approves for a whole run. The service or [`bind_grant`] adds the lanes.
+fn batch_grant(scope: &ResourceScope, run: &str) -> OperatorChatSingleRunCloudConsentGrant {
+    let (valid_from_utc, valid_until_utc) = valid_window();
+    let mut projection_plan = projection(run, "lane-template", scope);
+    projection_plan.projection_plan_id = format!("cloud-projection-plan://{run}/single-run");
+    projection_plan.idempotency_key = format!("idem-projection-{run}-single-run");
+    without_lane_identity(&mut projection_plan);
+    OperatorChatSingleRunCloudConsentGrant {
+        projection_plan,
+        consent_receipt_id: batch_consent_id(run),
+        approved_by_ref: "operator-action://mt006/batch-approval".into(),
+        approved_at_utc: valid_from_utc.clone(),
+        valid_from_utc,
+        valid_until_utc,
+        consent_idempotency_key: format!("idem-consent-{run}-single-run"),
+        diagnostic_payload: json!({"provider_call_attempted": false}),
+    }
+}
+
+fn without_lane_identity(plan: &mut NewModelLaneCloudProjectionPlan) {
+    plan.consent_scope = ModelLaneCloudConsentScope::SingleRun;
+    plan.lane_id = None;
+    plan.model_session_id = None;
+    plan.provider_kind = None;
+    plan.requested_model_id = None;
+}
+
+fn batch_request(
+    scope: &ResourceScope,
+    run: &str,
+    selections: Vec<OperatorChatSelection>,
+) -> OperatorChatSingleRunCloudLaunchRequest {
+    OperatorChatSingleRunCloudLaunchRequest {
+        grant: batch_grant(scope, run),
+        selections,
+    }
+}
+
+async fn launch_batch(
+    harness: &Harness,
+    rig: &BatchRig,
+    request: OperatorChatSingleRunCloudLaunchRequest,
+) -> Result<OperatorChatSingleRunCloudLaunched, OperatorChatError> {
+    create_as(harness, rig.service.launch_single_run_cloud_consent(request)).await
+}
+
+fn contract(request: &mut SpawnRequest) -> &mut DexterityLaunchContract {
+    request
+        .dexterity_launch
+        .as_mut()
+        .expect("batch request has a launch contract")
+}
+
+/// The six values of a launch that its consent must name.
+fn binding_of(request: &SpawnRequest) -> ModelLaneCloudConsentTargetBinding {
+    let contract = request
+        .dexterity_launch
+        .as_ref()
+        .expect("batch request has a launch contract");
+    ModelLaneCloudConsentTargetBinding {
+        lane_id: contract.lane_id.clone(),
+        model_session_id: dexterity_spawn_model_session_id(request),
+        provider_kind: match request.byok_cloud_provider {
+            Some(ByokCloudProvider::OpenAi) => "openai".into(),
+            Some(ByokCloudProvider::Anthropic) => "anthropic".into(),
+            None => panic!("batch request without a cloud provider"),
+        },
+        requested_model_id: format!(
+            "model://dexterity/byok_cloud/{}",
+            request.cloud_model_name.as_deref().expect("cloud model")
+        ),
+        capability_snapshot_ref: contract.effective_capability_snapshot_ref.clone(),
+        provider_endpoint_ref: contract.adapter_id.clone(),
+    }
+}
+
+fn endpoints(bindings: &[ModelLaneCloudConsentTargetBinding]) -> Vec<String> {
+    bindings
+        .iter()
+        .map(|binding| format!("provider-endpoint://{}", binding.provider_endpoint_ref))
+        .collect()
+}
+
+fn bind_grant(
+    grant: &mut OperatorChatSingleRunCloudConsentGrant,
+    bindings: Vec<ModelLaneCloudConsentTargetBinding>,
+) {
+    let plan = &mut grant.projection_plan;
+    plan.fan_out_targets = endpoints(&bindings);
+    plan.export_delegation.audience_refs = plan.fan_out_targets.clone();
+    plan.target_bindings = bindings;
+}
+
+/// The launch requests that the service would build for this grant.
+fn batch_spawns(
+    rig: &BatchRig,
+    grant: &OperatorChatSingleRunCloudConsentGrant,
+    selections: &[OperatorChatSelection],
+) -> Vec<SpawnRequest> {
+    let plan = &grant.projection_plan;
+    let run = plan.run_id.as_str();
+    selections
+        .iter()
+        .map(|selection| {
+            let mut request = rig
+                .service
+                .build_spawn_request(selection)
+                .expect("build a cloud launch");
+            let contract = contract(&mut request);
+            contract.run_id = run.to_owned();
+            contract.trace_id = plan.trace_id.clone();
+            contract.run_span_id = format!("span-{run}-run");
+            contract.event_ledger_stream_id = plan.event_ledger_stream_id.clone();
+            contract.artifact_namespace = format!("artifact://operator-chat/{run}");
+            contract.memory_pack_ref = format!("memory-pack://operator-chat/{run}");
+            contract.memory_pack_hash = plan.payload_sha256.clone();
+            contract.budget_summary_ref = format!("budget://operator-chat/{run}");
+            contract.projection_plan_ref = Some(plan.projection_plan_id.clone());
+            contract.consent_receipt_ref = Some(grant.consent_receipt_id.clone());
+            request
+        })
+        .collect()
+}
+
+/// Stores the consent for exactly these lanes and returns their launches, so that a test can change one of them.
+async fn approved_batch(
+    harness: &Harness,
+    rig: &BatchRig,
+    mut grant: OperatorChatSingleRunCloudConsentGrant,
+    selections: &[OperatorChatSelection],
+) -> Vec<SpawnRequest> {
+    let requests = batch_spawns(rig, &grant, selections);
+    bind_grant(&mut grant, requests.iter().map(binding_of).collect());
+    create_as(harness, rig.service.grant_single_run_cloud_consent(grant))
+        .await
+        .expect("store the approved consent");
+    requests
+}
+
+/// Runs `act` while the held factory call waits, then lets it go on.
+async fn while_a_create_is_held<T, R>(
+    rig: &BatchRig,
+    launch: impl Future<Output = T>,
+    act: impl Future<Output = R>,
+) -> (T, R) {
+    let act = async {
+        tokio::time::timeout(Duration::from_secs(60), rig.probe.arrived.notified())
+            .await
+            .expect("the held factory call is reached");
+        let result = act.await;
+        rig.probe.release.notify_one();
+        result
+    };
+    tokio::join!(launch, act)
+}
+
+async fn wait_until<F, Fut>(what: &str, mut ready: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !ready().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out: {what}"));
+}
+
+async fn serve_batch(harness: &Harness, rig: &BatchRig) -> (String, tokio::task::JoinHandle<()>) {
+    let state = OperatorChatState::production()
+        .with_launch_service(rig.service.clone())
+        .with_account_bootstrap(harness.bootstrap.clone());
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope)
+        .expect("exact server scope");
+    start_scoped_server(state, exact).await
+}
+
+async fn post_batch(
+    harness: &Harness,
+    base: &str,
+    action: &str,
+    body: &impl serde::Serialize,
+) -> (u16, serde_json::Value) {
+    let response = harness
+        .account
+        .apply(reqwest::Client::new().post(format!("{base}/operator-chat/cloud/single-run/{action}")))
+        .json(body)
+        .send()
+        .await
+        .expect("send the single-run request");
+    let status = response.status().as_u16();
+    (status, response.json().await.expect("single-run JSON answer"))
+}
+
+/// A launch by somebody else in the same checkout, through a command line program.
+async fn foreign_launch(
+    harness: &Harness,
+    rig: &BatchRig,
+    checkout: &BatchCheckout,
+) -> Result<ModelInstanceId, SwarmError> {
+    let request = rig
+        .service
+        .build_spawn_request(&checkout.cli())
+        .expect("build the foreign launch");
+    create_as(harness, rig.coordinator.spawn_session(request)).await
+}
+
+fn is_checkout_conflict<T>(result: &Result<T, SwarmError>) -> bool {
+    matches!(result, Err(SwarmError::CheckoutLeaseConflict { .. }))
+}
+
+async fn end_session(harness: &Harness, rig: &BatchRig, instance: ModelInstanceId) {
+    create_as(harness, rig.coordinator.cancel_session(instance, "batch test ends the lane"))
+        .await
+        .expect("end the session");
+}
+
+async fn stop_count(harness: &Harness, process: Uuid) -> usize {
+    let inspector = harness.storage.test_inspector();
+    let ledger = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("inspect the event ledger");
+    inspector
+        .project(
+            &ledger,
+            &[ledger.field("event_type").expect("event_type field")],
+            RowFilter::FieldEquals {
+                field: ledger.field("aggregate_id").expect("aggregate_id field"),
+                value: process.to_string().as_str().into(),
+            },
+        )
+        .await
+        .expect("project the events of one process")
+        .into_iter()
+        .filter(|row| row.values["event_type"] == "PROCESS_STOP")
+        .count()
+}
+
+/// The lane is gone, with exactly one STOP and one cleanup receipt.
+async fn assert_ended_once(harness: &Harness, rig: &BatchRig, lane: &StartedLane) {
+    assert!(
+        rig.coordinator.session_state(lane.instance).is_none(),
+        "{lane:?} is still registered"
+    );
+    assert_eq!(stop_count(harness, lane.process).await, 1, "STOPs of {lane:?}");
+    let receipts = owner_read(harness)
+        .await
+        .run_with_configured_registry(
+            harness.capabilities.clone(),
+            harness.store.test_cleanup_receipts_bounded(64),
+        )
+        .await
+        .expect("read the cleanup receipts");
+    assert_eq!(
+        receipts
+            .iter()
+            .filter(|receipt| receipt.instance_id == lane.instance.to_string())
+            .count(),
+        1,
+        "cleanup receipts of {lane:?}"
+    );
+}
+
+async fn replay_batch(harness: &Harness, run: &str) -> ModelLaneReplay {
+    owner_read(harness)
+        .await
+        .run_source_read_with_configured_registry(
+            harness.capabilities.clone(),
+            harness.store.replay_run(run),
+        )
+        .await
+        .expect("read the run of the batch")
+}
+
+fn status_of(replay: &ModelLaneReplay, lane_id: &str) -> Option<ModelLaneStatus> {
+    replay
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_id == lane_id)
+        .map(|lane| lane.status.clone())
+}
+
+/// (cloud_run rows, cloud_lane rows, their ledger entries).
+async fn cloud_rows(harness: &Harness, run: &str) -> (usize, usize, usize) {
+    let (runs, lanes, ledger, _) = currency_rows(harness, run).await;
+    (runs, lanes, ledger)
+}
+
+async fn authority_kinds(harness: &Harness, run: &str) -> Vec<String> {
+    let mut kinds = currency_kinds(
+        &harness.storage.test_inspector(),
+        "model_lane_cloud_authority",
+        "kind",
+        run,
+    )
+    .await;
+    kinds.sort();
+    kinds
+}
+
+async fn assert_nothing_stored(harness: &Harness, run: &str) {
+    assert_eq!(authority_kinds(harness, run).await, Vec::<String>::new());
+    assert_eq!(currency_rows(harness, run).await, (0, 0, 0, 0));
+}
+
+async fn consent_status(harness: &Harness, run: &str) -> (ModelLaneCloudConsentReceiptStatus, Option<String>) {
+    let replay = harness
+        .store
+        .replay_cloud_consent_authority(run)
+        .await
+        .expect("read the consent of the batch");
+    assert_eq!(replay.projection_plans.len(), 1);
+    assert_eq!(replay.consent_receipts.len(), 1);
+    let consent = &replay.consent_receipts[0];
+    (consent.status.clone(), consent.revocation_ref.clone())
+}
+
+/// The error of the launch itself, also when its clean-up is reported with it.
+fn launch_error(error: &OperatorChatError) -> String {
+    match error {
+        OperatorChatError::SingleRunCleanupIncomplete { launch, .. } => launch.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The database refused the row. A Rust check would be another variant. The accepted neighbour of every case shows
+/// that the named difference caused the refusal.
+fn assert_database_refused<T: std::fmt::Debug>(case: &str, result: Result<T, ModelLaneError>) {
+    let error = result.expect_err(case);
+    assert!(
+        matches!(
+            &error,
+            ModelLaneError::Surreal(
+                SurrealStorageError::Database(_)
+                    | SurrealStorageError::TransactionCommit(_)
+                    | SurrealStorageError::InvalidCloudModelLaneRecord {
+                        reason: "authority write returned no unique row"
+                    }
+            )
+        ),
+        "{case}: {error:?}"
+    );
+}
+
+/// Red when the SingleRun branch of `ensure_cloud_target_binding` or of `fn::wp012_cloud_record_identity` refuses
+/// a listed lane, when `write_cloud_run_record` refuses the second lane of a run, or when the lanes lock the
+/// checkout one by one instead of sharing the lock of their batch. Red too when the first ending of a lane frees it.
+#[test]
+fn one_consent_launches_two_cloud_lanes_of_two_providers_over_http() {
+    run_batch_test("batch-two-lanes", || async {
+        let run = "run-batch-two";
+        let harness = Harness::create("batch-two").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (base, server) = serve_batch(&harness, &rig).await;
+
+        // What the caller claims about lanes and endpoints is replaced by what the server built.
+        let mut request = batch_request(&harness.scope, run, checkout.two_providers());
+        request.grant.projection_plan.target_bindings = vec![ModelLaneCloudConsentTargetBinding {
+            lane_id: "lane-caller-injected".into(),
+            model_session_id: "session-caller-injected".into(),
+            provider_kind: "openai".into(),
+            requested_model_id: "model-caller-injected".into(),
+            capability_snapshot_ref: "capability-caller-injected".into(),
+            provider_endpoint_ref: "endpoint-caller-injected".into(),
+        }];
+        request.grant.projection_plan.fan_out_targets =
+            vec!["provider-endpoint://caller-injected".into()];
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!(status, 200, "{body}");
+        let launched: OperatorChatSingleRunCloudLaunched =
+            serde_json::from_value(body).expect("launch answer");
+
+        let started = rig.probe.started();
+        assert_eq!((rig.probe.calls(), started.len()), (2, 2));
+        assert_eq!(
+            launched.instance_ids,
+            started.iter().map(|lane| lane.instance.to_string()).collect::<Vec<_>>()
+        );
+        let mut bound: Vec<_> = launched.target_bindings.iter().map(|b| b.lane_id.clone()).collect();
+        let mut lanes: Vec<_> = started.iter().map(|lane| lane.lane_id.clone()).collect();
+        bound.sort();
+        lanes.sort();
+        assert_eq!(bound, lanes);
+        let mut providers: Vec<_> =
+            launched.target_bindings.iter().map(|b| b.provider_kind.as_str()).collect();
+        providers.sort();
+        assert_eq!(providers, ["anthropic", "openai"]);
+
+        let stored = harness
+            .store
+            .replay_cloud_consent_authority(run)
+            .await
+            .expect("read the stored consent");
+        assert_eq!((stored.projection_plans.len(), stored.consent_receipts.len()), (1, 1));
+        assert_eq!(stored.projection_plans[0].target_bindings, launched.target_bindings);
+        assert_eq!(stored.consent_receipts[0].target_bindings, launched.target_bindings);
+        assert_eq!(cloud_rows(&harness, run).await, (1, 2, 3));
+        let replay = replay_batch(&harness, run).await;
+        let mut named = replay.run.lane_ids.clone();
+        named.sort();
+        assert_eq!(named, lanes);
+        for lane in &lanes {
+            assert_eq!(status_of(&replay, lane), Some(ModelLaneStatus::Ready));
+        }
+
+        assert!(is_checkout_conflict(&foreign_launch(&harness, &rig, &checkout).await));
+        end_session(&harness, &rig, started[0].instance).await;
+        assert_ended_once(&harness, &rig, &started[0]).await;
+        assert!(rig.coordinator.session_state(started[1].instance).is_some());
+        assert_eq!(stop_count(&harness, started[1].process).await, 0);
+        assert!(is_checkout_conflict(&foreign_launch(&harness, &rig, &checkout).await));
+        end_session(&harness, &rig, started[1].instance).await;
+        assert_ended_once(&harness, &rig, &started[1]).await;
+        let foreign = foreign_launch(&harness, &rig, &checkout)
+            .await
+            .expect("the checkout is free after the last STOP");
+        end_session(&harness, &rig, foreign).await;
+
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when `single_run_endpoints` or the bindings merge two lanes of one provider, when only the first two lanes
+/// can join the run, or when the revocation misses a lane.
+#[test]
+fn one_consent_launches_three_cloud_lanes_over_http() {
+    run_batch_test("batch-three-lanes", || async {
+        let run = "run-batch-three";
+        let harness = Harness::create("batch-three").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (base, server) = serve_batch(&harness, &rig).await;
+
+        let request = batch_request(&harness.scope, run, checkout.three_lanes());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!(status, 200, "{body}");
+        let launched: OperatorChatSingleRunCloudLaunched =
+            serde_json::from_value(body).expect("launch answer");
+        let started = rig.probe.started();
+        assert_eq!((rig.probe.calls(), started.len(), launched.target_bindings.len()), (3, 3, 3));
+        let models: std::collections::BTreeSet<_> = launched
+            .target_bindings
+            .iter()
+            .map(|binding| binding.requested_model_id.as_str())
+            .collect();
+        assert_eq!(models.len(), 3);
+
+        let stored = harness
+            .store
+            .replay_cloud_consent_authority(run)
+            .await
+            .expect("read the stored consent");
+        let mut disclosed = stored.consent_receipts[0].fan_out_targets.clone();
+        disclosed.sort();
+        assert_eq!(
+            disclosed,
+            [
+                "provider-endpoint://anthropic_byok",
+                "provider-endpoint://openai_byok",
+                "provider-endpoint://openai_byok",
+            ]
+        );
+        assert_eq!(cloud_rows(&harness, run).await, (1, 3, 4));
+        let replay = replay_batch(&harness, run).await;
+        assert_eq!((replay.run.lane_ids.len(), replay.lanes.len()), (3, 3));
+
+        let (status, body) = post_batch(
+            &harness,
+            &base,
+            "revoke",
+            &json!({
+                "consent_receipt_id": launched.consent_receipt_id,
+                "revoked_by_ref": BATCH_REVOKER,
+                "reason": BATCH_REVOKE_REASON,
+            }),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["cancelled_lanes"].as_array().map(Vec::len), Some(3), "{body}");
+        for lane in &started {
+            assert_ended_once(&harness, &rig, lane).await;
+        }
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (ModelLaneCloudConsentReceiptStatus::Revoked, Some(BATCH_REVOKER.into()))
+        );
+
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Each case differs from an approved batch in one point and starts nothing. Cases a and b in Rust, and the refusals
+/// of the design. Red, for the cases that name a field, when `ensure_cloud_target_binding` compares the six fields
+/// one by one against the whole list, or leaves out that field; for the others when
+/// `validate_cloud_launch_pair` or `validate_cloud_authority_pair` leaves out the named check.
+#[test]
+fn a_launch_outside_the_approved_lanes_calls_no_provider() {
+    run_batch_test("batch-refusals", || async {
+        type Change = fn(&mut Vec<SpawnRequest>);
+        const NOT_NAMED: &str = "target_bindings do not name lane";
+        let harness = Harness::create("batch-refusals").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let cases: [(&str, Change, &str); 9] = [
+            // Case a: every value is approved, but for two different lanes.
+            ("mixed", |batch| {
+                let first = batch[0].clone();
+                let mut mixed = batch[1].clone();
+                mixed.instance_id = first.instance_id;
+                let own = first.dexterity_launch.as_ref().expect("contract");
+                let contract = contract(&mut mixed);
+                contract.lane_id = own.lane_id.clone();
+                contract.lane_span_id = own.lane_span_id.clone();
+                contract.locus_binding_ref = own.locus_binding_ref.clone();
+                contract.effective_capability_snapshot_ref =
+                    own.effective_capability_snapshot_ref.clone();
+                batch[0] = mixed;
+            }, NOT_NAMED),
+            // Case b, one field each.
+            ("capability", |batch| {
+                contract(&mut batch[0]).effective_capability_snapshot_ref =
+                    "capability-snapshot://not-approved".into();
+            }, NOT_NAMED),
+            ("session", |batch| {
+                batch[0].instance_id = ModelInstanceId::new(ModelId::new_v7(), 977);
+            }, NOT_NAMED),
+            ("endpoint", |batch| {
+                contract(&mut batch[0]).adapter_id = "endpoint_not_approved".into();
+            }, NOT_NAMED),
+            ("provider", |batch| {
+                batch[0].byok_cloud_provider = Some(ByokCloudProvider::Anthropic);
+            }, NOT_NAMED),
+            ("model", |batch| {
+                batch[0].cloud_model_name = Some("gpt-4o".into());
+            }, NOT_NAMED),
+            ("lane", |batch| {
+                contract(&mut batch[0]).lane_id = "lane-not-approved".into();
+            }, NOT_NAMED),
+            ("run", |batch| {
+                for request in batch {
+                    contract(request).run_id = "run-batch-refused-foreign".into();
+                }
+            }, "ProjectionPlan.run_id"),
+            ("plan", |batch| {
+                for request in batch {
+                    contract(request).projection_plan_ref =
+                        Some("cloud-projection-plan://run-batch-other/single-run".into());
+                }
+            }, "is not fully coherent with ProjectionPlan"),
+        ];
+        // The plan of another approved run, for the last case.
+        approved_batch(
+            &harness,
+            &rig,
+            batch_grant(&harness.scope, "run-batch-other"),
+            &checkout.two_providers(),
+        )
+        .await;
+        let refused = |requests: Vec<SpawnRequest>| {
+            create_as(&harness, rig.coordinator.spawn_cloud_consent_batch(requests))
+        };
+        let assert_only_a_denial = |case: String, run: String| {
+            let (harness, rig) = (&harness, &rig);
+            async move {
+                assert_eq!(rig.probe.calls(), 0, "{case}");
+                assert_eq!(currency_rows(harness, &run).await, (0, 0, 0, 0), "{case}");
+                assert_eq!(
+                    count_kind(&authority_kinds(harness, &run).await, "consent_denial"),
+                    1,
+                    "{case}"
+                );
+            }
+        };
+        for (case, change, expected) in cases {
+            let run = format!("run-batch-refused-{case}");
+            let mut requests = approved_batch(
+                &harness,
+                &rig,
+                batch_grant(&harness.scope, &run),
+                &checkout.two_providers(),
+            )
+            .await;
+            change(&mut requests);
+            let asked = contract(&mut requests[0]).run_id.clone();
+            let error = refused(requests).await.expect_err(case).to_string();
+            assert!(error.contains("CX-MM-007") && error.contains(expected), "{case}: {error}");
+            assert_only_a_denial(case.to_owned(), asked).await;
+        }
+
+        let mut expired = batch_grant(&harness.scope, "run-batch-refused-expired");
+        (expired.valid_from_utc, expired.valid_until_utc) = expired_window();
+        let requests = approved_batch(&harness, &rig, expired, &checkout.two_providers()).await;
+        let error = refused(requests).await.expect_err("expired").to_string();
+        assert!(error.contains("validity window is not current"), "{error}");
+        assert_only_a_denial("expired".into(), "run-batch-refused-expired".into()).await;
+
+        let run = "run-batch-refused-revoked";
+        let requests = approved_batch(
+            &harness,
+            &rig,
+            batch_grant(&harness.scope, run),
+            &checkout.two_providers(),
+        )
+        .await;
+        update_as(
+            &harness,
+            rig.service.revoke_single_run_cloud_consent(
+                &batch_consent_id(run),
+                BATCH_REVOKER,
+                BATCH_REVOKE_REASON,
+            ),
+        )
+        .await
+        .expect("revoke before the launch");
+        let error = refused(requests).await.expect_err("revoked").to_string();
+        assert!(error.contains("CX-MM-007") && error.contains("revoked"), "{error}");
+        assert_only_a_denial("revoked".into(), run.into()).await;
+
+        // Another account cannot use the consent, even with the exact launch that it approves.
+        let run = "run-batch-refused-account";
+        let requests = approved_batch(
+            &harness,
+            &rig,
+            batch_grant(&harness.scope, run),
+            &checkout.two_providers(),
+        )
+        .await;
+        let other = harness.second_account_context("batch-other-account").await;
+        let other_rig = BatchRig::new(&harness.storage, other.store.clone(), &other.scope, 4).await;
+        let error = other
+            .as_create(async { Ok(other_rig.coordinator.spawn_cloud_consent_batch(requests).await) })
+            .await
+            .expect("authenticate the other account")
+            .expect_err("the consent belongs to another account")
+            .to_string();
+        // The plan is read first, and this account finds none.
+        assert!(
+            error.contains("CX-MM-007")
+                && error.contains("ProjectionPlan")
+                && error.contains("is not durable"),
+            "{error}"
+        );
+        assert_eq!(other_rig.probe.calls(), 0);
+        assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0));
+
+        other_rig.close().await;
+        drop(other);
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// The consent of a run for the fixture lanes `lanes`, stored without the launch service. The first lane also names
+/// the plan and the receipt.
+fn fixture_batch(
+    scope: &ResourceScope,
+    run: &str,
+    lanes: &[NewModelLane],
+) -> (NewModelLaneCloudProjectionPlan, NewModelLaneCloudConsentReceipt) {
+    let (from, until) = valid_window();
+    let first = lanes[0].lane_id.as_str();
+    let mut plan = projection(run, first, scope);
+    without_lane_identity(&mut plan);
+    plan.target_bindings = lanes.iter().map(fixture_binding).collect();
+    let mut consent = receipt(run, first, &"0".repeat(64), scope, &from, &until);
+    consent.consent_scope = ModelLaneCloudConsentScope::SingleRun;
+    consent.lane_id = None;
+    consent.model_session_id = None;
+    consent.provider_kind = None;
+    consent.requested_model_id = None;
+    consent.target_bindings = plan.target_bindings.clone();
+    (plan, consent)
+}
+
+fn fixture_binding(lane: &NewModelLane) -> ModelLaneCloudConsentTargetBinding {
+    ModelLaneCloudConsentTargetBinding {
+        lane_id: lane.lane_id.clone(),
+        model_session_id: lane.model_session_id.clone(),
+        provider_kind: match lane.provider_kind {
+            ModelLaneProviderKind::Anthropic => "anthropic".into(),
+            _ => "openai".into(),
+        },
+        requested_model_id: lane.model_id.clone().expect("fixture model"),
+        capability_snapshot_ref: lane
+            .effective_capability_snapshot_ref
+            .clone()
+            .expect("fixture capability snapshot"),
+        provider_endpoint_ref: lane.adapter_id.clone(),
+    }
+}
+
+/// A fixture lane under the plan and consent that `first` names.
+fn fixture_lane(run: &str, first: &str, lane: &str) -> NewModelLane {
+    let named = cloud_lane(run, first);
+    NewModelLane {
+        projection_plan_ref: named.projection_plan_ref,
+        consent_receipt_ref: named.consent_receipt_ref,
+        ..cloud_lane(run, lane)
+    }
+}
+
+async fn store_fixture_batch(
+    store: &ModelLaneStore,
+    (plan, mut consent): (NewModelLaneCloudProjectionPlan, NewModelLaneCloudConsentReceipt),
+) -> Result<(), ModelLaneError> {
+    consent.projection_plan_hash = store.record_cloud_projection_plan(plan).await?.projection_plan_hash;
+    store.record_cloud_consent_receipt(consent).await.map(|_| ())
+}
+
+/// Cases b and c for the database alone, and the six fields of design case 15. Rust checks nothing here.
+/// Red in `fn::wp012_cloud_record_identity`: for the runs when "every lane" becomes "any lane"; for each lane when
+/// that one field leaves the filter over `$consent.target_bindings`.
+///
+/// The empty lane list of design case 14 cannot be tried here: `validate_run` refuses it before the database does.
+#[test]
+fn the_database_alone_binds_a_single_run_consent_to_its_lanes() {
+    run_batch_test("batch-database", || async {
+        let run = "run-batch-database";
+        let harness = Harness::create("batch-database").await;
+        let first = fixture_lane(run, "lane-db-a", "lane-db-a");
+        let mut second = fixture_lane(run, "lane-db-a", "lane-db-b");
+        second.provider_kind = ModelLaneProviderKind::Anthropic;
+        second.adapter_id = "anthropic_byok".into();
+        second.backend = "cloud_lane_anthropic".into();
+        second.model_id = Some("model://dexterity/byok_cloud/claude-3-5-haiku".into());
+        let lanes = [first.clone(), second.clone()];
+        harness
+            .as_create(store_fixture_batch(
+                &harness.store,
+                fixture_batch(&harness.scope, run, &lanes),
+            ))
+            .await
+            .expect("store the consent");
+
+        let mut wide = currency_cloud_run(run, "lane-db-a");
+        wide.lane_ids.push("lane-db-unlisted".into());
+        let mut foreign = currency_cloud_run(run, "lane-db-a");
+        foreign.lane_ids = vec!["lane-db-unlisted".into()];
+        for (case, input) in [("one unlisted lane", wide), ("only an unlisted lane", foreign)] {
+            assert_database_refused(
+                case,
+                harness
+                    .as_create(harness.store.test_record_cloud_run_without_launch_check(input))
+                    .await,
+            );
+        }
+        assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0));
+
+        type Change = fn(&mut NewModelLane);
+        let cases: [(&str, Change); 7] = [
+            ("lane", |lane| lane.lane_id = "lane-db-unlisted".into()),
+            ("session", |lane| {
+                lane.model_session_id = "model-session-not-approved".into();
+                if let Some(locus) = lane.locus_binding.as_mut() {
+                    locus.model_session_id = lane.model_session_id.clone();
+                }
+            }),
+            ("provider", |lane| lane.provider_kind = ModelLaneProviderKind::Anthropic),
+            ("model", |lane| lane.model_id = Some("model://dexterity/byok_cloud/gpt-4o".into())),
+            ("capability", |lane| {
+                lane.effective_capability_snapshot_ref = Some("capability-snapshot://other".into());
+            }),
+            ("endpoint", |lane| lane.adapter_id = "endpoint_not_approved".into()),
+            ("values of the other lane", |lane| {
+                lane.provider_kind = ModelLaneProviderKind::Anthropic;
+                lane.adapter_id = "anthropic_byok".into();
+                lane.backend = "cloud_lane_anthropic".into();
+                lane.model_id = Some("model://dexterity/byok_cloud/claude-3-5-haiku".into());
+            }),
+        ];
+        for (case, change) in cases {
+            let mut lane = first.clone();
+            change(&mut lane);
+            assert_database_refused(
+                case,
+                harness
+                    .as_create(harness.store.test_record_cloud_lane_without_launch_check(lane))
+                    .await,
+            );
+        }
+        assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0));
+
+        let mut approved = currency_cloud_run(run, "lane-db-a");
+        approved.lane_ids.push("lane-db-b".into());
+        harness
+            .as_create(harness.store.test_record_cloud_run_without_launch_check(approved))
+            .await
+            .expect("a run of approved lanes");
+        for lane in lanes {
+            harness
+                .as_create(harness.store.test_record_cloud_lane_without_launch_check(lane))
+                .await
+                .expect("an approved lane");
+        }
+        assert_eq!(cloud_rows(&harness, run).await, (1, 2, 3));
+        harness.close().await;
+    });
+}
+
+/// Cases d and the old consent of the design. Red in the database when the cloud_lane part of
+/// `fn::wp012_cloud_record_identity` no longer compares the lane with the bindings, or when the cloud_run part loses
+/// both its array and length check and its comparison of the lanes. Red in Rust when the SingleRun
+/// branch of `ensure_cloud_target_binding` admits an empty list. The array and length checks of the database turn
+/// nothing red here: without them an empty list still approves no lane, and a missing one still ends in an error.
+#[test]
+fn a_single_run_consent_without_bindings_starts_nothing_and_stays_revocable() {
+    run_batch_test("batch-old-consent", || async {
+        let harness = Harness::create("batch-old-consent").await;
+        for (name, empty_list) in [("absent", false), ("empty", true)] {
+            let (run, lane) = (format!("run-batch-old-{name}"), format!("lane-batch-old-{name}"));
+            let (mut plan, mut consent) =
+                fixture_batch(&harness.scope, &run, &[cloud_lane(&run, &lane)]);
+            plan.target_bindings.clear();
+            consent.target_bindings.clear();
+            let error = harness
+                .as_create(store_fixture_batch(&harness.store, (plan.clone(), consent.clone())))
+                .await
+                .expect_err("the product writes no such consent any more");
+            assert!(
+                matches!(&error, ModelLaneError::InvalidInput(text)
+                    if text == "single_run cloud consent requires target_bindings"),
+                "{error:?}"
+            );
+            harness
+                .as_create(harness.store.test_record_faulty_cloud_consent_without_bindings(
+                    plan, consent, empty_list,
+                ))
+                .await
+                .expect("store the old consent");
+
+            assert_database_refused(
+                name,
+                harness
+                    .as_create(harness.store.test_record_cloud_run_without_launch_check(
+                        currency_cloud_run(&run, &lane),
+                    ))
+                    .await,
+            );
+            assert_database_refused(
+                name,
+                harness
+                    .as_create(harness.store.test_record_cloud_lane_without_launch_check(
+                        cloud_lane(&run, &lane),
+                    ))
+                    .await,
+            );
+            // An empty list in the stored text differs from what Rust writes for it, so only the consent without the
+            // key is a genuine old one that Rust still reads.
+            if !empty_list {
+                let error = harness
+                    .as_create(harness.store.record_prepared_launch((
+                        currency_cloud_run(&run, &lane),
+                        cloud_lane(&run, &lane),
+                    )))
+                    .await
+                    .expect_err("an old consent starts nothing");
+                assert!(
+                    error.to_string().contains("target_bindings do not name lane"),
+                    "{error}"
+                );
+                assert_eq!(
+                    consent_status(&harness, &run).await,
+                    (ModelLaneCloudConsentReceiptStatus::Approved, None)
+                );
+                let consent = cloud_lane(&run, &lane).consent_receipt_ref.expect("fixture consent");
+                harness
+                    .as_update(harness.store.test_commit_cloud_consent_revocation(
+                        &consent,
+                        BATCH_REVOKER,
+                        BATCH_REVOKE_REASON,
+                    ))
+                    .await
+                    .expect("an old consent can still be revoked");
+                assert_eq!(
+                    consent_status(&harness, &run).await,
+                    (ModelLaneCloudConsentReceiptStatus::Revoked, Some(BATCH_REVOKER.into()))
+                );
+            }
+            assert_eq!(currency_rows(&harness, &run).await, (0, 0, 0, 0), "{name}");
+        }
+        harness.close().await;
+    });
+}
+
+/// Cases e and j, a grant without lanes, and the working-day limit. Red when `bind_single_run_plan` compares sets
+/// instead of lists or loses one of its checks, when `require_consent_ends_within_a_working_day` is not called, when
+/// `validate_cloud_consent_scope_bindings` admits a lane or a session twice, or when the database no longer compares
+/// the bindings of consent and plan.
+#[test]
+fn an_inconsistent_single_run_grant_is_refused_without_a_row() {
+    run_batch_test("batch-grants", || async {
+        type Change = fn(&mut OperatorChatSingleRunCloudConsentGrant);
+        let harness = Harness::create("batch-grants").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let cases: [(&str, Change, &str); 7] = [
+            ("no-lanes", |grant| bind_grant(grant, Vec::new()), "requires target_bindings for every lane"),
+            // Two lanes use openai_byok. As a set the endpoints would still be equal.
+            ("endpoint-missing", |grant| {
+                let targets = &mut grant.projection_plan.fan_out_targets;
+                let double = targets
+                    .iter()
+                    .position(|target| target.ends_with("openai_byok"))
+                    .expect("a lane of openai");
+                targets.remove(double);
+            }, "fan_out_targets must name the endpoint"),
+            ("endpoint-added", |grant| {
+                grant.projection_plan.fan_out_targets.push("provider-endpoint://other".into());
+            }, "fan_out_targets must name the endpoint"),
+            ("audience", |grant| {
+                grant.projection_plan.export_delegation.audience_refs.pop();
+            }, "audience_refs must name the endpoint"),
+            ("lane-twice", |grant| {
+                let bindings = &mut grant.projection_plan.target_bindings;
+                bindings[1].lane_id = bindings[0].lane_id.clone();
+            }, "require unique lane_id and model_session_id"),
+            ("session-twice", |grant| {
+                let bindings = &mut grant.projection_plan.target_bindings;
+                bindings[1].model_session_id = bindings[0].model_session_id.clone();
+            }, "require unique lane_id and model_session_id"),
+            ("window", |grant| {
+                grant.valid_until_utc = (chrono::Utc::now() + chrono::Duration::hours(13)).to_rfc3339();
+            }, "must end within 12 hours"),
+        ];
+        for (case, change, expected) in cases {
+            let run = format!("run-batch-grant-{case}");
+            let mut grant = batch_grant(&harness.scope, &run);
+            let spawns = batch_spawns(&rig, &grant, &checkout.three_lanes());
+            bind_grant(&mut grant, spawns.iter().map(binding_of).collect());
+            change(&mut grant);
+            let error = create_as(&harness, rig.service.grant_single_run_cloud_consent(grant))
+                .await
+                .expect_err(case)
+                .to_string();
+            assert!(error.contains(expected), "{case}: {error}");
+            assert_nothing_stored(&harness, &run).await;
+        }
+
+        // Plan and receipt name different lanes: the plan alone approves nothing.
+        let run = "run-batch-grant-pair";
+        let lanes = [
+            fixture_lane(run, "lane-pair-a", "lane-pair-a"),
+            fixture_lane(run, "lane-pair-a", "lane-pair-b"),
+        ];
+        let (plan, mut consent) = fixture_batch(&harness.scope, run, &lanes);
+        consent.target_bindings.pop();
+        assert_database_refused(
+            "pair",
+            harness.as_create(store_fixture_batch(&harness.store, (plan.clone(), consent))).await,
+        );
+        assert_eq!(authority_kinds(&harness, run).await, ["projection_plan"]);
+        harness
+            .as_create(store_fixture_batch(
+                &harness.store,
+                fixture_batch_with_plan(&harness.scope, run, &lanes, plan),
+            ))
+            .await
+            .expect("the same consent with equal bindings");
+        assert_eq!(authority_kinds(&harness, run).await, ["consent_receipt", "projection_plan"]);
+
+        // The lanes of one run must agree on what the run is.
+        let run = "run-batch-grant-shared-run";
+        let mut selections = checkout.two_providers();
+        selections[1].parent_session_id = "coordinator-session-other".into();
+        let error = launch_batch(&harness, &rig, batch_request(&harness.scope, run, selections))
+            .await
+            .expect_err("two lanes of different coordinator sessions")
+            .to_string();
+        assert!(error.contains("different immutable run identity"), "{error}");
+        assert_nothing_stored(&harness, run).await;
+
+        assert_eq!(rig.probe.calls(), 0);
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+fn fixture_batch_with_plan(
+    scope: &ResourceScope,
+    run: &str,
+    lanes: &[NewModelLane],
+    plan: NewModelLaneCloudProjectionPlan,
+) -> (NewModelLaneCloudProjectionPlan, NewModelLaneCloudConsentReceipt) {
+    (plan, fixture_batch(scope, run, lanes).1)
+}
+
+/// Case g. Red when `require_joinable_cloud_run` does not compare both references.
+#[test]
+fn a_second_consent_cannot_join_the_cloud_run_of_the_first() {
+    run_batch_test("batch-second-consent", || async {
+        let run = "run-batch-second-consent";
+        let harness = Harness::create("batch-second-consent").await;
+        let (first, second) = (cloud_lane(run, "lane-join-a"), cloud_lane(run, "lane-join-b"));
+        for lane in [&first, &second] {
+            let batch = fixture_batch(&harness.scope, run, std::slice::from_ref(lane));
+            harness
+                .as_create(store_fixture_batch(&harness.store, batch))
+                .await
+                .expect("store a consent for this lane");
+        }
+        // Only the cloud row exists. With a stored run as well, the run itself would refuse first.
+        harness
+            .as_create(harness.store.test_record_cloud_run_without_launch_check(
+                currency_cloud_run(run, "lane-join-a"),
+            ))
+            .await
+            .expect("the first consent owns the cloud run");
+        let stored = || async {
+            let inspector = harness.storage.test_inspector();
+            let mut rows =
+                currency_kinds(&inspector, "model_lane_cloud_authority", "record_json", run).await;
+            rows.sort();
+            rows
+        };
+        let before = stored().await;
+        let error = harness
+            .as_create(
+                harness
+                    .store
+                    .record_prepared_launch((currency_cloud_run(run, "lane-join-b"), second)),
+            )
+            .await
+            .expect_err("a second consent for the same run");
+        assert!(
+            matches!(&error, ModelLaneError::IdempotencyConflict(text)
+                if text.contains("already belongs to another plan, consent or engine profile")),
+            "{error:?}"
+        );
+        assert_eq!(stored().await, before);
+        assert_eq!(currency_rows(&harness, run).await, (1, 0, 1, 0));
+        harness.close().await;
+    });
+}
+
+/// Case f, expiry. Red when `record_lane_authorized` no longer checks the consent again before the lane is stored.
+#[test]
+fn a_consent_that_expires_between_two_lanes_ends_the_batch() {
+    run_batch_test("batch-expiry", || async {
+        let run = "run-batch-expiry";
+        let harness = Harness::create("batch-expiry").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        rig.probe.held_create.store(2, Ordering::SeqCst);
+        let mut request = batch_request(&harness.scope, run, checkout.two_providers());
+        let until = chrono::Utc::now() + chrono::Duration::seconds(50);
+        request.grant.valid_until_utc = until.to_rfc3339();
+        let (result, ()) = while_a_create_is_held(&rig, launch_batch(&harness, &rig, request), async {
+            let left = (until - chrono::Utc::now())
+                .to_std()
+                .expect("the first lane started while the consent was valid");
+            tokio::time::sleep(left + Duration::from_secs(1)).await;
+        })
+        .await;
+        let error = result.expect_err("the second lane has no valid consent");
+        assert!(
+            matches!(&error, OperatorChatError::Swarm(_))
+                && error.to_string().contains("validity window is not current"),
+            "{error}"
+        );
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 2);
+        for lane in &started {
+            assert_eq!(stop_count(&harness, lane.process).await, 1, "{lane:?}");
+            assert!(rig.coordinator.session_state(lane.instance).is_none());
+        }
+        assert_eq!(cloud_rows(&harness, run).await.1, 1, "only the first lane was stored");
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (
+                ModelLaneCloudConsentReceiptStatus::Revoked,
+                Some(OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY.into())
+            )
+        );
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Case f, revocation. Red as the expiry case, and when the clean-up hides the error of the launch.
+///
+/// The consent is revoked in the database only, as another process would do it. Its lane then accepts no ordinary
+/// ending and keeps its checkout; repeating the same revocation here ends it and frees the checkout. Red for that
+/// part when a repeated revocation skips the lanes that it finds revoked.
+#[test]
+fn a_consent_revoked_elsewhere_between_two_lanes_ends_the_batch() {
+    run_batch_test("batch-revoked-elsewhere", || async {
+        let run = "run-batch-revoked-elsewhere";
+        let consent = batch_consent_id(run);
+        let harness = Harness::create("batch-revoked-elsewhere").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        rig.probe.held_create.store(2, Ordering::SeqCst);
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (result, revoked) = while_a_create_is_held(
+            &rig,
+            launch_batch(&harness, &rig, request),
+            harness.as_update(harness.store.test_commit_cloud_consent_revocation(
+                &consent,
+                BATCH_REVOKER,
+                BATCH_REVOKE_REASON,
+            )),
+        )
+        .await;
+        revoked.expect("revoke in the database only");
+        let error = result.expect_err("the second lane has no valid consent");
+        assert!(
+            launch_error(&error).contains("Dexterity launch record failed")
+                && launch_error(&error).contains("revoked"),
+            "{error}"
+        );
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 2);
+        assert_eq!(stop_count(&harness, started[1].process).await, 1);
+        assert_eq!(cloud_rows(&harness, run).await.1, 1, "only the first lane was stored");
+        assert!(is_checkout_conflict(&foreign_launch(&harness, &rig, &checkout).await));
+        update_as(
+            &harness,
+            rig.service.revoke_single_run_cloud_consent(&consent, BATCH_REVOKER, BATCH_REVOKE_REASON),
+        )
+        .await
+        .expect("repeat the revocation that stands");
+        assert_ended_once(&harness, &rig, &started[0]).await;
+        let foreign = foreign_launch(&harness, &rig, &checkout)
+            .await
+            .expect("the repeated revocation frees the checkout");
+        end_session(&harness, &rig, foreign).await;
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (ModelLaneCloudConsentReceiptStatus::Revoked, Some(BATCH_REVOKER.into()))
+        );
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Two lanes run when the third fails, over HTTP with the real Create login. Red when the revocation runs under the
+/// Create of the launch instead of the Update (the consent stays approved), when
+/// `spawn_reserved_cloud_consent_batch` cancels only the last started lane, or when the failed lane is not stored.
+#[test]
+fn a_failed_third_lane_ends_the_other_two_and_revokes_the_consent_over_http() {
+    run_batch_test("batch-third-fails", || async {
+        let run = "run-batch-third-fails";
+        let harness = Harness::create("batch-third-fails").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (base, server) = serve_batch(&harness, &rig).await;
+        rig.probe.failing_create.store(3, Ordering::SeqCst);
+        let request = batch_request(&harness.scope, run, checkout.three_lanes());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!((status, &body), (500, &json!({"error": "launch_failed_closed"})));
+
+        let started = rig.probe.started();
+        assert_eq!((rig.probe.calls(), started.len()), (3, 2));
+        let replay = replay_batch(&harness, run).await;
+        assert_eq!(replay.lanes.len(), 3);
+        for lane in &started {
+            assert_ended_once(&harness, &rig, lane).await;
+            assert_eq!(status_of(&replay, &lane.lane_id), Some(ModelLaneStatus::Cancelled));
+        }
+        let failed = replay
+            .lanes
+            .iter()
+            .find(|lane| started.iter().all(|started| started.lane_id != lane.lane_id))
+            .expect("the third lane is stored");
+        assert_eq!(failed.status, ModelLaneStatus::Failed);
+        assert_eq!(failed.failstate_code.as_deref(), Some("factory_failed"));
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (
+                ModelLaneCloudConsentReceiptStatus::Revoked,
+                Some(OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY.into())
+            )
+        );
+
+        // Neither the checkout nor the workspace is left blocked.
+        let next = batch_request(&harness.scope, "run-batch-after-failure", checkout.two_providers());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &next).await;
+        assert_eq!(status, 200, "{body}");
+        for lane in &rig.probe.started()[2..] {
+            end_session(&harness, &rig, lane.instance).await;
+        }
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when `launch_single_run_cloud_consent_for_scope` asks for the revocation authority only after the first
+/// factory call, or not at all.
+#[test]
+fn a_login_that_may_not_revoke_the_consent_starts_nothing() {
+    run_batch_test("batch-no-update", || async {
+        let run = "run-batch-no-update";
+        let harness = Harness::create("batch-no-update").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let owner = &harness.account.owner;
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&harness.scope).unwrap();
+        let ask = |action: ResourceAction, capability: &str| {
+            use sha2::{Digest, Sha256};
+            harness.storage.authorize_protected_resource(AuthorizationRequest {
+                session_token: owner.session_token.clone(),
+                channel_binding_hash: Some(hex::encode(Sha256::digest(
+                    owner.channel_binding_token.as_bytes(),
+                ))),
+                capability_id: capability.to_owned(),
+                resource_kind: ResourceKind::Workspace,
+                external_resource_id: exact.workspace_id.to_string(),
+                action,
+            })
+        };
+        // The same login keeps Create and Read, and loses every grant that includes Update.
+        let own = ask(ResourceAction::Read, "fs.read").await.expect("own workspace");
+        for (action, capability) in
+            [(ResourceAction::Create, "fs.write"), (ResourceAction::Read, "fs.read")]
+        {
+            harness
+                .storage
+                .grant_resource(
+                    &owner.account_id,
+                    &owner.access_space_id,
+                    ResourceGrantSpec {
+                        principal_id: owner.principal_id.clone(),
+                        resource_id: own.resource_id.clone(),
+                        actions: vec![action],
+                        capability_ids: vec![capability.to_owned()],
+                        expires_at: None,
+                        delegation_chain: own.delegation_chain.clone(),
+                    },
+                )
+                .await
+                .expect("grant one action");
+        }
+        let mut removed = 0;
+        while let Ok(decision) = ask(ResourceAction::Update, "fs.write").await {
+            harness
+                .storage
+                .revoke_grant(&decision.grant_id)
+                .await
+                .expect("take the Update away");
+            removed += 1;
+            assert!(removed < 8, "the Update never goes away");
+        }
+        assert!(removed > 0);
+
+        let (base, server) = serve_batch(&harness, &rig).await;
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!(
+            (status, &body),
+            (403, &json!({"error": "single_run_revocation_authority_required"}))
+        );
+        assert_eq!(rig.probe.calls(), 0);
+        assert_nothing_stored(&harness, run).await;
+
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// The caller goes away between the lanes, then during the clean-up. A dropped HTTP request drops the same future.
+/// Red when `launch_single_run_cloud_consent_for_scope` runs the batch in the future of its caller instead of its
+/// own task.
+#[test]
+fn a_dropped_launch_still_settles_every_lane() {
+    run_batch_test("batch-dropped", || async {
+        let harness = Harness::create("batch-dropped").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+
+        let run = "run-batch-dropped-between";
+        rig.probe.held_create.store(2, Ordering::SeqCst);
+        {
+            let request = batch_request(&harness.scope, run, checkout.two_providers());
+            let launch = launch_batch(&harness, &rig, request);
+            tokio::select! {
+                result = launch => panic!("the launch ended before it was dropped: {result:?}"),
+                _ = rig.probe.arrived.notified() => {}
+            }
+        }
+        rig.probe.release.notify_one();
+        wait_until("the second lane is stored and ready", || async {
+            let ready = rig.probe.started().last().is_some_and(|lane| {
+                rig.coordinator.session_state(lane.instance) == Some(ModelSessionState::Ready)
+            });
+            ready && rig.probe.started().len() == 2 && cloud_rows(&harness, run).await == (1, 2, 3)
+        })
+        .await;
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 2);
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (ModelLaneCloudConsentReceiptStatus::Approved, None)
+        );
+        // Both lanes are live under a consent that still ends them.
+        update_as(
+            &harness,
+            rig.service.revoke_single_run_cloud_consent(
+                &batch_consent_id(run),
+                BATCH_REVOKER,
+                BATCH_REVOKE_REASON,
+            ),
+        )
+        .await
+        .expect("revoke the batch without its caller");
+        for lane in &started {
+            assert_ended_once(&harness, &rig, lane).await;
+        }
+
+        let run = "run-batch-dropped-cleanup";
+        rig.probe.held_create.store(0, Ordering::SeqCst);
+        rig.probe.failing_create.store(4, Ordering::SeqCst);
+        rig.probe.held_teardown.store(3, Ordering::SeqCst);
+        {
+            let request = batch_request(&harness.scope, run, checkout.two_providers());
+            let launch = launch_batch(&harness, &rig, request);
+            tokio::select! {
+                result = launch => panic!("the launch ended before it was dropped: {result:?}"),
+                _ = rig.probe.teardown_arrived.notified() => {}
+            }
+        }
+        rig.probe.held_teardown.store(0, Ordering::SeqCst);
+        wait_until("the consent of the failed batch is revoked", || async {
+            consent_status(&harness, run).await.0 == ModelLaneCloudConsentReceiptStatus::Revoked
+        })
+        .await;
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 3);
+        wait_until("the started lane has ended", || async {
+            rig.coordinator.session_state(started[2].instance).is_none()
+        })
+        .await;
+        assert_ended_once(&harness, &rig, &started[2]).await;
+
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when `spawn_reserved_cloud_consent_batch` drops the error of a failed cancel, when `launch_api_error` leaves
+/// out the field `cleanup`, or when a retry writes a second STOP.
+#[test]
+fn a_failed_cleanup_reaches_the_caller_and_a_retry_ends_the_lane_once() {
+    run_batch_test("batch-cleanup-fails", || async {
+        let run = "run-batch-cleanup-fails";
+        let harness = Harness::create("batch-cleanup-fails").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (base, server) = serve_batch(&harness, &rig).await;
+        rig.probe.failing_create.store(2, Ordering::SeqCst);
+        rig.probe.failing_teardown.store(1, Ordering::SeqCst);
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 1);
+        assert_eq!((status, &body["error"]), (500, &json!("launch_failed_closed")), "{body}");
+        let cleanup = &body["cleanup"];
+        assert_eq!(cleanup["code"], "single_run_cleanup_incomplete", "{body}");
+        assert_eq!(cleanup["consent_revoked"], true, "{body}");
+        assert_eq!(
+            cleanup["uncancelled_instance_ids"],
+            json!([started[0].instance.to_string()]),
+            "{body}"
+        );
+        assert!(!body.to_string().contains(BATCH_TEARDOWN_FAILURE), "{body}");
+        assert_eq!(stop_count(&harness, started[0].process).await, 0);
+        assert!(rig.coordinator.session_state(started[0].instance).is_some());
+
+        rig.probe.failing_teardown.store(0, Ordering::SeqCst);
+        let (status, body) =
+            post_batch(&harness, &base, "revoke", &cleanup["retry_revocation"]).await;
+        assert_eq!(status, 200, "{body}");
+        assert_ended_once(&harness, &rig, &started[0]).await;
+
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// The factory of the second lane succeeds, but its lane is not stored. Red when `spawn_session_with_run` does not
+/// end the loaded session of a refused lane.
+#[test]
+fn a_second_lane_that_cannot_be_stored_ends_both_programs() {
+    run_batch_test("batch-save-fails", || async {
+        let run = "run-batch-save-fails";
+        let harness = Harness::create("batch-save-fails").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        rig.probe.held_create.store(2, Ordering::SeqCst);
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (result, ()) = while_a_create_is_held(&rig, launch_batch(&harness, &rig, request), async {
+            rig.coordinator.set_lane_save_fault_for_test(LaneSaveFaultForTest::NotApplied);
+        })
+        .await;
+        let error = result.expect_err("the second lane is not stored");
+        assert!(launch_error(&error).contains("Dexterity launch record failed"), "{error}");
+        let started = rig.probe.started();
+        assert_eq!(started.len(), 2);
+        for lane in &started {
+            assert!(rig.coordinator.session_state(lane.instance).is_none(), "{lane:?}");
+            assert_eq!(stop_count(&harness, lane.process).await, 1, "{lane:?}");
+        }
+        assert_eq!(
+            status_of(&replay_batch(&harness, run).await, &started[0].lane_id),
+            Some(ModelLaneStatus::Cancelled)
+        );
+        assert_eq!(
+            consent_status(&harness, run).await.0,
+            ModelLaneCloudConsentReceiptStatus::Revoked
+        );
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when `reserve_cloud_consent_batch` does not call `require_room_for_batch`: then the first lane starts and the
+/// consent is stored before the limit refuses the batch.
+#[test]
+fn a_batch_larger_than_the_free_capacity_is_refused_before_its_consent_is_stored() {
+    run_batch_test("batch-capacity", || async {
+        let run = "run-batch-capacity";
+        let harness = Harness::create("batch-capacity").await;
+        let rig = BatchRig::new(&harness.storage, harness.store.clone(), &harness.scope, 2).await;
+        let checkout = BatchCheckout::new();
+        let error = launch_batch(
+            &harness,
+            &rig,
+            batch_request(&harness.scope, run, checkout.three_lanes()),
+        )
+        .await
+        .expect_err("three lanes do not fit into two places");
+        assert!(
+            matches!(
+                &error,
+                OperatorChatError::Swarm(SwarmError::ConcurrencyCapReached { in_flight: 0, cap: 2 })
+            ),
+            "{error}"
+        );
+        assert_eq!(rig.probe.calls(), 0);
+        assert_nothing_stored(&harness, run).await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Red when `revoke_cloud_consent_receipt` leaves out the lanes that are still starting and
+/// `record_lane_authorized` no longer checks the consent again; either of them alone still refuses the lane.
+#[test]
+fn a_revocation_while_the_second_lane_starts_ends_both_lanes() {
+    run_batch_test("batch-revoked-midflight", || async {
+        let run = "run-batch-revoked-midflight";
+        let consent = batch_consent_id(run);
+        let harness = Harness::create("batch-revoked-midflight").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        rig.probe.held_create.store(2, Ordering::SeqCst);
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (result, revoked) = while_a_create_is_held(
+            &rig,
+            launch_batch(&harness, &rig, request),
+            async {
+                let revocation = update_as(
+                    &harness,
+                    rig.service.revoke_single_run_cloud_consent(
+                        &consent,
+                        BATCH_REVOKER,
+                        BATCH_REVOKE_REASON,
+                    ),
+                );
+                // The factory call goes on as soon as the revocation is stored: the coordinator waits for it only
+                // within its teardown limit, and the clean-up of the first lane belongs to the same revocation.
+                let go_on = async {
+                    wait_until("the revocation is stored", || async {
+                        consent_status(&harness, run).await.0
+                            == ModelLaneCloudConsentReceiptStatus::Revoked
+                    })
+                    .await;
+                    rig.probe.release.notify_one();
+                };
+                tokio::join!(revocation, go_on).0
+            },
+        )
+        .await;
+        revoked.expect("revoke during the launch");
+        let error = result.expect_err("the consent is gone");
+        // The other revocation stands and has ended its lane, so nothing is left to clean up.
+        assert!(
+            matches!(&error, OperatorChatError::Swarm(_)) && error.to_string().contains("CX-MM-007"),
+            "{error}"
+        );
+        let started = rig.probe.started();
+        assert_ended_once(&harness, &rig, &started[0]).await;
+        assert_eq!(started.len(), 2);
+        assert!(rig.coordinator.session_state(started[1].instance).is_none());
+        wait_until("the second program has its STOP", || async {
+            stop_count(&harness, started[1].process).await > 0
+        })
+        .await;
+        assert_eq!(stop_count(&harness, started[1].process).await, 1);
+        assert_eq!(cloud_rows(&harness, run).await.1, 1, "only the first lane was stored");
+        assert_eq!(
+            consent_status(&harness, run).await,
+            (ModelLaneCloudConsentReceiptStatus::Revoked, Some(BATCH_REVOKER.into()))
+        );
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Case i, and the revocation of a running batch over HTTP. Red when a refused reservation or a refused grant is
+/// followed by a launch or a revocation.
+#[test]
+fn a_repeated_launch_request_leaves_the_running_batch_alone() {
+    run_batch_test("batch-repeated", || async {
+        let run = "run-batch-repeated";
+        let harness = Harness::create("batch-repeated").await;
+        let rig = BatchRig::of(&harness).await;
+        let (checkout, elsewhere) = (BatchCheckout::new(), BatchCheckout::new());
+        let (base, server) = serve_batch(&harness, &rig).await;
+        let request = batch_request(&harness.scope, run, checkout.two_providers());
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!(status, 200, "{body}");
+        let started = rig.probe.started();
+        let kinds = authority_kinds(&harness, run).await;
+
+        // The running batch holds the checkout. In another checkout the stored consent is what conflicts, because
+        // every request builds new lanes.
+        let moved = OperatorChatSingleRunCloudLaunchRequest {
+            grant: request.grant.clone(),
+            selections: elsewhere.two_providers(),
+        };
+        for (repeat, expected) in
+            [(&request, "launch_failed_closed"), (&moved, "model_lane_error")]
+        {
+            let (status, body) = post_batch(&harness, &base, "grant-launch", repeat).await;
+            assert_eq!((status, &body), (500, &json!({ "error": expected })));
+            assert_eq!(rig.probe.calls(), 2);
+            assert_eq!(authority_kinds(&harness, run).await, kinds);
+            assert_eq!(
+                consent_status(&harness, run).await,
+                (ModelLaneCloudConsentReceiptStatus::Approved, None)
+            );
+            for lane in &started {
+                assert!(rig.coordinator.session_state(lane.instance).is_some());
+                assert_eq!(stop_count(&harness, lane.process).await, 0);
+            }
+        }
+
+        let revoke = json!({
+            "consent_receipt_id": batch_consent_id(run),
+            "revoked_by_ref": BATCH_REVOKER,
+            "reason": BATCH_REVOKE_REASON,
+        });
+        let (status, body) = post_batch(&harness, &base, "revoke", &revoke).await;
+        assert_eq!(status, 200, "{body}");
+        for lane in &started {
+            assert_ended_once(&harness, &rig, lane).await;
+        }
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Case h. Red when `execute_routing_lifecycle` or `recover_routing_lifecycle` does not call
+/// `refuse_single_run_consent_in_routing` first.
+#[test]
+fn a_routing_stage_refuses_a_consent_for_a_whole_run() {
+    run_batch_test("batch-routing", || async {
+        let run = "run-batch-routing";
+        let harness = Harness::create("batch-routing").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let grant = batch_grant(&harness.scope, run);
+        let plan = grant.projection_plan.clone();
+        approved_batch(&harness, &rig, grant, &checkout.two_providers()).await;
+        let request = OperatorChatRoutingLifecycleRequest {
+            execution_id: "routing-execution-batch".into(),
+            selecting_decision_id: "selecting-decision-batch".into(),
+            authority: ModelLaneRoutingAuthority {
+                cloud_consent_receipt_ref: Some(batch_consent_id(run)),
+                validator_authority_ref: None,
+                operator_authority_ref: None,
+            },
+            context: ModelLaneRoutingExecutionContext {
+                run_id: run.into(),
+                trace_id: plan.trace_id,
+                run_span_id: format!("span-{run}-run"),
+                coordinator_session_id: "coordinator-session-mt006".into(),
+                locus_ref: "locus://mt006/batch-routing".into(),
+                work_packet_id: plan.work_packet_id,
+                micro_task_id: Some(plan.micro_task_id),
+                task_board_id: plan.task_board_id,
+                owner_session: plan.owner_session,
+                initial_input_ref: "artifact://mt006/batch-routing/input".into(),
+                initial_input_sha256: "c".repeat(64),
+            },
+            stages: Vec::new(),
+        };
+        let executed =
+            create_as(&harness, rig.service.execute_routing_lifecycle(request.clone())).await;
+        let recovered = update_as(&harness, rig.service.recover_routing_lifecycle(request)).await;
+        for (case, error) in [
+            ("execute", executed.err().expect("no routing under this consent")),
+            ("recover", recovered.err().expect("no recovery under this consent")),
+        ] {
+            assert!(matches!(error, OperatorChatError::SingleRunConsentInRouting), "{case}: {error}");
+        }
+        assert_eq!(rig.probe.calls(), 0);
+        assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0));
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Case m. Red when the coordinator releases the checkout share of a lane whose STOP is not stored.
+#[test]
+fn a_checkout_stays_closed_until_the_last_stop_is_stored() {
+    run_batch_test("batch-stop-outage", || async {
+        let run = "run-batch-stop-outage";
+        let harness = Harness::create("batch-stop-outage").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        launch_batch(&harness, &rig, batch_request(&harness.scope, run, checkout.two_providers()))
+            .await
+            .expect("launch two lanes");
+        let started = rig.probe.started();
+        end_session(&harness, &rig, started[1].instance).await;
+        *rig.refused_stop.lock().expect("refused STOP") = Some(started[0].process);
+        create_as(&harness, rig.coordinator.cancel_session(started[0].instance, "during the outage"))
+            .await
+            .expect_err("the STOP cannot be stored");
+        assert_eq!(stop_count(&harness, started[0].process).await, 0);
+        assert!(is_checkout_conflict(&foreign_launch(&harness, &rig, &checkout).await));
+
+        *rig.refused_stop.lock().expect("refused STOP") = None;
+        match create_as(&harness, rig.coordinator.cancel_session(started[0].instance, "after the outage")).await {
+            // The background retry may have been faster.
+            Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+            Err(error) => panic!("retry the clean-up: {error}"),
+        }
+        assert_ended_once(&harness, &rig, &started[0]).await;
+        let foreign = foreign_launch(&harness, &rig, &checkout)
+            .await
+            .expect("the checkout is free after the last STOP");
+        end_session(&harness, &rig, foreign).await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// Cases k, n and o. Red, for n and o, when the checkout is locked only after the grant or compared by its path
+/// alone; for k, when any launch gets a share because it names the run and the consent of the batch.
+#[test]
+fn a_checkout_conflict_refuses_the_batch_before_its_consent_is_stored() {
+    run_batch_test("batch-checkout", || async {
+        let harness = Harness::create("batch-checkout").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let is_conflict = |error: &OperatorChatError| {
+            matches!(error, OperatorChatError::Swarm(SwarmError::CheckoutLeaseConflict { .. }))
+        };
+
+        let run = "run-batch-two-worktrees";
+        let mut selections = checkout.two_providers();
+        selections[1].worktree_id = Some(format!("{}-other", checkout.worktree));
+        let error = launch_batch(&harness, &rig, batch_request(&harness.scope, run, selections))
+            .await
+            .expect_err("one directory under two worktree ids");
+        assert!(is_conflict(&error), "{error}");
+        assert_eq!(rig.probe.calls(), 0);
+        assert_nothing_stored(&harness, run).await;
+
+        let run = "run-batch-checkout-held";
+        let foreign = foreign_launch(&harness, &rig, &checkout).await.expect("hold the checkout");
+        let error = launch_batch(
+            &harness,
+            &rig,
+            batch_request(&harness.scope, run, checkout.two_providers()),
+        )
+        .await
+        .expect_err("somebody else works in this checkout");
+        assert!(is_conflict(&error), "{error}");
+        assert_eq!(rig.probe.calls(), 1, "only the foreign launch");
+        assert_nothing_stored(&harness, run).await;
+        end_session(&harness, &rig, foreign).await;
+
+        // A second coordinator asks for a lane of the live batch: the same run, consent and lane.
+        let run = "run-batch-same-ids";
+        let requests = approved_batch(
+            &harness,
+            &rig,
+            batch_grant(&harness.scope, run),
+            &checkout.two_providers(),
+        )
+        .await;
+        let instances = create_as(
+            &harness,
+            rig.coordinator.spawn_cloud_consent_batch(requests.clone()),
+        )
+        .await
+        .expect("launch the approved batch");
+        let other = BatchRig::of(&harness).await;
+        let result =
+            create_as(&harness, other.coordinator.spawn_session(requests[0].clone())).await;
+        assert!(is_checkout_conflict(&result), "{result:?}");
+        assert_eq!(other.probe.calls(), 0);
+        for instance in instances {
+            end_session(&harness, &rig, instance).await;
+        }
+        other.close().await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
+/// A single cloud lane with its own consent joins a run that a local lane started. Red when
+/// `record_prepared_launch` wraps the cloud writes of a joining lane into the transaction of the run attachment, or
+/// when `publish_cloud_run_of_launch` or `ensure_cloud_target_binding` lets another model or an expired consent pass.
+#[test]
+fn a_single_cloud_lane_joins_a_local_run_only_under_its_own_consent() {
+    run_batch_test("single-lane-joins", || async {
+        let harness = Harness::create("single-lane-joins").await;
+        for (case, refusal) in [
+            ("approved", None),
+            ("other-model", Some("requested_model_id")),
+            ("expired", Some("validity window is not current")),
+        ] {
+            let run = format!("run-single-joins-{case}");
+            let (local_id, cloud_id) = (format!("lane-local-{case}"), format!("lane-cloud-{case}"));
+            let local = local_lane(&run, &local_id);
+            let mut local_run = currency_cloud_run(&run, &local_id);
+            local_run.projection_plan_ref = None;
+            local_run.consent_receipt_ref = None;
+            local_run.selected_model_id = local.model_id.clone();
+            local_run.candidate_model_ids = local.model_id.iter().cloned().collect();
+            harness
+                .as_create(harness.store.record_prepared_launch((local_run, local)))
+                .await
+                .expect("the local lane starts the run");
+
+            let (from, until) = if case == "expired" { expired_window() } else { valid_window() };
+            harness
+                .as_create(async {
+                    let plan = harness
+                        .store
+                        .record_cloud_projection_plan(projection(&run, &cloud_id, &harness.scope))
+                        .await?;
+                    harness
+                        .store
+                        .record_cloud_consent_receipt(receipt(
+                            &run,
+                            &cloud_id,
+                            &plan.projection_plan_hash,
+                            &harness.scope,
+                            &from,
+                            &until,
+                        ))
+                        .await
+                })
+                .await
+                .expect("store the consent of the single lane");
+            let mut lane = cloud_lane(&run, &cloud_id);
+            let mut joining = currency_cloud_run(&run, &cloud_id);
+            if case == "other-model" {
+                lane.model_id = Some("model://dexterity/byok_cloud/gpt-4o".into());
+                joining.selected_model_id = lane.model_id.clone();
+                joining.candidate_model_ids = lane.model_id.iter().cloned().collect();
+            }
+            let result = harness
+                .as_create(harness.store.record_prepared_launch((joining, lane)))
+                .await;
+            let mut named = replay_batch(&harness, &run).await.run.lane_ids.clone();
+            named.sort();
+            match refusal {
+                None => {
+                    let (_, stored) = result.expect("the approved lane joins the run");
+                    assert_eq!(named, [cloud_id, local_id]);
+                    assert_eq!(currency_rows(&harness, &run).await, (1, 1, 2, 3));
+                    let covered = revoke_cloud(&harness, &stored).await.expect("revoke its consent");
+                    assert_eq!(covered.len(), 1);
+                    assert_eq!(covered[0].lane_id, stored.lane_id);
+                }
+                Some(expected) => {
+                    let error = result.expect_err(case).to_string();
+                    assert!(error.contains("CX-MM-007") && error.contains(expected), "{case}: {error}");
+                    assert_eq!(named, [local_id], "{case}: the run is unchanged");
+                    assert_eq!(currency_rows(&harness, &run).await, (0, 0, 0, 2), "{case}");
+                }
+            }
+        }
+        harness.close().await;
+    });
+}
+
+/// The fixture lane, bound to the local runtime and without a consent.
+fn local_lane(run: &str, lane: &str) -> NewModelLane {
+    NewModelLane {
+        kind: ModelLaneKind::LocalModel,
+        role: "local-candidate-lane".into(),
+        backend: "local_runtime".into(),
+        model_id: Some("model://mt006/local".into()),
+        adapter_id: "llama_cpp".into(),
+        runtime_binding: RuntimeBinding::Local,
+        launch_authority: LaunchAuthority::ModelRuntime,
+        provider_kind: ModelLaneProviderKind::LocalRuntime,
+        capability_token_ids: vec!["capability://dexterity/local-generate".into()],
+        projection_plan_ref: None,
+        consent_receipt_ref: None,
+        ..cloud_lane(run, lane)
+    }
+}
+
+/// Replaces a failure between the second and the third commit of a joining lane (run extended, lane not stored),
+/// which no test can cause from outside: the lane id of the second lane already belongs to another run, so the
+/// product stores the run extension and then refuses the lane. One row with that lane id therefore exists, in the
+/// other run only.
+///
+/// This proves that the state is durable and workable. No single product line turns it red.
+#[test]
+fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
+    run_batch_test("batch-between-commits", || async {
+        let (run, other_run) = ("run-batch-gap", "run-batch-gap-other");
+        let (first, lost) = ("lane-gap-a", "lane-gap-b");
+        let isolated = IsolatedSurrealTestStore::create().await.expect("isolated store");
+        let fixture = AuthenticatedModelLaneFixture::create(
+            isolated.storage(),
+            "batch-gap",
+            &["model_lane.recovery.execute"],
+        )
+        .await
+        .expect("authenticated fixture");
+        let store = fixture.store();
+        let scope = fixture.identity.scope.clone();
+        let create = fixture.workspace_create().await.expect("workspace Create");
+        let read = fixture.workspace_read().await.expect("workspace Read");
+        let update = |capability: &'static str| {
+            fixture.operation(
+                ResourceKind::Workspace,
+                &fixture.identity.workspace_id,
+                ResourceAction::Update,
+                capability,
+            )
+        };
+        let registry = || fixture.capabilities.clone();
+
+        let (from, until) = valid_window();
+        let single = async {
+            let plan = store
+                .record_cloud_projection_plan(projection(other_run, lost, &scope))
+                .await?;
+            store
+                .record_cloud_consent_receipt(receipt(
+                    other_run,
+                    lost,
+                    &plan.projection_plan_hash,
+                    &scope,
+                    &from,
+                    &until,
+                ))
+                .await?;
+            store
+                .record_prepared_launch((
+                    currency_cloud_run(other_run, lost),
+                    cloud_lane(other_run, lost),
+                ))
+                .await
+        };
+        create
+            .run_with_configured_registry(registry(), single)
+            .await
+            .expect("the lane id belongs to another run");
+
+        let lanes = [fixture_lane(run, first, first), fixture_lane(run, first, lost)];
+        let joining_run = |lane: &NewModelLane| {
+            let mut joining = currency_cloud_run(run, &lane.lane_id);
+            joining.projection_plan_ref = lane.projection_plan_ref.clone();
+            joining.consent_receipt_ref = lane.consent_receipt_ref.clone();
+            joining
+        };
+        let (_, live) = create
+            .run_with_configured_registry(registry(), async {
+                store_fixture_batch(&store, fixture_batch(&scope, run, &lanes)).await?;
+                store.record_prepared_launch((joining_run(&lanes[0]), lanes[0].clone())).await
+            })
+            .await
+            .expect("the first lane starts the run");
+        create
+            .run_with_configured_registry(
+                registry(),
+                store.record_prepared_launch((joining_run(&lanes[1]), lanes[1].clone())),
+            )
+            .await
+            .expect_err("the second lane is not stored");
+
+        let assert_gap = || async {
+            let replay = read
+                .run_source_read_with_configured_registry(registry(), store.replay_run(run))
+                .await
+                .expect("the run stays readable");
+            let mut named = replay.run.lane_ids.clone();
+            named.sort();
+            assert_eq!(named, [first, lost], "the extension is stored");
+            assert_eq!(
+                replay.lanes.iter().map(|lane| lane.lane_id.as_str()).collect::<Vec<_>>(),
+                [first],
+                "the lane is not"
+            );
+        };
+        assert_gap().await;
+        let kinds = currency_kinds(
+            &fixture.storage.test_inspector(),
+            "model_lane_cloud_authority",
+            "kind",
+            run,
+        )
+        .await;
+        assert_eq!((count_kind(&kinds, "cloud_run"), count_kind(&kinds, "cloud_lane")), (1, 1));
+
+        create
+            .run_with_configured_registry(registry(), async {
+                let last_event_ledger_seq = store.test_recovery_run_high_watermark(run).await?;
+                store
+                    .record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
+                        checkpoint_id: "checkpoint-batch-gap".into(),
+                        run_id: run.into(),
+                        lane_id: Some(first.into()),
+                        session_id: live.session_id.clone(),
+                        model_session_id: live.model_session_id.clone(),
+                        lane_status: ModelLaneStatus::Ready,
+                        checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+                        last_event_ledger_seq,
+                        last_message_id: None,
+                        open_payload_refs: Vec::new(),
+                        lease_id: None,
+                        idempotency_scope: format!("recovery:{run}:checkpoint-batch-gap"),
+                        recovery_state: ModelLaneRecoveryState::Restartable,
+                        recovery_event_ref: Some("recovery-event://checkpoint-batch-gap".into()),
+                        event_ledger_stream_id: live.event_ledger_stream_id.clone(),
+                        work_packet_id: live.work_packet_id.clone().expect("lane WP"),
+                        micro_task_id: live.micro_task_id.clone().expect("lane MT"),
+                        task_board_id: live.task_board_id.clone().expect("lane board"),
+                        owner_session: live.owner_session.clone(),
+                        idempotency_key: "idem-checkpoint-batch-gap".into(),
+                        created_at_utc: chrono::Utc::now().to_rfc3339(),
+                        recovery_hint_ref: Some("usermanual://model-lane/recovery".into()),
+                        diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
+                    })
+                    .await
+            })
+            .await
+            .expect("checkpoint the run");
+        let recovered = update("model_lane.recovery.execute")
+            .await
+            .expect("recovery authority")
+            .run_with_configured_registry(registry(), store.recover_run_after_restart(run))
+            .await
+            .expect("recover the run");
+        assert_eq!(recovered.replay.lanes.len(), 1);
+        assert_gap().await;
+
+        let covered = update("fs.write")
+            .await
+            .expect("revocation authority")
+            .run_with_configured_registry(
+                registry(),
+                store.test_commit_cloud_consent_revocation(
+                    lanes[0].consent_receipt_ref.as_deref().expect("consent"),
+                    BATCH_REVOKER,
+                    BATCH_REVOKE_REASON,
+                ),
+            )
+            .await
+            .expect("revoke the consent");
+        assert_eq!(
+            covered.iter().map(|lane| lane.lane_id.as_str()).collect::<Vec<_>>(),
+            [first]
+        );
+
+        drop((create, read, store, fixture));
+        isolated.shutdown_and_cleanup().await.expect("remove the isolated store");
+    });
 }
