@@ -65742,5 +65742,32 @@
       "highest memory"
     ],
     "second_run": "only after a written diagnosis"
+  },
+  "host_lead_20261223_micro_task_jobs_cannot_be_started": {
+    "recorded_at_utc": "2026-12-23T14:45:53.438874+00:00",
+    "finding": "no code of the product can create a micro task job; found by a2539380c15b9591e, confirmed by the host lead in api/jobs.rs prepare_job_input, jobs.rs create_job and storage/mod.rs validate_job_contract; the published head ec118fb3 has the same gap",
+    "decision": "no new power in MT-172; open item OI224-13 in MT-224",
+    "ui_0_now": "only the own task for the run of a job, with the request waiting for it, in POST /jobs and POST /jobs/:id/resume; every kind of job runs inside the request there",
+    "ui_3_now": "top line, place, Operator Chat approvals, stopped jobs that the resume route accepts, cloud start without consent, memory review, and one plain row for every other job that waits, so that nothing is hidden",
+    "moved_to_mt_224": [
+      "Allow once",
+      "Approve and continue",
+      "Continue for another",
+      "new span at a used-up limit",
+      "limits in the output",
+      "test for a late Allow once"
+    ],
+    "supersedes_in_part": [
+      "host_lead_20261223_limits_of_a_job",
+      "host_lead_20261223_clear_screens_decision, only the cards named here"
+    ]
+  },
+  "host_lead_20261223_native_check_2_list_b": {
+    "recorded_at_utc": "2026-12-23T14:45:53.438874+00:00",
+    "by": "a672583dc5aa3fd19",
+    "list": "r52/closeout-work/native-check-2-patches-b.txt 3321e15439d85e4a82d64fb1995477f5afaa9e7b29736d101da25fd5534049bf, 64 patches, end tree 11b9b9fcdc544645611866b32d7e31125d8b6ffa",
+    "gap": "the five commands do not reach the unit tests, test programs and programs of the core, which lines 57 to 63 change",
+    "decision": "a sixth command, the one of core check 7, before composition; new script version, read by ad1ca30f2ac10807d",
+    "state": "list open for the ui patches; NOT released"
   }
 }
