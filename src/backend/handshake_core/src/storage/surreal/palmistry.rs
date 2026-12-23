@@ -1628,9 +1628,10 @@ impl SurrealPalmistryStore {
             }
         };
         let rows = match answer {
+            // The engine puts its own words before the text of a THROW.
             Err(SurrealStorageError::Database(error)) if error.is_thrown() => return match error.message() {
-                "HSK-403-WATCHER-RECOVERY" => Ok(None),
-                "HSK-409-WATCHER-RECOVERY-CONFLICT" => Err(SurrealPalmistryError::IdentityConflict),
+                "An error occurred: HSK-403-WATCHER-RECOVERY" => Ok(None),
+                "An error occurred: HSK-409-WATCHER-RECOVERY-CONFLICT" => Err(SurrealPalmistryError::IdentityConflict),
                 _ => Err(SurrealPalmistryError::CorruptAuthority),
             },
             answer => answer?,
