@@ -64640,5 +64640,38 @@
       "rights"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_a1_c2": {
+    "recorded_at_utc": "2026-12-23T13:56:20.587582+00:00",
+    "patch": "r52/patches/A1-c2-three-fields-of-a-lane-record-are-defined-once.patch 6e3035ddbb2192d30787181220b523f08db1d733d37f9928b671acb585139da8",
+    "by": "a3a61f433a76b1283",
+    "finding": "schema_delta_upgrade_statements_re_emit_every_mt154_delta would be red since A1, which changed the later of two definitions of the same three fields",
+    "content": "the rule in force stands once, the same text; revision 171 gets both places back",
+    "replayed_by_the_host_lead": "behind B1b-c1 (8e2ed9a110476c2c894d7ec85679928ab58e0c40) gives 4bef4802010a187d31a38cac8b894d330575bfc8; restore EQUAL, 372 functions, 0 wrong; each of the three fields defined once",
+    "with_101_h1_behind_it": "06c137edafbcfc382a4d68cb301f86579fecd670",
+    "reviews_open": [
+      "a6addd25ecae27ab8 (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_probe_25_third_file": {
+    "recorded_at_utc": "2026-12-23T13:56:20.587582+00:00",
+    "file": "r52/engine-probe/proposed-25-combined-schema/final-3/main-25.rs ade0f516ce4eef45f96faa462c1355c93330d8acdae414ebbb8555c9cf80d6e6",
+    "made_from": "4bef4802010a187d31a38cac8b894d330575bfc8 with gen25.py 250a1741",
+    "takes_the_place_of": [
+      "9e36021a",
+      "d8556ed1"
+    ],
+    "expects": "SAME 105 DIFFERENT 0",
+    "waits_for": "GO of a6addd25ecae27ab8 for exactly this file",
+    "state": "NOT released"
+  },
+  "host_lead_20261223_pin_scripts_r6": {
+    "recorded_at_utc": "2026-12-23T13:56:20.587582+00:00",
+    "by": "af7b957f013b5deab",
+    "finding": "project_pins_r5.py has no rule for 37 changed definitions (2 access, 3 event, 24 field, 3 index, 5 table), check_expected_r5.py stops at two checks that 101-b made untrue, count_declarations.py still uses the first restore check",
+    "ordered": "new files r6; reviewer ad1ca30f2ac10807d",
+    "state": "no pin is made with r5"
   }
 }
