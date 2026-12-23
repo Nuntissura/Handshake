@@ -60815,5 +60815,72 @@
       "234c",
       "241"
     ]
+  },
+  "host_lead_20261223_core_check_5_release": {
+    "recorded_at_utc": "2026-12-23T11:35:38.867248+00:00",
+    "released": true,
+    "head": "db75afde52d69f90fe6db5db037f0b64b8683152",
+    "tree": "903c59dd4c653fa6a0362188768d0eb3c8395751",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "script_sha256": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+    "start_sha256": "52a8886691f83f7e527f1d7c2397d095016b764898d887551898d28b68b3f61a",
+    "input_sha256": "90b9b2700707a30fc471c735cf948dc6ddb1f243448c364fbdb04ca1810db58b",
+    "extra_patches_sha256": "5623ce498fc1e6d15c0c927b963d35f136f23ddf9d62ac0036d04e7d33e1bd28",
+    "condition": "only after probe 18 v2 has ended and no other probe runs",
+    "runner": "a668e1b86ce6575e9",
+    "kind": "DIAGNOSIS, compile only, once, not a B7",
+    "tree_replayed_by_host_lead": true,
+    "operator_told": true,
+    "note": "contains 243 in its first form; its fault is one missing list line and does not change what is compiled"
+  },
+  "host_lead_20261223_native_check_release_2": {
+    "recorded_at_utc": "2026-12-23T11:35:38.867248+00:00",
+    "released": true,
+    "replaces": "host_lead_20261223_native_check_release",
+    "head": "db75afde52d69f90fe6db5db037f0b64b8683152",
+    "tree": "903c59dd4c653fa6a0362188768d0eb3c8395751",
+    "command": "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --test test_ckc_embed -j 1 --keep-going",
+    "script_sha256": "79161eb799b44df7604934500448a7804c6af11c75a9ed49012cd75e3c9a0912",
+    "start_sha256": "812b22c8dff4517963ead3b9902c6f876f9a7af5b5345351847829e99846bddf",
+    "input_sha256": "90b9b2700707a30fc471c735cf948dc6ddb1f243448c364fbdb04ca1810db58b",
+    "condition": "only if core-check-5 compiled, and only after it ended",
+    "runner": "a668e1b86ce6575e9",
+    "kind": "DIAGNOSIS, compile only, once, not a B7",
+    "operator_told": true
+  },
+  "host_lead_20261223_reviews_of_243_234f_234g": {
+    "recorded_at_utc": "2026-12-23T11:35:38.867248+00:00",
+    "by": "a7712e22ec5e7484e, source reading",
+    "243": "NOT ACCEPTED: fn::wp012_search_hit is missing from REVISION_172_PRODUCTION_CATALOG_ADDITIONS in schema.rs, confirmed by host lead at 903c59dd; the upgrade of an existing production store of revision 166 would be refused",
+    "order_243_v2": "add that line; one block delete and one document delete after a signed-in search as tests",
+    "234f": "GO",
+    "234g": "GO",
+    "second_reviewer_open": "af19d44964f4edc04",
+    "read_table": "r52/projection/texts-read-e1acdd36.tsv 145973adcbb5ae0c0d0b91708f3ce6cfcada7578715ac83fd55d2ce83134f56a",
+    "named": [
+      "a refused hit still gives no error",
+      "result sets recorded without hits by earlier builds stay refused in the same login",
+      "cost of a search grows with the square of its hits, measured in probe 15c"
+    ]
+  },
+  "host_lead_20261223_errors_that_became_log_lines": {
+    "recorded_at_utc": "2026-12-23T11:35:38.867248+00:00",
+    "file": "r52/closeout-drafts/errors-that-became-log-lines.tsv",
+    "sha256": "a562c419665caee407864a1901970d2e92a6fcbdee90a52561eb6d217608e4b4",
+    "row_2": "BLOCKS: routing start and recover no longer tell of a failed clean-up of a sibling session; added to order 244",
+    "row_3": "BLOCKS: the event list of the Flight Recorder answers 200 with missing events when one of its extra reads failed; order 246: an error like any other failed recorder read",
+    "row_13_correction": "host_lead_20261223_damaged_run_row_judged says 503; a damaged run row is answered as not found (404) with a warning in the log; decision unchanged",
+    "row_15": "the second denial or refusal with a lane name used by another run is not stored; stays the open condition already listed",
+    "row_8": "path exception stays on the Operator's list by name"
+  },
+  "host_lead_20261223_row_8_and_cleanup_fault": {
+    "recorded_at_utc": "2026-12-23T11:35:38.867248+00:00",
+    "sheet": "r52/closeout-drafts/row-8-recovery-of-interrupted-runs.md",
+    "sheet_sha256": "df946b5615b4c22c0babfe6c098de2b0233c64386029a1c8a9efdf23972e27ff",
+    "finding": "WP-1 MT-007 AC-4, 7, 8, 10 demand that an interrupted run is rebuilt from its records and shown, not that a model carries on; closing alone does not meet them; WP012-P2-AUTH-R2-010 and R2-011 forbid that reading after a new sign-in today",
+    "question_to_operator": "closing (5a) and showing (3) are asked together; continuing (5b) is not asked, recommendation no",
+    "design_fault": "the lane end written by design-boot-cleanup-2 carries no authority values, so the ended lane is hidden from the login that owns the run while that login is still valid",
+    "direction": "own login: ordinary path under its own Create grant; other login: named limit; test that the old login still reads its run; new design file",
+    "no_code_before_the_answer": true
   }
 }
