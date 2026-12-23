@@ -59998,5 +59998,33 @@
       "a7712e22ec5e7484e"
     ],
     "release": "17, after 236"
+  },
+  "host_lead_20261223_reviews_235_234_and_v10": {
+    "recorded_at_utc": "2026-12-23T10:18:55.313496+00:00",
+    "patch_235": {
+      "reviews": {
+        "af19d44964f4edc04": "accepted by reading; every 403 comes before any write of a designation; the audit row of each decision stays",
+        "a37e1919321a7c901": "GO by reading"
+      },
+      "state": "accepted, not run; the success part has never run anywhere"
+    },
+    "patch_234": {
+      "a6addd25ecae27ab8": "no blocking finding; five more reads go into 234b",
+      "aae5c5a0251ecda21": "open"
+    },
+    "patch_239_additions": [
+      "runner.instance_ref and spawn_generation in one answer that can be read during the turn",
+      "run.launch_plan_hash is compared if the server can derive it, otherwise a named limit",
+      "a wrong requested_task_snapshot answers 400 if recognised before any write"
+    ],
+    "designation_dead_end": "the review by the designated validator and approve_artifact are called by no route, only by test_harness/ac9_role_authority.rs; blocker, part of the open question to the Operator on runs that need a separate validator",
+    "exceptions_table": {
+      "file": "r52/closeout-drafts/validator-exceptions-v10.tsv",
+      "sha256": "3f59319b26ae07d4d906c0e10684aa05a228483ba4f11856816b2c8ef0920423",
+      "rows": 616,
+      "blockers": 30,
+      "doubtful": 160
+    },
+    "stray_files": "ml98.rs written by af19d44964f4edc04 (model_lane.rs of 98efa4d0, blob 2437b2f3 confirmed), ac.rs by ad1ca30f2ac10807d (blob 72c95820 confirmed); removal asked of the Operator, not done"
   }
 }
