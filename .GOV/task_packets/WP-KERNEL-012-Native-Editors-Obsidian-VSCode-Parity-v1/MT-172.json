@@ -64935,5 +64935,31 @@
     "accepted_addition": "a refused connection ends with its workspace and its state is reset; without it the seventh sentence would be wrong",
     "review_open": "a7712e22ec5e7484e, difference only",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_101_h2": {
+    "recorded_at_utc": "2026-12-23T14:06:24.325712+00:00",
+    "patch": "r52/patches/101-h2-the-app-imports-its-crash-reports.patch a26363964207ba02bbca5ef461908b4680bd892a5b00b2f5ec60488594436690",
+    "by": "a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind 101-e-rust, 101-h1 and 101-h1-c1 gives 4b4fb295094306e5f4150271727c046fd15269e3",
+    "content": "the app sends the signed crash reports of earlier runs while its watcher is connected and shows a notice after the sign-in; each record says imported, pending or cannot be checked",
+    "limits": [
+      "a report from another workspace waits without a message until that workspace is connected",
+      "a stalled child process never gets a signed report",
+      "if the login ends during a pass a report can be imported without its notice",
+      "the older scan still moves reports that are older than 30 days, broken or of another schema to rejected; it deletes none"
+    ],
+    "reviews_open": [
+      "a7712e22ec5e7484e (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "tests_behind_features": "g, h1, h1-c1 and h2 change none",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_native_check_2_can_come_before_c": {
+    "recorded_at_utc": "2026-12-23T14:06:24.325712+00:00",
+    "decision": "the native check runs after core check 7 and app check 3 and does not wait for the backend parts c and d2, which do not change the native crates; its list is that of core check 7 and behind it A4-c1, 101-e-rust, 101-h1, 101-h1-c1, 101-h2",
+    "end_tree": "4b4fb295094306e5f4150271727c046fd15269e3",
+    "list_by": "a672583dc5aa3fd19",
+    "state": "NOT released"
   }
 }
