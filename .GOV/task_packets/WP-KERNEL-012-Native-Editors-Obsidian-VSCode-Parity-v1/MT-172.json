@@ -65311,5 +65311,17 @@
       "af19d44964f4edc04 (rights)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_index_loses_not_none": {
+    "recorded_at_utc": "2026-12-23T14:27:53.325268+00:00",
+    "by": "aae5c5a0251ecda21, by reading the engine 3.2.0 and the whole MT-172 difference; probe 21d shows it for a first column",
+    "cause": "on an index column that is not the last one the engine lets rows with NONE through 'field != NONE' and drops the condition; by the same reading '> x' also returns x and '<= x' loses the rows equal to x",
+    "hits_with_an_effect": [
+      "OWNER_DESCRIPTORS_BEFORE in process_ledger.rs",
+      "other_sign_in in load_sessions_left_open, process_ledger/restart_resume.rs: a row without a session is named as belonging to another sign-in; only logged; mt172_sessions_of_another_sign_in_are_named_and_not_touched should be red without the repair"
+    ],
+    "hits_without_an_effect": "nine, each with its reason in the report",
+    "no_hit": "refuses a right or gives one; none in the changed schema functions",
+    "repair": "a3a61f433a76b1283, both places in one patch, and the clean-up statements read for all three forms"
   }
 }
