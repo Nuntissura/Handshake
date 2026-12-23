@@ -94,15 +94,30 @@ impl ModelRuntimeRegistryApiState {
         scope: &RequestAccountScope,
         write: bool,
     ) -> Result<crate::api::authority::AuthorizedResourceContext, ModelRuntimeRegistryApiError> {
-        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use crate::api::authority::{
+            check_local_session, decide_resource_request, login_is_over, login_refused, store_refusal_or_fault,
+        };
+        use crate::storage::surreal::resource_authority::{
+            ResourceAction, ResourceAuthorityError, ResourceKind,
+        };
         let deny = || ModelRuntimeRegistryApiError {
             status: StatusCode::FORBIDDEN,
             code: "HSK-403-PROTECTED-RESOURCE",
             detail: String::new(),
         };
+        // A store that fails has refused nobody. The app takes a 403 for the end of its login.
+        let store_answer = |operation: &'static str, error: &ResourceAuthorityError| {
+            if store_refusal_or_fault(operation, error).0.is_server_error() {
+                ModelRuntimeRegistryApiError::store_unavailable()
+            } else {
+                deny()
+            }
+        };
         let state = self.request_authority.as_ref().ok_or_else(deny)?;
-        let session = crate::api::authority::authenticated_session_credentials_bootstrap(state, headers)
-            .await.map_err(|_| deny())?;
+        let session = check_local_session(state, headers).await.map_err(|error| match error {
+            Some(error) if !login_refused(&error) => store_answer("model_runtime_registry.login", &error),
+            _ => deny(),
+        })?;
         let expected = scope.exact();
         if session.context.identity.account_id != expected.owner_account_id.as_uuid().to_string()
             || session.context.identity.principal_id != expected.actor_principal_id.as_uuid().to_string()
@@ -117,7 +132,7 @@ impl ModelRuntimeRegistryApiState {
         }
         let resource = state.surreal.canonical_resource_locator(
             ResourceKind::Workspace, expected.workspace_id.as_str(),
-        ).await.map_err(|_| deny())?.ok_or_else(deny)?;
+        ).await.map_err(|error| store_answer("model_runtime_registry.workspace", &error))?.ok_or_else(deny)?;
         if resource.owner_account_id != surrealdb::types::RecordId::new(
             "local_accounts", session.context.identity.account_id.clone(),
         ) || resource.access_space_id != surrealdb::types::RecordId::new(
@@ -125,11 +140,25 @@ impl ModelRuntimeRegistryApiState {
         ) || resource.external_resource_id != expected.workspace_id.as_str() {
             return Err(deny());
         }
-        let authority = crate::api::authority::authorize_bootstrap_request(
-            state, headers, if write { "fs.write" } else { "fs.read" },
+        let authority = match decide_resource_request(
+            &state.surreal, &state.capability_registry, headers,
+            if write { "fs.write" } else { "fs.read" },
             ResourceKind::Workspace, expected.workspace_id.as_str(),
             if write { ResourceAction::Update } else { ResourceAction::Read },
-        ).await.map_err(|_| deny())?;
+        ).await {
+            Ok(authority) => authority,
+            Err(None) => return Err(deny()),
+            Err(Some(error)) => {
+                let answer = store_answer("model_runtime_registry.rights", &error);
+                // The login can have ended since its check.
+                if answer.status.is_server_error()
+                    && login_is_over(&state.surreal, &session.session_token, &session.channel_binding_hash).await
+                {
+                    return Err(deny());
+                }
+                return Err(answer);
+            }
+        };
         if authority.account_id != expected.owner_account_id.as_uuid().to_string()
             || authority.principal_id != expected.actor_principal_id.as_uuid().to_string()
             || authority.session_id != expected.authenticated_session_id.as_uuid().to_string()
@@ -296,6 +325,14 @@ impl ModelRuntimeRegistryApiError {
             status: StatusCode::BAD_REQUEST,
             code,
             detail: detail.into(),
+        }
+    }
+
+    fn store_unavailable() -> Self {
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE,
+            detail: "the scoped model registry authority is unavailable".to_owned(),
         }
     }
 

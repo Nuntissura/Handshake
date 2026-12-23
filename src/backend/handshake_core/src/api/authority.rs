@@ -2632,18 +2632,29 @@ pub(crate) async fn authenticated_session_credentials_bootstrap(
     state: &AccountBootstrapState,
     headers: &HeaderMap,
 ) -> Result<AuthenticatedLocalSession, (StatusCode, Json<Value>)> {
-    let channel =
-        crate::api::stage::capture_channel_binding(headers).map_err(|_| constant_denial())?;
+    check_local_session(state, headers)
+        .await
+        .map_err(|_| constant_denial())
+}
+
+/// Checks the login of a request. `None` is a refusal before the store was asked; [`login_refused`]
+/// tells whether an error of the store is a refusal.
+pub(crate) async fn check_local_session(
+    state: &AccountBootstrapState,
+    headers: &HeaderMap,
+) -> Result<AuthenticatedLocalSession, Option<ResourceAuthorityError>> {
+    let channel = crate::api::stage::capture_channel_binding(headers)
+        .map_err(|_| None::<ResourceAuthorityError>)?;
     let token = headers
         .get(HSK_HEADER_SESSION_TOKEN)
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(constant_denial)?;
+        .ok_or(None::<ResourceAuthorityError>)?;
     let context = state
         .surreal
         .authenticate_local_session(token, &channel.binding_hash)
         .await
-        .map_err(|_| constant_denial())?;
+        .map_err(Some)?;
     Ok(AuthenticatedLocalSession {
         context,
         session_token: token.to_owned(),
@@ -3205,7 +3216,7 @@ async fn authorize_resource_request(
 }
 
 /// Checks the rights of a request. `None` is a refusal before the store was asked.
-async fn decide_resource_request(
+pub(crate) async fn decide_resource_request(
     storage: &crate::storage::surreal::SurrealStorage,
     registry: &crate::capabilities::CapabilityRegistry,
     headers: &HeaderMap,

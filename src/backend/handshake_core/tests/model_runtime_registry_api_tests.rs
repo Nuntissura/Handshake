@@ -1438,12 +1438,29 @@ async fn provider_and_closed_storage_errors_are_redacted() {
         .send()
         .await
         .expect("GET registry against closed storage");
-    let (status, code, detail) = error_body(closed).await;
+    let closed_control = http
+        .post(format!("{base_url}/model-runtime/control"))
+        .json(&control_request(Uuid::now_v7(), fixture.models.current_id))
+        .send()
+        .await
+        .expect("POST control against closed storage");
+    for response in [closed, closed_control] {
+        let (status, code, detail) = error_body(response).await;
+        assert_eq!(status, reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(code, MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE);
+        assert!(!detail.contains(&namespace));
+        assert!(!detail.contains(&database));
+        assert!(!detail.contains("provider-secret"));
+    }
+    // A request without a login is refused without a question to the store, so it learns nothing about it.
+    let anonymous = reqwest::Client::new()
+        .get(format!("{base_url}/model-runtime/registry"))
+        .send()
+        .await
+        .expect("GET registry without a login");
+    let (status, code, _) = error_body(anonymous).await;
     assert_eq!(status, reqwest::StatusCode::FORBIDDEN);
     assert_eq!(code, "HSK-403-PROTECTED-RESOURCE");
-    assert!(!detail.contains(&namespace));
-    assert!(!detail.contains(&database));
-    assert!(!detail.contains("provider-secret"));
     server.abort();
     let _ = server.await;
     fixture.close().await;
