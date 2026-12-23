@@ -3232,6 +3232,20 @@ struct CrdtChainBindings {
 }
 
 #[derive(Debug, SurrealValue)]
+struct CrdtBaseSnapshotBindings {
+    navigation_selection: Option<NavigationReadSelector>,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+    document_id: String,
+    crdt_document_id: String,
+    covered_update_seq: i64,
+    snapshot_id: Option<String>,
+}
+
+#[derive(Debug, SurrealValue)]
 struct CrdtLeaseBindings {
     lane_id: String,
     actor_id: String,
@@ -10106,44 +10120,48 @@ COMMIT TRANSACTION;
         Ok(if navigation { row.map(prove_navigation_crdt_snapshot) } else { row })
     }
 
+    /// The snapshot at the base of a proposal, or `None` when none stands there. `named` is the snapshot id in the
+    /// receipt of a stored application (empty: it named none). Such an application is read with exactly that
+    /// snapshot, whatever was stored at the base afterwards.
     pub(crate) async fn crdt_proposal_base_snapshot(
-        &self, document_id: &str, crdt_document_id: &str, base_update_seq: i64,
+        &self, document_id: &str, crdt_document_id: &str, base_update_seq: i64, named: Option<&str>,
         scope: &ModelLaneScope,
-    ) -> Result<SurrealModelLaneCrdtSnapshot, SurrealStorageError> {
-        self.crdt_proposal_base_snapshot_with_query(&ModelLaneQuery::Storage(&self.storage), document_id, crdt_document_id, base_update_seq, scope).await
+    ) -> Result<Option<SurrealModelLaneCrdtSnapshot>, SurrealStorageError> {
+        self.crdt_proposal_base_snapshot_with_query(&ModelLaneQuery::Storage(&self.storage), document_id, crdt_document_id, base_update_seq, named, scope).await
     }
 
     pub(crate) async fn crdt_proposal_base_snapshot_in_transaction(
         &self,
         transaction: &super::SurrealTransactionContext<'_>, document_id: &str, crdt_document_id: &str, base_update_seq: i64,
-        scope: &ModelLaneScope,
-    ) -> Result<SurrealModelLaneCrdtSnapshot, SurrealStorageError> {
-        self.crdt_proposal_base_snapshot_with_query(&ModelLaneQuery::Transaction(transaction), document_id, crdt_document_id, base_update_seq, scope).await
+        named: Option<&str>, scope: &ModelLaneScope,
+    ) -> Result<Option<SurrealModelLaneCrdtSnapshot>, SurrealStorageError> {
+        self.crdt_proposal_base_snapshot_with_query(&ModelLaneQuery::Transaction(transaction), document_id, crdt_document_id, base_update_seq, named, scope).await
     }
 
     async fn crdt_proposal_base_snapshot_with_query(
         &self,
         query: &ModelLaneQuery<'_, '_>, document_id: &str, crdt_document_id: &str, base_update_seq: i64,
-        scope: &ModelLaneScope,
-    ) -> Result<SurrealModelLaneCrdtSnapshot, SurrealStorageError> {
+        named: Option<&str>, scope: &ModelLaneScope,
+    ) -> Result<Option<SurrealModelLaneCrdtSnapshot>, SurrealStorageError> {
         validate_scope(scope)?;
-        let bindings = CrdtChainBindings {
+        if named == Some("") { return Ok(None); }
+        let bindings = CrdtBaseSnapshotBindings {
             navigation_selection: NAVIGATION_READ_SELECTOR.try_with(Clone::clone).ok(),
             owner_account_id: scope.owner_account_id.clone(), actor_principal_id: scope.actor_principal_id.clone(),
             authenticated_session_id: scope.authenticated_session_id.clone(), access_space_id: scope.access_space_id.clone(),
             workspace_id: scope.workspace_id.clone(), document_id: document_id.to_owned(),
-            crdt_document_id: crdt_document_id.to_owned(), covered_update_seq: base_update_seq, update_seq: base_update_seq,
+            crdt_document_id: crdt_document_id.to_owned(), covered_update_seq: base_update_seq,
+            snapshot_id: named.map(str::to_owned),
         };
         let navigation = bindings.navigation_selection.is_some();
         let rows = query.query_values::<SurrealModelLaneCrdtSnapshot, _>(
                 crdt_ledger_statement!(snapshot, navigation,
                     "SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, record::id(event_ledger_event_id) AS event_ledger_event_id, promotion_evidence_update_ids, storage_authority, e.event_type AS ledger_event_type, e.aggregate_type AS ledger_aggregate_type, e.aggregate_id AS ledger_aggregate_id, e.actor_kind AS ledger_actor_kind, e.actor_id AS ledger_actor_id, e.payload_hash AS ledger_payload_hash, ",
-                    " FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE document_id = $document_id AND crdt_document_id = $crdt_document_id AND covered_update_seq = $covered_update_seq AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 2;"), bindings,
+                    " FROM (SELECT schema_id, snapshot_id, owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, document_id, crdt_document_id, covered_update_seq, state_vector, snapshot_sha256, snapshot_bytes_ref, encoding::base64::encode(snapshot_bytes, true) AS snapshot_bytes_b64, actor_id, actor_kind, event_ledger_stream_id, event_ledger_event_id, promotion_evidence_update_ids, storage_authority, event_ledger_event_id.* AS e FROM kernel_crdt_snapshots WHERE document_id = $document_id AND crdt_document_id = $crdt_document_id AND covered_update_seq = $covered_update_seq AND ($snapshot_id = NONE OR snapshot_id = $snapshot_id) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id) WHERE e.owner_account_id = $owner_account_id AND e.actor_principal_id = $actor_principal_id AND e.authenticated_session_id = $authenticated_session_id AND e.access_space_id = $access_space_id AND e.workspace_id = $workspace_id LIMIT 2;"), bindings,
             ).await?;
-        let mut rows = rows;
-        if rows.len() != 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "proposal base snapshot is missing or ambiguous" }); }
-        let row = rows.remove(0);
-        Ok(if navigation { prove_navigation_crdt_snapshot(row) } else { row })
+        if rows.len() > 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "proposal base snapshot is ambiguous" }); }
+        let row = rows.into_iter().next();
+        Ok(if navigation { row.map(prove_navigation_crdt_snapshot) } else { row })
     }
 
     pub(crate) async fn crdt_update_chain(
@@ -10535,15 +10553,13 @@ COMMIT TRANSACTION;
         validate_crdt_proposal_receipt_rows(proposal, receipts)?;
         if let Some(update_id) = &proposal.applied_update_id {
             let update = self.crdt_update_by_id_with_query(query, update_id, scope).await?.ok_or(SurrealStorageError::InvalidModelLaneRecord { reason: "applied canonical Yjs update is missing" })?;
-            let snapshot = self.crdt_proposal_base_snapshot_with_query(query, &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, scope).await?;
-            let base = self.crdt_update_chain_with_query(query, &proposal.document_id, &proposal.crdt_document_id, 0, proposal.base_update_seq, scope).await?;
-            if base.last().is_none_or(|base| base.state_vector_after != proposal.base_state_vector) || snapshot.state_vector != proposal.base_state_vector {
-                return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "applied proposal canonical base is invalid" });
-            }
-            let seen = self.crdt_seen_update_ids_with_query(query, &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, scope).await?.into_iter().collect();
             let (approval_sequence, update_sequence, actual) = self.crdt_proposal_application_links_with_query(query, proposal, &update, scope).await?;
+            let named = actual.as_ref().and_then(|evidence| evidence["base_snapshot_id"].as_str());
+            let snapshot = self.crdt_proposal_base_snapshot_with_query(query, &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, named, scope).await?;
+            let base = self.crdt_update_chain_with_query(query, &proposal.document_id, &proposal.crdt_document_id, 0, proposal.base_update_seq, scope).await?;
+            let seen = self.crdt_seen_update_ids_with_query(query, &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, scope).await?.into_iter().collect();
             let expected = crate::swarm_orchestration::model_lane::derive_crdt_proposal_application_evidence(
-                proposal, &update, &snapshot, &base, scope, seen, approval_sequence, update_sequence,
+                proposal, &update, snapshot.as_ref(), &base, scope, seen, approval_sequence, update_sequence,
             ).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "applied proposal does not realize its canonical approved operation" })?;
             if actual.as_ref() != Some(&expected) { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "application receipt differs from canonical realization" }); }
         }

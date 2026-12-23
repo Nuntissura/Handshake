@@ -2943,23 +2943,19 @@ impl ModelLaneStore {
         }
         let (approval_sequence, update_sequence, persisted_evidence) = promotion_query!(transaction, provider,
             crdt_proposal_application_links, crdt_proposal_application_links_in_transaction, proposal, update, scope).await?;
+        let named = persisted_evidence.as_ref().and_then(|evidence| evidence["base_snapshot_id"].as_str());
         let snapshot = promotion_query!(transaction, provider, crdt_proposal_base_snapshot, crdt_proposal_base_snapshot_in_transaction,
-            &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, scope,
+            &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, named, scope,
         ).await?;
         let base_rows = promotion_query!(transaction, provider, crdt_update_chain, crdt_update_chain_in_transaction,
             &proposal.document_id, &proposal.crdt_document_id, 0,
             proposal.base_update_seq, scope,
         ).await?;
-        if base_rows.last().is_none_or(|base| base.state_vector_after != proposal.base_state_vector)
-            || snapshot.state_vector != proposal.base_state_vector {
-            return Err(crdt_authority_denied("proposal canonical base sequence/vector is unavailable"));
-        }
-        validate_surreal_crdt_update_row(&base_rows[0], scope)?;
         let seen: BTreeSet<String> = promotion_query!(transaction, provider, crdt_seen_update_ids, crdt_seen_update_ids_in_transaction,
             &proposal.document_id, &proposal.crdt_document_id, proposal.base_update_seq, scope,
         ).await?.into_iter().collect();
         let evidence = derive_crdt_proposal_application_evidence(
-            proposal, update, &snapshot, &base_rows, scope, seen, approval_sequence, update_sequence,
+            proposal, update, snapshot.as_ref(), &base_rows, scope, seen, approval_sequence, update_sequence,
         )?;
         if persisted_evidence.as_ref().is_some_and(|persisted| persisted != &evidence) {
             return Err(crdt_authority_denied("application receipt evidence differs from fresh canonical Yjs realization"));
@@ -18598,18 +18594,22 @@ fn decode_surreal_crdt_bytes(
     Ok(bytes)
 }
 
+/// Proves that `update` is the approved text on the base of the proposal. The base is the complete stored history;
+/// a snapshot is optional and must equal it. Base 0 is the empty document. In the evidence an empty string stands
+/// for the update of base 0, and for the snapshot when the application names none.
 pub(crate) fn derive_crdt_proposal_application_evidence(
     proposal: &SurrealModelLaneCrdtProposalRecord, update: &SurrealModelLaneCrdtUpdate,
-    snapshot: &SurrealModelLaneCrdtSnapshot, base_history: &[SurrealModelLaneCrdtUpdate],
+    snapshot: Option<&SurrealModelLaneCrdtSnapshot>, base_history: &[SurrealModelLaneCrdtUpdate],
     scope: &SurrealModelLaneScope, seen: BTreeSet<String>, approval_sequence: i64, update_sequence: i64,
 ) -> ModelLaneResult<Value> {
-        let base_update = base_history.last().ok_or_else(|| crdt_authority_denied("canonical proposal base history is missing"))?;
-        validate_surreal_crdt_update_row(base_update, scope)?;
+        let base_update = base_history.last();
+        let base_vector = base_update.map_or_else(|| KnowledgeStateVectorV1::new().encode(), |base| base.state_vector_after.clone());
         validate_surreal_crdt_update_row(update, scope)?;
         if !matches!(proposal.review_state.as_str(), "approved" | "promoted") || proposal.decided_event_id.is_none()
-            || approval_sequence >= update_sequence || proposal.base_update_seq < 1
-            || base_update.update_seq != proposal.base_update_seq || snapshot.covered_update_seq != proposal.base_update_seq
-            || base_update.state_vector_after != proposal.base_state_vector || snapshot.state_vector != proposal.base_state_vector
+            || approval_sequence >= update_sequence || proposal.base_update_seq < 0
+            || base_update.map_or(0, |base| base.update_seq) != proposal.base_update_seq || base_vector != proposal.base_state_vector
+            || snapshot.is_some_and(|snapshot| snapshot.covered_update_seq != proposal.base_update_seq
+                || snapshot.state_vector != proposal.base_state_vector)
             || proposal.document_id != update.document_id || proposal.crdt_document_id != update.crdt_document_id
             || proposal.actor_id != update.actor_id || proposal.actor_kind != update.actor_kind
             || proposal.session_id != update.session_id || proposal.correlation_id != update.trace_id
@@ -18621,18 +18621,30 @@ pub(crate) fn derive_crdt_proposal_application_evidence(
         if crate::storage::surreal::database_json_sha256(&proposal.proposed_diff) != proposal.diff_sha256 {
             return Err(crdt_authority_denied("approved proposal diff hash differs from canonical JSON"));
         }
-        let expected = materialize_canonical_crdt_records(
-            snapshot, &[], base_update, scope, seen.clone(), Some(&intent.root),
-        )?;
+        let expected = materialize_proposal_base_history(base_history, scope, &intent.root)?;
         let base_semantics = canonical_append_text_semantics(&expected, &intent.root)?;
-        let independently_replayed_base = materialize_proposal_base_history(base_history, scope, &intent.root)?;
-        if base_semantics != canonical_append_text_semantics(&independently_replayed_base, &intent.root)?
-            || expected.transact().state_vector() != independently_replayed_base.transact().state_vector() {
-            return Err(crdt_authority_denied("proposal snapshot differs from complete canonical base update history"));
-        }
-        let actual = materialize_canonical_crdt_records(
-            snapshot, std::slice::from_ref(update), update, scope, seen, Some(&intent.root),
-        )?;
+        let actual = if let Some(snapshot) = snapshot {
+            let equals_history = if let Some(base_update) = base_update {
+                let materialized = materialize_canonical_crdt_records(
+                    snapshot, &[], base_update, scope, seen.clone(), Some(&intent.root),
+                )?;
+                let equal = canonical_append_text_semantics(&materialized, &intent.root)? == base_semantics
+                    && materialized.transact().state_vector() == expected.transact().state_vector();
+                equal
+            } else {
+                Update::decode_v1(&validate_surreal_crdt_snapshot_row(snapshot, scope)?)
+                    .map_err(|error| crdt_authority_denied(error.to_string()))?
+                    .state_vector() == StateVector::default()
+            };
+            if !equals_history {
+                return Err(crdt_authority_denied("proposal snapshot differs from complete canonical base update history"));
+            }
+            materialize_canonical_crdt_records(
+                snapshot, std::slice::from_ref(update), update, scope, seen, Some(&intent.root),
+            )?
+        } else {
+            materialize_proposal_base_history(base_history.iter().chain([update]), scope, &intent.root)?
+        };
         let text = expected.transact().get_text(intent.root.as_str())
             .ok_or_else(|| crdt_authority_denied("approved append_text root is absent"))?;
         {
@@ -18649,9 +18661,10 @@ pub(crate) fn derive_crdt_proposal_application_evidence(
             "schema_id": "hsk.model_lane_proposal_application@1", "operation": "append_text", "path": [intent.root],
             "proposal_id": proposal.proposal_id, "document_id": proposal.document_id, "crdt_document_id": proposal.crdt_document_id,
             "recorded_event_id": proposal.recorded_event_id, "approval_event_id": proposal.decided_event_id,
-            "base_update_id": base_update.update_id, "base_update_seq": proposal.base_update_seq,
-            "base_snapshot_id": snapshot.snapshot_id, "base_snapshot_event_id": snapshot.event_ledger_event_id,
-            "base_update_event_id": base_update.event_ledger_event_id,
+            "base_update_id": base_update.map_or("", |base| base.update_id.as_str()), "base_update_seq": proposal.base_update_seq,
+            "base_snapshot_id": snapshot.map_or("", |snapshot| snapshot.snapshot_id.as_str()),
+            "base_snapshot_event_id": snapshot.map_or("", |snapshot| snapshot.event_ledger_event_id.as_str()),
+            "base_update_event_id": base_update.map_or("", |base| base.event_ledger_event_id.as_str()),
             "update_id": update.update_id, "update_event_id": update.event_ledger_event_id,
             "update_seq": update.update_seq, "approval_event_sequence": approval_sequence, "update_event_sequence": update_sequence,
             "approved_diff_sha256": proposal.diff_sha256,
@@ -18662,14 +18675,14 @@ pub(crate) fn derive_crdt_proposal_application_evidence(
     Ok(evidence)
 }
 
-fn materialize_proposal_base_history(
-    history: &[SurrealModelLaneCrdtUpdate], scope: &SurrealModelLaneScope, root: &str,
+fn materialize_proposal_base_history<'a>(
+    history: impl IntoIterator<Item = &'a SurrealModelLaneCrdtUpdate>, scope: &SurrealModelLaneScope, root: &str,
 ) -> ModelLaneResult<Doc> {
     let document = Doc::new();
     document.get_or_insert_text(root);
     let mut vector = KnowledgeStateVectorV1::new();
     let mut seen = BTreeSet::new();
-    for (offset, row) in history.iter().enumerate() {
+    for (offset, row) in history.into_iter().enumerate() {
         let bytes = validate_surreal_crdt_update_row(row, scope)?;
         let actor = KnowledgeActorIdV1::parse(&row.actor_id).map_err(|error| crdt_authority_denied(error.to_string()))?;
         let site = derive_knowledge_site_id(&row.workspace_id, &row.crdt_document_id, &actor);

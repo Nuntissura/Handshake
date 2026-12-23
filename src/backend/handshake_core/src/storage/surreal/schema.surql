@@ -10414,9 +10414,16 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $lane = SELECT * FROM ONLY type::record('model_lane_authority', $lane_key);
         LET $body = encoding::json::decode($lane.record_json);
-        LET $bases = SELECT * FROM kernel_crdt_snapshots WHERE document_id = $row.payload.document_id
+        // The base is the stored update at the base sequence. Base 0 is the empty document: it has no update.
+        LET $bases = SELECT * FROM kernel_crdt_updates WHERE document_id = $row.payload.document_id
+            AND crdt_document_id = $row.payload.crdt_document_id AND update_seq = $row.payload.base_update_seq
+            AND owner_account_id = $row.owner_account_id
+            AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
+            AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
+        // A snapshot is not required. One that stands at the base must have the same state vector.
+        LET $differing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $row.payload.document_id
             AND crdt_document_id = $row.payload.crdt_document_id AND covered_update_seq = $row.payload.base_update_seq
-            AND state_vector = $row.payload.base_state_vector AND owner_account_id = $row.owner_account_id
+            AND state_vector != $row.payload.base_state_vector AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
         RETURN fn::wp012_model_lane_source_identity($lane, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND $lane.run_id = $row.kernel_task_run_id
@@ -10424,7 +10431,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND $body.session_id = $row.session_run_id AND $body.kind = $row.payload.actor_kind
             AND $body.locus_binding != NONE AND $body.locus_binding.session_id = $body.session_id
             AND $body.locus_binding.model_session_id = $body.model_session_id AND $body.locus_binding.owner_session = $body.owner_session
-            AND array::len($bases) = 1 AND fn::wp012_model_lane_crdt_document_access($bases[0], false, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+            AND array::len($differing) = 0
+            AND (($row.payload.base_update_seq = 0 AND $row.payload.base_state_vector = 'hsk-sv1:' AND array::len($bases) = 0)
+                OR (array::len($bases) = 1 AND $bases[0].state_vector_after = $row.payload.base_state_vector
+                    AND fn::wp012_model_lane_crdt_document_access($bases[0], false, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)))
             AND crypto::sha256(encoding::json::encode($row.payload.proposed_diff)) = $row.payload.diff_sha256
             AND array::len(array::filter($row.payload.source_span_citations, |$citation| !type::is_string($citation) OR string::trim($citation) = '')) = 0
             AND fn::wp012_model_lane_crdt_lease_identity($covering[0])
@@ -10499,7 +10509,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
         AND authenticated_session_id = $source.authenticated_session_id AND access_space_id = $source.access_space_id
         AND workspace_id = $source.workspace_id AND document_id = $source.document_id
         AND crdt_document_id = $source.crdt_document_id;
+    // An application names no snapshot only when none stands at the base now. Later reads do not ask again.
+    LET $standing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $source.document_id
+        AND crdt_document_id = $source.crdt_document_id AND covered_update_seq = $source.base_update_seq
+        AND owner_account_id = $source.owner_account_id AND actor_principal_id = $source.actor_principal_id
+        AND authenticated_session_id = $source.authenticated_session_id
+        AND access_space_id = $source.access_space_id AND workspace_id = $source.workspace_id;
     RETURN array::len($updates) = 1 AND fn::wp012_model_lane_application_evidence($source, $updates[0], $row)
+        AND ($row.payload.application_evidence.base_snapshot_id != '' OR array::len($standing) = 0)
         AND $wp012_original_purpose = 'proposal_apply' AND $source.review_state = 'approved'
         AND $source.applied_update_id = NONE AND $row.actor_id = $source.actor_id AND $row.actor_kind = fn::wp012_kernel_actor_kind($source.actor_kind)
         AND $row.session_run_id = $source.session_id AND $row.correlation_id = $source.correlation_id

@@ -1840,6 +1840,46 @@ THEN {
         Inverse::Previous("DEFINE FIELD OVERWRITE lease_id ON knowledge_crdt_agent_lane_leases TYPE string ASSERT IF $this.owner_account_id = NONE AND $this.actor_principal_id = NONE AND $this.authenticated_session_id = NONE AND $this.access_space_id = NONE AND $this.workspace_id = NONE { (record::id($this.id) = $value) } ELSE { $this.owner_account_id != NONE AND $this.actor_principal_id != NONE AND $this.authenticated_session_id != NONE AND $this.access_space_id != NONE AND $this.workspace_id != NONE AND record::id($this.id) = crypto::sha256(string::join(['handshake.model-lane.authority.v1', 'crdt_lease', $value, $this.owner_account_id, $this.actor_principal_id, $this.authenticated_session_id, $this.access_space_id, $this.workspace_id], '\\u0000')) };"),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_application_evidence(",
+        Inverse::Fragments(&[(
+            r#"    // Empty strings stand for a part that does not exist: the update at base 0, and the snapshot at a base without one.
+    RETURN (($proposal.base_update_seq = 0 AND $proposal.base_state_vector = 'hsk-sv1:'
+                AND $proof.base_update_id = '' AND $proof.base_update_event_id = '')
+            OR (array::len($bases) = 1 AND $bases[0].state_vector_after = $proposal.base_state_vector
+                AND $proof.base_update_event_id = record::id($bases[0].event_ledger_event_id)
+                AND $bases[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+                AND $bases[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+                AND $bases[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+                AND $bases[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+                AND $bases[0].event_ledger_event_id.workspace_id = $proposal.workspace_id))
+        AND (($proof.base_snapshot_id = '' AND $proof.base_snapshot_event_id = '')
+            OR (array::len($snapshots) = 1 AND $snapshots[0].state_vector = $proposal.base_state_vector
+                AND $proof.base_snapshot_event_id = record::id($snapshots[0].event_ledger_event_id)
+                AND $snapshots[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+                AND $snapshots[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+                AND $snapshots[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+                AND $snapshots[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+                AND $snapshots[0].event_ledger_event_id.workspace_id = $proposal.workspace_id))
+"#,
+            r#"    RETURN array::len($bases) = 1 AND array::len($snapshots) = 1
+        AND $bases[0].state_vector_after = $proposal.base_state_vector
+        AND $snapshots[0].state_vector = $proposal.base_state_vector
+        AND $proof.base_update_event_id = record::id($bases[0].event_ledger_event_id)
+        AND $proof.base_snapshot_event_id = record::id($snapshots[0].event_ledger_event_id)
+        AND $bases[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+        AND $bases[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+        AND $bases[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+        AND $bases[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+        AND $bases[0].event_ledger_event_id.workspace_id = $proposal.workspace_id
+        AND $snapshots[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+        AND $snapshots[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+        AND $snapshots[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+        AND $snapshots[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+        AND $snapshots[0].event_ledger_event_id.workspace_id = $proposal.workspace_id
+"#,
+        )]),
+    ),
+    (
         "DEFINE EVENT OVERWRITE wp012_model_lane_proposal_transition ON knowledge_crdt_ai_edit_proposals ",
         Inverse::Previous(r#"DEFINE EVENT OVERWRITE wp012_model_lane_proposal_transition ON knowledge_crdt_ai_edit_proposals WHEN $event = 'UPDATE' THEN {
     IF !fn::wp012_model_lane_proposal_access($before, true) OR !fn::wp012_model_lane_proposal_access($after, true)

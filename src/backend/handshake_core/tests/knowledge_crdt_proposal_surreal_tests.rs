@@ -927,53 +927,103 @@ impl ProposalLedgerCase {
         bytes
     }
 
-    /// The snapshot at the proposal base and the Yjs update that realizes the approved text.
-    async fn append_realizing_update(&self) -> String {
-        use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
-        use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
-        use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
-        use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
-        use handshake_core::swarm_orchestration::model_lane::{
-            ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
-        };
-        let posture = &self.posture;
-        let label = &self.input.idempotency_key;
-        let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
-        let site = derive_knowledge_site_id(&self.fixture.identity.workspace_id, &posture.crdt_document_id, &actor);
-        self.update.run(self.store.append_crdt_snapshot(NewModelLaneCrdtSnapshot {
-            schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
-            snapshot_id: format!("snapshot-{label}"),
-            document_id: posture.document_id.clone(),
-            crdt_document_id: posture.crdt_document_id.clone(),
-            covered_update_seq: 2,
-            state_vector: posture.update.state_vector_after.clone(),
-            snapshot_bytes: self.base_yjs_state(site.yjs_client_id.into()),
+    /// The same case with the first proposal of a second, still empty document as its input.
+    async fn create_on_an_empty_document(label: &str) -> Self {
+        let mut case = Self::create(label).await;
+        case.lease_transition("release", &case.posture.lease.lease_id).await
+            .expect("release the first lease").expect("open lease");
+        let document = case.fixture.create_document("Empty proposal base").await.expect("second document");
+        case.update = case.fixture.document_update(&document).await.expect("second document Update");
+        case.input.document_id = document;
+        case.input.crdt_document_id = format!("crdt-document-empty-{label}");
+        case.input.base_update_seq = 0;
+        case.input.base_state_vector = "hsk-sv1:".into();
+        case.input.lease_id = format!("lease-empty-{label}");
+        let posture = &case.posture;
+        let claim = case.update.run(case.store.claim_crdt_lease(NewModelLaneCrdtLease {
+            lease_id: case.input.lease_id.clone(),
+            lane_id: posture.lane_id.clone(),
+            document_id: case.input.document_id.clone(),
+            crdt_document_id: case.input.crdt_document_id.clone(),
             actor_id: posture.actor_id.clone(),
             actor_kind: posture.actor_kind.clone(),
-            promotion_evidence_update_ids: vec![posture.update.update_id.clone()],
+            session_id: posture.session_id.clone(),
+            correlation_id: posture.trace_id.clone(),
+            ttl_seconds: 3600,
+            kernel_task_run_id: posture.run_id.clone(),
+            idempotency_key: format!("{label}-empty-claim"),
+        })).await.expect("claim the empty document");
+        assert!(matches!(claim, ModelLaneCrdtLeaseClaimOutcome::Claimed(_)), "expected a new lease, got {claim:?}");
+        case
+    }
+
+    fn site(&self) -> handshake_core::kernel::crdt::actor_site::KnowledgeSiteIdV1 {
+        use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+        let actor = KnowledgeActorIdV1::parse(&self.posture.actor_id).expect("canonical CRDT actor");
+        derive_knowledge_site_id(&self.fixture.identity.workspace_id, &self.input.crdt_document_id, &actor)
+    }
+
+    /// The stored update at the proposal base; base 0 has none.
+    fn base_update_ids(&self) -> Vec<String> {
+        if self.input.base_update_seq == 0 { Vec::new() } else { vec![self.posture.update.update_id.clone()] }
+    }
+
+    /// A snapshot at the proposal base.
+    async fn append_base_snapshot(&self, name: &str, state_vector: &str, snapshot_bytes: Vec<u8>) {
+        use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
+        use handshake_core::swarm_orchestration::model_lane::NewModelLaneCrdtSnapshot;
+        let posture = &self.posture;
+        let label = &self.input.idempotency_key;
+        self.update.run(self.store.append_crdt_snapshot(NewModelLaneCrdtSnapshot {
+            schema_id: CRDT_SNAPSHOT_RECORD_SCHEMA_ID.into(),
+            snapshot_id: format!("{name}-{label}"),
+            document_id: self.input.document_id.clone(),
+            crdt_document_id: self.input.crdt_document_id.clone(),
+            covered_update_seq: self.input.base_update_seq,
+            state_vector: state_vector.into(),
+            snapshot_bytes,
+            actor_id: posture.actor_id.clone(),
+            actor_kind: posture.actor_kind.clone(),
+            promotion_evidence_update_ids: self.base_update_ids(),
             session_id: posture.session_id.clone(),
             kernel_task_run_id: posture.run_id.clone(),
-            idempotency_key: format!("{label}-snapshot"),
+            idempotency_key: format!("{label}-{name}"),
         })).await.expect("snapshot at the proposal base");
-        let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+    }
+
+    /// The Yjs update that writes the approved text on the proposal base. It stores no snapshot.
+    async fn append_realizing_update_alone(&self) -> String {
+        use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+        use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+        use handshake_core::swarm_orchestration::model_lane::{ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate};
+        let posture = &self.posture;
+        let label = &self.input.idempotency_key;
+        let site = self.site();
+        let update_seq = self.input.base_update_seq + 1;
+        let mut vector = KnowledgeStateVectorV1::parse(&self.input.base_state_vector).expect("state vector");
         let before = vector.encode();
         vector.increment(&site.site_id);
         let text = self.input.proposed_diff["value"].as_str().expect("approved text");
+        let update_bytes = if self.input.base_update_seq == 0 {
+            yjs_text_state(site.yjs_client_id.into(), text)
+        } else {
+            posture.next_yjs_update_bytes(text).expect("causally new Yjs update")
+        };
         match self.update.run(self.store.append_crdt_update(NewModelLaneCrdtUpdate {
             schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
-            document_id: posture.document_id.clone(),
-            crdt_document_id: posture.crdt_document_id.clone(),
+            document_id: self.input.document_id.clone(),
+            crdt_document_id: self.input.crdt_document_id.clone(),
             update_id: format!("update-{label}"),
-            update_seq: 3,
-            update_bytes: posture.next_yjs_update_bytes(text).expect("causally new Yjs update"),
+            update_seq,
+            update_bytes,
             actor_id: posture.actor_id.clone(),
             actor_kind: posture.actor_kind.clone(),
             session_id: posture.session_id.clone(),
             trace_id: posture.trace_id.clone(),
             state_vector_before: before,
             state_vector_after: vector.encode(),
-            replay_order_key: format!("0003-{label}"),
-            dependency_update_ids: vec![posture.update.update_id.clone()],
+            replay_order_key: format!("{update_seq:04}-{label}"),
+            dependency_update_ids: self.base_update_ids(),
             site_id: site.site_id,
             kernel_task_run_id: posture.run_id.clone(),
             idempotency_key: format!("{label}-update"),
@@ -981,6 +1031,27 @@ impl ProposalLedgerCase {
             ModelLaneCrdtUpdateAppendOutcome::Stored(row) => row.update_id,
             other => panic!("expected a stored update, got {other:?}"),
         }
+    }
+
+    /// The snapshot at the proposal base and the Yjs update that realizes the approved text.
+    async fn append_realizing_update(&self) -> String {
+        self.append_base_snapshot("snapshot", &self.input.base_state_vector,
+            self.base_yjs_state(self.site().yjs_client_id.into())).await;
+        self.append_realizing_update_alone().await
+    }
+
+    /// The parts of the base that the stored application receipt names: update, its event, snapshot, its event.
+    async fn named_base(&self, applied: &ModelLaneCrdtProposalRecord) -> [String; 4] {
+        use handshake_core::storage::surreal::RowFilter;
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger table");
+        let event_id = applied.applied_event_id.clone().expect("application receipt");
+        let rows = inspector.project(&ledger, &[ledger.field("payload").expect("payload field")],
+            RowFilter::IdEquals(event_id)).await.expect("read the application receipt");
+        assert_eq!(rows.len(), 1);
+        let evidence = &rows[0].values["payload"]["application_evidence"];
+        ["base_update_id", "base_update_event_id", "base_snapshot_id", "base_snapshot_event_id"]
+            .map(|field| evidence[field].as_str().expect("evidence text").to_owned())
     }
 
     /// The stored rows of this proposal and the total EventLedger row count, read without the
@@ -1063,6 +1134,28 @@ impl ProposalLedgerCase {
         drop((update, store, fixture, storage));
         isolated.cleanup().await.expect("clean N6 scope");
     }
+}
+
+/// The complete Yjs state of a document whose shared text holds only `text`.
+fn yjs_text_state(client_id: u64, text: &str) -> Vec<u8> {
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact};
+    let document = Doc::with_client_id(client_id);
+    let shared = document.get_or_insert_text("mt018-shared-document");
+    shared.insert(&mut document.transact_mut(), 0, text);
+    let bytes = document.transact().encode_state_as_update_v1(&StateVector::default());
+    bytes
+}
+
+/// The application of an approved proposal is refused because of its snapshot, and nothing is stored.
+async fn assert_snapshot_refuses_the_application(case: &ProposalLedgerCase, name: &str) {
+    case.approve().await.expect("approve").expect("proposal present");
+    let update_id = case.append_realizing_update_alone().await;
+    let before = case.stored().await;
+    let refused = case.apply(&update_id).await.expect_err(name).to_string();
+    let reason = if name == "two snapshots" { "proposal base snapshot is ambiguous" }
+        else { "proposal snapshot differs from complete canonical base update history" };
+    assert!(refused.contains(reason), "{name}: {refused}");
+    assert_eq!(case.stored().await, before, "{name}: nothing is stored");
 }
 
 /// Only the refusal of the write itself counts. A stale row returned as a result, or any other
@@ -1364,6 +1457,126 @@ async fn mt172_control_characters_pass_through_leases_updates_and_proposals() {
         assert_ne!(row["payload_hash"], json!(sha256_hex(&canonical_json_bytes(&row["payload"]))), "{name}");
     }
     drop(inspector);
+    case.cleanup().await;
+}
+
+/// Nothing in the product stores a snapshot, so a proposal needs none: the stored update at its base is the base.
+/// The receipt then names no snapshot, and snapshots that are stored later change nothing about the application.
+#[tokio::test]
+async fn mt172_proposal_without_a_snapshot_is_recorded_applied_and_promoted() {
+    let case = ProposalLedgerCase::create("n6-no-snapshot").await;
+    case.record().await.expect("record without a snapshot at the base");
+    case.approve().await.expect("approve").expect("proposal present");
+    let update_id = case.append_realizing_update_alone().await;
+    let applied = case.apply(&update_id).await.expect("apply without a snapshot at the base").expect("proposal present");
+    assert_eq!(applied.applied_update_id.as_deref(), Some(update_id.as_str()));
+    let base = &case.posture.update;
+    assert_eq!(case.named_base(&applied).await,
+        [base.update_id.clone(), base.event_ledger_event_id.clone(), String::new(), String::new()]);
+
+    let state = case.base_yjs_state(case.site().yjs_client_id.into());
+    for late in ["late-snapshot", "second-late-snapshot"] {
+        case.append_base_snapshot(late, &case.input.base_state_vector, state.clone()).await;
+        let before = case.stored().await;
+        assert_eq!(case.apply(&update_id).await.expect(late).expect("proposal present"), applied, "{late}");
+        assert_eq!(case.stored().await, before, "{late}: the replay writes nothing");
+    }
+    let promoted = case.decide(ModelLaneCrdtProposalDecision::Promoted).await.expect("promote").expect("proposal present");
+    assert_eq!((promoted.review_state.as_str(), &promoted.applied_event_id), ("promoted", &applied.applied_event_id));
+    case.cleanup().await;
+}
+
+/// The base must be a stored update with exactly this state vector. Base 0 is only the empty document.
+#[tokio::test]
+async fn mt172_proposal_on_a_base_that_is_not_stored_is_refused() {
+    let mut case = ProposalLedgerCase::create("n6-wrong-base").await;
+    let valid = case.input.clone();
+    let earlier = case.posture.snapshot.state_vector.clone();
+    assert_ne!(earlier, valid.base_state_vector);
+    let before = case.stored().await;
+    for (name, base_update_seq, base_state_vector) in [
+        ("the vector of another base", 2, earlier.as_str()),
+        ("the empty vector on a stored base", 2, "hsk-sv1:"),
+        ("a base without an update", 3, valid.base_state_vector.as_str()),
+        ("base 0 with a vector that is not empty", 0, valid.base_state_vector.as_str()),
+    ] {
+        case.input.base_update_seq = base_update_seq;
+        case.input.base_state_vector = base_state_vector.into();
+        println!("{name}");
+        assert_proposal_write_refused(case.record().await, "record");
+        assert_eq!(case.stored().await, before, "{name}: nothing is stored");
+    }
+    case.input = valid;
+    case.record().await.expect("positive control: the same proposal on its stored base");
+    case.cleanup().await;
+}
+
+/// A snapshot is optional, but one that stands at the base must be the base: by its state vector already when the
+/// proposal is recorded, by its content when the proposal is applied. Two of them are ambiguous.
+#[tokio::test]
+async fn mt172_proposal_with_a_snapshot_that_is_not_its_base_is_refused() {
+    let case = ProposalLedgerCase::create("n6-other-vector").await;
+    let state = case.base_yjs_state(case.site().yjs_client_id.into());
+    case.append_base_snapshot("other-vector", &case.posture.snapshot.state_vector, state).await;
+    let before = case.stored().await;
+    assert_proposal_write_refused(case.record().await, "record");
+    assert_eq!(case.stored().await, before, "a snapshot with another vector: nothing is stored");
+    case.cleanup().await;
+
+    let case = ProposalLedgerCase::create("n6-other-content").await;
+    let other = yjs_text_state(case.site().yjs_client_id.into(), "[another text]");
+    case.append_base_snapshot("other-content", &case.input.base_state_vector, other).await;
+    case.record().await.expect("record: the state vector is the one of the base");
+    assert_snapshot_refuses_the_application(&case, "another content").await;
+    case.cleanup().await;
+
+    let case = ProposalLedgerCase::create("n6-two-snapshots").await;
+    let state = case.base_yjs_state(case.site().yjs_client_id.into());
+    case.append_base_snapshot("first", &case.input.base_state_vector, state.clone()).await;
+    case.append_base_snapshot("second", &case.input.base_state_vector, state).await;
+    case.record().await.expect("record: both state vectors are the one of the base");
+    assert_snapshot_refuses_the_application(&case, "two snapshots").await;
+    case.cleanup().await;
+}
+
+/// The first proposal of an empty document has base 0 and the empty state vector; no update and no snapshot exist.
+#[tokio::test]
+async fn mt172_first_proposal_of_an_empty_document_is_recorded_applied_and_promoted() {
+    let case = ProposalLedgerCase::create_on_an_empty_document("n6-empty").await;
+    let recorded = case.record().await.expect("record on the empty document");
+    assert_eq!((recorded.base_update_seq, recorded.base_state_vector.as_str()), (0, "hsk-sv1:"));
+    case.approve().await.expect("approve").expect("proposal present");
+    let update_id = case.append_realizing_update_alone().await;
+    let applied = case.apply(&update_id).await.expect("apply on the empty document").expect("proposal present");
+    assert_eq!(applied.applied_update_id.as_deref(), Some(update_id.as_str()));
+    assert_eq!(case.named_base(&applied).await, ["", "", "", ""], "base 0 has neither an update nor a snapshot");
+    let promoted = case.decide(ModelLaneCrdtProposalDecision::Promoted).await.expect("promote").expect("proposal present");
+    assert_eq!(promoted.review_state, "promoted");
+    case.cleanup().await;
+}
+
+/// A snapshot at base 0 is compared as well: it must hold the empty document.
+#[tokio::test]
+async fn mt172_snapshot_of_an_empty_document_must_be_empty() {
+    use yrs::{Doc, ReadTxn, StateVector, Transact};
+    let empty = Doc::new().transact().encode_state_as_update_v1(&StateVector::default());
+    let case = ProposalLedgerCase::create_on_an_empty_document("n6-empty-snapshot").await;
+    case.append_base_snapshot("empty", &case.input.base_state_vector, empty).await;
+    case.record().await.expect("record on the empty document");
+    case.approve().await.expect("approve").expect("proposal present");
+    let update_id = case.append_realizing_update_alone().await;
+    let applied = case.apply(&update_id).await.expect("apply with the empty snapshot").expect("proposal present");
+    let named = case.named_base(&applied).await;
+    assert_eq!((named[0].as_str(), named[1].as_str()), ("", ""));
+    assert_eq!(named[2], format!("empty-{}", case.input.idempotency_key));
+    assert!(!named[3].is_empty(), "the receipt names the snapshot event");
+    case.cleanup().await;
+
+    let case = ProposalLedgerCase::create_on_an_empty_document("n6-filled-snapshot").await;
+    let filled = yjs_text_state(case.site().yjs_client_id.into(), "[already here]");
+    case.append_base_snapshot("filled", &case.input.base_state_vector, filled).await;
+    case.record().await.expect("record: the state vector is the empty one");
+    assert_snapshot_refuses_the_application(&case, "a filled snapshot at base 0").await;
     case.cleanup().await;
 }
 

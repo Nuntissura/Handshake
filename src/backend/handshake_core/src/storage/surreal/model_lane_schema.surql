@@ -3720,21 +3720,24 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_application_evidence($proposal: o
         AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
         AND workspace_id = $proposal.workspace_id AND document_id = $proposal.document_id
         AND crdt_document_id = $proposal.crdt_document_id AND covered_update_seq = $proposal.base_update_seq;
-    RETURN array::len($bases) = 1 AND array::len($snapshots) = 1
-        AND $bases[0].state_vector_after = $proposal.base_state_vector
-        AND $snapshots[0].state_vector = $proposal.base_state_vector
-        AND $proof.base_update_event_id = record::id($bases[0].event_ledger_event_id)
-        AND $proof.base_snapshot_event_id = record::id($snapshots[0].event_ledger_event_id)
-        AND $bases[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
-        AND $bases[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
-        AND $bases[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
-        AND $bases[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
-        AND $bases[0].event_ledger_event_id.workspace_id = $proposal.workspace_id
-        AND $snapshots[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
-        AND $snapshots[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
-        AND $snapshots[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
-        AND $snapshots[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
-        AND $snapshots[0].event_ledger_event_id.workspace_id = $proposal.workspace_id
+    // Empty strings stand for a part that does not exist: the update at base 0, and the snapshot at a base without one.
+    RETURN (($proposal.base_update_seq = 0 AND $proposal.base_state_vector = 'hsk-sv1:'
+                AND $proof.base_update_id = '' AND $proof.base_update_event_id = '')
+            OR (array::len($bases) = 1 AND $bases[0].state_vector_after = $proposal.base_state_vector
+                AND $proof.base_update_event_id = record::id($bases[0].event_ledger_event_id)
+                AND $bases[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+                AND $bases[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+                AND $bases[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+                AND $bases[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+                AND $bases[0].event_ledger_event_id.workspace_id = $proposal.workspace_id))
+        AND (($proof.base_snapshot_id = '' AND $proof.base_snapshot_event_id = '')
+            OR (array::len($snapshots) = 1 AND $snapshots[0].state_vector = $proposal.base_state_vector
+                AND $proof.base_snapshot_event_id = record::id($snapshots[0].event_ledger_event_id)
+                AND $snapshots[0].event_ledger_event_id.owner_account_id = $proposal.owner_account_id
+                AND $snapshots[0].event_ledger_event_id.actor_principal_id = $proposal.actor_principal_id
+                AND $snapshots[0].event_ledger_event_id.authenticated_session_id = $proposal.authenticated_session_id
+                AND $snapshots[0].event_ledger_event_id.access_space_id = $proposal.access_space_id
+                AND $snapshots[0].event_ledger_event_id.workspace_id = $proposal.workspace_id))
         AND type::is_object($proof) AND $proof.schema_id = 'hsk.model_lane_proposal_application@1'
         AND $proof.operation = 'append_text' AND $proposal.proposed_diff.op = 'append_text'
         AND array::len($proposal.proposed_diff.path) = 1 AND $proof.path = $proposal.proposed_diff.path
