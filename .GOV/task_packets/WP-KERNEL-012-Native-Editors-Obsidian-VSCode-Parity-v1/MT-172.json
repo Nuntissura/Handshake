@@ -51834,5 +51834,22 @@
     "139": "GO a7712e22ec5e7484e; a6b0cac3c7533c6be open",
     "corrects": "host_lead_20261223_decisions_128b_139, 139_limit_2: by a7712e22ec5e7484e, 98efa4d0 stored no recovery_failed checkpoint at all, its failure statement only changed the queue row, so a second one is no loss against it. Since 121-v2 the recovery skips these rows, so a second one changes no result. The fixed id is no longer required; if it is already written and small, it may stay and is reviewed.",
     "139_limit_1": "stays ordered: the claim of a pass dropped in the same start keeps its 30 seconds"
+  },
+  "host_lead_20261223_patch_124f_119b_and_warm_vm": {
+    "recorded_at_utc": "2026-12-23T06:11:01.028362+00:00",
+    "by": "ac958711ea80ac78b, source reading only",
+    "124f": {
+      "sha256": "a24effeead47322ac18df3a871e32b042e67ef1ee4eb71893ab1cb69611bfe01",
+      "open": "af19d44964f4edc04",
+      "path": "model_runtime/sandbox_runtime.rs, covered by the exception of 124e, only log lines",
+      "limit": "when a kill is registered before the exec ends, the adapter of Cloud Hypervisor replaces the real cause itself; no test reads the log text"
+    },
+    "119b": "complete: GO a6b0cac3c7533c6be, read by af19d44964f4edc04 without a finding, and the open question is answered. No ordered shutdown is cut before 75 seconds. Older ways that skip the ordered shutdown: the old desktop app ends the backend with taskkill, and closing the console, logging off or shutting down Windows is not handled. After the 75 seconds two more steps of up to 35 seconds each can follow.",
+    "119b_limits": [
+      "run_mt108_argus_proof.ps1 allows 90 seconds for a whole proof process",
+      "the child of MT-195 has 20 seconds from a reported failure to its end",
+      "model_lane_promotion_surreal_tests.rs near 3123 does not know the text missed its deadline and labels it shutdown_other"
+    ],
+    "warm_vm_runtime": "the gap of 50 ms after a cancel is older: the file is the same at 98efa4d0, at 34fb6f34~1 and now. Open condition, no exception for a patch."
   }
 }
