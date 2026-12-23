@@ -55398,5 +55398,24 @@
     ],
     "base_tree_of_new_patches": "d7f7e7825306b931785e6d92038f20abf5e524df",
     "state": "by reading only"
+  },
+  "host_lead_20261223_design_19_checkpoints": {
+    "recorded_at_utc": "2026-12-23T07:49:12.051641+00:00",
+    "by": "ac958711ea80ac78b, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/19-recovery-checkpoints-design-1.txt",
+    "sha256": "386f0f740e5fd9c62a12742b270aa11337051ec3206c462d9f70791c884fd672",
+    "decided_by_host_lead": {
+      "191": "the product writes a checkpoint after the launch and after the end of a lane",
+      "192": "the reader gives one result per run",
+      "open_payload_refs": "payload refs of messages to lanes that have not ended; interpretation, to be named to the final validator",
+      "step_2_built_by": "MT-172; the old call in main.rs stays with MT-174"
+    },
+    "waits_for_operator": "may Handshake after a crash or restart read, and only read, the unfinished model runs that the same person's earlier sign-in left in the same workspace",
+    "if_no": "same login only, named limit of MT-007 AC-4 and AC-7",
+    "unverified": [
+      "no schema change needed",
+      "every writer of the stream respects the run fence",
+      "tests that count events"
+    ]
   }
 }
