@@ -419,11 +419,17 @@ impl ConsoleBroadcast {
 /// as a structured [`ConsoleEntry`]. NON-AUTHORITATIVE: `emit` always returns
 /// `Ok(())` so it can never fail the coordinator; the durable Flight Recorder
 /// sink is the authority. Compose it AFTER the durable sink in a
-/// [`crate::swarm_orchestration::events::FanoutSwarmSink`].
+/// [`crate::swarm_orchestration::events::FanoutSwarmSink`]. An event that is sent
+/// again because the durable sink refused it is shown once.
 pub struct ConsoleSwarmSink {
     hub: ConsoleBroadcast,
     resource_scope: Option<ExactResourceScopeAttribution>,
+    /// The ids of the latest shown events that can be sent again, oldest first.
+    shown: Mutex<VecDeque<uuid::Uuid>>,
 }
+
+/// How many ids [`ConsoleSwarmSink`] remembers. An older event that is sent again is shown again.
+const REMEMBERED_EVENT_IDS: usize = 1024;
 
 impl ConsoleSwarmSink {
     /// Explicit system-only sink. Entries emitted here are deliberately
@@ -432,6 +438,7 @@ impl ConsoleSwarmSink {
         Self {
             hub,
             resource_scope: None,
+            shown: Mutex::default(),
         }
     }
 
@@ -442,6 +449,7 @@ impl ConsoleSwarmSink {
         Self {
             hub,
             resource_scope: Some(resource_scope),
+            shown: Mutex::default(),
         }
     }
 
@@ -453,6 +461,16 @@ impl ConsoleSwarmSink {
 
 impl SwarmEventSink for ConsoleSwarmSink {
     fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+        if let Some(event_id) = event.stable_event_id() {
+            let mut shown = self.shown.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if shown.contains(&event_id) {
+                return Ok(());
+            }
+            if shown.len() == REMEMBERED_EVENT_IDS {
+                shown.pop_front();
+            }
+            shown.push_back(event_id);
+        }
         let mut draft = console_draft_for_swarm_event(&event);
         draft.resource_scope = self.resource_scope.clone();
         self.hub.publish(draft);
@@ -796,6 +814,30 @@ mod tests {
         assert_eq!(recent[0].detail, "lane ready");
         assert_eq!(recent[1].severity, ConsoleSeverity::Error);
         assert!(recent[1].detail.contains("boom"));
+    }
+
+    #[test]
+    fn an_event_that_is_sent_again_is_shown_once() {
+        let hub = ConsoleBroadcast::new(16, 16);
+        let sink = ConsoleSwarmSink::new(hub.clone());
+        let instance_id = instance();
+        let evicted = |event_id| SwarmEvent::ResourceEvicted {
+            instance_id,
+            terminal_state: ModelSessionState::Cancelled,
+            event_id,
+        };
+        let first = Some(uuid::Uuid::now_v7());
+        for event in [
+            evicted(first),
+            evicted(first),
+            evicted(Some(uuid::Uuid::now_v7())),
+            // Without an id nothing proves that it is the same event.
+            evicted(None),
+            evicted(None),
+        ] {
+            sink.emit(event).expect("console tee never errors");
+        }
+        assert_eq!(hub.recent(16).len(), 4);
     }
 
     #[test]

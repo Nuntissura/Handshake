@@ -259,11 +259,13 @@ where
         None => factory,
     });
     // The durable Flight Recorder sink runs FIRST so its terminal-persistence
-    // rejection still propagates to the lifecycle producer (the fanout returns on
-    // the first child error). The NON-AUTHORITATIVE console tee runs AFTER: it
-    // mirrors each event into the process-wide live debug-console hub
-    // (`GET /wp1/diagnostics/console/stream`) and can never fail the coordinator —
-    // a full broadcast ring or absent subscribers is a silent no-op.
+    // rejection still propagates to the lifecycle producer (the fanout returns the
+    // first child error, after every child got the event). The NON-AUTHORITATIVE
+    // console tee runs AFTER, also when the recorder refused the event: it mirrors
+    // each event into the process-wide live debug-console hub
+    // (`GET /wp1/diagnostics/console/stream`), shows an event that is sent again
+    // once, and can never fail the coordinator — a full broadcast ring or absent
+    // subscribers is a silent no-op.
     let flight_sink: Arc<dyn super::events::SwarmEventSink> = match projection_scope.clone() {
         Some(scope) => Arc::new(FlightRecorderSwarmSink::new_scoped(
             trace_id, scope, emit_fn,

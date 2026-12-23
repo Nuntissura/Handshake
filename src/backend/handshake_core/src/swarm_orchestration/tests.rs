@@ -1794,6 +1794,71 @@ async fn a_refused_session_without_a_start_is_torn_down_and_gives_its_capacity_b
     assert_eq!(count_start_stop(&rows), (1, 1));
 }
 
+/// A refused session may carry the lifecycle of another START. Its end proves nothing about that
+/// process, so the START stays open and dropping the lifecycle writes no STOP either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_session_with_the_lifecycle_of_another_start_leaves_that_start_open() {
+    let (ledger, ledger_drain) = ledger_pair();
+    let (other_ledger, _other_drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let unknown_to_the_ledger = ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        other_ledger,
+    );
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(4).with_concurrency(2)),
+        factory,
+        Arc::new(RecordingSwarmSink::new()),
+        ledger.clone(),
+    );
+    let instance_id = instance(209);
+    coordinator
+        .spawn_session(spawn_req(instance_id))
+        .await
+        .expect("the first session starts");
+
+    let request = spawn_req(instance_id);
+    let mut loser = unknown_to_the_ledger
+        .create(&request)
+        .await
+        .expect("create the duplicate");
+    let foreign = ProcessStart::new(ProcessEngineKind::HelperSubprocess, "another-process", None);
+    let foreign_uuid = foreign.process_uuid;
+    assert_ne!(foreign_uuid, loser.process_record_id.as_uuid());
+    loser.ledger_lifecycle = Some(Arc::new(
+        ledger
+            .try_reserve_lifecycles(1)
+            .expect("reserve the lifecycle")
+            .remove(0)
+            .begin(foreign)
+            .expect("begin the other START"),
+    ));
+    coordinator
+        .duplicate_insert_after_factory_create_for_test(request, loser)
+        .await
+        .expect_err("the duplicate is refused");
+    coordinator
+        .retry_pending_orphan_cleanups()
+        .await
+        .expect("the refused session has ended");
+    coordinator
+        .cancel_session(instance_id, "test cleanup")
+        .await
+        .expect("end the first session");
+
+    let rows = drain(&ledger_drain, Arc::new(InMemoryStore::default())).await;
+    let of_the_other: Vec<_> = rows.iter().filter(|row| row.process_uuid() == foreign_uuid).collect();
+    assert!(
+        matches!(of_the_other.as_slice(), [LedgerEvent::Start(_)]),
+        "only its START: {of_the_other:?}"
+    );
+}
+
 /// Two callers may see the same orphan as pending. The one that comes too late has nothing to report.
 #[tokio::test]
 async fn an_orphan_that_another_caller_finished_is_no_error() {

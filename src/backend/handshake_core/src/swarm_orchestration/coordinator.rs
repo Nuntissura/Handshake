@@ -3386,7 +3386,8 @@ impl SwarmCoordinator {
                 in_progress: false, failed_retries: 0, eviction_event_id: cleanup_id,
             });
         memory.disarm();
-        retry_orphan_cleanup(&self.inner, cleanup_id).await
+        // A reaper pass may have finished the entry since the insert above.
+        retry_orphan_if_pending(&self.inner, cleanup_id).await
     }
 
     pub async fn retry_pending_orphan_cleanups(&self) -> SwarmResult<()> {
@@ -10650,7 +10651,7 @@ impl SwarmCoordinator {
         let others = futures::future::join(
             futures::future::join_all(other_orphans.into_iter().map(
                 |(cleanup_id, instance_id)| async move {
-                    if let Err(error) = retry_orphan_cleanup(&self.inner, cleanup_id).await {
+                    if let Err(error) = retry_orphan_if_pending(&self.inner, cleanup_id).await {
                         log(instance_id, error);
                     }
                 },
@@ -11207,6 +11208,10 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
              (cleanup.permit.take(), cleanup.checkout_lease.take()),
              std::mem::take(&mut cleanup.committed_memory_bytes))
         };
+        // This lifecycle belongs to another START or none. Dropped as it is, it would write a STOP.
+        if let Some(lifecycle) = &lifecycle {
+            lifecycle.leave_open_for_reconciliation();
+        }
         // A repeat comes here again when the eviction event was refused; there is nothing left to release then.
         if capacity.0.is_some() {
             inner.release_committed_memory(bytes);

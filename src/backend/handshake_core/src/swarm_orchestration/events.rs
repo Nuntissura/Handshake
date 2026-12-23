@@ -123,6 +123,18 @@ pub enum SwarmEvent {
 }
 
 impl SwarmEvent {
+    /// The identity that an event keeps when it is sent again after a refusal.
+    pub fn stable_event_id(&self) -> Option<Uuid> {
+        match self {
+            Self::SessionCancelled { event_id, .. }
+            | Self::SessionCompleted { event_id, .. }
+            | Self::SessionFailed { event_id, .. }
+            | Self::ResourceEvicted { event_id, .. } => *event_id,
+            Self::ModelInvocationFinished { event_id, .. } => Some(*event_id),
+            _ => None,
+        }
+    }
+
     pub fn fr_event_id(&self) -> SwarmFrEventId {
         match self {
             Self::SessionSpawned { .. } => SwarmFrEventId::SessionSpawned,
@@ -426,14 +438,7 @@ where
             trace_id,
             payload,
         );
-        if let Some(event_id) = match event {
-            SwarmEvent::SessionCancelled { event_id, .. }
-            | SwarmEvent::SessionCompleted { event_id, .. }
-            | SwarmEvent::SessionFailed { event_id, .. }
-            | SwarmEvent::ResourceEvicted { event_id, .. } => *event_id,
-            SwarmEvent::ModelInvocationFinished { event_id, .. } => Some(*event_id),
-            _ => None,
-        } {
+        if let Some(event_id) = event.stable_event_id() {
             fr_event.event_id = event_id;
             fr_event.timestamp = stable_event_time(event_id);
         }
@@ -1145,7 +1150,7 @@ impl SwarmEventSink for BroadcastSwarmSink {
 /// Flight-Recorder persistence AND the live board broadcast (and any future sink)
 /// from a single emit. Every child gets the event, also after another one refused it; the first
 /// refusal is returned. An event that is repeated after a refusal therefore reaches the other
-/// children again.
+/// children again; a child that must not act twice recognizes it by [`SwarmEvent::stable_event_id`].
 pub struct FanoutSwarmSink {
     sinks: Vec<std::sync::Arc<dyn SwarmEventSink>>,
 }
