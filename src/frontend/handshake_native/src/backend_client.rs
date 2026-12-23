@@ -980,6 +980,11 @@ pub const MODEL_SESSION_JOBS_REQUEST_TIMEOUT: Duration = Duration::from_secs(130
 /// generic 5 s request timeout (kb-c2 run 13: kind=timeout), so it gets its own bounded budget.
 pub const CANVAS_CREATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// WP-KERNEL-012 MT-172: an operator-chat launch answers only after its model was loaded and has answered, for
+/// which the backend allows 300 s. The rest is for the end of a launch that uses all of it.
+pub const OPERATOR_CHAT_LAUNCH_REQUEST_TIMEOUT: Duration = Duration::from_secs(330);
+const OPERATOR_CHAT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// WP-KERNEL-012 MT-088: build a backend [`reqwest::Client`] carrying the backend-down timeouts
 /// ([`BACKEND_CONNECT_TIMEOUT`] + [`BACKEND_REQUEST_TIMEOUT`]). Construction failure is fatal rather
 /// than silently installing an unbounded client: every backend transport must retain these hard bounds.
@@ -13730,6 +13735,56 @@ mod tests {
     }
 
     #[test]
+    fn operator_chat_launch_waits_for_an_answer_that_takes_longer_than_15_s() {
+        use crate::operator_chat_pane::OperatorChatBackend as _;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build multi-thread runtime");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let client = OperatorChatClient::new(base.clone(), rt.handle().clone())
+            .with_authenticated_context(Some(crate::local_account::mock_account_context(&base)));
+        let cell: crate::operator_chat_pane::LaunchCell = Arc::new(Mutex::new(None));
+        client.launch(
+            crate::operator_chat_pane::OperatorChatLaunchSelection {
+                lane_kind: "local".to_owned(),
+                model_id: "slow-model".to_owned(),
+                cloud_provider: None,
+                cli_provider: None,
+                engine_profile: None,
+            },
+            "owner",
+            "/work",
+            "prompt",
+            cell.clone(),
+        );
+        // The request is only accepted, and so answered, once the former limit has passed.
+        std::thread::sleep(std::time::Duration::from_secs(17));
+        assert!(cell.lock().unwrap().is_none(), "the client still waits");
+        let request_line = capture_one_request_reply(
+            listener,
+            r#"{"instance_id":"i","run_id":"r","lane_id":"l"}"#,
+        );
+        assert_eq!(request_line, "POST /operator-chat/launch HTTP/1.1");
+        for _ in 0..500 {
+            if cell.lock().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let launched = cell
+            .lock()
+            .unwrap()
+            .take()
+            .expect("the answer is delivered")
+            .expect("the launch is accepted");
+        assert_eq!(launched.run_id, "r");
+    }
+
+    #[test]
     fn drawer_count_spawn_sends_real_get_and_parses_blocks_len() {
         // The REAL fetch_count spawn path: it must GET /loom/views/all?content_type=note on the wire,
         // parse `blocks.len()` from the verified LoomViewResponse::All shape, and deliver the count. This
@@ -16575,7 +16630,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();
         self.runtime.spawn(async move {
-            let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body)
+            let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body, OPERATOR_CHAT_REQUEST_TIMEOUT)
                 .await
                 .map(|_| ())
                 .map_err(|error| error.to_string());
@@ -16600,7 +16655,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         let account = self.authenticated_context.clone();
         let body = spec.body.unwrap_or_default();
         self.runtime.spawn(async move {
-            let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body)
+            let result = post_operator_chat_json(&client, account.clone(), &spec.url, &body, OPERATOR_CHAT_LAUNCH_REQUEST_TIMEOUT)
                 .await
                 .and_then(|v| {
                     serde_json::from_value::<crate::operator_chat_pane::OperatorChatLaunched>(v)
@@ -16688,7 +16743,7 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         self.runtime.spawn(async move {
             let mut last_error = None;
             for _ in 0..10 {
-                match post_operator_chat_json(&client, account.clone(), &url, &body).await {
+                match post_operator_chat_json(&client, account.clone(), &url, &body, OPERATOR_CHAT_REQUEST_TIMEOUT).await {
                     Ok(_) => return,
                     Err(error) => last_error = Some(error),
                 }
@@ -16766,12 +16821,13 @@ async fn post_operator_chat_json(
     account: AccountContext,
     url: &str,
     body: &serde_json::Value,
+    timeout: Duration,
 ) -> Result<serde_json::Value, AppError> {
     let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
     let resp = send_canvas_request(
         client,
         Some(context.clone()),
-        client.post(url).timeout(Duration::from_secs(15)).json(body),
+        client.post(url).timeout(timeout).json(body),
     ).await.map_err(|_| AppError::Http("operator-chat request transport failed".to_owned()))?;
     let status = resp.status();
     if !status.is_success() {
