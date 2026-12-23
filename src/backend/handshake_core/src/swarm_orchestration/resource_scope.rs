@@ -506,20 +506,20 @@ impl ResourceAccessLifecycleRegistry {
 
 /// Authority for a read or write that is **intentionally cross-owner**.
 ///
-/// This type exists so that "no account filter" can never be an accident. Boot
-/// restart recovery genuinely has to enumerate every owner's restartable run
-/// before any account context exists; that is a legitimate system operation and
-/// it is named here rather than left as an unscoped query. Every construction
-/// site carries a stable machine-readable reason so the bypass is auditable.
+/// This type exists so that "no account filter" can never be an accident: a
+/// legitimate system operation is named here rather than left as an unscoped
+/// query. Every construction site carries a stable machine-readable reason so
+/// the bypass is auditable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SystemScopeAuthority {
     reason: &'static str,
 }
 
 impl SystemScopeAuthority {
-    /// Startup restart-recovery. Deliberately spans every owning account: a run
-    /// abandoned by a crashed process must be reclaimed before anyone has
-    /// authenticated. See `ModelLaneStore::recover_restartable_runs_at_boot`.
+    /// Names a restart recovery across every owning account. No product code uses
+    /// it: `ModelLaneStore::recover_restartable_runs_at_boot`, itself without a
+    /// product caller, needs a signed-in user with `model_lane.recovery.execute`
+    /// on the workspace and recovers only runs of its exact five-field scope.
     pub const fn boot_recovery() -> Self {
         Self {
             reason: "SYSTEM_SCOPE_BOOT_RESTART_RECOVERY",
