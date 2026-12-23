@@ -64563,5 +64563,40 @@
     ],
     "probe_25": "the file is made again when the answer on the double fields of model_lane_authority is in",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_two_compile_checks_prepared": {
+    "recorded_at_utc": "2026-12-23T13:55:19.989018+00:00",
+    "core_check_7": {
+      "first_list": "r52/closeout-work/core-check-7-patches.txt 2599e4c9691ba1beee304db1bc7ec36e24a852797713bea159b879d68be4a0c6, 42 patches from c2 head e2a733c572bcbff740e93bc84bc9a34ac0a94272 to a0e8a0e704e7a3498ec07ac50ead4cdc8a3a9c3f, by a672583dc5aa3fd19",
+      "ordered": "a new list with 101-e3, 101-e0 and B1b-c1, end tree 8e2ed9a110476c2c894d7ec85679928ab58e0c40",
+      "runs": "after probes 20b, 23 and 21d, after a release of its own"
+    },
+    "native_check_2": {
+      "by": "a668e1b86ce6575e9",
+      "files": [
+        "native-check.py 4a419c677d34eb9f71bf4de2625f7feb15d1819d199d494f2f64170a926bb5c2",
+        "start.sh 812b22c8dff4517963ead3b9902c6f876f9a7af5b5345351847829e99846bddf",
+        "renew-clone.sh 71daa0a4f514c9369a2023c68eed26a1f3be4a40f451ff7d755a67cf865cd282"
+      ],
+      "covers": [
+        "palmistry",
+        "palmistry_launch",
+        "handshake_native",
+        "handshake_native_composition_tests"
+      ],
+      "not_reached": "tests behind features",
+      "waits_for": "h1 and h2"
+    },
+    "scripts_read_by": "ad1ca30f2ac10807d, open",
+    "state": "neither is released"
+  },
+  "host_lead_20261223_262_second_reviewer": {
+    "recorded_at_utc": "2026-12-23T13:55:19.989018+00:00",
+    "finding": "262 changes product code and has only the code review",
+    "ordered": "af19d44964f4edc04 reads it for rights and content"
+  },
+  "host_lead_20261223_form_of_the_import_row_confirmed": {
+    "recorded_at_utc": "2026-12-23T13:55:19.989018+00:00",
+    "by": "a2539380c15b9591e: record_id and kind as text, observed_at_unix_ms as a whole number; one of its import tests asserts the three fields; the code is not delivered yet"
   }
 }
