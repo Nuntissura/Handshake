@@ -1143,8 +1143,9 @@ impl SwarmEventSink for BroadcastSwarmSink {
 
 /// Composes multiple `SwarmEventSink`s so one coordinator drives BOTH durable
 /// Flight-Recorder persistence AND the live board broadcast (and any future sink)
-/// from a single emit. Each child's emit is infallible per the trait, so one
-/// cannot block another.
+/// from a single emit. Every child gets the event, also after another one refused it; the first
+/// refusal is returned. An event that is repeated after a refusal therefore reaches the other
+/// children again.
 pub struct FanoutSwarmSink {
     sinks: Vec<std::sync::Arc<dyn SwarmEventSink>>,
 }
@@ -1157,10 +1158,11 @@ impl FanoutSwarmSink {
 
 impl SwarmEventSink for FanoutSwarmSink {
     fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+        let mut result = Ok(());
         for sink in &self.sinks {
-            sink.emit(event.clone())?;
+            result = result.and(sink.emit(event.clone()));
         }
-        Ok(())
+        result
     }
 }
 
@@ -2130,5 +2132,27 @@ pub(super) mod tests {
             1,
             "the recording child also received the event"
         );
+    }
+
+    /// The recorder comes first in production; its refusal must not hide the event from the console.
+    #[test]
+    fn a_refusing_child_of_the_fanout_does_not_hide_the_event_from_the_others() {
+        struct RefusingSink(&'static str);
+        impl SwarmEventSink for RefusingSink {
+            fn emit(&self, _event: SwarmEvent) -> Result<(), String> {
+                Err(self.0.to_string())
+            }
+        }
+        let last = std::sync::Arc::new(RecordingSwarmSink::new());
+        let fanout = FanoutSwarmSink::new(vec![
+            std::sync::Arc::new(RefusingSink("first")),
+            std::sync::Arc::new(RefusingSink("second")),
+            last.clone(),
+        ]);
+        let event = SwarmEvent::SessionReady {
+            instance_id: ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 3),
+        };
+        assert_eq!(fanout.emit(event.clone()), Err("first".to_string()));
+        assert_eq!(last.events(), vec![event]);
     }
 }

@@ -1611,6 +1611,7 @@ impl Drop for ManagedGenerationFinalizer {
             );
             handle.cleanup = Some(PendingSessionCleanup {
                 authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
+                stop_metadata: serde_json::Map::new(),
                 terminal: ModelSessionState::Cancelled,
                 reason: reason.to_string(),
                 exit_code: -1,
@@ -1834,9 +1835,14 @@ enum TryInsertLoadingError {
     },
 }
 
+/// Why the reaper ends a session whose lease has run out.
+const LEASE_EXPIRED_REASON: &str = "lease_expired_reclaim";
+
 struct PendingSessionCleanup {
     authoritative_start: Option<ProcessStart>,
     retained_stop: Option<ProcessStop>,
+    /// Entries that the STOP carries in addition to the metadata of its START.
+    stop_metadata: serde_json::Map<String, serde_json::Value>,
     lifecycle_attempted: bool,
     terminal: ModelSessionState,
     reason: String,
@@ -2273,9 +2279,11 @@ pub struct TerminateTraceEvent {
 struct PendingOrphanCleanup {
     instance_id: ModelInstanceId,
     live: LiveSession,
-    _permit: OwnedSemaphorePermit,
-    _checkout_lease: Option<CheckoutLeaseGuard>,
+    permit: Option<OwnedSemaphorePermit>,
+    checkout_lease: Option<CheckoutLeaseGuard>,
     committed_memory_bytes: u64,
+    /// Why the session was refused; its STOP carries this.
+    reason: String,
     start: Option<crate::process_ledger::ProcessStart>,
     stop: Option<ProcessStop>,
     lifecycle_attempted: bool,
@@ -3367,13 +3375,13 @@ impl SwarmCoordinator {
         checkout_lease: Option<CheckoutLeaseGuard>,
         permit: OwnedSemaphorePermit,
         mut memory: CommittedMemoryReservation,
-        _cleanup_reason: &str,
+        cleanup_reason: &str,
     ) -> SwarmResult<()> {
         let cleanup_id = uuid::Uuid::now_v7();
         self.inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").insert(cleanup_id,
             PendingOrphanCleanup {
-                instance_id: request.instance_id, live, _permit: permit, _checkout_lease: checkout_lease, committed_memory_bytes: memory.bytes,
-                start: None, stop: None, lifecycle_attempted: false, last_stop_outcome: None,
+                instance_id: request.instance_id, live, permit: Some(permit), checkout_lease, committed_memory_bytes: memory.bytes,
+                reason: cleanup_reason.to_string(), start: None, stop: None, lifecycle_attempted: false, last_stop_outcome: None,
                 teardown_succeeded: false, stop_succeeded: false, owner_generation: 0,
                 in_progress: false, failed_retries: 0, eviction_event_id: cleanup_id,
             });
@@ -3383,6 +3391,11 @@ impl SwarmCoordinator {
 
     pub async fn retry_pending_orphan_cleanups(&self) -> SwarmResult<()> {
         retry_pending_orphan_cleanups(&self.inner).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn retry_orphan_if_pending_for_test(&self, cleanup_id: Uuid) -> SwarmResult<()> {
+        retry_orphan_if_pending(&self.inner, cleanup_id).await
     }
 
     /// Terminal teardown shared by complete/cancel/reap: cancel token, run the
@@ -3446,7 +3459,11 @@ impl SwarmCoordinator {
                 { return Err(SwarmError::LedgerFailed("session supplied START identity mismatch".into())); }
             }
             if handle.ledger_lifecycle.is_none() {
-                cleanup.retained_stop = Some(ProcessStop::from_start(&start, Some(exit_code)).with_stop_reason(reason));
+                cleanup.retained_stop = Some(
+                    ProcessStop::from_start(&start, Some(exit_code))
+                        .with_stop_reason(reason)
+                        .with_added_metadata(&cleanup.stop_metadata),
+                );
             }
             cleanup.authoritative_start = Some(start);
         }
@@ -3455,7 +3472,9 @@ impl SwarmCoordinator {
         }
         if let Some(stop) = cleanup.retained_stop.as_ref() {
             let start = cleanup.authoritative_start.as_ref().expect("original START retained");
-            let mut expected = ProcessStop::from_start(start, Some(exit_code)).with_stop_reason(reason);
+            let mut expected = ProcessStop::from_start(start, Some(exit_code))
+                .with_stop_reason(reason)
+                .with_added_metadata(&cleanup.stop_metadata);
             expected.stopped_at = stop.stopped_at;
             if serde_json::to_value(stop).map_err(|e| SwarmError::LedgerFailed(e.to_string()))?
                 != serde_json::to_value(&expected).map_err(|e| SwarmError::LedgerFailed(e.to_string()))?
@@ -3469,7 +3488,7 @@ impl SwarmCoordinator {
         lifecycle: Option<Arc<ActiveProcessLifecycle>>, stop: Option<ProcessStop>,
         exit_code: i32, reason: &str,
     ) -> SwarmResult<()> {
-        let (first, process_exit) = {
+        let (first, process_exit, stop_metadata) = {
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let cleanup = registry.get_mut(&instance_id)
                 .filter(|handle| handle.spawn_generation == spawn_generation)
@@ -3477,7 +3496,7 @@ impl SwarmCoordinator {
                 .ok_or(SwarmError::UnknownInstance(instance_id))?;
             let first = lifecycle.is_some() && !cleanup.lifecycle_attempted;
             if first { cleanup.lifecycle_attempted = true; }
-            (first, cleanup.process_exit.clone())
+            (first, cleanup.process_exit.clone(), cleanup.stop_metadata.clone())
         };
         let (exit_code, reason) = process_exit
             .as_ref()
@@ -3486,7 +3505,9 @@ impl SwarmCoordinator {
             });
         if first {
             let lifecycle = lifecycle.as_ref().expect("lifecycle present");
-            let result = lifecycle.stop_with_durable_ack(Some(exit_code), reason, self.inner.config.teardown_timeout).await;
+            let result = lifecycle.stop_with_metadata_and_durable_ack(
+                Some(exit_code), reason, &stop_metadata, self.inner.config.teardown_timeout,
+            ).await;
             {
                 let mut registry = self.inner.registry.lock().expect("registry poisoned");
                 let cleanup = registry.get_mut(&instance_id)
@@ -4942,6 +4963,7 @@ impl SwarmCoordinator {
                         handle.cleanup = Some(PendingSessionCleanup {
                             authoritative_start: None,
                             retained_stop: None,
+                            stop_metadata: serde_json::Map::new(),
                             lifecycle_attempted: false,
                             terminal: ModelSessionState::Cancelled,
                             reason: cancel_reason.clone(),
@@ -9483,6 +9505,11 @@ impl SwarmCoordinator {
         // retry after a transient failure still has it.
         handle.cleanup = Some(PendingSessionCleanup {
             authoritative_start: None, retained_stop: None, lifecycle_attempted: false,
+            stop_metadata: if reason == LEASE_EXPIRED_REASON {
+                self.inner.record_lease_expiry(instance_id)
+            } else {
+                serde_json::Map::new()
+            },
             terminal,
             reason: reason.to_string(),
             exit_code,
@@ -10050,7 +10077,7 @@ impl SwarmCoordinator {
                         None => err,
                     });
                 };
-                let trigger = if reason == "lease_expired_reclaim" { ScopedReclaimTrigger::Stale } else { match terminal {
+                let trigger = if reason == LEASE_EXPIRED_REASON { ScopedReclaimTrigger::Stale } else { match terminal {
                     ModelSessionState::Cancelled => ScopedReclaimTrigger::OperatorCancel,
                     ModelSessionState::Failed => ScopedReclaimTrigger::Failure,
                     _ => ScopedReclaimTrigger::Close,
@@ -10346,10 +10373,16 @@ impl SwarmCoordinator {
             .release_committed_memory(handle.committed_memory_bytes);
 
         // Prune per-instance accounting now that the instance is terminal so the
-        // respawn + signature maps cannot grow without bound (C5).
+        // respawn + signature maps cannot grow without bound (C5). Only the count of an
+        // expired lease stays until the respawn limit is passed, or it could never be.
+        let counts_on = handle.cleanup.as_ref().is_some_and(|cleanup| {
+            cleanup.stop_metadata.get("respawn_storm_capped") == Some(&serde_json::Value::Bool(false))
+        });
         {
             let mut acc = self.inner.accounting.lock().expect("accounting poisoned");
-            acc.respawns.remove(&instance_id);
+            if !counts_on {
+                acc.respawns.remove(&instance_id);
+            }
             acc.last_failure_signature.remove(&instance_id);
         }
 
@@ -10587,7 +10620,7 @@ impl SwarmCoordinator {
 
         let mut errors = Vec::new();
         for (cleanup_id, instance_id) in blocking_orphans {
-            if let Err(error) = retry_orphan_cleanup(&self.inner, cleanup_id).await {
+            if let Err(error) = retry_orphan_if_pending(&self.inner, cleanup_id).await {
                 errors.push(format!("orphan {instance_id}: {error}"));
             }
         }
@@ -10933,6 +10966,25 @@ impl Inner {
         acc.committed_memory_bytes_used = acc.committed_memory_bytes_used.saturating_sub(bytes);
     }
 
+    /// Counts one expired lease of `instance_id` and returns what its STOP says about it: the
+    /// trigger, and whether the instance has now expired more often than it may be respawned.
+    fn record_lease_expiry(
+        &self,
+        instance_id: ModelInstanceId,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        let mut acc = self.accounting.lock().expect("accounting poisoned");
+        let count = acc.respawns.entry(instance_id).or_insert(0);
+        *count = count.saturating_add(1);
+        let capped = *count > self.config.max_respawns_per_instance;
+        serde_json::Map::from_iter([
+            (
+                "reclaim_trigger".to_string(),
+                crate::process_ledger::ReclaimTrigger::Stale.as_str().into(),
+            ),
+            ("respawn_storm_capped".to_string(), capped.into()),
+        ])
+    }
+
     /// Heal the breaker for an instance's tracked failure signature after a
     /// real success (C4). If the instance previously failed, its signature is
     /// recorded; a genuine success closes that signature's breaker (resets the
@@ -11066,15 +11118,50 @@ async fn reap_orphans(inner: &Arc<Inner>) {
 
 async fn retry_pending_orphan_cleanups(inner: &Arc<Inner>) -> SwarmResult<()> {
     let pending: Vec<_> = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").keys().copied().collect();
-    let attempts = pending.into_iter().map(|cleanup_id| retry_orphan_cleanup(inner, cleanup_id));
+    let attempts = pending.into_iter().map(|cleanup_id| retry_orphan_if_pending(inner, cleanup_id));
     let errors: Vec<_> = futures::future::join_all(attempts).await.into_iter()
         .filter_map(|attempt| attempt.err().map(|error| error.to_string()))
         .collect();
     if errors.is_empty() { Ok(()) } else { Err(SwarmError::LedgerFailed(errors.join(" | "))) }
 }
 
+/// One more attempt. An orphan that another caller has finished meanwhile is no error.
+async fn retry_orphan_if_pending(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> SwarmResult<()> {
+    let result = retry_orphan_cleanup(inner, cleanup_id).await;
+    if result.is_err()
+        && !inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").contains_key(&cleanup_id)
+    {
+        return Ok(());
+    }
+    result
+}
+
+/// The START that the STOP of this orphan has to repeat.
+fn orphan_start(
+    inner: &Inner,
+    live: &LiveSession,
+) -> SwarmResult<crate::process_ledger::ProcessStart> {
+    let start = live.ledger_lifecycle.as_ref().map(|l| l.start().clone())
+        .or_else(|| inner.ledger.recorded_start(live.process_record_id.as_uuid()))
+        .ok_or_else(|| SwarmError::LedgerFailed("orphan cleanup requires authoritative START".into()))?;
+    if start.process_uuid != live.process_record_id.as_uuid()
+        || start.os_pid != live.ledger_os_pid
+        || live.ledger_engine_kind_override.is_some_and(|kind| kind != start.engine_kind)
+    { return Err(SwarmError::LedgerFailed("orphan START identity mismatch".into())); }
+    if let Some(supplied) = live.ledger_start_override.as_ref() {
+        if serde_json::to_value(supplied).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
+            != serde_json::to_value(&start).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
+        { return Err(SwarmError::LedgerFailed("orphan supplied START identity mismatch".into())); }
+    }
+    Ok(start)
+}
+
+/// Cancels the refused session, tears it down and writes its STOP. The entry keeps the permit, the
+/// memory and the checkout lock until both are proven. Without its START no STOP can be written and
+/// none is made up: the proven teardown alone then ends the entry, and a START that the store may
+/// hold after all stays open for the reclaim passes.
 async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> SwarmResult<()> {
-    let (instance_id, cancel, runtime, teardown, lifecycle, generation, teardown_succeeded, stop_succeeded) = {
+    let (instance_id, cancel, runtime, teardown, lifecycle, generation, teardown_succeeded, stop_succeeded, reason) = {
         let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
         let cleanup = cleanups.get_mut(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing".into()))?;
         if cleanup.in_progress { return Err(SwarmError::LedgerFailed("orphan cleanup already in progress".into())); }
@@ -11082,31 +11169,28 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
         cleanup.in_progress = true;
         (cleanup.instance_id, cleanup.live.cancel.clone(), Arc::clone(&cleanup.live.runtime),
          cleanup.live.teardown.clone(), cleanup.live.ledger_lifecycle.clone(), cleanup.owner_generation,
-         cleanup.teardown_succeeded, cleanup.stop_succeeded)
+         cleanup.teardown_succeeded, cleanup.stop_succeeded, cleanup.reason.clone())
     };
     let _owner = OrphanCleanupOwnershipGuard { inner: Arc::clone(inner), cleanup_id, generation };
     // Capture authoritative lineage before any STOP enqueue can remove the writer index.
-    {
+    let missing_start = {
         let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
         let cleanup = cleanups.get_mut(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing".into()))?;
-        if cleanup.start.is_none() {
-            let start = lifecycle.as_ref().map(|l| l.start().clone()).or_else(|| inner.ledger.recorded_start(cleanup.live.process_record_id.as_uuid()))
-                .ok_or_else(|| SwarmError::LedgerFailed("orphan cleanup requires authoritative START".into()))?;
-            if start.process_uuid != cleanup.live.process_record_id.as_uuid()
-                || start.os_pid != cleanup.live.ledger_os_pid
-                || cleanup.live.ledger_engine_kind_override.is_some_and(|kind| kind != start.engine_kind)
-            { return Err(SwarmError::LedgerFailed("orphan START identity mismatch".into())); }
-            if let Some(supplied) = cleanup.live.ledger_start_override.as_ref() {
-                if serde_json::to_value(supplied).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
-                    != serde_json::to_value(&start).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
-                { return Err(SwarmError::LedgerFailed("orphan supplied START identity mismatch".into())); }
+        if cleanup.start.is_some() {
+            None
+        } else {
+            match orphan_start(inner, &cleanup.live) {
+                Ok(start) => {
+                    if lifecycle.is_none() {
+                        cleanup.stop = Some(ProcessStop::from_start(&start, Some(-1)).with_stop_reason(reason.as_str()));
+                    }
+                    cleanup.start = Some(start);
+                    None
+                }
+                Err(error) => Some(error),
             }
-            if lifecycle.is_none() {
-                cleanup.stop = Some(ProcessStop::from_start(&start, Some(-1)).with_stop_reason("duplicate_instance_rollback"));
-            }
-            cleanup.start = Some(start);
         }
-    }
+    };
     cancel.cancel();
     runtime.cancel(cancel.clone());
     if !teardown_succeeded {
@@ -11115,7 +11199,26 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
         inner.orphan_cleanups.lock().expect("orphan cleanups poisoned").get_mut(&cleanup_id)
             .ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing after teardown".into()))?.teardown_succeeded = true;
     }
-    if !stop_succeeded {
+    if let Some(error) = &missing_start {
+        let (process_uuid, capacity, bytes) = {
+            let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
+            let cleanup = cleanups.get_mut(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing".into()))?;
+            (cleanup.live.process_record_id.as_uuid(),
+             (cleanup.permit.take(), cleanup.checkout_lease.take()),
+             std::mem::take(&mut cleanup.committed_memory_bytes))
+        };
+        // A repeat comes here again when the eviction event was refused; there is nothing left to release then.
+        if capacity.0.is_some() {
+            inner.release_committed_memory(bytes);
+            tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %instance_id,
+                %process_uuid,
+                %error,
+                "a refused session was torn down without a STOP"
+            );
+        }
+    } else if !stop_succeeded {
         let first_lifecycle = {
             let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
             let cleanup = cleanups.get_mut(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing".into()))?;
@@ -11124,7 +11227,7 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
             first
         };
         if first_lifecycle {
-            let result = lifecycle.as_ref().expect("lifecycle present").stop_with_durable_ack(Some(-1), "duplicate_instance_rollback", Duration::from_secs(5)).await;
+            let result = lifecycle.as_ref().expect("lifecycle present").stop_with_durable_ack(Some(-1), &reason, Duration::from_secs(5)).await;
             let mut cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
             let cleanup = cleanups.get_mut(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing after STOP".into()))?;
             cleanup.stop = lifecycle.as_ref().and_then(|l| l.queued_stop());
@@ -11141,7 +11244,7 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
                 if cleanup.stop.is_none() { cleanup.stop = lifecycle.as_ref().and_then(|l| l.queued_stop()); }
                 let stop = cleanup.stop.clone().ok_or_else(|| SwarmError::LedgerFailed("orphan exact queued STOP is unavailable".into()))?;
                 let start = cleanup.start.as_ref().ok_or_else(|| SwarmError::LedgerFailed("orphan authoritative START is unavailable".into()))?;
-                let mut expected = ProcessStop::from_start(start, Some(-1)).with_stop_reason("duplicate_instance_rollback");
+                let mut expected = ProcessStop::from_start(start, Some(-1)).with_stop_reason(reason.as_str());
                 expected.stopped_at = stop.stopped_at;
                 if serde_json::to_value(&stop).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
                     != serde_json::to_value(&expected).map_err(|error| SwarmError::LedgerFailed(error.to_string()))?
@@ -11165,7 +11268,7 @@ async fn retry_orphan_cleanup(inner: &Arc<Inner>, cleanup_id: uuid::Uuid) -> Swa
     let event_id = {
         let cleanups = inner.orphan_cleanups.lock().expect("orphan cleanups poisoned");
         let cleanup = cleanups.get(&cleanup_id).ok_or_else(|| SwarmError::LedgerFailed("orphan owner missing".into()))?;
-        if !cleanup.teardown_succeeded || !cleanup.stop_succeeded { return Err(SwarmError::LedgerFailed("orphan cleanup is unconfirmed".into())); }
+        if !cleanup.teardown_succeeded || !(cleanup.stop_succeeded || missing_start.is_some()) { return Err(SwarmError::LedgerFailed("orphan cleanup is unconfirmed".into())); }
         cleanup.eviction_event_id
     };
     inner.sink.emit(SwarmEvent::ResourceEvicted { instance_id, terminal_state: ModelSessionState::Cancelled, event_id: Some(event_id) })
@@ -11195,7 +11298,7 @@ async fn reap_expired(inner: &Arc<Inner>) {
                     .map(|cleanup| (cleanup.terminal, cleanup.reason.clone(), cleanup.exit_code))
                     .unwrap_or((
                         ModelSessionState::Cancelled,
-                        "lease_expired_reclaim".to_string(),
+                        LEASE_EXPIRED_REASON.to_string(),
                         -1,
                     ));
                 (

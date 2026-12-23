@@ -298,6 +298,14 @@ impl ProcessStop {
         self.stop_reason = Some(stop_reason.into());
         self
     }
+
+    /// Adds entries to the metadata taken over from the START.
+    pub(crate) fn with_added_metadata(mut self, added: &serde_json::Map<String, Value>) -> Self {
+        if let Some(metadata) = self.metadata_jsonb.as_object_mut() {
+            metadata.extend(added.clone());
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

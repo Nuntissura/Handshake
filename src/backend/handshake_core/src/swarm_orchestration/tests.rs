@@ -1705,6 +1705,157 @@ async fn failed_duplicate_cleanup_retains_permit_and_memory_until_retry_succeeds
     assert_eq!(coordinator.remaining().concurrency_permits_available, 2);
 }
 
+/// A refused session whose START the ledger does not know is ended like any other. It gives its
+/// permit and its memory back, and no STOP is made up for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_session_without_a_start_is_torn_down_and_gives_its_capacity_back() {
+    let (ledger, ledger_drain) = ledger_pair();
+    let (other_ledger, _other_drain) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    let unknown_to_the_ledger = ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        other_ledger,
+    );
+    let sink = Arc::new(RecordingSwarmSink::new());
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(
+            RunBudget::defaulted(8)
+                .with_concurrency(2)
+                .with_lifetime_spawns(8)
+                .with_committed_memory_ceiling(768),
+        ),
+        factory.clone(),
+        sink.clone(),
+        ledger,
+    );
+    let instance_id = instance(207);
+    coordinator
+        .spawn_session(spawn_req(instance_id).with_committed_memory_bytes(256))
+        .await
+        .expect("the first session starts");
+
+    let request = spawn_req(instance_id).with_committed_memory_bytes(512);
+    let loser = unknown_to_the_ledger
+        .create(&request)
+        .await
+        .expect("create the duplicate");
+    let loser_uuid = loser.process_record_id.as_uuid();
+    let cancelled = loser.cancel.clone();
+    unknown_to_the_ledger
+        .fail_teardown_remaining
+        .store(1, Ordering::SeqCst);
+    let error = coordinator
+        .duplicate_insert_after_factory_create_for_test(request, loser)
+        .await
+        .expect_err("the first teardown fails");
+    assert!(
+        error.to_string().contains("injected retryable teardown failure"),
+        "{error}"
+    );
+    assert!(cancelled.is_cancelled());
+    let held = coordinator.remaining();
+    assert_eq!(held.concurrency_permits_available, 0);
+    assert_eq!(held.committed_memory_bytes_remaining, Some(0));
+
+    coordinator
+        .retry_pending_orphan_cleanups()
+        .await
+        .expect("the second teardown ends the refused session");
+    assert_eq!(
+        unknown_to_the_ledger.unload_invocations.load(Ordering::SeqCst),
+        1
+    );
+    let released = coordinator.remaining();
+    assert_eq!(released.concurrency_permits_available, 1);
+    assert_eq!(released.committed_memory_bytes_remaining, Some(512));
+    assert_eq!(sink.count_of(SwarmFrEventId::ResourceEvicted), 1);
+    coordinator
+        .retry_pending_orphan_cleanups()
+        .await
+        .expect("nothing is pending any more");
+    assert_eq!(
+        unknown_to_the_ledger
+            .teardown_invocations
+            .load(Ordering::SeqCst),
+        2
+    );
+
+    coordinator
+        .cancel_session(instance_id, "test cleanup")
+        .await
+        .expect("end the first session");
+    let rows = drain(&ledger_drain, Arc::new(InMemoryStore::default())).await;
+    assert!(rows.iter().all(|row| row.process_uuid() != loser_uuid));
+    assert_eq!(count_start_stop(&rows), (1, 1));
+}
+
+/// Two callers may see the same orphan as pending. The one that comes too late has nothing to report.
+#[tokio::test]
+async fn an_orphan_that_another_caller_finished_is_no_error() {
+    let (ledger, _ledger_drain) = ledger_pair();
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(1)),
+        Arc::new(ControllableFactory::new(
+            FactoryBehavior::Succeed,
+            Duration::from_millis(1),
+            ledger.clone(),
+        )),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    );
+    coordinator
+        .retry_orphan_if_pending_for_test(uuid::Uuid::now_v7())
+        .await
+        .expect("a finished orphan is not in the list any more");
+}
+
+/// The STOP of a refused session names why it was refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_whose_spawned_event_is_refused_is_not_stored_as_a_duplicate() {
+    struct RefuseSpawnedSink;
+    impl SwarmEventSink for RefuseSpawnedSink {
+        fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+            match event {
+                SwarmEvent::SessionSpawned { .. } => Err("injected SessionSpawned refusal".into()),
+                _ => Ok(()),
+            }
+        }
+    }
+    let (ledger, ledger_drain) = ledger_pair();
+    let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(1).with_concurrency(1)),
+        Arc::new(ControllableFactory::new(
+            FactoryBehavior::Succeed,
+            Duration::from_millis(1),
+            ledger.clone(),
+        )),
+        Arc::new(RefuseSpawnedSink),
+        ledger,
+    );
+    let error = coordinator
+        .spawn_session(spawn_req(instance(208)))
+        .await
+        .expect_err("the start is refused with its event");
+    assert!(
+        error.to_string().contains("injected SessionSpawned refusal"),
+        "{error}"
+    );
+    let rows = drain(&ledger_drain, Arc::new(InMemoryStore::default())).await;
+    let reasons: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            LedgerEvent::Stop(stop) => stop.stop_reason.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasons, vec!["session_spawned_event_persistence_failed"]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stuck_orphan_holds_back_neither_an_expired_lease_nor_the_other_orphans() {
     const OTHER_ORPHANS: usize = 6;
@@ -2887,6 +3038,114 @@ async fn proof_3_lease_expiry_reaper_reclaims_cancels_records() {
         .filter(|e| matches!(e, LedgerEvent::Stop(_)))
         .count();
     assert_eq!(stops, 1, "reaper must record exactly one reclaim stop");
+}
+
+/// Hands its sessions over with a reserved lifecycle, as the production lanes do.
+struct LifecycleFactory {
+    inner: ControllableFactory,
+    ledger: LedgerBatcher,
+}
+
+#[async_trait]
+impl ModelSessionFactory for LifecycleFactory {
+    async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+        let mut live = self.inner.create(request).await?;
+        let start = ProcessStart::new(
+            ProcessEngineKind::LlamaCpp,
+            request.owner_role.clone(),
+            request.owner_wp.clone(),
+        )
+        .with_process_uuid(live.process_record_id.as_uuid())
+        .with_os_pid(live.os_pid)
+        .with_parent_session_id(request.parent_session_id.clone());
+        let lifecycle = self
+            .ledger
+            .try_reserve_lifecycles(1)
+            .expect("reserve the session lifecycle")
+            .remove(0)
+            .begin(start)
+            .expect("begin the session lifecycle");
+        live.ledger_lifecycle = Some(Arc::new(lifecycle));
+        Ok(live)
+    }
+}
+
+/// The STOP of an expired lease names its trigger and whether the respawn limit is passed; the
+/// count goes on over the respawns of one instance until then. Any other STOP carries neither.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_an_expired_lease_names_its_trigger_and_the_respawn_limit() {
+    for with_lifecycle in [false, true] {
+        println!("session with a lifecycle: {with_lifecycle}");
+        let (ledger, drain_h) = ledger_pair();
+        let (other_ledger, _other_drain) = ledger_pair();
+        let controllable = |ledger| {
+            ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger)
+        };
+        let factory: Arc<dyn ModelSessionFactory> = if with_lifecycle {
+            Arc::new(LifecycleFactory {
+                inner: controllable(other_ledger),
+                ledger: ledger.clone(),
+            })
+        } else {
+            Arc::new(controllable(ledger.clone()))
+        };
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            SwarmConfig::new(RunBudget::defaulted(8).with_concurrency(4))
+                .with_lease_ttl(Duration::from_millis(50))
+                .with_reaper_scan_interval(Duration::from_millis(20))
+                .with_max_respawns(1),
+            factory,
+            Arc::new(RecordingSwarmSink::new()),
+            ledger,
+        );
+
+        let completed = instance(1);
+        coordinator
+            .spawn_session(spawn_req(completed).with_time_box(Duration::from_secs(60)))
+            .await
+            .unwrap();
+        coordinator.complete_session(completed).await.unwrap();
+
+        coordinator.start_reaper();
+        let flapping = instance(0);
+        for counts_kept in [1, 0] {
+            coordinator.spawn_session(spawn_req(flapping)).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while coordinator.live_session_count() > 0
+                    || coordinator.accounting_map_sizes().0 != counts_kept
+                {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the reaper ends the expired session");
+        }
+        coordinator.stop_reaper();
+
+        let rows = drain(&drain_h, Arc::new(InMemoryStore::default())).await;
+        let stops: Vec<_> = rows
+            .iter()
+            .filter_map(|row| match row {
+                LedgerEvent::Stop(stop) => Some((
+                    stop.stop_reason.as_deref().unwrap_or_default(),
+                    stop.metadata_jsonb.get("reclaim_trigger").cloned(),
+                    stop.metadata_jsonb.get("respawn_storm_capped").cloned(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let expired = |capped: bool| {
+            (
+                "lease_expired_reclaim",
+                Some(serde_json::json!("stale")),
+                Some(serde_json::json!(capped)),
+            )
+        };
+        assert_eq!(
+            stops,
+            vec![("completed", None, None), expired(false), expired(true)]
+        );
+    }
 }
 
 // ===========================================================================

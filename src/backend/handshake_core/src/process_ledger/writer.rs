@@ -715,6 +715,18 @@ impl ActiveProcessLifecycle {
         reason: &str,
         timeout: Duration,
     ) -> Result<StopRecordOutcome, ProcessLedgerError> {
+        self.stop_with_metadata_and_durable_ack(exit_code, reason, &serde_json::Map::new(), timeout)
+            .await
+    }
+
+    /// [`Self::stop_with_durable_ack`] with entries added to the metadata of the STOP.
+    pub(crate) async fn stop_with_metadata_and_durable_ack(
+        &self,
+        exit_code: Option<i32>,
+        reason: &str,
+        added_metadata: &serde_json::Map<String, serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<StopRecordOutcome, ProcessLedgerError> {
         let durable_ack = {
             let mut permit = match self.stop_permit.lock() {
                 Ok(guard) => guard,
@@ -736,7 +748,9 @@ impl ActiveProcessLifecycle {
                 return Ok(StopRecordOutcome::LeftOpenForReconciliation);
             }
 
-            let stop = ProcessStop::from_start(&self.start, exit_code).with_stop_reason(reason);
+            let stop = ProcessStop::from_start(&self.start, exit_code)
+                .with_stop_reason(reason)
+                .with_added_metadata(added_metadata);
             let process_uuid = stop.process_uuid;
             let (durable_ack, receiver) = oneshot::channel();
             *self.queued_stop.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(stop.clone());
