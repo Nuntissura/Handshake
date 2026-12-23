@@ -43833,5 +43833,57 @@
     "accepted": "41b: each store checks a START with the same rule as exact_scope before the writer queues it; batch rules, retry of real storage failures and the transaction stay unchanged; a refusal reaches the caller as an error.",
     "palmistry": "The watcher START in api/palmistry.rs also carries no scope. By two inventories its start route is not mounted in the present backend, so it is an open condition for whoever mounts it. It becomes part 41d only if a mounted path reaches it or a test that passes today would break through 41b.",
     "ordered": "A list of all callers that write a START, with scope and production reach; an unscoped one that production reaches is repaired with 41."
+  },
+  "host_lead_20261223_draft_7_received": {
+    "recorded_at_utc": "2026-12-23T01:02:14.498498+00:00",
+    "author": "a668e1b86ce6575e9",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-7",
+    "state": "In review with af19d44964f4edc04; not applied to r51/stage or r51/run; offline checks only, full simulation after the hold",
+    "sha256": {
+      "plan.json": "4bbd9d93d1b1bbcf3fd243c48fe81309b990c8b3271802ebe64bec59e2c3c08a",
+      "extras.json": "f14ddd0a897d111e3e1e152685904be581d3f91350b5f4e8f2033d12226ba6ad",
+      "stages.json": "255543a0f6f451f524883141f910d5b5f7270fb27ccc22b6d0da30b533b15206",
+      "make-stage.py": "1c05545d90f3c73e097d40bdbce316e59ee49b4916b1750913cfc3f4c30f673e",
+      "verify-runtime.py": "8b7f017038cd5e7c4fa797c6bf0bf7dc3aa339bc795f7bea10cf54027cdcc18d",
+      "release.ps1": "ae1694924ccc2f7a064631fd307c13f082c1b522ac447f8d165f71d6cb34209b",
+      "batch-runtime.py": "695acfeb947555261c499747d7cf17adb41c919fa4a9e7af544c4d82646cb785",
+      "precheck-full-1/fill.py": "3da18c6b5e93078588b32b0fa7103b91a99c8ecdf54c44bec6d89ddd3a6ade5e"
+    },
+    "hashes_verified_by_host": true,
+    "size": "324 steps, 1525 tests, 26 targets, by the author's count",
+    "time_estimate_hours": {
+      "low": 11,
+      "likely": 22,
+      "high": 38,
+      "without": "waiting for releases and for a quiet disk"
+    },
+    "space_estimate_gb": {
+      "end_likely": 215.4,
+      "end_high": 216.9,
+      "limit": 218.5,
+      "without_deletions": true
+    },
+    "open_places": [
+      "41",
+      "42",
+      "43",
+      "manual version 2.0.47"
+    ],
+    "known_red_added": "Two tests of embedded_model_surreal_ledger_tests, names assigned by reading only, owner MT-013 proposed."
+  },
+  "host_lead_20261223_mount_patch_45": {
+    "recorded_at_utc": "2026-12-23T01:02:14.498498+00:00",
+    "author": "a668e1b86ce6575e9",
+    "reviewer": "a6b0cac3c7533c6be",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/45-mount-test-files.patch",
+    "sha256": "fc41d505156cc9e3267deff87e260fea5a36ef1e5acd06b8434b04329494000b",
+    "what": "19 test files become modules of one test executable to save link space; two files that start themselves by test name compute that name from their module path. Tests only.",
+    "waiver": {
+      "file": "tests/surreal_storage_lifecycle_tests.rs, outside both path lists",
+      "allows": "only the computed name of the child test in from_env_defaults_are_disk_agnostic; no assertion",
+      "basis": "packet.json#/operator_delegation_20261221",
+      "listed": "goes to the Operator list of outside files"
+    },
+    "state": "In review; not committed, not compiled, not run."
   }
 }
