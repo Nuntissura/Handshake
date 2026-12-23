@@ -52867,5 +52867,20 @@
       "126c-v2: a process that another backend finishes between sweep and run can be reported once as open",
       "140d: up to 60 s of proof under the registry lock"
     ]
+  },
+  "host_lead_20261223_patch_138c_received": {
+    "recorded_at_utc": "2026-12-23T06:50:33.070168+00:00",
+    "author": "a3a61f433a76b1283",
+    "sha256": "fccb859ca1a821232cdb657376229367af612856625ec0a116016d354dbc30ce",
+    "basis": "written, not compiled, not run",
+    "content": "manual only: the refusals of 153, the default model of an earlier login (140c-v2), the constant 403 of /diagnostics (137-v2)",
+    "needs": "138b-v2",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "a7712e22ec5e7484e"
+    ],
+    "for_81": "the content hash of a tool entry does not cover its error and recovery lists; the version raise of 81 is needed for existing stores",
+    "older_gap": "the manual's list of routes with the constant 403 does not name /swarm/model-lanes/diagnostics",
+    "slip": "the author ran rm -rf on a folder chk in the root of the session scratchpad without looking first; no record names that folder and no other user of it is known; nothing in the project, the artifacts or a clone was touched"
   }
 }
