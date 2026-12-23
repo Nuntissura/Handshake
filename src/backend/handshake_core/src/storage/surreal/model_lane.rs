@@ -1452,6 +1452,19 @@ struct RoleEvidenceLookupBindings {
     workspace_id: String,
 }
 
+#[cfg(feature = "runtime-full")]
+#[derive(SurrealValue)]
+struct DesignationIdBindings {
+    operation_id: String,
+    action_id: String,
+    idempotency_key: String,
+    owner_account_id: String,
+    actor_principal_id: String,
+    authenticated_session_id: String,
+    access_space_id: String,
+    workspace_id: String,
+}
+
 #[derive(SurrealValue)]
 struct ValidatorDesignationLookupBindings {
     event_id: String,
@@ -9146,18 +9159,63 @@ COMMIT TRANSACTION;
         self.put_runner_designation_with_event_custody(transaction, issuer, Some(original_event_id), Some(custody)).await
     }
 
-    /// The checks that the writes of a designation and of its producer association make on the texts of the caller.
-    /// The producer association and its login are stored before the designation, so ask this first.
+    /// The producer association and the login of the runner are stored before the designation, so ask this first.
+    /// Checks the action id and idempotency key (not blank), the operation id (not zero), the texts that
+    /// `prepare_operator` checks, and the length and control characters of `task_id`. The rest of the task snapshot,
+    /// the runner, the run and ids that are already used are checked elsewhere.
     #[cfg(feature = "runtime-full")]
     pub(crate) fn check_runner_designation_input(
         input: &crate::swarm_orchestration::model_lane::WorkspaceValidatorRunnerDesignationInput,
     ) -> Result<(), SurrealStorageError> {
-        validate_identity(&input.operation_id.to_string(), &input.action.idempotency_key)?;
+        validate_identity(&input.action.action_id, &input.action.idempotency_key)?;
+        // The same limits as `prepare_operator` has for the other texts.
+        let task_id_fits = input.requested_task_snapshot["task_id"].as_str().is_none_or(|id| id.chars().count() <= 512
+            && !id.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')));
+        if input.operation_id.is_nil() || !task_id_fits {
+            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "invalid designation operation or task id" });
+        }
         handshake_role_authority::canonical::prepare_operator(&handshake_role_authority::domain::ApproveOperatorArtifact {
             action: input.action.clone(), scope: input.scope.clone(), run: input.run.clone(),
             subject: input.subject.clone(), expected: input.expected.clone(), retention: input.retention.clone(),
         }).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "invalid Owner designation binding" })?;
         Ok(())
+    }
+
+    /// Whether this login already stored another designation, or its producer association, under an id of `input`.
+    /// The unique indexes refuse that only after the login of the runner is stored. An exact repeat does not count.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn runner_designation_ids_are_used(
+        &self,
+        input: &crate::swarm_orchestration::model_lane::WorkspaceValidatorRunnerDesignationInput,
+    ) -> Result<bool, SurrealStorageError> {
+        let unreadable = |_: serde_json::Error| SurrealStorageError::InvalidModelLaneRecord {
+            reason: "designation cannot be compared with the stored ones",
+        };
+        let wanted = serde_json::to_value(input).map_err(unreadable)?;
+        let scope = role_storage_scope(&input.scope);
+        let rows = ModelLaneQuery::Storage(&self.storage).query_values::<String, _>(
+            "RETURN array::concat(\
+               (SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'validator_designation' AND (aggregate_id = $action_id OR idempotency_key = $idempotency_key) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id), \
+               (SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'producer_association' AND (aggregate_id = $operation_id OR idempotency_key = $idempotency_key) AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id));",
+            DesignationIdBindings {
+                operation_id: input.operation_id.to_string(), action_id: input.action.action_id.clone(),
+                idempotency_key: input.action.idempotency_key.clone(),
+                owner_account_id: scope.owner_account_id, actor_principal_id: scope.actor_principal_id,
+                authenticated_session_id: scope.authenticated_session_id, access_space_id: scope.access_space_id,
+                workspace_id: scope.workspace_id,
+            },
+        ).await?;
+        for row in rows {
+            let record: Value = serde_json::from_str(&row).map_err(unreadable)?;
+            // The association keeps the whole request; the designation has another `runner` and no task.
+            let same = match record.pointer("/association/cleanup/full_canonical_cleanup_inventory/full_intent/designation") {
+                Some(stored) => *stored == wanted,
+                None => ["operation_id", "action", "scope", "run", "subject", "expected", "retention"]
+                    .into_iter().all(|field| record["request"][field] == wanted[field]),
+            };
+            if !same { return Ok(true); }
+        }
+        Ok(false)
     }
 
     async fn put_runner_designation_with_event_custody(

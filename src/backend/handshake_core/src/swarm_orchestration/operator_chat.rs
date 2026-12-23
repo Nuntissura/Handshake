@@ -929,6 +929,8 @@ pub enum OperatorChatError {
         revoked_by_another: bool,
         uncancelled_instance_ids: Vec<String>,
     },
+    #[error("the action id, idempotency key or operation id belongs to another validator designation")]
+    ValidatorDesignationIdsUsed,
     #[error("validator association readback failed: {0}")]
     ValidatorAssociationReadback(crate::storage::surreal::resource_authority::ResourceAuthorityError),
     #[error("validator association reservation rejected")]
@@ -4097,6 +4099,11 @@ impl OperatorChatLaunchService {
         let association = self.prepare_validator_association_invocation(
             request, &registered,
         ).await?;
+        let designations = crate::storage::surreal::SurrealModelLaneStore::initialize(bootstrap.surreal.clone())
+            .await.map_err(ModelLaneError::from)?;
+        if designations.runner_designation_ids_are_used(request).await.map_err(ModelLaneError::from)? {
+            return Err(OperatorChatError::ValidatorDesignationIdsUsed);
+        }
         let input = crate::storage::surreal::resource_authority::ValidatorAssociationIssuanceInput::new(
             parent, registered.clone(), association, Arc::clone(&self.coordinator),
         );

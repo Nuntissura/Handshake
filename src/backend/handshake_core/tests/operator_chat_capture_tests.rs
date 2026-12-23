@@ -1803,6 +1803,18 @@ mod validator_designation_route {
                 changed("/action/idempotency_key", json!(" ")),
             ),
             (
+                "a blank action id",
+                changed("/action/action_id", json!(" \t")),
+            ),
+            (
+                "an operation id of only zeros",
+                changed("/operation_id", json!(Uuid::nil().to_string())),
+            ),
+            (
+                "a task id that is too long",
+                changed("/requested_task_snapshot/task_id", json!("t".repeat(513))),
+            ),
+            (
                 "a snapshot that cannot be read",
                 changed("/requested_task_snapshot/format_version", json!("1")),
             ),
@@ -1864,18 +1876,21 @@ mod validator_designation_route {
             runner["producer_spawn_generation"],
             body["runner"]["spawn_generation"]
         );
-        let mut expected = before.clone();
-        for (name, added) in [
-            ("model_lane_authority/validator_designation", 1),
-            ("kernel_event_ledger/validator_designation", 1),
-            ("model_lane_authority/producer_association", 1),
-            ("kernel_event_ledger/producer_association", 1),
-            ("principals", 1),
-            ("authenticated_sessions", 1),
-            ("resource_grants", 2),
-        ] {
-            *expected.get_mut(name).expect("a counted table") += added;
-        }
+        let and_one_designation = |mut counts: std::collections::BTreeMap<String, u64>| {
+            for (name, added) in [
+                ("model_lane_authority/validator_designation", 1),
+                ("kernel_event_ledger/validator_designation", 1),
+                ("model_lane_authority/producer_association", 1),
+                ("kernel_event_ledger/producer_association", 1),
+                ("principals", 1),
+                ("authenticated_sessions", 1),
+                ("resource_grants", 2),
+            ] {
+                *counts.get_mut(name).expect("a counted table") += added;
+            }
+            counts
+        };
+        let expected = and_one_designation(before);
         assert_eq!(stored(&storage).await, expected);
         let rows = rows_of_kind(
             &storage,
@@ -1893,6 +1908,20 @@ mod validator_designation_route {
         assert_eq!(row["event_id"], designation["event"]["event_id"]);
         assert_eq!(record["request"], designation["request"]);
         assert_eq!(designation["content_hash"], json!(sha(record_json)));
+
+        // The exact repeat gets the same answer and stores nothing more.
+        let token = owner.identity.session_token.as_str();
+        let answer = designate(&owner_router, &owner, token, &channel, &body).await;
+        assert_eq!(
+            json_answer(answer),
+            (StatusCode::OK, designation),
+            "the repeat"
+        );
+        assert_eq!(
+            stored(&storage).await,
+            expected,
+            "the repeat stores nothing"
+        );
 
         // A session is designated once: another operation for it stores nothing more.
         let answer = designate(
@@ -1924,6 +1953,71 @@ mod validator_designation_route {
             json!([]),
             "an ended session is not listed"
         );
+
+        // The next session of the same login: an id of the first designation is refused, and the
+        // session can still be designated.
+        release.store(false, Ordering::SeqCst);
+        let mut launch = Box::pin(create.run_with_configured_registry(
+            owner.capabilities.clone(),
+            async { Ok(service.launch_scoped(&selection, &owner.identity.exact).await) },
+        ));
+        let next_invocation = tokio::select! {
+            ended = &mut launch => panic!("the next launch ended before its process started: {ended:?}"),
+            started = tokio::time::timeout(
+                Duration::from_secs(120),
+                process_started.wait_for(|started| {
+                    started
+                        .as_ref()
+                        .is_some_and(|next| next.session_id != invocation.session_id)
+                }),
+            ) => started
+                .expect("the next process starts in time")
+                .expect("the spawner is alive")
+                .clone()
+                .expect("the next invocation"),
+        };
+        let running =
+            read(&owner_router, &owner, &channel, models).await["running_sessions"].clone();
+        assert_eq!(running.as_array().map(Vec::len), Some(1), "{running}");
+        assert_eq!(
+            running[0]["runner"]["instance_ref"],
+            json!(next_invocation.session_id)
+        );
+        let mut next = under_another_operation(body.clone());
+        next["run"] = running[0]["run"].clone();
+        next["run"]["launch_plan_hash"] = body["run"]["launch_plan_hash"].clone();
+        next["runner"] = running[0]["runner"].clone();
+        let ids_used = (
+            StatusCode::CONFLICT,
+            json!({"error": "validator_designation_ids_used"}),
+        );
+        let before = stored(&storage).await;
+        for pointer in [
+            "/action/action_id",
+            "/action/idempotency_key",
+            "/operation_id",
+        ] {
+            let mut reused = next.clone();
+            *reused.pointer_mut(pointer).expect("an id") = json!(operation_id);
+            let answer = designate(&owner_router, &owner, token, &channel, &reused).await;
+            assert_eq!(json_answer(answer), ids_used, "{pointer}");
+            assert_eq!(
+                stored(&storage).await,
+                before,
+                "{pointer}: nothing is stored"
+            );
+        }
+        let answer = designate(&owner_router, &owner, token, &channel, &next).await;
+        let (status, designation) = json_answer(answer);
+        assert_eq!(status, StatusCode::OK, "{designation}");
+        assert_eq!(designation["request"]["action"], next["action"]);
+        assert_eq!(stored(&storage).await, and_one_designation(before));
+        release.store(true, Ordering::SeqCst);
+        let launched = launch
+            .await
+            .expect("authenticate Workspace Create")
+            .expect("the next session completes");
+        assert_eq!(json!(launched.instance_id), next["runner"]["instance_ref"]);
 
         let ledger_outcome =
             drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;

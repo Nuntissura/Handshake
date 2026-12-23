@@ -1437,6 +1437,10 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "bad_request"})),
         ),
+        OperatorChatError::ValidatorDesignationIdsUsed => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "validator_designation_ids_used"})),
+        ),
         OperatorChatError::SingleRunConsentInRouting => (
             StatusCode::BAD_REQUEST,
             Json(json!({
