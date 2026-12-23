@@ -57794,5 +57794,22 @@
     "a7712e22ec5e7484e": "GO for 191c, the two store calls are enough",
     "rule": "a red time in 191c is a question to the product, never a reason for a higher limit in the test",
     "open": "a37e1919321a7c901"
+  },
+  "host_lead_20261223_patch_197c_v2": {
+    "recorded_at_utc": "2026-12-23T08:49:17.788926+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "sha256": "cfb7af901d466502cc9aeed3412a9ed0c405ab5dca392956786a84a66cf78411",
+    "af19d44964f4edc04": "ACCEPT",
+    "open": "a37e1919321a7c901",
+    "replaces": "197c",
+    "checked_by_host_lead": "replay on 676e112ee56644661de455e85bd354d523fe396d, then 215, 207 and 191c apply on it"
+  },
+  "host_lead_20261223_acknowledgement_of_text_with_control_characters": {
+    "recorded_at_utc": "2026-12-23T08:49:17.788926+00:00",
+    "found_by": "abdb3223ddf00424f, source reading only, tree 2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e",
+    "checked_by_host_lead": "model_lane_schema.surql 4610 and 5265 hash the payload with encoding::json::encode; Rust accepts the artifact only with the hash of canonical_json_bytes; for a colour code the two differ, as the comment at model_lane.rs 12299 says",
+    "effect": "an operator or a validator cannot confirm a result that contains such a character",
+    "judgement": "BLOCKS if a product path reaches it: code that MT-172 wrote new, neither function exists at 98efa4d0 or 34fb6f34",
+    "decision": "217, author abdb3223ddf00424f, reviewers aae5c5a0251ecda21 and af19d44964f4edc04. First choice without a schema change: new artifacts carry the hash the database computes, stored ones with the older hash stay readable, texts without such characters keep their hash. A schema change only after asking the host lead"
   }
 }
