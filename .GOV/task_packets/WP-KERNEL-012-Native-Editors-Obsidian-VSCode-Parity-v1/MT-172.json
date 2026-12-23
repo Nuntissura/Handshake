@@ -49410,5 +49410,18 @@
       "refused ModelInvocationFinished with a stored repeat": "BLOCKING in one narrow case: each attempt gets a new random id, and the first refused id stays in the list, so the shutdown reports not flushed although the end is stored. Needs a full outbox. Patch 103: one id per generation, used for every attempt; author aae5c5a0251ecda21"
     },
     "manual": "the recovery page says that the denial of a refused cloud launch stands only in model_lane_cloud_event_ledger; corrected with patch 91"
+  },
+  "host_lead_20261223_probe_11_result": {
+    "recorded_at_utc": "2026-12-23T04:48:01.879479+00:00",
+    "refines": "host_lead_20261223_probe_11_release",
+    "result": "NO_RESULT except for the first six comparisons, all SAME; compile exit 0, run exit 1, last line: ## stopped early",
+    "run_log_sha256": "19d82266a182a74434903af25e4b534c683be8a895d5f4fdcdb9841f6ee0b309",
+    "receipt_sha256": "02b82796b3bf98673a9e53318c3685fa144af6f54b35343a6eebbaf5c11a765e",
+    "copy": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/run-11",
+    "r48_file_list": "unchanged",
+    "read_by": "host lead: log and engine source",
+    "diagnosis": "A fault of the probe, not of patch 86. Its setup deletes and inserts the same row inside one transaction. The engine in memory (surrealmx 0.22.0, tx.rs 1352) counts any entry in the write set as an existing key, also a deletion. That the store of the product does not refuse this is by reading only (kvs/rocksdb/mod.rs 2168).",
+    "decision": "One confirming run is allowed as probe 11b with a changed source: delete and insert as two separate statements. New hash, a second reading of the difference and a new release first. Expected values stay as they are.",
+    "patch_86": "stays uncommitted until a full result is there"
   }
 }
