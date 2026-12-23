@@ -63869,5 +63869,50 @@
       "src/frontend/palmistry_control_protocol: the moved signing code; no new dependency"
     ],
     "not_in_g": "src/user_manual/seed.rs near 7072 goes into the manual patch 81 by af7b957f013b5deab, with the text of a37e1919321a7c901"
+  },
+  "host_lead_20261223_core_check_lib_1_result": {
+    "recorded_at_utc": "2026-12-23T13:36:51.284639+00:00",
+    "result": "COMPILED, exit 0, 0 errors, 571 s",
+    "head": "deacca1b58091b2d032e2d94e8fc2954c1ac52c2",
+    "tree": "7671c3407a912b91bdc971b050182933059308f7",
+    "log_sha256": "9d2ece6e2bca21f983c5db5478646496990c9310cab2bcdfd1f82993dc8be265",
+    "shows": "the library and its own unit tests pass the type check, 470 warnings",
+    "does_not_show": [
+      "any test result",
+      "the other programs after 252d and 252e-v2",
+      "the release tree itself, which lacks the three 234 patches"
+    ],
+    "clone": "unchanged, slot released, growth on C 0, no download"
+  },
+  "host_lead_20261223_release_20": {
+    "recorded_at_utc": "2026-12-23T13:36:51.284639+00:00",
+    "release": "commit of 15 reviewed patches on r52/c2, not pushed, by af7b957f013b5deab",
+    "list": "r52/closeout-work/r20-v14.json 9a6a49e73aaec3bf88f3ea4a7c62d424520197b28152e77bac213e9dbd707bcb",
+    "script": "r52/closeout-work/r20commit-v8.py 82ffd76b64fee409a55b29bec8d0b1ad968157f3101320bdb40325b175682372",
+    "base": "200aa4d7bf59012d873a4c7bddb1c262d12d808a, tree 6ab55a1ff090ad2dab897539bc52cc864e8e5c8c",
+    "order": [
+      "252-v2",
+      "252b",
+      "250",
+      "250n",
+      "250b-v2",
+      "n5-v2",
+      "253",
+      "mounts-7",
+      "mounts-8",
+      "A2a-v2",
+      "249-v2",
+      "252c",
+      "252d",
+      "255",
+      "252e-v2"
+    ],
+    "end_tree": "8fab9d41ef3348a9eaa95557e024717ad8eaae1d",
+    "basis": [
+      "core check 6 for the programs and the other test programs before 252d and 252e-v2",
+      "the short check of the library with its unit tests",
+      "reviews of each patch"
+    ],
+    "not_a_proof": "no test has run; the next compile check on the final chain covers everything again"
   }
 }
