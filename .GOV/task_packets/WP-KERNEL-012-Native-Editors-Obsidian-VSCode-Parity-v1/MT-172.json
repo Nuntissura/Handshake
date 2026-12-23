@@ -60621,5 +60621,26 @@
       "rows_602_603": "blockers until the validator design says that they are not needed"
     },
     "corrects": "host_lead_20261223_atelier_index_losses_owners named REORDER_ALBUM_ITEMS as exception requested"
+  },
+  "host_lead_20261223_probe_17_v2_result": {
+    "recorded_at_utc": "2026-12-23T11:26:10.074820+00:00",
+    "run": "r52/engine-probe/run-17",
+    "run_log_sha256": "f572a1b21214351410e1b57ad1fef6f5f08cac04afac0596ceb5f06274eccb80",
+    "receipt_sha256": "91d1f9039073a8041f5fe3684f8c25a6832ee500a5e407c0a5ca97b9eb659f6d",
+    "result": "SAME 67 DIFFERENT 0 PROVES NOTHING 0, one part without a result; expected 68; exit 1, not complete",
+    "missing_line": "part G, what is stored after a refused delete of a source without the delete right: the reading helper of the probe passed a list in a list to record::exists; the refusal itself was seen",
+    "decisions": [
+      "part U confirms the fault that 237-v2 repairs, so its condition is met; the repair itself is proven only by its two product tests",
+      "part A confirms 232-v2 in the engine",
+      "no repeat for the one missing line: the same check stands complete in part A, and no patch rests on it",
+      "232-v2, 237-v2 and 240 are free for release 18; 234, 234b, 234c, 234f wait for probe 18 v2 and 241 and 243 for their own condition"
+    ],
+    "open": "part E: a login that stores the entity of an import without a source gets no row and no error; judged in the table of dropped writes"
+  },
+  "host_lead_20261223_reviews_of_242b": {
+    "recorded_at_utc": "2026-12-23T11:26:10.074820+00:00",
+    "a7712e22ec5e7484e": "GO by reading",
+    "af19d44964f4edc04": "accepted; its condition is one green run on the final tree and two manual points",
+    "added_limit": "an exact repeat answers 500 when the running session recorded a message since the first request, as before 242b"
   }
 }
