@@ -831,6 +831,7 @@ pub struct ProcessLedgerWriter {
     flush_failures: Arc<FlushFailures>,
     capacity: usize,
     close_notify: Arc<Notify>,
+    flush_requests: mpsc::UnboundedSender<oneshot::Sender<bool>>,
     recorded_starts: Arc<std::sync::Mutex<HashMap<Uuid, ProcessStart>>>,
     admission: RowAdmission,
 }
@@ -849,8 +850,10 @@ impl ProcessLedgerWriter {
         let overflow_count = Arc::new(AtomicU64::new(0));
         let close_notify = Arc::new(Notify::new());
         let flush_failures = Arc::new(FlushFailures::default());
+        let (flush_requests, flush_requested) = mpsc::unbounded_channel();
         let writer = Self {
             sender,
+            flush_requests,
             overflow_sink: Arc::clone(&overflow_sink),
             degraded: Arc::clone(&degraded),
             overflow_count: Arc::clone(&overflow_count),
@@ -869,6 +872,7 @@ impl ProcessLedgerWriter {
             overflow_count,
             flush_failures,
             close_notify,
+            flush_requested,
         ));
         (writer, join)
     }
@@ -897,6 +901,8 @@ impl ProcessLedgerWriter {
         let flush_failures = Arc::new(FlushFailures::default());
         let writer = Self {
             sender,
+            // No loop reads it: a manual drain has its own flush.
+            flush_requests: mpsc::unbounded_channel().0,
             overflow_sink,
             degraded: Arc::clone(&degraded),
             overflow_count: Arc::new(AtomicU64::new(0)),
@@ -1055,6 +1061,14 @@ impl ProcessLedgerWriter {
     /// no-op for the manual-drain writer (which runs no loop).
     pub fn begin_close(&self) {
         self.close_notify.notify_one();
+    }
+
+    /// Asks the writer loop to store the rows that wait now, and leaves it open. `Some(true)`: none of
+    /// them waits any more. `Some(false)`: the store failed and the loop keeps the rows. `None`: no loop.
+    pub(crate) async fn flush_queued(&self) -> Option<bool> {
+        let (done, answer) = oneshot::channel();
+        self.flush_requests.send(done).ok()?;
+        answer.await.ok()
     }
 
     pub fn is_degraded(&self) -> bool {
@@ -1438,6 +1452,7 @@ async fn run_writer(
     _overflow_count: Arc<AtomicU64>,
     flush_failures: Arc<FlushFailures>,
     close_notify: Arc<Notify>,
+    mut flush_requested: mpsc::UnboundedReceiver<oneshot::Sender<bool>>,
 ) -> Result<(), ProcessLedgerError> {
     let mut ticker = time::interval_at(
         time::Instant::now() + config.flush_interval,
@@ -1482,6 +1497,28 @@ async fn run_writer(
             }
             _ = ticker.tick() => {
                 let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
+            }
+            Some(done) = flush_requested.recv() => {
+                // Only the rows that wait now, so a producer that goes on cannot prolong it.
+                let mut waiting = receiver.len();
+                let stored = loop {
+                    while waiting > 0 && batch.len() < config.capacity {
+                        let Ok(mut event) = receiver.try_recv() else { waiting = 0; break };
+                        waiting -= 1;
+                        if rejected_lifecycle_stop(&event) {
+                            if let Some(ack) = event.durable_ack.take() {
+                                let _ = ack.send(Err("lifecycle START has no durable STOP authority".to_string()));
+                            }
+                            continue;
+                        }
+                        batch.push(event);
+                    }
+                    let flushed = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
+                    if flushed.is_err() || waiting == 0 {
+                        break flushed.is_ok();
+                    }
+                };
+                let _ = done.send(stored);
             }
             _ = close_notify.notified() => {
                 // WP-1 MT-013 (F1 graceful shutdown): close the receiving half so

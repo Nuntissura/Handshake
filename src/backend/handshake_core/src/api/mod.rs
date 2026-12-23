@@ -39,6 +39,9 @@ pub struct ApiRouteRuntimeDrainReport {
     pub lease_retained_reason: Option<String>,
 }
 
+/// Both flushes after a coordinator that did not stop share this time.
+const COORDINATOR_FAILURE_FLUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl ApiRouteRuntime {
     /// Ends every open response stream of this mount. Whoever replaces the mount or waits for its
     /// connections has to call this first, because an open stream holds both.
@@ -59,17 +62,46 @@ impl ApiRouteRuntime {
         }).await.clone()
     }
 
+    /// For a coordinator that did not stop. It may still write, so both writers only store what waits now:
+    /// neither is closed, and the liveness lease stays. Returns whether the events were flushed.
+    pub(crate) async fn store_queued_after_coordinator_failure(&self) -> bool {
+        self.store_queued_within(COORDINATOR_FAILURE_FLUSH_LIMIT).await.0
+    }
+
+    /// Events, then ledger rows. The events get at most half of the time, so a recorder that hangs leaves
+    /// the rest to the ledger.
+    async fn store_queued_within(&self, limit: std::time::Duration) -> (bool, bool) {
+        let deadline = tokio::time::Instant::now() + limit;
+        let events_flushed = match &self.swarm_event_drain {
+            Some(drain) => drain.flush_queued(limit / 2).await,
+            None => true,
+        };
+        let ledger = match &self.shared_process_runtime {
+            Some(runtime) => Some(runtime.ledger()),
+            None => self.operator_chat_process_ledger.clone(),
+        };
+        let rows_stored = match ledger {
+            Some(ledger) => ledger
+                .flush_queued(deadline.saturating_duration_since(tokio::time::Instant::now())).await,
+            None => true,
+        };
+        tracing::warn!(target: "handshake_core::swarm_orchestration", events_flushed, rows_stored,
+            "stored what waited after a coordinator that did not stop");
+        (events_flushed, rows_stored)
+    }
+
     pub async fn drain_and_join(&self, timeout: std::time::Duration) -> ApiRouteRuntimeDrainReport {
         let coordinator_error = self.quiesce_swarm(timeout).await.err();
         if coordinator_error.is_some() {
+            let swarm_events_flushed = self.store_queued_after_coordinator_failure().await;
             return ApiRouteRuntimeDrainReport {
                 operator_chat_process_ledger: None,
                 process_reclaim_quiesced: false,
-                swarm_events_flushed: false,
+                swarm_events_flushed,
                 coordinator_quiesced: false,
                 coordinator_error,
                 lease_released: false,
-                lease_retained_reason: Some("coordinator retirement is unproven; subsequent drains were not run".to_owned()),
+                lease_retained_reason: Some("coordinator retirement is unproven; the process ledger stays open".to_owned()),
             };
         }
         let swarm_events_flushed = match &self.swarm_event_drain {
@@ -320,5 +352,199 @@ impl MountedRequestExt for axum::Router {
             service.call(request).await
         }
         Box::pin(invoke(self, request))
+    }
+}
+
+#[cfg(test)]
+mod coordinator_failure_tests {
+    use super::ApiRouteRuntime;
+    use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError};
+    use crate::process_ledger::{
+        acquire_embedded_runtime_instance_lease, LedgerBatcherConfig, LedgerEvent, LedgerEventKind, NoopOverflowSink,
+        ProcessEngineKind, ProcessLedgerError, ProcessLedgerStore, ProcessStart, ProcessStop, RetainedLedgerBatcher,
+    };
+    use crate::storage::surreal::SurrealSwarmOutboxStore;
+    use crate::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
+    use crate::swarm_orchestration::{
+        operator_chat::OperatorChatLaunchService,
+        resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId,
+            WorkspaceScopeRef,
+        },
+        DurableSwarmFrBridge, FlightRecorderSwarmSink,
+        LiveSession, ModelInstanceId, ModelSessionFactory, RecordingSwarmSink, RunBudget, SpawnRequest, SwarmConfig,
+        SwarmCoordinator, SwarmError, SwarmEvent, SwarmEventSink, SwarmResult,
+    };
+    use std::{net::UdpSocket, sync::{Arc, Mutex}, time::{Duration, Instant}};
+    use uuid::Uuid;
+
+    /// Recorder and ledger store in one. Nothing is stored before `open` has a permit.
+    struct Target {
+        open: tokio::sync::Semaphore,
+        events: Mutex<Vec<FlightRecorderEvent>>,
+        rows: Mutex<Vec<(Uuid, LedgerEventKind)>>,
+    }
+
+    impl Target {
+        async fn opened(&self) { drop(self.open.acquire().await.expect("the gate is never closed")); }
+        fn stored(&self) -> (usize, Vec<(Uuid, LedgerEventKind)>) {
+            (self.events.lock().unwrap().len(), self.rows.lock().unwrap().clone())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FlightRecorder for Target {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            self.opened().await;
+            self.events.lock().unwrap().push(event);
+            Ok(())
+        }
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> { Ok(0) }
+        async fn list_events(&self, _filter: EventFilter) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            Ok(self.events.lock().unwrap().clone())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ProcessLedgerStore for Target {
+        async fn write_batch(&self, events: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+            self.opened().await;
+            self.rows.lock().unwrap().extend(events.iter().map(|event| (event.process_uuid(), event.kind())));
+            Ok(())
+        }
+    }
+
+    /// Its unfinished work cannot be settled, so the real coordinator does not stop.
+    struct UnsettledFactory;
+
+    #[async_trait::async_trait]
+    impl ModelSessionFactory for UnsettledFactory {
+        async fn create(&self, _request: &SpawnRequest) -> SwarmResult<LiveSession> {
+            Err(SwarmError::LedgerFailed("this test starts no session".into()))
+        }
+        async fn drain_pending_creates(&self) -> SwarmResult<()> {
+            Err(SwarmError::LedgerFailed("injected: a pending create is not settled".into()))
+        }
+    }
+
+    fn instance() -> ModelInstanceId { ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 1) }
+
+    struct Fixture {
+        backend: EmbeddedTestBackend,
+        runtime: ApiRouteRuntime,
+        ledger: RetainedLedgerBatcher,
+        events: Box<dyn SwarmEventSink>,
+        target: Arc<Target>,
+        lease_address: std::net::SocketAddr,
+        start: ProcessStart,
+    }
+
+    impl Fixture {
+        /// One event and one START wait. The ledger writer does not flush by itself during a test.
+        async fn open() -> Self {
+            let backend = embedded_test_backend().await.expect("isolated store");
+            let target = Arc::new(Target {
+                open: tokio::sync::Semaphore::new(0), events: Mutex::default(), rows: Mutex::default(),
+            });
+            let scope = ExactResourceScopeAttribution {
+                owner_account_id: OwnerAccountId::mint(),
+                actor_principal_id: ActorPrincipalId::mint(),
+                authenticated_session_id: AuthenticatedSessionRef::mint(),
+                access_space_id: AccessSpaceRef::mint(),
+                workspace_id: WorkspaceScopeRef::new("workspace-coordinator-failure").expect("valid workspace scope"),
+            };
+            let outbox = SurrealSwarmOutboxStore::new_exact(backend.storage.clone(), scope.clone());
+            outbox.prepare().await.expect("prepare the outbox before its worker starts");
+            let (bridge, drain) = DurableSwarmFrBridge::spawn_with_surreal_outbox(target.clone(), outbox, 8);
+            let events = Box::new(FlightRecorderSwarmSink::new_scoped(
+                Uuid::now_v7(), scope, move |event| bridge.emit(event),
+            ));
+            events.emit(SwarmEvent::SessionReady { instance_id: instance() }).expect("the event is accepted");
+            let ledger = RetainedLedgerBatcher::spawn(target.clone(), Arc::new(NoopOverflowSink), LedgerBatcherConfig {
+                flush_interval: Duration::from_secs(3600), ..LedgerBatcherConfig::default()
+            });
+            let start = ProcessStart::new(ProcessEngineKind::SandboxContainer, "CODER".to_owned(), None);
+            ledger.ledger().record_start_lossless(start.clone()).expect("the START is accepted");
+            let coordinator = Arc::new(SwarmCoordinator::new(
+                SwarmConfig::new(RunBudget::defaulted(1)), Arc::new(UnsettledFactory),
+                Arc::new(RecordingSwarmSink::new()), ledger.ledger(),
+            ));
+            let lease = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "coordinator-failure-test")
+                .expect("liveness lease");
+            let lease_address = (lease.descriptor().loopback_address, lease.descriptor().loopback_port).into();
+            let runtime = ApiRouteRuntime {
+                shared_process_runtime: None,
+                operator_chat_process_ledger: Some(ledger.clone()),
+                process_reclaim_task: None,
+                swarm_event_drain: Some(drain),
+                operator_chat_launch_service: Some(Arc::new(
+                    OperatorChatLaunchService::new(
+                        coordinator, None::<Arc<crate::model_runtime::ModelCatalog>>, target.clone(),
+                    ),
+                )),
+                coordinator_shutdown: Arc::new(tokio::sync::OnceCell::new()),
+                streams_end: Arc::new(tokio::sync::watch::channel(false).0),
+                _standalone_runtime_lease: Some(Arc::new(lease)),
+            };
+            Self { backend, runtime, ledger, events, target, lease_address, start }
+        }
+
+        fn started(&self) -> (Uuid, LedgerEventKind) { (self.start.process_uuid, LedgerEventKind::Start) }
+
+        async fn close(self) {
+            let Self { backend, runtime, ledger, events: sink, .. } = self;
+            let events = runtime.swarm_event_drain.as_ref().expect("the event drain");
+            assert!(events.drain_and_join(Duration::from_secs(30)).await, "the event worker ends");
+            ledger.drain_and_join(Duration::from_secs(30)).await;
+            drop((runtime, ledger, sink));
+            backend.close_and_remove().await.expect("close and remove the store");
+        }
+    }
+
+    /// Red at the state before this change: the drain returned at once and stored neither. Also red if the flush
+    /// closes a writer: the late event or the late row is refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_coordinator_that_does_not_stop_leaves_no_waiting_event_or_row_unstored() {
+        let fixture = Fixture::open().await;
+        let target = fixture.target.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            target.open.add_permits(1);
+        });
+        let report = fixture.runtime.drain_and_join(Duration::from_secs(30)).await;
+        assert_eq!(fixture.target.stored(), (1, vec![fixture.started()]), "{report:?}");
+        assert!(!report.coordinator_quiesced && report.coordinator_error.is_some(), "{report:?}");
+        assert!(report.swarm_events_flushed && !report.lease_released, "{report:?}");
+        assert!(report.operator_chat_process_ledger.is_none(), "the ledger was not closed: {report:?}");
+        UdpSocket::bind(fixture.lease_address).expect_err("the lease is still held");
+
+        // The coordinator may still end a session and a process.
+        fixture.events.emit(SwarmEvent::SessionCancelled {
+            instance_id: instance(), reason: "ended after the flush".to_owned(), event_id: None,
+        }).expect("the bridge still accepts the end of a session");
+        fixture.ledger.ledger().record_stop_lossless(ProcessStop::from_start(&fixture.start, Some(0)))
+            .expect("the ledger still accepts a STOP");
+        assert_eq!(fixture.runtime.store_queued_within(Duration::from_secs(20)).await, (true, true));
+        assert_eq!(fixture.target.stored(), (2, vec![
+            fixture.started(), (fixture.start.process_uuid, LedgerEventKind::Stop),
+        ]));
+        fixture.close().await;
+    }
+
+    /// The writers are not aborted at the limit: they store everything once the target answers again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_store_that_hangs_does_not_hold_the_failed_shutdown() {
+        let fixture = Fixture::open().await;
+        fixture.runtime.quiesce_swarm(Duration::from_secs(30)).await.expect_err("the coordinator does not stop");
+        let began = Instant::now();
+        let flushed = fixture.runtime.store_queued_within(Duration::from_secs(1)).await;
+        assert!(began.elapsed() < Duration::from_secs(5), "took {:?}", began.elapsed());
+        assert_eq!(flushed, (false, false));
+        assert_eq!(fixture.target.stored(), (0, Vec::new()));
+
+        fixture.target.open.add_permits(1);
+        assert!(fixture.ledger.flush_queued(Duration::from_secs(10)).await);
+        assert_eq!(fixture.target.stored().1, [fixture.started()], "stored once");
+        fixture.close().await;
     }
 }

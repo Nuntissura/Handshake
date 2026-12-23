@@ -477,6 +477,7 @@ pub struct DurableSwarmFrBridge {
     tx: tokio::sync::mpsc::Sender<FlightRecorderEvent>,
     terminal_tx: tokio::sync::mpsc::Sender<DurableTerminalCommand>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
+    flush_tx: tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<bool>>,
     accepting: Arc<AtomicBool>,
     terminal_fenced: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
@@ -491,6 +492,21 @@ pub struct DurableSwarmFrDrain {
 }
 
 impl DurableSwarmFrDrain {
+    /// Records the events that wait, within `timeout`, and leaves the bridge open: its producer may still
+    /// emit. The worker goes on after the timeout. True: every event so far is recorded.
+    pub async fn flush_queued(&self, timeout: Duration) -> bool {
+        let (done, answer) = tokio::sync::oneshot::channel();
+        self.bridge.flush_tx.send(done).is_ok()
+            && matches!(tokio::time::timeout(timeout, answer).await, Ok(Ok(true)))
+            && self.nothing_lost()
+    }
+
+    fn nothing_lost(&self) -> bool {
+        !self.drain_failed.load(Ordering::Acquire)
+            && !self.bridge.terminal_is_fenced()
+            && self.bridge.dropped_count() == 0
+    }
+
     pub async fn drain_and_join(&self, timeout: Duration) -> bool {
         self.bridge.begin_shutdown();
         let mut task = self.task.lock().await;
@@ -504,10 +520,7 @@ impl DurableSwarmFrDrain {
             }
             Err(_) => false,
         };
-        joined
-            && !self.drain_failed.load(Ordering::Acquire)
-            && !self.bridge.terminal_is_fenced()
-            && self.bridge.dropped_count() == 0
+        joined && self.nothing_lost()
     }
 }
 
@@ -578,6 +591,8 @@ impl DurableSwarmFrBridge {
         let (terminal_tx, mut terminal_rx) =
             tokio::sync::mpsc::channel::<DurableTerminalCommand>(capacity);
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+        let (flush_tx, mut flush_rx) =
+            tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<bool>>();
         let accepting = Arc::new(AtomicBool::new(true));
         let terminal_fenced = Arc::new(AtomicBool::new(false));
         let task_terminal_fenced = Arc::clone(&terminal_fenced);
@@ -592,6 +607,7 @@ impl DurableSwarmFrBridge {
             // Outbox rows that the recorder refused for good. They stay stored, and the next worker
             // of the same scope tries them once more.
             let mut set_aside = HashSet::new();
+            let mut flush = None;
             loop {
                 tokio::select! {
                     biased;
@@ -717,6 +733,25 @@ impl DurableSwarmFrBridge {
                             if terminal_rx.is_closed() { break; }
                         }
                     },
+                    Some(done) = flush_rx.recv(), if flush.is_none() => flush = Some(done),
+                    // Only while no event waits, so a new one is served before the next row of the outbox.
+                    _ = std::future::ready(()),
+                        if flush.is_some() && terminal_rx.is_empty() && rx.is_empty() => {
+                        let delivered = match outbox.as_ref() {
+                            Some(outbox) => retry_one_terminal_outbox(
+                                outbox, &recorder, &task_retry_count, &mut set_aside,
+                            ).await,
+                            None => Ok(None),
+                        };
+                        if delivered.is_ok() {
+                            task_terminal_fenced.store(false, Ordering::Release);
+                        }
+                        if !matches!(delivered, Ok(Some(_))) {
+                            if let Some(done) = flush.take() {
+                                let _ = done.send(delivered.is_ok() && refused.is_empty());
+                            }
+                        }
+                    }
                     _ = retry_tick.tick(), if outbox.is_some() => {
                         if let Some(outbox) = outbox.as_ref() {
                             // The fence holds no event: a refused producer has its error and may repeat.
@@ -736,6 +771,7 @@ impl DurableSwarmFrBridge {
                 tx,
                 terminal_tx,
                 shutdown_tx,
+                flush_tx,
                 accepting,
                 terminal_fenced,
                 dropped: Arc::new(AtomicU64::new(0)),

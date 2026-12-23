@@ -240,6 +240,20 @@ impl RetainedLedgerBatcher {
         drain_and_join_ledger_writer(&self.inner.ledger, writer_join, timeout).await
     }
 
+    /// Stores the rows that wait now, within `timeout`, and tries again after a store error. The writer
+    /// stays open and is never aborted, so its owner may still write rows. True: none of them waits.
+    pub async fn flush_queued(&self, timeout: Duration) -> bool {
+        tokio::time::timeout(timeout, async {
+            loop {
+                match self.inner.ledger.writer.flush_queued().await {
+                    Some(true) => return true,
+                    Some(false) => tokio::time::sleep(Duration::from_millis(100)).await,
+                    None => return false,
+                }
+            }
+        }).await.unwrap_or(false)
+    }
+
     /// Emergency synchronous teardown for constructor-failure and implicit-Drop
     /// paths. Tokio `JoinHandle::abort` is not completion: the cancelled task may
     /// still be running until its next yield. Move the handle to a plain helper

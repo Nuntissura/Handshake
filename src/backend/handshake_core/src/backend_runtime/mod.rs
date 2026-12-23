@@ -783,7 +783,9 @@ async fn run(
         if let Err(error) = api_runtime.quiesce_swarm(Duration::from_secs(35)).await {
             state.llm_client.leave_open_for_reconciliation();
             tracing::error!(target: "handshake_core::swarm_orchestration", error = %error,
-                "actual coordinator did not retire; downstream drains and scope replacement are forbidden");
+                "actual coordinator did not retire; its writers stay open and scope replacement is forbidden");
+            // The host may end the process as soon as it reads the failure below.
+            api_runtime.store_queued_after_coordinator_failure().await;
             retain_failed_runtime_with_consumer(
                 &terminal, "production runtime retirement failed", consumer_error.as_deref(),
             ).await;
