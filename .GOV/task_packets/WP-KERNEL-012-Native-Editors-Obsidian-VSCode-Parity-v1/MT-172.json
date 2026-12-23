@@ -55044,5 +55044,41 @@
       "mt046_token_probe"
     ],
     "limit": "an error hidden behind another one in the same target is not shown"
+  },
+  "host_lead_20261223_validator_exceptions_table_v2": {
+    "recorded_at_utc": "2026-12-23T07:40:29.899927+00:00",
+    "by": "a37e1919321a7c901, by reading the records",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v2.tsv",
+    "sha256": "ad84a522fb07b486c06b1528ac3203b5d189a3e8b3c7184b01cebd7b4004b48a",
+    "rows": 465,
+    "doubtful": 76,
+    "blockers": 8,
+    "changes": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v1-to-v2.tsv",
+    "ordered": {
+      "row 27, changed expected values": "a7712e22ec5e7484e",
+      "row 51, queued sessions after a restart, and row 24, resource_authority.rs": "a37e1919321a7c901",
+      "rows 52, 70, 71": "a6addd25ecae27ab8"
+    },
+    "state": "DRAFT, 230 rows in record wording not checked one by one"
+  },
+  "host_lead_20261223_reviews_seventieth_round": {
+    "recorded_at_utc": "2026-12-23T07:40:29.899927+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "166-v2": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "166-v2, with probe 14 and its new test as conditions"
+    ],
+    "withdrawn": {
+      "81a-v2": "the GO of a37e1919321a7c901; 81a-v3 needs two new verdicts"
+    }
+  },
+  "host_lead_20261223_lost_database_rules_first": {
+    "recorded_at_utc": "2026-12-23T07:40:29.899927+00:00",
+    "by": "a3a61f433a76b1283, source reading only",
+    "A": "four rules on ingestion paths and decision ids; whether they acted at 98efa4d0 is being looked up, only then 180",
+    "B": "project_ref and folder_ref of documents are stored unchecked, the same at 98efa4d0: open condition, MT-173 proposed",
+    "state": "table not finished"
   }
 }
