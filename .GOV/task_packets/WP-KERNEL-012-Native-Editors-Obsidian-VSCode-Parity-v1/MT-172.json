@@ -48727,5 +48727,31 @@
     "state": "in review, not compiled, not run",
     "limit": "by the author's reading the tests for cancel and withdrawn login between two waves would also be green without 88; they guard the new loop",
     "open_question": "By the author's reading an Official CLI stage of a routed run starts without any check of the stored cloud consent, so a withdrawn consent would not stop it. a6b0cac3c7533c6be examines it: reachable or not, and the state at 98efa4d0. Until then UNPROVEN and not settled."
+  },
+  "host_lead_20261223_commit_release_82b": {
+    "recorded_at_utc": "2026-12-23T04:24:38.650067+00:00",
+    "refines": "host_lead_20261223_patch_82b_received",
+    "reviewer": "a6b0cac3c7533c6be: GO, reading only, no defect",
+    "release": "af7b957f013b5deab commits 82b in c2 on head 4e881d8df063c3450e7c6ec0d02fc2b4b2a33443",
+    "patch_sha256": "70fe14cdbb446f7139d3af2a22f86917247f67415e138d2203afb32eb7cb0b9d",
+    "tree_after": "728441cb6bb785c5bc80b3b91dbb7fd25d7a0169",
+    "push": false,
+    "limits": [
+      "the text of a refused receipt does not say which condition refused; one changed field each and the accepted original make up for it",
+      "a disk that suddenly becomes much slower can give a false red in the expiry test, never a false green"
+    ]
+  },
+  "host_lead_20261223_strict_rule_first_results": {
+    "recorded_at_utc": "2026-12-23T04:24:38.650067+00:00",
+    "refines": "host_lead_20261223_boundary_applied_strictly",
+    "judged_by": "a6b0cac3c7533c6be, source and git reading",
+    "blocking": {
+      "refused_launch_checkpoint": "At 98efa4d0 a run could store a checkpoint after a refused cloud launch; today HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE refuses it (cloud_model_lane_schema.surql 252-286). Patch 91.",
+      "restarted_lane": "At 98efa4d0 a lane that was started again could still send messages and hold, renew and release claims and leases; today it cannot. patch_78b_withdrawn is taken back. Patch 92."
+    },
+    "not_blocking": {
+      "sibling_cancel_limit": "the same at 98efa4d0 (coordinator.rs 4939-5095); the origin before MT-172 is corrected to that"
+    },
+    "order": "both change the schema, so they go before 81 and the pins; design first"
   }
 }
