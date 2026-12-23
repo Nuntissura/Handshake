@@ -59919,5 +59919,19 @@
     "ml98.rs": "632887 bytes, exact copy of a stored version of swarm_orchestration/model_lane.rs, author asked",
     "x": "empty, 11:07:53, author unknown",
     "decision": "nothing is deleted without the yes of the Operator; never committed"
+  },
+  "host_lead_20261223_reading_of_the_upgrade_functions": {
+    "recorded_at_utc": "2026-12-23T10:12:34.258848+00:00",
+    "by": "ac958711ea80ac78b on tree ec76f34a, by reading and an own simulation of the emitted upgrade text",
+    "result": "18 functions; the paths from 164 and 166 to 171 end exactly at the current schema, also with 237; the main step is one transaction; no blocking fault; the 81 places reached from a route are harmless",
+    "named_limits": {
+      "F1": "a first installation interrupted between begin and finish leaves an empty store that every later start refuses with a reason (since b75e5e83); it holds no user data",
+      "F2": "six upgrade functions for stores of revision 163 and older check the catalog only after the commit; same at 34fb6f34~1",
+      "F3": "164 to 169 are recognised only as complete; a stop between commit and finalize leaves a refused store",
+      "F4": "164 to 166 give a general error for duplicate knowledge entities, the cause is in the log",
+      "F5": "the upgrade from revision 165 has no test and could not be simulated: UNPROVEN, named to the final validator, never counted as working"
+    },
+    "decision": "no repair in this schema round; F1 to F5 go into the exceptions table and to the Operator list by name",
+    "query_baseline": "tests.rs 7935 and schema_revision171.rs 1014 read and harmless, may go into the baseline"
   }
 }
