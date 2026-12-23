@@ -53103,5 +53103,31 @@
       "a permit CREATE that the engine clearly refuses stays unsettled",
       "a failed begin is unsettled in 143b and settled in 143a, both safe"
     ]
+  },
+  "host_lead_20261223_bundle_contains_events_of_other_people": {
+    "recorded_at_utc": "2026-12-23T06:54:59.180460+00:00",
+    "found_by": "aae5c5a0251ecda21",
+    "basis": "source reading only",
+    "finding": "the debug bundle of a diagnostic without a job takes the newest 200 recorder events of everybody within one hour before and after it (bundles/exporter.rs 719-764, flight_recorder/duckdb.rs 1730), without an owner or workspace condition, through the redactor; the scopes TimeWindow and Workspace filter the workspace but not the owner, the scope Job filters neither",
+    "compared": "98efa4d0 collects the same events and had no login on these routes at all; today a login with fr.read on the named workspace is needed and only the requesting account can download",
+    "decision": "no loss of MT-172; open whole-WP condition, owner MT-174 with the bundle of a foreign diagnostic; 137-v2 and 137b-v3 make diagnostics without a job more frequent",
+    "for_the_operator": true,
+    "read_by_the_host_lead": "exporter.rs 714-766 at 3899e660"
+  },
+  "host_lead_20261223_patch_156_received": {
+    "recorded_at_utc": "2026-12-23T06:54:59.180460+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "a88426905d9ad8223b675ab20578a5d1c38571cdb0a119b546bea9e137f785d3",
+    "basis": "written, not compiled, not run",
+    "decision": "the proven STOP of the exact owner ends a claimed open row, live lease or not, as at 98efa4d0; the same transaction clears the claim; a wrong owner is always refused",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "af19d44964f4edc04"
+    ],
+    "changed_tests": [
+      "operator_chat_surreal_cleanup_stays_pending_while_the_claimed_process_is_open is now operator_chat_surreal_cleanup_ends_a_claimed_open_process_with_its_own_stop",
+      "operator_chat_surreal_cleanup_ends_once_after_repeated_refusals"
+    ],
+    "156b_ordered": "two manual sentences"
   }
 }
