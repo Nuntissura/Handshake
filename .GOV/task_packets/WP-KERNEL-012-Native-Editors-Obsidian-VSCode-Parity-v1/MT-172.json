@@ -65475,5 +65475,14 @@
     "numbers": "4650 fields and 943 indexes, 472 and 199 declarations, 181 functions",
     "draft": "closeout-work/drafts/DRAFT-counts-4650-943-of-the-production-schema.patch e2a9843d77f0093b2eebb04fd6b14f3f63cf3fab3256d14d9fc731ba2d606ea6, void if schema text changes again",
     "list": "199 changes, no new rule; no pin set"
+  },
+  "host_lead_20261223_probe_25_fifth_file": {
+    "recorded_at_utc": "2026-12-23T14:34:48.289115+00:00",
+    "file": "r52/engine-probe/proposed-25c-step-times/main-25.rs c6018ccfbcba8f8dd2151cc3f1b8c4c41a70eabb1d53d8000e0c013065b32285",
+    "replaces": "542f99ca of host_lead_20261223_probe_25_fourth_file, which must not be run",
+    "difference": "one extra case that times the steps of one heartbeat and one acknowledgement and is taken back; the 112 lines are the same",
+    "expects": "SAME 112 DIFFERENT 0",
+    "waits_for": "GO of a6addd25ecae27ab8 for exactly this file and the end of the compile checks",
+    "state": "NOT released"
   }
 }
