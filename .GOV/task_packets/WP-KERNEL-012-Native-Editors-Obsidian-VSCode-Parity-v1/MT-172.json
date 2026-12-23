@@ -49161,5 +49161,65 @@
     },
     "open_condition_mt_154": "a refused silent canvas edit leaves no diagnostic; removed from api/canvases.rs by 9538d2fc of MT-154. The guard can by inference no longer fire. The file is not in the source map of MT-172.",
     "rule_clarified": "98efa4d0 counts for every file that the source map gives to MT-172, although it is no ancestor of this branch. For a file that the map gives to another MT, that MT is the named owner."
+  },
+  "host_lead_20261223_reviews_third_round": {
+    "recorded_at_utc": "2026-12-23T04:42:15.472416+00:00",
+    "refines": [
+      "host_lead_20261223_reviews_86_88_second_round",
+      "host_lead_20261223_patch_95_received"
+    ],
+    "basis": "source reading",
+    "patch_86b_v2": {
+      "a7712e22ec5e7484e": "GO"
+    },
+    "patch_95": {
+      "a6b0cac3c7533c6be": "GO",
+      "a7712e22ec5e7484e": "GO for the tests; they run in model_lane_recovery_surreal_tests only",
+      "not_proven": "that exit(1) also ends the process while model workers live",
+      "note": "the program probes all sandbox adapters before the fault, which can start WSL"
+    },
+    "patch_61c_part_2": {
+      "a7712e22ec5e7484e": "GO for the tests; rows 11, 16, 24 closed, row 20 after three added checks of the beginnings of the references, row 27 NOT closed"
+    },
+    "patch_88_v6": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/88-v6-lifecycle-runs-every-wave.patch",
+      "sha256": "e6378ca492d0686bc0f81b68ada797e55fecf018ebf04e5c2ba931bfe436f83c",
+      "tree_on_86_draft_3": "8fefd3f593b20d4c91839f982275207218367052",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a7712e22ec5e7484e"
+      ],
+      "state": "in review"
+    },
+    "commit_order": "86 after probe 11, 86b-v2, 95, 88-v6, 61c part 2, then as recorded"
+  },
+  "host_lead_20261223_generation_end_open_conditions": {
+    "recorded_at_utc": "2026-12-23T04:42:15.472416+00:00",
+    "found_by": "af7b957f013b5deab",
+    "same_at_98efa4d0": "read by the host lead: the old loop also ignored every finish reason",
+    "open_conditions": [
+      "a routed output that ends with the reason Error or Length is stored as a success; by reading only the warm VM runtime can send Error as a token; owner UNASSIGNED",
+      "distillation/parallel_distill.rs from 444 takes a cut-off teacher answer into the training turns; owner UNASSIGNED"
+    ]
+  },
+  "host_lead_20261223_palmistry_not_connected": {
+    "recorded_at_utc": "2026-12-23T04:42:15.472416+00:00",
+    "corrects": "host_lead_20261223_patch_41_design and patch_41_acceptance as far as they treat the unmounted watcher start only as a matter for whoever mounts it",
+    "found_by": "a7712e22ec5e7484e; mount and callers read by the host lead",
+    "finding": "The backend mounts only the Argus receipt route of api/palmistry.rs. The routes for start, recovery and observation are not mounted, and the native function maintain_palmistry has no caller. At 98efa4d0 both were connected. Mounting alone is not enough: after a new sign-in the first import finds no verifier, because the lookup is pinned to the login.",
+    "decision": "BLOCKING. #/picotask_plan/items/11 (WP012-MT172-PT012) demands watcher survival, restart and reattach, the abnormal survivor, the importer ACK and the durable STOP before retirement, and an earlier diagnosis in this file demands the mount and the caller. Patch 101, design first.",
+    "outside_the_paths": "the native caller lies in files of MT-175; the design must say what the backend can prove without it",
+    "manual": "user_manual/seed.rs 6555-6580 describes the import as working; must become true or be corrected"
+  },
+  "host_lead_20261223_cleanup_after_restart_design": {
+    "recorded_at_utc": "2026-12-23T04:42:15.472416+00:00",
+    "refines": "host_lead_20261223_strict_rule_third_results",
+    "by": "a7712e22ec5e7484e",
+    "finding": "Calling the present function would find nothing after a new sign-in: receipts and stored stops are filtered by the login. At 98efa4d0 one session id was kept in a file and used at every start.",
+    "options": {
+      "A": "a documented limit and an owner",
+      "B": "a recovery at the activation of a workspace, with proof that the owner process is dead"
+    },
+    "decision": "open; examined together with patch 101, because both have the same cause. Source map entry 87 leaves the choice between an equivalent and a decision of the Operator."
   }
 }
