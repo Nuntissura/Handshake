@@ -63563,5 +63563,20 @@
     "finding": "no local model can be used in Operator Chat on the Operator's x64 PC; at 98efa4d0 a ready candle or llama.cpp model was accepted; changed by commit 3fca9514e with the engine profiles",
     "owner": "MT-224 OI224-11, with MT-196, MT-195 and MT-101 named; not in the fixed finish line of MT-172",
     "told_to_operator": "yes"
+  },
+  "host_lead_20261223_patch_262_cloud_answer": {
+    "recorded_at_utc": "2026-12-23T13:28:27.263167+00:00",
+    "sha256": "cb6d6e56613ccae120d724b5e2a6645eae03581df43ffc8e4806db01beceb2fd",
+    "by": "a6b0cac3c7533c6be",
+    "fault": "by reading: empty lines of a cloud answer were not stored, and a line that is valid JSON was dropped, so an answer such as 42 vanished while the chat ended as completed; 98efa4d0 did the same",
+    "joins_because": "it loses the answer in the direct chats that MT-172 brings back",
+    "state": "in review with a6addd25ecae27ab8 (code), not compiled, not run"
+  },
+  "host_lead_20261223_text_package_4": {
+    "recorded_at_utc": "2026-12-23T13:28:27.263167+00:00",
+    "sha256": "334e2856a24547c88ca11001963b0cde11cb66e726500c5700f8becefaa9b00e",
+    "content": "D1 in A8, new A9 for module 07-6 line 1116, the four former open points marked HOST LEAD; four spec modules change in content",
+    "state": "difference with af19d44964f4edc04; then the one question to the Operator under CX-105",
+    "code_gap": "A8 says the cloud step is in the default chain only when the job allows cloud escalation and governance is not LOCKED; 181d puts it in whenever the model client is a cloud one and refuses it later. A small patch on 181d brings the code in line with the text"
   }
 }
