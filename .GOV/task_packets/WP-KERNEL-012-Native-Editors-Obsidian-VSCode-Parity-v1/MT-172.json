@@ -65249,5 +65249,28 @@
       "no screen opens a file from disk",
       "no screen chooses a work profile"
     ]
+  },
+  "host_lead_20261223_manual_81_decisions": {
+    "recorded_at_utc": "2026-12-23T14:25:59.400269+00:00",
+    "author": "af7b957f013b5deab",
+    "second_reader": "a7712e22ec5e7484e",
+    "1_import_sentence": "the sentence 'but they are not yet imported into Handshake' becomes false with the import; manual, behavior_coverage.rs and the named lines of user_manual_api_tests.rs and user_manual_behavior_coverage_tests.rs change together, one exception from 'change no assertion'; the new assertion asks the new sentence word for word",
+    "2_three_routes": "earlier-runs, GET /flight_recorder and GET /events get an entry with a reason in NON_REGISTRY_DOCUMENTED_ROUTES; the reader checks that each is mounted and the reason true",
+    "3_preferences_routes": "mounted in api/preferences.rs 45 to 57 and named in the manual without a registry entry since 02902a4d9; put right in 81, because a test of the round asks for it",
+    "red_until_81": "user_manual_names_only_surfaces_that_exist_in_compiled_product_code"
+  },
+  "host_lead_20261223_native_check_2_list_56": {
+    "recorded_at_utc": "2026-12-23T14:25:59.400269+00:00",
+    "list": "r52/closeout-work/native-check-2-patches.txt d0a49201f649636890225d63fc1331eb87dadb70c06b4027393c2dc63df3907d, 56 patches",
+    "end_tree": "9b2826e5409144e190f354cda39575004b75f508",
+    "replaces": "fae80f66, 55 patches",
+    "by": "ad1ca30f2ac10807d: GO for the content",
+    "before_the_renewal": [
+      "the copy r52/native-check-2/extra-patches.txt is still the old one and must be replaced",
+      "the end tree of the renewal is worked out again, because the script adds the lock entry and the mounts"
+    ],
+    "101_h1_c2": "GO of a7712e22ec5e7484e",
+    "closes_only_when": "app check 3 has ended",
+    "state": "NOT released"
   }
 }
