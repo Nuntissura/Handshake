@@ -3,9 +3,9 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use surrealdb::types::{RecordId, SurrealValue};
 use thiserror::Error;
 use uuid::Uuid;
@@ -146,6 +146,8 @@ struct ClaimBindings {
     event_seq: i64,
     applied_kind: String,
     pending_kind: String,
+    /// A pending claim whose holder no longer runs; it is taken over whatever its age.
+    ended_kind: Option<String>,
     stale_before: DateTime<Utc>,
 }
 
@@ -174,8 +176,8 @@ RETURN {
     IF !string::starts_with($existing.side_effect_kind, 'pending|claim=') {
         RETURN 'invalid';
     };
-    IF $existing.applied_at_utc > $stale_before {
-        RETURN 'pending';
+    IF $existing.applied_at_utc > $stale_before AND $existing.side_effect_kind != $ended_kind {
+        RETURN $existing.side_effect_kind;
     };
     UPDATE ONLY $record_id SET
         side_effect_kind = $pending_kind,
@@ -218,6 +220,36 @@ RETURN {
     RETURN true;
 };
 "#;
+
+/// The pending claims whose `try_apply` runs in this program now.
+static RUNNING_CLAIMS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Holds one pending claim for as long as its `try_apply` runs, also when that call is dropped. The engine locks the
+/// store for one program, so a stored claim that is not held here is left from an earlier start, of any version, or
+/// from a dropped call: nobody will finish it.
+struct RunningClaim(String);
+
+impl RunningClaim {
+    fn all() -> MutexGuard<'static, BTreeSet<String>> {
+        RUNNING_CLAIMS.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Held before the claim is stored, so a stored claim that still runs is always found.
+    fn hold(pending_kind: String) -> Self {
+        Self::all().insert(pending_kind.clone());
+        Self(pending_kind)
+    }
+
+    fn is_held(pending_kind: &str) -> bool {
+        Self::all().contains(pending_kind)
+    }
+}
+
+impl Drop for RunningClaim {
+    fn drop(&mut self) {
+        Self::all().remove(&self.0);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InMemoryClaimState {
@@ -283,8 +315,8 @@ impl IdempotencyLedger {
     /// Rust side effect cannot be held inside an embedded-store transaction, so
     /// this implementation persists an explicit tokenized pending claim. Live
     /// claims fail as pending instead of pretending the effect was applied;
-    /// stale claims left by a crash may be atomically reclaimed after the
-    /// bounded lease. Only a successful `op` transitions the row to the
+    /// a claim whose holder no longer runs, left by a crash or a dropped call,
+    /// is taken over at once, and any claim after the bounded lease. Only a successful `op` transitions the row to the
     /// canonical applied key. This restores crash/reopen at-least-once recovery
     /// without allowing two live appliers to run the same effect concurrently.
     async fn try_apply_surreal<F, Fut>(
@@ -303,30 +335,37 @@ impl IdempotencyLedger {
         let event_seq = key.event_seq;
         let claim_token = Uuid::now_v7();
         let pending_kind = pending_storage_kind(&side_effect_storage_key, claim_token);
-        let claim_record = RecordId::new(IDEMPOTENCY_LEDGER_TABLE, record_id.clone());
-        let claim_outcome: Option<String> = storage
-            .with_data_operation(move |database| {
-                Box::pin(async move {
-                    database
-                        .query_first::<String, _>(
-                            CLAIM_PENDING_ATOMIC,
-                            ClaimBindings {
-                                record_id: claim_record,
-                                session_id,
-                                event_seq,
-                                applied_kind: side_effect_storage_key,
-                                pending_kind: pending_kind.clone(),
-                                stale_before: Utc::now()
-                                    - chrono::Duration::seconds(PENDING_CLAIM_LEASE_SECONDS),
-                            },
-                        )
-                        .await
+        let _running = RunningClaim::hold(pending_kind.clone());
+        let mut ended_kind = None;
+        let claim_outcome = loop {
+            let bindings = ClaimBindings {
+                record_id: RecordId::new(IDEMPOTENCY_LEDGER_TABLE, record_id.clone()),
+                session_id,
+                event_seq,
+                applied_kind: side_effect_storage_key.clone(),
+                pending_kind: pending_kind.clone(),
+                ended_kind: ended_kind.take(),
+                stale_before: Utc::now() - chrono::Duration::seconds(PENDING_CLAIM_LEASE_SECONDS),
+            };
+            let outcome: Option<String> = storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database.query_first::<String, _>(CLAIM_PENDING_ATOMIC, bindings).await
+                    })
                 })
-            })
-            .await?;
+                .await?;
+            match outcome {
+                // The statement takes over exactly this claim. If another call was faster, it answers with the claim
+                // of that call.
+                Some(found) if found.starts_with(PENDING_KIND_PREFIX) && !RunningClaim::is_held(&found) => {
+                    ended_kind = Some(found);
+                }
+                outcome => break outcome,
+            }
+        };
         match claim_outcome.as_deref() {
             Some("applied") => return Ok(ApplyOutcome::AlreadyApplied),
-            Some("pending") => {
+            Some(found) if found.starts_with(PENDING_KIND_PREFIX) => {
                 return Err(IdempotencyLedgerError::Pending {
                     record_id: record_id.clone(),
                 })
@@ -416,7 +455,7 @@ impl IdempotencyLedger {
             }
             Err(e) => {
                 // Release only this invocation's pending token. If release
-                // fails, the pending lease remains visible and recoverable;
+                // fails, the pending claim remains visible and the next call takes it over;
                 // it is never misreported as AlreadyApplied.
                 let applied_kind = key.side_effect_storage_key();
                 let release_pending_kind = pending_storage_kind(&applied_kind, claim_token);
@@ -441,7 +480,7 @@ impl IdempotencyLedger {
                     tracing::error!(
                         target: "session_checkpoint_idempotency",
                         error = %release_error,
-                        "failed to release pending idempotency claim after op failure; retry remains recoverable after the lease"
+                        "failed to release pending idempotency claim after op failure; the next call takes the claim over"
                     );
                     return Ok(ApplyOutcome::Failed {
                         error: format!("{e}; pending claim release failed: {release_error}"),
@@ -619,6 +658,56 @@ mod tests {
             ledger.try_apply(key, || async { Ok(()) }).await.unwrap(),
             ApplyOutcome::AlreadyApplied
         );
+    }
+
+    /// A second call does not act while the first one runs. When the first one is dropped, the next call takes its claim
+    /// at once. Red without the change: that call still answers `Pending`.
+    #[tokio::test]
+    async fn running_surreal_claim_is_protected_and_a_dropped_one_is_taken_over_at_once() {
+        let directory = tempfile::tempdir().expect("temporary idempotency root");
+        let storage = open(&directory.path().join("store")).await;
+        let ledger = Arc::new(IdempotencyLedger::new(storage.clone()));
+        let key = IdempotencyKey {
+            session_id: Uuid::now_v7(),
+            event_seq: 4,
+            side_effect_kind: SideEffectKind::store_write_table("dropped-recovery"),
+        };
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let first = tokio::spawn({
+            let (ledger, key) = (Arc::clone(&ledger), key.clone());
+            async move {
+                ledger
+                    .try_apply(key, || async move {
+                        let _ = entered_tx.send(());
+                        std::future::pending::<Result<(), String>>().await
+                    })
+                    .await
+            }
+        });
+        entered_rx.await.expect("the first call runs");
+
+        let runs = AtomicUsize::new(0);
+        let act = || async {
+            runs.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        };
+        let refused = ledger.try_apply(key.clone(), act).await;
+        assert!(
+            matches!(&refused, Err(IdempotencyLedgerError::Pending { record_id }) if *record_id == key.ledger_record_id()),
+            "{refused:?}"
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+
+        first.abort();
+        assert!(first.await.expect_err("the first call is dropped").is_cancelled());
+        assert_eq!(
+            ledger.try_apply(key.clone(), act).await.expect("the claim is free"),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(ledger.try_apply(key, act).await.unwrap(), ApplyOutcome::AlreadyApplied);
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        drop(ledger);
+        storage.shutdown().await.expect("close store");
     }
 
     #[tokio::test]

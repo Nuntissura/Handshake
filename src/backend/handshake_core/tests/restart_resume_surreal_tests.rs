@@ -633,6 +633,147 @@ async fn startup_runner_uses_the_empty_thread_of_an_interrupted_operator_request
     harness.close().await;
 }
 
+/// The claim that the recovery of a session without a checkpoint takes for its operator request.
+fn operator_request_claim(session: Uuid) -> handshake_core::session_checkpoint::IdempotencyKey {
+    use handshake_core::session_checkpoint::{IdempotencyKey, SideEffectKind};
+    IdempotencyKey {
+        session_id: session,
+        event_seq: 0,
+        side_effect_kind: SideEffectKind::store_write_table("role_mailbox_message@recovery-attempt:1"),
+    }
+}
+
+/// The program ended between the claim and its confirmation, with the thread opened and no message in it, and starts
+/// again at once. Red without the change: the whole start fails, because the claim counts for 30 seconds.
+#[tokio::test]
+async fn startup_runner_takes_over_the_fresh_claim_of_an_earlier_start() {
+    use handshake_core::role_mailbox_v1::{
+        ClaimMode, ExecutorKind, LinkedRecordKind, MessageType, ResponseAuthorityScope, RoleMailboxRepository,
+        RoleMailboxThread, TakeoverPolicy,
+    };
+
+    #[derive(SurrealValue)]
+    struct ClaimRowBindings {
+        record: RecordId,
+        session_id: Uuid,
+        event_seq: i64,
+        side_effect_kind: String,
+    }
+    #[derive(SurrealValue)]
+    struct ClaimRecord {
+        record: RecordId,
+    }
+
+    let harness = ProcessLedgerSurrealHarness::open().await;
+    let storage = harness.storage();
+    let session = Uuid::now_v7();
+    seed_queue(&storage, harness.resource_scope(), session, "RUNNING").await;
+    let mailbox = RoleMailboxRepository::new(storage.clone());
+    let thread = mailbox
+        .create_thread(RoleMailboxThread::open(
+            format!("Restart recovery decision for {session}"),
+            LinkedRecordKind::Freeform,
+            Some(session.to_string()),
+            vec![ExecutorKind::Operator],
+            ClaimMode::Open,
+            TakeoverPolicy::Never,
+            ResponseAuthorityScope::OperatorOnly,
+        ))
+        .await
+        .expect("the thread of the interrupted request")
+        .thread_id;
+    let key = operator_request_claim(session);
+    let applied_kind = key.side_effect_storage_key();
+    let record = RecordId::new("kernel_idempotency_ledger", format!("{session}:{}:{applied_kind}", key.event_seq));
+    execute(
+        &storage,
+        "CREATE $record CONTENT { session_id: $session_id, event_seq: $event_seq, \
+         side_effect_kind: $side_effect_kind, applied_at_utc: time::now() };",
+        ClaimRowBindings {
+            record: record.clone(),
+            session_id: session,
+            event_seq: key.event_seq,
+            side_effect_kind: format!("pending|claim={}|kind_hex={}", Uuid::now_v7(), hex::encode(&applied_kind)),
+        },
+    )
+    .await;
+
+    let runner = harness.restart_runner().await;
+    let report = runner.run().await.expect("the start right after the crash");
+    assert_eq!(report.operator_decision_requests.len(), 1);
+    let messages = mailbox.list_thread_messages(thread).await.expect("the messages of the thread that was left");
+    assert_eq!(messages.len(), 1, "one request, in the thread that was left");
+    assert_eq!(messages[0].message_type, MessageType::DecisionRequest);
+    let stored = storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<String, _>("SELECT VALUE side_effect_kind FROM $record;", ClaimRecord { record })
+                    .await
+            })
+        })
+        .await
+        .expect("read the claim");
+    assert_eq!(stored, [applied_kind], "the pass took exactly this claim and confirmed it");
+    harness.close().await;
+}
+
+/// Two passes in one start do not both act: while the claim of one is held, the other stores no operator request. A
+/// dropped pass gives its claim back. Red without the change: the last pass fails as the one before.
+#[tokio::test]
+async fn startup_runner_leaves_a_claim_of_this_start_until_its_holder_is_dropped() {
+    use handshake_core::{
+        process_ledger::restart_resume::RestartResumeRuntimeError,
+        session_checkpoint::{IdempotencyLedger, IdempotencyLedgerError},
+    };
+
+    #[derive(SurrealValue)]
+    struct NoBindings {}
+    async fn count(storage: &SurrealStorage, statement: &'static str) -> Vec<i64> {
+        storage
+            .with_data_operation(|database| {
+                Box::pin(async move { database.query_values::<i64, _>(statement, NoBindings {}).await })
+            })
+            .await
+            .expect("count the rows")
+    }
+    const THREADS: &str = "RETURN array::len(SELECT VALUE id FROM role_mailbox_thread);";
+    const MESSAGES: &str = "RETURN array::len(SELECT VALUE id FROM role_mailbox_message);";
+
+    let harness = ProcessLedgerSurrealHarness::open().await;
+    let storage = harness.storage();
+    let session = Uuid::now_v7();
+    seed_queue(&storage, harness.resource_scope(), session, "RUNNING").await;
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let holder = tokio::spawn({
+        let ledger = IdempotencyLedger::new(storage.clone());
+        async move {
+            ledger
+                .try_apply(operator_request_claim(session), || async move {
+                    let _ = entered_tx.send(());
+                    std::future::pending::<Result<(), String>>().await
+                })
+                .await
+        }
+    });
+    entered_rx.await.expect("the first pass holds the claim");
+
+    let runner = harness.restart_runner().await;
+    let refused = runner.run().await.expect_err("the claim is held by this start");
+    assert!(
+        matches!(refused, RestartResumeRuntimeError::Idempotency(IdempotencyLedgerError::Pending { .. })),
+        "{refused}"
+    );
+    assert_eq!((count(&storage, THREADS).await, count(&storage, MESSAGES).await), (vec![0], vec![0]));
+
+    holder.abort();
+    assert!(holder.await.expect_err("the first pass is dropped").is_cancelled());
+    let report = runner.run().await.expect("the next pass takes the claim");
+    assert_eq!(report.operator_decision_requests.len(), 1);
+    assert_eq!((count(&storage, THREADS).await, count(&storage, MESSAGES).await), (vec![1], vec![1]));
+    harness.close().await;
+}
+
 /// Operator-requested repeat-safety proof for decision
 /// WP012-STARTUP-UNCONFIRMED-COMPLETION-20261126: a pass whose COMPLETED write
 /// fails stops startup with the store error after its other effects committed,
