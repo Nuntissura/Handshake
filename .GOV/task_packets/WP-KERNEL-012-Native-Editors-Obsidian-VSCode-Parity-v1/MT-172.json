@@ -43586,5 +43586,23 @@
     "correction": "39-v2 registers the scope as active in the test; production does so only through register_authorization, by the reviewer's reading. Earlier wording 'as production does' is withdrawn.",
     "open_condition": "Before session queueing is connected: a session can stay held without a request to the operator when its process row belongs to another host scope, has conflicting owner descriptors or its kill always fails. Log and report show it.",
     "limit": "The new refusals in 39-v2 are checked as errors, not by error kind."
+  },
+  "host_lead_20261223_routes_without_session": {
+    "recorded_at_utc": "2026-12-23T00:53:03.340057+00:00",
+    "refines": "host_lead_20261223_log_route_open_to_web_pages",
+    "found_by": "af19d44964f4edc04; handlers of operator_chat.rs read by the host; not run",
+    "refuted": [
+      "a caller of another account cannot start a lane under a foreign session over the launch route",
+      "a GenieX child ends with the runtime on Windows, so 37 closes no session row with a surviving child"
+    ],
+    "confirmed_by_reading": [
+      "GET /operator-chat/models reads no token and lists the active sessions of the open workspace with ids and status",
+      "GET /kernel/dcc_projection takes no credentials and returns session records",
+      "GET and PUT /operator-chat/swarm/max-concurrent check only the server's own scope, not a caller; the PUT changes a setting",
+      "launch answers differently for a known and an unknown session id before it compares the account"
+    ],
+    "origin": "34fb6f34 (2026-10-11) for the handlers, mounted in the present backend by aaadc906 (2026-10-14); dcc_projection from May 2026.",
+    "suspected": "POST /jobs may name a foreign parent session and use up its child limit; not followed to the end.",
+    "decision": "OPEN. Attribution and whether this blocks MT-172 are decided once, after the inventory of all routes without a session ordered from aae5c5a0251ecda21."
   }
 }
