@@ -49342,5 +49342,19 @@
       "a reclaim is refused while the recorded number belongs to a process that may not be queried"
     ],
     "open": "review of af19d44964f4edc04; the end of a real machine is unproven until the test with a real machine has run"
+  },
+  "host_lead_20261223_patch_88_v6_first_go": {
+    "recorded_at_utc": "2026-12-23T04:45:26.900692+00:00",
+    "refines": "host_lead_20261223_reviews_third_round",
+    "af19d44964f4edc04": "GO by reading, difference against v2",
+    "open": "review of a7712e22ec5e7484e",
+    "limits": [
+      "an interrupted load of a key-based cloud stage is stored as a failed cloud lane; a later recovery ends that stage as failed, and a new execution with a new consent is needed",
+      "each interruption uses one of three attempts; after the third expired one, local_first makes its cloud stage ready and the same request starts it; the rule is older than 88",
+      "a command-line cloud stage interrupted while generating sends its prompt again after an explicit recover or lifecycle request; new for a shutdown, a crash already behaved so"
+    ],
+    "for_patch_93": "check the consent again before that second prompt",
+    "for_the_manual": "a resumed command-line step sends its prompt again",
+    "patch_102_ordered": "the finish reason Error is treated like Cancelled, so that partial text of a failed guest is never stored as a success; author af7b957f013b5deab, after 92; the open condition on Length stays"
   }
 }
