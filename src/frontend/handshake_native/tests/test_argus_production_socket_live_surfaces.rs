@@ -1931,6 +1931,10 @@ fn mt021_production_settings_consent_concurrency_and_console_main_detached() {
         SETTINGS_SEARCH_AUTHOR_ID,
         Some(("value", serde_json::json!("cloud"))),
     );
+    // The posture text is under "Details", which stays open when Settings moves to its own window.
+    wait_for_author_id(&mut app.client, "main", "settings.cloud.consent.details", SURFACE_TIMEOUT);
+    app.client
+        .mutation_on_live_surface("argus.click", "main", "settings.cloud.consent.details", None);
     // The summary and static BYOK posture rows render before the asynchronous provider enumeration
     // returns.  The production backend probes both official CLIs while serving that enumeration, so
     // observing only the summary is not proof that the configured CLI lanes have arrived.  Wait for

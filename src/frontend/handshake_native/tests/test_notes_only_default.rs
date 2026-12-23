@@ -225,6 +225,17 @@ fn diagnostics_stays_in_settings_not_default_worksurface() {
     );
 }
 
+/// The message field and "Send" of Runtime Chat are under its "Details".
+fn open_runtime_chat_details(harness: &mut Harness<'_, HandshakeApp>) {
+    harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some("runtime-chat.details"))
+        .expect("Runtime Chat shows its Details")
+        .click_accesskit();
+    harness.run_steps(3);
+}
+
 #[test]
 fn live_default_tree_is_editors_plus_runtime_chat_and_screenshot() {
     let _guard = WGPU_SERIAL_GUARD.lock().unwrap_or_else(|p| p.into_inner());
@@ -233,6 +244,7 @@ fn live_default_tree_is_editors_plus_runtime_chat_and_screenshot() {
         .wgpu()
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run_steps(4);
+    open_runtime_chat_details(&mut harness);
 
     let ids = live_author_ids(&harness);
     for expected in [

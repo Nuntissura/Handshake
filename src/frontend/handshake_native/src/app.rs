@@ -3951,6 +3951,73 @@ struct MemoryProposalReviewTarget {
     proposal_id: String,
     workspace_generation: u64,
     lifecycle: crate::fems::memory_proposal::ActionableProposalLifecycle,
+    /// The proposed text. Without it the window offers no approval outside "Details".
+    content: Option<String>,
+}
+
+/// What is now true about a memory proposal, without ids. `value` is the machine text of the same status.
+fn memory_proposal_plain_text<'a>(value: &str, note: &'a str) -> &'a str {
+    let field = |name: &str| value.split(';').find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
+    match field("state").unwrap_or_default() {
+        "submitting" => "Your text is being sent for review.",
+        "completed" => "Your text was sent for review. Nothing is stored in memory yet.",
+        "partial" => "Your text was sent for review. Its entry in the Flight Recorder is not confirmed.",
+        "failed" => "It is not confirmed that your text was sent for review. Look under Details.",
+        "review_pending" => "This text waits for your decision.",
+        "commit_pending" => "This text was approved, but it is not stored yet.",
+        "reviewing" => "Your decision is being sent.",
+        "review_blocked" => "Your decision could not be sent. Try again.",
+        "committed" => "The text is now stored in memory.",
+        "reviewed" => "The text was rejected. Nothing was stored in memory.",
+        "review_failed" if field("terminal") == Some("true") => {
+            "This proposal cannot be decided here any more. Handshake loads the open proposals again."
+        }
+        "review_failed" => "Your decision was not confirmed. You can choose again.",
+        "review_refresh_failed" => "The proposals that wait for you could not be loaded.",
+        "terminal" if field("outcome") == Some("committed_replay") => "This text is already stored in memory.",
+        "terminal" => "This text was rejected before. Nothing was stored in memory.",
+        "blocked" if field("outcome") == Some("emitter_workspace_mismatch") => {
+            "The workspace changed. Nothing was sent."
+        }
+        _ => note,
+    }
+}
+
+/// The two controls of a memory review. Returns the decision that was chosen in this frame.
+fn memory_proposal_review_buttons(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    approved_recovery: bool,
+) -> Option<crate::fems::memory_proposal::ProposalReviewDecision> {
+    use crate::fems::memory_proposal::{
+        ProposalReviewDecision, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID,
+    };
+    let approve = if approved_recovery { "Complete commit" } else { "Approve" };
+    let mut decision = None;
+    ui.horizontal(|ui| {
+        for (label, author_id, enabled, choice) in [
+            (approve, FEMS_REVIEW_APPROVE_AUTHOR_ID, enabled, ProposalReviewDecision::Approved),
+            ("Reject", FEMS_REVIEW_REJECT_AUTHOR_ID, enabled && !approved_recovery, ProposalReviewDecision::Rejected),
+        ] {
+            let button = ui.add_enabled(enabled, egui::Button::new(label));
+            crate::accessibility::emit_interactive_node(ui.ctx(), button.id, author_id);
+            ui.ctx().accesskit_node_builder(button.id, |node| {
+                if enabled {
+                    node.clear_disabled();
+                } else {
+                    node.set_disabled();
+                }
+            });
+            let accesskit = enabled
+                && ui.input(|input| {
+                    input.accesskit_action_requests(button.id, egui::accesskit::Action::Click).next().is_some()
+                });
+            if button.clicked() || accesskit {
+                decision = Some(choice);
+            }
+        }
+    });
+    decision
 }
 
 struct AuthoritativeProposalSource {
@@ -6540,6 +6607,8 @@ pub struct HandshakeApp {
     memory_proposal_submit_pending: bool,
     /// Durable proposal currently awaiting an operator decision in the native status surface.
     memory_proposal_review_target: Option<MemoryProposalReviewTarget>,
+    /// The text of the submitted proposal, until its answer comes. The answer carries only the id.
+    memory_proposal_submitted_text: Option<String>,
     /// Off-frame review delivery queue. Results are accepted only for the exact workspace generation,
     /// proposal, decision, and operation identity that dispatched them.
     memory_proposal_review_cell: MemoryProposalReviewCell,
@@ -8623,6 +8692,7 @@ impl HandshakeApp {
             memory_proposal_submit_cell: Arc::new(Mutex::new(VecDeque::new())),
             memory_proposal_submit_pending: false,
             memory_proposal_review_target: None,
+            memory_proposal_submitted_text: None,
             memory_proposal_review_cell: Arc::new(Mutex::new(VecDeque::new())),
             memory_proposal_review_operation: None,
             memory_proposal_review_list_cell: Arc::new(Mutex::new(VecDeque::new())),
@@ -13691,6 +13761,7 @@ impl HandshakeApp {
             memory_proposal_submit_cell: Arc::new(Mutex::new(VecDeque::new())),
             memory_proposal_submit_pending: false,
             memory_proposal_review_target: None,
+            memory_proposal_submitted_text: None,
             memory_proposal_review_cell: Arc::new(Mutex::new(VecDeque::new())),
             memory_proposal_review_operation: None,
             memory_proposal_review_list_cell: Arc::new(Mutex::new(VecDeque::new())),
@@ -16444,6 +16515,7 @@ impl HandshakeApp {
         self.memory_proposal_status = None;
         self.memory_proposal_status_value = None;
         self.memory_proposal_submit_pending = false;
+        self.memory_proposal_submitted_text = None;
         self.memory_proposal_review_target = None;
         self.memory_proposal_review_operation = None;
         self.memory_proposal_review_refresh = None;
@@ -25209,6 +25281,14 @@ impl HandshakeApp {
                     if let Some(value) = crate::mcp::accesskit_string_set_value(ui, wrapper.id) {
                         dialog.wrapper = value;
                     }
+                    if dialog.provider == backend_client::ModelSessionProvider::Cloud {
+                        ui.add_space(6.0);
+                        let note = ui.label(
+                            "A cloud model started here will stop, because this window cannot ask for your permission.",
+                        );
+                        crate::accessibility::emit_interactive_node(
+                            ui.ctx(), note.id, "model-session-launch.cloud-note");
+                    }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         let launch_response = ui.add_enabled(
@@ -25240,7 +25320,8 @@ impl HandshakeApp {
                         }
                     });
                     ui.add_space(6.0);
-                    let status_response = ui.add(egui::Label::new(status.clone()).wrap());
+                    let status_response =
+                        ui.add(egui::Label::new(Self::plain_model_session_status(&status)).wrap());
                     Self::name_launch_node(
                         ui.ctx(),
                         status_response.id,
@@ -25249,6 +25330,9 @@ impl HandshakeApp {
                         status.clone(),
                         false,
                     );
+                    crate::waiting_items::details_fold(ui, "model-session-launch.details", |ui| {
+                        ui.label(&status);
+                    });
                 });
             });
 
@@ -26477,6 +26561,7 @@ impl HandshakeApp {
                                 proposal_id: row.proposal_id.clone(),
                                 workspace_generation,
                                 lifecycle: row.status,
+                                content: row.content.clone(),
                             });
                             self.memory_proposal_status = Some(format!(
                                 "Recovered {} proposal {} from the canonical workspace action queue (created {}).",
@@ -26664,6 +26749,7 @@ impl HandshakeApp {
                 continue;
             }
             self.memory_proposal_submit_pending = false;
+            let submitted_text = self.memory_proposal_submitted_text.take();
             let replayed_lifecycle = result.as_ref().ok().map(|outcome| {
                 (
                     outcome.ack().proposal_id.clone(),
@@ -26686,6 +26772,7 @@ impl HandshakeApp {
                     proposal_id: outcome.ack().proposal_id.clone(),
                     workspace_generation: operation.workspace_generation,
                     lifecycle,
+                    content: submitted_text,
                 })
             });
             let mut reconcile_after_uncertain_submit = false;
@@ -26834,7 +26921,6 @@ impl HandshakeApp {
             // from the last confirm) in a small non-foreground window with an OK dismiss. Clicking OK
             // clears the note; otherwise it persists so the operator/agent always sees the dispatch result.
             if let Some(note) = self.memory_proposal_status.clone() {
-                let palette = self.current_theme.palette();
                 let status_value = self
                     .memory_proposal_status_value
                     .clone()
@@ -26849,7 +26935,9 @@ impl HandshakeApp {
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0))
                     .show(ctx, |ui| {
-                        let response = ui.colored_label(palette.text_subtle, &note);
+                        ui.set_max_width(480.0);
+                        let plain = memory_proposal_plain_text(&status_value, &note);
+                        let response = ui.label(plain);
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_role(egui::accesskit::Role::Status);
                             node.set_author_id(
@@ -26859,12 +26947,8 @@ impl HandshakeApp {
                             node.set_label("Propose to Memory outcome".to_owned());
                             node.set_value(status_value.clone());
                         });
-                        if self.memory_proposal_review_target.is_some()
-                            || status_value.starts_with("state=review")
-                        {
-                            ui.separator();
-                            let status = ui.label("FEMS proposal review state");
-                            ui.ctx().accesskit_node_builder(status.id, |node| {
+                        let mark_review_status = |ui: &egui::Ui, id: egui::Id| {
+                            ui.ctx().accesskit_node_builder(id, |node| {
                                 node.set_role(egui::accesskit::Role::Status);
                                 node.set_author_id(
                                     crate::fems::memory_proposal::FEMS_REVIEW_STATUS_AUTHOR_ID
@@ -26873,88 +26957,52 @@ impl HandshakeApp {
                                 node.set_label("FEMS proposal review status".to_owned());
                                 node.set_value(status_value.clone());
                             });
-                        }
-                        if let Some(target) = &self.memory_proposal_review_target {
-                            let proposal_id = &target.proposal_id;
-                            let approved_recovery = target.lifecycle
-                                == crate::fems::memory_proposal::ActionableProposalLifecycle::Approved;
-                            let review_status = if self.memory_proposal_review_operation.is_some() {
-                                if approved_recovery {
-                                    format!("Committing approved proposal {proposal_id}")
-                                } else {
-                                    format!("Reviewing proposal {proposal_id}")
-                                }
-                            } else if approved_recovery {
-                                format!("Proposal {proposal_id} is approved and awaiting explicit commit")
+                        };
+                        let review_state = status_value.starts_with("state=review");
+                        let target = self.memory_proposal_review_target.as_ref();
+                        let approved_recovery = target.is_some_and(|target| {
+                            target.lifecycle
+                                == crate::fems::memory_proposal::ActionableProposalLifecycle::Approved
+                        });
+                        let enabled = self.memory_proposal_review_operation.is_none();
+                        let content = target.and_then(|target| target.content.as_deref());
+                        if target.is_some() {
+                            ui.separator();
+                            if let Some(content) = content {
+                                let question = ui.strong("Store this text in memory?");
+                                mark_review_status(ui, question.id);
+                                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                                    let text = ui.label(content);
+                                    crate::accessibility::emit_interactive_node(ui.ctx(), text.id, "fems-review.text");
+                                });
+                                requested_review = memory_proposal_review_buttons(ui, enabled, approved_recovery);
                             } else {
-                                format!("Proposal {proposal_id} is pending operator review")
-                            };
-                            ui.label(review_status);
-                            ui.horizontal(|ui| {
-                                let enabled = self.memory_proposal_review_operation.is_none();
-                                let approve = ui.add_enabled(
-                                    enabled,
-                                    egui::Button::new(if approved_recovery {
-                                        "Complete commit"
-                                    } else {
-                                        "Approve"
-                                    }),
+                                let missing = ui.label(
+                                    "The proposed text could not be loaded, so it cannot be approved here.",
                                 );
-                                crate::accessibility::emit_interactive_node(
-                                    ui.ctx(),
-                                    approve.id,
-                                    crate::fems::memory_proposal::FEMS_REVIEW_APPROVE_AUTHOR_ID,
-                                );
-                                ui.ctx().accesskit_node_builder(approve.id, |node| {
-                                    if enabled {
-                                        node.clear_disabled();
-                                    } else {
-                                        node.set_disabled();
-                                    }
-                                });
-                                let approve_accesskit = enabled
-                                    && ui.input(|input| {
-                                        input
-                                            .accesskit_action_requests(
-                                                approve.id,
-                                                egui::accesskit::Action::Click,
-                                            )
-                                            .next()
-                                            .is_some()
+                                mark_review_status(ui, missing.id);
+                            }
+                        }
+                        if target.is_some() || review_state || plain != note {
+                            crate::waiting_items::details_fold(ui, "fems-review.details", |ui| {
+                                ui.label(&note);
+                                if let Some(target) = target {
+                                    let proposal_id = &target.proposal_id;
+                                    ui.label(match (enabled, approved_recovery) {
+                                        (false, true) => format!("Committing approved proposal {proposal_id}"),
+                                        (false, false) => format!("Reviewing proposal {proposal_id}"),
+                                        (true, true) => {
+                                            format!("Proposal {proposal_id} is approved and awaiting explicit commit")
+                                        }
+                                        (true, false) => format!("Proposal {proposal_id} is pending operator review"),
                                     });
-                                if approve.clicked() || approve_accesskit {
-                                    requested_review = Some(
-                                        crate::fems::memory_proposal::ProposalReviewDecision::Approved,
-                                    );
-                                }
-                                let reject_enabled = enabled && !approved_recovery;
-                                let reject = ui.add_enabled(reject_enabled, egui::Button::new("Reject"));
-                                crate::accessibility::emit_interactive_node(
-                                    ui.ctx(),
-                                    reject.id,
-                                    crate::fems::memory_proposal::FEMS_REVIEW_REJECT_AUTHOR_ID,
-                                );
-                                ui.ctx().accesskit_node_builder(reject.id, |node| {
-                                    if reject_enabled {
-                                        node.clear_disabled();
-                                    } else {
-                                        node.set_disabled();
+                                    if content.is_none() {
+                                        requested_review =
+                                            memory_proposal_review_buttons(ui, enabled, approved_recovery);
                                     }
-                                });
-                                let reject_accesskit = reject_enabled
-                                    && ui.input(|input| {
-                                        input
-                                            .accesskit_action_requests(
-                                                reject.id,
-                                                egui::accesskit::Action::Click,
-                                            )
-                                            .next()
-                                            .is_some()
-                                    });
-                                if reject.clicked() || reject_accesskit {
-                                    requested_review = Some(
-                                        crate::fems::memory_proposal::ProposalReviewDecision::Rejected,
-                                    );
+                                } else if review_state {
+                                    let status = ui.label("FEMS proposal review state");
+                                    mark_review_status(ui, status.id);
                                 }
                             });
                         }
@@ -27077,6 +27125,7 @@ impl HandshakeApp {
                             operation.operation_id
                         ));
                         self.memory_proposal_submit_pending = true;
+                        self.memory_proposal_submitted_text = Some(proposal.content.clone());
                         let operation_handle = crate::diagnostics::register_backend_operation();
                         runtime.spawn(async move {
                             let result = crate::fems::memory_proposal::submit_proposal_and_emit(
@@ -38286,8 +38335,15 @@ impl HandshakeApp {
         let Some(text) = self.terminal_launch_status.as_deref() else {
             return;
         };
+        let shown = if text.contains("EndpointMissing") {
+            "Terminal: Not available in this version."
+        } else {
+            text
+        };
         let color = self.current_theme.palette().text_subtle;
-        let response = ui.add(egui::Label::new(egui::RichText::new(text).color(color)));
+        let response = ui
+            .add(egui::Label::new(egui::RichText::new(shown).color(color)))
+            .on_hover_text(text);
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Status);
             node.set_author_id(TERMINAL_LAUNCH_STATUS_AUTHOR_ID.to_owned());
@@ -38316,26 +38372,34 @@ impl HandshakeApp {
         });
     }
 
+    /// What is now true about the launch, in plain words. A text without a plain form comes back unchanged.
+    fn plain_model_session_status(text: &str) -> String {
+        let job_state = text
+            .strip_prefix("Model session: /jobs job ")
+            .and_then(|rest| rest.split_once("status="))
+            .map(|(_, value)| value.split(';').next().unwrap_or("unknown"));
+        let plain = match job_state {
+            Some("queued") => "The job was created and is waiting to start.",
+            Some(state) => return format!("The job was created. Its state is {state}."),
+            None if text == MODEL_SESSION_READY_STATUS => "Ready to launch.",
+            None if text == MODEL_SESSION_CHOOSE_STATUS => "Choose a folder, a model and a wrapper.",
+            None if text.contains("POST /jobs pending") || text.contains("POST /jobs already pending") =>
+                "The job is being created.",
+            None if text.contains("POST /jobs failed") =>
+                "It is not confirmed that the job was created. Look at Jobs before you launch again.",
+            None if text.contains("POST /jobs not issued") => "The job was not created. Nothing was started.",
+            None if text.contains("WorkspaceRootBound") => "The workspace folder is set. You can launch now.",
+            None if text.contains("recovery=FILE > Open Workspace") =>
+                "Choose the workspace folder first: FILE > Open Workspace…",
+            None => text,
+        };
+        plain.to_owned()
+    }
+
     fn compact_model_session_status(text: &str) -> String {
-        if text == MODEL_SESSION_READY_STATUS {
-            return "Model session: ready".to_owned();
-        }
-        if text == MODEL_SESSION_CHOOSE_STATUS {
-            return "Model session: choose fields".to_owned();
-        }
-        if text.contains("POST /jobs pending") {
-            return "Model session: /jobs pending".to_owned();
-        }
-        if text.contains("POST /jobs failed") {
-            return "Model session: /jobs failed; see status".to_owned();
-        }
-        if let Some(rest) = text.strip_prefix("Model session: /jobs job ") {
-            let job_id = rest.split_whitespace().next().unwrap_or("created");
-            let status = rest
-                .split_once("status=")
-                .map(|(_, value)| value.split(';').next().unwrap_or("unknown"))
-                .unwrap_or("unknown");
-            return format!("Model session: /jobs {job_id} {status}; needs runtime proof");
+        let plain = Self::plain_model_session_status(text);
+        if plain != text {
+            return format!("Model session: {plain}");
         }
         if text.len() <= 72 {
             return text.to_owned();
@@ -38645,24 +38709,48 @@ impl HandshakeApp {
     }
 
     /// What the import of crash reports told about earlier runs, after the login. Closing only hides it.
-    fn show_crash_notices(&self, ctx: &egui::Context) {
+    fn show_crash_notices(&mut self, ctx: &egui::Context) {
         let notices = crate::internal_diagnostics::crash_notices();
         if notices.is_empty() {
             return;
         }
+        // Settings are drawn only behind an open workspace.
+        let settings_reachable = self.local_account.context.as_ref().is_some_and(|account| account.is_active())
+            && (!self.workspace_activation.required() || self.workspace_activation_is_admitted());
+        let mut show_record = false;
         egui::TopBottomPanel::top("handshake_crash_notices").show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(80.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
                 for notice in &notices {
-                    ui.label(egui::RichText::new(notice).color(ui.visuals().warn_fg_color));
+                    let line = format!("{}.", crate::internal_diagnostics::plain_crash_notice(notice));
+                    ui.label(egui::RichText::new(line).color(ui.visuals().warn_fg_color));
                 }
+                ui.label("Nothing is asked of you.");
+                crate::waiting_items::details_fold(ui, "crash-notices.details", |ui| {
+                    for notice in &notices {
+                        ui.label(notice);
+                    }
+                });
             });
-            let close = ui.button("Close");
-            crate::accessibility::emit_interactive_node(ctx, close.id, "crash-notices.close");
-            if !self.capturing_snapshot && close.clicked() {
-                crate::internal_diagnostics::close_crash_notices();
-                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.close");
-            }
+            ui.horizontal_wrapped(|ui| {
+                let close = ui.button("Close");
+                crate::accessibility::emit_interactive_node(ctx, close.id, "crash-notices.close");
+                if !self.capturing_snapshot && close.clicked() {
+                    crate::internal_diagnostics::close_crash_notices();
+                    crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.close");
+                }
+                let record = ui
+                    .add_enabled(settings_reachable, egui::Button::new("Show record"))
+                    .on_disabled_hover_text("Open a workspace first.");
+                crate::accessibility::emit_interactive_node(ctx, record.id, "crash-notices.show-record");
+                show_record = !self.capturing_snapshot && record.clicked();
+            });
         });
+        if show_record {
+            self.open_settings();
+            self.engine_profiles.begin_open(self.settings_open_count);
+            self.engine_profiles.show_section("diagnostics");
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.show-record");
+        }
     }
 
     pub fn ui(&mut self, ctx: &egui::Context) {
@@ -39602,6 +39690,15 @@ impl HandshakeApp {
         // same open paths the bookmark rail + Loom Search pane use. Drained AFTER the pane host so the
         // click registered this frame opens this frame.
         self.drain_find_in_files_open_requests();
+
+        // The Runtime Chat pane was drawn above; its button leads to the chat that is connected.
+        let open_operator_chat =
+            self.runtime_chat_panel.lock().is_ok_and(|mut panel| panel.take_open_operator_chat());
+        if open_operator_chat && self.open_content_on_active_pane(PaneType::OperatorChatLaunch, None) {
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                ctx, crate::runtime_chat::RUNTIME_CHAT_OPEN_OPERATOR_CHAT_AUTHOR_ID,
+            );
+        }
 
         // ── WP-KERNEL-012 MT-079: drain the mounted editors' command + event channels ────────────────
         // Drained AFTER the pane host so a Save/Undo/Redo/OpenCommandPalette keypress or a wikilink/
@@ -41871,6 +41968,7 @@ mod mt035_popout_undo_tests {
             proposal_id: "proposal-current".to_owned(),
             workspace_generation: 2,
             lifecycle: crate::fems::memory_proposal::ActionableProposalLifecycle::PendingReview,
+            content: None,
         });
         app.memory_proposal_review_cell.lock().unwrap().push_back((
             review_operation("stale", "proposal-stale", 1),
@@ -42307,6 +42405,7 @@ mod mt035_popout_undo_tests {
                         status: crate::fems::memory_proposal::ActionableProposalLifecycle::Approved,
                         review_gated: true,
                         created_at: "2026-07-17T00:00:00Z".to_owned(),
+                        content: None,
                     },
                 ]),
             ));
@@ -42340,6 +42439,7 @@ mod mt035_popout_undo_tests {
             proposal_id: operation.proposal_id.clone(),
             workspace_generation: operation.workspace_generation,
             lifecycle: crate::fems::memory_proposal::ActionableProposalLifecycle::PendingReview,
+            content: None,
         });
         app.memory_proposal_review_cell.lock().unwrap().push_back((
             operation,
@@ -42377,6 +42477,7 @@ mod mt035_popout_undo_tests {
             proposal_id: operation.proposal_id.clone(),
             workspace_generation: operation.workspace_generation,
             lifecycle: crate::fems::memory_proposal::ActionableProposalLifecycle::Approved,
+            content: None,
         });
         app.memory_proposal_review_cell.lock().unwrap().push_back((
             operation,

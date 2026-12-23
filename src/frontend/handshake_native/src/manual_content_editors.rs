@@ -507,8 +507,9 @@ paste (Ctrl+V, menu.edit.paste, or command-palette.option.hs-editor-menu-edit-pa
 clipboard + command/event bus carries the in-session payload. \
 Jump from a knowledge backlink to its target: click a wikilink chip or an outgoing.resolved.* row. Open \
 the command palette (Ctrl+Shift+P, command-palette.dialog) and run a command by typing into \
-command-palette.search. Use Runtime Chat: read runtime-chat-status for the current EndpointMissing \
-blocker, type into runtime-chat-input, then click runtime-chat-send; no assistant turn is generated \
+command-palette.search. To chat, use Operator Chat. Runtime Chat is not connected in this version: read \
+runtime-chat-status for the current EndpointMissing blocker, open runtime-chat.details, type into \
+runtime-chat-input, then click runtime-chat-send; no assistant turn is generated \
 until a real native HTTP chat route exists."
         .to_owned()
 }
@@ -1000,12 +1001,38 @@ Cancel control shown while a request is active. Cancelling aborts the exact acti
 changes runtime-chat-status to Cancelled, ignores any late completion from that generation, and leaves the \
 input ready for a new send. Runtime Chat is honest in this build: no native HTTP assistant-chat endpoint \
 exists, so a send probes the planned route and returns EndpointMissing instead of fabricating an assistant \
-reply. Keep the main screen quiet and work-focused; advanced diagnostics stay behind Settings -> Diagnostics. \
+reply. The pane says that this chat is not connected and offers Open Operator Chat \
+(runtime-chat-open-operator-chat); the message field, Send, Cancel and the technical state are under \
+\"Details\" (runtime-chat.details), which is closed at first. Keep the main screen quiet and work-focused; advanced diagnostics stay behind Settings -> Diagnostics. \
 To restore the default pane arrangement and tabs, choose VIEW > Reset Layout or the Layout: Reset command. \
 Save your work before you select Reset layout in the confirmation dialog. Before confirmation, Cancel, Escape, or a click outside \
 the dialog keeps the layout. A workspace or account change cancels the request. Detached panes close through \
 their normal lifecycle before the reset applies. Models inspect layout.reset.dialog, then use \
-layout.reset.cancel or layout.reset.confirm and inspect the resulting panes again."
+layout.reset.cancel or layout.reset.confirm and inspect the resulting panes again. A pane that says 'This \
+page has no content in this version yet.' has no function behind it.\n\n\
+When something waits for you, a line at the top of the window says how many things (waiting-items.count) and \
+shows one row for each. It appears only with an open workspace, and Handshake looks again every 30 seconds. \
+A job that was interrupted has \"Start again\" (waiting-items.job.<job id>.start-again); what it had already \
+done may be done a second time. Work that waits in Operator Chat has \"Look at the work\" \
+(waiting-items.work.<execution id>.<stage id>.open), which opens it there. \"Show all in the tab Jobs\" \
+(waiting-items.show-jobs) opens the tab Jobs. It shows the same rows, or \"Nothing waits for you.\", and below \
+them \"Stopped, cannot go on here\": jobs that cannot be continued from this window, each with the reason. \
+After \"Start again\" the row says the state of the job that was read; \"Close\" removes the row. Ids and codes \
+are under \"Details\" of each row.\n\n\
+Operator Chat shows at the top the work that waits for an answer, one card at a time (operator-chat.waiting; \
+operator-chat.waiting.next goes to the next one). A card shows which model made the work, what was asked and \
+the work itself. If only the beginning is shown, \"Show the whole text\" (operator-chat.waiting.whole) loads \
+the rest; long texts are shown in parts. \"Approve\" (operator-chat.waiting.approve) appears only when the \
+whole text is loaded. \"Refuse and end this run\" (operator-chat.waiting.refuse) asks once more before it ends \
+the run; copy the text first if you need it, because it can no longer be read here afterwards. Work that \
+waits for the separate validator cannot be approved by you: write what is to be checked, one point in each \
+line (operator-chat.waiting.criteria), and choose \"Start the review\" (operator-chat.waiting.review). Work \
+under \"Stopped, cannot go on here\" (operator-chat.waiting.stopped) can only be read, copied and ended; ask \
+again to get new work. After each answer one sentence says what is true now (operator-chat.waiting.told). If \
+it is not known whether an answer arrived, \"Send again\" (operator-chat.waiting.send-again) sends exactly the \
+same one. \"Earlier chats and runs\" (operator-chat.earlier) lists work from before this sign-in; \"Read\" shows \
+the stored text of a chat. The routing request in JSON and its actions are under \"Details\" \
+(operator-chat.details)."
         .to_owned()
 }
 
@@ -1048,7 +1075,8 @@ typed native reach is EndpointMissing / IPC-only, with Tauri IPC kernel_terminal
 existing working reach in the legacy app path. The command palette exposes the same runnable Terminal: Open \
 in Workspace Folder row as terminal.open-workspace and lands in the same terminal-launch-status blocker. A \
 model should click menu.run.terminal or run terminal.open-workspace, then read terminal-launch-status. Do not \
-claim a terminal opened, do not expect fake terminal output, and do not synthesize a cwd. The correct future \
+claim a terminal opened (the visible text is 'Terminal: Not available in this version.'; the full text is the \
+label of terminal-launch-status and shows on hover), do not expect fake terminal output, and do not synthesize a cwd. The correct future \
 behavior is Terminal: Open in Workspace Folder issuing a real spawn in the repo folder through a native HTTP \
 route or bridge, using the configured platform wrapper such as pwsh/cmd on Windows."
         .to_owned()
@@ -1090,7 +1118,11 @@ runtime proof. A model must not claim 'model running' state unless a managed bac
 Inference Lab remains available at menu.run.inference-lab \
 for broader model inspection, but it is not the MT-101 launch path. Settings -> Model Session exposes \
 settings.model-session.open-launch, which closes Settings and opens this same one-shot dialog; the initial \
-provider and wrapper shown there are launch-dialog seeds, not persistent hidden model defaults."
+provider and wrapper shown there are launch-dialog seeds, not persistent hidden model defaults. The visible \
+line under the buttons says in plain words what is true now, for example 'The job was created and is waiting \
+to start.'; the technical text is under \"Details\" (model-session-launch.details) and is the label of \
+model-session-launch.inline-status. A cloud model started from this window will stop, because the window cannot \
+ask for permission; model-session-launch.cloud-note says so before the start."
         .to_owned()
 }
 
@@ -1101,11 +1133,17 @@ with settings.search and expand settings.section.diagnostics. The Diagnostics pa
 diagnostics_panel AccessKit region with child groups diagnostics_heartbeat, diagnostics_frame, \
 diagnostics_resource, diagnostics_events, and diagnostics_palmistry. It is a read-only projection over \
 internal_diagnostics state: heartbeat, frame-time, resource/GPU, last-N diagnostic events, ring-writer \
-status, and Tier-3 Palmistry survivor records for freeze, crash, and child-process stall. The section \
+status, and Tier-3 Palmistry survivor records for freeze, crash, and child-process stall. The crash records \
+come first, each with its kind and time; the process, the codes, the minidump path and the recorded events are \
+under its \"Details\" (diagnostics_palmistry.details.0 for the first record). When Handshake ended unexpectedly, a \
+notice at the top of the window says so; nothing is asked. Close (crash-notices.close) removes it and Show record \
+(crash-notices.show-record) opens this section. The section \
 changes no settings and owns no durable state. If a model is debugging a UI freeze, crash, child hang, \
 backend-down condition, or slow frame, it should first open \
 Settings -> Diagnostics and read the appropriate group instead of looking for a diagnostics pane in the \
-main worksurface."
+main worksurface. Settings -> Cloud Models says first that a job which needs permission for a cloud model stops and \
+stands in the tab Jobs, and that a cloud model is chosen in Operator Chat; the state of each provider is under \"Details\" \
+(settings.cloud.consent.details)."
         .to_owned()
 }
 
@@ -2366,7 +2404,9 @@ canonical proposal-row count and committed-memory count unchanged. An exact work
 replay is one logical proposal identity: retries converge across native-process restarts, while a terminal \
 identical proposal remains the same reviewed intent rather than silently creating another row. Change the \
 selection, content, class, or source when the operator intends a distinct proposal. Once a durable \
-    proposal is pending review, activate fems-review-approve or fems-review-reject. Pending review controls \
+    proposal is pending review, activate fems-review-approve or fems-review-reject. The window shows the proposed \
+    text (fems-review.text) above these buttons; ids and receipts are under \"Details\" (fems-review.details). If the \
+    text could not be loaded, the window says so and the buttons are only under \"Details\". Pending review controls \
 cannot be dismissed; after restart or workspace rebinding the shell reloads the bounded canonical pending \
 proposal list and restores the next review target. If that queue refresh fails, activate \
 fems-review-refresh-retry; new proposal creation remains blocked until the exact workspace queue recovers. \
@@ -2936,14 +2976,14 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Chat,
             action_label: "Type a Runtime Chat message",
             mcp_tool: "set_value",
-            description: "set_value{target:'runtime-chat-input', value:'<message>'} fills the chat draft.",
+            description: "Open runtime-chat.details first; set_value{target:'runtime-chat-input', value:'<message>'} fills the chat draft.",
         },
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_SEND_AUTHOR_ID,
             surface: ManualSurface::Chat,
             action_label: "Send Runtime Chat message",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'runtime-chat-send'} is enabled after text is entered and returns EndpointMissing until the backend route exists.",
+            description: "Under runtime-chat.details. click_widget{target:'runtime-chat-send'} is enabled after text is entered and returns EndpointMissing until the backend route exists.",
         },
         AgentToolRow {
             author_id: crate::runtime_chat::RUNTIME_CHAT_CANCEL_AUTHOR_ID,

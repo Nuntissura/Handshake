@@ -146,6 +146,8 @@ impl DiagnosticsPanel {
                 );
                 ui.add_space(6.0);
 
+                self.palmistry_section(ui, view, palette);
+                ui.add_space(8.0);
                 self.heartbeat_section(ui, view, palette);
                 ui.add_space(8.0);
                 self.frame_section(ui, view, palette);
@@ -153,8 +155,6 @@ impl DiagnosticsPanel {
                 self.resource_section(ui, view, palette);
                 ui.add_space(8.0);
                 self.events_section(ui, palette);
-                ui.add_space(8.0);
-                self.palmistry_section(ui, view, palette);
             });
         });
         set_region(
@@ -357,7 +357,7 @@ impl DiagnosticsPanel {
     /// `diagnostics_palmistry`.
     fn palmistry_section(&self, ui: &mut egui::Ui, view: &DiagnosticsView, palette: &HsPalette) {
         let group = ui.scope(|ui| {
-            section_heading(ui, "Palmistry (Tier 3 — external watcher)", palette);
+            section_heading(ui, "Crash records", palette);
             // Always one sentence about the connection of the watcher, never nothing.
             let line = ui.label(
                 egui::RichText::new(crate::internal_diagnostics::watcher_line()).color(palette.text),
@@ -373,14 +373,14 @@ impl DiagnosticsPanel {
                 // value is typed (kind, codes, durations, exit code, LOCAL minidump path, timestamp) — no
                 // project content. The forwarded flag shows whether it rejoined the Flight Recorder ledger.
                 let reports = crate::diagnostics::survivor_forward::signed_reports();
-                for rec in &view.palmistry_records {
+                for (row, rec) in view.palmistry_records.iter().enumerate() {
                     let session_id = uuid::Uuid::parse_str(&rec.session_id).ok();
                     let imported = reports
                         .iter()
                         .filter(|(session, kind, _)| Some(*session) == session_id && *kind == rec.kind)
                         .map(|(_, _, imported)| *imported)
                         .reduce(|all, imported| all && imported);
-                    palmistry_record_row(ui, rec, imported, palette);
+                    palmistry_record_row(ui, row, rec, imported, palette);
                 }
             }
             // Honest status of the out-of-process visibility path so the operator knows whether the
@@ -405,12 +405,13 @@ impl DiagnosticsPanel {
     }
 }
 
-/// One Tier-3 survivor-record row (MT-093/MT-106 §10.12.5): the typed kind + typed evidence (stale
-/// duration for a freeze/child-stall, exit code + LOCAL minidump path for a crash) + whether it has been
-/// forwarded to the Flight Recorder ledger. NO free text (the record carries none). Severity colour from
-/// `palette` tokens.
+/// One Tier-3 survivor-record row (MT-093/MT-106 §10.12.5): the typed kind + its local time + whether it has
+/// been forwarded to the Flight Recorder ledger. The typed evidence (stale duration for a freeze/child-stall,
+/// exit code + LOCAL minidump path for a crash) is under "Details". NO free text (the record carries none).
+/// Severity colour from `palette` tokens.
 fn palmistry_record_row(
     ui: &mut egui::Ui,
+    row: usize,
     rec: &crate::diagnostics::PalmistrySurvivorView,
     imported: Option<bool>,
     palette: &HsPalette,
@@ -425,11 +426,24 @@ fn palmistry_record_row(
             }
             PalmistrySurvivorKind::Other => palette.text_subtle,
         };
-        ui.label(
-            egui::RichText::new(rec.kind.label())
-                .strong()
-                .color(kind_color),
-        );
+        let kind = match rec.kind {
+            PalmistrySurvivorKind::ChildStall => "A subprocess stopped responding",
+            kind => kind.label(),
+        };
+        ui.label(egui::RichText::new(kind).strong().color(kind_color));
+        ui.label(crate::internal_diagnostics::local_minute(rec.captured_at_unix_ms));
+        // The forwarded-to-ledger flag (the §6.13.7 recovery-rejoin signal).
+        // `imported` is the state of the signed report of the same event, `None` without one.
+        let (fwd_text, fwd_color) = match (rec.forwarded, imported) {
+            (true, _) => ("forwarded", palette.accent),
+            (false, Some(true)) => ("imported", palette.accent),
+            (false, Some(false)) => ("pending", palette.text_subtle),
+            (false, None) => ("cannot be checked", palette.text_subtle),
+        };
+        ui.label(egui::RichText::new(fwd_text).small().color(fwd_color));
+    });
+    crate::waiting_items::details_fold(ui, &format!("diagnostics_palmistry.details.{row}"), |ui| {
+        ui.label(format!("Process {}", rec.process_id));
         // The typed evidence specific to the kind.
         match rec.kind {
             PalmistrySurvivorKind::Freeze => {
@@ -457,6 +471,7 @@ fn palmistry_record_row(
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| "?".to_owned());
                 ui.vertical(|ui| {
+                    ui.label(rec.kind.label());
                     ui.label(
                         egui::RichText::new(format!("child {pid} session {child_session}"))
                             .monospace()
@@ -482,51 +497,42 @@ fn palmistry_record_row(
                 }
             }
         }
-        // The forwarded-to-ledger flag (the §6.13.7 recovery-rejoin signal).
-        // `imported` is the state of the signed report of the same event, `None` without one.
-        let (fwd_text, fwd_color) = match (rec.forwarded, imported) {
-            (true, _) => ("forwarded", palette.accent),
-            (false, Some(true)) => ("imported", palette.accent),
-            (false, Some(false)) => ("pending", palette.text_subtle),
-            (false, None) => ("cannot be checked", palette.text_subtle),
-        };
-        ui.label(egui::RichText::new(fwd_text).small().color(fwd_color));
+        // A crash's LOCAL minidump path (a local reference only — never the bytes).
+        if let Some(path) = &rec.minidump_path {
+            ui.label(
+                egui::RichText::new(format!("minidump: {path}"))
+                    .small()
+                    .monospace()
+                    .color(palette.text_subtle),
+            );
+        }
+        if !rec.last_events.is_empty() {
+            egui::CollapsingHeader::new(format!("Recorded events ({})", rec.last_events.len()))
+                .id_salt((
+                    "palmistry-recorded-events",
+                    rec.session_id.as_str(),
+                    rec.process_id,
+                    rec.captured_at_unix_ms,
+                    rec.event_code,
+                ))
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(180.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for event in &rec.last_events {
+                                ui.scope(|ui| event_row(ui, event, palette))
+                                    .response
+                                    .on_hover_text(format!(
+                                        "Sequence: {}\nTimestamp (ns): {}",
+                                        event.sequence_id, event.timestamp_nanos,
+                                    ));
+                            }
+                        });
+                });
+        }
     });
-    // A crash's LOCAL minidump path (a local reference only — never the bytes).
-    if let Some(path) = &rec.minidump_path {
-        ui.label(
-            egui::RichText::new(format!("minidump: {path}"))
-                .small()
-                .monospace()
-                .color(palette.text_subtle),
-        );
-    }
-    if !rec.last_events.is_empty() {
-        egui::CollapsingHeader::new(format!("Recorded events ({})", rec.last_events.len()))
-            .id_salt((
-                "palmistry-recorded-events",
-                rec.session_id.as_str(),
-                rec.process_id,
-                rec.captured_at_unix_ms,
-                rec.event_code,
-            ))
-            .default_open(false)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(180.0)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for event in &rec.last_events {
-                            ui.scope(|ui| event_row(ui, event, palette))
-                                .response
-                                .on_hover_text(format!(
-                                    "Sequence: {}\nTimestamp (ns): {}",
-                                    event.sequence_id, event.timestamp_nanos,
-                                ));
-                        }
-                    });
-            });
-    }
 }
 
 // ── Row + formatting helpers (theme tokens only) ──────────────────────────────────────────────────

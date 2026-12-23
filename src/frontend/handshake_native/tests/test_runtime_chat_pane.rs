@@ -91,6 +91,17 @@ fn chat_snapshot(harness: &Harness<'_, impl Sized>) -> UiTreeSnapshot {
     }
 }
 
+/// The message field and "Send" of Runtime Chat are under its "Details".
+fn open_runtime_chat_details(harness: &mut Harness<'_, HandshakeApp>) {
+    harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some("runtime-chat.details"))
+        .expect("Runtime Chat shows its Details")
+        .click_accesskit();
+    harness.run_steps(3);
+}
+
 fn mcp_request(method: &str, params: serde_json::Value) -> McpRequest {
     McpRequest {
         id: serde_json::json!(1),
@@ -115,6 +126,7 @@ fn mt108_argus_runtime_chat_real_server_loop() {
         .with_size(egui::vec2(1400.0, 900.0))
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run_steps(4);
+    open_runtime_chat_details(&mut harness);
 
     prove_argus_surface(
         &mut harness,
@@ -669,6 +681,7 @@ fn live_type_and_click_after_dropped_injected_runtime_uses_app_owned_worker() {
         .with_size(egui::vec2(1400.0, 900.0))
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.run_steps(4);
+    open_runtime_chat_details(&mut harness);
 
     // Precondition: Send is disabled with an empty draft.
     assert!(
@@ -828,6 +841,7 @@ fn live_default_tree_contains_runtime_chat_beside_editors_and_screenshot() {
         .wgpu()
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run_steps(4);
+    open_runtime_chat_details(&mut harness);
 
     let pane_types: HashMap<String, PaneType> = {
         let registry = harness.state().pane_registry();
@@ -1096,6 +1110,7 @@ fn mt098_mounted_chat_pane_canonical_argus_state_coverage() {
         .proof_mt_id("MT-098")
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.run_steps(4);
+    open_runtime_chat_details(&mut harness);
     let chat = harness.state().mounted_runtime_chat_panel_for_test();
 
     let run_id = format!(

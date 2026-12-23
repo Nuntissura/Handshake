@@ -518,6 +518,8 @@ pub struct ActionableProposalSummary {
     pub status: ActionableProposalLifecycle,
     pub review_gated: bool,
     pub created_at: String,
+    /// The proposed text, when the row carries it.
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -527,6 +529,8 @@ struct ProposalListSummary {
     status: String,
     review_gated: bool,
     created_at: String,
+    #[serde(default)]
+    proposal: JsonValue,
 }
 
 fn actionable_proposal_rows(
@@ -563,6 +567,7 @@ fn actionable_proposal_rows(
                 status,
                 review_gated: row.review_gated,
                 created_at: row.created_at,
+                content: row.proposal["content"].as_str().map(str::to_owned),
             });
         }
     }
@@ -2226,6 +2231,7 @@ mod tests {
             status: status.to_owned(),
             review_gated: true,
             created_at: "2026-07-17T00:00:00Z".to_owned(),
+            proposal: serde_json::json!({"content": format!("text of {proposal_id}")}),
         };
         let rows = actionable_proposal_rows(
             workspace_id,
@@ -2245,5 +2251,6 @@ mod tests {
             "interrupted approval must reach explicit commit first"
         );
         assert_eq!(rows[1].status, ActionableProposalLifecycle::PendingReview);
+        assert_eq!(rows[1].content, Some(format!("text of {}", rows[1].proposal_id)));
     }
 }

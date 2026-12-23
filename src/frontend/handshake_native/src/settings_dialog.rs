@@ -1258,9 +1258,7 @@ fn shared_section_link(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsStat
     set_author_id(ui, response.id, &author);
     if response.clicked() {
         let was_general = state.is_general_tab();
-        state.tab = EngineProfilesTab::General;
-        state.section = Some(key);
-        state.navigation_error = None;
+        state.show_section(key);
         record_settings_navigation(ui, was_general == state.is_general_tab());
         crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &author);
     }
@@ -2620,6 +2618,17 @@ fn render_cloud_consent_posture(ui: &mut egui::Ui, lanes: &[(String, String)]) {
             .small()
             .strong(),
     );
+    // An explicit label, because the detached viewport emits no plain text.
+    let first = "A job that needs your permission for a cloud model stops, and you find it in the tab Jobs. \
+        To use a cloud model, choose it in Operator Chat.";
+    let line = ui.add(egui::Label::new(first).selectable(false).wrap());
+    set_author_id_and_label(ui, line.id, "settings.cloud.consent.line", first);
+    crate::waiting_items::details_fold(ui, "settings.cloud.consent.details", |ui| {
+        render_cloud_consent_details(ui, lanes);
+    });
+}
+
+fn render_cloud_consent_details(ui: &mut egui::Ui, lanes: &[(String, String)]) {
     let summary_text = format!(
         "{CLOUD_CONSENT_NOT_WIRED_TOKEN} — no consent or export posture is available for any lane. \
          The backend exposes no consent/export-posture route yet, so Handshake shows no posture and \
@@ -3154,6 +3163,13 @@ impl EngineProfilesSettingsState {
     pub fn snapshot_projection(&self) -> Self { self.clone() }
 
     pub fn is_general_tab(&self) -> bool { self.tab == EngineProfilesTab::General }
+
+    /// Show one section of the General tab, as its link does.
+    pub fn show_section(&mut self, key: &'static str) {
+        self.tab = EngineProfilesTab::General;
+        self.section = Some(key);
+        self.navigation_error = None;
+    }
 
     pub fn navigation_failed(&mut self) {
         crate::diagnostics::gui_events::record_gui_observation(

@@ -879,14 +879,19 @@ impl OwnedPalmistryAdoption {
     }
 }
 
-/// One sentence for the user about an earlier run. `stored` is false when the backend holds another report under the
-/// same id.
-fn crash_notice(report: &RecoveredSurvivorSummary, stored: bool) -> String {
-    let time = i64::try_from(report.observed_at_unix_ms).ok()
+/// The local day and minute of a report.
+pub(crate) fn local_minute(unix_ms: u128) -> String {
+    i64::try_from(unix_ms).ok()
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map_or_else(|| "an unknown day".to_owned(), |time| {
             time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()
-        });
+        })
+}
+
+/// One sentence for the user about an earlier run. `stored` is false when the backend holds another report under the
+/// same id.
+fn crash_notice(report: &RecoveredSurvivorSummary, stored: bool) -> String {
+    let time = local_minute(report.observed_at_unix_ms.into());
     // After a freeze Handshake may have gone on and ended as usual.
     let (event, kind) = if report.kind == "gui_freeze" {
         ("did not respond", "freeze")
@@ -903,6 +908,12 @@ fn crash_notice(report: &RecoveredSurvivorSummary, stored: bool) -> String {
         _ => "no minidump",
     };
     format!("Handshake {event} on {time} ({kind}{exit}, {minidump}).")
+}
+
+/// A notice without its codes: what happened and when.
+pub(crate) fn plain_crash_notice(notice: &str) -> &str {
+    let end = notice.find(" (").or_else(|| notice.find(". "));
+    notice[..end.unwrap_or(notice.len())].trim_end_matches('.')
 }
 
 /// What the import told about earlier runs since this login began.
@@ -3153,6 +3164,10 @@ mod tests {
         assert!(notices[0].starts_with("Handshake ended unexpectedly on "), "{notices:?}");
         assert!(notices[0].ends_with(" (crash, exit 0xC0000005, minidump written)."), "{notices:?}");
         assert!(notices[1].ends_with(" This crash report does not fit the stored one."), "{notices:?}");
+        for notice in &notices {
+            let plain = plain_crash_notice(notice);
+            assert!(notice.starts_with(plain) && plain.ends_with(|end: char| end.is_ascii_digit()), "{plain}");
+        }
         provenance.invalidate();
         assert!(lock_unpoisoned(&provenance.state.crash_notices).is_empty(), "the next login does not see them");
     }

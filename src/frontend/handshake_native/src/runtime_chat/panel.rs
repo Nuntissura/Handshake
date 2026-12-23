@@ -21,6 +21,11 @@ pub const RUNTIME_CHAT_CANCEL_AUTHOR_ID: &str = "runtime-chat-cancel";
 pub fn runtime_chat_turn_role_author_id(index: usize) -> String {
     format!("runtime-chat-turn-{index}-role")
 }
+/// Stable author_id of the button that leads to the connected chat.
+pub const RUNTIME_CHAT_OPEN_OPERATOR_CHAT_AUTHOR_ID: &str = "runtime-chat-open-operator-chat";
+const RUNTIME_CHAT_NOT_CONNECTED: &str =
+    "This chat is not connected in this version. Use Operator Chat.";
+
 /// Stable author_id for one transcript body label.
 pub fn runtime_chat_turn_body_author_id(index: usize) -> String {
     format!("runtime-chat-turn-{index}-body")
@@ -273,6 +278,8 @@ pub struct RuntimeChatPanel {
     terminal_send_generation: Option<u64>,
     terminal_send_outcome: Option<String>,
     focus_owner_author_id: Option<String>,
+    /// The user asked for Operator Chat; the shell opens it in the same frame.
+    open_operator_chat: bool,
 }
 
 impl RuntimeChatPanel {
@@ -293,11 +300,16 @@ impl RuntimeChatPanel {
             terminal_send_generation: None,
             terminal_send_outcome: None,
             focus_owner_author_id: None,
+            open_operator_chat: false,
         }
     }
 
     pub fn production(palette: HsPalette, runtime: tokio::runtime::Handle) -> Self {
         Self::new(RuntimeChatClient::production(runtime), palette)
+    }
+
+    pub fn take_open_operator_chat(&mut self) -> bool {
+        std::mem::take(&mut self.open_operator_chat)
     }
 
     pub fn set_palette(&mut self, palette: HsPalette) {
@@ -521,170 +533,181 @@ impl RuntimeChatPanel {
             .show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.heading(egui::RichText::new("Runtime Chat").color(palette.text));
-                        ui.add_space(6.0_f32);
+                    ui.heading(egui::RichText::new("Runtime Chat").color(palette.text));
+                    let status = ui.label(
+                        egui::RichText::new(RUNTIME_CHAT_NOT_CONNECTED).color(palette.text),
+                    );
+                    let open = ui.button("Open Operator Chat");
+                    crate::accessibility::emit_interactive_node(
+                        ui.ctx(),
+                        open.id,
+                        RUNTIME_CHAT_OPEN_OPERATOR_CHAT_AUTHOR_ID,
+                    );
+                    if open.clicked() {
+                        self.open_operator_chat = true;
+                    }
+                    ui.add_space(8.0_f32);
+                    crate::waiting_items::details_fold(ui, "runtime-chat.details", |ui| {
                         ui.label(
                             egui::RichText::new(endpoint_state)
                                 .color(palette.error_text)
                                 .background_color(palette.error_bg),
                         );
-                    });
-                    let status =
                         ui.label(egui::RichText::new(&endpoint_status).color(palette.text_subtle));
-                    ui.add_space(8.0_f32);
-                    ui.horizontal(|ui| {
-                        let action_width = 64.0_f32;
-                        let action_area = if self.active_send.is_some() {
-                            action_width * 2.0_f32 + 16.0_f32
-                        } else {
-                            action_width + 8.0_f32
-                        };
-                        let input_width = (ui.available_width() - action_area).max(120.0_f32);
-                        let draft_ready = !self.draft.trim().is_empty();
-                        let input = egui::Frame::new()
-                            .fill(palette.bg)
-                            .stroke(egui::Stroke::new(1.0_f32, palette.border))
-                            .inner_margin(egui::Margin::symmetric(6, 3))
-                            .show(ui, |ui| {
-                                ui.add_sized(
-                                    [input_width, 20.0_f32],
-                                    egui::TextEdit::singleline(&mut self.draft)
-                                        .id_salt(RUNTIME_CHAT_INPUT_AUTHOR_ID)
-                                        .hint_text("Message")
-                                        .text_color(palette.text)
-                                        .frame(false),
-                                )
-                            })
-                            .inner;
-                        ui.ctx().accesskit_node_builder(input.id, |node| {
-                            node.set_role(accesskit::Role::TextInput);
-                            node.set_author_id(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
-                            node.set_label("Runtime Chat message".to_owned());
-                            node.set_value(self.draft.clone());
-                            node.add_action(accesskit::Action::Focus);
-                            node.add_action(accesskit::Action::SetValue);
-                        });
-                        let mut native_value = None;
-                        let mut native_focus = false;
-                        ui.input(|state| {
-                            native_focus = state
-                                .accesskit_action_requests(input.id, accesskit::Action::Click)
-                                .next()
-                                .is_some()
-                                || state
-                                    .accesskit_action_requests(input.id, accesskit::Action::Focus)
+                        ui.add_space(8.0_f32);
+                        ui.horizontal(|ui| {
+                            let action_width = 64.0_f32;
+                            let action_area = if self.active_send.is_some() {
+                                action_width * 2.0_f32 + 16.0_f32
+                            } else {
+                                action_width + 8.0_f32
+                            };
+                            let input_width = (ui.available_width() - action_area).max(120.0_f32);
+                            let draft_ready = !self.draft.trim().is_empty();
+                            let input = egui::Frame::new()
+                                .fill(palette.bg)
+                                .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                                .inner_margin(egui::Margin::symmetric(6, 3))
+                                .show(ui, |ui| {
+                                    ui.add_sized(
+                                        [input_width, 20.0_f32],
+                                        egui::TextEdit::singleline(&mut self.draft)
+                                            .id_salt(RUNTIME_CHAT_INPUT_AUTHOR_ID)
+                                            .hint_text("Message")
+                                            .text_color(palette.text)
+                                            .frame(false),
+                                    )
+                                })
+                                .inner;
+                            ui.ctx().accesskit_node_builder(input.id, |node| {
+                                node.set_role(accesskit::Role::TextInput);
+                                node.set_author_id(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
+                                node.set_label("Runtime Chat message".to_owned());
+                                node.set_value(self.draft.clone());
+                                node.add_action(accesskit::Action::Focus);
+                                node.add_action(accesskit::Action::SetValue);
+                            });
+                            let mut native_value = None;
+                            let mut native_focus = false;
+                            ui.input(|state| {
+                                native_focus = state
+                                    .accesskit_action_requests(input.id, accesskit::Action::Click)
                                     .next()
-                                    .is_some();
-                            for request in state
-                                .accesskit_action_requests(input.id, accesskit::Action::SetValue)
-                            {
-                                if let Some(accesskit::ActionData::Value(value)) = &request.data {
-                                    native_value = Some(value.to_string());
+                                    .is_some()
+                                    || state
+                                        .accesskit_action_requests(input.id, accesskit::Action::Focus)
+                                        .next()
+                                        .is_some();
+                                for request in state
+                                    .accesskit_action_requests(input.id, accesskit::Action::SetValue)
+                                {
+                                    if let Some(accesskit::ActionData::Value(value)) = &request.data {
+                                        native_value = Some(value.to_string());
+                                    }
+                                }
+                            });
+                            if native_focus {
+                                input.request_focus();
+                                self.focus_owner_author_id =
+                                    Some(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
+                                ui.ctx().request_repaint();
+                            }
+                            if input.has_focus() {
+                                self.focus_owner_author_id =
+                                    Some(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
+                            }
+                            if let Some(value) = native_value {
+                                self.draft = value;
+                                ui.ctx().request_repaint();
+                            }
+                            let send = ui.add_enabled(
+                                draft_ready && self.active_send.is_none(),
+                                egui::Button::new(egui::RichText::new("Send").color(palette.text))
+                                    .fill(if draft_ready && self.active_send.is_none() {
+                                        palette.accent_soft
+                                    } else {
+                                        palette.surface
+                                    })
+                                    .min_size(egui::vec2(action_width, 28.0_f32)),
+                            );
+                            ui.ctx().accesskit_node_builder(send.id, |node| {
+                                node.set_author_id(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
+                                node.set_label("Send Runtime Chat message".to_owned());
+                            });
+                            if send.clicked() && draft_ready && self.active_send.is_none() {
+                                self.focus_owner_author_id =
+                                    Some(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
+                                let _ = self.send_current_message(Some(ui.ctx().clone()));
+                            }
+                            if self.active_send.is_some() {
+                                let cancel = ui.add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Cancel").color(palette.text),
+                                    )
+                                    .fill(palette.surface)
+                                    .min_size(egui::vec2(action_width, 28.0)),
+                                );
+                                ui.ctx().accesskit_node_builder(cancel.id, |node| {
+                                    node.set_author_id(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
+                                    node.set_label("Cancel active Runtime Chat request".to_owned());
+                                });
+                                if cancel.clicked() {
+                                    self.focus_owner_author_id =
+                                        Some(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
+                                    self.last_cancelled_generation = self.cancel_active_send();
+                                    self.terminal_send_generation = self.last_cancelled_generation;
+                                    self.terminal_send_outcome = self
+                                        .last_cancelled_generation
+                                        .map(|_| "cancelled".to_owned());
+                                    self.last_error = None;
+                                    ui.ctx().request_repaint();
                                 }
                             }
                         });
-                        if native_focus {
-                            input.request_focus();
-                            self.focus_owner_author_id =
-                                Some(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
-                            ui.ctx().request_repaint();
-                        }
-                        if input.has_focus() {
-                            self.focus_owner_author_id =
-                                Some(RUNTIME_CHAT_INPUT_AUTHOR_ID.to_owned());
-                        }
-                        if let Some(value) = native_value {
-                            self.draft = value;
-                            ui.ctx().request_repaint();
-                        }
-                        let send = ui.add_enabled(
-                            draft_ready && self.active_send.is_none(),
-                            egui::Button::new(egui::RichText::new("Send").color(palette.text))
-                                .fill(if draft_ready && self.active_send.is_none() {
-                                    palette.accent_soft
-                                } else {
-                                    palette.surface
-                                })
-                                .min_size(egui::vec2(action_width, 28.0_f32)),
-                        );
-                        ui.ctx().accesskit_node_builder(send.id, |node| {
-                            node.set_author_id(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
-                            node.set_label("Send Runtime Chat message".to_owned());
-                        });
-                        if send.clicked() && draft_ready && self.active_send.is_none() {
-                            self.focus_owner_author_id =
-                                Some(RUNTIME_CHAT_SEND_AUTHOR_ID.to_owned());
-                            let _ = self.send_current_message(Some(ui.ctx().clone()));
-                        }
-                        if self.active_send.is_some() {
-                            let cancel = ui.add(
-                                egui::Button::new(
-                                    egui::RichText::new("Cancel").color(palette.text),
-                                )
-                                .fill(palette.surface)
-                                .min_size(egui::vec2(action_width, 28.0)),
-                            );
-                            ui.ctx().accesskit_node_builder(cancel.id, |node| {
-                                node.set_author_id(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
-                                node.set_label("Cancel active Runtime Chat request".to_owned());
+                        ui.add_space(8.0);
+
+                        for (index, turn) in self.turns.iter().enumerate() {
+                            let label = match turn.role {
+                                ChatRole::User => "You",
+                                ChatRole::Assistant => "Assistant",
+                                ChatRole::System => "System",
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                let role = ui.label(
+                                    egui::RichText::new(format!("{label}:"))
+                                        .strong()
+                                        .color(palette.text),
+                                );
+                                ui.ctx().accesskit_node_builder(role.id, |node| {
+                                    node.set_author_id(runtime_chat_turn_role_author_id(index));
+                                    node.set_label(format!("{label}:"));
+                                });
+                                let body =
+                                    ui.label(egui::RichText::new(&turn.body).color(palette.text));
+                                ui.ctx().accesskit_node_builder(body.id, |node| {
+                                    node.set_author_id(runtime_chat_turn_body_author_id(index));
+                                    node.set_label(turn.body.clone());
+                                });
                             });
-                            if cancel.clicked() {
-                                self.focus_owner_author_id =
-                                    Some(RUNTIME_CHAT_CANCEL_AUTHOR_ID.to_owned());
-                                self.last_cancelled_generation = self.cancel_active_send();
-                                self.terminal_send_generation = self.last_cancelled_generation;
-                                self.terminal_send_outcome = self
-                                    .last_cancelled_generation
-                                    .map(|_| "cancelled".to_owned());
-                                self.last_error = None;
-                                ui.ctx().request_repaint();
-                            }
+                        }
+                        if let Some(err) = &self.last_error {
+                            ui.add_space(6.0);
+                            let err_text = match err.probed_path() {
+                                Some(path) => {
+                                    format!("{err}; probed {path}. No assistant turn was appended.")
+                                }
+                                None => err.to_string(),
+                            };
+                            ui.label(egui::RichText::new(err_text).color(palette.error_text));
                         }
                     });
                     let action_state = self.action_state_value();
                     ui.ctx().accesskit_node_builder(status.id, |node| {
                         node.set_role(accesskit::Role::Status);
                         node.set_author_id(RUNTIME_CHAT_STATUS_AUTHOR_ID.to_owned());
-                        node.set_label(endpoint_status.clone());
+                        node.set_label(format!("{RUNTIME_CHAT_NOT_CONNECTED} {endpoint_status}"));
                         node.set_value(action_state);
                     });
-                    ui.add_space(8.0);
-
-                    for (index, turn) in self.turns.iter().enumerate() {
-                        let label = match turn.role {
-                            ChatRole::User => "You",
-                            ChatRole::Assistant => "Assistant",
-                            ChatRole::System => "System",
-                        };
-                        ui.horizontal_wrapped(|ui| {
-                            let role = ui.label(
-                                egui::RichText::new(format!("{label}:"))
-                                    .strong()
-                                    .color(palette.text),
-                            );
-                            ui.ctx().accesskit_node_builder(role.id, |node| {
-                                node.set_author_id(runtime_chat_turn_role_author_id(index));
-                                node.set_label(format!("{label}:"));
-                            });
-                            let body =
-                                ui.label(egui::RichText::new(&turn.body).color(palette.text));
-                            ui.ctx().accesskit_node_builder(body.id, |node| {
-                                node.set_author_id(runtime_chat_turn_body_author_id(index));
-                                node.set_label(turn.body.clone());
-                            });
-                        });
-                    }
-                    if let Some(err) = &self.last_error {
-                        ui.add_space(6.0);
-                        let err_text = match err.probed_path() {
-                            Some(path) => {
-                                format!("{err}; probed {path}. No assistant turn was appended.")
-                            }
-                            None => err.to_string(),
-                        };
-                        ui.label(egui::RichText::new(err_text).color(palette.error_text));
-                    }
                 });
             });
 

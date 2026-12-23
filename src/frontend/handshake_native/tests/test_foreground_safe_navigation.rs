@@ -32,6 +32,14 @@ fn shell_harness<'a>() -> Harness<'a, HandshakeApp> {
     let mut harness =
         Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.run();
+    // The message field and "Send" of Runtime Chat are under its "Details".
+    harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some("runtime-chat.details"))
+        .expect("Runtime Chat shows its Details")
+        .click_accesskit();
+    harness.run_steps(3);
     harness
 }
 

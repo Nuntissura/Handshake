@@ -382,6 +382,18 @@ fn panel_tier3_section_populates_from_forwarded_records() {
     });
     harness.run();
 
+    // The typed evidence of each record is under its "Details".
+    for row in 0..3 {
+        let details = format!("diagnostics_palmistry.details.{row}");
+        harness
+            .root()
+            .children_recursive()
+            .find(|node| node.accesskit_node().author_id() == Some(details.as_str()))
+            .expect("each record has its Details")
+            .click_accesskit();
+        harness.run();
+    }
+
     // The Tier-3 Palmistry AccessKit group is present.
     let ids: std::collections::HashSet<String> = harness
         .root()
