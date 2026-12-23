@@ -66120,5 +66120,33 @@
     "by": "a7712e22ec5e7484e",
     "changed": "the row of fn::wp012_promotion_current_body (call-depth-b) and the name of the hash column",
     "valid_for": "every later tree without a change of schema text"
+  },
+  "host_lead_20261223_ui_3_c1": {
+    "recorded_at_utc": "2026-12-23T15:12:21.834438+00:00",
+    "patch": "ui-3-c1-one-line-at-the-top-and-what-start-again-runs.patch 8db43fbe3f9b463a47a6ebde8b046a1c3a830b8af69f19c5d3463fe90a991c89 by a2539380c15b9591e",
+    "also": [
+      "ui-2-c2 4fc6b826789c744dca7699885d760abadc49335821af3d77908c51939dd84f37, GO of a7712e22ec5e7484e",
+      "ui-2-c3 49cd450045773c9f82dc5e6af016c305d707c65af525ac803b641c97b76f3f9b (a test), GO of a7712e22ec5e7484e"
+    ],
+    "order_that_counts": "ui-2, ui-3 v2, ui-4a, ui-4a-c1, ui-4c, ui-4b, ui-2-c1, ui-2-c2, ui-4b-c1, ui-4b-c2, ui-4b-c3, ui-3-c1, ui-2-c3, ui-4b-c4",
+    "replayed_by_the_host_lead": "behind 7f8a2f32 in this order without ui-4b-c4: cd26fdb10e1af781c1e69986d1d867eaf54b416c; restore EQUAL; header and texts read",
+    "accepted_choices": [
+      "Start again only where the row says what runs: commands, model sessions, media downloads; the other interrupted jobs stand under Stopped with the reason and their state is not changed",
+      "the heading is Stopped"
+    ],
+    "path_exception": {
+      "files": [
+        "src/frontend/handshake_native/src/accessibility/live.rs",
+        "src/frontend/handshake_native/src/accessibility/mod.rs",
+        "src/frontend/handshake_native/src/runtime_chat/mod.rs"
+      ],
+      "for": "one helper for all buttons that ignore a double click; one text of Runtime Chat",
+      "authority": "delegation of 2026-12-21; named to the Operator with the other files on the final head"
+    },
+    "reviews_open": [
+      "a7712e22ec5e7484e (code)",
+      "af19d44964f4edc04 (its condition)"
+    ],
+    "state": "not compiled, not run"
   }
 }
