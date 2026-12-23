@@ -57773,5 +57773,26 @@
     "rows": 369,
     "decision": "rows 308, 363 and 364 are called NARROWER as rows 11 and 365: unique per owner instead of over the store",
     "open": "rows 96 and 97: two cloud lanes of one run write the same artifact_ref and the lookup then fails closed; reach and effect are being read before a judgement"
+  },
+  "host_lead_20261223_patch_215": {
+    "recorded_at_utc": "2026-12-23T08:47:20.257725+00:00",
+    "author": "a672583dc5aa3fd19, tests only",
+    "sha256": "b17a20110a200226a03462cd5098c9c5b3cc56cbffee69664b7a548cca719b37",
+    "trees": [
+      "2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e",
+      "5a0b84f4d06cefb506517c5e2d537410fb131e83"
+    ],
+    "checked_by_host_lead": "replay, differences read, no assertion weaker",
+    "reviewers": [
+      "aae5c5a0251ecda21",
+      "a7712e22ec5e7484e"
+    ],
+    "left": "operator_chat_surreal_tests.rs 2564-2591 keeps the limit of 5 s, the early run measures it"
+  },
+  "host_lead_20261223_reviews_hundred_first_round": {
+    "recorded_at_utc": "2026-12-23T08:47:20.257725+00:00",
+    "a7712e22ec5e7484e": "GO for 191c, the two store calls are enough",
+    "rule": "a red time in 191c is a question to the product, never a reason for a higher limit in the test",
+    "open": "a37e1919321a7c901"
   }
 }
