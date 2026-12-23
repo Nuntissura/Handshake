@@ -44570,5 +44570,69 @@
     "base": "after 41, 43b-v2 and 43c",
     "reviewer": "a7712e22ec5e7484e",
     "state": "Wording accepted by the host, patch not written."
+  },
+  "host_lead_20261223_patch_41_release": {
+    "recorded_at_utc": "2026-12-23T01:39:31.877165+00:00",
+    "refines": "host_lead_20261223_patch_41_authority_review",
+    "behaviour_reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": {
+      "41a": "GO",
+      "41b": "GO",
+      "41c": "GO"
+    },
+    "on_head": "d7ca8c16abbd5ef6df783098344848be49156152",
+    "trees": {
+      "41a": "cfbd29b374baaa69cb6d38d5c4f86f320eee24aa",
+      "41b": "793834ad0b07c5c8900038b4390fb99d8fd583d8",
+      "41c": "4fb992acd7154e18ecbf53740e7440d542a7e456"
+    },
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "remark_to_repair": "The STOP of a local session written through the reclaim reservation does not release its entry in recorded_starts, capacity 65,536; 41 makes this reachable. Goes with patch 50 if small.",
+    "no_behavioural_red": "The two main tests do not compile without 41, so there is no red run of them on the old tree."
+  },
+  "host_lead_20261223_patches_43b_v2_43c_43d_received": {
+    "recorded_at_utc": "2026-12-23T01:39:31.877165+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": {
+      "43b-v2": "3d2ea95328b3fdb4fa3df5c4ba7883fa89093ffafc346c7ca81e47d65e06feca",
+      "43c": "711c94e7ac93c577f9f343daac0baabd72dc01db319f5ce4f3c5f3498dc92122",
+      "43d": "51bbd35c81805634688755ac0ac26c3dd5854e9c1d26c4de261665b2641afbfd"
+    },
+    "trees_after_41": {
+      "43b-v2": "850ca2ede8030bddd7675f8c5b7b88b110f27850",
+      "43c": "2ee6f3d00335d1ba04e1742bae6c4d1b5d1daf78",
+      "43d": "2b17563d107e1c502e9b55bf6ffc18823c25c220"
+    },
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
+  },
+  "host_lead_20261223_four_points_judged": {
+    "recorded_at_utc": "2026-12-23T01:39:31.877165+00:00",
+    "refines": "host_lead_20261223_two_record_corrections",
+    "facts": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/facts-10c-9b-26.txt",
+    "facts_sha256": "9049d9a6586233faab60181b6fc3706620c39e7b52789bc63aff82e86fc16169",
+    "judge": "a6b0cac3c7533c6be, wrote none of them; source reading only",
+    "10c": "Does not block: the source behaves the same and it fails closed. Open condition, linked to MT-017 AC-9, whose acceptance owner is open; owner to be named by the Operator list.",
+    "routed_byok": "The part with a consent for one launch stays a whole-WP condition. The part with a single-run consent belongs to 9b; the statement that no earlier version allowed it is limited accordingly.",
+    "26": "BLOCKS: durability under AC1, and exact_start_stop_replay_is_idempotent_and_conflict_preserves_terminal_row is a recorded red. REPAIR as patch 50. It is taken off the expected reds.",
+    "9b": "Blocks by the letter of the measure, the closest call. Facts: the database rule came with 34fb6f34; cloud_model_lane_schema.surql is in neither path list; a repair changes a consent rule and first needs the nested settlement id; every such launch fails closed and nothing stored is lost; no native client calls the routes.",
+    "9b_dissent": "The facts author found no MT-172 record that calls the refusal its own work; the judge names round08_context_bundle_remedy_20261011 with decision CLOUD-AUTHORITY-007, which concerns cloud authority in MT-172 and MT-173 together and does not name the single-run rule.",
+    "9b_state": "The host does not decide this: moving it is a change of scope. Put to the Operator with the proposal to settle it in MT-224 together with the other cloud launches. Until the answer it counts as blocking."
+  },
+  "host_lead_20261223_patch_50_order": {
+    "recorded_at_utc": "2026-12-23T01:39:31.877165+00:00",
+    "author": "af7b957f013b5deab",
+    "goal": "A batch with START and STOP of one process that is written again unchanged is accepted without change to the row.",
+    "limits": [
+      "only if the same batch carries the identical STOP and both stored events match exactly",
+      "a lone START on an ended row stays an identity conflict",
+      "another STOP fails and the ended row does not change",
+      "the source test stays as it is"
+    ],
+    "test": "The answer is lost after the commit while a new row of another session waits in the batch; both are stored exactly once.",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
   }
 }
