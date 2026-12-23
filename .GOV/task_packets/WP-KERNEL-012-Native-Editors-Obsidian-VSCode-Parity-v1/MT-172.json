@@ -50858,5 +50858,28 @@
     "what": "the base update and the history of a CRDT edit proposal count only when they were written under the same login session, so a proposal on a document that was edited under an earlier login is refused; 98efa4d0 did not check the base at recording. The rule is older than patch 120.",
     "reach": "the host lead searched the tree of the whole stack: outside tests, storage/surreal/model_lane.rs holds the functions and no file under api names a CRDT proposal; the author found no product caller",
     "second_part": "two equal snapshots at one base pass at recording, and the proposal can then never be applied"
+  },
+  "host_lead_20261223_reviews_nineteenth_round": {
+    "recorded_at_utc": "2026-12-23T05:35:46.127466+00:00",
+    "basis": "source reading, nothing compiled or run",
+    "tree_of_the_whole_stack": "7c1841af76f88174d3613470dd5d285fe1a568e3",
+    "patch_113_v2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/113-v2-a-revoked-program-can-be-ended.patch",
+      "sha256": "12e7f1e2671a3ffaff60b11571afcb54d09fcbb2f08f88bee9908e51fead91ef",
+      "replaces": "113",
+      "verdict": "GO af19d44964f4edc04; a6b0cac3c7533c6be open for the difference",
+      "limit": "a lane that ends this way has no cleanup receipt, its proof is the STOP in the process ledger"
+    },
+    "patch_120": "GO a7712e22ec5e7484e; with a6b0cac3c7533c6be complete"
+  },
+  "host_lead_20261223_exception_reclaimed_program": {
+    "recorded_at_utc": "2026-12-23T05:35:46.127466+00:00",
+    "status": "EXCEPTION REQUESTED for the final validator, by name, unless a672583dc5aa3fd19 finds a proof in the STOP of the reclaimer",
+    "what": "a repeated revocation still reports a call as not cancelled when a later owner needed the process reclaimer; it understates and never overstates"
+  },
+  "host_lead_20261223_exception_bad_snapshot": {
+    "recorded_at_utc": "2026-12-23T05:35:46.127466+00:00",
+    "status": "EXCEPTION REQUESTED for the final validator, by name",
+    "what": "snapshots are append-only and are not compared with the stored updates when they are appended, so one wrong or one second snapshot stops every new application of a proposal at that base for good; at 98efa4d0 such an application was possible. No product caller found for snapshots or proposals."
   }
 }
