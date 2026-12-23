@@ -55505,5 +55505,27 @@
       "why": "on the account path only a human account can create a workspace"
     },
     "table_correction": "doubtful-rows-repair.tsv still says better before for row 52; this record corrects it"
+  },
+  "host_lead_20261223_reviews_seventy_fifth_round": {
+    "recorded_at_utc": "2026-12-23T07:50:39.008574+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "176": "GO",
+      "175-v2": "GO on the difference",
+      "81a-v3": "CHANGE, one false and one inexact sentence"
+    },
+    "open": {
+      "176, 175-v2": "af19d44964f4edc04"
+    },
+    "ordered": "81a-v4",
+    "conditions": [
+      "the HTTP tests of 176 must run",
+      "probe 14 for 175-v2"
+    ],
+    "limits_176": [
+      "the receipt timing of the event append is no longer emitted",
+      "after an index race on the event the winner is not read again, a repeated push gives the stored update"
+    ],
+    "to_be_measured": "a stored record that is not JSON answers 503 without its kind, by reading"
   }
 }
