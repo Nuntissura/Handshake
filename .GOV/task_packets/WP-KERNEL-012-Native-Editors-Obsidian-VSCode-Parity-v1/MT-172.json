@@ -55814,5 +55814,15 @@
       "an auxiliary command with a non-zero exit and a cut answer gives the new error"
     ],
     "manual": "one line about the 8 MiB limit, patch 81"
+  },
+  "host_lead_20261223_patch_185": {
+    "recorded_at_utc": "2026-12-23T07:56:56.950885+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "70059a2f4c9cdeb9c86a6bc4fa420886fdfe2416d0248ca219229584d8ca6899",
+    "a7712e22ec5e7484e": "CHANGE, source reading only",
+    "fault": "every routed stage of a Gemini program in a JSON format would fail, at 98efa4d0 it succeeded with the raw output",
+    "ordered": "185-v2: Gemini answers by the field names of its public source, an empty Claude result is a failure, the shared runtime wrapper forwards the method",
+    "exception_to_name": "a program of kind Other with an unknown JSON form fails, before it succeeded with its raw log; storing the log would break AC-9",
+    "fixed_by_reading": "no log text reaches the stored failure reason"
   }
 }
