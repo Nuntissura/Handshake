@@ -1910,6 +1910,14 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
         let unreadable = store.record_promotion_decision(decision("decision-unreadable-document")).await
             .expect("the refusal is stored");
         assert_eq!(unreadable.denial_reason, Some(ModelLanePromotionDenialReason::InputRefMismatch));
+
+        // A repeat of the approval from before the withdrawal is answered with that approval and decides nothing new.
+        let inspector = harness.storage.test_inspector();
+        let before = stored_rows(&inspector).await;
+        let repeated = store.record_promotion_decision(decision("decision-current")).await
+            .expect("the request was decided while the document right held");
+        assert_eq!(repeated, approved);
+        assert_eq!(stored_rows(&inspector).await, before, "the repeat stores no row");
     })).catch_unwind().await;
     let drained = std::panic::AssertUnwindSafe(async {
         harness.store.drain_roles().await.expect("role runtimes drain under Create");
@@ -1934,6 +1942,39 @@ fn next_crdt_step(context: &AuthenticatedModelLaneFixture, posture: &SurrealAdmi
     vector.increment(&site.site_id);
     let after = vector.encode();
     (site, after)
+}
+
+/// Stores one more update of the actor on the document, after the update that the message is bound to.
+async fn append_later_update(context: &AuthenticatedModelLaneFixture, posture: &SurrealAdmissibleCrdtPosture, label: &str)
+    -> handshake_core::swarm_orchestration::model_lane::ModelLaneCrdtUpdateRecord {
+    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate};
+
+    let (site, later_vector) = next_crdt_step(context, posture, &posture.actor_id);
+    let on_document = context.document_update(&posture.document_id).await.expect("document Update");
+    let later = on_document.run(context.store().append_crdt_update(NewModelLaneCrdtUpdate {
+        schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: format!("update-{label}-later"),
+        update_seq: posture.update.update_seq + 1,
+        update_bytes: posture.next_yjs_update_bytes("[later]").expect("the next Yjs update"),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: posture.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: posture.update.state_vector_after.clone(),
+        state_vector_after: later_vector,
+        replay_order_key: format!("0003-{label}"),
+        dependency_update_ids: vec![posture.update.update_id.clone()],
+        site_id: site.site_id,
+        kernel_task_run_id: posture.run_id.clone(),
+        idempotency_key: format!("update-{label}-later"),
+    })).await.expect("a later update of the document");
+    match later {
+        ModelLaneCrdtUpdateAppendOutcome::Stored(update) => update,
+        other => panic!("another outcome than a new update: {other:?}"),
+    }
 }
 
 /// Stores the denial of `input` and checks that it carries the state vector of the document head.
@@ -1966,11 +2007,8 @@ async fn finish_crdt_promotion(mut harness: Harness, result: std::thread::Result
 /// an answer from before that update stays the answer to its request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_later_document_update_makes_a_promotion_stale_and_a_repeat_keeps_the_first_answer() {
-    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
     use handshake_core::kernel::crdt::snapshot::CRDT_SNAPSHOT_RECORD_SCHEMA_ID;
-    use handshake_core::swarm_orchestration::model_lane::{
-        ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtSnapshot, NewModelLaneCrdtUpdate,
-    };
+    use handshake_core::swarm_orchestration::model_lane::NewModelLaneCrdtSnapshot;
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
 
@@ -2013,26 +2051,8 @@ async fn a_later_document_update_makes_a_promotion_stale_and_a_repeat_keeps_the_
         assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
         assert_eq!(approved.inner.current_state_vector, posture.update.state_vector_after);
 
-        let later = on_document.run(context.store().append_crdt_update(NewModelLaneCrdtUpdate {
-            schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
-            document_id: posture.document_id.clone(),
-            crdt_document_id: posture.crdt_document_id.clone(),
-            update_id: format!("update-{label}-later"),
-            update_seq: posture.update.update_seq + 1,
-            update_bytes: posture.next_yjs_update_bytes("[later]").expect("the next Yjs update"),
-            actor_id: posture.actor_id.clone(),
-            actor_kind: posture.actor_kind.clone(),
-            session_id: posture.session_id.clone(),
-            trace_id: posture.trace_id.clone(),
-            state_vector_before: posture.update.state_vector_after.clone(),
-            state_vector_after: later_vector.clone(),
-            replay_order_key: format!("0003-{label}"),
-            dependency_update_ids: vec![posture.update.update_id.clone()],
-            site_id: site.site_id.clone(),
-            kernel_task_run_id: posture.run_id.clone(),
-            idempotency_key: format!("update-{label}-later"),
-        })).await.expect("a later update of the document");
-        assert!(matches!(later, ModelLaneCrdtUpdateAppendOutcome::Stored(_)), "{later:?}");
+        let later = append_later_update(&context, &posture, label).await;
+        assert_eq!(later.state_vector_after, later_vector);
 
         let denied = deny_as_moved_on(store, decision("decision-after"), &later_vector).await;
         // The request knows the new state vector. Its message is still bound to the older update.
@@ -2058,6 +2078,78 @@ async fn a_later_document_update_makes_a_promotion_stale_and_a_repeat_keeps_the_
         let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
         assert_eq!(decisions.len(), 3);
         for stored in [&approved, &denied, &informed] {
+            assert!(decisions.contains(stored), "{} is stored as it was returned", stored.decision_id);
+        }
+    })).catch_unwind().await;
+    finish_crdt_promotion(harness, result).await;
+}
+
+/// Two messages of one decision must be bound to the same state of their document. That the edit proposal behind
+/// them is promoted in between changes nothing: it is the same change of the document.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_decision_takes_two_crdt_messages_only_on_one_state_of_their_document() {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneCrdtProposalDecision;
+
+    let label = "crdt-two";
+    let harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let context = crdt_context(store).await;
+        let (posture, message) = Box::pin(record_crdt_message(&context, label)).await;
+        let named = |id: &str| {
+            let mut input = posture.message.clone();
+            input.message_id = id.into();
+            input.message_span_id = format!("span-{id}");
+            input.idempotency_key = format!("idem-{id}");
+            input.replay_order_key = format!("0004-{id}");
+            input.promotion_gate_ref = Some(format!("promotion-gate://model-lane-message/{id}"));
+            input
+        };
+        let create = context.workspace_create().await.expect("workspace Create");
+        let twin = create.run_with_configured_registry(context.capabilities.clone(),
+            context.store().record_message(named("message-crdt-twin"))).await.expect("a second message on the same update");
+        assert!(twin.crdt_authority_binding.is_some());
+        Box::pin(hold_crdt_roles(store, label, &posture, &message)).await;
+        let with_both = |id: &str, other: &ModelLaneMessageRecord| {
+            let mut input = crdt_decision(label, &posture, &message, id);
+            input.input_refs.push(format!("model-lane-message://{}", other.message_id));
+            input.selected_input_refs = input.input_refs.clone();
+            input
+        };
+
+        let approved = store.record_promotion_decision(with_both("decision-both", &twin)).await
+            .expect("promote two messages of one document state");
+        assert_eq!((approved.denial_reason, approved.outcome), (None, ModelLanePromotionOutcome::Approved));
+        assert_eq!(approved.selected_input_refs.len(), 2);
+        assert_eq!(approved.inner.current_state_vector, posture.update.state_vector_after);
+
+        let on_document = context.document_update(&posture.document_id).await.expect("document Update");
+        let (reviewer, reviewer_session) = on_document.run(context.store().authenticated_crdt_proposal_reviewer()).await
+            .expect("the signed-in reviewer");
+        let promoted = on_document.run(context.store().decide_crdt_proposal(&posture.proposal.proposal_id,
+            ModelLaneCrdtProposalDecision::Promoted, &reviewer, Some("reviewed".into()), &posture.run_id,
+            &reviewer_session, "crdt-two-proposal-promoted")).await.expect("promote the proposal").expect("the stored proposal");
+        assert_eq!(promoted.review_state, "promoted");
+        let after_proposal = store.record_promotion_decision(with_both("decision-promoted-proposal", &twin)).await
+            .expect("promote the messages of a promoted proposal");
+        assert_eq!((after_proposal.denial_reason, after_proposal.outcome), (None, ModelLanePromotionOutcome::Approved));
+
+        let later = append_later_update(&context, &posture, label).await;
+        let mut on_later = named("message-crdt-later");
+        on_later.kind = ModelLaneMessageKind::Status;
+        on_later.crdt_proposal_ref = None;
+        on_later.crdt_update_ref = Some(later.update_bytes_ref.clone());
+        on_later.crdt_state_vector = Some(later.state_vector_after.clone());
+        let on_later = create.run_with_configured_registry(context.capabilities.clone(),
+            context.store().record_message(on_later)).await.expect("a message on the later update");
+        let mixed = store.record_promotion_decision(with_both("decision-mixed", &on_later)).await
+            .expect("the refusal is stored");
+        assert_eq!(mixed.outcome, ModelLanePromotionOutcome::Denied);
+        assert_eq!(mixed.denial_reason, Some(ModelLanePromotionDenialReason::InputRefMismatch));
+
+        let decisions = store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions");
+        assert_eq!(decisions.len(), 3);
+        for stored in [&approved, &after_proposal, &mixed] {
             assert!(decisions.contains(stored), "{} is stored as it was returned", stored.decision_id);
         }
     })).catch_unwind().await;
