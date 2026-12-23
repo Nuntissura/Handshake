@@ -62763,5 +62763,53 @@
       "findings of other tasks in the Operator list"
     ],
     "plan": "a6b0cac3c7533c6be sorts the 529 steps by the contract; early diagnosis and the plan are cut to the result before anything runs"
+  },
+  "host_lead_20261223_fixed_finish_line": {
+    "recorded_at_utc": "2026-12-23T12:51:46.008062+00:00",
+    "operator_verbatim": "i want wp kernel 012 to be finished asap, but you keep moving the goalpost",
+    "finish_line": [
+      "1. release 20: the patches that are written and accepted",
+      "2. the three parts the Operator kept in MT-172: crash watcher, clean-up after a crash, separate validator; each in its smallest form that works",
+      "3. the consent repair the Operator kept in, the repair of the slow search that MT-172 caused, and reading own earlier chats and cut-off runs as the Operator approved",
+      "4. the own compile command passes on the final head",
+      "5. one test round, once, over the tests group A of the sorted plan names",
+      "6. an independent verdict, then the reviewed source is published to feat/WP-KERNEL-012"
+    ],
+    "frozen": "nothing joins this list unless it breaks an item on it, or loses or exposes stored data through code MT-172 changed; every other finding gets one line with its owner",
+    "designs": "the three designs are final in their present versions; corrections of the reviewers go into the patches, no further design version",
+    "screens": "MT-172 delivers the function and the route; the screens for earlier runs, earlier chats and work profiles belong to MT-212, told to the Operator",
+    "waits_for_operator": [
+      "import of the crash report after a new sign-in writes and retires a key",
+      "old desktop app: starting a model stays off with a clear message",
+      "small tasks: the selected model tries twice, then Handshake stops and asks",
+      "PASS while direct starts of single cloud, Claude Code, Codex and helper chats stay off until MT-224"
+    ],
+    "later_question": "the files outside the agreed area, by name, on the final head"
+  },
+  "host_lead_20261223_validator_design_3_decisions": {
+    "recorded_at_utc": "2026-12-23T12:51:46.008062+00:00",
+    "sha256": "be6a9df32c42d6c7fc5bc8a32d0a7e08df8149923fbc2e7afa96677648750968",
+    "N14": "NO: a waiting approval that cannot be answered after a restart is a named limit, owner MT-224",
+    "cloud_runner": "refused until a consent names the later texts",
+    "genie_x_runner": "named limit",
+    "next": "N1 and N3, then N2"
+  },
+  "host_lead_20261223_cleanup_design_5_decisions": {
+    "recorded_at_utc": "2026-12-23T12:51:46.008062+00:00",
+    "sha256": "34bf5dbd35bb7ebfb597d09e634deb41842656e43399090cb34487c0124701e5",
+    "receipts_outside_the_list_table": "yes",
+    "cause_end_not_recorded": "yes",
+    "closed_words_instead_of_raw_stop_text": "yes",
+    "damaged_old_run_stops_an_upgrade": "named limit, the start refuses and nothing is changed",
+    "pane": "not in MT-172"
+  },
+  "host_lead_20261223_design_101_v4_2_decisions": {
+    "recorded_at_utc": "2026-12-23T12:51:46.008062+00:00",
+    "sha256": "78fbfa7ec1bbb5782cc12f513d2d84c40b39c8a3f595ff9f50c6b8d361edb6bb",
+    "replaces": "version 4.1",
+    "secret_end_date_30_days": "yes",
+    "same_backend_reattach_after_failure": "refused",
+    "link_report_and_run": "as decided for 4.10",
+    "parts_e_and_h2": "wait for the Operator"
   }
 }
