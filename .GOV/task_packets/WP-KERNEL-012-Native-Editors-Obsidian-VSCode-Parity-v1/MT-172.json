@@ -62570,5 +62570,14 @@
       "a refused change of another person's model session"
     ],
     "palmistry_retire_exact": "no longer silent with 252-v2"
+  },
+  "host_lead_20261223_core_check_6_A2a_v2": {
+    "recorded_at_utc": "2026-12-23T12:45:30.408327+00:00",
+    "changes": "host_lead_20261223_core_check_6_n5_v2: A2a is replaced by A2a-v2 at the same place",
+    "A2a_v2": "1318c0835628de1bfc2471c68385fe0c62b0d962ab819c3e5ab7b47be3427ad4, only swarm_orchestration/tests.rs differs from version 1; a6b0cac3c7533c6be reads the difference",
+    "tree": "61aafaa177448d06bb426c8548213e2533d9f5bf",
+    "fallback": "01bee9e22169bfaeada656df7646311d31e52313 if the clone was already renewed",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "released": false
   }
 }
