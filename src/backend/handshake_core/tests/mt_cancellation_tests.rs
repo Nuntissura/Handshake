@@ -1420,3 +1420,79 @@ async fn mt_186_cleanup_hook_runs_even_when_cancellation_interrupts_mid_loop() {
     let final_state = queue.get_state(job_id).await.expect("get_state").unwrap();
     assert_eq!(final_state, MicroTaskJobState::Cancelled);
 }
+
+#[derive(surrealdb::types::SurrealValue)]
+struct RequeueBinding {
+    job_id: Uuid,
+}
+
+/// WP-1 98efa4d0 tests/micro_task_job_tests.rs:640: a failed job that is queued again can be
+/// claimed again, by another session, and keeps its raised iteration number. Unlike a cancelled
+/// job, `Failed` is not the end. The queue has no call that raises the number, so the test writes
+/// it directly, as the original did.
+#[tokio::test]
+async fn mt172_a_requeued_job_can_be_claimed_again() {
+    use handshake_core::mt_executor::queue::MicroTaskQueue;
+    let backend = handshake_core::storage::tests::embedded_test_backend()
+        .await
+        .expect("open isolated requeue backend");
+    let queue = MicroTaskQueue::new(backend.storage.clone());
+
+    let wp = unique_wp_id("requeue");
+    let job = MicroTaskJob::queue(&wp, "MT-RETRY-1", PathBuf::from("a.json"), 6, vec![]);
+    let job_id = job.job_id;
+    queue.enqueue(&job).await.expect("enqueue");
+
+    let first_session = Uuid::now_v7();
+    assert_eq!(queue.claim_next(first_session).await.expect("first claim"), Some(job_id));
+    queue
+        .update_state(
+            job_id,
+            MicroTaskJobState::Failed,
+            Some("transient failure".to_string()),
+        )
+        .await
+        .expect("update_state -> Failed");
+    let failed = queue.get_job(job_id).await.expect("get_job").expect("row");
+    assert_eq!((failed.state, failed.iteration_n), (MicroTaskJobState::Failed, 0));
+    assert_eq!(
+        queue.claim_next(Uuid::now_v7()).await.expect("claim while failed"),
+        None,
+        "a failed job is not claimable before it is queued again"
+    );
+
+    let requeued = backend
+        .storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_values::<surrealdb::types::Value, _>(
+                        "UPDATE kernel_micro_task_job SET iteration_n += 1, state = 'queued', \
+                         updated_at_utc = time::now() WHERE job_id = $job_id RETURN AFTER;",
+                        RequeueBinding {
+                            job_id: job_id.as_uuid(),
+                        },
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("queue the job again with a raised iteration number");
+    assert_eq!(requeued.len(), 1);
+
+    let second_session = Uuid::now_v7();
+    assert_eq!(
+        queue.claim_next(second_session).await.expect("second claim"),
+        Some(job_id),
+        "a job that is queued again must be claimable"
+    );
+    let reclaimed = queue.get_job(job_id).await.expect("get_job").expect("row");
+    assert_eq!((reclaimed.state, reclaimed.iteration_n), (MicroTaskJobState::Claimed, 1));
+    assert_eq!(reclaimed.claimed_by_session, Some(second_session));
+
+    drop(queue);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded test store");
+}

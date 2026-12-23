@@ -15,17 +15,25 @@
 //!    in-memory equivalent of the channel pattern and validates the
 //!    >500 events/sec floor in the lightweight path).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::Instant;
 
+use chrono::Utc;
 use handshake_core::flight_recorder::fr_emitter::{
     current_span_emitter, set_span_emitter_scope, FrRecorder, InMemoryStubFrRecorder,
-    NullFrRecorder, SpanContextRef, SpanFrEmitter, SpanFrEmitterConfig,
+    NullFrRecorder, SpanContextRef, SpanFrEmitter, SpanFrEmitterConfig, SurrealFrRecorder,
+    SurrealFrRecorderConfig,
 };
-use handshake_core::flight_recorder::fr_event_registry::FrEventId;
-use handshake_core::flight_recorder::spans::{ActivityKind, FrSpanRecorder, SpanGuard, SpanId};
+use handshake_core::flight_recorder::fr_event_registry::{FrEventId, FrEventRegistry};
+use handshake_core::flight_recorder::span_repo::SpanRepo;
+use handshake_core::flight_recorder::spans::{
+    ActivityKind, ActivitySpan, AttributeValue, FrSpanRecorder, ModelSessionSpan, SpanGuard, SpanId,
+    SpanStatus,
+};
+use handshake_core::storage::surreal::{SurrealStorage, SurrealStorageError};
+use handshake_core::storage::tests::embedded_test_backend;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -581,4 +589,301 @@ fn mt199_registry_has_span_lifecycle_event_ids() {
         FrEventId::from_str_id("FR-EVT-SPAN-LIFECYCLE-ATTACH-ACTIVITY").unwrap(),
         FrEventId::SpanLifecycleAttachActivity
     );
+}
+
+// ---------------------------------------------------------------------------
+// WP-KERNEL-012 MT-172: rules of the embedded store, tested on a real store.
+// ---------------------------------------------------------------------------
+
+#[derive(surrealdb::types::SurrealValue)]
+struct TextBinding {
+    value: String,
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct SpanBinding {
+    span_id: Uuid,
+}
+
+#[derive(surrealdb::types::SurrealValue)]
+struct LedgerRow {
+    event_type: String,
+    aggregate_type: String,
+    aggregate_id: String,
+}
+
+async fn raw_query<R, B>(
+    storage: &SurrealStorage,
+    statement: &'static str,
+    bindings: B,
+) -> Result<Vec<R>, SurrealStorageError>
+where
+    R: surrealdb::types::SurrealValue + Send + 'static,
+    B: surrealdb::types::SurrealValue + Send + 'static,
+{
+    storage
+        .with_data_operation(move |database| {
+            Box::pin(async move { database.query_values(statement, bindings).await })
+        })
+        .await
+}
+
+fn stored_session_span() -> ModelSessionSpan {
+    ModelSessionSpan {
+        span_id: SpanId::new_v7(),
+        model_session_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        started_at_utc: Utc::now(),
+        ended_at_utc: None,
+        attributes: BTreeMap::from([(
+            "role".to_string(),
+            AttributeValue::String("coder".to_string()),
+        )]),
+        status: SpanStatus::Active,
+    }
+}
+
+fn stored_activity_span(parent: &ModelSessionSpan) -> ActivitySpan {
+    ActivitySpan {
+        span_id: SpanId::new_v7(),
+        parent_span_id: parent.span_id,
+        activity_kind: ActivityKind::ToolInvocation,
+        started_at_utc: Utc::now(),
+        ended_at_utc: None,
+        attributes: BTreeMap::from([(
+            "tool".to_string(),
+            AttributeValue::String("search".to_string()),
+        )]),
+        status: SpanStatus::Active,
+    }
+}
+
+/// The attributes of a stored span cannot be changed, also not by a direct write.
+#[tokio::test]
+async fn mt172_the_store_refuses_changed_span_attributes() {
+    let backend = embedded_test_backend().await.expect("open embedded store");
+    let repo = SpanRepo::new(backend.storage.clone());
+    let session = stored_session_span();
+    let activity = stored_activity_span(&session);
+    repo.insert_session_span(&session).await.expect("insert session span");
+    repo.insert_activity_span(&activity).await.expect("insert activity span");
+
+    for (statement, span_id, reason) in [
+        (
+            "UPDATE kernel_model_session_span SET attributes = { changed: true } \
+             WHERE span_id = $span_id RETURN AFTER;",
+            session.span_id,
+            "kernel_model_session_span immutable",
+        ),
+        (
+            "UPDATE kernel_activity_span SET attributes = { changed: true } \
+             WHERE span_id = $span_id RETURN AFTER;",
+            activity.span_id,
+            "kernel_activity_span immutable",
+        ),
+    ] {
+        let refused = raw_query::<surrealdb::types::Value, _>(
+            &backend.storage,
+            statement,
+            SpanBinding {
+                span_id: span_id.as_uuid(),
+            },
+        )
+        .await
+        .expect_err("changed attributes must be refused")
+        .to_string();
+        assert!(refused.contains(reason), "refused for another reason: {refused}");
+    }
+
+    let kept = repo.get_session_span(session.span_id).await.expect("read").expect("session span");
+    assert_eq!(kept.attributes, serde_json::to_value(&session.attributes).unwrap());
+    let kept = repo.get_activity_span(activity.span_id).await.expect("read").expect("activity span");
+    assert_eq!(kept.attributes, serde_json::to_value(&activity.attributes).unwrap());
+
+    drop(repo);
+    backend.close_and_remove().await.expect("close and remove the embedded test store");
+}
+
+/// A span cannot end before it started; an end at the start itself is allowed.
+#[tokio::test]
+async fn mt172_the_store_refuses_a_span_end_before_its_start() {
+    let backend = embedded_test_backend().await.expect("open embedded store");
+    let repo = SpanRepo::new(backend.storage.clone());
+    let session = stored_session_span();
+    let activity = stored_activity_span(&session);
+    repo.insert_session_span(&session).await.expect("insert session span");
+    repo.insert_activity_span(&activity).await.expect("insert activity span");
+
+    let second = chrono::Duration::seconds(1);
+    let completed = SpanStatus::Completed;
+    for refused in [
+        repo.update_session_span_end(session.span_id, session.started_at_utc - second, &completed, None)
+            .await,
+        repo.update_activity_span_end(activity.span_id, activity.started_at_utc - second, &completed)
+            .await,
+    ] {
+        let refused = refused.expect_err("an end before the start must be refused").to_string();
+        assert!(
+            refused.contains("ended_at_utc") && refused.contains("must conform to"),
+            "refused for another reason: {refused}"
+        );
+    }
+    let open = repo.get_session_span(session.span_id).await.expect("read").expect("session span");
+    assert_eq!((open.status.as_str(), open.ended_at_utc), ("active", None));
+    let open = repo.get_activity_span(activity.span_id).await.expect("read").expect("activity span");
+    assert_eq!((open.status.as_str(), open.ended_at_utc), ("active", None));
+
+    repo.update_activity_span_end(activity.span_id, activity.started_at_utc, &completed)
+        .await
+        .expect("an activity span may end at its start");
+    repo.update_session_span_end(session.span_id, session.started_at_utc, &completed, None)
+        .await
+        .expect("a session span may end at its start");
+
+    drop(repo);
+    backend.close_and_remove().await.expect("close and remove the embedded test store");
+}
+
+/// A deleted session span takes its activity spans along, and only its own.
+#[tokio::test]
+async fn mt172_a_deleted_session_span_takes_its_activity_spans_along() {
+    let backend = embedded_test_backend().await.expect("open embedded store");
+    let repo = SpanRepo::new(backend.storage.clone());
+    let (deleted, kept) = (stored_session_span(), stored_session_span());
+    let (deleted_child, kept_child) = (stored_activity_span(&deleted), stored_activity_span(&kept));
+    for (session, activity) in [(&deleted, &deleted_child), (&kept, &kept_child)] {
+        repo.insert_session_span(session).await.expect("insert session span");
+        repo.insert_activity_span(activity).await.expect("insert activity span");
+        assert!(repo.get_activity_span(activity.span_id).await.expect("read").is_some());
+    }
+
+    let removed: Vec<surrealdb::types::Value> = raw_query(
+        &backend.storage,
+        "DELETE kernel_model_session_span WHERE span_id = $span_id RETURN BEFORE;",
+        SpanBinding {
+            span_id: deleted.span_id.as_uuid(),
+        },
+    )
+    .await
+    .expect("delete the session span");
+    assert_eq!(removed.len(), 1, "the session span itself was there and is deleted");
+
+    assert!(
+        repo.get_activity_span(deleted_child.span_id).await.expect("read").is_none(),
+        "no activity span may outlive its session span"
+    );
+    assert!(
+        repo.get_activity_span(kept_child.span_id).await.expect("read").is_some(),
+        "the activity span of another session span stays"
+    );
+
+    drop(repo);
+    backend.close_and_remove().await.expect("close and remove the embedded test store");
+}
+
+/// The event families by name, from the registry `FR_EVENT_REGISTRY.json` (repo records), which
+/// `tests/fixtures/fr_event_registry.json` repeats. Written out on purpose and not taken from `FrEventId`:
+/// a new family is added here by hand, and a renamed or missing one is noticed.
+const EVENT_FAMILIES: [&str; 42] = [
+    "FR-EVT-MAILBOX-BACKPRESSURE",
+    "FR-EVT-MAILBOX-ROUTING-DENIED",
+    "FR-EVT-MAILBOX-LEASE-ACQUIRED",
+    "FR-EVT-MAILBOX-LEASE-EXPIRED",
+    "FR-EVT-MAILBOX-LEASE-TAKEOVER",
+    "FR-EVT-MT-CANCEL-REQUESTED",
+    "FR-EVT-MT-CANCEL-FORCED",
+    "FR-EVT-MT-CANCEL-CLEANUP-FAILED",
+    "FR-EVT-MT-STARVED",
+    "FR-EVT-MT-EXEC-ERROR",
+    "FR-EVT-MT-015",
+    "FR-EVT-DISTILL-PII-DETECT",
+    "FR-EVT-CHECKPOINT-OVERFLOW",
+    "FR-EVT-CHECKPOINT-SHUTDOWN-FORCED",
+    "FR-EVT-REPLAY-STARTED",
+    "FR-EVT-REPLAY-PROGRESS",
+    "FR-EVT-REPLAY-COMPLETED",
+    "FR-EVT-REPLAY-FAILED",
+    "FR-EVT-RESTART-RESUME-STARTED",
+    "FR-EVT-RESTART-RESUME-SESSION-RESUMED",
+    "FR-EVT-RESTART-RESUME-SESSION-RECOVERY-FAILED",
+    "FR-EVT-RESTART-RESUME-DB-UNAVAILABLE",
+    "FR-EVT-RESTART-RESUME-COMPLETED",
+    "FR-EVT-SPAN-STARTED",
+    "FR-EVT-SPAN-ENDED",
+    "FR-EVT-SPAN-FAILED",
+    "FR-EVT-SPAN-LIFECYCLE-CHECKPOINT",
+    "FR-EVT-SPAN-LIFECYCLE-ATTACH-ACTIVITY",
+    "FR-EVT-LLM-INFER-START",
+    "FR-EVT-LLM-INFER-TOKEN",
+    "FR-EVT-LLM-INFER-END",
+    "FR-EVT-LLM-INFER-LORA-MOUNT",
+    "FR-EVT-LLM-INFER-LORA-UNMOUNT",
+    "FR-EVT-LLM-INFER-LORA-SWAP",
+    "FR-EVT-LLM-INFER-KV-EVICT",
+    "FR-EVT-LLM-INFER-KV-SET-QUANTIZATION",
+    "FR-EVT-LLM-INFER-KV-PREFIX-COMMIT",
+    "FR-EVT-LLM-INFER-KV-PREFIX-RESTORE",
+    "FR-EVT-LLM-INFER-CANCEL",
+    "FR-EVT-LLM-INFER-CAPS-LOOKUP",
+    "FR-EVT-LLM-INFER-SPEC-ACCEPT",
+    "FR-EVT-LLM-INFER-SPEC-REJECT",
+];
+
+/// WP-1 98efa4d0 tests/fr_event_families_pg_validation_tests.rs:79: every event family goes through
+/// the store recorder into the ledger exactly once, and the registry has a row for each.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt172_every_event_family_reaches_the_ledger_once() {
+    let backend = embedded_test_backend().await.expect("open embedded store");
+    let span = stored_session_span();
+    let session_run_id = format!("mt172-session-{}", Uuid::now_v7().simple());
+    let mut recorder = SurrealFrRecorder::spawn(
+        backend.storage.clone(),
+        SurrealFrRecorderConfig {
+            channel_capacity: 256,
+            batch_size: 16,
+            flush_interval: std::time::Duration::from_millis(25),
+            kernel_task_run_id: format!("mt172-task-{}", Uuid::now_v7().simple()),
+            session_run_id: session_run_id.clone(),
+        },
+    );
+    let context =
+        SpanContextRef::for_session_span(span.span_id, span.model_session_id, span.session_id);
+    for event_id in FrEventId::all() {
+        recorder
+            .record(*event_id, json!({ "family": event_id.as_str() }), Some(context.clone()))
+            .await
+            .unwrap_or_else(|error| panic!("queue {}: {error:?}", event_id.as_str()));
+    }
+    recorder.shutdown().await.expect("write all queued events");
+
+    let rows: Vec<LedgerRow> = raw_query(
+        &backend.storage,
+        "SELECT event_type, aggregate_type, aggregate_id FROM kernel_event_ledger \
+         WHERE session_run_id = $value;",
+        TextBinding {
+            value: session_run_id,
+        },
+    )
+    .await
+    .expect("read the ledger");
+    let families = BTreeSet::from(EVENT_FAMILIES);
+    let stored: BTreeSet<&str> = rows.iter().map(|row| row.event_type.as_str()).collect();
+    assert_eq!(rows.len(), EVENT_FAMILIES.len(), "exactly one ledger row per event family");
+    assert_eq!(stored, families);
+    for row in &rows {
+        assert_eq!(row.aggregate_type, "flight_recorder_span", "{}", row.event_type);
+        assert_eq!(row.aggregate_id, span.span_id.as_uuid().to_string(), "{}", row.event_type);
+    }
+
+    let registry = FrEventRegistry::from_rust_enum();
+    let registered: BTreeSet<&str> = registry.events.iter().map(|entry| entry.id.as_str()).collect();
+    assert_eq!(registry.events.len(), rows.len());
+    assert_eq!(registered, stored);
+    for entry in &registry.events {
+        assert!(!entry.kind.trim().is_empty(), "{} has no kind", entry.id);
+        assert!(!entry.subsystem.trim().is_empty(), "{} has no subsystem", entry.id);
+    }
+
+    drop(recorder);
+    backend.close_and_remove().await.expect("close and remove the embedded test store");
 }

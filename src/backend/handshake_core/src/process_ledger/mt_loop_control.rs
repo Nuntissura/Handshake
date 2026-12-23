@@ -957,4 +957,134 @@ mod tests {
         drop((repo, queue));
         storage.shutdown().await.expect("close checkpoint store");
     }
+
+    async fn open_checkpoint_store(
+        directory: &std::path::Path,
+    ) -> (SurrealStorage, MtLoopCheckpointRepo) {
+        let storage = SurrealStorage::open(
+            crate::storage::surreal::SurrealStorageConfig::with_path(&directory.join("store"))
+                .expect("valid checkpoint store path"),
+        )
+        .await
+        .expect("open checkpoint store");
+        crate::storage::surreal::bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap checkpoint schema");
+        let scope = ReclaimResourceScope {
+            account_uuid: Uuid::now_v7(),
+            actor_uuid: Uuid::now_v7(),
+            session_uuid: Uuid::now_v7(),
+            workspace_id: "workspace-mt172-schema-rules".to_owned(),
+            access_space_uuid: Uuid::now_v7(),
+        };
+        let repo = MtLoopCheckpointRepo::open(storage.clone(), scope)
+            .await
+            .expect("open exact-scope checkpoint repo");
+        (storage, repo)
+    }
+
+    fn checkpoint_of(job: &MicroTaskJob, summary: String) -> MtLoopCheckpoint {
+        MtLoopControl::record_checkpoint(
+            job,
+            MtLoopState::WaitingForVerifier,
+            summary,
+            vec![],
+            &MtLoopControlBudget::default(),
+            vec![],
+            Uuid::now_v7(),
+        )
+        .expect("record a checkpoint within the budget")
+    }
+
+    /// WP-1 98efa4d0 tests/micro_task_job_tests.rs:874 and tests/mt_loop_control_tests.rs:641:
+    /// a deleted job takes all its checkpoints along, and only its own.
+    #[tokio::test]
+    async fn mt172_a_deleted_job_takes_its_checkpoints_along() {
+        let directory = tempfile::tempdir().expect("temporary checkpoint root");
+        let (storage, repo) = open_checkpoint_store(directory.path()).await;
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+
+        let mut deleted = sample_job(0);
+        let kept = sample_job(0);
+        queue.enqueue(&deleted).await.expect("enqueue the job to delete");
+        queue.enqueue(&kept).await.expect("enqueue the job to keep");
+        for iteration_n in 0..3 {
+            deleted.iteration_n = iteration_n;
+            repo.persist(&checkpoint_of(&deleted, "ok".to_owned()))
+                .await
+                .expect("persist a checkpoint of the job to delete");
+        }
+        repo.persist(&checkpoint_of(&kept, "ok".to_owned()))
+            .await
+            .expect("persist a checkpoint of the job to keep");
+        assert_eq!(repo.chain_for_job(deleted.job_id).await.expect("chain").len(), 3);
+
+        let removed: Vec<surrealdb::types::Value> = repo
+            .query("DELETE $job RETURN BEFORE;", repo.job_bindings(deleted.job_id))
+            .await
+            .expect("delete the job");
+        assert_eq!(removed.len(), 1, "the job itself was there and is deleted");
+
+        assert!(
+            repo.chain_for_job(deleted.job_id).await.expect("chain after delete").is_empty(),
+            "no checkpoint may outlive its job"
+        );
+        assert_eq!(
+            repo.chain_for_job(kept.job_id).await.expect("chain of the other job").len(),
+            1,
+            "the checkpoint of another job stays"
+        );
+        drop((repo, queue));
+        storage.shutdown().await.expect("close checkpoint store");
+    }
+
+    #[derive(SurrealValue)]
+    struct SummaryBindings {
+        record: RecordId,
+        summary: String,
+    }
+
+    /// WP-1 98efa4d0 tests/mt_loop_control_tests.rs:683: the store itself refuses a summary above
+    /// the limit, also for a writer that goes past the check in `persist`.
+    #[tokio::test]
+    async fn mt172_the_store_refuses_an_oversized_checkpoint_summary() {
+        let directory = tempfile::tempdir().expect("temporary checkpoint root");
+        let (storage, repo) = open_checkpoint_store(directory.path()).await;
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+        let job = sample_job(0);
+        queue.enqueue(&job).await.expect("enqueue parent job");
+        let checkpoint = checkpoint_of(&job, "ok".to_owned());
+        repo.persist(&checkpoint).await.expect("persist");
+
+        let write = |length: usize| {
+            repo.query::<surrealdb::types::Value, _>(
+                "UPDATE $record SET compact_summary = $summary RETURN AFTER;",
+                SummaryBindings {
+                    record: RecordId::new(
+                        CHECKPOINT_TABLE,
+                        surrealdb::types::Uuid::from(checkpoint.checkpoint_id),
+                    ),
+                    summary: "z".repeat(length),
+                },
+            )
+        };
+        let accepted = write(COMPACT_SUMMARY_MAX_BYTES).await.expect("the limit itself is allowed");
+        assert_eq!(accepted.len(), 1, "the direct write reaches the stored checkpoint");
+        let refused = write(COMPACT_SUMMARY_MAX_BYTES + 1)
+            .await
+            .expect_err("one byte above the limit must be refused by the store")
+            .to_string();
+        assert!(
+            refused.contains("compact_summary") && refused.contains("must conform to"),
+            "refused for another reason: {refused}"
+        );
+        let stored = repo
+            .get(checkpoint.checkpoint_id)
+            .await
+            .expect("read back")
+            .expect("the checkpoint is still there");
+        assert_eq!(stored.compact_summary.len(), COMPACT_SUMMARY_MAX_BYTES);
+        drop((repo, queue));
+        storage.shutdown().await.expect("close checkpoint store");
+    }
 }

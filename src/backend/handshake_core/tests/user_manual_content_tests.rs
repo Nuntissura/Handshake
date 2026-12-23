@@ -902,3 +902,53 @@ async fn mt208_orphan_page_fixture_detected_proof(kpg: &ManualTestBackend) {
         "navigation audit must flag the orphan (got {orphans:?})"
     );
 }
+
+/// WP-1 98efa4d0 tests/diagnostics_source_evidence_matrix_pg_tests.rs:56: a diagnostics surface that
+/// the manual calls wired must exist, in the desktop bridge or in the kernel action catalogue. That
+/// such a matrix is stored and read back is tested in atelier_kernel_diagnostics_anchor_tests.rs.
+#[test]
+fn mt172_wired_diagnostics_surfaces_of_the_manual_really_exist() {
+    use handshake_core::kernel::action_catalog::kernel002_action_catalog;
+    use handshake_core::model_manual::{model_manual, CommandStatus};
+
+    let manual = model_manual();
+    let catalog = kernel002_action_catalog();
+    let bridge = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../app/src-tauri/src/inspector.rs"),
+    )
+    .expect("read the desktop inspector bridge");
+    let group = manual
+        .feature_groups
+        .iter()
+        .find(|group| group.id == "diagnostics_source_evidence_matrix")
+        .expect("the manual has the diagnostics matrix group");
+
+    let (mut in_bridge, mut in_catalog) = (0, 0);
+    for command_id in group.commands {
+        let command = manual
+            .command_reference
+            .iter()
+            .find(|command| command.id == *command_id)
+            .unwrap_or_else(|| panic!("{command_id} has no command row"));
+        if command.status != CommandStatus::Wired {
+            continue;
+        }
+        let channel = command
+            .ipc_channel
+            .unwrap_or_else(|| panic!("{command_id} is called wired but names no channel"));
+        if channel.starts_with("kernel.inspector.") {
+            assert!(
+                bridge.contains(&format!("\"{channel}\"")),
+                "{command_id}: {channel} is not in the desktop bridge"
+            );
+            in_bridge += 1;
+        } else {
+            assert!(
+                catalog.action(channel).is_some(),
+                "{command_id}: {channel} is not in the kernel action catalogue"
+            );
+            in_catalog += 1;
+        }
+    }
+    assert!(in_bridge > 0 && in_catalog > 0, "both kinds of surface must be checked");
+}
