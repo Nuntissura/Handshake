@@ -60568,5 +60568,34 @@
       "work opened after the logout or the delete stores nothing or is refused; a dropped row gives no error"
     ],
     "meaning": "the two limits are now measured in the engine and stay named for the final validator; no repair ordered by this result"
+  },
+  "host_lead_20261223_patch_242b_and_probe_18_check": {
+    "recorded_at_utc": "2026-12-23T11:21:52.376562+00:00",
+    "patch_242b": {
+      "author": "a6b0cac3c7533c6be",
+      "sha256": "f8bf35ccaf3add871ba2e57ec3f11984e4ed4438dcc17505cc26413068f0ef8a",
+      "tree_on_242": "39defb3469c5f9a92373f0469b3cfba0cd71d69f",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ],
+      "limits": [
+        "two requests at the same time are decided by the unique rules, with the old damage",
+        "an operation id used by another login or another kind of operation answers 500 without effect",
+        "an exact repeat works only in the same process while the session runs"
+      ]
+    },
+    "release_17_end_tree": "98002f258bc2409ef3b2e6b849eebe768bae90f3",
+    "release_17_replayed_by_host_lead": true,
+    "probe_18": {
+      "checker": "aae5c5a0251ecda21",
+      "verdict": "not released: total time unlimited, one refused statement ends a part, two lines can say SAME although both sides fail",
+      "ordered": "proposed-18-v2-index-reads by a672583dc5aa3fd19"
+    },
+    "steps_a_rule_refuses": {
+      "file": "r52/closeout-drafts/steps-a-rule-refuses.tsv",
+      "sha256": "fd0cedbf8da8028f89b60c8e9f99acb5652d2ef7015926927495e0fdc7047afd",
+      "result": "no further case by reading; samples checked by a6addd25ecae27ab8"
+    }
   }
 }
