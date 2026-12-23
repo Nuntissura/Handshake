@@ -44644,5 +44644,26 @@
     "judge_leans_to": "blocks, as a question of interpretation and not as a clear finding",
     "facts": "It fails closed, no required test is known to be red for it, and the manual already says that such a launch does not succeed. The single-run part of the routed BYOK stage goes with the same decision.",
     "state": "Before the Operator since this session's question; unanswered. Counts as blocking until answered."
+  },
+  "host_lead_20261223_patch_41_committed": {
+    "recorded_at_utc": "2026-12-23T01:40:47.592907+00:00",
+    "refines": "host_lead_20261223_patch_41_release",
+    "by": "af7b957f013b5deab",
+    "head": "9feaa60def195701fc10df0563d1e861479c6888",
+    "tree": "4fb992acd7154e18ecbf53740e7440d542a7e456",
+    "commits": {
+      "41a": "1f65c18a9e568aa7b39cdf98d62240baf0470468",
+      "41b": "17f29858a36f7a76f391d3ff1c4687b8a6ed1349",
+      "41c": "9feaa60def195701fc10df0563d1e861479c6888"
+    },
+    "verified": "head, end tree and clean state read by the host",
+    "state": "Not pushed, not compiled, not run.",
+    "waiting": [
+      "43b-v2",
+      "43c",
+      "43d",
+      "50",
+      "44"
+    ]
   }
 }
