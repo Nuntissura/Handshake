@@ -18272,5 +18272,20 @@
     ],
     "supersedes_in_part": "operator_menu_bar_20261223, requirement 1: the entry CKC is replaced by Atelier with CastKit.",
     "placing": "Menu entry with menu-1. Texts on the screens and the list of open windows as a following patch, in this build only if approved in time; no new condition for the MT-172 verdict. Vulkan app: from the start. Owner for the screens: MT-212 (GUI-CKC items) and MT-213."
+  },
+  "operator_behaviour_topic_20261223": {
+    "recorded_at": "2026-12-23 local",
+    "recorded_by": "host lead",
+    "operator_words": "i feel we need to create a document or a new topic inside the master spec that documents how everything behaves?",
+    "host_lead_choice": "A new topic in the Master Spec, no separate document: a second document would become a second source. Topic 15 covers look, Settings, Vulkan and graphics memory; by headings no topic holds the shared behaviour of the app.",
+    "content": [
+      "Shared rules that hold everywhere: menus, windows and modules, opening things, links and tags, saving, undo, keyboard and mouse, search, messages and errors, waiting, what a model may do.",
+      "One short part per module: what it is for, what a person can do, how it connects with the others.",
+      "Each rule in plain words with a stable id. What already stands elsewhere is referred to, not repeated.",
+      "Marked per rule: built, planned, or open question."
+    ],
+    "use": "The built-in manual and the acceptance of screens refer to these ids. The first text takes decided behaviour only; nothing invented.",
+    "state": "Draft ordered. The spec itself changes only after the Operator approves the text (CX-105). No condition for the MT-172 verdict.",
+    "correction": "operator_menu_bar_20261223, field open, says that Mail is not specified. That is wrong: Master Spec 10.3 Mail Client describes it (one interface, conversations as blocks, attachments as documents, same command palette). It is not built, by reading."
   }
 }
