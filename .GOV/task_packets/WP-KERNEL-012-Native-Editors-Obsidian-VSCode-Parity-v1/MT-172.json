@@ -65401,5 +65401,14 @@
     "finding": "none; 13 definitions changed since 4bef4802, all from the call depth repair, and each still asks the same things; restore check EQUAL",
     "watcher_import_and_clean_up_patches": "change no schema definition",
     "still_to_add": "rows for watcher part d2, if it brings schema text"
+  },
+  "host_lead_20261223_commit_time_correction": {
+    "recorded_at_utc": "2026-12-23T14:32:52.986393+00:00",
+    "by": "a2539380c15b9591e, after a finding of ac958711ea80ac78b",
+    "correction": "the read counts in the header of the call depth patch (17,693 to 8,671 and 68,795 to 39,679) leave out the SELECTs of ROUTING_COMMIT_QUERY itself, which names linked ledger fields 133 times; the reviewer's upper bound for that part is 50,000 to 57,000 reads per commit before and 35,000 to 40,000 after the patch",
+    "meaning": "the patch repairs the depth; it is not expected to make a commit fast; nothing was timed",
+    "independent_count_of_the_depth": "126 before N4, 130 combined, 75 after the patch; the author has 128, 132 and 78; highest write of a person after the patch 88 against 89",
+    "decision": "no change of ROUTING_COMMIT_QUERY now; decided on the time per commit that probe 25 prints, and only if a time limit of the product or a contract breaks",
+    "verdict_of_ac958711ea80ac78b": "not received yet"
   }
 }
