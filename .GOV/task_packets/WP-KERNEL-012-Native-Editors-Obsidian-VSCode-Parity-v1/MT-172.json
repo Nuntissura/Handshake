@@ -48235,5 +48235,30 @@
     },
     "by": "af7b957f013b5deab in r52/c2, one local commit each, no push",
     "proof": "source reading only, not compiled or run"
+  },
+  "host_lead_20261223_geniex_child_ledger": {
+    "recorded_at_utc": "2026-12-23T04:07:31.693138+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading at 80770c73; the function read by the host lead",
+    "finding": "If the ledger once refuses the START of a GenieX child, refuses its STOP or does not acknowledge the STOP within 30 s, the child is never settled again: every unload fails, and the session keeps its slot and memory until Handshake restarts. It fails closed and loses no data.",
+    "reach": "only with HANDSHAKE_GENIEX_CONFIG_PATH set and a store that refuses or is very slow",
+    "origin": "3fca9514 (2026-10-25), an MT-172 checkpoint",
+    "decision": "BLOCKING by the scope boundary, because MT-172 caused it. Patch 85, production_factory.rs: a refused START counts as no row; for an unconfirmed or refused STOP the store is asked whether the process is durably closed, and the STOP is sent again if the row is still open. Tests for all three cases and for a STOP that is stored late.",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "diagnosis": "does not hold up the early diagnosis"
+  },
+  "host_lead_20261223_boot_cleanup_and_lane_ends": {
+    "recorded_at_utc": "2026-12-23T04:07:31.693138+00:00",
+    "found_by": "a6b0cac3c7533c6be, source and Git history",
+    "open_conditions": [
+      "After a crash in the middle of a cleanup, the lane can stay Ready and its cleanup receipt unfinished; nothing in the backend finishes it after a restart. At 98efa4d0 only the desktop app called that function; the branch came without that caller. No stored record is lost. Not connected inside MT-172: a boot has no signed-in session, and the function demands one. Owner UNASSIGNED.",
+      "Lanes without a process (operator subagent, and the own lane of the operator in every chat launch) are stored as Ready and nothing ever ends them; the same at 98efa4d0. They hold no slot, memory or process. Owner UNASSIGNED.",
+      "cancel_pending_create waits for the START acknowledgement without a time limit; not checked whether the ledger writer can hang that long"
+    ],
+    "dropped_tests": "217fa833 removed coordinator_restart_adopts_cleanup_pending_after_exact_durable_stop and coordinator_restart_keeps_cleanup_pending_without_exact_durable_stop; no test calls the function now. Named to the final validator under AC2.",
+    "manual": "one sentence for each of the first two conditions, with patch 85, under version 2.0.48"
   }
 }
