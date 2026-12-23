@@ -59560,5 +59560,84 @@
   "host_lead_20261223_manual_entries_for_two_routes": {
     "recorded_at_utc": "2026-12-23T09:44:39.780922+00:00",
     "decision": "81 gets registry entries for POST /operator-chat/validator-designation (added by MT-172) and DELETE /knowledge/documents/:document_id, after a script has compared all mounted routes of the changed files"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "basis": "source reading only, nothing compiled or run",
+    "214c_0f9110ce": {
+      "ac958711ea80ac78b": "GO",
+      "af19d44964f4edc04": "ACCEPT"
+    },
+    "214b_v2_84ce37b3": {
+      "a672583dc5aa3fd19": "GO",
+      "a7712e22ec5e7484e": "GO"
+    },
+    "231_7f77b529": {
+      "a7712e22ec5e7484e": "GO",
+      "ad1ca30f2ac10807d": "accepted according to the author a672583dc5aa3fd19; direct confirmation asked"
+    },
+    "222g_87efa03f": {
+      "abdb3223ddf00424f": "ACCEPT",
+      "a7712e22ec5e7484e": "GO",
+      "with": "81 only"
+    },
+    "81_DRAFT_2_2d683b7d": {
+      "a7712e22ec5e7484e": "GO after T1 to T5, sent to af7b957f013b5deab"
+    },
+    "trees_on_f02bab38_by_host_lead": {
+      "214c": "4f9d3c0b9e049f5b73a4bfb985f17cacae8de087",
+      "214b_v2": "83572d2ae908c4eae7007a1eba42b7a968c190b9",
+      "231": "45007e3b83f1717ba4c72d41e2c8bc81200a52b3"
+    },
+    "required_runs_of_214_with_214c": "expired login, revoked login, revoked grant, expired grant; the proof query has never succeeded in a run"
+  },
+  "host_lead_20261223_leftovers_9_and_10_of_214": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "9": "the close can fail with exit code 1 while the answer of a commit is unknown: named limit",
+    "10": "a model session of a chat with an engine profile can stay ACTIVE or CREATED when the process ends before the close, the access has ended or the close fails; no later code closes it; it blocks no new chat, limit or workspace delete; the row type does not exist at 98efa4d0: named limit"
+  },
+  "host_lead_20261223_reaper_events_and_bound_messages": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "F1": {
+      "finding": "reap_expired reports SessionFailed while the cleanup is still pending, and after a proper end by another owner",
+      "corrects": "my reason that the product never starts the reaper is wrong: app/src-tauri swarm_runtime.rs starts it, at HEAD 865 and at 98efa4d0 981",
+      "decision": "same behaviour at 98efa4d0, no loss: named limit, the old desktop app is affected; no patch"
+    },
+    "F2": {
+      "finding": "a document-bound message of a lane that is restarted afterwards is refused: missing from navigation, and replay and recovery of its run are refused",
+      "at_98efa4d0": "the same comparison and the same refusal",
+      "reach": "no product path writes such a message today",
+      "decision": "no patch 233; open condition, named to the final validator: to be repaired before the first product path that sends document-bound messages from a lane that can restart; navigation would need a schema change"
+    }
+  },
+  "host_lead_20261223_direct_launch_scope_for_the_operator": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "finding": "POST /operator-chat/launch refuses a chat with one cloud model, with a command-line tool (Claude Code, Codex) and every start of a helper agent with 400 without a reason; 98efa4d0 started all three",
+    "known": "temporary refusal of MT-172 (9bba86ac), replaced by MT-224",
+    "decision": "the recorded words of the Operator add MT-224 but do not name command-line tools and helper agents; exception requested, never counted as accepted until the Operator says so by name"
+  },
+  "host_lead_20261223_release_probe_15b": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "decision": "RELEASED, one run, after probe 16b has ended and no compile runs",
+    "main_15b_sha256": "63bba0e4533cf6632f1e36749bd791d8bf8892ef0d2aeff22028b6f2a3419a9f",
+    "parts_15b_sha256": "786d1e5582665b047450d511e50b0a7690c69e0a864866f1343e9439238743c5",
+    "gen15b_sha256": "b7f7bd4192199debeb891ca7d38674f1ed553ac593e74ece85e47f7288797e3d",
+    "reader": "aae5c5a0251ecda21 GO",
+    "expected": "## finished: SAME 69 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "runner": "a668e1b86ce6575e9 with probe.py 2441211f, copied to released/ first",
+    "proves": "engine behaviour only, no product proof"
+  },
+  "host_lead_20261223_plan_decisions_after_list_2": {
+    "recorded_at_utc": "2026-12-23T09:50:26.849659+00:00",
+    "list": "new-tests-for-the-plan-2.tsv 02ea74361795711039009305a7b417f098d3f424b7a9db7cec0595b466d7e5ff",
+    "decisions": [
+      "observability_fr_integration_tests is built and its four new tests of 210-v2 are planned",
+      "the new test of 181b in micro_task_executor_tests is planned by exact selector; the other tests of that program stay with their owner; a668e1b86ce6575e9 first shows the text of the hold for MT-158 and MT-159 and stops if it forbids building the program",
+      "the two desktop tests of 205 wait for the result of the desktop check",
+      "step stack3-lib-keychain-read selects no test because its module is named twice: correct it, and check every exact selector of the plan against the source by script"
+    ]
   }
 }
