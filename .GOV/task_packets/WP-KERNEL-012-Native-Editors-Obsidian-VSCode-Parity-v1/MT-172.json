@@ -63834,5 +63834,40 @@
       "h1",
       "h2"
     ]
+  },
+  "host_lead_20261223_a2b_and_f1_c1": {
+    "recorded_at_utc": "2026-12-23T13:35:59.998188+00:00",
+    "A2b": {
+      "sha256": "ee3bc3503cc883d0c9032d83a9aafc0a408526e7cb6cf3601ad8dae08631bc91",
+      "by": "a3a61f433a76b1283",
+      "content": "the next login of the same person ends the lanes and completes the receipts that a dead program left open; nothing calls it before A3",
+      "differs_from_design_5": "the program reads the rows on its own connection after the right was checked; with the rights reviewer",
+      "not_tested": [
+        "cloud lanes",
+        "a restarted lane",
+        "a held operation",
+        "the time limit",
+        "paging above 64 rows"
+      ],
+      "state": "in review, not compiled, not run"
+    },
+    "f1_c1": {
+      "sha256": "ea8be90691baaa9611cf345526210c9e1b2420b697cfa7a91c25d9f414bbebc8",
+      "by": "a37e1919321a7c901",
+      "takes_the_place_of": "101-f1 1db90a88",
+      "state": "in review, not compiled, not run"
+    },
+    "tree_on_the_whole_chain": "171820273cc366ddd1ec682a09d04c621e4bfef7 (combined chain, 181d, 159c, 260, 263-v2, 264, N8, 181e, 261b, f1-c1; restore EQUAL, 0 wrong)",
+    "collision": "A2b applies without f1-c1 (61b651e7) but not behind it: storage/surreal/process_ledger.rs line 742; a3a61f433a76b1283 writes A2b-c1"
+  },
+  "host_lead_20261223_watcher_g_files": {
+    "recorded_at_utc": "2026-12-23T13:35:59.998188+00:00",
+    "path_exceptions": [
+      "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs: only the folder of the reports for the child process; not the socket name",
+      "src/frontend/handshake_native/src/diagnostics/survivor_forward.rs and its tests: the panel reads the new and the old folder, so that no crash or freeze disappears from it",
+      "src/frontend/handshake_native/src/manual_content_editors.rs: the sentence that names the folder",
+      "src/frontend/palmistry_control_protocol: the moved signing code; no new dependency"
+    ],
+    "not_in_g": "src/user_manual/seed.rs near 7072 goes into the manual patch 81 by af7b957f013b5deab, with the text of a37e1919321a7c901"
   }
 }
