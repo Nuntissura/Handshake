@@ -18164,5 +18164,24 @@
     "design_advice": "Fix the instance and the model name before the consent is granted. Do not loosen the consent rules.",
     "proof": "A routed BYOK stage with a test provider launches once under its consent, stores its output and ends; another session, another model or a second launch is refused before the factory.",
     "ref": "MT-172.json#/host_lead_20261222_routing_cloud_preflight_decision"
+  },
+  "operator_context_20261223_purpose_and_order": {
+    "at": "2026-12-23T21:52:39Z",
+    "source": "Operator, live chat 2026-12-23. The Operator calls it background, 'not gospel': it guides order, it changes no acceptance.",
+    "operator_purpose": [
+      "Main goal of this WP: a fully working replacement of Obsidian and VS Code.",
+      "WP-1 multi-model orchestration was merged into this WP because local models are needed soon: cloud models reason, plan and split the work; small local models execute small chunks, tests and verification, each started new with a fresh context.",
+      "Work packets, microtasks, picotasks and refinements exist so that no model has to read a whole specification.",
+      "Cloud and local models talk to each other directly, so that cloud can steer local.",
+      "Cloud through subscriptions (ACP) is what can be tested; own-key (BYOK) must be ready but cannot be tested now.",
+      "The built-in project manager (taskboards, work packets, microtasks, picotasks) is not well implemented yet; a full design is in the Operator's Obsidian vault, Handshake creation template.",
+      "ComfyUI database and graph manager: only a start here. CastKit Codex (part of Atelier) works first, then alignment with CUI Studio; the Operator expects another large refactor of it afterwards."
+    ],
+    "host_lead_order_after_mt172": {
+      "first": "Notes and code editor good enough for daily use, plus MT-168 speed, which other MTs wait for.",
+      "moved_forward": "From wave 2/3 into the chat lane of wave 1: start of a small-task job (OI224-13), a usable local model engine in the app (OI224-11, MT-196), local first and then cloud with consent (OI224-10), cloud steering local (MT-224 delegation).",
+      "later": "Vulkan stays a parallel lane; CKC and ComfyUI screens after CastKit parity; nothing is dropped."
+    },
+    "unverified": "The design in the Obsidian vault has not been read by the host lead; whether it exceeds the scope of this WP is not decided."
   }
 }
