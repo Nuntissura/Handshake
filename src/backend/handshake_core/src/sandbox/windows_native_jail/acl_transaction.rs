@@ -1902,7 +1902,7 @@ mod tests {
         for first_ends_first in [true, false] {
             let shared = SharedFolder::new();
             let first = shared.granted("shared-first");
-            let second = shared.granted("shared-second");
+            let second = shared.granted("shared-other");
             let (mut ending, mut staying) =
                 if first_ends_first { (first, second) } else { (second, first) };
 
@@ -2012,14 +2012,20 @@ mod tests {
     #[test]
     fn unreadable_journal_keeps_the_logon_entry_and_its_record() {
         let shared = SharedFolder::new();
-        let mut user = shared.granted("beside-unreadable");
+        let mut user = shared.granted("beside-bad");
         let sid = package_sid(&user);
         let unreadable = shared.journals.path().join("handshake.acl.test.unreadable.json");
         fs::write(&unreadable, b"not a journal").expect("write unreadable journal");
 
-        let mut refused = shared.prepared(&shared.folder, "refused");
-        let error = refused.grant_all().expect_err("nobody can tell who placed the entry");
-        assert!(error.contains("handshake.acl.test.unreadable.json"), "{error}");
+        // The readable journal of the running user tells who placed the entry.
+        let mut second = shared.granted("second-bad");
+        let record = fs::read(second.store.path_for(&second.journal.profile_name))
+            .expect("read journal of the second user");
+        let record: AclGrantJournal = serde_json::from_slice(&record).expect("parse journal");
+        assert!(record.targets[0].logon_grant, "the second use is recorded");
+        second.cleanup().expect("end second user");
+        assert!(shared.has(&shared.logon), "the first user keeps the shared entry");
+        assert_eq!(shared.journal_count(), 2, "only the second user's record is gone");
 
         user.cleanup().expect("the end of the user does not wait for a repair");
         assert!(!shared.has(&sid));
@@ -2031,6 +2037,31 @@ mod tests {
 
         fs::remove_file(&unreadable).expect("remove unreadable journal");
         shared.recover().expect("recover the kept entry");
+        shared.assert_clean();
+    }
+
+    #[test]
+    fn grant_is_refused_when_only_an_unreadable_journal_can_explain_the_logon_entry() {
+        let shared = SharedFolder::new();
+        let crashed = shared.granted("bad-owner");
+        let path = crashed.store.path_for(&crashed.journal.profile_name);
+        let name = path.file_name().expect("journal name").to_string_lossy().to_string();
+        crashed.abandon_as_after_crash();
+        let record = fs::read(&path).expect("read journal");
+        fs::write(&path, b"not a journal").expect("damage journal");
+
+        let mut refused = shared.prepared(&shared.folder, "refused");
+        let sid = package_sid(&refused);
+        let error = refused.grant_all().expect_err("nobody can tell who placed the entry");
+        assert!(error.contains("cannot tell who placed the logon SID entry"), "{error}");
+        assert!(error.contains(&name), "{error}");
+        assert!(!error.contains("rollback also failed"), "{error}");
+        assert!(!shared.has(&sid), "the refused grant is rolled back");
+        assert!(shared.has(&shared.logon), "never removed on a guess");
+        assert_eq!(shared.journal_count(), 1, "only the unreadable journal is left");
+
+        fs::write(&path, record).expect("repair journal");
+        shared.recover().expect("recover the crashed user");
         shared.assert_clean();
     }
 
@@ -2054,13 +2085,13 @@ mod tests {
     fn recovery_after_a_crash_between_record_and_grant() {
         for second_user in [false, true] {
             let shared = SharedFolder::new();
-            let first = shared.granted("recorded-only");
+            let first = shared.granted("recorded");
             // The state on disk after the record and before the grant.
             shared.change_by_hand(|target, handle| {
                 revoke_package_sid_on_handle(target, handle, &shared.logon)
             });
             first.abandon_as_after_crash();
-            let second = second_user.then(|| shared.granted("after-recorded-only"));
+            let second = second_user.then(|| shared.granted("after-record"));
 
             shared.recover().expect("recover a record without a grant");
             assert_eq!(shared.has(&shared.logon), second_user);
@@ -2075,14 +2106,14 @@ mod tests {
     fn recovery_after_a_crash_between_withdrawal_and_journal_write() {
         for second_user in [false, true] {
             let shared = SharedFolder::new();
-            let mut first = shared.granted("withdrawn-only");
+            let mut first = shared.granted("withdrawn");
             let blocked = block_journal(&first);
             first.cleanup().expect_err("the withdrawal cannot be recorded");
             assert!(!shared.has(&shared.logon), "the withdrawal itself was made");
             unblock_journal(blocked);
             assert!(first.journal.targets[0].logon_grant, "an unrecorded withdrawal is not done");
             first.abandon_as_after_crash();
-            let second = second_user.then(|| shared.granted("after-withdrawn-only"));
+            let second = second_user.then(|| shared.granted("after-withdr"));
 
             shared.recover().expect("recover a withdrawal without a record");
             assert_eq!(shared.has(&shared.logon), second_user);
@@ -2150,7 +2181,7 @@ mod tests {
         checked_handle(&parent, false).expect_err("the parent refuses READ_CONTROL");
 
         let before = access_entries(&shared.folder);
-        let mut transaction = shared.prepared(&shared.folder, "parent-without-read-control");
+        let mut transaction = shared.prepared(&shared.folder, "no-read-ctrl");
         transaction.grant_all().expect("only the target needs READ_CONTROL");
         assert_ne!(access_entries(&shared.folder), before);
         transaction.cleanup().expect("withdraw");
@@ -2212,7 +2243,7 @@ mod tests {
 
         let shared = SharedFolder::new();
         let before = access_entries(&folder);
-        let mut transaction = shared.prepared(&folder, "mounted-volume");
+        let mut transaction = shared.prepared(&folder, "mounted-vol");
         transaction.grant_all().expect("grant a folder on a mounted volume");
         assert_ne!(access_entries(&folder), before);
         transaction.cleanup().expect("withdraw");
