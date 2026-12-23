@@ -51656,5 +51656,21 @@
     ],
     "next": "one file for 13 and the cases of 132, with the notes of the reader on cases that could pass although a rule is broken; new hash, GO of the reader, then a new release",
     "run": "none happened, so the one run is not used up"
+  },
+  "host_lead_20261223_patch_126b_reviewed": {
+    "recorded_at_utc": "2026-12-23T06:04:56.074173+00:00",
+    "sha256": "a36b730e513afd1adf1554c1e7f1ac681eb95ac434bd3b04adab8e99ad072f2d",
+    "basis": "source reading only",
+    "GO": [
+      "a6b0cac3c7533c6be",
+      "a6addd25ecae27ab8"
+    ],
+    "state": "complete, not compiled, not run",
+    "limits": [
+      "a damaged row that answers NotStarted stays open and writes two warnings every 30 seconds; no product path to it was found",
+      "a container that can never be removed writes one summary line per pass, as before",
+      "no test for two passes at once, nor for the real adapters; the state stopping of Podman needs a run"
+    ],
+    "older_observation": "a row made pending by a store of 98efa4d0 has no metadata.reclaim_pending_stop and would not be claimed today. By the recorded finding, stores of that build are refused as UNSUPPORTED_LINEAGE, so it is not reached; it belongs to the open point on those stores in the final list."
   }
 }
