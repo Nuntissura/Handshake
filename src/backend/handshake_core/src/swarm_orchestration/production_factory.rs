@@ -1175,6 +1175,8 @@ pub struct ProductionModelSessionFactory {
     /// across component restarts.
     worktree_vm_registries:
         Mutex<HashMap<String, Arc<super::worktree_vm_registry::WorktreeVmRegistry>>>,
+    /// Ends the checks of earlier VMs in all of these registries.
+    shutdown: CancellationToken,
     /// VM resources that crossed their durable bind boundary but whose
     /// `LiveSession` has not yet been returned. Entries intentionally survive
     /// cancellation of the async create future so the coordinator can await
@@ -1205,6 +1207,7 @@ impl ProductionModelSessionFactory {
             sandbox_registry,
             durable_worktree_vm_store: None,
             worktree_vm_registries: Mutex::new(HashMap::new()),
+            shutdown: CancellationToken::new(),
             pending_warm_vm_creates: Mutex::new(HashMap::new()),
             pid_base: 50_000,
             genie_x: None,
@@ -1307,7 +1310,8 @@ impl ProductionModelSessionFactory {
                         adapter,
                         storage,
                         store.access.clone(),
-                    ),
+                    )
+                    .with_shutdown(self.shutdown.clone()),
                 )
             }
             None => Arc::new(super::worktree_vm_registry::WorktreeVmRegistry::new(
@@ -2405,6 +2409,10 @@ impl ModelSessionFactory for ProductionModelSessionFactory {
                 self.create_cloud(request, provider).await
             }
         }
+    }
+
+    fn begin_shutdown(&self) {
+        self.shutdown.cancel();
     }
 
     async fn drain_pending_creates(&self) -> SwarmResult<()> {
@@ -5096,7 +5104,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// Lets the fake plan its starts, like the Cloud Hypervisor adapter.
+    #[derive(Default)]
+    struct PlannedStarts {
+        planned: Mutex<Vec<crate::sandbox::ProcessHandle>>,
+        /// The next start never returns, as if the backend ended during it.
+        cut_off_next: std::sync::atomic::AtomicBool,
+        start_begun: tokio::sync::Notify,
+        /// The check of an earlier start never returns.
+        hold_check: std::sync::atomic::AtomicBool,
+        check_begun: tokio::sync::Notify,
+        reclaimed: Mutex<Vec<crate::sandbox::ProcessHandle>>,
+    }
+
     struct FactoryWarmSandbox {
+        planned_starts: Option<Arc<PlannedStarts>>,
         spawned_specs: Arc<Mutex<Vec<crate::sandbox::ProcessSpec>>>,
         restored_snapshots: Arc<Mutex<Vec<String>>>,
         snapshotted_handles: Arc<Mutex<Vec<String>>>,
@@ -5113,6 +5135,64 @@ pub(crate) mod tests {
 
     #[async_trait]
     impl crate::sandbox::SandboxAdapter for FactoryWarmSandbox {
+        fn plan_start(
+            &self,
+            _snapshot: Option<&crate::sandbox::SnapshotRef>,
+        ) -> Option<crate::sandbox::PlannedStart> {
+            let starts = self.planned_starts.as_ref()?;
+            let handle = crate::sandbox::ProcessHandle::new(
+                crate::sandbox::AdapterId::new("cloud_hypervisor"),
+                None,
+                format!("hsk-ch-persistent-{}", uuid::Uuid::now_v7().simple()),
+            );
+            starts.planned.lock().unwrap().push(handle.clone());
+            Some(crate::sandbox::PlannedStart {
+                handle,
+                place: "fake:/w".to_string(),
+            })
+        }
+        async fn spawn_planned(
+            &self,
+            spec: crate::sandbox::ProcessSpec,
+            planned: Option<&crate::sandbox::ProcessHandle>,
+        ) -> Result<crate::sandbox::ProcessHandle, crate::sandbox::SandboxAdapterError> {
+            if let Some(starts) = &self.planned_starts {
+                if starts
+                    .cut_off_next
+                    .swap(false, std::sync::atomic::Ordering::SeqCst)
+                {
+                    starts.start_begun.notify_one();
+                    std::future::pending::<()>().await;
+                }
+            }
+            let spawned = self.spawn(spec).await?;
+            Ok(planned.cloned().unwrap_or(spawned))
+        }
+        async fn reclaim_planned(
+            &self,
+            planned: &crate::sandbox::ProcessHandle,
+        ) -> Result<(), crate::sandbox::SandboxAdapterError> {
+            let starts = self.planned_starts.as_ref().expect("a planned start");
+            starts.check_begun.notify_one();
+            if starts.hold_check.load(std::sync::atomic::Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            starts.reclaimed.lock().unwrap().push(planned.clone());
+            Ok(())
+        }
+        async fn detached_status(
+            &self,
+            identity: &crate::sandbox::DetachedProcessIdentity,
+        ) -> Result<crate::sandbox::ProcessStatus, crate::sandbox::SandboxAdapterError> {
+            let ended = self
+                .planned_starts
+                .as_ref()
+                .is_some_and(|starts| starts.reclaimed.lock().unwrap().contains(&identity.handle));
+            if ended {
+                return Ok(crate::sandbox::ProcessStatus::Ended);
+            }
+            self.status(&identity.handle).await
+        }
         async fn spawn(
             &self,
             spec: crate::sandbox::ProcessSpec,
@@ -5314,6 +5394,7 @@ pub(crate) mod tests {
             kill_attempts: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             kill_failures_remaining: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             snapshot_error,
+            planned_starts: None,
             snapshot_started: None,
             snapshot_release: None,
             warm_agent_capable,
@@ -5368,6 +5449,7 @@ pub(crate) mod tests {
             kill_attempts: Arc::clone(&kill_attempts),
             kill_failures_remaining,
             snapshot_error,
+            planned_starts: None,
             snapshot_started: snapshot_started.clone(),
             snapshot_release: snapshot_release.clone(),
             warm_agent_capable: true,
@@ -6106,6 +6188,128 @@ pub(crate) mod tests {
         if let Some(release) = observations.snapshot_release.as_ref() {
             release.add_permits(1);
         }
+        restore_env_var(SANDBOX_LLAMA_CLI_HOST_PATH_ENV, prior_runner);
+        restore_env_var(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV, prior_warm_agent);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(runner_dir);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_shutdown_ends_the_check_of_an_earlier_start() {
+        let _env_guard = runner_env_lock();
+        let (dir, gguf) = temp_gguf_for_factory();
+        let (runner_dir, runner) = temp_runner_for_factory();
+        let prior_runner = std::env::var_os(SANDBOX_LLAMA_CLI_HOST_PATH_ENV);
+        let prior_warm_agent = std::env::var_os(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV);
+        std::env::remove_var(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV);
+        std::env::set_var(SANDBOX_LLAMA_CLI_HOST_PATH_ENV, &runner);
+        let starts = Arc::new(PlannedStarts::default());
+        let adapter: Arc<dyn crate::sandbox::SandboxAdapter> = Arc::new(FactoryWarmSandbox {
+            planned_starts: Some(Arc::clone(&starts)),
+            spawned_specs: Arc::default(),
+            restored_snapshots: Arc::default(),
+            snapshotted_handles: Arc::default(),
+            deleted_snapshots: Arc::default(),
+            killed: Arc::default(),
+            kill_attempts: Arc::default(),
+            kill_failures_remaining: Arc::default(),
+            snapshot_error: None,
+            snapshot_started: None,
+            snapshot_release: None,
+            warm_agent_capable: true,
+            warm_transport: Arc::new(FactoryWarmTransport::default()),
+        });
+        let mut sandboxes = crate::sandbox::SandboxAdapterRegistry::new(
+            crate::sandbox::AdapterId::new("cloud_hypervisor"),
+        );
+        sandboxes.register(Arc::clone(&adapter));
+        let store = scoped_test_model_lane_store().await;
+        let (ledger, _drain) = ledger_pair();
+        let factory = ProductionModelSessionFactory::new(
+            ledger.clone(),
+            CloudLaneFactoryConfig::unconfigured(),
+            Some(Arc::new(sandboxes)),
+        )
+        .with_durable_worktree_vm_store(&store);
+        let registry = factory
+            .worktree_vm_registry_for(Arc::clone(&adapter))
+            .expect("factory worktree registry");
+        let (checked, other) = ("wt-warm-checked", "wt-warm-other");
+
+        // An earlier backend ended during its start.
+        starts
+            .cut_off_next
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        tokio::select! {
+            outcome = registry.ensure_worktree_vm(checked) => panic!("must hang: {outcome:?}"),
+            _ = starts.start_begun.notified() => {}
+        }
+        let cut_off = starts.planned.lock().unwrap()[0].clone();
+
+        // Without the signal the shutdown would wait for the pending create until it gives up.
+        let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            crate::swarm_orchestration::SwarmConfig::new(
+                RunBudget::defaulted(2).with_concurrency(2),
+            )
+            .with_teardown_timeout(Duration::from_secs(60)),
+            Arc::new(factory),
+            Arc::new(RecordingSwarmSink::new()),
+            ledger,
+        ));
+        let request = SpawnRequest::new(
+            instance(43),
+            RuntimeBinding::LlamaCpp,
+            "swarm_prod_test",
+            "p",
+        )
+        .with_local_artifact(gguf.to_string_lossy(), "ab".repeat(32))
+        .with_isolation_tier(crate::sandbox::adapter::IsolationTier::Tier3Microvm)
+        .with_worktree(checked)
+        .with_working_dir(dir.to_string_lossy())
+        .with_warm_vm_execution();
+        starts
+            .hold_check
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let spawn = {
+            let coordinator = Arc::clone(&coordinator);
+            tokio::spawn(async move { coordinator.spawn_session(request).await })
+        };
+        tokio::time::timeout(Duration::from_secs(20), starts.check_begun.notified())
+            .await
+            .expect("the start checks the earlier one");
+        registry
+            .ensure_worktree_vm(other)
+            .await
+            .expect("another worktree starts during the check");
+        registry
+            .teardown_worktree_vm(other)
+            .await
+            .expect("another worktree ends during the check");
+
+        tokio::time::timeout(Duration::from_secs(35), coordinator.drain_all())
+            .await
+            .expect("the shutdown stays inside its limit")
+            .expect("nothing is left behind");
+        spawn
+            .await
+            .expect("spawn task joins")
+            .expect_err("the start ends with the shutdown");
+        assert!(starts.reclaimed.lock().unwrap().is_empty());
+
+        // The row stayed unproven under its planned handle, so the next backend checks it.
+        starts
+            .hold_check
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        crate::swarm_orchestration::WorktreeVmRegistry::new_durable(
+            adapter,
+            store.surreal_storage().clone(),
+            store.access().clone(),
+        )
+        .ensure_worktree_vm(checked)
+        .await
+        .expect("the next backend checks again");
+        assert_eq!(*starts.reclaimed.lock().unwrap(), [cut_off]);
+
         restore_env_var(SANDBOX_LLAMA_CLI_HOST_PATH_ENV, prior_runner);
         restore_env_var(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV, prior_warm_agent);
         let _ = std::fs::remove_dir_all(dir);

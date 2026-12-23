@@ -665,9 +665,64 @@ pub struct DetachedProcessIdentity {
     pub os_creation_time_100ns: Option<u64>,
 }
 
+/// A VM start that the caller records before it happens. After a crash a later backend
+/// finds exactly this VM through it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedStart {
+    pub handle: ProcessHandle,
+    /// Where the adapter works. The handle names its VM in this place alone.
+    pub place: String,
+}
+
+fn planned_start_unsupported(adapter_id: AdapterId) -> SandboxAdapterError {
+    SandboxAdapterError::AdapterUnavailable {
+        adapter_id,
+        reason: "adapter does not start under a planned handle".to_string(),
+    }
+}
+
 #[async_trait]
 pub trait SandboxAdapter: Send + Sync {
     async fn spawn(&self, spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError>;
+
+    /// Names the persistent VM of the next [`SandboxAdapter::spawn_planned`], or of the next
+    /// [`SandboxAdapter::restore_planned`] of `snapshot`. Starts nothing. `None`: this
+    /// adapter chooses its handles only during the start.
+    fn plan_start(&self, snapshot: Option<&SnapshotRef>) -> Option<PlannedStart> {
+        let _ = snapshot;
+        None
+    }
+
+    /// [`SandboxAdapter::spawn`] under exactly the planned handle.
+    async fn spawn_planned(
+        &self,
+        spec: ProcessSpec,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        match planned {
+            None => self.spawn(spec).await,
+            Some(_) => Err(planned_start_unsupported(self.capabilities().adapter_id)),
+        }
+    }
+
+    /// Ends what a start under this planned handle left behind, and nothing else. The caller
+    /// makes sure that no such start still runs, that its VM was never bound, and that the
+    /// adapter works in the place of the plan. Refuses a VM whose recorded owner is alive or
+    /// unknown, and never removes a snapshot. What a removal that was cut off left is removed.
+    async fn reclaim_planned(&self, planned: &ProcessHandle) -> Result<(), SandboxAdapterError> {
+        let _ = planned;
+        Err(planned_start_unsupported(self.capabilities().adapter_id))
+    }
+
+    /// For a start whose handle nobody recorded: succeeds only when a complete search finds no
+    /// VM of an ended or unknown owner any more. It may end the VMs that
+    /// [`SandboxAdapter::cleanup_after_restart`] ends, no others. The error names what is left.
+    async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
+        Err(SandboxAdapterError::AdapterUnavailable {
+            adapter_id: self.capabilities().adapter_id,
+            reason: "adapter cannot search for a VM without its handle".to_string(),
+        })
+    }
 
     /// Spawn a live process whose stdout, stderr, tree-termination authority,
     /// and reap obligation are returned as one owning object. Adapters that do
@@ -825,6 +880,18 @@ pub trait SandboxAdapter: Send + Sync {
         Err(SandboxAdapterError::SnapshotUnsupported {
             adapter_id: self.capabilities().adapter_id,
         })
+    }
+
+    /// [`SandboxAdapter::restore`] under exactly the planned handle.
+    async fn restore_planned(
+        &self,
+        snapshot: &SnapshotRef,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        match planned {
+            None => self.restore(snapshot).await,
+            Some(_) => Err(planned_start_unsupported(self.capabilities().adapter_id)),
+        }
     }
 
     /// Delete a previously captured snapshot. Adapters that persist snapshots

@@ -3207,6 +3207,7 @@ impl SwarmCoordinator {
         for cancel in pending_tokens {
             cancel.cancel();
         }
+        self.inner.factory.begin_shutdown();
         let mut errors = Vec::new();
         if let Err(error) = self.cancel_live_snapshot("drain_all").await {
             // The late-materialization pass below is also the bounded retry for

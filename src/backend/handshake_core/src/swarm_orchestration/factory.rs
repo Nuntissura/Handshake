@@ -213,6 +213,11 @@ pub trait ModelSessionFactory: Send + Sync + 'static {
     /// must record the matching STOP before returning the error.
     async fn create(&self, request: &SpawnRequest) -> SwarmResult<LiveSession>;
 
+    /// The orderly shutdown calls this once, after admission has closed for good and before it
+    /// waits for the creates that are still pending. A factory ends the waits there that only
+    /// serve a later start.
+    fn begin_shutdown(&self) {}
+
     /// Cancel and settle factory-owned work retained beyond a `create` future.
     /// Factories retaining such work MUST override this hook, confirm resource
     /// cleanup and required ledger settlement before success, and retain unresolved

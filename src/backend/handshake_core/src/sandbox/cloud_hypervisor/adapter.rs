@@ -29,9 +29,9 @@ use crate::sandbox::wsl2_podman::wsl_detection::default_wsl_exe;
 use crate::sandbox::{
     encode_guest_channel_exec_request, parse_guest_channel_exec_result, AdapterCapabilities,
     AdapterId, BindMode, BindSpec, Command, DetachedProcessIdentity, ExecResult, GpuPassthrough,
-    IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
-    ResourceLimits, RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError, Signal,
-    SnapshotRef, ThroughputClass,
+    IsolationStrength, IsolationTier, NetPolicy, PlannedStart, ProcessHandle, ProcessSpec,
+    ProcessStatus, ResourceLimits, RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError,
+    Signal, SnapshotRef, ThroughputClass,
 };
 
 use super::guest_agent::{
@@ -275,6 +275,9 @@ const DEFAULT_BALLOON_FREE_PAGE_REPORTING: bool = true;
 /// Probe / log-read commands are quick; keep them well under the boot timeout.
 const DEFAULT_PROBE_TIMEOUT_MS: u64 = 15_000;
 const PROBE_TIMEOUT_MS: u64 = DEFAULT_PROBE_TIMEOUT_MS;
+/// Longer than the rollback of a failed start takes at most: 5 s for its child and three
+/// reclaims of `PROBE_TIMEOUT_MS`.
+const START_ROLLBACK_LIMIT: Duration = Duration::from_secs(55);
 /// How long a kill waits for the execs that it told to stop.
 const EXEC_STOP_LIMIT: Duration = Duration::from_secs(5);
 const WARM_AGENT_PERSISTENT_BRIDGE_CANCEL_PREFIX: &str = "__HSK_WARM_BRIDGE_CANCEL__ ";
@@ -2002,10 +2005,10 @@ impl CloudHypervisorAdapter {
         }
         let (root_kind, token) = if let Some(token) = handle
             .sandbox_internal_id
-            .strip_prefix("hsk-ch-persistent-")
+            .strip_prefix(PERSISTENT_VM_PREFIX)
         {
             ("persistent", token)
-        } else if let Some(token) = handle.sandbox_internal_id.strip_prefix("hsk-ch-restored-") {
+        } else if let Some(token) = handle.sandbox_internal_id.strip_prefix(RESTORED_VM_PREFIX) {
             ("restore", token)
         } else {
             return Err(SandboxAdapterError::ProcessHandleStale {
@@ -2117,6 +2120,44 @@ impl CloudHypervisorAdapter {
         )
     }
 
+    /// Whether a start of this root, or the rollback of a failed one, still runs here.
+    fn start_is_open(&self, vm_root: &str) -> Result<bool, SandboxAdapterError> {
+        Ok(self
+            .pending_vm_roots
+            .lock()
+            .map_err(|error| unavailable(format!("pending VM root registry poisoned: {error}")))?
+            .contains(vm_root))
+    }
+
+    async fn wait_for_start_rollback(
+        &self,
+        vm_root: &str,
+        limit: Duration,
+    ) -> Result<(), SandboxAdapterError> {
+        let deadline = Instant::now() + limit;
+        while self.start_is_open(vm_root)? {
+            if Instant::now() >= deadline {
+                return Err(unavailable(format!(
+                    "the rollback of the failed start on VM root `{vm_root}` still runs"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
+    }
+
+    /// The folders of running VMs that have no folder any more. A sweep of the folders does
+    /// not see them.
+    async fn rootless_vms(&self) -> Result<Vec<String>, SandboxAdapterError> {
+        let output = run_wsl_sh(
+            &self.config,
+            &rootless_vms_script(&self.config.work_dir),
+            PROBE_TIMEOUT_MS,
+        )
+        .await?;
+        rootless_vms_from_probe(&self.config.work_dir, &output)
+    }
+
     /// Build the proven `wsl.exe ... cloud-hypervisor ...` argv for one
     /// ephemeral boot. `serial_log` is the WSL-side path the guest console is
     /// written to so the host can read it back after power-off. `initramfs` is
@@ -2213,18 +2254,13 @@ impl CloudHypervisorAdapter {
     /// resolves regardless of the CH process working directory.
     async fn spawn_persistent(
         &self,
+        handle: ProcessHandle,
         idle_timeout_ms: Option<u64>,
         resource_limits: ResourceLimits,
         binds: Vec<BindRecord>,
         warm_agent_guest_path: Option<String>,
     ) -> Result<ProcessHandle, SandboxAdapterError> {
-        let vm_id = Uuid::now_v7().simple().to_string();
-        let vm_root = format!("{}/persistent-{vm_id}", self.config.work_dir);
-        let handle = ProcessHandle::new(
-            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
-            None,
-            format!("hsk-ch-persistent-{vm_id}"),
-        );
+        let vm_root = self.detached_vm_root(&handle)?;
         let api_socket = format!("{vm_root}/ch.sock");
         let agent_socket = format!("{vm_root}/agent.sock");
         let serial_log = format!("{vm_root}/serial.log");
@@ -2453,6 +2489,26 @@ impl CloudHypervisorAdapter {
 #[async_trait]
 impl SandboxAdapter for CloudHypervisorAdapter {
     async fn spawn(&self, spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError> {
+        self.spawn_planned(spec, None).await
+    }
+
+    fn plan_start(&self, snapshot: Option<&SnapshotRef>) -> Option<PlannedStart> {
+        let kind = if snapshot.is_some() {
+            RESTORED_VM_PREFIX
+        } else {
+            PERSISTENT_VM_PREFIX
+        };
+        Some(PlannedStart {
+            handle: new_vm_handle(kind),
+            place: format!("{}:{}", self.config.distro, self.config.work_dir),
+        })
+    }
+
+    async fn spawn_planned(
+        &self,
+        spec: ProcessSpec,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
         validate_supported_resource_limits(&spec.resource_limits)?;
 
         // Network policy is declared at create time (Master Spec §3.5.7 #5). CH
@@ -2489,6 +2545,7 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             .map(|value| value == SANDBOX_MODE_PERSISTENT)
             .unwrap_or(false);
         if persistent {
+            let handle = planned_or_new_vm_handle(PERSISTENT_VM_PREFIX, planned)?;
             let idle_timeout_ms = persistent_idle_timeout_ms(&spec)?;
             let binds = persistent_bind_records_from_spec(&spec.binds)?;
             let warm_agent_guest_path = spec
@@ -2501,12 +2558,18 @@ impl SandboxAdapter for CloudHypervisorAdapter {
                 .transpose()?;
             return self
                 .spawn_persistent(
+                    handle,
                     idle_timeout_ms,
                     spec.resource_limits.clone(),
                     binds,
                     warm_agent_guest_path,
                 )
                 .await;
+        }
+        if planned.is_some() {
+            return Err(spawn_failed(
+                "only a persistent VM starts under a planned handle",
+            ));
         }
         ephemeral_idle_timeout_refusal(&spec)?;
 
@@ -2825,6 +2888,54 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         self.reclaim_detached_vm_root(&vm_root, signal, Some(&marker))
             .await
             .map(|_| ())
+    }
+
+    async fn reclaim_planned(&self, planned: &ProcessHandle) -> Result<(), SandboxAdapterError> {
+        let vm_root = self.detached_vm_root(planned)?;
+        self.wait_for_start_rollback(&vm_root, START_ROLLBACK_LIMIT)
+            .await?;
+        let identity = DetachedProcessIdentity {
+            process_uuid: planned.id,
+            handle: planned.clone(),
+            executable_sha256: None,
+            os_creation_time_100ns: None,
+        };
+        if let Some(held) = self.held_handle(&identity)? {
+            return self.kill(&held, Signal::Kill).await;
+        }
+        let marker = self.refuse_live_foreign_owner(&vm_root).await?;
+        if marker.owner.is_empty() {
+            // Either the start never came to its root, or the removal of the root was cut
+            // off, or nobody knows whose VM this is.
+            let output = run_wsl_sh(
+                &self.config,
+                &unowned_vm_script(self.config.ch_bin(), &vm_root),
+                self.config.probe_timeout_ms(),
+            )
+            .await?;
+            return refuse_unowned_vm(&vm_root, &output);
+        }
+        self.reclaim_detached_vm_root(&vm_root, Signal::Kill, Some(&marker))
+            .await
+            .map(|_| ())
+    }
+
+    async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
+        let mut sweep = self.sweep_vm_roots().await?;
+        sweep.orphans.append(&mut sweep.abandoned);
+        let (_, failures) = self.reclaim_vm_roots(&sweep.orphans).await;
+        for failure in &failures {
+            tracing::warn!(%failure, "VM root left by an ended backend");
+        }
+        let left = unclear_vm_roots(self.sweep_vm_roots().await?, self.rootless_vms().await?);
+        if left.is_empty() {
+            return Ok(());
+        }
+        Err(unavailable(format!(
+            "VM roots of an ended or unknown Handshake are left: {}. End their VMs or the \
+             Handshake that started them, then repeat this",
+            left.join(", ")
+        )))
     }
 
     async fn cleanup_after_restart(
@@ -3164,6 +3275,15 @@ impl SandboxAdapter for CloudHypervisorAdapter {
     /// tearing down the original VM cannot delete the snapshot or the restored
     /// VM's console.
     async fn restore(&self, snapshot: &SnapshotRef) -> Result<ProcessHandle, SandboxAdapterError> {
+        self.restore_planned(snapshot, None).await
+    }
+
+    async fn restore_planned(
+        &self,
+        snapshot: &SnapshotRef,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        let handle = planned_or_new_vm_handle(RESTORED_VM_PREFIX, planned)?;
         verify_available(&self.config).await?;
         if snapshot.adapter_id != AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID) {
             return Err(snapshot_failed(format!(
@@ -3199,15 +3319,10 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         // only HOST-side resources, not guest-internal identity. Sequential
         // restore-after-kill is fine (the prior VM is flagged `killed`); only
         // concurrently-live clones are refused.
-        // Mint the restored handle id EARLY so the clone-safety check and the
+        // The restored handle id is known EARLY so the clone-safety check and the
         // reservation are ATOMIC under one lock acquisition: otherwise two
         // concurrent restore() calls of the same snapshot could both pass the
         // check before either records its handle (TOCTOU), defeating the gate.
-        let handle = ProcessHandle::new(
-            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
-            None,
-            format!("hsk-ch-restored-{}", Uuid::now_v7().simple()),
-        );
         // ATOMIC clone-safety gate + reservation under one lock (TOCTOU-safe):
         // refuse if the snapshot is already live in another VM, otherwise insert
         // a placeholder `restored_from` reservation so a concurrent restore of the
@@ -3238,11 +3353,13 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         // restore from the COPY. The original snapshot is left intact and
         // re-restorable, and the restored VM owns its own channel + scratch.
         // The root carries the handle's token, so a later backend can find it.
-        let restore_token = handle
-            .sandbox_internal_id
-            .strip_prefix("hsk-ch-restored-")
-            .expect("restored handle is minted above with the canonical prefix");
-        let restore_root = format!("{}/restore-{restore_token}", self.config.work_dir);
+        let restore_root = match self.detached_vm_root(&handle) {
+            Ok(root) => root,
+            Err(error) => {
+                self.release_restore_reservation(handle.id);
+                return Err(error);
+            }
+        };
         let mut registration_rollback = match PersistentRegistrationRollback::new(
             self.clone(),
             handle.id,
@@ -3353,12 +3470,10 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         registration_rollback.retain_child(child);
 
         // Wait for the restored VM's API socket to appear (proves CH came up).
-        // On timeout, clean the whole restore root (mirrors spawn_persistent's
-        // clean-on-every-failure discipline); the `child` drops on this early
-        // return, so kill_on_drop reaps the process.
+        // On timeout the rollback ends the VM first and then removes the restore
+        // root: without its root the VM would lose the record of its owner.
         let boot_timeout_ms = self.config.boot_timeout_ms();
         if let Err(error) = wait_for_wsl_path(&self.config, &api_socket, boot_timeout_ms).await {
-            let _ = remove_wsl_path(&self.config, &restore_root).await;
             self.release_restore_reservation(handle.id);
             return Err(error);
         }
@@ -3366,7 +3481,6 @@ impl SandboxAdapter for CloudHypervisorAdapter {
             if let Err(error) =
                 wait_for_wsl_path(&self.config, &restore_agent_socket, boot_timeout_ms).await
             {
-                let _ = remove_wsl_path(&self.config, &restore_root).await;
                 self.release_restore_reservation(handle.id);
                 return Err(error);
             }
@@ -4224,6 +4338,9 @@ struct VmRootSweep {
     /// No hypervisor runs on the root, but its owner cannot be determined; with
     /// the reason.
     undecided: Vec<(String, String)>,
+    /// Some process has the PID of the owner, but the root records no creation
+    /// time that would tell the owner from a later process.
+    alive_by_pid_alone: Vec<String>,
 }
 
 fn orphan_vm_dirs_from_probe<F>(
@@ -4295,6 +4412,13 @@ where
         let staging = root.starts_with(&staging_prefix);
         let root = root.to_string();
         match (live, state) {
+            (_, VmRootOwnerState::Alive(_))
+                if !staging
+                    && VmRootOwner::from_marker(owner)
+                        .is_some_and(|owner| owner.created_100ns.is_none()) =>
+            {
+                sweep.alive_by_pid_alone.push(root);
+            }
             // Also a second adapter of this process, whose VM may be starting.
             (_, VmRootOwnerState::Alive(_) | VmRootOwnerState::ThisProcess) => {}
             // Its creator has not written the marker yet.
@@ -4306,6 +4430,20 @@ where
         }
     }
     Ok(sweep)
+}
+
+/// What a sweep leaves open for a start whose handle nobody recorded.
+fn unclear_vm_roots(sweep: VmRootSweep, rootless: Vec<String>) -> Vec<String> {
+    sweep
+        .orphans
+        .into_iter()
+        .chain(sweep.abandoned)
+        .map(|(root, _)| root)
+        .chain(sweep.unidentified)
+        .chain(sweep.undecided.into_iter().map(|(root, _)| root))
+        .chain(sweep.alive_by_pid_alone)
+        .chain(rootless)
+        .collect()
 }
 
 /// Whether the recorded owner itself still runs. Another creation time under
@@ -4360,6 +4498,39 @@ fn host_process_is_alive(pid: u32) -> std::io::Result<bool> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+const PERSISTENT_VM_PREFIX: &str = "hsk-ch-persistent-";
+const RESTORED_VM_PREFIX: &str = "hsk-ch-restored-";
+
+/// The token of the handle also names the root, see `detached_vm_root`.
+fn new_vm_handle(prefix: &str) -> ProcessHandle {
+    ProcessHandle::new(
+        AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+        None,
+        format!("{prefix}{}", Uuid::now_v7().simple()),
+    )
+}
+
+fn planned_or_new_vm_handle(
+    prefix: &str,
+    planned: Option<&ProcessHandle>,
+) -> Result<ProcessHandle, SandboxAdapterError> {
+    let Some(planned) = planned else {
+        return Ok(new_vm_handle(prefix));
+    };
+    if planned.adapter_id.as_str() != CLOUD_HYPERVISOR_ADAPTER_ID
+        || !planned
+            .sandbox_internal_id
+            .strip_prefix(prefix)
+            .is_some_and(is_vm_token)
+    {
+        return Err(spawn_failed(format!(
+            "planned handle `{}` does not name a `{prefix}` VM",
+            planned.sandbox_internal_id
+        )));
+    }
+    Ok(planned.clone())
 }
 
 /// The token of a VM handle and of its root: 32 hex digits, nothing else.
@@ -4425,7 +4596,7 @@ const DETACHED_VM_PRELUDE: &str = "\
     read_args() { args=$(tr '\\000' '\\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
     names_vm() { \
       if ! read_args \"$1\" && ! read_args \"$1\"; then \
-        [ -r \"/proc/$1/cmdline\" ] || return 1; \
+        [ -e \"/proc/$1\" ] || return 1; \
         echo \"process $1 cannot be read\" >&2; exit 40; \
       fi; \
       printf '%s\\n' \"$args\" | grep -Fq -e \"/$name/ch.sock\" -e \"/$name/initramfs.cpio\"; \
@@ -4466,7 +4637,7 @@ const DETACHED_VM_PRELUDE: &str = "\
       for proc in /proc/[0-9]*; do \
         pid=${proc#/proc/}; \
         if ! read_args \"$pid\" && ! read_args \"$pid\"; then \
-          [ -r \"/proc/$pid/cmdline\" ] || continue; \
+          [ -e \"/proc/$pid\" ] || continue; \
           echo \"process $pid cannot be read\" >&2; exit 40; \
         fi; \
         d=${args%%/ch.sock*}; d=${d##*\"$nl\"}; \
@@ -4499,6 +4670,114 @@ fn detached_vm_status_script(ch_bin: &str, vm_root: &str) -> String {
         "refuse_unrecorded_restore; \
          if [ -n \"$pids\" ]; then echo RUNNING; else echo ENDED; fi",
     )
+}
+
+/// Removes `root`, the owner files last: a removal that is cut off leaves a root whose owner
+/// can still be asked, or one without an owner file, see [`unowned_vm_script`]. The content of
+/// a link is never touched. Every doubt ends the script (exit 42).
+const REMOVE_VM_ROOT: &str = "\
+    if [ -d \"$root\" ] && [ ! -L \"$root\" ]; then \
+      for f in \"$root\"/* \"$root\"/.[!.]* \"$root\"/..?*; do \
+        case \"${f##*/}\" in \"$token_file\"|\"$pid_file\") continue;; esac; \
+        if [ -e \"$f\" ] || [ -L \"$f\" ]; then \
+          rm -rf -- \"$f\" || { echo \"cannot remove $f\" >&2; exit 42; }; \
+        fi; \
+      done; \
+      rm -f -- \"$root/$token_file\" && rm -f -- \"$root/$pid_file\" || exit 42; \
+    fi; \
+    rm -rf -- \"$root\"; \
+    if [ -e \"$root\" ] || [ -L \"$root\" ]; then \
+      echo \"VM root still exists: $root\" >&2; exit 42; \
+    fi; ";
+
+/// For the root of a planned handle that has no owner file. `ABSENT`: neither the root nor a
+/// VM on it exists any more. `PRESENT`: it is not touched, stderr says why.
+///
+/// A root gets its name together with its owner files, so one without them is the rest of a
+/// removal that was cut off. It is told from a foreign folder by its name: the token was drawn
+/// at random and stored in the row before the start. It must also be a real folder of the WSL
+/// user, and no VM may run on it. Nothing is signalled here.
+fn unowned_vm_script(ch_bin: &str, vm_root: &str) -> String {
+    detached_vm_script(
+        ch_bin,
+        vm_root,
+        &format!(
+            "refuse_unrecorded_restore; keep() {{ echo \"$1\" >&2; echo PRESENT; exit 0; }}; \
+             if [ -n \"$pids\" ]; then keep \"a VM runs on it:$pids\"; fi; \
+             if [ -e \"$root\" ] || [ -L \"$root\" ]; then \
+               if [ -L \"$root\" ] || [ ! -d \"$root\" ] || [ ! -O \"$root\" ]; then \
+                 keep 'it is not a folder of the WSL user'; \
+               fi; \
+               if [ -e \"$root/$pid_file\" ]; then keep 'it has an owner by now'; fi; \
+               {REMOVE_VM_ROOT}\
+             fi; \
+             echo ABSENT"
+        ),
+    )
+}
+
+fn refuse_unowned_vm(vm_root: &str, output: &CliOutput) -> Result<(), SandboxAdapterError> {
+    let answer = String::from_utf8_lossy(&output.stdout);
+    match (output.exit_code, answer.trim()) {
+        (0, "ABSENT") => Ok(()),
+        (0, "PRESENT") => Err(unavailable(format!(
+            "VM root `{vm_root}` or its VM exists without a record of its owner; refusing to \
+             touch it: {}",
+            output.stderr_text()
+        ))),
+        (code, _) => Err(unavailable(format!(
+            "cannot look for VM root `{vm_root}` and its VM (exit {code}): {}",
+            output.stderr_text()
+        ))),
+    }
+}
+
+const ROOTLESS_VMS_READ: &str = "HSK_VMS_READ";
+
+/// Lists `<work_dir>/<name>` of every hypervisor whose argv names that folder's API socket
+/// while the folder is gone, each ended by NUL. The end mark tells a complete list.
+fn rootless_vms_script(work_dir: &str) -> String {
+    format!(
+        "if ! command -v tr >/dev/null 2>&1 || [ ! -r /proc/self/cmdline ]; then \
+           echo 'process list is not readable' >&2; exit 40; \
+         fi; \
+         nl=$(printf '\\nx'); nl=${{nl%x}}; \
+         read_args() {{ args=$(tr '\\000' '\\n' 2>/dev/null <\"$1/cmdline\"); }}; \
+         for proc in /proc/[0-9]*; do \
+           if ! read_args \"$proc\" && ! read_args \"$proc\"; then \
+             [ -e \"$proc\" ] || continue; \
+             echo \"process ${{proc#/proc/}} cannot be read\" >&2; exit 40; \
+           fi; \
+           case \"$nl$args$nl\" in \
+             *\"$nl--kernel$nl\"*|*\"$nl--restore$nl\"*) ;; *) continue;; \
+           esac; \
+           d=${{args%%/ch.sock*}}; if [ \"$d\" = \"$args\" ]; then continue; fi; \
+           d=${{d##*\"$nl\"}}; \
+           case \"$d\" in {wd}/*) [ -d \"$d\" ] || printf '%s\\000' \"$d\";; esac; \
+         done; \
+         printf {ROOTLESS_VMS_READ}",
+        wd = sh_quote_wsl(work_dir),
+    )
+}
+
+fn rootless_vms_from_probe(
+    work_dir: &str,
+    output: &CliOutput,
+) -> Result<Vec<String>, SandboxAdapterError> {
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let mut records: Vec<&str> = listing.split('\0').collect();
+    if output.exit_code != 0 || records.pop() != Some(ROOTLESS_VMS_READ) {
+        return Err(unavailable(format!(
+            "the search for running VMs is incomplete (exit {}): {}",
+            output.exit_code,
+            output.stderr_text()
+        )));
+    }
+    Ok(records
+        .into_iter()
+        .filter(|root| is_vm_root_of(work_dir, root))
+        .map(str::to_string)
+        .collect())
 }
 
 /// `expected` is the marker on which the decision to reclaim was based: a root
@@ -4543,8 +4822,7 @@ fn detached_vm_reclaim_script(
          fi; \
          find_vm; \
          if [ -n \"$pids\" ]; then echo \"Cloud Hypervisor pid$pids still live for $root\" >&2; exit 41; fi; \
-         check_marker; rm -rf -- \"$root\"; \
-         if [ -e \"$root\" ]; then echo \"VM root still exists: $root\" >&2; exit 42; fi; \
+         check_marker; {REMOVE_VM_ROOT}\
          echo \"$outcome\"; echo HSK_DETACHED_VM_RECLAIMED"
     );
     detached_vm_script(ch_bin, vm_root, &action)
@@ -8415,7 +8693,7 @@ done
             )));
             assert!(script.contains("exit 46"));
             assert!(script.find("; check_marker; outcome=").unwrap() < first_signal);
-            assert!(script.contains("; check_marker; rm -rf -- \"$root\""));
+            assert!(script.contains(&format!("; check_marker; {REMOVE_VM_ROOT}")));
             assert!(at("wait_end 20") < at("find_vm;"));
             assert!(at("find_vm;") < at("exit 41"));
             assert!(at("exit 41") < at("rm -rf -- \"$root\""));
@@ -8519,6 +8797,309 @@ done
     }
 
     #[test]
+    fn a_planned_handle_names_one_vm_and_never_a_snapshot() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.config = adapter.config.clone().with_work_dir("/w");
+        let snapshot = SnapshotRef::new(
+            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+            format!("/w/snap-{TEST_TOKEN_31}0"),
+        );
+        let spawned = adapter.plan_start(None).expect("planned start");
+        let restored = adapter
+            .plan_start(Some(&snapshot))
+            .expect("planned restore");
+        assert_eq!(spawned.place, format!("{}:/w", adapter.config.distro()));
+        assert_eq!(spawned.place, restored.place);
+        assert_ne!(
+            spawned.handle,
+            adapter.plan_start(None).expect("planned start").handle
+        );
+
+        for (planned, prefix, other, root) in [
+            (
+                &spawned.handle,
+                PERSISTENT_VM_PREFIX,
+                RESTORED_VM_PREFIX,
+                "/w/persistent-",
+            ),
+            (
+                &restored.handle,
+                RESTORED_VM_PREFIX,
+                PERSISTENT_VM_PREFIX,
+                "/w/restore-",
+            ),
+        ] {
+            assert_eq!(
+                &planned_or_new_vm_handle(prefix, Some(planned)).expect("the planned handle"),
+                planned
+            );
+            planned_or_new_vm_handle(other, Some(planned)).expect_err("another kind of VM");
+            let vm_root = adapter.detached_vm_root(planned).expect("exact root");
+            assert!(vm_root.starts_with(root));
+            // The snapshot, its manifest and the source of a restore stay: the only
+            // removal names the root of this VM.
+            let marker = VmRootMarker {
+                owner: "20 9".to_string(),
+                token: "aa-1".to_string(),
+            };
+            let script = detached_vm_reclaim_script("/b/ch", &vm_root, Signal::Kill, Some(&marker));
+            assert!(script.contains(&format!("root={}; ", sh_quote_wsl(&vm_root))));
+            assert_eq!(
+                script.matches("rm -").count(),
+                REMOVE_VM_ROOT.matches("rm -").count()
+            );
+            assert!(script.contains(REMOVE_VM_ROOT));
+            assert!(!script.contains("snap-"));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_check_of_a_planned_start_waits_for_its_rollback() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        let parent = rollback_test_root("planned-rollback");
+        adapter.config = adapter
+            .config
+            .clone()
+            .with_work_dir(parent.to_string_lossy().to_string());
+        adapter.config.wsl_exe =
+            std::env::temp_dir().join(format!("hsk-missing-wsl-{}.exe", Uuid::now_v7().simple()));
+        adapter.registration_rollback_uses_host_fs = true;
+        let planned = adapter.plan_start(None).expect("planned start").handle;
+        let vm_root = adapter.detached_vm_root(&planned).expect("exact root");
+        std::fs::create_dir_all(&vm_root).expect("create the root of the start");
+
+        let mut rollback =
+            PersistentRegistrationRollback::new(adapter.clone(), planned.id, vm_root.clone())
+                .expect("register the start");
+        rollback.retain_child(spawn_registration_test_sleeper());
+        let error = adapter
+            .wait_for_start_rollback(&vm_root, Duration::from_millis(60))
+            .await
+            .expect_err("the start is still open");
+        assert!(error.to_string().contains("still runs"), "{error}");
+
+        drop(rollback);
+        adapter
+            .wait_for_start_rollback(&vm_root, START_ROLLBACK_LIMIT)
+            .await
+            .expect("the rollback ends");
+        assert!(!Path::new(&vm_root).exists(), "the rollback came first");
+        // Its result is not taken on trust: without WSL the end stays unproven.
+        let error = adapter
+            .reclaim_planned(&planned)
+            .await
+            .expect_err("the end cannot be proven");
+        assert!(matches!(
+            error,
+            SandboxAdapterError::AdapterUnavailable { .. }
+        ));
+        std::fs::remove_dir_all(&parent).expect("remove the test folder");
+    }
+
+    #[test]
+    fn a_root_without_an_owner_is_accepted_only_after_it_is_gone() {
+        let output = |exit_code: i32, stdout: &str| CliOutput {
+            exit_code,
+            stdout: Bytes::from(stdout.to_string()),
+            stderr: Bytes::from_static(b"reason"),
+            duration_ms: 0,
+        };
+        let root = format!("/w/persistent-{TEST_TOKEN_31}0");
+        refuse_unowned_vm(&root, &output(0, "ABSENT\n")).expect("the start never got a root");
+        for unclear in [
+            output(0, "PRESENT\n"),
+            output(0, ""),
+            output(40, "ABSENT\n"),
+            output(-1, ""),
+        ] {
+            let error = refuse_unowned_vm(&root, &unclear).expect_err("not proven");
+            assert!(error.to_string().contains(&root), "{error}");
+        }
+        let script = unowned_vm_script("/b/ch", &root);
+        let at = |text: &str| {
+            script
+                .find(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        assert!(script.contains("find_vm; refuse_unrecorded_restore; keep() "));
+        // The folder goes only without a VM, a link, a foreign user and an owner file.
+        assert_eq!(
+            script.matches("rm -").count(),
+            REMOVE_VM_ROOT.matches("rm -").count()
+        );
+        for refusal in [
+            "if [ -n \"$pids\" ]; then keep ",
+            "[ -L \"$root\" ] || [ ! -d \"$root\" ] || [ ! -O \"$root\" ]; then keep ",
+            "if [ -e \"$root/$pid_file\" ]; then keep ",
+        ] {
+            assert!(at(refusal) < at(REMOVE_VM_ROOT), "{refusal}");
+        }
+        for change in ["kill -s", "mv "] {
+            assert!(!script.contains(change), "no process is ended here");
+        }
+    }
+
+    #[test]
+    fn a_removal_that_is_cut_off_keeps_the_owner_until_the_end() {
+        let at = |text: &str| {
+            REMOVE_VM_ROOT
+                .find(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        assert!(at("\"$token_file\"|\"$pid_file\") continue") < at("rm -rf -- \"$f\""));
+        assert!(at("rm -rf -- \"$f\"") < at("rm -f -- \"$root/$token_file\""));
+        assert!(at("rm -f -- \"$root/$token_file\"") < at("rm -f -- \"$root/$pid_file\""));
+        assert!(at("rm -f -- \"$root/$pid_file\"") < at("rm -rf -- \"$root\""));
+        assert!(at("rm -rf -- \"$root\"") < at("VM root still exists"));
+        // A process that cannot be read is unknown, not gone.
+        let root = format!("/w/persistent-{TEST_TOKEN_31}0");
+        for script in [
+            detached_vm_status_script("/b/ch", &root),
+            detached_vm_reclaim_script("/b/ch", &root, Signal::Kill, None),
+            unowned_vm_script("/b/ch", &root),
+            rootless_vms_script("/w"),
+        ] {
+            assert!(!script.contains("[ -r \"/proc/$"), "{script}");
+            assert!(!script.contains("[ -r \"$proc"), "{script}");
+        }
+    }
+
+    /// The scripts in a real WSL, without a VM: it needs neither KVM nor Cloud Hypervisor and
+    /// works in one new folder below `/tmp`.
+    #[tokio::test]
+    #[ignore = "requires the WSL distro; run with HANDSHAKE_CH_LIVE=1 -- --ignored"]
+    async fn live_wsl_a_half_removed_root_is_removed_by_the_next_check() {
+        assert_eq!(
+            std::env::var("HANDSHAKE_CH_LIVE").as_deref(),
+            Ok("1"),
+            "set HANDSHAKE_CH_LIVE=1 to run this in the WSL distro"
+        );
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        let work_dir = format!("/tmp/hsk-half-removed-{}", Uuid::now_v7().simple());
+        adapter.config = adapter.config.clone().with_work_dir(work_dir.clone());
+        // Any program that exists: no VM runs in this test.
+        adapter.config.ch_bin = "/bin/sh".to_string();
+        let owner = format!(
+            "printf '%s\\n' {} > \"$r/{VM_ROOT_OWNER_PID_FILE}\"; ",
+            sh_quote_wsl(&VmRootOwner::this_process().to_marker())
+        );
+        let token = format!("printf 'aa-1\\n' > \"$r/{VM_ROOT_OWNER_TOKEN_FILE}\"; ");
+        let content = ": > \"$r/serial.log\"; mkdir \"$r/.sub\"; : > \"$r/.sub/file\"; ";
+        let folder = "mkdir -p \"$r\"; ";
+
+        let mut failures = Vec::new();
+        for (state, setup, removed) in [
+            ("complete", format!("{folder}{owner}{token}{content}"), true),
+            ("content gone", format!("{folder}{owner}{token}"), true),
+            ("token gone", format!("{folder}{owner}"), true),
+            ("empty", folder.to_string(), true),
+            ("content without owner", format!("{folder}{content}"), true),
+            ("never made", String::new(), true),
+            (
+                "link",
+                "mkdir -p \"$r.other\"; : > \"$r.other/kept\"; ln -s \"$r.other\" \"$r\"; "
+                    .to_string(),
+                false,
+            ),
+        ] {
+            let planned = adapter.plan_start(None).expect("planned start").handle;
+            let vm_root = adapter.detached_vm_root(&planned).expect("exact root");
+            let root = sh_quote_wsl(&vm_root);
+            let made = run_wsl_sh(
+                &adapter.config,
+                &format!("set -e; r={root}; {setup}"),
+                PROBE_TIMEOUT_MS,
+            )
+            .await;
+            if !matches!(&made, Ok(output) if output.exit_code == 0) {
+                failures.push(format!("{state}: setup {made:?}"));
+                continue;
+            }
+            // The second check finds nothing any more.
+            for round in 1..=2 {
+                let result = adapter.reclaim_planned(&planned).await;
+                if result.is_ok() != removed {
+                    failures.push(format!("{state}, check {round}: {result:?}"));
+                }
+            }
+            let left = run_wsl_sh(
+                &adapter.config,
+                &format!(
+                    "r={root}; if [ -e \"$r\" ] || [ -L \"$r\" ]; then echo LEFT; else echo GONE; fi; \
+                     if [ -e \"$r.other/kept\" ]; then echo KEPT; fi"
+                ),
+                PROBE_TIMEOUT_MS,
+            )
+            .await;
+            let expected = if removed { "GONE\n" } else { "LEFT\nKEPT\n" };
+            if !matches!(&left, Ok(output) if output.stdout == expected.as_bytes()) {
+                failures.push(format!("{state}: left {left:?}"));
+            }
+        }
+        if !remove_wsl_path(&adapter.config, &work_dir).await {
+            failures.push(format!("{work_dir} is left in WSL"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn a_search_without_a_handle_names_every_unclear_vm() {
+        let root = |digit: char| format!("/w/persistent-{TEST_TOKEN_31}{digit}");
+        let probe: String = [
+            ("LIVE_CH", "30 9", root('0')),
+            ("NO_CH", "10 1", root('1')),
+            // No creation time: any process may have this PID now.
+            ("LIVE_CH", "30", root('2')),
+            ("LIVE_CH", "", root('3')),
+            ("NO_CH", "40 9", root('4')),
+            ("LIVE_CH", "20 9", root('5')),
+            ("NO_CH", "20 9", root('6')),
+        ]
+        .iter()
+        .map(|(status, owner, root)| format!("{status}\t{owner}\taa-1\t{root}\0"))
+        .collect();
+        let sweep =
+            classify_vm_roots_from_probe(probe.as_bytes(), "/w", &[], TEST_THIS_PROCESS, |owner| {
+                match owner.pid {
+                    20 => Ok(false),
+                    30 => Ok(true),
+                    _ => Err(std::io::Error::from_raw_os_error(5)),
+                }
+            })
+            .expect("sweep");
+        let mut left = unclear_vm_roots(sweep, vec![root('7')]);
+        left.sort();
+        assert_eq!(left, ['2', '3', '4', '5', '6', '7'].map(root));
+        assert!(unclear_vm_roots(VmRootSweep::default(), Vec::new()).is_empty());
+
+        let output = |exit_code: i32, stdout: String| CliOutput {
+            exit_code,
+            stdout: Bytes::from(stdout),
+            stderr: Bytes::new(),
+            duration_ms: 0,
+        };
+        let listing = format!("{}\0/w/other\0{ROOTLESS_VMS_READ}", root('8'));
+        assert_eq!(
+            rootless_vms_from_probe("/w", &output(0, listing.clone())).expect("complete list"),
+            [root('8')]
+        );
+        for incomplete in [
+            output(40, listing),
+            output(0, format!("{}\0", root('8'))),
+            output(0, String::new()),
+        ] {
+            rootless_vms_from_probe("/w", &incomplete).expect_err("the list is incomplete");
+        }
+        let script = rootless_vms_script("/w'$(touch y)");
+        assert!(!script.contains('\n'), "the script is one argv element");
+        assert!(script.contains(&format!("in {}/*) ", sh_quote_wsl("/w'$(touch y)"))));
+        assert_eq!(script.matches("touch y").count(), 1);
+        for change in ["kill", "rm -", "mv "] {
+            assert!(!script.contains(change), "the search changes nothing");
+        }
+    }
+
+    #[test]
     fn owner_marker_uses_boot_unique_token_file_inside_vm_root() {
         let marker = format!("/tmp/vm-root/{VM_ROOT_OWNER_TOKEN_FILE}");
         assert_eq!(marker, "/tmp/vm-root/.hsk-owner-token");
@@ -8558,7 +9139,11 @@ done
         // The end is verified after the last signal and before the removal.
         assert!(last("kill -s KILL") < last("find_vm; if [ -n \"$pids\" ]"));
         assert!(last("find_vm; if [ -n \"$pids\" ]") < last("exit 41"));
-        assert_eq!(cleanup.matches("rm -rf").count(), 1);
+        assert_eq!(
+            cleanup.matches("rm -").count(),
+            REMOVE_VM_ROOT.matches("rm -").count(),
+            "the only removal is the one after the proof"
+        );
         assert!(last("exit 41") < first("rm -rf"));
         // The script's own argv names no socket or image of the VM.
         assert!(cleanup.contains(&format!("root={};", sh_quote_wsl(root))));

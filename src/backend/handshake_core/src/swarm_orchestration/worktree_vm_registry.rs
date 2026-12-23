@@ -26,18 +26,18 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use surrealdb::types::SurrealValue;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 use crate::kernel::context_bundle::{canonical_json_bytes, sha256_hex};
 use crate::model_runtime::{
-    validate_ready_frame, WarmAgentGuestFrame, WarmAgentProtocolError, WarmVmSnapshotManifest,
-    WarmVmSnapshotResourceScope,
+    validate_ready_frame, CancellationToken, WarmAgentGuestFrame, WarmAgentProtocolError,
+    WarmVmSnapshotManifest, WarmVmSnapshotResourceScope,
 };
 use crate::sandbox::{
-    AdapterId, DetachedProcessIdentity, ImageRef, NetPolicy, ProcessHandle, ProcessSpec,
-    ProcessStatus, ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
-    TrustClass, SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
+    AdapterId, DetachedProcessIdentity, ImageRef, NetPolicy, PlannedStart, ProcessHandle,
+    ProcessSpec, ProcessStatus, ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal,
+    SnapshotRef, TrustClass, SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
 };
 use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
 use crate::swarm_orchestration::resource_scope::{
@@ -208,6 +208,8 @@ pub struct WorktreeVmRegistry {
     /// undiscoverable to teardown and falsely adoptable as a committed bind.
     pending: Mutex<HashMap<String, ProcessHandle>>,
     durable: Option<WorktreeVmDurableStore>,
+    /// Ends the check of an earlier start or VM. Its row then stays unproven.
+    shutdown: CancellationToken,
 }
 
 impl WorktreeVmRegistry {
@@ -219,7 +221,15 @@ impl WorktreeVmRegistry {
             persistent: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             durable: None,
+            shutdown: CancellationToken::new(),
         }
+    }
+
+    /// The signal of an orderly shutdown. A check that proves the end of an earlier VM stops
+    /// at it, and the next start of Handshake checks again.
+    pub fn with_shutdown(mut self, shutdown: CancellationToken) -> Self {
+        self.shutdown = shutdown;
+        self
     }
 
     /// Construct a registry whose binding authority survives a registry/app
@@ -242,6 +252,7 @@ impl WorktreeVmRegistry {
                 storage,
                 access,
             }),
+            shutdown: CancellationToken::new(),
         }
     }
 
@@ -312,6 +323,14 @@ impl WorktreeVmRegistry {
                 worktree_id: worktree_id.to_string(),
             });
         }
+        let _worktree_guard = self.worktree_guard(worktree_id).await?;
+        let planned = self
+            .durable
+            .as_ref()
+            .and_then(|_| self.adapter.plan_start(None));
+        let prior = self
+            .prior_binding(worktree_id, None, planned.as_ref())
+            .await;
         let mut map = self.persistent.lock().await;
         if self.durable.is_none() {
             if let Some(handle) = map.get(worktree_id) {
@@ -331,18 +350,8 @@ impl WorktreeVmRegistry {
             });
         }
 
-        // The process-local keyed mutex prevents duplicate side effects across
-        // registry instances in this process. Embedded SurrealDB remains the
-        // authority: a durable reservation record closes the cross-process
-        // load -> spawn -> bind race and fails closed when another process owns
-        // the reservation.
-        let _durable_guard = if let Some(durable) = &self.durable {
-            Some(durable.serializer(worktree_id)?.lock_owned().await)
-        } else {
-            None
-        };
         let reservation_id = if let Some(durable) = &self.durable {
-            if let Some(binding) = durable.load_physical_key(worktree_id, true).await? {
+            if let Some(binding) = durable.load_before_start(worktree_id).await? {
                 let binding_id = binding.binding_id;
                 let generation = binding.generation;
                 match self.adopt_durable_binding(&mut map, binding).await {
@@ -362,17 +371,28 @@ impl WorktreeVmRegistry {
                     Err(error) => return Err(error),
                 }
             }
-            Some(self.reserve_for_new_vm(durable, worktree_id).await?)
+            Some(
+                durable
+                    .reserve(worktree_id, prior?.as_ref(), planned.as_ref())
+                    .await?,
+            )
         } else {
             None
         };
 
-        let handle = match self.adapter.spawn(spec).await {
+        let handle = match self
+            .adapter
+            .spawn_planned(spec, planned.as_ref().map(|planned| &planned.handle))
+            .await
+        {
             Ok(handle) => handle,
             Err(error) => {
                 if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
+                    // Other worktrees need not wait for this.
+                    drop(map);
+                    let released = self.end_refused_start(planned.as_ref(), &error).await;
                     if let Err(compensation) = durable
-                        .release_reservation(worktree_id, reservation_id, RELEASED_END_NOT_PROVEN)
+                        .release_reservation(worktree_id, reservation_id, released)
                         .await
                     {
                         return Err(WorktreeVmError::CompensationFailed {
@@ -396,6 +416,7 @@ impl WorktreeVmRegistry {
                 .persist_reserved_handle(
                     worktree_id,
                     &handle,
+                    planned.as_ref(),
                     None,
                     WorktreeVmBindingState::Active,
                     reservation_id,
@@ -449,6 +470,7 @@ impl WorktreeVmRegistry {
     /// [`SnapshotRef`] (config.json + state.json + memory dir; carries the
     /// serial `observe_path` for resume confirmation).
     pub async fn snapshot(&self, worktree_id: &str) -> Result<SnapshotRef, WorktreeVmError> {
+        let _worktree_guard = self.worktree_guard(worktree_id).await?;
         let mut map = self.persistent.lock().await;
         let Some(durable) = &self.durable else {
             let handle =
@@ -460,7 +482,6 @@ impl WorktreeVmRegistry {
             return Ok(self.adapter.snapshot(&handle).await?);
         };
 
-        let _durable_guard = durable.serializer(worktree_id)?.lock_owned().await;
         let binding =
             durable
                 .load(worktree_id, true)
@@ -509,6 +530,14 @@ impl WorktreeVmRegistry {
         snapshot: &SnapshotRef,
         manifest: Option<&WarmVmSnapshotManifest>,
     ) -> Result<WorktreeVmRestoreOutcome, WorktreeVmError> {
+        let _worktree_guard = self.worktree_guard(worktree_id).await?;
+        let planned = self
+            .durable
+            .as_ref()
+            .and_then(|_| self.adapter.plan_start(Some(snapshot)));
+        let prior = self
+            .prior_binding(worktree_id, manifest, planned.as_ref())
+            .await;
         let mut map = self.persistent.lock().await;
         if map.contains_key(worktree_id) {
             return Err(WorktreeVmError::AlreadyBound {
@@ -523,16 +552,11 @@ impl WorktreeVmRegistry {
             });
         }
 
-        let _durable_guard = if let Some(durable) = &self.durable {
-            Some(durable.serializer(worktree_id)?.lock_owned().await)
-        } else {
-            None
-        };
         let reservation_id = if let Some(durable) = &self.durable {
             if let Some(manifest) = manifest {
                 durable.authorize_snapshot_source(manifest).await?;
             }
-            if let Some(binding) = durable.load_physical_key(worktree_id, true).await? {
+            if let Some(binding) = durable.load_before_start(worktree_id).await? {
                 if matches!(
                     self.adapter.status(&binding.process_handle).await,
                     Ok(ProcessStatus::Running)
@@ -542,17 +566,28 @@ impl WorktreeVmRegistry {
                     });
                 }
             }
-            Some(self.reserve_for_new_vm(durable, worktree_id).await?)
+            Some(
+                durable
+                    .reserve(worktree_id, prior?.as_ref(), planned.as_ref())
+                    .await?,
+            )
         } else {
             None
         };
 
-        let handle = match self.adapter.restore(snapshot).await {
+        let handle = match self
+            .adapter
+            .restore_planned(snapshot, planned.as_ref().map(|planned| &planned.handle))
+            .await
+        {
             Ok(handle) => handle,
             Err(error) => {
                 if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
+                    // Other worktrees need not wait for this.
+                    drop(map);
+                    let released = self.end_refused_start(planned.as_ref(), &error).await;
                     if let Err(compensation) = durable
-                        .release_reservation(worktree_id, reservation_id, RELEASED_END_NOT_PROVEN)
+                        .release_reservation(worktree_id, reservation_id, released)
                         .await
                     {
                         return Err(WorktreeVmError::CompensationFailed {
@@ -576,6 +611,7 @@ impl WorktreeVmRegistry {
                 .persist_reserved_handle(
                     worktree_id,
                     &handle,
+                    planned.as_ref(),
                     Some(snapshot),
                     WorktreeVmBindingState::Snapshotted,
                     reservation_id,
@@ -630,75 +666,202 @@ impl WorktreeVmRegistry {
         })
     }
 
-    /// Reserves the worktree for a VM that is about to start. A binding of this
-    /// person, also one of an earlier login, gives way only when its VM is proven
-    /// to have ended.
-    async fn reserve_for_new_vm(
+    /// The process-local lock of one worktree, shared by all registries of this process. It
+    /// prevents duplicate side effects. Embedded SurrealDB remains the authority: a durable
+    /// reservation record closes the cross-process load -> spawn -> bind race and fails closed
+    /// when another process owns the reservation.
+    ///
+    /// Lock order: this guard, then `persistent`, then `pending`. Whoever waits here may wait
+    /// for a whole check, and must hold no lock that other worktrees need.
+    async fn worktree_guard(
         &self,
-        durable: &WorktreeVmDurableStore,
         worktree_id: &str,
-    ) -> Result<Uuid, WorktreeVmError> {
-        let prior = match durable.select_own_row(worktree_id).await? {
-            Some(row) => Some(self.replaceable_binding(durable, row).await?),
-            None => None,
-        };
-        durable.reserve(worktree_id, prior.as_ref()).await
+    ) -> Result<Option<OwnedMutexGuard<()>>, WorktreeVmError> {
+        match &self.durable {
+            Some(durable) => Ok(Some(durable.serializer(worktree_id)?.lock_owned().await)),
+            None => Ok(None),
+        }
     }
 
+    /// The binding that a new VM would replace, with the proof that its VM has ended. A
+    /// binding of this person, also one of an earlier login, gives way only then.
+    ///
+    /// The caller holds the guard of the worktree, but not the registry lock yet: the adapter
+    /// may need minutes, and other worktrees must not wait for it. `None`: there is no row, or
+    /// its VM runs and the caller decides about it.
+    async fn prior_binding(
+        &self,
+        worktree_id: &str,
+        source: Option<&WarmVmSnapshotManifest>,
+        planned: Option<&PlannedStart>,
+    ) -> Result<Option<ReplaceableBinding>, WorktreeVmError> {
+        let Some(durable) = &self.durable else {
+            return Ok(None);
+        };
+        if self.pending.lock().await.contains_key(worktree_id) {
+            return Ok(None);
+        }
+        if let Some(manifest) = source {
+            durable.authorize_snapshot_source(manifest).await?;
+        }
+        if let Some(binding) = durable.load_before_start(worktree_id).await? {
+            if matches!(
+                self.adapter.status(&binding.process_handle).await,
+                Ok(ProcessStatus::Running)
+            ) {
+                return Ok(None);
+            }
+        }
+        match durable.select_own_row(worktree_id).await? {
+            Some(row) => Ok(Some(self.replaceable_binding(durable, row, planned).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The caller holds the guard of the worktree and the database admits one backend, so no
+    /// start for this row runs any more. A row with a handle leads to its own VM alone: it is
+    /// ended when it was never bound, and only asked for when it was. A row without a handle
+    /// leads to a search that ends every VM whose recorded owner is proven dead, also one
+    /// that was bound to another worktree; the sweep after a restart ends the same ones.
     async fn replaceable_binding(
         &self,
         durable: &WorktreeVmDurableStore,
         row: StoredBindingRow,
+        planned: Option<&PlannedStart>,
     ) -> Result<ReplaceableBinding, WorktreeVmError> {
         let same_login =
             row.authenticated_session_id == durable.scope_strings()?.authenticated_session_id;
-        let ended = match row.binding_state.as_str() {
-            "terminated" => None,
-            "failed" if same_login || row.failure_reason.as_deref() == Some(RELEASED_VM_ENDED) => {
-                None
-            }
-            "active" | "snapshotted" => Some(self.prove_vm_ended(&row).await?),
-            state => {
-                return Err(end_not_proven(
+        let state = row.binding_state.as_str();
+        if state == "terminated"
+            || (state == "failed" && row.failure_reason.as_deref() == Some(RELEASED_VM_ENDED))
+        {
+            return Ok(ReplaceableBinding { row, ended: None });
+        }
+        let Some(stored) = StoredHandle::of(&row)? else {
+            return match state {
+                "failed" if same_login => Ok(ReplaceableBinding { row, ended: None }),
+                // A build that did not record the handle before the start wrote this row.
+                "reserved" | "failed" => {
+                    match self
+                        .check_step(RECLAIM_LIMIT, self.adapter.prove_no_unowned_vm())
+                        .await
+                    {
+                        Ok(()) => Ok(ReplaceableBinding { row, ended: None }),
+                        Err(detail) => Err(end_not_proven(&row, detail)),
+                    }
+                }
+                state => Err(end_not_proven(
                     &row,
                     format!("its binding is in state {state} and names no VM"),
-                ));
-            }
+                )),
+            };
         };
-        Ok(ReplaceableBinding { row, ended })
-    }
-
-    /// Asks the owning adapter anew for exactly the VM of this row. The process
-    /// ledger is no proof: a dropped holder writes a STOP there as well.
-    async fn prove_vm_ended(
-        &self,
-        row: &StoredBindingRow,
-    ) -> Result<ProcessHandle, WorktreeVmError> {
-        let handle: ProcessHandle = serde_json::from_str(&row.process_handle_json)?;
-        if handle.id.to_string() != row.binding_id
+        let handle = stored.handle;
+        let bound = matches!(state, "active" | "snapshotted");
+        if (bound && handle.id.to_string() != row.binding_id)
             || handle.adapter_id.as_str() != row.adapter_id
             || handle.adapter_id != self.adapter.capabilities().adapter_id
         {
-            return Err(end_not_proven(row, "this adapter does not own the VM"));
+            return Err(end_not_proven(&row, "this adapter does not own the VM"));
         }
+        let place = planned.map(|planned| planned.place.as_str());
+        if let Some(stored) = stored
+            .place
+            .as_deref()
+            .filter(|stored| Some(*stored) != place)
+        {
+            return Err(end_not_proven(
+                &row,
+                format!(
+                    "it was started in `{stored}`, but Handshake now works in `{}`; set the \
+                     earlier WSL distribution and work folder again",
+                    place.unwrap_or("another place")
+                ),
+            ));
+        }
+        let ended = match state {
+            "active" | "snapshotted" => self.prove_vm_ended(&handle).await,
+            "reserved" | "failed" => self.end_unbound_vm(&handle).await,
+            state => Err(format!("its binding is in state {state}")),
+        };
+        match ended {
+            Ok(()) => Ok(ReplaceableBinding {
+                row,
+                ended: Some(handle),
+            }),
+            Err(detail) => Err(end_not_proven(&row, detail)),
+        }
+    }
+
+    /// Ends the VM of a start that was planned under this handle and never bound.
+    async fn end_unbound_vm(&self, handle: &ProcessHandle) -> Result<(), String> {
+        self.check_step(RECLAIM_LIMIT, self.adapter.reclaim_planned(handle))
+            .await?;
+        self.prove_vm_ended(handle).await
+    }
+
+    /// The `failure_reason` for a start that the adapter refused. It waits for the rollback
+    /// of the adapter. Without a proven end the next request checks the handle again.
+    async fn end_refused_start(
+        &self,
+        planned: Option<&PlannedStart>,
+        refused: &SandboxAdapterError,
+    ) -> &'static str {
+        // The caller gets this error only after the wait, or never if it gives up before.
+        tracing::warn!(
+            vm = planned.map(|planned| planned.handle.sandbox_internal_id.as_str()),
+            error = %refused,
+            "the adapter refused a VM start"
+        );
+        let Some(planned) = planned else {
+            return RELEASED_END_NOT_PROVEN;
+        };
+        match self.end_unbound_vm(&planned.handle).await {
+            Ok(()) => RELEASED_VM_ENDED,
+            Err(detail) => {
+                tracing::warn!(
+                    vm = %planned.handle.sandbox_internal_id,
+                    %detail,
+                    "the end of a refused VM start is not proven"
+                );
+                RELEASED_END_NOT_PROVEN
+            }
+        }
+    }
+
+    /// One question of a check to the adapter. The shutdown ends the wait for the answer.
+    async fn check_step<T>(
+        &self,
+        limit: Duration,
+        answer: impl std::future::Future<Output = Result<T, SandboxAdapterError>>,
+    ) -> Result<T, String> {
+        tokio::select! {
+            biased;
+            _ = self.shutdown.cancelled() => Err("Handshake is shutting down".to_owned()),
+            answer = tokio::time::timeout(limit, answer) => match answer {
+                Ok(answer) => answer.map_err(|error| error.to_string()),
+                Err(_) => Err("the adapter did not answer in time".to_owned()),
+            },
+        }
+    }
+
+    /// Asks the owning adapter anew for exactly this VM. The process ledger is no
+    /// proof: a dropped holder writes a STOP there as well.
+    async fn prove_vm_ended(&self, handle: &ProcessHandle) -> Result<(), String> {
         let identity = DetachedProcessIdentity {
             process_uuid: handle.id,
             handle: handle.clone(),
             executable_sha256: None,
             os_creation_time_100ns: None,
         };
-        let answer =
-            tokio::time::timeout(END_PROOF_LIMIT, self.adapter.detached_status(&identity)).await;
-        match answer {
-            Ok(Ok(
-                ProcessStatus::Exited { .. } | ProcessStatus::Killed { .. } | ProcessStatus::Ended,
-            )) => Ok(handle),
-            Ok(Ok(status)) => Err(end_not_proven(
-                row,
-                format!("the adapter answers {status:?}"),
-            )),
-            Ok(Err(error)) => Err(end_not_proven(row, error)),
-            Err(_) => Err(end_not_proven(row, "the adapter did not answer in time")),
+        match self
+            .check_step(END_PROOF_LIMIT, self.adapter.detached_status(&identity))
+            .await?
+        {
+            ProcessStatus::Exited { .. } | ProcessStatus::Killed { .. } | ProcessStatus::Ended => {
+                Ok(())
+            }
+            status => Err(format!("the adapter answers {status:?}")),
         }
     }
 
@@ -877,9 +1040,9 @@ impl WorktreeVmRegistry {
         worktree_id: &str,
         expected: Option<&WorktreeVmBindingIdentity>,
     ) -> Result<(), WorktreeVmError> {
+        let _worktree_guard = self.worktree_guard(worktree_id).await?;
         let mut map = self.persistent.lock().await;
         if let Some(durable) = &self.durable {
-            let _durable_guard = durable.serializer(worktree_id)?.lock_owned().await;
             let binding = durable.load(worktree_id, false).await?;
             if binding.is_none() {
                 let local = map.get(worktree_id).cloned();
@@ -1111,11 +1274,32 @@ const EVENT_COMPENSATED: &str = "SESSION_FAILED";
 
 /// `failure_reason` of a released reservation whose VM was killed with proof.
 const RELEASED_VM_ENDED: &str = "reservation_released_vm_ended";
-/// `failure_reason` of every other release. An adapter that refuses a start or a
-/// restore, and a reservation that got too old, do not prove that nothing runs.
+/// `failure_reason` of every other release. The refusal of a start or a restore alone, and
+/// a reservation that got too old, do not prove that nothing runs.
 const RELEASED_END_NOT_PROVEN: &str = "reservation_released";
 
 const END_PROOF_LIMIT: Duration = Duration::from_secs(60);
+/// Covers the rollback of a failed start, which the adapter waits for, and the reclaim.
+const RECLAIM_LIMIT: Duration = Duration::from_secs(150);
+
+/// What `process_handle_json` holds. Rows of earlier builds hold the bare handle.
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredHandle {
+    #[serde(flatten)]
+    handle: ProcessHandle,
+    /// [`PlannedStart::place`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<String>,
+}
+
+impl StoredHandle {
+    fn of(row: &StoredBindingRow) -> Result<Option<Self>, serde_json::Error> {
+        if row.process_handle_json.is_empty() {
+            return Ok(None);
+        }
+        serde_json::from_str(&row.process_handle_json).map(Some)
+    }
+}
 
 /// A binding that a new reservation may replace, as it was read.
 struct ReplaceableBinding {
@@ -1129,7 +1313,10 @@ fn end_not_proven(row: &StoredBindingRow, detail: impl std::fmt::Display) -> Wor
     WorktreeVmError::DurableHandleUnavailable {
         worktree_id: row.worktree_id.clone(),
         adapter_id: row.adapter_id.clone(),
-        reason: format!("the end of the VM that was bound before is not proven: {detail}"),
+        reason: format!(
+            "the end of the VM that was bound before is not proven: {detail}. A later request \
+             checks it again"
+        ),
     }
 }
 
@@ -1171,6 +1358,8 @@ struct ReserveBindingBindings {
     prior_generation: Option<i64>,
     prior_process_handle_json: Option<String>,
     prior_authenticated_session_id: Option<String>,
+    planned_adapter_id: String,
+    planned_process_handle_json: String,
     ended_handle_id: Option<String>,
     ended_adapter_id: Option<String>,
     ended_sandbox_internal_id: Option<String>,
@@ -1558,13 +1747,24 @@ impl WorktreeVmDurableStore {
     }
 
     /// `prior` is the binding that this reservation may replace. The transaction
-    /// replaces it only when it is still exactly as it was read.
+    /// replaces it only when it is still exactly as it was read. `planned` is stored before
+    /// anything starts, so that a later request finds the VM of a start that was cut off.
     async fn reserve(
         &self,
         worktree_id: &str,
         prior: Option<&ReplaceableBinding>,
+        planned: Option<&PlannedStart>,
     ) -> Result<Uuid, WorktreeVmError> {
         let scope = self.scope_strings()?;
+        let planned_process_handle_json = planned
+            .map(|planned| {
+                serde_json::to_string(&StoredHandle {
+                    handle: planned.handle.clone(),
+                    place: Some(planned.place.clone()),
+                })
+            })
+            .transpose()?
+            .unwrap_or_default();
         let reservation_id = Uuid::now_v7();
         let reservation_text = reservation_id.to_string();
         let record_id = self.record_id(worktree_id)?;
@@ -1597,6 +1797,10 @@ impl WorktreeVmDurableStore {
             prior_process_handle_json: prior.map(|prior| prior.row.process_handle_json.clone()),
             prior_authenticated_session_id: prior
                 .map(|prior| prior.row.authenticated_session_id.clone()),
+            planned_adapter_id: planned
+                .map(|planned| planned.handle.adapter_id.as_str().to_owned())
+                .unwrap_or_default(),
+            planned_process_handle_json,
             ended_handle_id: ended.map(|handle| handle.id.to_string()),
             ended_adapter_id: ended.map(|handle| handle.adapter_id.as_str().to_owned()),
             ended_sandbox_internal_id: ended.map(|handle| handle.sandbox_internal_id.clone()),
@@ -1688,7 +1892,8 @@ impl WorktreeVmDurableStore {
                                 LET $stored = IF array::len($existing) = 0 {
                                   CREATE $record CONTENT {
                                     binding_id: $reservation_id, worktree_id: $worktree_id,
-                                    adapter_id: '', process_handle_json: '',
+                                    adapter_id: $planned_adapter_id,
+                                    process_handle_json: $planned_process_handle_json,
                                     latest_snapshot_json: NONE, binding_state: 'reserved',
                                     generation: $next_generation, failure_reason: NONE,
                                     reservation_id: $reservation_id,
@@ -1705,7 +1910,8 @@ impl WorktreeVmDurableStore {
                                 } ELSE {
                                   UPDATE $record CONTENT {
                                     binding_id: $reservation_id, worktree_id: $worktree_id,
-                                    adapter_id: '', process_handle_json: '',
+                                    adapter_id: $planned_adapter_id,
+                                    process_handle_json: $planned_process_handle_json,
                                     latest_snapshot_json: $existing[0].latest_snapshot_json, binding_state: 'reserved',
                                     generation: $next_generation,
                                     failure_reason: NONE, reservation_id: $reservation_id,
@@ -2017,6 +2223,7 @@ impl WorktreeVmDurableStore {
         &self,
         worktree_id: &str,
         handle: &ProcessHandle,
+        planned: Option<&PlannedStart>,
         snapshot: Option<&SnapshotRef>,
         state: WorktreeVmBindingState,
         reservation_id: Uuid,
@@ -2028,7 +2235,10 @@ impl WorktreeVmDurableStore {
         let binding_id = handle.id;
         let binding_text = binding_id.to_string();
         let record_id = self.record_id(worktree_id)?;
-        let process_handle_json = serde_json::to_string(handle)?;
+        let process_handle_json = serde_json::to_string(&StoredHandle {
+            handle: handle.clone(),
+            place: planned.map(|planned| planned.place.clone()),
+        })?;
         let latest_snapshot_json = snapshot.map(serde_json::to_string).transpose()?;
         let event_type = match state {
             WorktreeVmBindingState::Active => EVENT_STARTED,
@@ -2668,6 +2878,20 @@ impl WorktreeVmDurableStore {
         Ok(row)
     }
 
+    /// As `load_physical_key` for the live binding, but a reservation that names its VM does
+    /// not block: `replaceable_binding` decides about that VM at once.
+    async fn load_before_start(
+        &self,
+        worktree_id: &str,
+    ) -> Result<Option<WorktreeVmBindingRecord>, WorktreeVmError> {
+        match self.select_scoped_row(worktree_id).await? {
+            Some(row) if row.binding_state == "reserved" && !row.process_handle_json.is_empty() => {
+                Ok(None)
+            }
+            _ => self.load_physical_key(worktree_id, true).await,
+        }
+    }
+
     async fn load_physical_key(
         &self,
         worktree_id: &str,
@@ -2710,7 +2934,8 @@ impl WorktreeVmDurableStore {
         if live_only && !state.is_live() {
             return Ok(None);
         }
-        if state == WorktreeVmBindingState::Failed && row.process_handle_json.is_empty() {
+        // Only a released reservation is failed. A handle in it was planned, never bound.
+        if state == WorktreeVmBindingState::Failed {
             return Ok(None);
         }
         Ok(Some(self.row_to_record(row, state)?))

@@ -16,8 +16,8 @@ use crate::process_ledger::{
 use super::{
     AdapterCapabilities, AttachedNetworkMode, AttachedProcessSpec, AttachedSandboxProcess,
     AttachedStdioContract, BindMode, Command, DetachedProcessIdentity, ExecResult, NetPolicy,
-    OwnedAttachedSpawnError, ProcessHandle, ProcessSpec, ProcessStatus, SandboxAdapter,
-    SandboxAdapterError, Signal, SnapshotRef,
+    OwnedAttachedSpawnError, PlannedStart, ProcessHandle, ProcessSpec, ProcessStatus,
+    SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
 };
 
 #[derive(Clone)]
@@ -164,12 +164,36 @@ impl LedgerDecorator {
         }
         Ok(())
     }
+
+    /// Whether this decorator saw the START of the process.
+    fn started_here(&self, handle: &ProcessHandle) -> Result<bool, SandboxAdapterError> {
+        Ok(self
+            .starts
+            .lock()
+            .map_err(|error| SandboxAdapterError::AdapterUnavailable {
+                adapter_id: handle.adapter_id.clone(),
+                reason: format!("ledger decorator state poisoned: {error}"),
+            })?
+            .contains_key(&handle.id))
+    }
 }
 
 #[async_trait]
 impl SandboxAdapter for LedgerDecorator {
     async fn spawn(&self, spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError> {
-        let handle = self.inner.spawn(spec.clone()).await?;
+        self.spawn_planned(spec, None).await
+    }
+
+    fn plan_start(&self, snapshot: Option<&SnapshotRef>) -> Option<PlannedStart> {
+        self.inner.plan_start(snapshot)
+    }
+
+    async fn spawn_planned(
+        &self,
+        spec: ProcessSpec,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        let handle = self.inner.spawn_planned(spec.clone(), planned).await?;
         let start = self.start_event(&spec, &handle);
         self.ledger.record_start(start.clone()).map_err(|error| {
             SandboxAdapterError::SpawnFailed {
@@ -274,6 +298,34 @@ impl SandboxAdapter for LedgerDecorator {
         self.record_stop_once(handle, None, format!("kill:{}", signal_name(signal)))
     }
 
+    async fn reclaim_detached(
+        &self,
+        identity: &DetachedProcessIdentity,
+        signal: Signal,
+    ) -> Result<(), SandboxAdapterError> {
+        self.inner.reclaim_detached(identity, signal).await?;
+        if self.started_here(&identity.handle)? {
+            self.record_stop_once(
+                &identity.handle,
+                None,
+                format!("kill:{}", signal_name(signal)),
+            )?;
+        }
+        Ok(())
+    }
+
+    async fn reclaim_planned(&self, planned: &ProcessHandle) -> Result<(), SandboxAdapterError> {
+        self.inner.reclaim_planned(planned).await?;
+        if self.started_here(planned)? {
+            self.record_stop_once(planned, None, "kill:kill")?;
+        }
+        Ok(())
+    }
+
+    async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
+        self.inner.prove_no_unowned_vm().await
+    }
+
     async fn status(&self, handle: &ProcessHandle) -> Result<ProcessStatus, SandboxAdapterError> {
         let status = self.inner.status(handle).await?;
         self.record_end(handle, &status)?;
@@ -288,15 +340,7 @@ impl SandboxAdapter for LedgerDecorator {
         identity: &DetachedProcessIdentity,
     ) -> Result<ProcessStatus, SandboxAdapterError> {
         let status = self.inner.detached_status(identity).await?;
-        let started_here = self
-            .starts
-            .lock()
-            .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-                adapter_id: identity.handle.adapter_id.clone(),
-                reason: format!("ledger decorator state poisoned: {error}"),
-            })?
-            .contains_key(&identity.handle.id);
-        if started_here {
+        if self.started_here(&identity.handle)? {
             self.record_end(&identity.handle, &status)?;
         }
         Ok(status)
@@ -320,7 +364,15 @@ impl SandboxAdapter for LedgerDecorator {
     }
 
     async fn restore(&self, snapshot: &SnapshotRef) -> Result<ProcessHandle, SandboxAdapterError> {
-        let handle = self.inner.restore(snapshot).await?;
+        self.restore_planned(snapshot, None).await
+    }
+
+    async fn restore_planned(
+        &self,
+        snapshot: &SnapshotRef,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        let handle = self.inner.restore_planned(snapshot, planned).await?;
         // A restored instance is a freshly-running sandbox; record a START so
         // the process ledger keeps a STOP partner for it on kill/status.
         let start = ProcessStart::new(ProcessEngineKind::SandboxContainer, "KERNEL_BUILDER", None)
@@ -386,7 +438,8 @@ mod tests {
 
     use super::*;
     use crate::sandbox::{
-        default_no_op_capabilities, AdapterId, IsolationStrength, IsolationTier, ThroughputClass,
+        default_no_op_capabilities, AdapterId, ImageRef, IsolationStrength, IsolationTier,
+        ResourceLimits, ThroughputClass, TrustClass,
     };
 
     #[derive(Default)]
@@ -408,6 +461,57 @@ mod tests {
     impl SandboxAdapter for RecordingCopyAdapter {
         async fn spawn(&self, _spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError> {
             Err(self.unavailable())
+        }
+
+        fn plan_start(&self, snapshot: Option<&SnapshotRef>) -> Option<PlannedStart> {
+            Some(PlannedStart {
+                handle: ProcessHandle::new(
+                    AdapterId::new("copy-capable"),
+                    None,
+                    if snapshot.is_some() {
+                        "restored"
+                    } else {
+                        "spawned"
+                    },
+                ),
+                place: "here".to_string(),
+            })
+        }
+
+        async fn spawn_planned(
+            &self,
+            _spec: ProcessSpec,
+            planned: Option<&ProcessHandle>,
+        ) -> Result<ProcessHandle, SandboxAdapterError> {
+            planned.cloned().ok_or_else(|| self.unavailable())
+        }
+
+        async fn restore_planned(
+            &self,
+            _snapshot: &SnapshotRef,
+            planned: Option<&ProcessHandle>,
+        ) -> Result<ProcessHandle, SandboxAdapterError> {
+            planned.cloned().ok_or_else(|| self.unavailable())
+        }
+
+        /// Unlike `kill`, these also end a process of an earlier backend.
+        async fn reclaim_detached(
+            &self,
+            _identity: &DetachedProcessIdentity,
+            _signal: Signal,
+        ) -> Result<(), SandboxAdapterError> {
+            Ok(())
+        }
+
+        async fn reclaim_planned(
+            &self,
+            _planned: &ProcessHandle,
+        ) -> Result<(), SandboxAdapterError> {
+            Ok(())
+        }
+
+        async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
+            Ok(())
         }
 
         async fn exec(
@@ -611,6 +715,101 @@ mod tests {
             matches!(events.as_slice(), [LedgerEvent::Stop(stop)]
                 if stop.process_uuid == own.handle.id),
             "one STOP, for the own process: {events:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn planned_starts_reach_the_adapter_and_are_recorded_under_their_handle() {
+        let (batcher, drain) = LedgerBatcher::manual_for_tests(
+            LedgerBatcherConfig::default(),
+            Arc::new(NoopOverflowSink),
+        )
+        .expect("manual ledger batcher");
+        let adapter = LedgerDecorator::new(Arc::new(RecordingCopyAdapter::default()), batcher);
+        let spec = ProcessSpec {
+            id: AdapterId::new("copy-capable"),
+            image_or_root: ImageRef::new("idle"),
+            cmd: vec![],
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: vec![],
+            net_policy: NetPolicy::DenyAll,
+            resource_limits: ResourceLimits::default(),
+            idle_timeout_ms: None,
+            required_capabilities: Default::default(),
+            trust_class: TrustClass::UntrustedAgent,
+            metadata: BTreeMap::new(),
+        };
+        let snapshot = SnapshotRef::new(AdapterId::new("copy-capable"), "/snap");
+
+        let spawned = adapter.plan_start(None).expect("a planned start").handle;
+        let restored = adapter
+            .plan_start(Some(&snapshot))
+            .expect("a planned restore")
+            .handle;
+        assert_eq!(spawned.sandbox_internal_id, "spawned");
+        assert_eq!(restored.sandbox_internal_id, "restored");
+        assert_eq!(
+            adapter
+                .spawn_planned(spec, Some(&spawned))
+                .await
+                .expect("the adapter starts under the planned handle"),
+            spawned
+        );
+        assert_eq!(
+            adapter
+                .restore_planned(&snapshot, Some(&restored))
+                .await
+                .expect("the adapter restores under the planned handle"),
+            restored
+        );
+
+        let earlier = adapter.plan_start(None).expect("a planned start").handle;
+        for handle in [&earlier, &spawned] {
+            adapter
+                .reclaim_planned(handle)
+                .await
+                .expect("the adapter ends the planned VM");
+        }
+        for handle in [&earlier, &restored] {
+            let identity = DetachedProcessIdentity {
+                process_uuid: handle.id,
+                handle: handle.clone(),
+                executable_sha256: None,
+                os_creation_time_100ns: None,
+            };
+            adapter
+                .reclaim_detached(&identity, Signal::Term)
+                .await
+                .expect("the adapter ends the detached VM");
+        }
+        adapter
+            .prove_no_unowned_vm()
+            .await
+            .expect("the adapter searches");
+
+        let store = Arc::new(StoredEvents::default());
+        drain
+            .drain_available_to(store.clone())
+            .await
+            .expect("drain the ledger");
+        let events = store.0.lock().expect("stored events");
+        let recorded: Vec<(&str, Uuid)> = events
+            .iter()
+            .map(|event| match event {
+                LedgerEvent::Start(start) => ("start", start.process_uuid),
+                LedgerEvent::Stop(stop) => ("stop", stop.process_uuid),
+            })
+            .collect();
+        assert_eq!(
+            recorded,
+            [
+                ("start", spawned.id),
+                ("start", restored.id),
+                ("stop", spawned.id),
+                ("stop", restored.id),
+            ],
+            "nothing is recorded for a process of an earlier backend"
         );
     }
 }

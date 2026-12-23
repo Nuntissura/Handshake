@@ -11,15 +11,18 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
+    time::Duration,
 };
 
 use async_trait::async_trait;
 use handshake_core::{
-    model_runtime::{WarmAgentGuestFrame, WARM_AGENT_PROTOCOL_ID, WARM_AGENT_PROTOCOL_VERSION},
+    model_runtime::{
+        CancellationToken, WarmAgentGuestFrame, WARM_AGENT_PROTOCOL_ID, WARM_AGENT_PROTOCOL_VERSION,
+    },
     sandbox::{
         AdapterCapabilities, AdapterId, BindMode, Command, ExecResult, GpuPassthrough,
-        IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
-        SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef, ThroughputClass,
+        IsolationStrength, IsolationTier, NetPolicy, PlannedStart, ProcessHandle, ProcessSpec,
+        ProcessStatus, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef, ThroughputClass,
     },
     storage::surreal::SurrealStorage,
     swarm_orchestration::{
@@ -79,8 +82,27 @@ struct AdapterState {
     handles: HashMap<Uuid, ProcessHandle>,
 }
 
+/// What a start leaves behind that is cut off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CutOff {
+    BeforeTheVm,
+    WithARunningVm,
+}
+
 #[derive(Default)]
 struct DurableAdapter {
+    /// With a place the adapter plans its handles, like the Cloud Hypervisor adapter.
+    place: Mutex<Option<String>>,
+    /// The next start never returns, as if the backend ended during it.
+    cut_off_next_start: Mutex<Option<CutOff>>,
+    /// Why the adapter does not end a planned VM.
+    reclaim_refusal: Mutex<Option<String>>,
+    hold_reclaim: AtomicBool,
+    checks_begun: AtomicUsize,
+    reclaimed: Mutex<Vec<ProcessHandle>>,
+    /// The answer of a search without a handle; `None`: the adapter has no such search.
+    search: Mutex<Option<Result<(), String>>>,
+    deleted_snapshots: AtomicUsize,
     fail_next_spawn: AtomicBool,
     next_spawn_handle: Mutex<Option<ProcessHandle>>,
     spawn_count: AtomicUsize,
@@ -117,10 +139,113 @@ impl DurableAdapter {
         state.handles.insert(handle.id, handle.clone());
         handle
     }
+
+    fn work_in(&self, place: &str) {
+        *self.place.lock().expect("place lock") = Some(place.to_owned());
+    }
+
+    fn refuse_reclaim(&self, reason: Option<&str>) {
+        *self.reclaim_refusal.lock().expect("refusal lock") = reason.map(str::to_owned);
+    }
+
+    fn answer_search(&self, answer: Option<Result<(), &str>>) {
+        *self.search.lock().expect("search lock") =
+            answer.map(|answer| answer.map_err(str::to_owned));
+    }
+
+    fn reclaimed(&self) -> Vec<ProcessHandle> {
+        self.reclaimed.lock().expect("reclaimed lock").clone()
+    }
+
+    /// Waits forever when this start is to be cut off.
+    async fn maybe_cut_off(&self, planned: Option<&ProcessHandle>) {
+        let cut_off = self.cut_off_next_start.lock().expect("cut-off lock").take();
+        let Some(cut_off) = cut_off else { return };
+        if let (CutOff::WithARunningVm, Some(planned)) = (cut_off, planned) {
+            self.answer(planned, Some(ProcessStatus::Running));
+        }
+        std::future::pending::<()>().await;
+    }
+
+    fn unavailable(reason: String) -> SandboxAdapterError {
+        SandboxAdapterError::AdapterUnavailable {
+            adapter_id: AdapterId::new("cloud_hypervisor"),
+            reason,
+        }
+    }
 }
 
 #[async_trait]
 impl SandboxAdapter for DurableAdapter {
+    fn plan_start(&self, snapshot: Option<&SnapshotRef>) -> Option<PlannedStart> {
+        let place = self.place.lock().expect("place lock").clone()?;
+        let kind = if snapshot.is_some() {
+            "restored"
+        } else {
+            "persistent"
+        };
+        Some(PlannedStart {
+            handle: ProcessHandle::new(
+                AdapterId::new("cloud_hypervisor"),
+                None,
+                format!("hsk-ch-{kind}-{}", Uuid::now_v7().simple()),
+            ),
+            place,
+        })
+    }
+
+    async fn spawn_planned(
+        &self,
+        spec: ProcessSpec,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        self.maybe_cut_off(planned).await;
+        let spawned = self.spawn(spec).await?;
+        let Some(planned) = planned else {
+            return Ok(spawned);
+        };
+        self.answer(planned, Some(ProcessStatus::Running));
+        Ok(planned.clone())
+    }
+
+    async fn restore_planned(
+        &self,
+        snapshot: &SnapshotRef,
+        planned: Option<&ProcessHandle>,
+    ) -> Result<ProcessHandle, SandboxAdapterError> {
+        self.maybe_cut_off(planned).await;
+        let restored = self.restore(snapshot).await?;
+        let Some(planned) = planned else {
+            return Ok(restored);
+        };
+        self.answer(planned, Some(ProcessStatus::Running));
+        Ok(planned.clone())
+    }
+
+    async fn reclaim_planned(&self, planned: &ProcessHandle) -> Result<(), SandboxAdapterError> {
+        self.checks_begun.fetch_add(1, Ordering::SeqCst);
+        while self.hold_reclaim.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let refusal = self.reclaim_refusal.lock().expect("refusal lock").clone();
+        if let Some(reason) = refusal {
+            return Err(Self::unavailable(reason));
+        }
+        self.reclaimed
+            .lock()
+            .expect("reclaimed lock")
+            .push(planned.clone());
+        self.answer(planned, Some(ProcessStatus::Ended));
+        Ok(())
+    }
+
+    async fn prove_no_unowned_vm(&self) -> Result<(), SandboxAdapterError> {
+        let answer = self.search.lock().expect("search lock").clone();
+        answer
+            .unwrap_or_else(|| Err("no search without a handle".to_owned()))
+            .map_err(Self::unavailable)
+    }
+
     async fn spawn(&self, _spec: ProcessSpec) -> Result<ProcessHandle, SandboxAdapterError> {
         self.spawn_count.fetch_add(1, Ordering::SeqCst);
         if self.fail_next_spawn.swap(false, Ordering::SeqCst) {
@@ -228,6 +353,7 @@ impl SandboxAdapter for DurableAdapter {
     }
 
     async fn delete_snapshot(&self, _snapshot: &SnapshotRef) -> Result<(), SandboxAdapterError> {
+        self.deleted_snapshots.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -1333,6 +1459,8 @@ fn every_durable_surreal_query_block_predicates_all_five_scope_fields() {
         "authenticated_session_id: $authenticated_session_id",
         "access_space_id: $access_space_id",
         "workspace_id: $workspace_id",
+        "adapter_id: $planned_adapter_id",
+        "process_handle_json: $planned_process_handle_json",
     ] {
         assert!(
             reservation_create.contains(field),
@@ -2431,5 +2559,519 @@ async fn a_new_login_restores_only_its_own_snapshot() {
         .await
         .expect("the snapshot is still usable after the replacement");
     assert_eq!(adapter.restore_count.load(Ordering::SeqCst), 2);
+    harness.close().await;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, SurrealValue)]
+struct StoredStart {
+    binding_state: String,
+    generation: i64,
+    failure_reason: Option<String>,
+    adapter_id: String,
+    process_handle_json: String,
+    latest_snapshot_json: Option<String>,
+}
+
+impl StoredStart {
+    fn handle(&self) -> ProcessHandle {
+        serde_json::from_str(&self.process_handle_json)
+            .expect("a reader that knows no place accepts the field")
+    }
+
+    fn place(&self) -> Option<String> {
+        let stored: serde_json::Value =
+            serde_json::from_str(&self.process_handle_json).expect("stored handle");
+        stored["place"].as_str().map(str::to_owned)
+    }
+}
+
+async fn stored_start(harness: &StoreHarness, worktree_id: &str) -> StoredStart {
+    #[derive(Debug, SurrealValue)]
+    struct RecordBindings {
+        record_id: String,
+    }
+    let bindings = RecordBindings {
+        record_id: registry_record_id(worktree_id),
+    };
+    harness
+        .storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<StoredStart, _>(
+                        r#"
+                        SELECT binding_state, generation, failure_reason, adapter_id,
+                               process_handle_json, latest_snapshot_json
+                        FROM type::record('worktree_vm_bindings', $record_id);
+                        "#,
+                        bindings,
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("read the stored row")
+        .into_iter()
+        .next()
+        .expect("the row exists")
+}
+
+/// Runs a start until the adapter hangs in it, then drops it like an ended backend.
+async fn cut_off<T: std::fmt::Debug>(
+    adapter: &DurableAdapter,
+    how: CutOff,
+    start: impl std::future::Future<Output = T>,
+) {
+    let waits = || {
+        adapter
+            .cut_off_next_start
+            .lock()
+            .expect("cut-off lock")
+            .is_some()
+    };
+    *adapter.cut_off_next_start.lock().expect("cut-off lock") = Some(how);
+    let reached = async {
+        while waits() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        outcome = start => panic!("the start must not return: {outcome:?}"),
+        () = reached => {}
+    }
+}
+
+fn assert_refused_with<T: std::fmt::Debug>(outcome: &Result<T, WorktreeVmError>, detail: &str) {
+    assert_end_not_proven(outcome);
+    let text = outcome.as_ref().err().expect("refusal").to_string();
+    assert!(text.contains(detail), "{text}");
+    assert!(text.contains("A later request checks it again"), "{text}");
+}
+
+#[tokio::test]
+async fn a_start_that_was_cut_off_is_checked_at_the_next_request() {
+    let harness = StoreHarness::create("cut-off").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    adapter.work_in("Ubuntu:/w");
+    let scope = exact_scope("mt172-cut-off");
+    for (index, (how, new_login)) in [
+        (CutOff::BeforeTheVm, false),
+        (CutOff::BeforeTheVm, true),
+        (CutOff::WithARunningVm, false),
+        (CutOff::WithARunningVm, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let worktree_id = format!("wt-mt172-cut-off-{index}-{}", Uuid::now_v7());
+        let first = registry_for(&adapter, &harness, &scope);
+        cut_off(&adapter, how, first.ensure_worktree_vm(&worktree_id)).await;
+        drop(first);
+        let cut = stored_start(&harness, &worktree_id).await;
+        assert_eq!(cut.binding_state, "reserved");
+        assert_eq!(cut.adapter_id, "cloud_hypervisor");
+        assert_eq!(cut.place().as_deref(), Some("Ubuntu:/w"));
+        let planned = cut.handle();
+
+        let login = if new_login {
+            next_login(&scope)
+        } else {
+            scope.clone()
+        };
+        let reclaimed = adapter.reclaimed().len();
+        let spawned = adapter.spawn_count.load(Ordering::SeqCst);
+        for reason in [
+            "VM root `/w/persistent-1` belongs to the live process 7",
+            "`/w/persistent-1` exists without a record of its owner",
+            "WSL is not reachable",
+        ] {
+            adapter.refuse_reclaim(Some(reason));
+            let refused = registry_for(&adapter, &harness, &login)
+                .ensure_worktree_vm(&worktree_id)
+                .await;
+            assert_refused_with(&refused, reason);
+            assert_eq!(stored_start(&harness, &worktree_id).await, cut);
+        }
+        adapter.refuse_reclaim(None);
+
+        // Another person learns nothing and ends nothing.
+        let mut foreign = next_login(&scope);
+        foreign.actor_principal_id = ActorPrincipalId::mint();
+        let denial = registry_for(&adapter, &harness, &foreign)
+            .ensure_worktree_vm(&worktree_id)
+            .await;
+        assert_constant_scope_denial(&denial, &worktree_id);
+        assert_eq!(adapter.reclaimed().len(), reclaimed);
+        assert_eq!(adapter.spawn_count.load(Ordering::SeqCst), spawned);
+
+        // No waiting time: the check alone decides.
+        let started = registry_for(&adapter, &harness, &login)
+            .ensure_worktree_vm(&worktree_id)
+            .await
+            .expect("the check proves the end of the earlier start");
+        assert_eq!(adapter.reclaimed()[reclaimed..], [planned.clone()]);
+        assert_ne!(started, planned);
+        let bound = stored_start(&harness, &worktree_id).await;
+        assert_eq!(bound.binding_state, "active");
+        assert_eq!(bound.generation, 2);
+        assert_eq!(bound.handle(), started);
+        assert_eq!(bound.place().as_deref(), Some("Ubuntu:/w"));
+    }
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_refused_start_is_ended_at_once_or_checked_later() {
+    async fn refuse_start(registry: &WorktreeVmRegistry, adapter: &DurableAdapter) -> String {
+        let worktree_id = format!("wt-mt172-refused-{}", Uuid::now_v7());
+        adapter.fail_next_spawn();
+        assert!(matches!(
+            registry.ensure_worktree_vm(&worktree_id).await,
+            Err(WorktreeVmError::Sandbox(
+                SandboxAdapterError::SpawnFailed { .. }
+            ))
+        ));
+        assert_eq!(
+            registry
+                .durable_binding(&worktree_id)
+                .await
+                .expect("read the failed row"),
+            None,
+            "a planned handle is no binding"
+        );
+        worktree_id
+    }
+
+    let harness = StoreHarness::create("refused").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    adapter.work_in("Ubuntu:/w");
+    let scope = exact_scope("mt172-refused");
+    let first = registry_for(&adapter, &harness, &scope);
+
+    let proven = refuse_start(&first, &adapter).await;
+    let row = stored_start(&harness, &proven).await;
+    assert_eq!(row.binding_state, "failed");
+    assert_eq!(
+        row.failure_reason.as_deref(),
+        Some("reservation_released_vm_ended")
+    );
+    assert_eq!(adapter.reclaimed(), [row.handle()]);
+    registry_for(&adapter, &harness, &next_login(&scope))
+        .ensure_worktree_vm(&proven)
+        .await
+        .expect("the end is on record");
+    assert_eq!(adapter.reclaimed().len(), 1, "nothing is checked twice");
+
+    let running = "the rollback of the failed start still runs";
+    for login in [scope.clone(), next_login(&scope)] {
+        adapter.refuse_reclaim(Some(running));
+        let unknown = refuse_start(&first, &adapter).await;
+        let row = stored_start(&harness, &unknown).await;
+        assert_eq!(row.failure_reason.as_deref(), Some("reservation_released"));
+        let registry = registry_for(&adapter, &harness, &login);
+        assert_refused_with(&registry.ensure_worktree_vm(&unknown).await, running);
+        assert_eq!(stored_start(&harness, &unknown).await, row);
+        adapter.refuse_reclaim(None);
+        registry
+            .ensure_worktree_vm(&unknown)
+            .await
+            .expect("a later check proves the end");
+        assert_eq!(adapter.reclaimed().last(), Some(&row.handle()));
+    }
+    drop(first);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_hanging_check_holds_up_no_other_worktree_and_ends_with_the_shutdown() {
+    const MODEL: &str = "mt172-hanging-model";
+    const GUEST_PATH: &str = "/models/mt172-hanging.gguf";
+
+    let harness = StoreHarness::create("hanging-check").await;
+    let scope = exact_scope("mt172-hanging-check");
+    // First the check of the start that was cut off, then the one after a refused start.
+    for refused in [false, true] {
+        let adapter = Arc::new(DurableAdapter::default());
+        adapter.work_in("Ubuntu:/w");
+        let shutdown = CancellationToken::new();
+        let registry = registry_for(&adapter, &harness, &scope).with_shutdown(shutdown.clone());
+        let checked = format!("wt-mt172-checked-{refused}-{}", Uuid::now_v7());
+        let earlier = format!("wt-mt172-earlier-{refused}-{}", Uuid::now_v7());
+        let new = format!("wt-mt172-new-{refused}-{}", Uuid::now_v7());
+        registry
+            .ensure_worktree_vm(&earlier)
+            .await
+            .expect("start a VM before the check");
+        registry
+            .ensure_worktree_vm(&checked)
+            .await
+            .expect("start the VM that leaves a snapshot");
+        let manifest = registry
+            .snapshot_warm_model(&checked, MODEL, GUEST_PATH, &ready_frame(MODEL, GUEST_PATH))
+            .await
+            .expect("take a snapshot");
+        registry
+            .teardown_worktree_vm(&checked)
+            .await
+            .expect("end the VM of the snapshot");
+        if refused {
+            adapter.fail_next_spawn();
+        } else {
+            cut_off(
+                &adapter,
+                CutOff::WithARunningVm,
+                registry.ensure_worktree_vm(&checked),
+            )
+            .await;
+        }
+
+        adapter.hold_reclaim.store(true, Ordering::SeqCst);
+        let others = async {
+            while adapter.checks_begun.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // By now a second start, a restore, a teardown and a snapshot wait for the checked
+            // worktree. They must not hold up these calls.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            registry
+                .ensure_worktree_vm(&new)
+                .await
+                .expect("start a VM in another worktree");
+            for other in [&new, &earlier] {
+                registry
+                    .teardown_worktree_vm(other)
+                    .await
+                    .expect("end the VM of another worktree");
+            }
+            assert_eq!(adapter.checks_begun.load(Ordering::SeqCst), 1);
+            shutdown.cancel();
+        };
+        let waiting = async {
+            while adapter.checks_begun.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::join!(
+                registry.ensure_worktree_vm(&checked),
+                registry.restore_warm_model(&manifest, MODEL, GUEST_PATH),
+                registry.teardown_worktree_vm(&checked),
+                registry.snapshot(&checked),
+            )
+        };
+        let (outcome, (second, restored, _, snapshot), ()) =
+            tokio::time::timeout(Duration::from_secs(35), async {
+                tokio::join!(registry.ensure_worktree_vm(&checked), waiting, others)
+            })
+            .await
+            .expect("the shutdown stays inside its limit");
+        if refused {
+            assert!(matches!(
+                outcome,
+                Err(WorktreeVmError::Sandbox(
+                    SandboxAdapterError::SpawnFailed { .. }
+                ))
+            ));
+        } else {
+            assert_refused_with(&outcome, "Handshake is shutting down");
+        }
+        assert_refused_with(&second, "Handshake is shutting down");
+        assert_refused_with(&restored, "Handshake is shutting down");
+        snapshot.expect_err("no VM is bound");
+
+        let row = stored_start(&harness, &checked).await;
+        if refused {
+            assert_eq!(row.binding_state, "failed");
+            assert_eq!(row.failure_reason.as_deref(), Some("reservation_released"));
+        } else {
+            assert_eq!(row.binding_state, "reserved");
+        }
+        assert!(adapter.reclaimed().is_empty());
+
+        // The next start of Handshake.
+        adapter.hold_reclaim.store(false, Ordering::SeqCst);
+        registry_for(&adapter, &harness, &next_login(&scope))
+            .ensure_worktree_vm(&checked)
+            .await
+            .expect("the next start checks again");
+        assert_eq!(adapter.reclaimed(), [row.handle()]);
+    }
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_vm_of_another_place_is_neither_ended_nor_replaced() {
+    let harness = StoreHarness::create("place").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    adapter.work_in("Ubuntu:/w");
+    let scope = exact_scope("mt172-place");
+    let cut = format!("wt-mt172-place-cut-{}", Uuid::now_v7());
+    let bound = format!("wt-mt172-place-bound-{}", Uuid::now_v7());
+    let first = registry_for(&adapter, &harness, &scope);
+    cut_off(
+        &adapter,
+        CutOff::WithARunningVm,
+        first.ensure_worktree_vm(&cut),
+    )
+    .await;
+    let handle = first
+        .ensure_worktree_vm(&bound)
+        .await
+        .expect("start a VM that is bound");
+    // The adapter would look for it in the wrong place and find nothing.
+    adapter.answer(&handle, Some(ProcessStatus::Ended));
+
+    for place in ["Debian:/w", "Ubuntu:/elsewhere"] {
+        adapter.work_in(place);
+        for worktree_id in [&cut, &bound] {
+            let refused = registry_for(&adapter, &harness, &next_login(&scope))
+                .ensure_worktree_vm(worktree_id)
+                .await;
+            assert_refused_with(&refused, "`Ubuntu:/w`");
+            assert_refused_with(&refused, place);
+        }
+    }
+    assert!(adapter.reclaimed().is_empty());
+
+    adapter.work_in("Ubuntu:/w");
+    for worktree_id in [&cut, &bound] {
+        registry_for(&adapter, &harness, &next_login(&scope))
+            .ensure_worktree_vm(worktree_id)
+            .await
+            .expect("the earlier place answers");
+    }
+    assert_eq!(adapter.reclaimed().len(), 1, "a bound VM is never ended");
+    drop(first);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn a_row_without_a_planned_handle_needs_a_complete_search() {
+    const WORKSPACE: &str = "mt172-no-handle-workspace";
+
+    let harness = StoreHarness::create("no-handle").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    let scope = exact_scope(WORKSPACE);
+    // An earlier build stored no handle before the start.
+    let reserved = format!("wt-mt172-reserved-{}", Uuid::now_v7());
+    let failed = format!("wt-mt172-failed-{}", Uuid::now_v7());
+    let first = registry_for(&adapter, &harness, &scope);
+    cut_off(
+        &adapter,
+        CutOff::BeforeTheVm,
+        first.ensure_worktree_vm(&reserved),
+    )
+    .await;
+    adapter.fail_next_spawn();
+    first
+        .ensure_worktree_vm(&failed)
+        .await
+        .expect_err("the adapter refuses the start");
+
+    adapter.work_in("Ubuntu:/w");
+    for worktree_id in [&reserved, &failed] {
+        let row = stored_start(&harness, worktree_id).await;
+        assert_eq!(row.process_handle_json, "");
+        let later = registry_for(&adapter, &harness, &next_login(&scope));
+        adapter.answer_search(None);
+        assert_end_not_proven(&later.ensure_worktree_vm(worktree_id).await);
+        for reason in [
+            "VM roots of an ended or unknown Handshake are left: /w/persistent-1",
+            "the search for running VMs is incomplete",
+        ] {
+            adapter.answer_search(Some(Err(reason)));
+            let refused = later.ensure_worktree_vm(worktree_id).await;
+            assert_refused_with(&refused, reason);
+            assert!(!format!("{refused:?}").contains(WORKSPACE));
+        }
+        assert_eq!(stored_start(&harness, worktree_id).await, row);
+        adapter.answer_search(Some(Ok(())));
+        later
+            .ensure_worktree_vm(worktree_id)
+            .await
+            .expect("a complete search finds no VM");
+    }
+    assert!(adapter.reclaimed().is_empty(), "no handle, no target");
+    drop(first);
+    harness.close().await;
+}
+
+#[tokio::test]
+async fn the_check_ends_no_bound_vm_and_keeps_the_snapshot() {
+    const MODEL: &str = "mt172-kept-model";
+    const GUEST_PATH: &str = "/models/mt172-kept.gguf";
+
+    let harness = StoreHarness::create("kept-snapshot").await;
+    let adapter = Arc::new(DurableAdapter::default());
+    adapter.work_in("Ubuntu:/w");
+    let scope = exact_scope("mt172-kept-snapshot");
+    let worktree_id = format!("wt-mt172-kept-snapshot-{}", Uuid::now_v7());
+    let first = registry_for(&adapter, &harness, &scope);
+    let bound = first
+        .ensure_worktree_vm(&worktree_id)
+        .await
+        .expect("first login starts a VM");
+    let later = registry_for(&adapter, &harness, &next_login(&scope));
+    assert_end_not_proven(&later.ensure_worktree_vm(&worktree_id).await);
+    let manifest = first
+        .snapshot_warm_model(
+            &worktree_id,
+            MODEL,
+            GUEST_PATH,
+            &ready_frame(MODEL, GUEST_PATH),
+        )
+        .await
+        .expect("first login takes a snapshot");
+    assert_end_not_proven(&later.ensure_worktree_vm(&worktree_id).await);
+    assert_end_not_proven(&later.restore_warm_model(&manifest, MODEL, GUEST_PATH).await);
+    assert!(
+        adapter.reclaimed().is_empty(),
+        "neither an active nor a snapshotted VM"
+    );
+    assert_eq!(adapter.kill_count.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        adapter.status(&bound).await.expect("the VM is known"),
+        ProcessStatus::Running
+    );
+    first
+        .teardown_worktree_vm(&worktree_id)
+        .await
+        .expect("first login ends its VM");
+    let snapshot = stored_start(&harness, &worktree_id)
+        .await
+        .latest_snapshot_json;
+    assert!(snapshot.is_some());
+
+    // One restore is cut off, and then the next one as well.
+    for how in [CutOff::BeforeTheVm, CutOff::WithARunningVm] {
+        let registry = registry_for(&adapter, &harness, &next_login(&scope));
+        cut_off(
+            &adapter,
+            how,
+            registry.restore_warm_model(&manifest, MODEL, GUEST_PATH),
+        )
+        .await;
+        let row = stored_start(&harness, &worktree_id).await;
+        assert_eq!(row.binding_state, "reserved");
+        assert!(row
+            .handle()
+            .sandbox_internal_id
+            .starts_with("hsk-ch-restored-"));
+        assert_eq!(row.latest_snapshot_json, snapshot);
+    }
+    let planned = stored_start(&harness, &worktree_id).await.handle();
+    let last = registry_for(&adapter, &harness, &next_login(&scope));
+    let restored = last
+        .restore_warm_model(&manifest, MODEL, GUEST_PATH)
+        .await
+        .expect("the snapshot, its manifest and its source are still there");
+    let row = stored_start(&harness, &worktree_id).await;
+    assert_eq!(row.binding_state, "snapshotted");
+    assert_eq!(row.handle(), restored);
+    assert_eq!(row.latest_snapshot_json, snapshot);
+    let reclaimed = adapter.reclaimed();
+    assert_eq!(reclaimed.len(), 2, "only the two starts that were cut off");
+    assert_eq!(reclaimed.last(), Some(&planned));
+    assert!(!reclaimed.contains(&bound));
+    assert_eq!(adapter.deleted_snapshots.load(Ordering::SeqCst), 0);
+    drop((first, later, last));
     harness.close().await;
 }

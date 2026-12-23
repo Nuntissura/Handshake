@@ -196,16 +196,23 @@ fn sandbox_adapter_trait_source_has_exact_public_method_shape() {
     // `spawn_attached_owned_with_stdio`, `validate_attached_network_mode`) + the
     // detached processes of an earlier run (`reclaim_detached`,
     // `detached_status`) + the query for file rights that are not withdrawn yet
-    // (`open_rights_withdrawal`) = 22. The shape stays exact: every method is
-    // named below and nothing adapter-specific may be added.
+    // (`open_rights_withdrawal`) + the starts whose VM root is recorded before
+    // the VM exists (`plan_start`, `spawn_planned`, `restore_planned`) and the
+    // end of such a VM (`reclaim_planned`, `prove_no_unowned_vm`) = 27. The
+    // shape stays exact: every method is named below and nothing
+    // adapter-specific may be added.
     assert_eq!(
         declarations.len(),
-        22,
+        27,
         "SandboxAdapter must expose exactly the methods named below: {declarations:?}"
     );
 
     for method in [
         "spawn",
+        "plan_start",
+        "spawn_planned",
+        "reclaim_planned",
+        "prove_no_unowned_vm",
         "spawn_attached",
         "spawn_attached_with_stdio",
         "spawn_attached_owned_with_stdio",
@@ -222,6 +229,7 @@ fn sandbox_adapter_trait_source_has_exact_public_method_shape() {
         "open_rights_withdrawal",
         "snapshot",
         "restore",
+        "restore_planned",
         "delete_snapshot",
         "copy_in",
         "copy_out",
