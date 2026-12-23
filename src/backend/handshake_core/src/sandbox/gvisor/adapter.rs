@@ -346,7 +346,8 @@ impl GvisorAdapter {
         E: Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
     {
         // From here on no exec starts. The running ones drop their host command
-        // first, so that none of them starts a program behind the search.
+        // first, so that none of them asks for a program behind the search. Linux
+        // may still start one that was asked for just before.
         self.with_state(handle, |state| {
             state.killed = true;
             state.stop_execs.send_replace(true);
