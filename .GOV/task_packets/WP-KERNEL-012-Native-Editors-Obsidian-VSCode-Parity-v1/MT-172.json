@@ -54150,5 +54150,23 @@
       "a6addd25ecae27ab8"
     ],
     "limit": "processes hidden completely by the mount of /proc are not noticed"
+  },
+  "host_lead_20261223_changed_after_judgement": {
+    "recorded_at_utc": "2026-12-23T07:22:15.530731+00:00",
+    "by": "a3a61f433a76b1283",
+    "basis": "source reading only at tree 516f73e4",
+    "tables": {
+      "differences-changed-after-judgement.tsv": "37c419b8e3d4f9868c145a5408db22d8c55083453be22ec24ce75b8850c4ba9f",
+      "corrections-of-judgement-rows.tsv": "345f2ff3079cce6c6237902faa698ee6af691c64fdb0a003445254a15753a685"
+    },
+    "rows": 188,
+    "losses_left": 3,
+    "handled": {
+      "manual page_backend_navigation_and_identity": "two passages go back with 81",
+      "create_workspace": "403 instead of 400 is the recorded limit, owner MT-173; the log line without workspace_id is named",
+      "database rules for candidate_path and decision id": "no product path found; ordered: a complete comparison of the database rules, lost-database-rules.tsv"
+    },
+    "undecided": "two items; settled only for stores of 98efa4d0, being checked for the revisions the upgrade accepts",
+    "ordered": "168: the lost decorator test"
   }
 }
