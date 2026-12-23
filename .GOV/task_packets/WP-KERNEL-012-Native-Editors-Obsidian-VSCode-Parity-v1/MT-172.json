@@ -59406,5 +59406,30 @@
     "since": "34fb6f34; the file does not exist at 98efa4d0 nor at 34fb6f34~1",
     "judgement": "the source map gives api/atelier_ckc_prompt_feedback.rs, atelier/prompt_feedback/* and the test file to MT-171, and the contract of MT-171 names them; no patch in MT-172; open condition of the whole WP, owner MT-171",
     "repair_hint": "four LET lines as in collections.rs 2456 and sheet.rs 733, and a route test with a login"
+  },
+  "host_lead_20261223_patch_222g_with_81": {
+    "recorded_at_utc": "2026-12-23T09:39:21.892276+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "file": "222g-tests-for-the-refusals-of-the-model-lane-diagnostics-routes.patch",
+    "sha256": "87efa03fa50cbfb17f879761ba5b976be4032bc5ce23096f3956c37a9880f34b",
+    "replaces": "the words 222g not needed: the tests prove the manual text of the two diagnostics routes",
+    "text": "81-diagnostics-routes-text.patch 3430df25e3a4ef38ea065031e43fb0a5255f807abda960b92fa36dcdc3b4fb08",
+    "order": "committed only together with 81, alone it is red",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "abdb3223ddf00424f"
+    ],
+    "basis": "source reading only"
+  },
+  "host_lead_20261223_texts_read_f02bab38": {
+    "recorded_at_utc": "2026-12-23T09:39:21.892276+00:00",
+    "by": "a7712e22ec5e7484e",
+    "file": "r52/projection/texts-read-f02bab38.tsv",
+    "sha256": "a7b4adf0c8f2d600a57b46c06a224dcbc5da18ed8c141703f3984992d1941b5d",
+    "rows": 67,
+    "tree": "f02bab38898fee194e53e3928ea4ef938cec2519",
+    "new_against_7488bbb3": [
+      "fn::wp012_first_owner_workspace_receipt"
+    ]
   }
 }
