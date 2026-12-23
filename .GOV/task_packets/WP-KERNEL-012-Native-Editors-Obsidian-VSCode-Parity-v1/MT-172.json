@@ -54676,5 +54676,210 @@
     "origin": "457d4e53, in c2",
     "repair": "170 ordered from ad1ca30f2ac10807d",
     "state": "check still running, library clean"
+  },
+  "host_lead_20261223_compile_check_4_result": {
+    "recorded_at_utc": "2026-12-23T07:34:30.359440+00:00",
+    "head": "b25847d52fc0d03b2242177c5099c1487d4f79db",
+    "result": "COMPILE_FAILED, exit 101, 1712 s",
+    "library": "clean",
+    "errors": [
+      "E0507 tests/model_lane_schema_surreal_tests.rs:1842, repair 170"
+    ],
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-2/core-check.json",
+    "receipt_sha256": "887c8a0c2e72b5b56983577c91bae706f8b1cd9c18125ea9a3a0b01fe1991546",
+    "log_sha256": "a462a75056cbdeb44a338fccfa01b3b783d7e3092684c387e8bb448c16c4cbe1",
+    "class": "DIAGNOSIS, no proof for the final head"
+  },
+  "host_lead_20261223_commit_release_8": {
+    "recorded_at_utc": "2026-12-23T07:34:30.359440+00:00",
+    "to": "af7b957f013b5deab",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "head": "a26f58efca0f89a40858ff221dafd851e05b0d8f",
+    "tree": "5c148cd837e8ef796333fa816e992d484367f00c",
+    "script_sha256": "97f1797588203f8e45198d62490f7cf182794911a2a186a24fc053e4056284cc",
+    "patches_name_sha256_tree": [
+      [
+        "126c-v2",
+        "caa2de97ac52fc7e7f6c0c7780eab76505ac9afe1ac37271f3be91d5371f777d",
+        "6d9f4c55ab6a15a5ec9bcf5e03942277841e2bff"
+      ],
+      [
+        "137b-v3",
+        "bb5a2f519584234fed19b815d7a6985a8cc70a8793ab46d3ef1c5e54fd381904",
+        "9000eff25e19043425d3465384a94b49f6b0fcb7"
+      ],
+      [
+        "147c",
+        "436b31dce1f51c84ecc0e557d32763ee880af222f7e61b900f52846a5048b6e8",
+        "fcce78023d1e09c9ff9377715e752480a2881ade"
+      ],
+      [
+        "155",
+        "e1bdd1f4f6bbc3c10ec91d67bf7fdffae904f4d2a718026318218299c91ff082",
+        "75a9ab409a01de69c38386721df448f9c66f5922"
+      ],
+      [
+        "156",
+        "a88426905d9ad8223b675ab20578a5d1c38571cdb0a119b546bea9e137f785d3",
+        "a63179b5f20ca8db0b0b2dc9a33ea41bccce8449"
+      ],
+      [
+        "156b",
+        "2b809eafdbf99ed68a42a5bb078e2211886494bd980a5c72c1141c1c3a984841",
+        "b0baadcfca88df9277a5e3e2ef3ec51fd8719467"
+      ],
+      [
+        "140b-v2",
+        "b61c7fc2e0ae52cf281295d582c573985deae7d5326aa4f3bc6452d534cad76a",
+        "2c8a2cedec06ad77dc09b35943add2c23e47e313"
+      ],
+      [
+        "140h-v2",
+        "5e0350656bc2d3e5834bd7267458962e92344b919664d121bb6f421923e2aff5",
+        "238767eb604189ddf49452738ad9c4039d1b6396"
+      ],
+      [
+        "154",
+        "6c8718420d343c5eae5cef823812fdb755cab1aa8c8e43d5a341ffb45f9233b8",
+        "323f2c1cf21ed1b920fa281e7e092994fbb3a078"
+      ],
+      [
+        "146-v2",
+        "f5091f860d85edabb2b89ae8e00d8dfe5944de9ddee0d1b3790afb4aaff40a94",
+        "9dd35d80926dbcc98624975f005f89b017eb9467"
+      ],
+      [
+        "152-v2",
+        "f3bb2df44f38c27dfa361320649f88ed95e47292bd1259d6a1f11018eb6c66ff",
+        "dfa0b73afe9f20b8e4411a08f29e89a2617e0c9b"
+      ],
+      [
+        "143a-v2",
+        "7f845e7ae78c52bb5003837f4068526ca5a9529c4968d097ee105885cccdeed9",
+        "c499cd39c3e4428dfe03b84531270837b9695ea4"
+      ],
+      [
+        "143b-v2",
+        "473f8caea3edc57e45726f1601cf83ad7f2db6a96c09824f839c45beb86b4f07",
+        "2ee95df62ba4386bf7b7f577137138aafa2b970d"
+      ],
+      [
+        "143c-v2",
+        "19ffca5197ec1f7fa56765623c2bb59e4459618196adf593db5102d0cdc4a45e",
+        "2eed8de651ba695b31c1d656e31c732c2e19368c"
+      ],
+      [
+        "152b",
+        "07d3d21105e1b32a0bdfb1ccd45f775d2acdec0d116f3349c853c1097516a633",
+        "b0fd1c375a3f384f73fea7128f5648f84b58f6bf"
+      ],
+      [
+        "152c-v2",
+        "6e10d286a8d99d6bc5a57ec58f42b859ded9c9919e69fd40159ff3a328c2c770",
+        "20f7a7c68b34125c073920eacfbf9631215101a8"
+      ],
+      [
+        "146b-v2",
+        "53bb925feba573a1fcbd5cda99710bee11db2913d38eb81ac6950474964e7d7b",
+        "580dbbfc36934687c8ace7171b2da10187f24e71"
+      ],
+      [
+        "157",
+        "65cf8e3a2258a550f1105a1201b2df6d644b5dd379aedcae677ddefe0b6123bb",
+        "094dea2905e2a156b5a2f76d50767bdf824fd48e"
+      ],
+      [
+        "160",
+        "b79e2b44a3b729c49ede043b9db93bd7d36823e3d90dc00294e2bc86f60e848e",
+        "bfa87a6cae198d9baec90784b01a82ad86da027f"
+      ],
+      [
+        "140i-2-v4",
+        "31f9765cb0bd39563ac1bcb21f4293dffc1525ae47490bde2be938c416b62385",
+        "50f2c1ec62b01717439ed1955fc703de54381229"
+      ],
+      [
+        "151-v3",
+        "48ede3322974029b87be86c5cf683e4003d4219d0c33a0f035ac8966efb335c5",
+        "e49cdfd84e5dc23f8b30ec00d17d6bcf05ecb4f3"
+      ],
+      [
+        "144-v3",
+        "0bfcf030cbef2f675661aff1761c25b7aedc86c5529864da47fbfeadbab50838",
+        "81a884aed264f77ea5d158b294bc8634f0ce9bb7"
+      ]
+    ],
+    "end_tree": "81a884aed264f77ea5d158b294bc8634f0ce9bb7",
+    "verdicts": "two each, see the review rounds",
+    "push": "no"
+  },
+  "host_lead_20261223_commit_release_9a": {
+    "recorded_at_utc": "2026-12-23T07:34:30.359440+00:00",
+    "to": "af7b957f013b5deab",
+    "after": "release 8 at tree 81a884aed264f77ea5d158b294bc8634f0ce9bb7",
+    "patches_name_sha256_tree": [
+      [
+        "161",
+        "0e4f69285862990bbbba8f8abad481523380b6c1ccc009a7565130ebf3d61ff4",
+        "483c103401f776a08b040d3d5bf703779e36b83f"
+      ],
+      [
+        "163",
+        "7f4fa0c0ed11a04aaa128ecf281b6cf1fa92c82eafe2bdc71a605d97730103b8",
+        "391ad0d329ebc44a2482323035404a3282b73591"
+      ],
+      [
+        "165",
+        "df34b498f46acef9b88285ee0f9370c24a6d30f3624f204431245dd4fd9aff1d",
+        "24999864e1a89f0e6d54c9f15f539ea6c676d13c"
+      ],
+      [
+        "164-v3",
+        "baa517c619c79f9f7e2398cf211babf3d861700fecef051d262d10539320514b",
+        "03d41be8120db318320e8526edbcc69a1ec18fbc"
+      ],
+      [
+        "161b",
+        "dd4a87cd68a6753e64c0996c8b1e8a350eeaf217368cb9b32b3f7382af41ce94",
+        "e4f63330f628f3732eabbdc5ae6b6a59568d9ecd"
+      ],
+      [
+        "162-v3",
+        "79cd2061504986dc788aab829b1d0b6188f4efd3faa2a23c878cd908cc2e9d55",
+        "46af14d914be276533bbaf758f2fcd4c72cf114c"
+      ],
+      [
+        "158",
+        "627aa5749b118af5dc835d0e981eca2be851467891664a673ad1eaa4c9ec6296",
+        "8f164f99018c0e1413dcfd51271b01ffeb2ff8e5"
+      ],
+      [
+        "158b-v2",
+        "b3f4790296b677dde04b46cf77d47945806ed84ca231060aac729d414f3b60ff",
+        "8dd54d168c350fd83d249230a57618aae0831641"
+      ],
+      [
+        "158c",
+        "f7e5e4a78f365333cf97994c932e29859f8a1389fa33878bda91e3fb69155a7f",
+        "89e2e7d38f9c2efb6716d0e3665d02d2e139ceaa"
+      ],
+      [
+        "140i-3-v2",
+        "b24cbca19440d22c5f5ac4f4733589914789bb310b4ddc56415f9cf0d764f794",
+        "530eeb69afbc2dd5160fb12e993e56b26b2edf2e"
+      ],
+      [
+        "169-v2",
+        "9b6c9a59ef0b687ec4e9ad672763f83ce1693a358ad9fd6974da31ac9343f144",
+        "8b58a7f60dd7110a73f5e67b68b40366b1490974"
+      ]
+    ],
+    "end_tree": "8b58a7f60dd7110a73f5e67b68b40366b1490974",
+    "verdicts": "two each, rounds sixty_second to sixty_seventh; 164-v3 text confirmed by a37e1919321a7c901",
+    "held_back": [
+      "81a-v2: second verdict open, goes with 166",
+      "166: v2 needed"
+    ],
+    "push": "no"
   }
 }
