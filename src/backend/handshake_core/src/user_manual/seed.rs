@@ -55,7 +55,7 @@ pub struct SeedReport {
     pub seed_content_hash: String,
     pub pages_total: usize,
     pub pages_changed: usize,
-    /// Stored pages of another manual version that this corpus does not declare.
+    /// Built-in pages that this corpus does not declare, whatever manual version stored them.
     pub pages_removed: usize,
     pub tools_total: usize,
     pub tools_changed: usize,
@@ -815,7 +815,9 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  last of them ends: at teardown or, after a crash, by journal recovery at the next start. An \
                  entry of the logon SID that was set on the directory itself and that no journal records was \
                  there before Handshake and stays untouched. When a journal cannot be read and no other one \
-                 names a user, the entry is kept and nothing is revoked. Read-only binds \
+                 names a user, the logon SID entry is kept; the package grant of the jail that ends is \
+                 still revoked. As long as that entry is there and the journal cannot be read, a new jail with \
+                 a ReadWrite bind of that directory is refused. Read-only binds \
                  and files never receive it, and Everyone/Authenticated Users are never granted.",
             ),
             section_with_json(
@@ -4610,7 +4612,10 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  Session-scoped process reclaim reserves a lossless STOP queue permit before kill, \
                  renews a UUIDv7-plus-generation fenced claim during slow termination, and reports \
                  STOP only after embedded SurrealDB store acknowledgement. A post-kill write failure remains \
-                 `kill_succeeded_pending_stop`; retry persists STOP without killing again, while stale \
+                 `kill_succeeded_pending_stop`; a retry first asks the adapter again. When the process \
+                 still runs, the retry kills it under the same `kill_operation_uuid`, and without a \
+                 successful kill it writes no STOP. In every other case, also when the adapter cannot \
+                 answer, it persists STOP without killing again. Stale \
                  claimant tokens cannot renew, release, or finalize a newer claim. Before kill, the \
                  claimant durably enters `reclaim_kill_in_progress`; that phase is never lease-taken \
                  over, so a second backend cannot double-kill a blocked process. The stable \
@@ -4892,7 +4897,11 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  calls are captured as typed ModelLaneMessage records under a live ModelLaneRun \
                  and mirrored to the Flight Recorder. `GET /operator-chat/models` is the canonical \
                  picker inventory: it returns local, BYOK, official-CLI, subagent, excluded, and \
-                 governed session rows without exposing secret key material.\n\n\
+                 governed session rows without exposing secret key material. A local model without an \
+                 engine profile is listed with `chat_requires_engine_profile = true`: a chat with it is \
+                 refused, but when it is `ready` a routing stage can run it. `notes` names what the list had \
+                 to leave out: `engine_profiles_unavailable` when no engine profile could be read, \
+                 `engine_profile_damaged` when a damaged one is missing.\n\n\
                  The model list, the selection, the launch, the transcript and both concurrency routes \
                  answer only the signed-in session that the workspace is mounted for \
                  (`x-hsk-session-token` with `x-hsk-channel-binding-token`). While a workspace is mounted, \
@@ -6203,7 +6212,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  continuing with partial cloud authority. The \
                  coordinator invokes `ModelLaneStore::preflight_cloud_spawn_request` before \
                  `factory.create`, so missing, expired, mismatched, or revoked consent returns \
-                 `CX-MM-007` with EventLedger evidence and no provider call. Consent binding \
+                 `CX-MM-007` with EventLedger evidence (for an exception see `Failure and recovery`) \
+                 and no provider call. Consent binding \
                  checks for `single_lane` cover `projection_plan_hash`, `run_id`, `lane_id`, \
                  `model_session_id`, `provider_kind`, `requested_model_id`, `scope_hash`, retention \
                  policy, export posture, and fan-out targets. Checks for `single_run` cover \
@@ -6260,7 +6270,9 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  `consent_status`, `provider_call_attempted = false`, and \
                  `user_manual_behavior_ref`; every denial payload and its idempotency basis carry \
                  exact owner, Principal, authenticated session, AccessSpace, and workspace \
-                 attribution. Use \
+                 attribution. Within that attribution a lane name has at most one stored denial. When \
+                 another run already has it, a launch with the same `lane_id` that is refused gets the same \
+                 `CX-MM-007` answer but leaves no EventLedger row, only a warning in the log. Use \
                  `SwarmCoordinator::revoke_cloud_consent_receipt` to revoke a receipt; it cancels \
                  covered non-terminal lanes as `ModelLaneStatus::Cancelled`, sets \
                  `failstate_code = CX-MM-007`, writes a `model_lane_terminal` EventLedger row, \
@@ -7512,12 +7524,14 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  When Handshake cleans up leftovers it does not end a running machine that it cannot identify; \
                  the log names its folder with `running VM without a known owner left alone`. A machine whose \
                  process entry names that folder still ends when that entry is reclaimed. A restored machine of \
-                 such a build does not, because its entry names another folder: the reclaim fails with exit 45 \
-                 and names a `restore-*` folder that holds `.hsk-owner-token` but no `.hsk-owner-pid`. Make sure \
-                 that no other running Handshake uses that folder, end by hand inside WSL the Cloud Hypervisor \
-                 process whose command line names it, remove the folder, and reclaim the entry again. When the \
-                 folder holds neither file, only the log line above points to the machine. A machine in an `exec-*` folder without a marker must be ended by \
-                 hand as well; until then the clean-up reports `left orphan VM roots`.\n\
+                 such a build does not, because its entry names another folder than the `restore-*` folder it runs \
+                 in. While such a machine runs in a folder that does not hold both `.hsk-owner-pid` and \
+                 `.hsk-owner-token`, status and reclaim of a restored machine whose own folder is gone stop \
+                 with exit 45, and the message names the process and the folder. End that machine, or the \
+                 Handshake that started it, and repeat the reclaim. A leftover folder without a running machine \
+                 does not block. A machine in an `exec-*` folder \
+                 without a marker must be ended by hand as well. The general clean-up only writes the log line above \
+                 for it; the clean-up of a one-time command after a restart fails with `left orphan VM roots`.\n\
                  - The async production registry omits `cloud_hypervisor`: its real availability \
                  probe failed, so startup skipped an unavailable Tier-3 adapter. Check the \
                  configured binary, kernel, initramfs, work root, `/dev/kvm`, and probe timeout; \
