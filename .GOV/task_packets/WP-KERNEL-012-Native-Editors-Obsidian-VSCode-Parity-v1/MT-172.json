@@ -65287,5 +65287,29 @@
       "af19d44964f4edc04 (rights)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_call_depth_repair": {
+    "recorded_at_utc": "2026-12-23T14:26:42.914543+00:00",
+    "patch": "r52/patches/call-depth-a-short-conditions-in-the-rules.patch 8c4e17ca371921e6cf0208b60b9829e786a5d9835cfd74039628297dc3cb905f",
+    "by": "a2539380c15b9591e",
+    "replayed_by_the_host_lead": "behind 101-c-c1 gives 98327cec279e6ccad70dc99dde21a1266e5a3305",
+    "cause_by_the_author's_count": "N4 is not the cause: the text before it was already over the limit of 120 (128 levels); after the repair 78; a static count, not a measurement",
+    "three_repeated_checks_dropped": "the author says a later call on the same path makes the same check; this is the main question of the rights reviewer",
+    "long_ends_after_the_repair": {
+      "end of a lane": "31 or 25 left",
+      "close of a session": "36 or 30 left",
+      "checkpoint": "40 or 34 left, 0 before for a delegated login",
+      "clean-up": "71"
+    },
+    "open_question": "reading the ledger with a source or routing purpose is counted up to 137; ac958711ea80ac78b says whether one real path reaches it",
+    "decisions": [
+      "no second run of probe 23; probe 25 in its new form asks all its lines on the repaired tree",
+      "fn::wp012_routing_authority_snapshot stays as it is until probe 25 shows the time of a commit"
+    ],
+    "reviews_open": [
+      "ac958711ea80ac78b (code and count)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
   }
 }
