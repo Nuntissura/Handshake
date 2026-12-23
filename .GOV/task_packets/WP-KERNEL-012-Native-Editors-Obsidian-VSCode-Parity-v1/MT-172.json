@@ -61586,5 +61586,44 @@
     ],
     "probe_21": "ground rows, function 2 and the reading rule may be written now, the statements of the close wait for version 4",
     "order": "design-boot-cleanup-4.md by a3a61f433a76b1283 after 247-v2, with the reviews of a6b0cac3c7533c6be and a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_release_18": {
+    "recorded_at_utc": "2026-12-23T12:04:09.461975+00:00",
+    "released": "ten commits on R/c2 by af7b957f013b5deab, not pushed",
+    "base": "5e6a698110a289ee3ef7ecf60ccb0462403f581e",
+    "base_tree": "98002f258bc2409ef3b2e6b849eebe768bae90f3",
+    "final_tree": "42952b215570a1856c455fb7a13b6f249879807f",
+    "order": [
+      "232-v2",
+      "234",
+      "234b",
+      "234c",
+      "237-v2",
+      "240",
+      "241",
+      "243-v2",
+      "234f",
+      "234g"
+    ],
+    "list_sha256": "6b9de6c96b8f15c4a2663ed4f8cc63a9ea9942f53f52aab33cb9a55dd0e50c64",
+    "script_sha256": "e23c2594f8988f2d785eb4ac0a81df2d857f7b5bb4b20b46c386817a8cf4993b",
+    "messages_sha256": "2a8987474877640b8842ef324af53f7ce0f2fd0e14e691561454b0285560013d",
+    "checked_by_host_lead": "hashes, all ten trees and messages by an own replay; restore to 171 EQUAL; function arguments 0 wrong; counts 382 and 174",
+    "not": "not compiled, not run; no store opens on this head before the pins"
+  },
+  "host_lead_20261223_reviews_244_245_81": {
+    "recorded_at_utc": "2026-12-23T12:04:09.461975+00:00",
+    "244_v2": "accepted by a6b0cac3c7533c6be and af19d44964f4edc04; texts only are to be corrected in 244-v3: a recover leaves out a session closed because its cloud consent was withdrawn and names no ids if the retry fails, a cancel takes it; a session that still runs is left to its worker; operator_chat.rs 1480; doc of cancel_routing_execution",
+    "disclosure": "a6b0cac3c7533c6be wrote 239, 242 and 242b, no reviewer for that area; 244-v2 does not touch api/operator_chat.rs by its reading, so the line 1480 gets a look by af19d44964f4edc04",
+    "245_v2": "accepted by af19d44964f4edc04; a6addd25ecae27ab8 open; inspect_watcher_admission still turns every failure into 403, goes to the design of the watcher",
+    "81_draft_11": "be142fe7, GO by a7712e22ec5e7484e for the difference, true only with 244 and 243b; its two passages follow 244-v3"
+  },
+  "host_lead_20261223_seen_dead_table": {
+    "recorded_at_utc": "2026-12-23T12:04:09.461975+00:00",
+    "by": "a6b0cac3c7533c6be",
+    "reading": "allowed on the engine connection as a supervision record, with a sentence of its own in R2-013 (b); program id, host id, time and kind of proof only, written only by the restart pass, never changed, not readable or writable by a record user, missing or doubtful means the lane stays open, no isolation proof",
+    "code": "corrects host_lead_20261223_247_v2_ordered: a lane whose end was recorded before the interruption keeps that end and its code; every other lane closed by the clean-up ends as failed with CX-MM-013; module 04 gets a line for 013",
+    "fence": "af19d44964f4edc04: a live fence is checked in the table rule from stored rows, not only in Rust; reclaim is an exact match, reclaim_ claims stay refused",
+    "outside_mt_172": "CX-MM-003 and CX-MM-008 mean one thing in the spec and another in the product, 010, 011, 012 and 014 are missing in the spec; the same at 98efa4d0; whole-WP condition, owner UNASSIGNED"
   }
 }
