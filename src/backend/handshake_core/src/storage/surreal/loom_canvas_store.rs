@@ -623,6 +623,9 @@ struct StageCreateBindings {
     content_sha256: String,
     derived_json: Value,
     search_text: String,
+    // The signed-in user's index row and its receipt; both NONE on the root path.
+    index_content: Option<super::loom_search::IndexContent>,
+    index_event: Option<super::loom_search::KernelReceiptWrite>,
     entity: RecordId,
     entity_id: String,
     bridge: RecordId,
@@ -2128,8 +2131,13 @@ const STAGE_RECORD_USER_CREATE_SQL: &str = "BEGIN TRANSACTION; \
     CREATE $owned_resource SET resource_kind = 'rich_document', external_resource_id = $document_id, owner_account_id = $creator.account_id, created_by_principal_id = $creator.principal_id, created_in_session_id = $creator, creator_grant_id = $owned_grant, access_space_id = $creator.access_space_id, parent_resource_id = $parent, schema_version = 1, lifecycle_state = 'active', policy_version = $creator.policy_version, classification = 'account_private', storage_locator_hash = $locator_hash, created_at = time::now(), updated_at = time::now() RETURN NONE; \
     CREATE $owned_grant SET account_id = $creator.account_id, principal_id = $creator.principal_id, access_space_id = $creator.access_space_id, resource_id = $owned_resource, actions = ['read', 'create', 'update', 'delete'], capability_ids = ['fs.read', 'fs.write'], delegation_chain = $creator.delegation_chain, status = 'active', grant_version = 1, policy_version = $creator.policy_version, expires_at = NONE, revoked_at = NONE, created_at = time::now(), updated_at = time::now() RETURN NONE; \
     IF array::len((SELECT VALUE id FROM $document WHERE rich_document_id = $document_id AND workspace_id = $workspace AND content_sha256 = $content_sha256 AND doc_version = 1 AND created_in_session_id = $creator)) != 1 OR array::len((SELECT VALUE id FROM $owned_resource WHERE resource_kind = 'rich_document' AND owner_account_id = $creator.account_id AND created_by_principal_id = $creator.principal_id AND created_in_session_id = $creator AND creator_grant_id = $owned_grant AND access_space_id = $creator.access_space_id AND parent_resource_id = $parent AND lifecycle_state = 'active')) != 1 OR array::len((SELECT VALUE id FROM $owned_grant WHERE account_id = $creator.account_id AND principal_id = $creator.principal_id AND access_space_id = $creator.access_space_id AND resource_id = $owned_resource AND actions = ['read', 'create', 'update', 'delete'] AND capability_ids = ['fs.read', 'fs.write'] AND delegation_chain = $creator.delegation_chain AND status = 'active')) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-    IF array::len((CREATE $block CONTENT { block_id: $document_id, workspace_id: $workspace, source_rich_document_id: $document, content_type: 'note', document_id: NONE, asset_id: NONE, title: $document_title, original_filename: NONE, content_hash: $content_sha256, pinned: false, favorite: false, pin_order: NONE, journal_date: NONE, last_job_id: NONE, last_workflow_id: NONE, last_actor_id: $actor_id, edit_event_id: $edit_event_id, last_actor_kind: $actor_kind, created_at: $written_at, updated_at: $written_at, imported_at: NONE, backlink_count: 0, mention_count: 0, tag_count: 0, derived_json: $derived_json, preview_status: 'none', thumbnail_asset_id: NONE, proxy_asset_id: NONE } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-    IF array::len((CREATE $search CONTENT { block_id: $block, workspace_id: $workspace, content_type: 'note', search_text: $search_text, embedding: NONE, embedding_model: NONE, indexed_at: $written_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF array::len((CREATE $block CONTENT { block_id: $document_id, workspace_id: $workspace, source_rich_document_id: $document, owner_account_id: $index_content.owner_account_id, actor_principal_id: $index_content.actor_principal_id, authenticated_session_id: $index_content.authenticated_session_id, access_space_id: $index_content.access_space_id, content_type: 'note', document_id: NONE, asset_id: NONE, title: $document_title, original_filename: NONE, content_hash: $content_sha256, pinned: false, favorite: false, pin_order: NONE, journal_date: NONE, last_job_id: NONE, last_workflow_id: NONE, last_actor_id: $actor_id, edit_event_id: $edit_event_id, last_actor_kind: $actor_kind, created_at: $written_at, updated_at: $written_at, imported_at: NONE, backlink_count: 0, mention_count: 0, tag_count: 0, derived_json: $derived_json, preview_status: 'none', thumbnail_asset_id: NONE, proxy_asset_id: NONE } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF $index_event != NONE { \
+      IF array::len((CREATE type::record('kernel_event_ledger', $index_event.event_id) CONTENT $index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+      IF array::len((CREATE $search CONTENT $index_content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    } ELSE { \
+      IF array::len((CREATE $search CONTENT { block_id: $block, workspace_id: $workspace, content_type: 'note', search_text: $search_text, embedding: NONE, embedding_model: NONE, indexed_at: $written_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    }; \
     IF array::len((CREATE knowledge_rich_document_versions CONTENT { rich_document_id: $document, doc_version: 1, schema_version: $schema_version, content_json: $content_json, content_sha256: $content_sha256, crdt_snapshot_id: NONE, promotion_receipt_event_id: NONE, created_at: $written_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     IF array::len((CREATE $entity CONTENT { entity_id: $entity_id, workspace_id: $workspace, entity_kind: 'loom_block', entity_key: $document_id, display_name: $document_title, detection_provenance: $detection_provenance, lifecycle_state: 'active', primary_source_id: NONE, first_detected_in_run: NONE, last_detected_in_run: NONE, created_at: $written_at, updated_at: $written_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     IF array::len((CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
@@ -2239,6 +2247,16 @@ async fn create_stage_canvas_card_attempt(
     let (derived_json, search_text) =
         rich_document_loom_projection(&card.title, &imported.document_json)?;
     let derived_json: Value = serde_json::from_str(&derived_json)?;
+    // The same index row and receipt as for any other document, so that search finds the card at
+    // once. Its text stays byte-equal to `search_text`, which the compensation compares.
+    let (index_content, index_event) = super::knowledge::document_index_write(
+        storage,
+        &card.workspace_id,
+        &document_id,
+        &content_sha256,
+        &search_text,
+    )
+    .await?;
     let actor = bridge_actor(ctx);
     let run_id = format!("LOOM-BRIDGE-{}", card.workspace_id);
     let event = NewKernelEvent::builder(
@@ -2296,6 +2314,8 @@ async fn create_stage_canvas_card_attempt(
         content_sha256,
         derived_json,
         search_text,
+        index_content,
+        index_event,
         entity: RecordId::new(ENTITIES, entity_id.clone()),
         entity_id: entity_id.clone(),
         bridge: RecordId::new(BRIDGES, document_id.clone()),

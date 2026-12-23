@@ -79,20 +79,29 @@ impl LoomFixture {
     }
 
     async fn request(&self, method: reqwest::Method, path: &str, payload: Value) -> Value {
+        let (status, body) = self.send_as(&self.account, method, path, payload).await;
+        assert!(status.is_success(), "canonical Loom request failed: {status} {body}");
+        body
+    }
+
+    async fn send_as(&self, person: &account_session_support::OwnerSession, method: reqwest::Method, path: &str,
+        payload: Value) -> (reqwest::StatusCode, Value) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("owned Loom route fixture");
         let address = listener.local_addr().expect("Loom fixture address");
         let router = self.router.clone();
         let mut server = OwnedRouteServer(tokio::spawn(async move { axum::serve(listener, router).await.expect("owned Loom server"); }));
-        let response = self.account.apply(reqwest::Client::new().request(method, format!("http://{address}{path}")))
-            .header("x-hsk-actor-id", &self.account.actor_id).header("x-hsk-actor-kind", "operator")
+        let response = person.apply(reqwest::Client::new().request(method, format!("http://{address}{path}")))
+            .header("x-hsk-actor-id", &person.actor_id).header("x-hsk-actor-kind", "operator")
             .header("x-hsk-kernel-task-run-id", "loom-search-component")
-            .header("x-hsk-session-run-id", &self.account.session_id)
+            .header("x-hsk-session-run-id", &person.session_id)
             .json(&payload).send().await.expect("authenticated Loom request");
         let status = response.status();
         let bytes = response.bytes().await.expect("Loom response bytes");
         server.0.abort(); let _ = (&mut server.0).await;
-        assert!(status.is_success(), "canonical Loom request failed: {status} {bytes:?}");
-        if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).expect("Loom response") }
+        let body = if bytes.is_empty() { Value::Null } else {
+            serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("Loom response: {status} {error} {bytes:?}"))
+        };
+        (status, body)
     }
 
     async fn create_edge(&self, edge: NewLoomEdge) {
@@ -477,6 +486,67 @@ async fn mt264_reindex_consistency_edit_and_delete() {
         .await
         .expect("search");
     assert!(orig.hits.is_empty(), "no stale hit for the deleted block");
+}
+
+/// Red before this change: the card's document had no scope and no receipt, so search found it only after the next
+/// activation or a save. The compensation goes red if the stored search text differs from the document's by one byte.
+#[tokio::test]
+async fn a_stage_card_is_found_at_once_by_its_owner_only_and_can_be_compensated() {
+    use handshake_core::kernel::{KernelActor, KernelEventType, NewKernelEvent};
+    use handshake_core::storage::stage_artifacts::{NewStageCaptureArtifact, StageArtifactStore};
+    use reqwest::{Method, StatusCode};
+    let store = embedded_store_or_return!();
+    let ws = store.scope.workspace_id.as_str().to_owned();
+    // The capture that the card refers to is test data, written by the database owner.
+    let receipt = |event_type, key: &str| {
+        NewKernelEvent::builder("stage-card-search", "stage-card-search-session", event_type,
+            KernelActor::Operator("stage-card-search".into()))
+            .aggregate("stage_capture_artifact", "pending").idempotency_key(key)
+            .correlation_id("stage-card-search").source_component("loom_search_v2_tests")
+            .payload(json!({"proof": "stage_capture"})).build().expect("capture receipt")
+    };
+    let capture = StageArtifactStore::new(store.state.surreal.clone()).insert_stage_artifact(NewStageCaptureArtifact {
+        workspace_id: ws.clone(), content_kind: "canvas_node".into(), label: "capture".into(),
+        content_type: "text/plain".into(), content_json: json!({"text": "capture"}), content_bytes: b"capture".to_vec(),
+        source_ref: None, idempotency_key: "stage-card-search".into(), request_hash: "a".repeat(64),
+        actor_kind: "operator".into(), actor_id: "stage-card-search".into(), correlation_id: "stage-card-search".into(),
+        approval_id: "stage-card-search".into(),
+        decision_receipt: receipt(KernelEventType::ToolDecisionRecorded, "stage-card-search-decision"),
+        receipt: receipt(KernelEventType::ArtifactStored, "stage-card-search-stored"),
+    }).await.expect("stored capture").artifact;
+    let provenance = json!({
+        "schema_id": handshake_core::storage::LOOM_CANVAS_STAGE_PROVENANCE_SCHEMA,
+        "artifact_id": capture.artifact_id, "sha256": capture.content_sha256,
+        "manifest_ref": capture.manifest_ref, "causal_action_id": capture.correlation_id,
+    });
+
+    let boards = format!("/workspaces/{ws}/loom/canvas-boards");
+    let canvas = store.request(Method::POST, &boards, json!({"title": "Board"})).await;
+    let canvas = canvas["block_id"].as_str().expect("canvas id");
+    let card = store.request(Method::POST, &format!("{boards}/{canvas}/cards"), json!({
+        "title": format!("Stage capture {}", capture.artifact_id), "body": provenance.to_string(),
+        "x": 0.0, "y": 0.0, "w": 200.0, "h": 120.0, "stage_provenance": provenance,
+    })).await;
+    let block = card["block"]["block_id"].as_str().expect("card block id");
+    let placement = card["placement"]["placement_id"].as_str().expect("placement id");
+
+    let search = format!("/workspaces/{ws}/loom/search-v2");
+    let query = json!({"query": "stage capture"});
+    let found = |response: &Value| response["hits"].as_array().expect("hits").iter()
+        .map(|hit| hit["block"]["block_id"].as_str().expect("hit id").to_owned()).collect::<Vec<_>>();
+    let response = store.request(Method::POST, &search, query.clone()).await;
+    assert_eq!(found(&response), [block], "found in the same login, without an activation or a save");
+
+    let other = account_session_support::OwnerSession::provision(&store.state.surreal, store.account.binding_token()).await;
+    let (status, denial) = store.send_as(&other, Method::POST, &search, query.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "another account: {denial}");
+    assert!(denial.get("hits").is_none() && !denial.to_string().contains(block), "{denial}");
+
+    let compensated = store.request(Method::POST, &format!("{boards}/{canvas}/stage-cards/{placement}/compensate"),
+        json!({"placed_block_id": block, "stage_provenance": provenance})).await;
+    assert_eq!(compensated["removed_by_request"], true, "{compensated}");
+    let response = store.request(Method::POST, &search, query).await;
+    assert!(found(&response).is_empty(), "the compensated card is gone from search");
 }
 
 /// No-model: typed keyword/trigram fallback, NO fabricated semantic results.

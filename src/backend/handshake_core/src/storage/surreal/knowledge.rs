@@ -1367,7 +1367,7 @@ struct SignedInActor {
 ///
 /// The product also signs in principals of the kind 'agent', which `KernelActor` does not have. Such a principal still
 /// writes the document, but without a search receipt, because a receipt would have to name another kind.
-async fn document_index_write(
+pub(super) async fn document_index_write(
     storage: &SurrealStorage,
     workspace_id: &str,
     document_id: &str,
