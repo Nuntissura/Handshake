@@ -49295,5 +49295,52 @@
       "link_null cannot tell NONE from NULL",
       "case D is a requirement of at least one further level below the nesting limit, not a value from the source"
     ]
+  },
+  "host_lead_20261223_patches_99_100_received": {
+    "recorded_at_utc": "2026-12-23T04:44:43.263391+00:00",
+    "refines": [
+      "host_lead_20261223_manual_freshness_lost",
+      "host_lead_20261223_lost_behaviour_first_results"
+    ],
+    "author": "ad1ca30f2ac10807d",
+    "99": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/99-manual-version-counts-are-checked.patch",
+      "sha256": "dedc5adc06fccdad58ae0a50632a082c022a761ce7e9de9237d7ad1f9abf5e45",
+      "tree_on_daa3a902": "38afda7f04dd6e7e898c33d2bd2eb5e9fbc826e8",
+      "added": "seed.rs: the resync writes the counts of the version row again; that condition was lost too",
+      "reviewer": "a6b0cac3c7533c6be"
+    },
+    "100": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/100-login-start-on-the-live-console.patch",
+      "sha256": "2633dcbc9f32f3203be9e6c8fd97d288bedaa42603a833f20d26ffb49295142b",
+      "tree_on_daa3a902": "e494c076d81b353302f2d22ae676e7f7d5fc5d9f",
+      "form": "the scoped line, because a line without scope reaches nobody today",
+      "reviewer": "af19d44964f4edc04"
+    }
+  },
+  "host_lead_20261223_patch_97_decided": {
+    "recorded_at_utc": "2026-12-23T04:44:43.263391+00:00",
+    "refines": "host_lead_20261223_patch_97_approach",
+    "settled": [
+      "a later change of diagnostic_payload in a stored decision is noticed by the read rule of the schema, which compares receipt and record (model_lane_schema.surql 3119-3124, 4285, 4880)",
+      "no HTTP route takes a decision; the public function record_promotion_decision takes a payload of the caller",
+      "the claim already reads the decision"
+    ],
+    "decision": [
+      "the form of the map is checked when it is written and, with the same parser, when it is read in the claim",
+      "PromotionDecision joins the record comparison in validate_stored_event_link; no schema change"
+    ],
+    "base_tree": "3f0ed0dc5e5748269472a65e7de2e25eb688dc57 (86, 86b-v2, 95, 88-v6, 61c-part-2-v4 on daa3a902)",
+    "open_condition": "repeating record_promotion_decision with the same key and another map returns the old decision without a word; the stored map counts"
+  },
+  "host_lead_20261223_patch_90_v2_first_go": {
+    "recorded_at_utc": "2026-12-23T04:44:43.263391+00:00",
+    "refines": "host_lead_20261223_patch_90_v2_received",
+    "a6b0cac3c7533c6be": "GO by reading",
+    "limits": [
+      "a root whose marker holds only a number, written by builds of 98efa4d0, stays untouched while any process has that number",
+      "a reclaim is refused while the recorded number belongs to a process that may not be queried"
+    ],
+    "open": "review of af19d44964f4edc04; the end of a real machine is unproven until the test with a real machine has run"
   }
 }
