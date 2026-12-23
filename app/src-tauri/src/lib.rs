@@ -1072,8 +1072,8 @@ pub fn run() {
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             // rank-3: a DuckDB Flight Recorder for the swarm, so deployed
             // swarm/VM lifecycle events persist + are queryable (board drill-down
-            // + audit). Best-effort: on init failure the swarm falls back to the
-            // structured-stderr FR sink rather than failing app startup.
+            // + audit). Best-effort: on init failure the swarm keeps running and counts
+            // its events as not recorded, rather than failing app startup.
             let swarm_recorder: Option<Arc<dyn handshake_core::flight_recorder::FlightRecorder>> = {
                 let _ = std::fs::create_dir_all(&app_data_root);
                 let path = app_data_root.join("swarm_flight_recorder.duckdb");
@@ -1082,7 +1082,10 @@ pub fn run() {
                 ) {
                     Ok(rec) => Some(Arc::new(rec)),
                     Err(error) => {
-                        eprintln!("swarm flight recorder init failed ({error}); using stderr sink");
+                        eprintln!(
+                            "swarm flight recorder init failed ({error}); \
+                             swarm events are counted as not recorded"
+                        );
                         None
                     }
                 }
