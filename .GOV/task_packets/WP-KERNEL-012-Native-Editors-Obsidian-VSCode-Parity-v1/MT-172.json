@@ -52582,5 +52582,40 @@
     },
     "second_reading": "a37e1919321a7c901 reads the rows about process ledger constants and the workflows.rs rows taken over from notes: gap-read-j.tsv",
     "state": "parts A to J written except J; 146-v2 is not written yet"
+  },
+  "host_lead_20261223_reviews_forty_second_round": {
+    "recorded_at_utc": "2026-12-23T06:38:24.689925+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading only",
+    "GO": [
+      "145",
+      "137-v2",
+      "106b"
+    ],
+    "both_reviewers_have_accepted": [
+      "145",
+      "137-v2"
+    ],
+    "106b_open": "a37e1919321a7c901",
+    "137b_additions": "POST /diagnostics stores a report about an unknown, unreadable or foreign job without the job link and with the same answer in all cases; 98efa4d0 stored such reports; other contradicting actors than system stay refused",
+    "144": {
+      "sha256": "bff0dd7609fd52d10c33d28592a2e14d82defd5d9242cabcb4a29b83cf60b2d3",
+      "author": "a2539380c15b9591e",
+      "content": "tests only, nine files",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a6addd25ecae27ab8"
+      ],
+      "limits": [
+        "the database accepts any existing event as a promotion receipt",
+        "the search for a raw secret does not read every table",
+        "the routing test proves the admission, not the executor",
+        "an expired lease is not covered"
+      ]
+    },
+    "limits": [
+      "145: the manual tests prove the text, not the behaviour; about 13 failure codes stand only in the manual, as at 98efa4d0",
+      "145: repeat the term check on the tree with 138 and 138b"
+    ]
   }
 }
