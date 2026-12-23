@@ -2814,6 +2814,8 @@ async fn recovery_denies_persisted_receipt_stream_counterfactual_with_valid_payl
 #[cfg(feature = "runtime-full")]
 #[tokio::test]
 async fn recovery_denies_persisted_gap_in_complete_canonical_recovery_order_without_mutation() {
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneRecoveryFailureKind};
+
     let harness = Harness::create("persisted-order-gap").await;
     let posture = harness.posture("persisted-order-gap").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))
@@ -2859,8 +2861,15 @@ async fn recovery_denies_persisted_gap_in_complete_canonical_recovery_order_with
     unchanged.receipt_payload_hash = before.receipt_payload_hash.clone();
     assert_eq!(unchanged, before, "only persisted order and its explicit hash adaptation change");
     let state = harness.recovery_state(&posture.run_id).await;
-    assert!(harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.is_err());
-    assert!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.is_err());
+    let gap = format!("{} {} fenced recovery ordering gap for run_id {}: expected replay_order_seq 2, got 3",
+        ModelLaneRecoveryFailureKind::EventLedgerSequenceGap.code(),
+        ModelLaneRecoveryFailureKind::EventLedgerSequenceGap.as_str(), posture.run_id);
+    let named = harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await
+        .expect_err("a run with a gap in its order is not recovered");
+    assert!(matches!(&named, ModelLaneError::InvalidInput(reason) if *reason == gap), "{named:?}");
+    let at_boot = harness.recover(harness.store.recover_restartable_runs_at_boot()).await
+        .expect_err("nor is it at the start of the program");
+    assert!(matches!(&at_boot, ModelLaneError::InvalidInput(reason) if *reason == gap), "{at_boot:?}");
     assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the denied recoveries write nothing");
     assert_eq!(harness.store.test_recovery_authority_snapshot(
         &harness.isolated, "recovery_event", &posture.run_id, &second.recovery_event_id)

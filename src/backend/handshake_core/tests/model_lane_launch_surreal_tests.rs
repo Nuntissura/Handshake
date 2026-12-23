@@ -1355,6 +1355,117 @@ async fn model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane_
         .expect("clean the store of the failed first launch");
 }
 
+/// The coordinator as the product builds it, with its own factory. The model file does not exist, so the load
+/// itself fails. The failed lane is read back from the store.
+#[test]
+fn a_production_coordinator_stores_the_failed_lane_of_a_launch_without_a_model_file() {
+    large_stack_support::run_on_large_stack(
+        "a_production_coordinator_stores_the_failed_lane_of_a_launch_without_a_model_file",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        a_production_coordinator_stores_the_failed_lane_of_a_launch_without_a_model_file_body,
+    );
+}
+
+async fn a_production_coordinator_stores_the_failed_lane_of_a_launch_without_a_model_file_body() {
+    use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
+    use handshake_core::storage::surreal::SurrealProcessLedgerStore;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own store of the launch without a model file");
+    let storage = isolated.storage().clone();
+    let fixture = AuthenticatedModelLaneFixture::create(&storage, "missing-model-file", &[])
+        .await
+        .expect("signed-in account");
+    let store = fixture.store();
+    let create = fixture.workspace_create().await.expect("authorize Workspace Create");
+    let read = fixture.workspace_read().await.expect("authorize Workspace Read");
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        Arc::new(SurrealProcessLedgerStore::new(storage.clone())),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let coordinator = build_production_swarm_coordinator(
+        ledger.clone(),
+        CloudLaneFactoryConfig::unconfigured(),
+        store.clone(),
+        Some(2),
+        uuid::Uuid::now_v7(),
+        |_event| Ok(()),
+    );
+    let launch = DexterityLaunchAdapterRegistry::standard()
+        .normalize(launch_request(DexterityLaunchAdapterKind::LocalModelRuntime, 0, ModelLaneStatus::Ready))
+        .expect("the launch normalizes");
+    let (run_id, lane_id) = (launch.run_id.clone(), launch.lane_id.clone());
+    let spawn = spawn_request_for_adapter(
+        DexterityLaunchAdapterKind::LocalModelRuntime,
+        0,
+        spawn_contract_from_normalized(&launch),
+    )
+    .with_local_artifact("no-such-folder/no-such-model.gguf", "ab".repeat(32));
+    let error = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("a model file that does not exist cannot be loaded");
+    assert!(
+        matches!(&error, SwarmError::FactoryFailed(text)
+            if text.contains("llama.cpp artifact") && text.contains("no-such-model.gguf")),
+        "the load of the file fails, no check before it: {error:?}"
+    );
+    assert_eq!((coordinator.live_session_count(), coordinator.slot_occupancy()), (0, 0));
+
+    let replay = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("the run of the failed launch is stored");
+    let reason = format!("reason://dexterity/{run_id}/{lane_id}/factory_failed");
+    assert_eq!(replay.run.failstate_code.as_deref(), Some("factory_failed"));
+    assert_eq!(replay.run.reason_ref.as_deref(), Some(reason.as_str()));
+    let [lane] = replay.lanes.as_slice() else {
+        panic!("one lane, found {}", replay.lanes.len());
+    };
+    assert_eq!((&lane.lane_id, &lane.run_id), (&lane_id, &run_id));
+    assert_eq!(lane.status, ModelLaneStatus::Failed);
+    assert_eq!(lane.recovery_state, ModelLaneRecoveryState::Reclaimable);
+    assert_eq!(lane.failstate_code.as_deref(), Some("factory_failed"));
+    assert_eq!(lane.reason_ref.as_deref(), Some(reason.as_str()));
+    assert_eq!(lane.process_ownership_ref, None);
+
+    drop(coordinator);
+    assert!(matches!(
+        drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(5)).await,
+        LedgerDrainJoinOutcome::Flushed | LedgerDrainJoinOutcome::AlreadyDrained,
+    ));
+    let inspector = storage.test_inspector();
+    let processes = inspector
+        .table_selector("kernel_process_lifecycle")
+        .await
+        .expect("process lifecycle table");
+    assert_eq!(
+        inspector
+            .row_count(&processes, RowFilter::All)
+            .await
+            .expect("count the processes"),
+        0,
+        "a load that failed records no process"
+    );
+    drop(inspector);
+    drop(ledger);
+    drop(create);
+    drop(read);
+    drop(store);
+    drop(fixture);
+    drop(storage);
+    isolated
+        .cleanup()
+        .await
+        .expect("clean the store of the launch without a model file");
+}
+
 /// The same for BYOK, launched by the operator chat, which stores the consent itself. The consent names one
 /// session and one model, so the failed run and lane have to carry both, or the store refuses them and
 /// writes a denial although nobody denied anything.

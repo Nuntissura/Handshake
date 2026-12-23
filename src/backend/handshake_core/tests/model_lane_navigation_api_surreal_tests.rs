@@ -350,6 +350,48 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
         "{refused}"
     );
 
+    // Two grants that both allow the read leave open which of them it belongs to. The route then refuses its owner,
+    // until one of them is withdrawn.
+    let own_right = storage
+        .authorize_protected_resource(AuthorizationRequest {
+            session_token: next.identity.session_token.clone(),
+            channel_binding_hash: Some(next.identity.channel_binding_hash.clone()),
+            capability_id: "model_lane.navigation.read".into(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: next.identity.workspace_id.clone(),
+            action: ResourceAction::Read,
+        })
+        .await
+        .expect("the navigation right of the owner");
+    let second = storage
+        .grant_resource(
+            &next.identity.account_id,
+            &next.identity.access_space_id,
+            handshake_core::storage::surreal::resource_authority::ResourceGrantSpec {
+                principal_id: next.identity.principal_id.clone(),
+                resource_id: own_right.resource_id,
+                actions: vec![ResourceAction::Read],
+                capability_ids: vec!["model_lane.navigation.read".into()],
+                expires_at: None,
+                delegation_chain: own_right.delegation_chain,
+            },
+        )
+        .await
+        .expect("a second navigation grant");
+    assert_eq!(
+        ask(&login, &next.identity.exact, "run-next-login").await,
+        (
+            reqwest::StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"})
+        )
+    );
+    storage
+        .revoke_grant(&second.grant_id)
+        .await
+        .expect("withdraw the second grant");
+    let (status, body) = ask(&login, &next.identity.exact, "run-next-login").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+
     drop((
         store,
         create,
