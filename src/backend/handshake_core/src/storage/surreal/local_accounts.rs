@@ -419,6 +419,37 @@ impl SurrealStorage {
             delegated_capabilities: row.delegated_capabilities,
         })
     }
+
+    /// The administration resource that the signed-in enrollment administrator names in an
+    /// invitation. The read runs as that login, so the select permissions of `protected_resources`
+    /// decide: only a live login whose own grants allow enrolling gets the id, everybody else `None`.
+    pub(crate) async fn own_enrollment_administration_resource(
+        &self,
+        token: &str,
+        channel_hash: &str,
+    ) -> Result<Option<String>, ResourceAuthorityError> {
+        use super::resource_authority::{SigninParams, AUTHORITY_ACCESS_METHOD};
+        use surrealdb::opt::auth::Record;
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
+        let channel_binding_hash = Some(channel_hash.to_owned());
+        let rows = self.with_lease(move |client| Box::pin(async move {
+            let ordinary = client.clone();
+            ordinary.use_ns(namespace.clone()).use_db(database.clone()).await?;
+            ordinary.signin(Record { namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
+                params: SigninParams { token_hash, channel_binding_hash } }).await?;
+            let mut response = ordinary.query("SELECT VALUE external_resource_id FROM protected_resources WHERE resource_kind = 'account_administration' LIMIT 2;").await?.check()?;
+            let rows: Vec<Option<String>> = response.take(0)?;
+            Ok(rows)
+        })).await?;
+        match rows.as_slice() {
+            [] => Ok(None),
+            [only] => Ok(only.clone()),
+            _ => Err(ResourceAuthorityError::InvalidInput("administration resource is ambiguous")),
+        }
+    }
+
     /// First-run status is installation state only. It never returns account names or ids.
     pub async fn local_owner_setup_required(&self) -> Result<bool, ResourceAuthorityError> {
         let namespace = self.config().namespace().to_owned();

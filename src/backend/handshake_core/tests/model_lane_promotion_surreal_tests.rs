@@ -3534,15 +3534,36 @@ mod cross_account_append {
                     require(field(&activation,key)? == field(&owner_identity,expected)?, "runtime activation differs from original Owner session")?;
                 }
                 require(field(&activation,"workspace_id")? == workspace_id, "runtime activated a different workspace")?;
+                // The owner may confirm an administrator, but is not one: no id in the owner's own answer.
+                let owner_session = http.request(Method::GET, "/authority/session", Some(&owner_token), Value::Null).await?;
+                require(field(&owner_session,"session_id")? == field(&owner_identity,"session_id")?
+                    && owner_session.get("administration_resource_id").is_none(),
+                    "the Owner session was told the administration resource")?;
                 eprintln!("MT172_ROW3 administrator_selector");
                 owner_tx.send(Session { token: owner_token, identity: owner_identity, workspace: workspace_id.clone() })
                     .map_err(|_| "activated runtime Owner consumer unavailable".to_owned())?;
-                let administration_resource = selector_rx.await.map_err(|e| e.to_string())??;
+                let recorded_resource = selector_rx.await.map_err(|e| e.to_string())??;
                 eprintln!("MT172_ROW3 administrator_login");
                 let admin_credential = http.request(Method::POST, "/authority/login", None,
                     json!({"account_name":name,"password":password,"target":"member_enrollment_administrator"})).await?;
                 eprintln!("MT172_ROW3 administrator_exchange");
-                let (admin_token, _) = http.exchange(admin_credential, &mut tokens).await?;
+                let (admin_token, admin_identity) = http.exchange(admin_credential, &mut tokens).await?;
+                // The invitation below uses only what the answers gave; the event is just the comparison.
+                eprintln!("MT172_ROW3 administrator_resource");
+                let admin_session = http.request(Method::GET, "/authority/session", Some(&admin_token), Value::Null).await?;
+                require(field(&admin_session,"principal_id")? == field(&admin_identity,"principal_id")?,
+                    "administrator session answer names another principal")?;
+                let administration_resource = field(&admin_session,"administration_resource_id")?.to_owned();
+                require(administration_resource == recorded_resource,
+                    "administrator was told another resource than the confirmation recorded")?;
+                let without_login = http.client.get(format!("{}/authority/session", http.base))
+                    .header("x-hsk-channel-binding-token", http.channel)
+                    .timeout(deadline.saturating_duration_since(tokio::time::Instant::now()))
+                    .send().await.map_err(|e| e.to_string())?;
+                require(without_login.status() == reqwest::StatusCode::FORBIDDEN,
+                    "a caller without a login was not refused")?;
+                require(!without_login.text().await.map_err(|e| e.to_string())?.contains(&administration_resource),
+                    "the refusal names the administration resource")?;
                 let member_name = "MT004 enrolled distinct Member";
                 eprintln!("MT172_ROW3 member_issue");
                 let issued = http.request(Method::POST, "/authority/member-enrollments", Some(&admin_token), json!({
@@ -3560,6 +3581,13 @@ mod cross_account_append {
                     json!({"account_name":member_name,"password":member_password})).await?;
                 eprintln!("MT172_ROW3 member_exchange");
                 let (member_token, member_identity) = http.exchange(credential, &mut tokens).await?;
+                // Another account: the enrolled member signs in, but learns nothing about the administration.
+                let member_session = http.request(Method::GET, "/authority/session", Some(&member_token), Value::Null).await?;
+                require(field(&member_session,"account_id")? == field(&member_identity,"account_id")?
+                    && field(&member_session,"account_id")? != field(&admin_session,"account_id")?
+                    && !member_session.to_string().contains(&administration_resource)
+                    && member_session.get("administration_resource_id").is_none(),
+                    "the Member session was told the administration resource")?;
                 eprintln!("MT172_ROW3 member_workspace");
                 let workspace = http.request(Method::POST, "/workspaces", Some(&member_token),
                     json!({"name":"Actual distinct Member private workspace"})).await?;

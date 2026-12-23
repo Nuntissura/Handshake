@@ -2910,10 +2910,36 @@ async fn current_session(
     State(state): State<AccountBootstrapState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let context = authenticated_session_bootstrap(&state, &headers).await?;
-    Ok(Json(json!({"schema_version": "hsk.current_account@1",
+    let session = authenticated_session_credentials_bootstrap(&state, &headers).await?;
+    let context = &session.context;
+    let mut current = json!({"schema_version": "hsk.current_account@1",
         "account_id": context.identity.account_id, "principal_id": context.identity.principal_id,
-        "access_space_id": context.identity.access_space_id, "session_id": context.session_id})))
+        "access_space_id": context.identity.access_space_id, "session_id": context.session_id});
+    // An invitation names the administration resource, so its administrator learns the id here, as
+    // often as needed. The answer of every other login stays without the field.
+    if session_holds_capability(context, "account.identity.enroll") {
+        let resource = state
+            .surreal
+            .own_enrollment_administration_resource(
+                &session.session_token,
+                &session.channel_binding_hash,
+            )
+            .await
+            .map_err(|error| {
+                if login_refused(&error) {
+                    constant_denial()
+                } else {
+                    store_unavailable(
+                        "current_session",
+                        super::workspaces::workspace_store_cause(&error).1,
+                    )
+                }
+            })?;
+        if let Some(resource) = resource {
+            current["administration_resource_id"] = json!(resource);
+        }
+    }
+    Ok(Json(current))
 }
 
 /// Persist bearer material only in the existing OS-bound vault. The database stores hashes.
