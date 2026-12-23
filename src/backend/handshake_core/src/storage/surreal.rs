@@ -117,7 +117,7 @@ pub use model_lane::{reconcile_model_lane_schema_registry_for_test, refresh_mode
 #[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
 pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::{
-    bootstrap_model_lane_schema, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
+    bootstrap_model_lane_schema, database_json_sha256, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
     RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
     NavigationReadSelector, NavigationMessageInput, NavigationLaneInput,
     SurrealModelLaneNavigationRow, SurrealModelLaneNavigationReceipt, SurrealCrdtLeaseClaimOutcome,

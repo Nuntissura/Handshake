@@ -11468,7 +11468,8 @@ fn routing_events_to_surreal(
                 actor_id: event.actor.actor_id().to_owned(),
                 causation_id: event.causation_id,
                 correlation_id: event.correlation_id,
-                payload_hash: event.payload_hash,
+                // The rule for routing receipts computes this hash itself.
+                payload_hash: crate::storage::surreal::database_json_sha256(&event.payload),
                 source_component: event.source_component,
                 payload: event.payload,
                 created_at: event.created_at,
@@ -14475,14 +14476,16 @@ impl OperatorChatLaunchAdmissionV1 {
         };
         validate_run(&run)?;
         let original_request = serde_json::to_value(request)?;
+        let original_selection = serde_json::to_value(selection)?;
         Ok(Self {
             schema_id: "hsk.operator_chat_launch_admission@1", operation_id,
             run_id: run.run_id.clone(), event_ledger_stream_id: run.event_ledger_stream_id.clone(), run,
             planned_lane_id: contract.lane_id.clone(), model_session_id,
             scope: scope.clone(), engine_profile: snapshot.clone(), session_declaration: declaration.clone(),
-            original_request_sha256: dexterity_sha256_hex(canonical_json_bytes(&original_request)),
-            original_selection_sha256: dexterity_sha256_hex(canonical_json_bytes(&serde_json::to_value(selection)?)),
-            original_request, original_selection: serde_json::to_value(selection)?, expires_at_utc: expires_at_utc.to_rfc3339(),
+            // The rule for the admission computes both hashes itself.
+            original_request_sha256: crate::storage::surreal::database_json_sha256(&original_request),
+            original_selection_sha256: crate::storage::surreal::database_json_sha256(&original_selection),
+            original_request, original_selection, expires_at_utc: expires_at_utc.to_rfc3339(),
         })
     }
 

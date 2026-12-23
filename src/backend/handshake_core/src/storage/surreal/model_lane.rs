@@ -11744,8 +11744,43 @@ fn scope_routing_event_identities(
     }
 }
 
+/// For a hash that the database computes again with `crypto::sha256(encoding::json::encode(..))` and compares.
+/// `encode` escapes every control character as serde_json does, while [`canonical_json_bytes`] escapes only line feed,
+/// carriage return and tab, so a text with a colour code gives another hash there. For all other texts both are equal.
+/// An integer above `i64::MAX` is not covered: the database does not keep it as an integer.
+pub(crate) fn database_json_sha256(value: &Value) -> String {
+    fn write(output: &mut String, value: &Value) {
+        match value {
+            Value::Array(items) => {
+                output.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 { output.push(','); }
+                    write(output, item);
+                }
+                output.push(']');
+            }
+            Value::Object(map) => {
+                let mut entries: Vec<_> = map.iter().collect();
+                entries.sort_by_key(|(key, _)| *key);
+                output.push('{');
+                for (index, (key, item)) in entries.into_iter().enumerate() {
+                    if index > 0 { output.push(','); }
+                    output.push_str(&Value::from(key.as_str()).to_string());
+                    output.push(':');
+                    write(output, item);
+                }
+                output.push('}');
+            }
+            scalar => output.push_str(&scalar.to_string()),
+        }
+    }
+    let mut output = String::new();
+    write(&mut output, value);
+    sha256_hex(output.as_bytes())
+}
+
 fn canonical_routing_payload_hash(payload: &Value) -> String {
-    sha256_hex(&canonical_json_bytes(payload))
+    database_json_sha256(payload)
 }
 
 fn routing_event_payload_hash_is_canonical(event: &SurrealModelLaneRoutingEventWrite) -> bool {
@@ -12772,6 +12807,20 @@ mod routing_provider_contract_tests {
             assert_ne!(baseline.0, changed_identity.0);
             assert_ne!(baseline.1, changed_identity.1);
         }
+    }
+
+    #[test]
+    fn the_database_json_hash_differs_from_the_canonical_one_only_for_control_characters() {
+        let plain = json!({
+            "z": [1, -2, 0.5, 1e30, i64::MAX, true, null, [], {}],
+            "a": { "\u{fc}": "tab \t line \r\n quote \" backslash \\ slash /", "B": "\u{7f}\u{2028}\u{1f600}" },
+        });
+        assert_eq!(database_json_sha256(&plain), sha256_hex(&canonical_json_bytes(&plain)));
+
+        let coloured = json!({ "b": "\u{1b}[32mok\u{c}\u{8}\u{0}", "a\u{1f}": 1 });
+        let encoded = r#"{"a\u001f":1,"b":"\u001b[32mok\f\b\u0000"}"#;
+        assert_eq!(database_json_sha256(&coloured), sha256_hex(encoded.as_bytes()));
+        assert_ne!(database_json_sha256(&coloured), sha256_hex(&canonical_json_bytes(&coloured)));
     }
 
     #[test]

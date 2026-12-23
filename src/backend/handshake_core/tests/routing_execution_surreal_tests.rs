@@ -2682,6 +2682,8 @@ mod stage_launch {
         /// Unloads that succeeded.
         unloads: AtomicUsize,
         refuse_next_unload: AtomicBool,
+        /// The output of a local stage in place of [`OUTPUT`].
+        local_output: std::sync::Mutex<Option<&'static str>>,
         hold_load: std::sync::Mutex<Option<Hold>>,
         /// Not taken by a refused unload.
         hold_unload: std::sync::Mutex<Option<Hold>>,
@@ -2782,6 +2784,8 @@ mod stage_launch {
             let mut runtime = LocalRuntime::new(loaded, self.end.clone(), self.probe.clone());
             if request.provider == Some(ProviderKind::OfficialCli) {
                 runtime.output = self.probe.cli_output.lock().expect("CLI output").unwrap_or(CLI_OUTPUT);
+            } else if let Some(output) = *self.probe.local_output.lock().expect("local output") {
+                runtime.output = output;
             }
             Ok(LiveSession::new(Arc::new(runtime), loaded, CancellationToken::new(), teardown, process, os_pid))
         }
@@ -3762,6 +3766,42 @@ mod stage_launch {
         launch.assert_output(&launch.plan, &batch, STAGE_ID).await;
         launch.assert_restart_of(&first).await;
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 1).await;
+        launch.finish().await;
+    }
+
+    /// The database computes the hash of every routing receipt itself, from a text with escaped control characters.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stage_output_with_colour_codes_is_stored_unchanged_and_completes_the_execution() {
+        const COLOURED: &str = "\u{1b}[32mdone\u{1b}[0m\u{c} \u{8}\u{7f}";
+        let launch = StageLaunch::create("stage-coloured-output", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        *launch.probe.local_output.lock().expect("local output") = Some(COLOURED);
+        let batch = launch.dispatch("lifecycle").await;
+        let stage = &batch.execution.stages[STAGE_ID];
+        assert_eq!((batch.execution.status, stage.state),
+            (ModelLaneRoutingExecutionStatus::Succeeded, ModelLaneRoutingStageStateKind::Succeeded), "{:?}", stage.detail);
+        let stored = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!(stored, batch.execution);
+        let output = stored.stages[STAGE_ID].output_payload.as_ref().expect("stage output");
+        assert_eq!(output["typed_output"]["proposal"], COLOURED);
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_reason_with_colour_codes_is_stored_unchanged() {
+        const REASON: &str = "\u{1b}[31mstop\u{1b}[0m\u{c}";
+        let launch = StageLaunch::create("stage-coloured-cancel", ModelLaneRoutingPolicy::OperatorLane, End::AtOnce).await;
+        launch.dispatch("lifecycle").await;
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        let (status, body) = launch.post("cancel",
+            json!({ "execution_id": launch.plan.request.execution_id, "reason": REASON })).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let stored = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!((stored.status, stored.cancel_reason.as_deref()),
+            (ModelLaneRoutingExecutionStatus::Cancelled, Some(REASON)));
+        let returned: ModelLaneRoutingExecutionState = serde_json::from_value(body).expect("typed cancelled execution");
+        assert_eq!(returned, stored);
         launch.finish().await;
     }
 
