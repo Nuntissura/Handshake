@@ -1797,7 +1797,6 @@ async fn an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only
     use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
     use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
     use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneNavigationProjection};
-    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
 
     const NAVIGATION: &str = "model_lane.navigation.read";
     let (label, other_label) = ("extended-navigation", "extended-navigation-other");
@@ -1857,25 +1856,7 @@ async fn an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only
     assert_ne!(previous.event_ledger_event_id, created.event_ledger_event_id, "the run was extended twice");
 
     // Another login of the same Principal in the same workspace: its answer is that for a run that never existed.
-    let identity = &harness.fixture.identity;
-    let session = harness.storage.issue_authenticated_session(&identity.account_id, &identity.principal_id,
-        &identity.access_space_id, Some(&identity.channel_binding_hash), std::time::Duration::from_secs(3600))
-        .await.expect("a second login");
-    let foreign_scope = harness.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
-        uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
-    register_active_context(&harness.lifecycle, &foreign_scope);
-    let foreign = AuthenticatedModelLaneFixture {
-        storage: harness.storage.clone(),
-        lifecycle: harness.lifecycle.clone(),
-        capabilities: registry(),
-        identity: AuthenticatedModelLaneIdentity {
-            exact: ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete scope"),
-            scope: foreign_scope,
-            session_id: session.session_id.clone(),
-            session_token: session.token.clone(),
-            ..identity.clone()
-        },
-    };
+    let foreign = second_login(&harness).await;
     let foreign_navigation = foreign.operation(ResourceKind::Workspace, &foreign.identity.workspace_id,
         ResourceAction::Read, NAVIGATION).await.expect("the second login may navigate its own records");
     let foreign_store = foreign.store();
@@ -1915,6 +1896,119 @@ async fn an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only
     let denied = ask_run(run.run_id.clone()).await.expect_err("a run without its own receipt is not navigated");
     assert!(!denied.to_string().contains("computation depth"), "{denied}");
     assert_eq!(shown(ask_run(other_run.run_id.clone()).await.expect("the other run still answers")), other_shown);
+    drop((mutator, inspector, navigation, foreign_navigation));
+    harness.cleanup().await;
+}
+
+/// Another login of the same Principal in the same workspace.
+async fn second_login(harness: &Harness) -> AuthenticatedModelLaneFixture {
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
+    let identity = &harness.fixture.identity;
+    let session = harness.storage.issue_authenticated_session(&identity.account_id, &identity.principal_id,
+        &identity.access_space_id, Some(&identity.channel_binding_hash), std::time::Duration::from_secs(3600))
+        .await.expect("a second login");
+    let foreign_scope = harness.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+        uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
+    register_active_context(&harness.lifecycle, &foreign_scope);
+    AuthenticatedModelLaneFixture {
+        storage: harness.storage.clone(),
+        lifecycle: harness.lifecycle.clone(),
+        capabilities: harness.fixture.capabilities.clone(),
+        identity: AuthenticatedModelLaneIdentity {
+            exact: ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete scope"),
+            scope: foreign_scope,
+            session_id: session.session_id.clone(),
+            session_token: session.token.clone(),
+            ..identity.clone()
+        },
+    }
+}
+
+/// A completed, a failed and a cancelled lane are navigated by run, lane, message and failure code, and each shows the
+/// receipt of its ending. Another login finds none of them. A changed ending hides that lane and no other.
+#[tokio::test]
+async fn ended_lanes_are_navigated_and_a_changed_ending_hides_only_that_lane() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneError, ModelLaneNavigationLookup, ModelLaneNavigationProjection,
+    };
+
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    let label = "ended-navigation";
+    let harness = Harness::create_with_capabilities(label, &[NAVIGATION]).await;
+    let registry = || harness.fixture.capabilities.clone();
+    let (run, first) = harness.as_create(harness.store.record_prepared_launch((sample_run(label), sample_lane(label))))
+        .await.expect("the first launch");
+    for lane_id in ["lane-failed", "lane-cancelled"] {
+        harness.as_create(harness.store.record_prepared_launch((sample_run_with_lanes(label, vec![lane_id.into()], false),
+            scoped_lane(label, lane_id, ModelLaneKind::LocalModel, RuntimeBinding::Local, LaunchAuthority::ModelRuntime))))
+            .await.unwrap_or_else(|error| panic!("{lane_id}: {error}"));
+    }
+    let message = harness.as_create(harness.store.record_message(sample_message(label))).await.expect("message of the first lane");
+    let navigation = harness.fixture.operation(ResourceKind::Workspace, &harness.fixture.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("authorize canonical workspace navigation");
+    let shown = |found: &ModelLaneNavigationProjection, lane_id: &str| found.lanes.iter()
+        .find(|lane| lane.lane_id == lane_id).map(|lane| lane.source.event_ledger_event_id.clone());
+    let by_lane = async |lane_id: &str|
+        navigation.run_with_configured_registry(registry(), harness.store.navigation_by_lane(lane_id)).await;
+    let by_run = async ||
+        navigation.run_with_configured_registry(registry(), harness.store.navigation_by_run(&run.run_id)).await;
+
+    let mut endings = Vec::new();
+    for (lane_id, status, code) in [
+        (first.lane_id.as_str(), ModelLaneStatus::Completed, None),
+        ("lane-failed", ModelLaneStatus::Failed, Some("failed")),
+        ("lane-cancelled", ModelLaneStatus::Cancelled, Some("cancelled")),
+    ] {
+        let ended = harness.as_create(harness.store.record_lane_terminal_status(lane_id, status, "the worker stopped"))
+            .await.unwrap_or_else(|error| panic!("{lane_id} ends: {error}")).event_ledger_event_id;
+        let found = by_lane(lane_id).await.unwrap_or_else(|error| panic!("{lane_id}: navigate by lane: {error}"));
+        assert_eq!(shown(&found, lane_id).as_deref(), Some(ended.as_str()), "{lane_id}: by lane");
+        if let Some(code) = code {
+            let found = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_lookup(
+                ModelLaneNavigationLookup { lookup_kind: Some("error_code".into()), lookup_ref: Some(code.into()),
+                    ..Default::default() })).await.unwrap_or_else(|error| panic!("{code}: {error}"));
+            assert_eq!(shown(&found, lane_id).as_deref(), Some(ended.as_str()), "{code}");
+        }
+        endings.push((lane_id, ended));
+    }
+    let found = by_run().await.expect("navigate by run");
+    for (lane_id, ended) in &endings {
+        assert_eq!(shown(&found, lane_id).as_deref(), Some(ended.as_str()), "{lane_id}: by run");
+    }
+    let found = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_message(&message.message_id))
+        .await.expect("navigate by the message of an ended lane");
+    assert!(found.messages.iter().any(|found| found.message_id == message.message_id));
+    assert_eq!(shown(&found, &first.lane_id).as_deref(), Some(endings[0].1.as_str()), "by message");
+
+    let foreign = second_login(&harness).await;
+    let foreign_navigation = foreign.operation(ResourceKind::Workspace, &foreign.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("the second login may navigate its own records");
+    let foreign_store = foreign.store();
+    for (lane_id, _) in &endings {
+        let denied = foreign_navigation.run_with_configured_registry(registry(), foreign_store.navigation_by_lane(lane_id))
+            .await.expect_err("another login finds nothing");
+        assert!(matches!(denied, ModelLaneError::NotFound(_)), "{lane_id}: {denied}");
+    }
+
+    // The ending of the failed lane with another payload hash, then as it was.
+    let (lane_id, ended) = &endings[1];
+    let inspector = harness.inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger catalog");
+    let hash_field = || ledger.field("payload_hash").expect("ledger field exists");
+    let rows = inspector.project(&ledger, &[hash_field()], RowFilter::IdEquals(ended.clone())).await.expect("read as root");
+    assert_eq!(rows.len(), 1);
+    let hash = rows[0].values["payload_hash"].as_str().expect("payload hash").to_owned();
+    let mutator = harness.storage.test_mutator();
+    for (stored, hidden) in [("0".repeat(64), true), (hash, false)] {
+        let fields = [TestFieldMutation::new(hash_field(), TestMutationValue::string(stored))];
+        mutator.update_row(&ledger, ended.clone(), &fields).await.expect("write the ending as root");
+        assert_eq!(by_lane(lane_id).await.is_err(), hidden, "{lane_id}: by lane");
+        let found = by_run().await.expect("the run still answers");
+        assert_eq!(shown(&found, lane_id).is_none(), hidden, "{lane_id}: by run");
+        assert_eq!(shown(&found, &first.lane_id).as_deref(), Some(endings[0].1.as_str()), "the other endings stay");
+    }
     drop((mutator, inspector, navigation, foreign_navigation));
     harness.cleanup().await;
 }

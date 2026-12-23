@@ -552,9 +552,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                     $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose,
                     $operation.subject_kind, $operation.subject_id) { RETURN false; };
         } ELSE IF $write
-            OR !(($operation.purpose = 'source_read' AND $operation.action = 'read' AND $operation.capability = 'fs.read')
+            -- The one list of the operations that read an ended or restarted lane. No other function repeats it.
+            OR !(($operation.purpose IN ['source_read', 'consume', 'final_promotion_read'] AND $operation.action = 'read' AND $operation.capability = 'fs.read')
                 OR ($operation.purpose = 'routing_diagnostics_read' AND $operation.action = 'read' AND $operation.capability = 'diagnostics.read')
-                OR ($operation.purpose = 'routing_transition' AND $operation.action = 'update' AND $operation.capability = 'fs.write'))
+                OR ($operation.purpose = 'navigation_read' AND $operation.action = 'read' AND $operation.capability = 'model_lane.navigation.read')
+                OR ($operation.purpose = 'routing_transition' AND $operation.action = 'update' AND $operation.capability = 'fs.write')
+                OR ((($operation.purpose IN ['handoff', 'recovery_checkpoint_record'] AND $operation.action = 'create' AND $operation.capability = 'fs.write')
+                        OR ($operation.purpose = 'recovery_execute' AND $operation.action = 'update' AND $operation.capability = 'model_lane.recovery.execute'))
+                    AND fn::wp012_context_coordination_fence($row, 'run', $row.kernel_task_run_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
             OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id) { RETURN false; };
         LET $prior = type::record('kernel_event_ledger', $row.causation_id);
         IF $prior.event_id != $row.causation_id OR $prior.source_component != 'model_lane' OR $prior.aggregate_type != 'lane'
@@ -940,6 +945,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_admission($row: object, $wp0
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_canonical_record_identity($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF $row.record_kind = 'run' AND $row.event_ledger_event_id.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
         RETURN fn::wp012_run_attachment_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
+    };
+    -- Navigation reads an ended or restarted lane by the receipt of that ending or restart.
+    IF $row.record_kind = 'lane' AND $row.event_stream_version > 1 AND $wp012_original_purpose = 'navigation_read' {
+        RETURN fn::wp012_model_lane_lane_create_projection($row, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant });
     };
     IF $row.record_kind NOT IN ['run', 'lane', 'message', 'context_artifact', 'context_handoff',
             'recovery_checkpoint', 'recovery_event', 'lease', 'diagnostic_tier', 'mt_runtime_status',
@@ -2696,8 +2705,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     IF $row.record_kind = 'lane' AND $row.event_stream_version > 1
-        AND $wp012_original_purpose IN ['source_read', 'routing_diagnostics_read', 'routing_transition'] {
-        RETURN fn::wp012_model_lane_lane_create_projection($row, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant });
+        AND $wp012_original_purpose NOT IN ['lane_create', 'cloud_consent_revocation'] {
+        RETURN fn::wp012_model_lane_lane_create_projection($row, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences });
     };
     IF $row.record_kind = 'run' AND $row.event_ledger_event_id.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
         RETURN fn::wp012_run_attachment_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -4861,6 +4870,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_identity($row: object, $wp012_orig
     LET $record = encoding::json::decode($row.record_json);
     IF $row.record_kind = 'role_evidence_consumption' AND $record.schema_id = 'handshake.role-evidence-consumption@1' {
         RETURN fn::wp012_model_lane_role_consumption_identity($row);
+    };
+    -- An ended or restarted lane proves its own ending instead of the first version.
+    IF $row.record_kind = 'lane' AND $row.event_stream_version > 1 AND $wp012_original_purpose = 'final_promotion_read' {
+        RETURN fn::wp012_model_lane_lane_create_projection($row, false, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant });
     };
     IF $row.record_kind NOT IN ['role_evidence_consumption', 'promotion_decision'] { RETURN fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id); };
     LET $event = SELECT * FROM ONLY $row.event_ledger_event_id;

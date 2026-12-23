@@ -5600,7 +5600,11 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  decisions. `ModelLaneStore::replay_run` does the same for a message whose stored \
                  row differs from its receipt. A message whose receipt lost its scope or identity \
                  is still left out without an error, and so is a decision whose consumption \
-                 receipt was changed. \
+                 receipt was changed. `ModelLaneStore::replay_run` and \
+                 `ModelLaneStore::recover_run_after_restart` return an error when a lane of the run \
+                 has a receipt but its stored row is missing or differs from it. A planned lane that \
+                 was never stored refuses nothing, and a lane whose receipt lost its scope or \
+                 identity is not noticed. \
                  Inspect `canonical_hash_basis`, `canonical_decision_hash`, \
                  `current_event_ledger_version`, `current_schema_id`, `denial_reason`, \
                  `state_history`, `final_state`, `promotion_gate_ref`, \

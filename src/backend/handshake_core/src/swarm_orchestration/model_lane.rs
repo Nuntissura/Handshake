@@ -6418,6 +6418,13 @@ impl ModelLaneStore {
                 prepared.idempotency_key, existing.context_bundle_hash
             )));
         }
+        // An ended lane receives no new handoff. The repeat of a stored one was answered above.
+        let downstream_lane_id = &prepared.downstream_lane_id;
+        let downstream = provider.get(SurrealRecordKind::Lane, downstream_lane_id, &scope).await?
+            .map(surreal_lane_record).transpose()?;
+        if downstream.is_none_or(|lane| lane_has_ended(&lane)) {
+            return Err(ModelLaneError::NotFound(format!("lane_id {downstream_lane_id}")));
+        }
         let stored = provider
             .put_context_immutable(
                 SurrealRecordKind::ContextHandoff,
@@ -6492,14 +6499,15 @@ impl ModelLaneStore {
         scope: &SurrealModelLaneScope,
         downstream_lane_id: &str,
     ) -> ModelLaneResult<SurrealModelLaneRecord> {
-        provider
-            .get(SurrealRecordKind::Lane, downstream_lane_id, scope)
-            .await?
-            .ok_or_else(|| {
-                ModelLaneError::InvalidInput(format!(
-                    "downstream_lane_id {downstream_lane_id} is not replayable: lane_id {downstream_lane_id}"
-                ))
-            })
+        if let Some(row) = provider.get(SurrealRecordKind::Lane, downstream_lane_id, scope).await? {
+            // An ended lane consumes nothing any more.
+            if !lane_has_ended(&surreal_lane_record(row.clone())?) {
+                return Ok(row);
+            }
+        }
+        Err(ModelLaneError::InvalidInput(format!(
+            "downstream_lane_id {downstream_lane_id} is not replayable: lane_id {downstream_lane_id}"
+        )))
     }
 
     async fn consume_context_bundle_for_downstream_in_transaction(
@@ -7794,18 +7802,21 @@ impl ModelLaneStore {
         }
     }
 
-    /// The table permission hides a message that differs from its receipt. Refuse the replay instead of
+    /// The table permission hides a message or lane that differs from its receipt. Refuse the replay instead of
     /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
     /// lanes, which is intended: a run with damaged evidence is not used.
-    /// Not covered: a message whose receipt lost its scope or identity, `replay_run` under Create, and the
-    /// routing, diagnostics and recovery reads, which call `replay_run_source` directly.
+    /// Not covered: a message or lane whose receipt lost its scope or identity, `replay_run` under Create, and
+    /// the routing and diagnostics reads, which call `replay_run_source` directly. Recovery does so too, but
+    /// compares its lanes itself, and its run proof counts the messages.
     async fn replay_complete_run(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
         require_token("run_id", run_id)?;
         let scope = self.surreal_read_scope("ModelLane replay")?;
-        // Receipts first: a message recorded between the two reads is then extra, never missing.
-        let receipts = self.provider().await?
-            .list_run_receipts(SurrealRecordKind::Message, run_id, &scope).await?;
+        // Receipts first: a message or lane recorded between the two reads is then extra or newer, never missing.
+        let provider = self.provider().await?;
+        let receipts = provider.list_run_receipts(SurrealRecordKind::Message, run_id, &scope).await?;
+        let recorded_lanes = provider.recorded_lanes(run_id, &scope).await?;
         let replay = self.replay_run_source(run_id).await?;
+        Self::require_recorded_lanes(&recorded_lanes, &replay.lanes)?;
         let returned: std::collections::HashSet<&str> = replay.messages.iter()
             .map(|message| message.event_ledger_event_id.as_str()).collect();
         if receipts.iter().any(|receipt| !returned.contains(receipt.event_id.as_str())) {
@@ -7814,6 +7825,24 @@ impl ModelLaneStore {
             ));
         }
         Ok(replay)
+    }
+
+    /// Every lane with a receipt must be readable in its newest version. A lane that was only planned has no receipt.
+    fn require_recorded_lanes(
+        recorded: &crate::storage::surreal::RecordedLanes, lanes: &[ModelLaneRecord],
+    ) -> ModelLaneResult<()> {
+        if !recorded.is_admitted() {
+            return Err(ModelLaneError::AuthorityDenied(
+                "the lanes of this run cannot be compared with their receipts".into(),
+            ));
+        }
+        let readable = lanes.iter().map(|lane| (lane.lane_id.as_str(), lane.event_ledger_seq)).collect();
+        if !recorded.are_all_in(&readable) {
+            return Err(ModelLaneError::IntegrityViolation(
+                "a recorded lane of this run is missing or differs from its receipt".into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn replay_run_source(&self, run_id: &str) -> ModelLaneResult<ModelLaneReplay> {
@@ -8377,6 +8406,19 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<usize> {
         self.test_receipt_visible_with(event_id, fence_run_id, query_run_id, held,
             crate::storage::surreal::ContextCoordinationPurpose::RecoveryCheckpointRecord).await
+    }
+
+    /// Test seam (test-utils only): `event_id`, `payload_hash`, `payload` and `event_payload_json` of the run's lane
+    /// receipts as the signed-in caller selects them under SourceRead, with (`masked`) or without the flags of the
+    /// lane comparison. Without a held fs.read operation it is refused. Grants nothing.
+    #[cfg(feature = "test-utils")]
+    pub async fn test_lane_receipt_bodies(&self, run_id: &str, masked: bool) -> ModelLaneResult<Vec<Value>> {
+        let scope = self.surreal_read_scope("lane receipt bodies")?;
+        let provider = self.provider().await?;
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::SourceRead,
+            provider.test_lane_receipt_bodies(run_id, &scope, masked),
+        ).await.map_err(ModelLaneError::from)
     }
 
     #[cfg(feature = "test-utils")]
@@ -9822,7 +9864,13 @@ impl ModelLaneStore {
             &canonical_run.event_ledger_stream_id,
         )?;
         let checkpoint_bound_event_ledger_seq = checkpoint.last_event_ledger_seq;
-        if !run_proof.contains_event_sequence(checkpoint_bound_event_ledger_seq) {
+        // The proof holds the receipt of the current version of every lane. A checkpoint may name an earlier one.
+        let recorded_lanes = provider.recorded_lanes(run_id, &scope).await?;
+        let run_contains_event = |event_seq: i64| {
+            run_proof.contains_event_sequence(event_seq)
+                || recorded_lanes.contains_event_sequence(&canonical_run.event_ledger_stream_id, event_seq)
+        };
+        if !run_contains_event(checkpoint_bound_event_ledger_seq) {
             let failure = ModelLaneRecoveryFailureKind::CorruptCheckpoint;
             return Err(ModelLaneError::IntegrityViolation(format!(
                 "{} {} checkpoint {} references an event outside its exact scoped run stream",
@@ -9837,6 +9885,7 @@ impl ModelLaneStore {
         // Replay validates the stored CRDT binding of every message it returns, on this transaction.
         // Calling the source directly keeps those reads under this operation's recovery purpose.
         let mut replay = self.replay_run_source(run_id).await?;
+        Self::require_recorded_lanes(&recorded_lanes, &replay.lanes)?;
         #[cfg(feature = "test-utils")]
         provider.test_recovery_body_pause(run_id).await;
         // The complete replayed membership, before the bound below narrows it: the closing authority
@@ -9864,7 +9913,9 @@ impl ModelLaneStore {
         } else {
             checkpoint_bound_event_ledger_seq
         };
-        replay.lanes.retain(|lane| lane.event_ledger_seq <= forward_bound_event_ledger_seq);
+        // A lane that was stored by then stays, in its current state, also when it ended or restarted later.
+        replay.lanes.retain(|lane| recorded_lanes.first_event_sequence(&lane.lane_id)
+            .is_some_and(|first| first <= forward_bound_event_ledger_seq));
         replay.messages.retain(|message| message.event_ledger_seq <= forward_bound_event_ledger_seq);
         let step = RecoveryBodyStep::begin("body.recovery_events");
         let recovery_rows = provider
@@ -9883,7 +9934,7 @@ impl ModelLaneStore {
                 &checkpoint.event_ledger_stream_id,
             )?;
             if let Some(source_seq) = event.source_event_ledger_seq {
-                if !run_proof.contains_event_sequence(source_seq) {
+                if !run_contains_event(source_seq) {
                     return Err(ModelLaneError::IntegrityViolation(format!(
                         "recovery event {} references an event outside its exact scoped run stream",
                         event.recovery_event_id
@@ -17310,16 +17361,17 @@ fn require_exact_lifecycle_write_scope(
         })
 }
 
+fn lane_has_ended(lane: &ModelLaneRecord) -> bool {
+    matches!(lane.status, ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled)
+}
+
 /// A terminal lane is a durable lifecycle boundary, not merely a projection
 /// hint.  Once its terminal EventLedger row is committed, no new
 /// `ModelLaneMessage` may be appended from or to that lane.  Idempotent
 /// retries are resolved before this check in `record_message`, so a retry of a
 /// pre-terminal message remains safe and does not reopen the stream.
 fn ensure_message_lane_is_live(lane: &ModelLaneRecord, direction: &str) -> ModelLaneResult<()> {
-    if matches!(
-        lane.status,
-        ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled
-    ) {
+    if lane_has_ended(lane) {
         return Err(ModelLaneError::InvalidInput(format!(
             "cannot append ModelLaneMessage for terminal {direction} lane {} ({})",
             lane.lane_id,

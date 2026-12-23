@@ -532,6 +532,81 @@ struct RecoveryDiscoveryNativeReadProof {
     fields_denied: bool,
 }
 
+/// Reads the given columns of all lane receipts of one run. With both flags the row permission returns every lane
+/// receipt of the caller's own scope, a changed or replaced one too, without its payload and payload hash. The flags
+/// hold for this one SELECT only. The caller must hold SourceRead with fs.read, or RecoveryExecute with the run fence.
+macro_rules! lane_receipts_query {
+    ($flags:literal, $columns:literal) => {
+        concat!(
+            r####"IF true {
+    LET $lane_receipt_scope = { run_id: $run_id, owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
+    LET $lane_receipts_admitted = fn::wp012_model_lane_original_operation($lane_receipt_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
+        AND (($wp012_original_purpose = 'source_read' AND $wp012_original_action = 'read' AND $wp012_original_capability = 'fs.read')
+            OR ($wp012_original_purpose = 'recovery_execute' AND $wp012_original_action = 'update'
+                AND $wp012_original_capability = 'model_lane.recovery.execute'));
+    LET $wp012_recovery_head_only = "####, $flags, r####";
+    LET $wp012_lane_receipt_columns = "####, $flags, r####";
+    LET $lane_receipts = SELECT "####, $columns, r####" FROM kernel_event_ledger WHERE source_component = 'model_lane' AND aggregate_type = 'lane' AND event_type IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED'] AND kernel_task_run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id;
+    LET $wp012_lane_receipt_columns = false;
+    LET $wp012_recovery_head_only = false;
+    RETURN { admitted: $lane_receipts_admitted = true, receipts: $lane_receipts };
+};
+"####
+        )
+    };
+}
+
+/// For the comparison of a run's lanes with their receipts.
+const RECORDED_LANES_QUERY: &str = lane_receipts_query!("true", "aggregate_id, session_run_id, event_sequence");
+
+#[derive(Debug, SurrealValue)]
+struct RecordedLaneReceipt {
+    aggregate_id: String,
+    session_run_id: String,
+    event_sequence: i64,
+}
+
+/// The value that [`RECORDED_LANES_QUERY`] returns.
+#[derive(Debug, SurrealValue)]
+pub(crate) struct RecordedLanes {
+    admitted: bool,
+    receipts: Vec<RecordedLaneReceipt>,
+}
+
+impl RecordedLanes {
+    /// False when the operation may not make this comparison, so that an empty answer proves nothing.
+    pub(crate) fn is_admitted(&self) -> bool {
+        self.admitted
+    }
+
+    /// One lane receipt of this stream carries the sequence, also when a later one replaced it.
+    pub(crate) fn contains_event_sequence(&self, event_ledger_stream_id: &str, event_seq: i64) -> bool {
+        self.receipts.iter().any(|receipt| {
+            receipt.session_run_id == event_ledger_stream_id && receipt.event_sequence == event_seq
+        })
+    }
+
+    /// When the lane was first stored.
+    pub(crate) fn first_event_sequence(&self, lane_id: &str) -> Option<i64> {
+        self.receipts.iter().filter(|receipt| receipt.aggregate_id == lane_id)
+            .map(|receipt| receipt.event_sequence).min()
+    }
+
+    /// Every stored lane is in `lanes`, a map from id to sequence, at least as new as its newest receipt.
+    pub(crate) fn are_all_in(&self, lanes: &std::collections::HashMap<&str, i64>) -> bool {
+        self.receipts.iter().all(|receipt| {
+            lanes.get(receipt.aggregate_id.as_str()).is_some_and(|seq| *seq >= receipt.event_sequence)
+        })
+    }
+}
+
+#[cfg(feature = "test-utils")]
+#[derive(Debug, SurrealValue)]
+struct TestLaneReceiptBodies {
+    admitted: bool,
+    receipts: Vec<serde_json::Value>,
+}
+
 const RECOVERY_RUN_PROOF_QUERY: &str = r####"IF true {
     -- Statement-context run fence removed (MT-172.json#host_lead_decision_20261216_statement_context_fence,
     -- amendment membership_fence_relocation): token_hash is SELECT-masked, so it could never pass here.
@@ -9551,6 +9626,43 @@ COMMIT TRANSACTION;
                 bindings,
             ).await
         })).await
+    }
+
+    /// The lane receipts of one run for the comparison with its readable lanes, see [`RECORDED_LANES_QUERY`].
+    pub(crate) async fn recorded_lanes(
+        &self,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<RecordedLanes, SurrealStorageError> {
+        validate_scope(scope)?;
+        let bindings = scoped_bindings(ModelLaneRecordKind::Lane, "", run_id, "", scope);
+        self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_first::<RecordedLanes, _>(RECORDED_LANES_QUERY, bindings).await
+        })).await?.ok_or(SurrealStorageError::InvalidModelLaneRecord {
+            reason: "the lane receipts of the run returned no answer",
+        })
+    }
+
+    /// Test seam (test-utils only): the bodies of the run's lane receipts as the caller's own operation selects them,
+    /// with (`masked`) or without the flags of the comparison, by the statement of [`RECORDED_LANES_QUERY`]. A hidden
+    /// field reads as null. It supplies no authority and refuses a caller that may not make the comparison.
+    #[cfg(feature = "test-utils")]
+    pub(crate) async fn test_lane_receipt_bodies(
+        &self, run_id: &str, scope: &ModelLaneScope, masked: bool,
+    ) -> Result<Vec<serde_json::Value>, SurrealStorageError> {
+        const MASKED: &str = lane_receipts_query!("true",
+            "event_id, payload_hash, payload, payload.event_payload_json AS event_payload_json");
+        const PLAIN: &str = lane_receipts_query!("false",
+            "event_id, payload_hash, payload, payload.event_payload_json AS event_payload_json");
+        validate_scope(scope)?;
+        let bindings = scoped_bindings(ModelLaneRecordKind::Lane, "", run_id, "", scope);
+        let statement = if masked { MASKED } else { PLAIN };
+        self.storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_first::<TestLaneReceiptBodies, _>(statement, bindings).await
+        })).await?
+            .filter(|bodies| bodies.admitted)
+            .map(|bodies| bodies.receipts)
+            .ok_or(SurrealStorageError::TransactionAuthorityRequired)
     }
 
     pub(crate) async fn validate_context_handoff_membership(

@@ -1727,6 +1727,18 @@ async fn promotion_of_a_crdt_bound_message_is_approved_only_on_its_current_reada
         assert!(store.replay_promotion_decisions(&posture.run_id).await.expect("read the stored decisions")
             .contains(&approved), "the approval is stored");
 
+        // The lane that sent the message ends. Its message is still the same input.
+        let lane = &replay.lanes[0];
+        let end = store.operation(ResourceAction::Create).await.expect("current Create authority");
+        let ended = end.run(store.store.record_lane_terminal_status(&lane.lane_id,
+            handshake_core::swarm_orchestration::model_lane::ModelLaneStatus::Completed, "completed"))
+            .await.expect("end the source lane");
+        assert_ne!(ended.event_ledger_event_id, lane.event_ledger_event_id, "the ending has a receipt of its own");
+        let after_end = store.record_promotion_decision(decision("decision-ended-lane")).await
+            .expect("promote the message of the ended lane");
+        assert_eq!(after_end.denial_reason, None);
+        assert_eq!(after_end.outcome, ModelLanePromotionOutcome::Approved);
+
         // Same message, same base: without the right to read its document the message is no input.
         let mut read_document = store.authorization.clone();
         read_document.resource_kind = ResourceKind::RichDocument;

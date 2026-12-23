@@ -720,6 +720,49 @@ async fn assert_source_scope_counterfactual(harness: &Harness, posture: &Surreal
     assert_eq!(restored[0].values[field_name], before, "isolated source counterfactual restores canonical attribution");
 }
 
+/// The lane that sent the message ends before the handoff. Then the lane that consumes it ends as well: the repeat of
+/// the stored handoff returns it, but nothing new is handed to that lane and it consumes nothing.
+#[tokio::test]
+async fn an_ended_source_lane_is_handed_off_and_consumed_and_an_ended_downstream_lane_gets_nothing_new() {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneStatus;
+    let harness = Harness::create("handoff-ended").await;
+    let posture = harness.posture("handoff-ended").await;
+    let downstream = record_downstream_lane(&harness, &posture).await;
+    let source = record_advisory_context_source(&harness, &posture, &posture.lane_id, ModelLaneMessageKind::Proposal, 0).await;
+    harness.workspace_create.run(harness.store.record_context_bundle_artifact_binding(artifact_binding(&posture, &source)))
+        .await.expect("payload of the message");
+    let input = |suffix: &str| {
+        let mut input = handoff(harness.scope.workspace.as_ref().expect("canonical workspace").as_str(), &posture, &source,
+            &downstream, suffix, ModelLaneHandoffSelectionState::Selected, None);
+        input.authority_state = ModelLaneAuthority::Advisory;
+        input
+    };
+    let end = async |lane_id: &str| {
+        harness.workspace_create.run(harness.store.record_lane_terminal_status(lane_id, ModelLaneStatus::Completed, "completed"))
+            .await.unwrap_or_else(|error| panic!("{lane_id} ends: {error}"));
+    };
+
+    end(&posture.lane_id).await;
+    let stored = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("first")))
+        .await.expect("hand off the message of an ended lane");
+    let bundle = stored.context_bundle_id.clone();
+    harness.workspace_read.run(
+        harness.reader_store.consume_context_bundle_for_downstream(&posture.run_id, &bundle, &downstream))
+        .await.expect("consume the message of an ended lane");
+
+    end(&downstream).await;
+    assert_eq!(harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("first")))
+        .await.expect("the repeat of a stored handoff"), stored);
+    let refused = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("second")))
+        .await.expect_err("a new handoff to an ended lane");
+    assert!(matches!(&refused, ModelLaneError::NotFound(target) if *target == format!("lane_id {downstream}")), "{refused}");
+    let refused = harness.workspace_read.run(
+        harness.reader_store.consume_context_bundle_for_downstream(&posture.run_id, &bundle, &downstream))
+        .await.expect_err("an ended lane consumes nothing").to_string();
+    assert!(refused.contains(&format!("downstream_lane_id {downstream} is not replayable")), "{refused}");
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn model_lane_context_bundle_missing_artifact_ref_fails_closed() {
     let harness = Harness::create("handoff-denial").await;

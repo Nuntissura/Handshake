@@ -118,7 +118,7 @@ pub use model_lane::{reconcile_model_lane_schema_registry_for_test, refresh_mode
 pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::{
     bootstrap_model_lane_schema, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
-    RecoveryBodyStep, TxCheckedRoleEvidence,
+    RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
     NavigationReadSelector, NavigationMessageInput, NavigationLaneInput,
     SurrealModelLaneNavigationRow, SurrealModelLaneNavigationReceipt, SurrealCrdtLeaseClaimOutcome,
     SurrealCrdtUpdateAppendOutcome, SurrealModelLaneCrdtEventWrite, SurrealModelLaneCrdtGuard,

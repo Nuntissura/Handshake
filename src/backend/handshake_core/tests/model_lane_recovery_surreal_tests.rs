@@ -19,6 +19,7 @@ mod candle_runtime_adapter_tests;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;
+use handshake_core::model_runtime::ModelId;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::storage::surreal::local_accounts::LocalSessionContext;
 use handshake_core::storage::surreal::resource_authority::{
@@ -29,8 +30,8 @@ use handshake_core::swarm_orchestration::model_lane::{
     ModelLaneDiagnosticTierPosture, ModelLaneScopedAuthorityReceipt,
     ModelLaneDiagnosticTierState, ModelLaneMessageKind, ModelLaneNavigationScalar, ModelLaneRecoveryEventRecord,
     ModelLaneLeaseScope, ModelLaneLeaseState, ModelLaneMtRuntimeStatus, ModelLaneRecoveryEventKind,
-    ModelLaneRecoveryFailureKind, ModelLaneRecoveryState, ModelLaneRecoveryStatus, ModelLaneResult, ModelLaneStatus, ModelLaneStore,
-    NewModelLaneContextBundleArtifactBinding, NewModelLaneDiagnosticTierStatus,
+    ModelLaneRecord, ModelLaneRecoveryFailureKind, ModelLaneRecoveryState, ModelLaneRecoveryStatus, ModelLaneResult,
+    ModelLaneStatus, ModelLaneStore, NewModelLane, NewModelLaneRun, NewModelLaneContextBundleArtifactBinding, NewModelLaneDiagnosticTierStatus,
     NewModelLaneLease, NewModelLaneMessage, NewModelLaneMtRuntimeStatus,
     NewModelLaneRecoveryCheckpoint, NewModelLaneRecoveryEvent,
 };
@@ -3383,5 +3384,285 @@ async fn recovery_ledger_reads_and_original_grant_refuse_foreign_revoked_and_exp
     let ended = tokio::time::timeout(WAIT_LIMIT, probe).await.expect("the probe finishes").expect("probe task");
     assert!(failures.is_empty(), "{failures:#?}");
     ended.expect("the held fences are released with the authority restored");
+    harness.cleanup().await;
+}
+
+/// Gives a lane the values of a launched worker. The lane of a posture has none, and a restart needs them.
+fn start_worker(lane: &mut NewModelLane, planned_model: &ModelId, instance: u32) {
+    let session = format!("swarm-session:{planned_model}#{instance}");
+    let locus = lane.locus_binding.as_mut().expect("lane locus");
+    locus.session_id = session.clone();
+    locus.model_session_id = session.clone();
+    lane.session_id = session.clone();
+    lane.model_session_id = session;
+    lane.model_id = Some(ModelId::new_v7().to_string());
+    let process = format!("process-ledger://{}", uuid::Uuid::now_v7());
+    lane.process_ownership_ref = Some(process.clone());
+    lane.last_runtime_status_ref = Some(process);
+    let now = Utc::now();
+    lane.heartbeat_at_utc = Some(now.to_rfc3339());
+    lane.lease_expires_at_utc = Some((now + chrono::Duration::minutes(5)).to_rfc3339());
+    lane.reclaim_after_utc = Some((now + chrono::Duration::minutes(6)).to_rfc3339());
+}
+
+impl Harness {
+    /// The run and the one live lane that the posture stored.
+    async fn posture_run(&self, posture: &SurrealAdmissibleCrdtPosture) -> (NewModelLaneRun, NewModelLane) {
+        let replay = self.read(self.store.replay_run(&posture.run_id)).await.expect("read the run of the posture");
+        assert_eq!(replay.lanes.len(), 1);
+        (replay.run.inner, replay.lanes[0].inner.clone())
+    }
+
+    /// Stores another run that plans `lane_ids`.
+    async fn second_run(&self, source: &NewModelLaneRun, name: &str, lane_ids: &[&str]) -> NewModelLaneRun {
+        let mut run = source.clone();
+        run.run_id = format!("run-{name}");
+        run.trace_id = format!("trace-{name}");
+        run.run_span_id = format!("span-run-{name}");
+        run.lane_ids = lane_ids.iter().map(|lane_id| lane_id.to_string()).collect();
+        run.event_ledger_stream_id = format!("model-lane://{name}");
+        run.idempotency_key = format!("idem-run-{name}");
+        run.replay_order_key = name.into();
+        self.create_record(self.store.record_run(run)).await.expect("store another run").inner
+    }
+
+    /// Stores the first launch of `lane_id` in `run`.
+    async fn launch(&self, run: &NewModelLaneRun, source: &NewModelLane, lane_id: &str, planned_model: &ModelId)
+        -> ModelLaneRecord {
+        let mut lane = source.clone();
+        lane.lane_id = lane_id.into();
+        lane.lane_span_id = format!("span-{lane_id}");
+        lane.run_id = run.run_id.clone();
+        lane.trace_id = run.trace_id.clone();
+        lane.event_ledger_stream_id = run.event_ledger_stream_id.clone();
+        start_worker(&mut lane, planned_model, 1);
+        self.create_record(self.store.record_lane(lane)).await
+            .unwrap_or_else(|error| panic!("{lane_id} is launched: {error}"))
+    }
+
+    async fn end_lane(&self, lane_id: &str, status: ModelLaneStatus) -> ModelLaneRecord {
+        self.create_record(self.store.record_lane_terminal_status(lane_id, status, "the worker stopped")).await
+            .unwrap_or_else(|error| panic!("{lane_id} ends: {error}"))
+    }
+
+    /// Changes the payload hash of one receipt as the owner of the database. Returns the hash it had.
+    async fn set_payload_hash(&self, event_id: &str, hash: &str) -> String {
+        use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+        let inspector = self.storage.test_inspector();
+        let ledger = inspector.table_selector("kernel_event_ledger").await.expect("ledger catalog");
+        let field = || ledger.field("payload_hash").expect("cataloged field");
+        let rows = inspector.project(&ledger, &[field()], RowFilter::IdEquals(event_id.to_owned()))
+            .await.expect("read the receipt as root");
+        assert_eq!(rows.len(), 1, "{event_id}");
+        self.storage.test_mutator().update_row(&ledger, event_id,
+            &[TestFieldMutation::new(field(), TestMutationValue::string(hash))]).await.expect("write the receipt as root");
+        rows[0].values["payload_hash"].as_str().expect("payload hash").to_owned()
+    }
+}
+
+fn in_lane_order(mut lanes: Vec<ModelLaneRecord>) -> Vec<ModelLaneRecord> {
+    lanes.sort_by(|left, right| left.lane_id.cmp(&right.lane_id));
+    lanes
+}
+
+/// Every lane of the run is returned in its current state: one live, one cancelled, one failed, one restarted, and the
+/// completed lane that sent the message and holds the expired lease. The checkpoint names the last ending.
+#[tokio::test]
+async fn recovery_and_replay_return_ended_and_restarted_lanes_with_their_message_and_expired_lease() {
+    let harness = Harness::create("ended-lanes").await;
+    let posture = harness.posture("ended-lanes").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("CRDT-bound message of the lane that ends");
+    assert!(message.crdt_authority_binding.is_some());
+    let expired = harness.create_record(harness.store.record_lane_lease(
+        lease(&posture, "lease-ended-lane", "2026-09-02T00:00:00Z"))).await.expect("lease of the lane that ends");
+    let (run, source) = harness.posture_run(&posture).await;
+    let mut lanes = vec![harness.launch(&run, &source, "lane-live", &ModelId::new_v7()).await];
+    for (lane_id, status) in [("lane-cancelled", ModelLaneStatus::Cancelled), ("lane-failed", ModelLaneStatus::Failed)] {
+        harness.launch(&run, &source, lane_id, &ModelId::new_v7()).await;
+        lanes.push(harness.end_lane(lane_id, status).await);
+    }
+    let planned = ModelId::new_v7();
+    let mut restart = harness.launch(&run, &source, "lane-restarted", &planned).await.inner;
+    harness.end_lane("lane-restarted", ModelLaneStatus::Failed).await;
+    restart.restart_generation += 1;
+    start_worker(&mut restart, &planned, 2);
+    let generation = restart.restart_generation;
+    let restarted = harness.create_record(harness.store.record_lane(restart)).await.expect("restart the failed lane");
+    assert_eq!(restarted.restart_generation, generation);
+    lanes.push(restarted.clone());
+    let completed = harness.end_lane(&posture.lane_id, ModelLaneStatus::Completed).await;
+    lanes.push(completed.clone());
+    let lanes = in_lane_order(lanes);
+
+    let mut input = checkpoint(&posture, &message, "checkpoint-ended-lanes");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    assert_eq!(input.last_event_ledger_seq, completed.event_ledger_seq, "the ending is the last number of the run");
+    harness.create_record(harness.store.record_recovery_checkpoint(input)).await.expect("checkpoint of an ended lane");
+
+    let now = DateTime::parse_from_rfc3339("2026-09-02T01:00:00Z").expect("timestamp").with_timezone(&Utc);
+    let recovered = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, now))
+        .await.expect("recover the run");
+    assert_eq!(in_lane_order(recovered.replay.lanes.clone()), lanes);
+    assert_eq!(recovered.replay.messages, vec![message.clone()]);
+    assert_eq!(recovered.reclaimable_lease_ids, vec![expired.lease_id.clone()]);
+    let orphans: Vec<_> = recovered.recovery_events.iter()
+        .filter(|event| event.event_kind == ModelLaneRecoveryEventKind::OrphanDetected).collect();
+    assert_eq!(orphans.len(), 1);
+    assert_eq!(orphans[0].lane_id.as_deref(), Some(posture.lane_id.as_str()));
+    let events = ledger_rows_of(&harness.storage, "recovery_event").await;
+    harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, now)).await.expect("repeat the recovery");
+    assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, events, "the repeat stores nothing");
+
+    let replay = harness.read(harness.store.replay_run(&posture.run_id)).await.expect("read the run");
+    assert_eq!((in_lane_order(replay.lanes), replay.messages), (lanes, vec![message]));
+    harness.cleanup().await;
+}
+
+/// The checkpoint names the first receipt of a lane as its last number. Then both lanes end and a third is stored. The
+/// two lanes stay, with their endings, and the third is no part of the checkpointed run.
+#[tokio::test]
+async fn a_lane_that_ends_after_the_checkpoint_stays_and_a_later_lane_does_not_join() {
+    let harness = Harness::create("ended-after-checkpoint").await;
+    let posture = harness.posture("ended-after-checkpoint").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let (run, source) = harness.posture_run(&posture).await;
+    let last = harness.launch(&run, &source, "lane-last", &ModelId::new_v7()).await;
+    let mut input = checkpoint(&posture, &message, "checkpoint-before-endings");
+    input.last_event_ledger_seq = harness.head(&posture.run_id).await;
+    assert_eq!(input.last_event_ledger_seq, last.event_ledger_seq);
+    harness.create_record(harness.store.record_recovery_checkpoint(input)).await.expect("checkpoint of two live lanes");
+
+    let ended = in_lane_order(vec![harness.end_lane("lane-last", ModelLaneStatus::Failed).await,
+        harness.end_lane(&posture.lane_id, ModelLaneStatus::Cancelled).await]);
+    harness.launch(&run, &source, "lane-later", &ModelId::new_v7()).await;
+    let recovered = harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.expect("recover the run");
+    assert_eq!(in_lane_order(recovered.replay.lanes), ended);
+    assert_eq!(recovered.replay.messages, vec![message]);
+    harness.cleanup().await;
+}
+
+/// The run plans two lanes and stores one, which sends no message. The lane that was never stored refuses nothing. A
+/// changed first receipt, a changed ending and a changed predecessor of the ending each refuse both reads.
+#[tokio::test]
+async fn a_lane_that_differs_from_its_receipt_refuses_recovery_and_replay_and_a_planned_lane_does_not() {
+    let harness = Harness::create("lane-differs").await;
+    let posture = harness.posture("lane-differs").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let (source_run, source) = harness.posture_run(&posture).await;
+    let run = harness.second_run(&source_run, "lane-differs-silent", &["lane-silent", "lane-never-stored"]).await;
+    let first = harness.launch(&run, &source, "lane-silent", &ModelId::new_v7()).await;
+    let mut input = checkpoint(&posture, &message, "checkpoint-lane-differs");
+    input.run_id = run.run_id.clone();
+    input.lane_id = None;
+    input.event_ledger_stream_id = run.event_ledger_stream_id.clone();
+    input.idempotency_scope = format!("recovery:{}:checkpoint-lane-differs", run.run_id);
+    input.last_event_ledger_seq = harness.head(&run.run_id).await;
+    input.last_message_id = None;
+    input.open_payload_refs.clear();
+    harness.create_record(harness.store.record_recovery_checkpoint(input)).await.expect("checkpoint");
+
+    let assert_returned = async |lane: &ModelLaneRecord| {
+        let recovered = harness.recover(harness.store.recover_run_after_restart(&run.run_id)).await.expect("recover the run");
+        assert_eq!(recovered.replay.lanes, vec![lane.clone()]);
+        let replay = harness.read(harness.store.replay_run(&run.run_id)).await.expect("read the run");
+        assert_eq!(replay.lanes, vec![lane.clone()]);
+    };
+    let assert_refused = async |case: &str, event_id: &str| {
+        let events = ledger_rows_of(&harness.storage, "recovery_event").await;
+        let hash = harness.set_payload_hash(event_id, &"0".repeat(64)).await;
+        let recovery = harness.recover(harness.store.recover_run_after_restart(&run.run_id)).await.map(|_| ());
+        let replay = harness.read(harness.store.replay_run(&run.run_id)).await.map(|_| ());
+        harness.set_payload_hash(event_id, &hash).await;
+        for (reader, answer) in [("recovery", recovery), ("replay", replay)] {
+            let error = answer.expect_err(case).to_string();
+            assert!(error.contains("a recorded lane of this run is missing or differs from its receipt"),
+                "{case}, {reader}: {error}");
+        }
+        assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, events, "{case}: nothing is stored");
+    };
+    assert_returned(&first).await;
+    assert_refused("a changed first receipt", &first.event_ledger_event_id).await;
+    assert_returned(&first).await;
+    let ended = harness.end_lane("lane-silent", ModelLaneStatus::Failed).await;
+    assert_returned(&ended).await;
+    assert_refused("a changed ending", &ended.event_ledger_event_id).await;
+    assert_refused("a changed predecessor", &first.event_ledger_event_id).await;
+    assert_returned(&ended).await;
+    harness.cleanup().await;
+}
+
+/// The comparison sees that a receipt exists, also a replaced or changed one, but never its body. The same statement
+/// without the flags shows the body of an intact current receipt and nothing of the others.
+#[tokio::test]
+async fn the_lane_comparison_reads_every_lane_receipt_without_its_body() {
+    let harness = Harness::create("lane-receipt-bodies").await;
+    let posture = harness.posture("lane-receipt-bodies").await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let first = harness.launch(&run, &source, "lane-bodies", &ModelId::new_v7()).await;
+    let ended = harness.end_lane("lane-bodies", ModelLaneStatus::Completed).await;
+    let read = async |masked: bool, event_id: &str| {
+        let rows = harness.read(harness.store.test_lane_receipt_bodies(&run.run_id, masked)).await.expect("read lane receipts");
+        rows.into_iter().find(|row| row["event_id"].as_str() == Some(event_id))
+    };
+    let assert_masked = async |event_id: &str, case: &str| {
+        let row = read(true, event_id).await.unwrap_or_else(|| panic!("{case}: the receipt is seen"));
+        for field in ["payload_hash", "payload", "event_payload_json"] {
+            assert!(row[field].is_null(), "{case}: {field} is hidden");
+        }
+    };
+    let assert_body = async |event_id: &str| {
+        let row = read(false, event_id).await.expect("an intact current receipt is readable");
+        assert_eq!(row["payload_hash"].as_str().map(str::len), Some(64));
+        assert!(row["payload"].is_object());
+        assert!(row["event_payload_json"].as_str().is_some_and(|body| body.contains("lane-bodies")));
+    };
+
+    assert_body(&ended.event_ledger_event_id).await;
+    assert!(read(false, &first.event_ledger_event_id).await.is_none(), "a replaced receipt stays hidden");
+    assert_masked(&ended.event_ledger_event_id, "the ending").await;
+    assert_masked(&first.event_ledger_event_id, "the replaced receipt").await;
+    let hash = harness.set_payload_hash(&ended.event_ledger_event_id, &"0".repeat(64)).await;
+    assert!(read(false, &ended.event_ledger_event_id).await.is_none(), "a changed receipt stays unreadable");
+    assert_masked(&ended.event_ledger_event_id, "the changed ending").await;
+    harness.set_payload_hash(&ended.event_ledger_event_id, &hash).await;
+    assert_body(&ended.event_ledger_event_id).await;
+
+    for masked in [true, false] {
+        assert!(harness.create_record(harness.store.test_lane_receipt_bodies(&run.run_id, masked)).await.is_err(),
+            "a write operation holds no fs.read");
+        assert!(harness.recover(harness.store.test_lane_receipt_bodies(&run.run_id, masked)).await.is_err(),
+            "a recovery operation holds no fs.read");
+    }
+    harness.cleanup().await;
+}
+
+/// Recovery and the checkpoint writer read the receipt of an ended lane only while they hold the fence of its own run,
+/// and only while it is unchanged.
+#[tokio::test]
+async fn the_receipt_of_an_ended_lane_opens_only_under_the_fence_of_its_own_run() {
+    let harness = Harness::create("ended-lane-fence").await;
+    let posture = harness.posture("ended-lane-fence").await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let other = harness.second_run(&run, "ended-lane-fence-other", &["lane-of-other-run"]).await;
+    harness.launch(&run, &source, "lane-of-run", &ModelId::new_v7()).await;
+    harness.launch(&other, &source, "lane-of-other-run", &ModelId::new_v7()).await;
+    let ended = harness.end_lane("lane-of-run", ModelLaneStatus::Failed).await.event_ledger_event_id;
+    let other_ended = harness.end_lane("lane-of-other-run", ModelLaneStatus::Failed).await.event_ledger_event_id;
+    let visible = async |event_id: &str, run_id: &str, held: bool| [
+        harness.recover(harness.store.test_recovery_receipt_visible(event_id, run_id, run_id, held))
+            .await.expect("read under recovery"),
+        harness.create_record(harness.store.test_checkpoint_receipt_visible(event_id, run_id, run_id, held))
+            .await.expect("read as the checkpoint writer"),
+    ];
+    for (event_id, own, foreign) in [(&ended, &run.run_id, &other.run_id), (&other_ended, &other.run_id, &run.run_id)] {
+        assert_eq!(visible(event_id, own, true).await, [1, 1], "{own}: its own run");
+        assert_eq!(visible(event_id, foreign, true).await, [0, 0], "{own}: under the fence of {foreign}");
+        assert_eq!(visible(event_id, own, false).await, [0, 0], "{own}: without a fence");
+    }
+    let hash = harness.set_payload_hash(&ended, &"0".repeat(64)).await;
+    assert_eq!(visible(&ended, &run.run_id, true).await, [0, 0], "a changed ending");
+    harness.set_payload_hash(&ended, &hash).await;
+    assert_eq!(visible(&ended, &run.run_id, true).await, [1, 1]);
     harness.cleanup().await;
 }
