@@ -48628,5 +48628,39 @@
     ],
     "further_search": "a668e1b86ce6575e9 compares the trait implementations of 98efa4d0 with the head, because the comparison of called functions cannot see a lost implementation",
     "limit": "mostly the clearly right decisions are left out of the table"
+  },
+  "host_lead_20261223_patch_82b_received": {
+    "recorded_at_utc": "2026-12-23T04:20:35.440758+00:00",
+    "author": "a672583dc5aa3fd19",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/82b-tests-profile-admission.patch",
+      "sha256": "70fe14cdbb446f7139d3af2a22f86917247f67415e138d2203afb32eb7cb0b9d"
+    },
+    "tree_on_4e881d8d": "728441cb6bb785c5bc80b3b91dbb7fd25d7a0169",
+    "content": "seven tests, no product code",
+    "reviewer": "a6b0cac3c7533c6be",
+    "state": "in review, not committed, not compiled"
+  },
+  "host_lead_20261223_patch_86_draft": {
+    "recorded_at_utc": "2026-12-23T04:20:35.440758+00:00",
+    "refines": "host_lead_20261223_patch_86_approach",
+    "author": "aae5c5a0251ecda21",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/86-draft-ended-profile-lanes.patch",
+      "sha256": "689783d6cee860dd70bf82e5d9428bf089535e9e6a34fbdfd8d778fb3758229a"
+    },
+    "trees": {
+      "on eebe6063": "454ad0c88ffa0fc2ef716f9f27679e210a253fac",
+      "on 82b (728441cb)": "905920cfedca5b70b7a06ab10e9c7b673cf9ffd7"
+    },
+    "checked": "hash and both trees by the host lead; the diff was read, no judgement on its correctness",
+    "scope_added": "boot recovery passes over a profile run that never attached a runtime, whether its admission was closed or was still open when the backend stopped; damaged rows stay errors",
+    "schema_rs": "one catalog entry and the expected count of production declarations 360 to 361; accepted, schema.rs is in both path lists",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "proof_before_go": "probe 11, released separately by record",
+    "pin_effect": "the record of expected changes counts 361 production declarations and names fn::wp012_model_lane_launch_event as new"
   }
 }
