@@ -51547,5 +51547,16 @@
     "expected": "88 lines SAME, none DIFFERENT, none PROVES NOTHING",
     "rule": "No retry. A DIFFERENT, PROVES NOTHING or NO_RESULT line goes to the host lead before anyone changes an expected value.",
     "limits": "in-memory engine, no product proof; eight unchanged functions are replaced by true in the parts R and O; 132 is not in it and follows as 13b"
+  },
+  "host_lead_20261223_patch_132_received": {
+    "recorded_at_utc": "2026-12-23T06:01:14.788864+00:00",
+    "author": "a672583dc5aa3fd19",
+    "sha256": "7a096f37c95c2bc780bba851e890c5e38bcf896616b2ca7c958a801594f6c25a",
+    "corrects": "host_lead_20261223_patches_received_twenty_sixth_round names 997829c8871a93ed4eb4667561db2dd37eeb0b5695fef8aa395566c5b740a09a; that was a state before the report of the author and is void",
+    "checked_by_host_lead": "the whole stack applies with 132 and 128-v2, tree 699188a12210d2df9cf1409aea3d4f880a021008, restore script EQUAL",
+    "open": "af19d44964f4edc04 and a7712e22ec5e7484e",
+    "schema": "one new entry in schema_revision171.rs, fn::mt120_workspace_create; the count of changed declarations becomes 366 and 162",
+    "also_repaired": "actions of an Owner and the first Validator in other workspaces after the first one was deleted",
+    "limit": "the rename in the test is written as root, because the product has no route for it"
   }
 }
