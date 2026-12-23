@@ -43741,5 +43741,62 @@
       "46 (STOP is now stored before the lane ending) and 129 (retired PostgreSQL migration) go to the final validator as open owner decisions"
     ],
     "patches_40_37c": "GO from a7712e22ec5e7484e; committed after 37b-v2 in the recorded order. The reviewer found the cause behind 40 and is not independent on the cause itself; the run settles it."
+  },
+  "host_lead_20261223_open_routes_decision": {
+    "recorded_at_utc": "2026-12-23T01:00:18.465546+00:00",
+    "refines": "host_lead_20261223_routes_without_session",
+    "inventory_by": "aae5c5a0251ecda21, reading only; governance pack handler, mount and CORS also read by the host; nothing run",
+    "blocks_mt172": [
+      "GET /operator-chat/models",
+      "GET and PUT /operator-chat/swarm/max-concurrent",
+      "POST /operator-chat/selection",
+      "GET /operator-chat/transcript/:run_id",
+      "GET /wp1/diagnostics/console/stream"
+    ],
+    "reason": "The handlers came with 34fb6f34, counted as MT-172 work as for the ledger fault; the console stream was mounted by 16ff5939, recorded as MT-172 product commit. They act with the server's own scope without checking the caller, against the auth protection of AC1.",
+    "repair": "Patch 43 from aae5c5a0251ecda21: these routes demand a valid session whose account, principal, session and access space equal the mounted scope, before any work. Files in both path lists only. No layer over routes of other owners, because it would change them and the old desktop app.",
+    "open_whole_wp": [
+      "MOST SERIOUS: POST /api/governance_pack/export checks no caller and writes into any absolute folder the caller names, also with overwrite; with the open CORS a web page may be able to call it while Handshake runs with a workspace open. Since f995c21b, 2026-01-16. Owner MT-171 proposed, first repair after MT-172",
+      "POST /role_mailbox/messages and /transcriptions store messages under a claimed sender, owner UNASSIGNED",
+      "GET /logs/tail, /dcc/control-plane, /role_mailbox/index, owner UNASSIGNED",
+      "the open kernel routes and the swarm dashboard, MT-154 by host_lead_decision_20261217_kernel_route_authentication",
+      "CORS allows any origin and nothing checks Host or Origin, owner UNASSIGNED",
+      "POST /jobs: different answers for a foreign parent session; the database should refuse the write, not proven"
+    ],
+    "for_the_operator_list": [
+      "does the old desktop app have to keep working; it sends no token and would lose seven calls under a general session check",
+      "does POST /usermanual/resync stay open without a session"
+    ],
+    "secrets": "No sign-in secret was found in the log calls; the log holds personal content, ids and file paths."
+  },
+  "host_lead_20261223_startup_patches_release": {
+    "recorded_at_utc": "2026-12-23T01:00:18.465546+00:00",
+    "refines": "host_lead_20261223_startup_patches_new_versions",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": {
+      "36_v3": "GO",
+      "36b_v2": "GO",
+      "37_v2": "GO",
+      "37b_v2": "GO, only together with patch 41"
+    },
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "eba74780ec6f21791d4361cc3483a31837194c48",
+      "now": [
+        "36-v3",
+        "36b-v2",
+        "37-v2"
+      ],
+      "last_tree": "58864ae4a409ee46c865543f4c4835f2fa247ea8",
+      "with_41": [
+        "37b-v2",
+        "40",
+        "37c"
+      ]
+    },
+    "check_with_41": [
+      "local START keeps the exact no_os_process_reason text compared in reclaim.rs and has no OS pid",
+      "it carries all five scope fields, the session name and the runtime owner"
+    ]
   }
 }
