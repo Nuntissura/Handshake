@@ -717,6 +717,15 @@ async fn verified_unload_rebind_increments_once_and_identical_retry_is_stable_bo
         ),
         "{refused:?}"
     );
+    let unnamed = ExplicitModelRuntimeRebind::new(
+        KernelActor::Operator(String::new()),
+        "a valid reason from nobody",
+        2,
+    );
+    assert!(
+        matches!(unnamed, Err(ModelRegistryPersistenceError::InvalidRebind(_))),
+        "a rebind without an operator: {unnamed:?}"
+    );
     assert_eq!(
         store
             .load_by_artifact_sha256(&scope, &original.registration.sha256)

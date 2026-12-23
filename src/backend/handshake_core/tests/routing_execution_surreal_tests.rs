@@ -4853,6 +4853,22 @@ mod stage_launch {
                 assert_eq!(launch.coordinator.session_state(instance), Some(ModelSessionState::Loading));
                 assert!(launch.coordinator.session_llm_client(instance).is_none(),
                     "no caller gets the client of a model whose lane is not stored");
+                let generation = launch.coordinator.generate_session(instance, GenerateRequest {
+                    id: ModelId::new_v7(),
+                    prompt: handshake_core::model_runtime::GenPrompt::new("too early"),
+                    sampling: handshake_core::model_runtime::SamplingParams::default(),
+                    lora_overrides: Vec::new(),
+                    steering_overrides: Vec::new(),
+                    kv_prefix_handle: None,
+                    cancel: CancellationToken::new(),
+                    max_tokens: 1,
+                    stop_sequences: Vec::new(),
+                    speculative_mode: None,
+                    structured_decoding: None,
+                });
+                let Err(refused) = generation else { panic!("a model generates before its lane is stored") };
+                assert!(matches!(&refused, SwarmError::LedgerFailed(reason)
+                    if *reason == format!("session {instance} must be Ready before generation; got Loading")), "{refused:?}");
                 timeout(PUBLICATION, authority.storage.revoke_grant(&first)).await
                     .expect("a grant change does not wait for the save").expect("withdraw the launch grant");
                 TwoCreates::expire(&launch, &creator.grant_id, false).await;

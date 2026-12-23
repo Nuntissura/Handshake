@@ -800,7 +800,8 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
         reopened_lane.model_id, original_lane.model_id,
         "reopen retains original model UUID despite new catalog UUID"
     );
-    // Only the session differs. The run and its diagnostics are readable for the owner, as just shown.
+    // Only the session differs. The owner has just read the run and its diagnostics by id; its latest
+    // diagnostics are not read again after the reopen.
     let mut other_session = exact.clone();
     other_session.authenticated_session_id = AuthenticatedSessionRef::mint();
     let foreign = reopened_fixture
