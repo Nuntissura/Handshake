@@ -65795,5 +65795,20 @@
     "commands": 6,
     "review_open": "ad1ca30f2ac10807d",
     "state": "NOT released"
+  },
+  "host_lead_20261223_ui_4a": {
+    "recorded_at_utc": "2026-12-23T14:48:29.952955+00:00",
+    "patch": "ui-4a-the-sign-in-and-the-workspace-choice-say-what-to-do.patch 5f1080fa905ce361d67fed0a32838a2331b4c82b6e93b3cf3a5a34c0370607bd",
+    "by": "aae5c5a0251ecda21",
+    "replayed_by_the_host_lead": "applies behind ui-0 (tree 30512732f56b60f0bb3250202d263309cfd0895b); it uses waiting_items::details_fold of ui-3 and therefore stands behind ui-3 in the chain",
+    "read_by_the_host_lead": "texts read; that unsaved edits are lost at a new login is true in the code",
+    "ordered_addition": "no discard question at a login when no session existed since the start of the window; everywhere else unchanged",
+    "review_open": "a7712e22ec5e7484e",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_manual_draft_ui_1": {
+    "recorded_at_utc": "2026-12-23T14:48:29.952955+00:00",
+    "file": "r52/closeout-work/m81/collected-14-ui-1-waiting-route.txt cf2f999a4a915633e81d4fec5bad04db826f6feaee9c71d311496a67e812e37b",
+    "open_question": "whether work whose lease has ended can be asked again, or whether the last attempt then fails; asked of a3a61f433a76b1283; the screen may offer 'ask again' only where it can succeed"
   }
 }
