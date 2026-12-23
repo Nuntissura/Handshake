@@ -20,11 +20,11 @@ use chrono::{DateTime, Utc};
 use handshake_core::{
     process_ledger::{
         acquire_embedded_runtime_instance_lease, production_process_sandbox_registry,
-        reconcile_restart_orphans_at_boot, set_dead_owner_confirmation_gap_override_for_test,
+        reconcile_restart_orphans, reconcile_restart_orphans_at_boot, set_dead_owner_confirmation_gap_override_for_test,
         spawn_managed_staleness_reclaim_task_after_boot, KillError, ScopedKillOutcome,
         LedgerDrainJoinOutcome, LedgerEvent, ProcessEngineKind, ProcessLedgerError,
         ProcessLedgerStore, ProcessReclaimRuntime, ProcessRuntimeOwner, ProcessStart, ProcessStop,
-        ProductionSandboxKill, ScopedReclaim, ReclaimKillOperationStatus, ScopedReclaimProcessStore,
+        ProductionSandboxKill, RestartOrphanReconcileErrorPolicy, ScopedReclaim, ReclaimKillOperationStatus, ScopedReclaimProcessStore,
         ReclaimResourceScope, ScopedReclaimStopReservation, ScopedReclaimStopWriter, ScopedReclaimTrigger,
         ScopedSandboxKill, StaleSessionSource, StalenessReclaimConfig,
         SurrealModelLaneStaleSessionSource,
@@ -838,6 +838,171 @@ async fn mt019_dead_owner_probe_requires_two_corroborating_samples() {
     assert_eq!(second[0].resource_scope, fixture.scope);
     assert_eq!(second[0].authorized_process_uuids, vec![process_uuid]);
     drop(current);
+    fixture.shutdown().await;
+}
+
+/// MT-172 startup reclaim order: a session row that ran inside its runtime has no process
+/// to kill and no adapter, so only the proof that the runtime is dead can close it. Every
+/// row without that proof stays open. A row whose STOP fails does not keep later rows open.
+#[tokio::test]
+async fn mt172_reconcile_closes_only_proven_in_process_rows_without_adapter() {
+    let fixture = Fixture::open().await;
+    let lease = |name: &str| {
+        acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "mt172-in-process-host")
+            .unwrap_or_else(|error| panic!("acquire the {name} lease: {error}"))
+    };
+    let (dead, living, current) = (lease("dead"), lease("living"), lease("current"));
+    let ambiguous = lease("ambiguous");
+    let foreign =
+        acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "mt172-in-process-other-host")
+            .expect("acquire the lease of another host scope");
+    let dead_owner = dead.descriptor().process_runtime_owner();
+    let living_owner = living.descriptor().process_runtime_owner();
+    let foreign_owner = foreign.descriptor().process_runtime_owner();
+    let one_descriptor = ambiguous.descriptor().process_runtime_owner();
+    let mut other_descriptor = one_descriptor.clone();
+    other_descriptor.lease_port ^= 1;
+    let kind = |value: &str| json!({ "lifecycle_kind": value });
+    let local = json!({
+        "no_os_process_reason": "runtime executes in-process; numeric handle is coordinator-local only"
+    });
+    let cases = [
+        // name, engine, OS pid, marker, runtime owner, closed
+        // This row is the oldest, so every pass meets it first.
+        ("rejected STOP", ProcessEngineKind::LlamaCpp, None, local.clone(), &dead_owner, false),
+        // `record_start` in `swarm_orchestration::production_factory` (local Candle and
+        // LlamaCpp) wrote no ResourceScope when this case was added, and the ledger refuses
+        // a START without one, so the product could not store this row. The case adds the scope.
+        ("local runtime", ProcessEngineKind::LlamaCpp, None, local.clone(), &dead_owner, true),
+        ("cloud session", ProcessEngineKind::OfficialCliBridge, None, kind("in_process_cloud_session"), &dead_owner, true),
+        ("CLI session", ProcessEngineKind::OfficialCliBridge, Some(u32::MAX), kind("official_cli_bridge_session"), &dead_owner, true),
+        ("GenieX session", ProcessEngineKind::OfficialCliBridge, None, kind("in_process_genie_x_adapter_session"), &dead_owner, true),
+        ("marker with an OS pid", ProcessEngineKind::LlamaCpp, Some(u32::MAX), local.clone(), &dead_owner, false),
+        ("no marker", ProcessEngineKind::LlamaCpp, None, json!({}), &dead_owner, false),
+        ("unexamined kind", ProcessEngineKind::LlamaCpp, None, kind("in_process_genie_x_configured_adapter"), &dead_owner, false),
+        ("living owner", ProcessEngineKind::LlamaCpp, None, local.clone(), &living_owner, false),
+        ("one descriptor of two", ProcessEngineKind::LlamaCpp, None, local.clone(), &one_descriptor, false),
+        ("other descriptor of two", ProcessEngineKind::LlamaCpp, None, local.clone(), &other_descriptor, false),
+        ("other host scope", ProcessEngineKind::LlamaCpp, None, local.clone(), &foreign_owner, false),
+        ("partial scope", ProcessEngineKind::LlamaCpp, None, local, &dead_owner, false),
+    ];
+    let mut rows = Vec::new();
+    for (name, engine, os_pid, marker, owner, closed) in cases {
+        let process_uuid = Uuid::now_v7();
+        let mut metadata = scope_metadata(&fixture.scope);
+        metadata
+            .as_object_mut()
+            .unwrap()
+            .extend(marker.as_object().unwrap().clone());
+        let mut start = ProcessStart::new(engine, "MT-172-IN-PROCESS", None)
+            .with_process_uuid(process_uuid)
+            .with_parent_session_id(format!("session-{process_uuid}"))
+            .with_runtime_owner(owner.clone())
+            .with_metadata_jsonb(metadata.clone());
+        if let Some(os_pid) = os_pid {
+            start = start.with_os_pid(os_pid);
+        }
+        fixture.seed(start.clone()).await;
+        if name == "partial scope" {
+            remove_one_scope_field(&fixture.storage, &fixture.scope, process_uuid).await;
+        }
+        if name == "rejected STOP" {
+            // An open row whose STOP receipt already exists: the store refuses every new STOP.
+            fixture
+                .store
+                .write_batch(vec![LedgerEvent::Stop(ProcessStop::from_start(&start, None))])
+                .await
+                .expect("write the STOP receipt");
+            let bindings = LifecycleBindings::new(&fixture.scope, process_uuid);
+            let reopened = fixture
+                .storage
+                .with_data_operation(|database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<surrealdb::types::Value, _>(
+                                "UPDATE $record SET stopped_at = NONE RETURN AFTER;",
+                                bindings,
+                            )
+                            .await
+                            .map(|rows| rows.len())
+                    })
+                })
+                .await
+                .expect("reopen the row");
+            assert_eq!(reopened, 1);
+        }
+        rows.push((name, process_uuid, metadata, closed));
+    }
+    drop((dead, ambiguous, foreign));
+
+    let killer = Arc::new(RecordingKill::succeeding());
+    let reclaim = reclaim_with(Arc::clone(&fixture.store), Arc::clone(&killer));
+    let source =
+        SurrealModelLaneStaleSessionSource::new(fixture.storage.clone(), current.descriptor().clone());
+    let first_look = source.clone().with_dead_owner_confirmation_gap(Duration::from_secs(3600));
+    let confirmed = source.with_dead_owner_confirmation_gap(Duration::ZERO);
+    // The last pass proves that a closed row is not touched again.
+    for (pass, source) in [
+        ("first look", &first_look),
+        ("cancelled", &confirmed),
+        ("confirmed", &confirmed),
+        ("repeated", &confirmed),
+    ] {
+        let closing = matches!(pass, "confirmed" | "repeated");
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let report = if pass == "cancelled" {
+            // The hook fires after the pass has started, before the first row.
+            reconcile_restart_orphans(
+                &reclaim,
+                source,
+                RestartOrphanReconcileErrorPolicy::LogAndContinue,
+                &|| asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0,
+            )
+            .await
+        } else {
+            reconcile_restart_orphans_at_boot(&reclaim, source).await
+        }
+        .expect("closing in-process rows does not fail the pass");
+        assert_eq!(report.cancelled, pass == "cancelled", "{pass}");
+        assert_eq!(report.session_errors.len(), usize::from(closing), "{pass}: {report:?}");
+        assert!(
+            report
+                .session_errors
+                .iter()
+                .all(|error| error.contains("PROCESS_LEDGER_VERIFICATION_MISMATCH")),
+            "{pass}: {report:?}"
+        );
+        assert_eq!(report.sessions_reconciled, 0, "{pass}: no adapter owns any row");
+        for (name, process_uuid, metadata, closed) in &rows {
+            let stop: Vec<Option<String>> = {
+                let bindings = LifecycleBindings::new(&fixture.scope, *process_uuid);
+                fixture
+                    .storage
+                    .with_data_operation(|database| {
+                        Box::pin(async move {
+                            database
+                                .query_values(
+                                    "SELECT VALUE stop_reason FROM $record WHERE stopped_at != NONE;",
+                                    bindings,
+                                )
+                                .await
+                        })
+                    })
+                    .await
+                    .expect("read the STOP in any scope")
+            };
+            if *closed && closing {
+                assert_eq!(stop, [Some("in_process_runtime_ended".to_owned())], "{pass}: {name}");
+                let state = fixture.state(*process_uuid).await.expect("closed row");
+                assert_eq!(&state.metadata, metadata, "{pass}: {name}");
+                assert!(state.reclaim_claimant_uuid.is_none(), "{pass}: {name}");
+            } else {
+                assert!(stop.is_empty(), "{pass}: {name} must stay open");
+            }
+        }
+    }
+    assert!(killer.attempts().is_empty(), "nothing is killed");
+    drop((living, current));
     fixture.shutdown().await;
 }
 

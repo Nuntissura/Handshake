@@ -18,9 +18,9 @@ use uuid::Uuid;
 use crate::{
     flight_recorder::fr_event_registry::FrEventId,
     process_ledger::{
-        LedgerEvent, ProcessLedgerStore, ReclaimProcessStore, ReclaimResourceScope,
-        ReclaimableProcess, SurrealProcessLedgerStore, EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID,
-        EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL,
+        reclaim::ran_inside_its_runtime, LedgerEvent, ProcessLedgerStore, ReclaimProcessStore,
+        ReclaimResourceScope, ReclaimableProcess, SurrealProcessLedgerStore,
+        EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID, EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL,
     },
     role_mailbox::RoleId,
     role_mailbox_v1::{
@@ -1052,7 +1052,8 @@ impl SurrealRestartResumeRunner {
                 Box::pin(async move {
                     database
                         .query_values(
-                            "SELECT stop_reason, sandbox_adapter_id, owner_account_id, actor_principal_id, \
+                            "SELECT os_pid, metadata, stop_reason, sandbox_adapter_id, \
+                             owner_account_id, actor_principal_id, \
                              authenticated_session_id, access_space_id, workspace_id, \
                              owner_runtime_instance_id, owner_host_scope_id, \
                              owner_lease_schema_id, owner_lease_protocol, \
@@ -1792,7 +1793,8 @@ enum ResumeCandidateOutcome {
 /// Why an open process row keeps a session from being recovered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoldReason {
-    /// Every open row carries what the scoped reclaim needs to close it.
+    /// Every open row carries what the scoped reclaim, or the closing of rows that
+    /// ended with their runtime, needs to close it.
     WaitingForReclaim,
     /// At least one open row lacks that, so no automatic path can close it.
     CannotBeClosedAutomatically,
@@ -1815,12 +1817,20 @@ struct OpenProcessHold {
 
 impl OpenProcessHold {
     fn from_open_rows(rows: &[OpenProcessRow]) -> Option<Self> {
-        let scope = rows.first()?.complete_scope();
-        // The restart reclaim takes a session only when all its rows name one scope.
-        let reclaimable = scope.is_some()
-            && rows
-                .iter()
-                .all(|row| row.complete_scope() == scope && row.is_reclaimable());
+        if rows.is_empty() {
+            return None;
+        }
+        // The restart reclaim takes a session only when all its rows with an adapter name
+        // one scope. A row that ended with its runtime is closed on its own, in any scope.
+        let mut adapter_scopes = rows
+            .iter()
+            .filter(|row| row.sandbox_adapter_id.is_some())
+            .map(OpenProcessRow::complete_scope);
+        let adapter_scope = adapter_scopes.next();
+        let reclaimable = rows
+            .iter()
+            .all(|row| row.complete_scope().is_some() && row.is_reclaimable())
+            && adapter_scopes.all(|scope| Some(scope) == adapter_scope);
         Some(Self {
             open_rows: rows.len(),
             reason: if reclaimable {
@@ -1844,6 +1854,8 @@ impl OpenProcessHold {
 /// One open `kernel_process_lifecycle` row of a candidate session, in any scope.
 #[derive(SurrealValue)]
 struct OpenProcessRow {
+    os_pid: Option<i64>,
+    metadata: Value,
     stop_reason: Option<String>,
     sandbox_adapter_id: Option<String>,
     owner_account_id: Option<String>,
@@ -1881,14 +1893,17 @@ impl OpenProcessRow {
 
     fn is_reclaimable(&self) -> bool {
         // Any other stop reason on an open row matches no claim statement.
-        self.sandbox_adapter_id.is_some()
-            && self.has_runtime_owner()
-            && matches!(
-                self.stop_reason.as_deref(),
-                None | Some(
-                    "reclaim_claimed" | "reclaim_kill_in_progress" | "kill_succeeded_pending_stop"
-                )
-            )
+        self.has_runtime_owner()
+            && match self.stop_reason.as_deref() {
+                None => {
+                    self.sandbox_adapter_id.is_some()
+                        || ran_inside_its_runtime(self.os_pid, &self.metadata)
+                }
+                Some(
+                    "reclaim_claimed" | "reclaim_kill_in_progress" | "kill_succeeded_pending_stop",
+                ) => self.sandbox_adapter_id.is_some(),
+                Some(_) => false,
+            }
     }
 }
 
@@ -3036,6 +3051,8 @@ mod tests {
     fn mt172_hold_reason_follows_what_can_be_closed() {
         let row = |stop_reason: Option<&str>, adapter: Option<&str>, workspace: &str| {
             OpenProcessRow {
+                os_pid: None,
+                metadata: json!({}),
                 stop_reason: stop_reason.map(str::to_owned),
                 sandbox_adapter_id: adapter.map(str::to_owned),
                 owner_account_id: Some("account".to_owned()),
@@ -3052,6 +3069,15 @@ mod tests {
             }
         };
         let adapter = |stop_reason| row(stop_reason, Some("adapter"), "one");
+        let in_process = |stop_reason| {
+            let mut row = row(stop_reason, None, "one");
+            row.metadata = json!({ "lifecycle_kind": "in_process_cloud_session" });
+            row
+        };
+        let mut other_scope = in_process(None);
+        other_scope.workspace_id = Some("two".to_owned());
+        let mut unscoped_in_process = in_process(None);
+        unscoped_in_process.workspace_id = None;
         let mut ownerless = adapter(None);
         ownerless.owner_runtime_instance_id = None;
         let mut unscoped = adapter(None);
@@ -3064,6 +3090,10 @@ mod tests {
             ("unclaimed", adapter(None), waiting),
             ("claimed", adapter(Some("reclaim_claimed")), waiting),
             ("unknown stop reason", adapter(Some("other")), unclosable),
+            ("in-process", in_process(None), waiting),
+            ("in-process, second scope", other_scope, waiting),
+            ("in-process, partial scope", unscoped_in_process, unclosable),
+            ("in-process, unknown stop reason", in_process(Some("other")), unclosable),
             ("no adapter", row(None, None, "one"), unclosable),
             ("second scope", row(None, Some("adapter"), "two"), unclosable),
             ("no owner", ownerless, unclosable),

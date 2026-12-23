@@ -12,9 +12,10 @@ use surrealdb::types::{RecordId, SurrealValue};
 use uuid::Uuid;
 
 use crate::process_ledger::reclaim::{
-    default_dead_owner_confirmation_gap, runtime_owner_loopback_lease_is_free,
-    ReclaimResourceScope, ScopedReclaimProcessStore, ScopedReclaimableProcess,
-    StaleSessionProcessSet,
+    default_dead_owner_confirmation_gap, ran_inside_its_runtime,
+    runtime_owner_loopback_lease_is_free,
+    EndedInProcessRows, ReclaimResourceScope, ScopedReclaimProcessStore,
+    ScopedReclaimableProcess, StaleSessionProcessSet,
 };
 use crate::process_ledger::{
     EmbeddedRuntimeInstanceDescriptor, LedgerEvent, LedgerEventKind, ProcessEngineKind,
@@ -305,6 +306,25 @@ impl SurrealModelLaneStaleSessionSource {
         Ok(candidates)
     }
 
+    /// The descriptors of all open rows by runtime instance. An instance that is named
+    /// by more than one descriptor proves nothing about its death.
+    async fn open_owner_descriptors(
+        &self,
+    ) -> Result<HashMap<Uuid, HashSet<ProcessRuntimeOwner>>, ProcessLedgerError> {
+        let mut descriptors = HashMap::<Uuid, HashSet<ProcessRuntimeOwner>>::new();
+        for complete_scope in [true, false] {
+            for row in self.restart_lifecycle_rows(complete_scope).await? {
+                if let Some(owner) = runtime_owner_from_restart_row(&row)? {
+                    descriptors
+                        .entry(owner.runtime_instance_id)
+                        .or_default()
+                        .insert(owner);
+                }
+            }
+        }
+        Ok(descriptors)
+    }
+
     async fn restart_session_ids(&self) -> Result<Vec<String>, ProcessLedgerError> {
         Ok(self
             .restart_process_sets()
@@ -436,6 +456,79 @@ impl StaleSessionSource for SurrealModelLaneStaleSessionSource {
 
     async fn restart_sessions(&self) -> Result<Vec<String>, ProcessLedgerError> {
         self.restart_session_ids().await
+    }
+
+    async fn close_ended_in_process_rows(
+        &self,
+        cancelled: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<EndedInProcessRows, ProcessLedgerError> {
+        let bindings = OpenAdapterlessBindings {
+            runtime_instance_id: self.runtime_instance.instance_id,
+            host_scope_id: self.runtime_instance.host_scope_id.clone(),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+        };
+        let mut rows = self
+            .storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<LifecycleRow, _>(OPEN_ADAPTERLESS_SESSION_ROWS, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(surreal_store_error)?;
+        rows.retain(|row| ran_inside_its_runtime(row.os_pid, &row.metadata));
+        let mut outcome = EndedInProcessRows::default();
+        if rows.is_empty() {
+            return Ok(outcome);
+        }
+
+        let descriptors = self.open_owner_descriptors().await?;
+        let store = SurrealProcessLedgerStore::new(self.storage.clone());
+        for row in rows {
+            if cancelled() {
+                break;
+            }
+            let (owner, stop) = match in_process_stop(row) {
+                Ok(parts) => parts,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "handshake::process_ledger::reclaim",
+                        error = %error,
+                        "a malformed in-process row stays open"
+                    );
+                    outcome.row_errors.push(error.to_string());
+                    continue;
+                }
+            };
+            let one_descriptor = descriptors
+                .get(&owner.runtime_instance_id)
+                .is_some_and(|known| known.len() == 1);
+            if !one_descriptor || !self.owner_is_confirmed_dead(&owner) {
+                continue;
+            }
+            match store.write_batch(vec![LedgerEvent::Stop(stop)]).await {
+                Ok(()) => outcome.closed += 1,
+                // The row was closed or claimed since the read; it is not ours to change.
+                Err(ProcessLedgerError::StopIdentityConflict { .. }) => tracing::warn!(
+                    target: "handshake::process_ledger::reclaim",
+                    "an in-process row changed before its STOP; it is left as it is"
+                ),
+                // A closed store refuses every later write as well.
+                Err(error) if !self.storage.is_accepting_operations() => return Err(error),
+                Err(error) => {
+                    tracing::error!(
+                        target: "handshake::process_ledger::reclaim",
+                        error = %error,
+                        "the STOP of an in-process row failed; the row stays open for the next pass"
+                    );
+                    outcome.row_errors.push(error.to_string());
+                }
+            }
+        }
+        Ok(outcome)
     }
 
     async fn restart_session_process_sets(
@@ -1304,6 +1397,68 @@ fn restart_lifecycle_scope(
     ])
 }
 
+/// The STOP of a row that ended together with its runtime: nothing is killed, no exit
+/// code is known, and the identity and metadata stay those of the START.
+fn in_process_stop(
+    row: LifecycleRow,
+) -> Result<(ProcessRuntimeOwner, ProcessStop), ProcessLedgerError> {
+    let missing =
+        |field: &str| ProcessLedgerError::Store(format!("in-process row has no valid {field}"));
+    let owner = ProcessRuntimeOwner {
+        runtime_instance_id: row
+            .owner_runtime_instance_id
+            .ok_or_else(|| missing("owner_runtime_instance_id"))?,
+        host_scope_id: row
+            .owner_host_scope_id
+            .ok_or_else(|| missing("owner_host_scope_id"))?,
+        lease_schema_id: row
+            .owner_lease_schema_id
+            .ok_or_else(|| missing("owner_lease_schema_id"))?,
+        lease_protocol: row
+            .owner_lease_protocol
+            .ok_or_else(|| missing("owner_lease_protocol"))?,
+        lease_address: row
+            .owner_lease_address
+            .ok_or_else(|| missing("owner_lease_address"))?,
+        lease_port: row
+            .owner_lease_port
+            .and_then(|port| u16::try_from(port).ok())
+            .filter(|port| *port != 0)
+            .ok_or_else(|| missing("owner_lease_port"))?,
+    };
+    let stop = ProcessStop {
+        process_uuid: row.process_uuid,
+        os_pid: row
+            .os_pid
+            .map(|pid| u32::try_from(pid).map_err(|_| missing("os_pid")))
+            .transpose()?,
+        parent_session_id: row.parent_session_id,
+        parent_process_id: row.parent_process_id,
+        sandbox_adapter_id: row.sandbox_adapter_id,
+        sandbox_internal_id: row.sandbox_internal_id,
+        engine_kind: ProcessEngineKind::try_from(row.engine_kind.as_str())
+            .map_err(|_| missing("engine_kind"))?,
+        started_at: row.started_at,
+        stopped_at: Utc::now(),
+        exit_code: None,
+        stop_reason: Some("in_process_runtime_ended".to_owned()),
+        model_artifact_sha256: row.model_artifact_sha256,
+        work_profile_id: row.work_profile_id,
+        owner_role: row.owner_role,
+        owner_wp: row.owner_wp,
+        role_id: row.role_id,
+        wp_id: row.wp_id,
+        mt_id: row.mt_id,
+        runtime_owner: Some(owner.clone()),
+        sandbox_capabilities_snapshot: row.sandbox_capabilities_snapshot,
+        metadata_jsonb: row.metadata,
+        reclaim_claimed_at: None,
+        reclaim_expected_reason: None,
+        reclaim_expected_killed_reason: None,
+    };
+    Ok((owner, stop))
+}
+
 fn runtime_owner_from_restart_row(
     row: &RestartLifecycleRow,
 ) -> Result<Option<ProcessRuntimeOwner>, ProcessLedgerError> {
@@ -2013,6 +2168,14 @@ struct StaleLifecycleBindings {
 #[derive(Debug, SurrealValue)]
 struct RestartLifecycleBindings {
     complete_scope: bool,
+}
+
+#[derive(Debug, SurrealValue)]
+struct OpenAdapterlessBindings {
+    runtime_instance_id: Uuid,
+    host_scope_id: String,
+    lease_schema_id: String,
+    lease_protocol: String,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -3444,6 +3607,31 @@ WHERE stopped_at = NONE
                 OR access_space_id = NONE
                 OR workspace_id = NONE)))
 ORDER BY parent_session_id, owner_runtime_instance_id;
+"#;
+
+/// Open session rows of another runtime instance on this host that no adapter owns.
+const OPEN_ADAPTERLESS_SESSION_ROWS: &str = r#"
+SELECT process_uuid, os_pid, parent_session_id, parent_process_id, sandbox_adapter_id,
+    sandbox_internal_id, engine_kind, started_at, stopped_at, exit_code, stop_reason,
+    model_artifact_sha256, work_profile_id, owner_role, owner_wp, role_id, wp_id, mt_id,
+    owner_runtime_instance_id, owner_host_scope_id, owner_lease_schema_id,
+    owner_lease_protocol, owner_lease_address, owner_lease_port, owner_account_id,
+    actor_principal_id, authenticated_session_id, access_space_id, workspace_id,
+    sandbox_capabilities_snapshot, metadata, reclaim_claimant_uuid,
+    reclaim_kill_operation_uuid, reclaim_generation, reclaim_claimed_at_unix_ms,
+    reclaim_lease_expires_at_unix_ms
+FROM kernel_process_lifecycle
+WHERE stopped_at = NONE AND stop_reason = NONE AND sandbox_adapter_id = NONE
+    AND parent_session_id != NONE
+    AND owner_runtime_instance_id != NONE
+    AND owner_runtime_instance_id != $runtime_instance_id
+    AND owner_host_scope_id = $host_scope_id
+    AND owner_lease_schema_id = $lease_schema_id
+    AND owner_lease_protocol = $lease_protocol
+    AND owner_account_id != NONE AND actor_principal_id != NONE
+    AND authenticated_session_id != NONE AND access_space_id != NONE
+    AND workspace_id != NONE
+ORDER BY started_at, process_uuid;
 "#;
 
 const STALE_LIFECYCLE_ROWS: &str = r#"
