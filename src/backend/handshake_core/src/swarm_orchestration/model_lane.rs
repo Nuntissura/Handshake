@@ -524,6 +524,10 @@ pub struct ModelLaneStore {
     /// HBR-PRIV-001/002. Every write stamps this context onto the five scope
     /// fields and every scoped read binds all five fields in SurrealQL.
     access: ResourceAccessContext,
+    /// The authority requests that [`Self::stages_awaiting_authority`] found ended. An ended attempt never waits again,
+    /// and `access` is that of one login, so the list need not read them again.
+    #[cfg(feature = "runtime-full")]
+    ended_authority_requests: Arc<std::sync::Mutex<BTreeSet<String>>>,
     #[cfg(feature = "surreal-test-support")]
     terminal_commit_test_control: ModelLaneTerminalCommitTestControl,
 }
@@ -1026,6 +1030,8 @@ impl ModelLaneStore {
             cloud_authority: CloudModelLaneStore::new(storage.clone()),
             storage,
             access,
+            #[cfg(feature = "runtime-full")]
+            ended_authority_requests: Arc::default(),
             #[cfg(feature = "surreal-test-support")]
             terminal_commit_test_control: ModelLaneTerminalCommitTestControl::default(),
         }
@@ -1424,7 +1430,8 @@ impl ModelLaneStore {
     /// only those before the place `before`. With `one` only that execution and stage. A run whose state cannot be read
     /// is named and not left out. Changes no state and no lease.
     ///
-    /// One routing read covers the whole page, because each one checks the login of the caller again several times.
+    /// One routing read covers the whole page, because each one checks the login of the caller again several times and
+    /// stores a record of each check. Without a request that can still wait there is none.
     #[cfg(feature = "runtime-full")]
     pub(crate) async fn stages_awaiting_authority(
         &self, one: Option<(&str, &str)>, before: Option<i64>, limit: usize,
@@ -1441,17 +1448,23 @@ impl ModelLaneStore {
             provider.list_authority_requests(one, before.unwrap_or(i64::MAX), LOOKED_AT as i64 + 1, &scope)).await?;
         let more = requests.len() > LOOKED_AT;
         requests.truncate(LOOKED_AT);
+        let older = requests.last().filter(|_| more && one.is_none()).map(|request| request.2);
+        {
+            let ended = self.ended_authority_requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            requests.retain(|(message_id, ..)| !ended.contains(message_id));
+        }
         let Some(first) = requests.iter().find_map(|(message_id, ..)| stage_of_authority_request(message_id))
             .map(|(execution_id, _)| execution_id.to_owned())
         else {
-            return Ok(WaitingStages { next: requests.last().filter(|_| more).map(|request| request.2), ..Default::default() });
+            return Ok(WaitingStages { next: older, ..Default::default() });
         };
         let one = one.map(|(execution_id, stage_id)| (execution_id.to_owned(), stage_id.to_owned()));
         let store = self.clone();
-        self.with_routing_read_operation("fs.read", SourceRead, String::new(), first, move || async move {
+        let (found, ended) = self.with_routing_read_operation("fs.read", SourceRead, String::new(), first, move || async move {
             let captured = current_routing_original_sources()
                 .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
             let mut found = WaitingStages::default();
+            let mut ended = Vec::new();
             let mut looked_at = 0;
             for (message_id, run_id, _) in &requests {
                 if found.waiting.len() + found.unreadable.len() >= limit { break; }
@@ -1461,7 +1474,9 @@ impl ModelLaneStore {
                 let sources = captured.for_read_of_execution(execution_id)?;
                 let read = store.stage_awaiting_authority(execution_id, stage_id, message_id);
                 match with_routing_original_sources(sources, read).await {
-                    Ok(stage) => found.waiting.extend(stage),
+                    Ok(AuthorityRequest::Waits(stage)) => found.waiting.push(*stage),
+                    Ok(AuthorityRequest::Ended) => ended.push(message_id.clone()),
+                    Ok(AuthorityRequest::NotNow) => {}
                     Err(error) if error.is_about_stored_rows() => {
                         tracing::warn!(target: "handshake_core::swarm_orchestration", execution_id, stage_id, %error,
                             "it is not known whether a stage waits, because its run cannot be read");
@@ -1473,27 +1488,39 @@ impl ModelLaneStore {
                     Err(error) => return Err(error),
                 }
             }
-            if one.is_none() && (more || looked_at < requests.len()) {
-                found.next = requests[..looked_at].last().map(|request| request.2);
-            }
-            Ok(found)
-        }).await
+            found.next = if one.is_none() && looked_at < requests.len() {
+                requests[..looked_at].last().map(|request| request.2)
+            } else {
+                older
+            };
+            Ok((found, ended))
+        }).await?;
+        self.ended_authority_requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(ended);
+        Ok(found)
     }
 
-    /// The stage of the request `message_id`, when it still waits with that request. Read inside the routing read of its
+    /// Whether the stage of the request `message_id` still waits with that request. Read inside the routing read of its
     /// execution.
     #[cfg(feature = "runtime-full")]
     async fn stage_awaiting_authority(
         &self, execution_id: &str, stage_id: &str, message_id: &str,
-    ) -> ModelLaneResult<Option<WaitingStage>> {
+    ) -> ModelLaneResult<AuthorityRequest> {
         use super::routing_execution::{ModelLaneRoutingExecutionStatus as Status, ModelLaneRoutingStageStateKind as State};
         use crate::storage::surreal::resource_authority::{current_routing_original_sources, with_routing_original_sources};
         let execution = self.routing_execution_snapshot_with_transaction(execution_id, None).await?
             .ok_or_else(|| ModelLaneError::NotFound("the routing execution of an authority request".into()))?;
+        // A stage that is tried again gets a higher attempt and a new request.
+        let attempt = message_id.rsplit(':').next().and_then(|attempt| attempt.parse::<u32>().ok());
+        if execution.stages.get(stage_id).zip(attempt).is_some_and(|(stage, attempt)| attempt < stage.attempt
+            || attempt == stage.attempt && matches!(stage.state,
+                State::Succeeded | State::Failed | State::Joined | State::Cancelled | State::Compensated))
+        {
+            return Ok(AuthorityRequest::Ended);
+        }
         let stage = execution.stages.get(stage_id).filter(|stage| stage.state == State::AwaitingAuthority
             && stage.authority_request_message_ref.as_deref() == Some(message_id)).cloned();
         let Some(stage) = stage.filter(|_| matches!(execution.status, Status::Running | Status::AwaitingAuthority)) else {
-            return Ok(None);
+            return Ok(AuthorityRequest::NotNow);
         };
         let source = execution.stages.values()
             .find(|source| source.output_ref.as_ref().is_some_and(|output| stage.input_refs.contains(output))).cloned();
@@ -1511,7 +1538,7 @@ impl ModelLaneStore {
                 self.message_of_waiting_run(work_id).await?,
             ))
         }).await?;
-        Ok(Some(WaitingStage { stage, source, asked, input, work, execution }))
+        Ok(AuthorityRequest::Waits(Box::new(WaitingStage { stage, source, asked, input, work, execution })))
     }
 
     /// `None` when there is no such message, or when it differs from its receipt.
@@ -15748,6 +15775,16 @@ pub(crate) struct WaitingStages {
     pub(crate) waiting: Vec<WaitingStage>,
     pub(crate) unreadable: Vec<UnreadableRequest>,
     pub(crate) next: Option<i64>,
+}
+
+/// What a stored authority request is now.
+#[cfg(feature = "runtime-full")]
+enum AuthorityRequest {
+    Waits(Box<WaitingStage>),
+    /// Its attempt has ended, so it never waits again.
+    Ended,
+    /// It does not wait, but it is not known to have ended.
+    NotNow,
 }
 
 /// A stage that waits, with the stage whose output it asks about. A message that cannot be read is `None`.

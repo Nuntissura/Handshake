@@ -4257,6 +4257,18 @@ mod stage_launch {
         })).await);
         assert_eq!(completed.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
         assert_eq!(waiting_for(&launch, &launch.router, owner, "").await, nothing, "it does not wait any more");
+        // The app asks again and again, and the records of who was let in are never removed. The heartbeat of the stage
+        // stores such records too, but for an update.
+        {
+            let inspector = owner.storage.test_inspector();
+            let records = inspector.table_selector("authorization_audit_events").await.expect("select the records");
+            let reads = || inspector.row_count(&records, RowFilter::FieldEquals {
+                field: records.field("action").expect("cataloged field"), value: ScalarValue::from("read"),
+            });
+            let before = reads().await.expect("count the records");
+            assert_eq!(waiting_for(&launch, &launch.router, owner, "").await, nothing);
+            assert_eq!(reads().await.expect("count the records"), before + 1, "only the record of the route itself");
+        }
         drop(elsewhere); drop(colleague);
         launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
         launch.finish().await;
