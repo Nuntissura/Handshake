@@ -48182,5 +48182,23 @@
     "69b_v4": "only that comment, in the words of the reviewer; the host lead compares the difference, no further review",
     "open_condition": "kernel/trace_projection.rs recomputes event hashes in the old form and is also reachable by GET over api/kernel.rs 195 with a run and session chosen by the caller. If its read right shows routing receipts, a trace with a control character ends in an error, not in false data. Not checked; joins the open condition on canonical_json.rs.",
     "diagnosis": "the two routing tests of 84 join after routing-cancel, 48 cases, no extra program"
+  },
+  "host_lead_20261223_probe_10b_release": {
+    "recorded_at_utc": "2026-12-23T04:06:20.817563+00:00",
+    "refines": [
+      "host_lead_20261223_probe_10_first_reading",
+      "host_lead_20261223_probes_9_10_release"
+    ],
+    "decision": "RELEASED, one compile and one run, after probe 9, once the reader has found the difference to main-10.rs sound and slots c and d are free",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-10b.rs",
+    "sha256": "569f1bfa71fd4d8a589577101346938babeaa75cf3e004390c81fc41ae6dba08",
+    "author": "af7b957f013b5deab",
+    "reader": "a668e1b86ce6575e9",
+    "run_by": "a668e1b86ce6575e9",
+    "difference_read_by_host_lead": "one expected value and two header lines, nothing else",
+    "command": "python -B r52/engine-probe/probe.py run <source> <sha256> <scratchpad>/engine-probe/out-10, with full paths",
+    "expected_last_line": "SAME 261 DIFFERENT 0",
+    "rule": "No retry. A DIFFERENT line is a result and goes to the host lead and the author.",
+    "replaces": "main-10.rs, never run"
   }
 }
