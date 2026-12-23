@@ -64230,5 +64230,47 @@
       "an index, if probe 21d shows that the search of the clean-up is slow"
     ],
     "tree_for_the_table_of_reads": "c8eb38983f1f24a274063ba2c3a9c77a6fb86b23, by a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_probe_22_result": {
+    "recorded_at_utc": "2026-12-23T13:46:39.482969+00:00",
+    "by": "a668e1b86ce6575e9",
+    "result": "SAME 95, DIFFERENT 4, PROVES NOTHING 1, parts without a result 0; 229 s; not as expected",
+    "log_sha256": "10833a83578c02d3bc30310e4752d9372a1b2e1774b9445e48277f187c444bf1",
+    "receipt_sha256": "ad2255816b625771e62a4088437aa64a8b47a5d4173aef4049183f47591ca883",
+    "all_five_lines_in": "part W, the owner deletes a workspace after a search: two of three deletions were refused at the commit with a write conflict that can be retried, once in the present form A without a hit and once in form D; A with two hits was deleted",
+    "not_caused_by_form_D": "the present form A shows it too",
+    "seconds_of_a_first_search": {
+      "10 hits": {
+        "A": 17.7,
+        "B": 6.5,
+        "C": 1.2,
+        "D": 1.2
+      },
+      "20 hits": {
+        "A": 59.3,
+        "D": 2.1
+      },
+      "50 hits": {
+        "C": 5.0,
+        "D": 4.8
+      }
+    },
+    "same_search_again_50_hits": {
+      "C": 9.4,
+      "D": 0.6
+    },
+    "open": "ac958711ea80ac78b reads what the deletion conflicts with and whether the product repeats it; no second run without a diagnosis and a release"
+  },
+  "host_lead_20261223_watcher_schema_rights_condition": {
+    "recorded_at_utc": "2026-12-23T13:46:39.482969+00:00",
+    "by": "af19d44964f4edc04, by reading",
+    "101_b_v2_and_e_schema": "ACCEPT WITH ONE CONDITION; no pins before it is met",
+    "condition": "fn::wp012_palmistry_watcher_receipt calls type::uuid on a field that the import and retirement rows do not have; the engine then gives an error and no report could be imported. First line of the function: IF $row.event_type != 'PALMISTRY_WATCHER_ADOPTED' { RETURN false; }; plus the upgrade list and its counts, and one read of the stored retirement row as the other login in the present test",
+    "exposes": "nothing",
+    "by_author": "abdb3223ddf00424f, small patch 101-e2",
+    "259b": "ACCEPT; with ac958711ea80ac78b both sides accepted, and the ACCEPT of 258-v2-c1 and 259-v3 holds again, only together with 259b",
+    "101_g": "ACCEPT; with a7712e22ec5e7484e both sides accepted",
+    "for_the_rust_part_of_e": "compare process_uuid and parent_creation_time_100ns of the signed report with the custodian",
+    "probe_25": "its file must be made again after 101-e2; 9e36021a is not to be run"
   }
 }
