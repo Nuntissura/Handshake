@@ -57611,5 +57611,17 @@
     ],
     "order": "199-v2, 211, 211b",
     "addition_to_host_lead_20261223_old_row_61": "new stop at test file line 2450: the test damages an outbox row as a signed-in user and the database rightly refuses; the likely repair is to damage it as the store owner; it belongs to that row and is decided with it"
+  },
+  "host_lead_20261223_early_run_cases_first_group": {
+    "recorded_at_utc": "2026-12-23T08:42:29.597931+00:00",
+    "by": "aae5c5a0251ecda21, source reading only, tree 445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+    "will_stop_because_of_the_test": [
+      "1 promotion-fixture, seven cases depend on it",
+      "20 nav-http, three causes, 21 depends on it",
+      "22 diagnostics-http"
+    ],
+    "decision": "215, tests only, author a672583dc5aa3fd19, reviewers aae5c5a0251ecda21 and a7712e22ec5e7484e; the same five patterns are searched in all test files of the path lists; no assertion changes",
+    "division": "cases 1-30 aae5c5a0251ecda21, 31-59 abdb3223ddf00424f",
+    "consequence": "the early run is not released before both parts are read and the stops are repaired"
   }
 }
