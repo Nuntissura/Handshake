@@ -55824,5 +55824,72 @@
     "ordered": "185-v2: Gemini answers by the field names of its public source, an empty Claude result is a failure, the shared runtime wrapper forwards the method",
     "exception_to_name": "a program of kind Other with an unknown JSON form fails, before it succeeded with its raw log; storing the log would break AC-9",
     "fixed_by_reading": "no log text reaches the stored failure reason"
+  },
+  "host_lead_20261223_design_181b": {
+    "recorded_at_utc": "2026-12-23T07:58:03.966092+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "181": "withdrawn: it would change the stored default model, cancel requests of others, and fail after a drop-back",
+    "fact": "every micro task call names its own model, so a swap needs no stored selection; ollama.rs before 34fb6f34 stored nothing either",
+    "decision": "181b: a swap of the micro task executor checks that the target is loaded and selectable, stores nothing and cancels nothing; unknown memory need is refused",
+    "exception_text_corrected": "not only the swap, the whole default run of a micro task is broken, because its chain names models the app cannot run; reachable through POST /jobs",
+    "waits_for_operator": "the default chain: selected model, once more, then stop; the spec v02.230 02-system-architecture.md 12938-12946 names three fixed Qwen models"
+  },
+  "host_lead_20261223_code_spans_line_ends": {
+    "recorded_at_utc": "2026-12-23T07:58:03.966092+00:00",
+    "by": "a3a61f433a76b1283, confirmed by the host lead by reading, not run",
+    "file": "src/backend/handshake_core/src/knowledge_ingestion/engine.rs 1682-1727, 1729",
+    "fact": "line offsets count one byte per line end, str::lines drops two in files with Windows line ends, so findings of the secret scan are laid on wrong places and a secret of medium severity can be stored readable",
+    "older": "the same at 98efa4d0 and before 34fb6f34",
+    "judgement": "open condition of the whole WP, outside the paths of MT-172",
+    "owner": "UNASSIGNED"
+  },
+  "host_lead_20261223_patches_168c_168b_v2_81a_v5": {
+    "recorded_at_utc": "2026-12-23T07:58:03.966092+00:00",
+    "168c": {
+      "sha256": "7ab79d0647f340e6ff0683401c9b39d4e7b77564d28e6d2d240f878b07e9ba9e",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a37e1919321a7c901"
+      ]
+    },
+    "168b-v2": {
+      "sha256": "f385077832e5df448fda8f89b3aaf92ca84d91e57816c411b618e6d90080aa16",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a37e1919321a7c901"
+      ]
+    },
+    "81a-v5": {
+      "sha256": "4474efdd9f45af96e853cf8c2b707ff5b820eb8ac4f2344a7fcaef3b5bf8a828",
+      "a7712e22ec5e7484e": "GO",
+      "open": "a37e1919321a7c901"
+    },
+    "mounts-5": {
+      "sha256_prefix": "43b278c2",
+      "replaces": "own programs for three test files, to save room",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "a6b0cac3c7533c6be"
+      ]
+    }
+  },
+  "host_lead_20261223_lost_database_rules_v2": {
+    "recorded_at_utc": "2026-12-23T07:58:03.966092+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-rules-v2.tsv",
+    "sha256": "d1e086e97b6127734d9df23b6a2af3ca8a2d49123332a2c5c64267526d40006b",
+    "counts": {
+      "NO_LOSS": 256,
+      "OLDER": 91,
+      "LIMIT": 5,
+      "OPEN_FOR_MT-173": 2,
+      "UNDECIDED": 0
+    },
+    "second_reading": "af19d44964f4edc04"
+  },
+  "host_lead_20261223_patch_193_ordered": {
+    "recorded_at_utc": "2026-12-23T07:58:03.966092+00:00",
+    "author": "a3a61f433a76b1283",
+    "content": "queue writers store their scope; recovery still finishes only sessions of the same login, but counts and names what it leaves",
+    "waits_for_operator": "finishing sessions of an earlier login"
   }
 }
