@@ -67855,5 +67855,19 @@
       "head published on feat/WP-KERNEL-012"
     ],
     "run_by": "a668e1b86ce6575e9, once, before the production build"
+  },
+  "host_lead_20261223_early_look_release": {
+    "recorded_at_utc": "2026-12-23T19:23:42.256453+00:00",
+    "released": true,
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "script": "r51/proposed/next-plan/draft-16/early-look.py",
+    "script_sha256": "72446bacb09daa15115f7762646fb99e370678e011c75e3da2e3223c9fab8c4f",
+    "purpose": "early look at the ten tests of steps 1 to 9, no proof; the formal steps stay",
+    "conditions": [
+      "val-a/logs/build.json is BUILT",
+      "the production build compiles, and enough of it is left",
+      "the trial copy is not started or open"
+    ],
+    "run_by": "a668e1b86ce6575e9, once"
   }
 }
