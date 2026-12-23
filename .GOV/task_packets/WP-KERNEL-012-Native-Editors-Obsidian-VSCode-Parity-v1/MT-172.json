@@ -55527,5 +55527,22 @@
       "after an index race on the event the winner is not read again, a repeated push gives the stored update"
     ],
     "to_be_measured": "a stored record that is not JSON answers 503 without its kind, by reading"
+  },
+  "host_lead_20261223_decision_186": {
+    "recorded_at_utc": "2026-12-23T07:50:55.541724+00:00",
+    "question": "how the server can compare the content hash of a consent for one run",
+    "facts_by": "a672583dc5aa3fd19, source reading only",
+    "facts": [
+      "the content hashed for one lane contains ids made by the server at the launch, so no caller can know it before",
+      "there is no preview route",
+      "no shipped client calls grant-launch"
+    ],
+    "decision": "the hash covers a versioned description of everything the caller sends that changes what goes out, where to or with which rights; the server builds it from the same selections and refuses a difference before anything is stored",
+    "not_taken": "a preview route with stored random ids",
+    "consequence": "the wire contract of this route changes, to be named to the final validator",
+    "rests": [
+      "redaction_summary stays a text of the caller",
+      "the screen a person would see is unproven"
+    ]
   }
 }
