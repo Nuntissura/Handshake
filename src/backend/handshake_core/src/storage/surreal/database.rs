@@ -2951,14 +2951,16 @@ impl Database for SurrealDatabase {
     async fn update_kernel_session_run_state(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
     ) -> StorageResult<KernelSessionLease> {
-        super::kernel_queue_store::update_state(&self.storage, session_run_id, state).await
+        super::kernel_queue_store::update_state(&self.storage, session_run_id, claim, state).await
     }
 
     async fn update_kernel_session_run_state_and_record_event(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
         causation_id: Option<String>,
         correlation_id: String,
@@ -2966,6 +2968,7 @@ impl Database for SurrealDatabase {
         super::kernel_queue_store::update_state_and_record_event(
             &self.storage,
             session_run_id,
+            claim,
             state,
             causation_id,
             correlation_id,

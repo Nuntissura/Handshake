@@ -563,6 +563,76 @@ async fn startup_runner_fails_closed_without_checkpoint_and_ignores_one_field_mi
     harness.close().await;
 }
 
+/// The program ended after it opened the thread of an operator request and before it stored the message. The next
+/// start puts the message into that thread. An empty thread of another session stays as it is.
+#[tokio::test]
+async fn startup_runner_uses_the_empty_thread_of_an_interrupted_operator_request_again() {
+    use handshake_core::role_mailbox_v1::{
+        ClaimMode, ExecutorKind, LinkedRecordKind, MessageType, ResponseAuthorityScope, RoleMailboxRepository,
+        RoleMailboxThread, TakeoverPolicy,
+    };
+
+    #[derive(SurrealValue)]
+    struct NoBindings {}
+
+    let harness = ProcessLedgerSurrealHarness::open().await;
+    let storage = harness.storage();
+    let scope = harness.resource_scope().clone();
+    let session = Uuid::now_v7();
+    seed_queue(&storage, &scope, session, "RUNNING").await;
+    let mailbox = RoleMailboxRepository::new(storage.clone());
+    let mut threads = Vec::new();
+    for linked in [session, Uuid::now_v7()] {
+        threads.push(
+            mailbox
+                .create_thread(RoleMailboxThread::open(
+                    format!("Restart recovery decision for {linked}"),
+                    LinkedRecordKind::Freeform,
+                    Some(linked.to_string()),
+                    vec![ExecutorKind::Operator],
+                    ClaimMode::Open,
+                    TakeoverPolicy::Never,
+                    ResponseAuthorityScope::OperatorOnly,
+                ))
+                .await
+                .expect("the thread of an interrupted request")
+                .thread_id,
+        );
+    }
+
+    let runner = harness.restart_runner().await;
+    let report = runner.run().await.expect("the next start");
+    assert_eq!(report.operator_decision_requests.len(), 1);
+    runner.run().await.expect("one more start");
+
+    let messages = mailbox
+        .list_thread_messages(threads[0])
+        .await
+        .expect("the messages of the thread that was left");
+    assert_eq!(messages.len(), 1, "one request, in the thread that was left");
+    assert_eq!(messages[0].message_type, MessageType::DecisionRequest);
+    assert!(mailbox
+        .list_thread_messages(threads[1])
+        .await
+        .expect("the thread of the other session")
+        .is_empty());
+    let stored = storage
+        .with_data_operation(|database| {
+            Box::pin(async move {
+                database
+                    .query_values::<i64, _>(
+                        "RETURN array::len(SELECT VALUE id FROM role_mailbox_thread);",
+                        NoBindings {},
+                    )
+                    .await
+            })
+        })
+        .await
+        .expect("count the threads");
+    assert_eq!(stored, [2], "no second thread for the session");
+    harness.close().await;
+}
+
 /// Operator-requested repeat-safety proof for decision
 /// WP012-STARTUP-UNCONFIRMED-COMPLETION-20261126: a pass whose COMPLETED write
 /// fails stops startup with the store error after its other effects committed,

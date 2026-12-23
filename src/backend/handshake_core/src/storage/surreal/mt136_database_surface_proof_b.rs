@@ -693,24 +693,24 @@ async fn event_crdt_and_kernel_queue_methods_are_atomic_and_durable() -> Storage
             .await,
         Err(StorageError::Validation(_))
     ));
-    assert!(database
+    let plain_claim = database
         .claim_kernel_session_run(&plain_id, "worker", 30)
-        .await?
-        .is_some());
+        .await?;
+    assert!(plain_claim.is_some());
     assert!(database
         .claim_kernel_session_run(&plain_id, "other-worker", 30)
         .await?
         .is_none());
     assert_eq!(
         database
-            .update_kernel_session_run_state(&plain_id, SessionRunState::Running)
+            .update_kernel_session_run_state(&plain_id, plain_claim.as_ref(), SessionRunState::Running)
             .await?
             .state,
         SessionRunState::Running
     );
     assert!(matches!(
         database
-            .update_kernel_session_run_state(&plain_id, SessionRunState::Queued)
+            .update_kernel_session_run_state(&plain_id, plain_claim.as_ref(), SessionRunState::Queued)
             .await,
         Err(StorageError::Validation(_))
     ));
@@ -738,6 +738,7 @@ async fn event_crdt_and_kernel_queue_methods_are_atomic_and_durable() -> Storage
     let (running, running_event) = database
         .update_kernel_session_run_state_and_record_event(
             &atomic_id,
+            Some(&claimed),
             SessionRunState::Running,
             Some(claimed_event.event_id),
             "mt136-b-state-correlation".to_owned(),

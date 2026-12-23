@@ -62,6 +62,8 @@ struct RecordBinding {
 struct StateBindings {
     record: RecordId,
     expected_state: String,
+    held_by: Option<String>,
+    held_attempt: Option<i64>,
     state: String,
     release_claim: bool,
     reset_available: bool,
@@ -274,9 +276,14 @@ pub(crate) async fn claim_and_record_event(
     Ok(Some((lease, stored_event)))
 }
 
+/// Moves the run on for the holder of `claim`, or, with `None`, for a run that nobody holds. The UPDATE itself
+/// compares the holder and the attempt with that claim, so a worker whose run was taken over is refused. An
+/// expired lease alone does not end the claim: until another worker takes the run over, its holder is the only
+/// one who can say how the work ended.
 pub(crate) async fn update_state(
     storage: &SurrealStorage,
     session_run_id: &str,
+    claim: Option<&KernelSessionLease>,
     state: SessionRunState,
 ) -> StorageResult<KernelSessionLease> {
     let current = get_queue(storage, session_run_id)
@@ -285,7 +292,7 @@ pub(crate) async fn update_state(
     validate_transition(current.state, state)?;
     let row: Option<QueueRow> = storage
         .with_data_operation({
-            let bindings = state_bindings(session_run_id, current.state, state);
+            let bindings = state_bindings(session_run_id, claim, current.state, state)?;
             move |database| {
                 Box::pin(async move {
                     database
@@ -294,7 +301,8 @@ pub(crate) async fn update_state(
                              claimed_by = IF $release_claim { NONE } ELSE { claimed_by }, \
                              lease_expires_at = IF $release_claim { NONE } ELSE { lease_expires_at }, \
                              available_at = IF $reset_available { $now } ELSE { available_at }, updated_at = $now \
-                             WHERE state = $expected_state RETURN AFTER;",
+                             WHERE state = $expected_state AND claimed_by = $held_by \
+                               AND ($held_attempt = NONE OR attempt_count = $held_attempt) RETURN AFTER;",
                             bindings,
                         )
                         .await
@@ -306,13 +314,15 @@ pub(crate) async fn update_state(
     row.map(map_lease)
         .transpose()?
         .ok_or(StorageError::Conflict(
-            "kernel session state changed concurrently",
+            "kernel session state or claim changed concurrently",
         ))
 }
 
+/// As [`update_state`], with the event of the transition in the same transaction.
 pub(crate) async fn update_state_and_record_event(
     storage: &SurrealStorage,
     session_run_id: &str,
+    claim: Option<&KernelSessionLease>,
     state: SessionRunState,
     causation_id: Option<String>,
     correlation_id: String,
@@ -339,7 +349,7 @@ pub(crate) async fn update_state_and_record_event(
     let event_key = candidate_event.idempotency_key.clone();
     let rows: Vec<QueueRow> = storage
         .with_data_operation({
-            let update = state_bindings(session_run_id, current.state, state);
+            let update = state_bindings(session_run_id, claim, current.state, state)?;
             move |database| {
                 Box::pin(async move {
                     database
@@ -349,7 +359,9 @@ pub(crate) async fn update_state_and_record_event(
                                claimed_by = IF $update.release_claim { NONE } ELSE { claimed_by }, \
                                lease_expires_at = IF $update.release_claim { NONE } ELSE { lease_expires_at }, \
                                available_at = IF $update.reset_available { $update.now } ELSE { available_at }, \
-                               updated_at = $update.now WHERE state = $update.expected_state RETURN AFTER; \
+                               updated_at = $update.now WHERE state = $update.expected_state \
+                                 AND claimed_by = $update.held_by \
+                                 AND ($update.held_attempt = NONE OR attempt_count = $update.held_attempt) RETURN AFTER; \
                              IF array::len($updated) = 0 { THROW 'HSK-KERNEL-SESSION-CONCURRENT-STATE'; }; \
                              CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, \
                                kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, \
@@ -378,7 +390,7 @@ pub(crate) async fn update_state_and_record_event(
             .map(map_lease)
             .transpose()?
             .ok_or(StorageError::Conflict(
-                "kernel session state changed concurrently",
+                "kernel session state or claim changed concurrently",
             ))?;
     let stored_event = event_ledger::get_by_idempotency(storage, &event_key)
         .await?
@@ -422,17 +434,25 @@ fn claim_bindings(
 
 fn state_bindings(
     session_run_id: &str,
+    claim: Option<&KernelSessionLease>,
     expected: SessionRunState,
     state: SessionRunState,
-) -> StateBindings {
+) -> StorageResult<StateBindings> {
+    if claim.is_some_and(|claim| claim.session_run_id != session_run_id) {
+        return Err(StorageError::Validation(
+            "the claim belongs to another kernel session run",
+        ));
+    }
     let release_claim = state.is_terminal()
         || matches!(
             state,
             SessionRunState::Queued | SessionRunState::RetryScheduled
         );
-    StateBindings {
+    Ok(StateBindings {
         record: RecordId::new(QUEUE, session_run_id.to_owned()),
         expected_state: expected.as_str().to_owned(),
+        held_by: claim.and_then(|claim| claim.claimed_by.clone()),
+        held_attempt: claim.map(|claim| claim.attempt_count),
         state: state.as_str().to_owned(),
         release_claim,
         reset_available: matches!(
@@ -440,7 +460,7 @@ fn state_bindings(
             SessionRunState::RetryScheduled | SessionRunState::BackpressureDelayed
         ),
         now: Datetime::from(chrono::Utc::now()),
-    }
+    })
 }
 
 async fn get_queue(
@@ -608,7 +628,7 @@ fn map_queue_error(error: super::SurrealStorageError) -> StorageError {
         .to_string()
         .contains("HSK-KERNEL-SESSION-CONCURRENT-STATE")
     {
-        StorageError::Conflict("kernel session state changed concurrently")
+        StorageError::Conflict("kernel session state or claim changed concurrently")
     } else {
         StorageError::from(error)
     }

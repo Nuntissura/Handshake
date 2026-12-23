@@ -2926,14 +2926,18 @@ pub trait Database: Send + Sync {
         causation_id: Option<String>,
         correlation_id: String,
     ) -> StorageResult<Option<(KernelSessionLease, KernelEvent)>>;
+    /// `claim` is the lease that the caller got from its claim or its last update, or `None` for a run that
+    /// nobody holds. A caller whose run was taken over gets a conflict and changes nothing.
     async fn update_kernel_session_run_state(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
     ) -> StorageResult<KernelSessionLease>;
     async fn update_kernel_session_run_state_and_record_event(
         &self,
         session_run_id: &str,
+        claim: Option<&KernelSessionLease>,
         state: SessionRunState,
         causation_id: Option<String>,
         correlation_id: String,

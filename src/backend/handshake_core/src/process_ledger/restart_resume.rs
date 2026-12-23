@@ -26,7 +26,7 @@ use crate::{
     role_mailbox_v1::{
         ClaimMode, DecisionOption, DecisionRequestBody, ExecutorKind, LinkedRecordKind,
         MessageFamily, MessageType, ResponseAuthorityScope, RoleMailboxRepository,
-        RoleMailboxThread, TakeoverPolicy,
+        RoleMailboxThread, RoleMailboxThreadId, TakeoverPolicy, ThreadLifecycleState,
     },
     sandbox::{AdapterId, ProcessHandle, SandboxAdapterRegistry},
     session_checkpoint::{
@@ -1478,8 +1478,39 @@ impl SurrealRestartResumeRunner {
         }
 
         let repo = RoleMailboxRepository::new(self.storage.clone());
+        let title = format!("Restart recovery decision for {}", candidate.session_run_id);
+        #[derive(SurrealValue)]
+        struct EmptyThreadBindings {
+            title: String,
+            linked_record_id: String,
+            open: String,
+        }
+        let bindings = EmptyThreadBindings {
+            title: title.clone(),
+            linked_record_id: candidate.session_id.to_string(),
+            open: ThreadLifecycleState::Open.as_str().to_owned(),
+        };
+        // The thread and its message are stored one after the other. A thread without a message is left from a
+        // request that stopped in between; this request uses it instead of opening a second one.
+        let empty: Option<Uuid> = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_first(
+                            "SELECT VALUE thread_id FROM role_mailbox_thread \
+                             WHERE linked_record_id = $linked_record_id AND title = $title \
+                             AND lifecycle_state = $open \
+                             AND array::len((SELECT VALUE id FROM role_mailbox_message \
+                                WHERE thread_id = $parent.id LIMIT 1)) = 0 LIMIT 1;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
         let thread = RoleMailboxThread::open(
-            format!("Restart recovery decision for {}", candidate.session_run_id),
+            title,
             LinkedRecordKind::Freeform,
             Some(candidate.session_id.to_string()),
             vec![ExecutorKind::Operator],
@@ -1487,7 +1518,10 @@ impl SurrealRestartResumeRunner {
             TakeoverPolicy::Never,
             ResponseAuthorityScope::OperatorOnly,
         );
-        let thread = repo.create_thread(thread).await?;
+        let thread_id = match empty {
+            Some(thread_id) => RoleMailboxThreadId(thread_id),
+            None => repo.create_thread(thread).await?.thread_id,
+        };
 
         let family = MessageFamily::DecisionRequest(DecisionRequestBody {
             question: match hold {
@@ -1559,7 +1593,7 @@ impl SurrealRestartResumeRunner {
         }
 
         repo.append_message(
-            thread.thread_id,
+            thread_id,
             MessageType::DecisionRequest,
             RoleId::Orchestrator,
             vec![RoleId::Operator],

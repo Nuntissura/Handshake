@@ -51,9 +51,10 @@
 //!     retry/backpressure/deadletter claim behaviour is restored in full.
 
 use handshake_core::kernel::{
-    KernelActor, KernelEventType, KernelTaskRun, NewKernelEvent, SessionRun, SessionRunState,
+    KernelActor, KernelEventType, KernelSessionLease, KernelTaskRun, NewKernelEvent, SessionRun, SessionRunState,
 };
 use handshake_core::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
+use handshake_core::storage::{Database, StorageError, StorageResult};
 use serde_json::json;
 use std::time::Duration;
 use uuid::Uuid;
@@ -107,14 +108,14 @@ async fn durable_claim_and_lease() {
     assert_eq!(reclaimed.attempt_count, 2);
 
     let running = db
-        .update_kernel_session_run_state(&session.session_run_id, SessionRunState::Running)
+        .update_kernel_session_run_state(&session.session_run_id, Some(&reclaimed), SessionRunState::Running)
         .await
         .expect("transition claimed session to running");
     assert_eq!(running.state, SessionRunState::Running);
     assert_eq!(running.claimed_by.as_deref(), Some("worker-b"));
 
     let completed = db
-        .update_kernel_session_run_state(&session.session_run_id, SessionRunState::Completed)
+        .update_kernel_session_run_state(&session.session_run_id, Some(&running), SessionRunState::Completed)
         .await
         .expect("transition running session to completed");
     assert_eq!(completed.state, SessionRunState::Completed);
@@ -122,7 +123,7 @@ async fn durable_claim_and_lease() {
     assert!(completed.lease_expires_at.is_none());
 
     let invalid = db
-        .update_kernel_session_run_state(&session.session_run_id, SessionRunState::Running)
+        .update_kernel_session_run_state(&session.session_run_id, Some(&completed), SessionRunState::Running)
         .await
         .expect_err("completed sessions must not move back to running");
     assert!(
@@ -134,6 +135,116 @@ async fn durable_claim_and_lease() {
     // MT-150: close through the harness's explicit async teardown (the pattern every sibling
     // suite uses) instead of the Drop path, which shuts the store down from a blocking thread
     // while the current-thread test runtime is parked and cannot drain the engine lease.
+    drop(db);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded test store");
+}
+
+/// One state change, with or without its event.
+async fn change_state(
+    db: &dyn Database,
+    with_event: bool,
+    session_run_id: &str,
+    claim: Option<&KernelSessionLease>,
+    state: SessionRunState,
+) -> StorageResult<KernelSessionLease> {
+    if with_event {
+        db.update_kernel_session_run_state_and_record_event(
+            session_run_id,
+            claim,
+            state,
+            None,
+            format!("corr-{session_run_id}"),
+        )
+        .await
+        .map(|(lease, _)| lease)
+    } else {
+        db.update_kernel_session_run_state(session_run_id, claim, state)
+            .await
+    }
+}
+
+/// A worker whose expired lease was taken over can neither start nor end the run, also when the same worker name
+/// took it over, and neither can a caller without a claim. The new holder goes on. A worker whose expired lease
+/// nobody took over may still finish. Each with and without the event of the change.
+#[tokio::test]
+async fn only_the_holder_of_the_current_claim_starts_and_ends_a_run() {
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
+    let task = KernelTaskRun::new("claim-holder-test", json!({"intent": "hold once"}));
+
+    let mut first_claims = Vec::new();
+    for with_event in [false, true] {
+        for next_worker in [Some("worker-b"), Some("worker-a"), None] {
+            let session = SessionRun::queued(&task.kernel_task_run_id, "dummy-echo-holder");
+            db.enqueue_kernel_session_run(session.clone())
+                .await
+                .expect("enqueue");
+            let claim = db
+                .claim_kernel_session_run(&session.session_run_id, "worker-a", 1)
+                .await
+                .expect("first claim")
+                .expect("the queued run is claimable");
+            first_claims.push((with_event, next_worker, claim));
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+
+    for (with_event, next_worker, old) in first_claims {
+        let id = old.session_run_id.clone();
+        let case = format!("event {with_event}, next {next_worker:?}");
+        let change = |claim: Option<KernelSessionLease>, state| {
+            let (db, id) = (db.clone(), id.clone());
+            async move { change_state(db.as_ref(), with_event, &id, claim.as_ref(), state).await }
+        };
+        let holder = match next_worker {
+            Some(worker) => db
+                .claim_kernel_session_run(&id, worker, 30)
+                .await
+                .expect("take the run over")
+                .expect("the lease has expired"),
+            None => old.clone(),
+        };
+        let taken_over = next_worker.is_some();
+        let mut held = holder;
+        for state in [SessionRunState::Running, SessionRunState::Completed] {
+            let mut strangers = vec![None];
+            if taken_over {
+                strangers.push(Some(old.clone()));
+            }
+            for stranger in strangers {
+                let refused = change(stranger, state)
+                    .await
+                    .expect_err("only the holder changes the run");
+                assert!(
+                    matches!(refused, StorageError::Conflict(_)),
+                    "{case}, {state:?}: {refused}"
+                );
+            }
+            held = change(Some(held), state)
+                .await
+                .unwrap_or_else(|error| panic!("{case}, {state:?}: {error}"));
+            assert_eq!(held.state, state, "{case}");
+        }
+        assert_eq!(held.attempt_count, if taken_over { 2 } else { 1 }, "{case}");
+
+        let events: Vec<_> = db
+            .list_kernel_events_for_session(&id)
+            .await
+            .expect("list the events of the run")
+            .into_iter()
+            .map(|event| event.event_type)
+            .collect();
+        let expected = if with_event {
+            vec![KernelEventType::SessionStarted, KernelEventType::SessionCompleted]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(events, expected, "{case}: a refused change leaves no event");
+    }
+
     drop(db);
     backend
         .close_and_remove()
@@ -355,18 +466,20 @@ async fn durable_claim_matches_retry_backpressure_and_deadletter_state_table() {
     db.enqueue_kernel_session_run(retry_session.clone())
         .await
         .expect("enqueue retry session");
-    db.claim_kernel_session_run(&retry_session.session_run_id, "worker-a", 30)
+    let retry_claim = db
+        .claim_kernel_session_run(&retry_session.session_run_id, "worker-a", 30)
         .await
         .expect("claim retry session")
         .expect("retry session claim");
-    db.update_kernel_session_run_state(&retry_session.session_run_id, SessionRunState::Running)
+    db.update_kernel_session_run_state(&retry_session.session_run_id, Some(&retry_claim), SessionRunState::Running)
         .await
         .expect("retry session running");
-    db.update_kernel_session_run_state(&retry_session.session_run_id, SessionRunState::Failed)
+    db.update_kernel_session_run_state(&retry_session.session_run_id, Some(&retry_claim), SessionRunState::Failed)
         .await
         .expect("retry session failed");
     db.update_kernel_session_run_state(
         &retry_session.session_run_id,
+        None,
         SessionRunState::RetryScheduled,
     )
     .await
@@ -391,6 +504,7 @@ async fn durable_claim_matches_retry_backpressure_and_deadletter_state_table() {
         .expect("enqueue backpressure session");
     db.update_kernel_session_run_state(
         &backpressure_session.session_run_id,
+        None,
         SessionRunState::BackpressureDelayed,
     )
     .await
@@ -405,6 +519,7 @@ async fn durable_claim_matches_retry_backpressure_and_deadletter_state_table() {
     );
     db.update_kernel_session_run_state(
         &backpressure_session.session_run_id,
+        None,
         SessionRunState::Queued,
     )
     .await
@@ -421,17 +536,18 @@ async fn durable_claim_matches_retry_backpressure_and_deadletter_state_table() {
     db.enqueue_kernel_session_run(dead_session.clone())
         .await
         .expect("enqueue deadletter session");
-    db.claim_kernel_session_run(&dead_session.session_run_id, "worker-d", 30)
+    let dead_claim = db
+        .claim_kernel_session_run(&dead_session.session_run_id, "worker-d", 30)
         .await
         .expect("claim deadletter session")
         .expect("deadletter session claim");
-    db.update_kernel_session_run_state(&dead_session.session_run_id, SessionRunState::Running)
+    db.update_kernel_session_run_state(&dead_session.session_run_id, Some(&dead_claim), SessionRunState::Running)
         .await
         .expect("deadletter session running");
-    db.update_kernel_session_run_state(&dead_session.session_run_id, SessionRunState::Failed)
+    db.update_kernel_session_run_state(&dead_session.session_run_id, Some(&dead_claim), SessionRunState::Failed)
         .await
         .expect("deadletter session failed");
-    db.update_kernel_session_run_state(&dead_session.session_run_id, SessionRunState::DeadLettered)
+    db.update_kernel_session_run_state(&dead_session.session_run_id, None, SessionRunState::DeadLettered)
         .await
         .expect("deadletter terminal state");
     let dead_claim = db
