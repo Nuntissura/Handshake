@@ -64925,5 +64925,15 @@
       "af19d44964f4edc04 (rights)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_101_h1_c1": {
+    "recorded_at_utc": "2026-12-23T14:03:43.884098+00:00",
+    "patch": "r52/patches/101-h1-c1-the-words-of-the-watcher-line.patch d6788d0f3bcb24dcd880a53ce1372fbff4b5d2fe4d4be3fc8e716f95478f4b04",
+    "by": "a37e1919321a7c901",
+    "replayed_by_the_host_lead": "behind 101-e-rust and 101-h1 gives 39dffe8e20e727095c78ae054dd1849a0515a524",
+    "content": "the seven sentences and the code HSK-409-WATCHER-ADOPTION-NOT-SENT",
+    "accepted_addition": "a refused connection ends with its workspace and its state is reset; without it the seventh sentence would be wrong",
+    "review_open": "a7712e22ec5e7484e, difference only",
+    "state": "not compiled, not run"
   }
 }
