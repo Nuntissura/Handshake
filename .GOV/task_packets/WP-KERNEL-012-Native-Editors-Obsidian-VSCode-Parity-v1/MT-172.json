@@ -63357,5 +63357,38 @@
       "the chain check of a confirming run looks at every earlier case, or the limit is named"
     ],
     "open": "no rehearsal yet; simulate.py on the final plan before the first stage"
+  },
+  "host_lead_20261223_core_check_6_result": {
+    "recorded_at_utc": "2026-12-23T13:21:21.510924+00:00",
+    "result": "COMPILE_FAILED",
+    "head": "1f5917f4",
+    "tree": "ddfd4dca2c078bb21c9807a3610d138bad5476b0",
+    "log_sha256": "bc392d40be90267fc1395c6ecb1cce2735efb78ca4880493f9f2618c1b2fd248",
+    "seconds": 1348,
+    "errors": "three E0405, trait SurrealValue not in scope, api/palmistry.rs lines 6293 and 6582 (252-v2) and 6546 (252b); no other",
+    "shows": "the library, the programs and all other test programs passed the check; the two test programs still red in check 5 are clean",
+    "does_not_show": [
+      "types of the unit tests inside the library",
+      "the native file of 250n",
+      "252d"
+    ],
+    "clone": "unchanged, slot released"
+  },
+  "host_lead_20261223_core_check_lib_1_release": {
+    "recorded_at_utc": "2026-12-23T13:21:21.510924+00:00",
+    "release": "one compile-only check on the warm target, after quiet samples",
+    "head": "deacca1b58091b2d032e2d94e8fc2954c1ac52c2",
+    "tree": "7671c3407a912b91bdc971b050182933059308f7",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --profile test --features app-runtime,surreal-test-support,test-utils -j 1",
+    "input_sha256": "0b470fbf9eedd80e8a655ca9a4d9bda29f9c29b79c5c24dbe7c6dd37e171203e",
+    "script_sha256": "3138f1a0af89e64f4782411ede6b1d90e57a3f9ba682c33b28a9ba69443f1893",
+    "purpose": "unit tests inside the library, 252d and 252e-v2; diagnosis, not a proof for release 20 as a whole"
+  },
+  "host_lead_20261223_n6_v3": {
+    "recorded_at_utc": "2026-12-23T13:21:21.510924+00:00",
+    "sha256": "7286d9e850316939d7cb5a53682106203304122de6b6bb8e2945f6941f145c25",
+    "replaces": "n6_v2",
+    "change": "the example report in the prompt recommends changes, so a repeated example is never signed",
+    "state": "both reviewers passed version 2; the difference is still to be confirmed"
   }
 }
