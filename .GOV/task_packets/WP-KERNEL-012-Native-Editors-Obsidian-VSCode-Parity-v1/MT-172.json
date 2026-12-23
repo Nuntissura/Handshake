@@ -46376,5 +46376,34 @@
     "finding": "By reading, the fixture deletes a receipt that is still linked and sets a link to a receipt that does not exist. process_ledger_schema.surql line 18 refuses both: ASSERT record::exists and REFERENCE ON DELETE REJECT. The test would probably fail while preparing its data; not run.",
     "decision": "Patch 73 by aae5c5a0251ecda21, tests only: the test first shows that the database refuses both damages, then uses the damages that can exist (no link, link to another existing receipt, receipt moved to a foreign scope). Every assertion on the HTTP answer stays. The schema is not loosened. Reviewer af19d44964f4edc04.",
     "real_model_test": "The real-model test near line 2028 has the same false link. It is never selected in this round and is listed for the final validator."
+  },
+  "host_lead_20261223_single_run_consent_design_received": {
+    "recorded_at_utc": "2026-12-23T02:54:07.661031+00:00",
+    "refines": "host_lead_20261223_single_run_consent_repair",
+    "author": "a672583dc5aa3fd19",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/single-run-consent-design.md",
+    "sha256": "34611b50342620f0e7657bcb68fcd10d6c85e336e206e893e910fa719d6772b6",
+    "read_at": "07c3c51b75f0f952d267abc4d0ab83456f30588d",
+    "basis": "source reading only; nothing compiled, run or probed",
+    "obstacles": [
+      "A: the database refuses the first lane",
+      "B: write_cloud_run_record refuses the second lane, because its input differs",
+      "C: the nested settlement id stops every second lane and keeps the workspace domain held",
+      "D: differing shared run fields are refused only after the first program has started"
+    ],
+    "central_finding": "The stored consent does not say which lane or model was approved. Changing the database rule alone would admit an unapproved model.",
+    "proposal": "The server writes the approved lanes, providers and models into the existing target_bindings; Rust and the database each demand exactly one match. One definition changes: fn::wp012_cloud_record_identity, cloud_run branch.",
+    "host_view_before_review": "The database-only repair is excluded. The proposal goes to review as the preferred repair; it is not released.",
+    "reviewers": {
+      "af19d44964f4edc04": "consent and database rules",
+      "a6b0cac3c7533c6be": "life cycle, order of operations, clean-up"
+    },
+    "unverified_for_engine_probe": [
+      "equal Rust and database hashes with several bindings",
+      "a third lane reads an already extended run under Create",
+      "attachment sources in the HTTP launch path",
+      "production INFO after applying the function to an existing store"
+    ],
+    "expected_definitions": "23 instead of 22, if the design is approved"
   }
 }
