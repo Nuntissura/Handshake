@@ -39,6 +39,9 @@ pub enum SurrealPalmistryError {
     /// Refused before anything was sent or stored for the operation itself.
     #[error("another admission of this Palmistry watcher is under way or has committed")]
     AnotherWatcherAdmission,
+    /// The secret of this start is too old. The next start makes a new one.
+    #[error("the watcher admission secret of this start has expired")]
+    WatcherAdmissionExpired,
     #[error("native watcher recheck failed: {0}")]
     NativeRecheck(String),
     #[error(transparent)]

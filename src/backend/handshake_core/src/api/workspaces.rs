@@ -4145,15 +4145,52 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// The rows of a crash watcher that `person` registered for the workspace, with the only right it has.
+    async fn mt172_watcher_of(
+        state: &AppState,
+        ws: &str,
+        person: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        state
+            .surreal
+            .test_admin_query_bound(
+                "LET $parent = (SELECT * FROM protected_resources WHERE resource_kind = 'workspace' \
+                   AND external_resource_id = $workspace_id)[0]; \
+                 LET $watcher = type::record('protected_resources', $watcher_id); \
+                 LET $person = type::record('principals', $person_id); \
+                 CREATE type::record('protected_resources', $watcher_id) SET resource_kind = 'palmistry_watcher', \
+                   external_resource_id = $watcher_id, owner_account_id = $parent.owner_account_id, \
+                   created_by_principal_id = $person, access_space_id = $parent.access_space_id, \
+                   parent_resource_id = $parent.id, schema_version = 1, lifecycle_state = 'active', \
+                   policy_version = 1, classification = 'account_private', storage_locator_hash = $locator_hash, \
+                   created_at = time::now(), updated_at = time::now(); \
+                 CREATE type::record('resource_grants', $watcher_id) SET account_id = $parent.owner_account_id, \
+                   principal_id = $person, access_space_id = $parent.access_space_id, resource_id = $watcher, \
+                   actions = ['reconcile'], capability_ids = ['diagnostics.watcher.adopt_existing'], \
+                   delegation_chain = [], status = 'active', grant_version = 1, policy_version = 1, \
+                   created_at = time::now(), updated_at = time::now();"
+                    .to_owned(),
+                json!({
+                    "workspace_id": ws,
+                    "person_id": person,
+                    "watcher_id": Uuid::now_v7().to_string(),
+                    "locator_hash": sha256_hex(ws.as_bytes()),
+                }),
+            )
+            .await?
+            .check()?;
+        Ok(())
+    }
+
     /// MT-172: an artifact that a job stored without any grant does not stop the owner. A grant of anybody on
-    /// it does, and a foreign person is refused.
+    /// it does, and a foreign person is refused. A crash watcher that a colleague registered does not stop the owner.
     #[tokio::test]
     async fn mt172_owner_deletes_a_workspace_with_a_job_artifact(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
         let binding = WorkspaceBindingFixture::new()?;
         let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
+        let (owner, headers) =
             workspace_test_principal(&state, &binding, "mt172-artifact-owner").await?;
         let (other, other_headers) =
             workspace_test_principal(&state, &binding, "mt172-artifact-other").await?;
@@ -4185,6 +4222,17 @@ pub(crate) mod tests {
 
         let ws = create_owned_test_workspace(&state, &headers).await?.id;
         mt172_job_artifact(&state, &ws).await?;
+        let colleague = state
+            .surreal
+            .provision_principal(
+                "mt172-artifact-owner", "mt172-watcher-colleague", "human_account", "mt172-watcher-colleague",
+                "Operator", &["fs.read".to_owned()], "mt172-artifact-owner",
+                Some(&sha256_hex(binding.token.as_bytes())), std::time::Duration::from_secs(3600),
+            )
+            .await?
+            .identity;
+        assert_eq!(colleague.account_id, owner.identity.account_id, "a colleague of the same account");
+        mt172_watcher_of(&state, &ws, &colleague.principal_id).await?;
         let denied = delete_workspace(State(state.clone()), Path(ws.clone()), other_headers)
             .await
             .expect_err("a foreign person cannot delete");

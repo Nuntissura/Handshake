@@ -65,8 +65,48 @@ const PRODUCTION_DECLARATIONS: &[(&str, &str, &[(&str, Inverse)])] = &[
     (MODEL_LANE_SOURCE, include_str!("model_lane_schema.surql"), MODEL_LANE_DECLARATIONS),
     ("cloud_model_lane_state", super::super::cloud_model_lane::SCHEMA_STATE, CLOUD_MODEL_LANE_STATE_DECLARATIONS),
     (CLOUD_MODEL_LANE_SOURCE, include_str!("cloud_model_lane_schema.surql"), CLOUD_MODEL_LANE_DECLARATIONS),
+    (PALMISTRY_NAME, include_str!("palmistry_schema.surql"), PALMISTRY_DECLARATIONS),
     ("workspace_settings", include_str!("workspace_settings_schema.surql"), WORKSPACE_SETTINGS_DECLARATIONS),
 ];
+
+const PALMISTRY_NAME: &str = "palmistry";
+/// MT-172: the registration of a running crash watcher.
+const PALMISTRY_DECLARATIONS: &[(&str, Inverse)] = &[
+    (
+        "DEFINE TABLE OVERWRITE palmistry_watcher_custodian ",
+        Inverse::Fragments(&[(
+            "FOR create WHERE fn::wp012_palmistry_registration_custodian($this) FOR update, delete NONE;",
+            "FOR create, update, delete NONE;",
+        )]),
+    ),
+    ("DEFINE INDEX OVERWRITE palmistry_watcher_adoption_process_unique ON TABLE palmistry_watcher_adoption ", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_registration_signin_scope(", Inverse::Added),
+    ("DEFINE ACCESS OVERWRITE palmistry_watcher_admission ", Inverse::Fragments(PALMISTRY_SIGNIN)),
+    ("DEFINE ACCESS OVERWRITE palmistry_watcher_permit_installer ", Inverse::Fragments(PALMISTRY_SIGNIN)),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_permit_current(",
+        Inverse::Fragments(&[(
+            r#"        OR ($permit.purpose = 'adopt' AND $permit.grant_version != $permit.authority_grant_id.grant_version)
+        OR ($permit.purpose = 'register' AND $permit.grant_version != 1) OR $permit.purpose NOT IN ['adopt', 'register'] { RETURN false; };"#,
+            "        OR $permit.grant_version != $permit.authority_grant_id.grant_version { RETURN false; };",
+        ), (
+            "(IF $permit.purpose = 'register' { fn::wp012_palmistry_registration_scope($permit) } ELSE { fn::wp012_palmistry_watcher_record($permit) });",
+            "fn::wp012_palmistry_watcher_record($permit);",
+        )]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_install(",
+        Inverse::Fragments(&[("$permit.purpose IN ['adopt', 'register']", "$permit.purpose = 'adopt'")]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE palmistry_watcher_operation_permit ",
+        Inverse::Fragments(&[("\n        OR (purpose = 'register' AND fn::wp012_palmistry_registration_scope($this))", "")]),
+    ),
+];
+const PALMISTRY_SIGNIN: &[(&str, &str)] = &[(
+    "(IF $purpose = 'register' { fn::wp012_palmistry_registration_signin_scope(id, $scope, $parent, $grant) } ELSE { fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant) })",
+    "fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant)",
+)];
 
 // DX-172-WS-SETTINGS-AUTHORITY-02 (WP012-P2-AUTH-R2-007): upgraded stores receive the record-user
 // tuple permissions and READONLY tuple/workspace fields of workspace_settings_authority.
@@ -190,23 +230,26 @@ pub(super) fn shared_block_span() -> (usize, usize) {
     (start, end)
 }
 
-pub(super) enum PriorUpgrade {
-    None,
+pub(super) enum PriorUpgrade<'a> {
+    /// The statements that the same upgrade has sent before.
+    Sent(&'a str),
     ModelLane,
     MemberEnrollmentAndModelLane,
+    /// As `MemberEnrollmentAndModelLane`, after the pre-Argus list, which has the crash watcher module too.
+    PreArgus,
 }
 
-pub(super) fn upgrade_statements(production: bool) -> String {
-    upgrade_statements_after(production, PriorUpgrade::None)
+pub(super) fn upgrade_statements(production: bool, sent: &str) -> String {
+    upgrade_statements_after(production, PriorUpgrade::Sent(sent))
 }
 
-pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade) -> String {
+pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade<'_>) -> String {
     let shared_headers: Vec<_> = SHARED_DECLARATIONS
         .iter()
         .filter_map(|(header, _)| match prior {
-            PriorUpgrade::None => Some(*header),
+            PriorUpgrade::Sent(_) => Some(*header),
             PriorUpgrade::ModelLane if *header != MODEL_LANE_RECEIPT_HEADER && *header != KERNEL_LEDGER_TABLE_HEADER => Some(*header),
-            PriorUpgrade::MemberEnrollmentAndModelLane if MEMBER_PRIOR_SHARED_HEADERS.contains(header) => Some(*header),
+            PriorUpgrade::MemberEnrollmentAndModelLane | PriorUpgrade::PreArgus if MEMBER_PRIOR_SHARED_HEADERS.contains(header) => Some(*header),
             _ => None,
         })
         .collect();
@@ -220,8 +263,13 @@ pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade) ->
 
     // DX-172-FN-ISOLATED-VARS-01: the pre-routing cohort already replays revision 166's current
     // shared declarations; skip those statements instead of emitting them twice.
-    let prior_shared = if matches!(prior, PriorUpgrade::ModelLane) {
-        super::revision166::upgrade_statements(production)
+    let prior_shared = match prior {
+        PriorUpgrade::ModelLane => super::revision166::upgrade_statements(production),
+        PriorUpgrade::Sent(sent) => sent.to_owned(),
+        _ => String::new(),
+    };
+    let prior_palmistry = if matches!(prior, PriorUpgrade::PreArgus) {
+        super::pre_argus_current_upgrade_statements(production)
     } else {
         String::new()
     };
@@ -236,18 +284,20 @@ pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade) ->
     }
     if production {
         // Older cohorts replay revision 166's current cloud declarations and model registry.
-        let prior_cloud = if matches!(prior, PriorUpgrade::None) {
+        let prior_cloud = if matches!(prior, PriorUpgrade::Sent(_)) {
             String::new()
         } else {
             super::revision166::cloud_upgrade_statements(production)
         };
         for &(name, source, declarations) in PRODUCTION_DECLARATIONS {
-            if (name == MODEL_LANE_SOURCE || name == MODEL_REGISTRY_SOURCE) && !matches!(prior, PriorUpgrade::None) {
+            if (name == MODEL_LANE_SOURCE || name == MODEL_REGISTRY_SOURCE) && !matches!(prior, PriorUpgrade::Sent(_)) {
                 continue;
             }
             for (start, end) in declaration_spans(source, declarations) {
                 let statement = &source[start..end];
-                if name == CLOUD_MODEL_LANE_SOURCE && prior_cloud.contains(statement) {
+                if (name == CLOUD_MODEL_LANE_SOURCE && prior_cloud.contains(statement))
+                    || (name == PALMISTRY_NAME && prior_palmistry.contains(statement))
+                {
                     continue;
                 }
                 if statement.starts_with(KNOWLEDGE_ENTITY_IDENTITY_INDEX) {
@@ -372,7 +422,7 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     (
         "DEFINE TABLE OVERWRITE resource_grants ",
         Inverse::Fragments(&[(
-            " OR fn::mt172_diagnostics_grant_create($this)",
+            " OR fn::mt172_diagnostics_grant_create($this) OR fn::wp012_palmistry_registration_grant($this)",
             "",
         )]),
     ),
@@ -396,7 +446,33 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start(",
-        Inverse::Fragments(&[("'palmistry_watcher'", "'palmistry-watcher'")]),
+        Inverse::Fragments(&[("'palmistry_watcher'", "'palmistry-watcher'"), (r#"SELECT * FROM palmistry_watcher_custodian"#, r#"SELECT VALUE id FROM palmistry_watcher_custodian"#), (r#"AND (IF $write { fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start') } ELSE { fn::wp012_palmistry_watcher_custodian($custodians[0]) });"#, r#"AND (!$write OR (fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start')));"#)]),
+    ),
+    // MT-172: only the login that registered a watcher reads and writes it, and the registration has its own narrow rules.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_custodian(",
+        Inverse::Fragments(&[(r#" OR $row.authenticated_session_id != <string>record::id($auth.id)"#, "")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_read_custodian(",
+        Inverse::Fragments(&[(r#" OR $row.authenticated_session_id != <string>record::id($auth.id)"#, "")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_read_verifier(",
+        Inverse::Fragments(&[(r#"
+        OR $row.authenticated_session_id != <string>record::id($auth.id)"#, "")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_verifier(",
+        Inverse::Fragments(&[(r#"SELECT * FROM"#, r#"SELECT VALUE id FROM"#), (r#" AND fn::wp012_palmistry_watcher_custodian($custodians[0])"#, "")]),
+    ),
+    (
+        "DEFINE TABLE OVERWRITE protected_resources ",
+        Inverse::Fragments(&[(r#" OR fn::wp012_palmistry_registration_resource($this)"#, "")]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE storage_locator_hash ON TABLE protected_resources ",
+        Inverse::Fragments(&[(r#" OR fn::wp012_palmistry_registration_resource($this)"#, "")]),
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_row(",
@@ -1069,7 +1145,9 @@ LET $ungranted_artifacts = array::complement($job_artifacts, $granted_artifacts)
 FOR $owned IN $resources {
 "#, r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
 FOR $owned IN $resources {
-"#), (r#"    IF $owned.resource_kind != 'flight_recorder' AND $owned_id NOT IN $ungranted_artifacts {
+"#), (r#"    -- MT-172: a watcher of the workspace has no delete grant and does not stop the delete, whoever registered it.
+    IF $owned.resource_kind != 'flight_recorder' AND $owned_id NOT IN $ungranted_artifacts
+        AND !($owned.resource_kind = 'palmistry_watcher' AND $owned.parent_resource_id = $resource) {
         LET $child_grant_candidates"#, r#"    IF $owned.resource_kind != 'flight_recorder' {
         LET $child_grant_candidates"#), (r#"        IF array::len($child_grants) = 0 { RETURN false; };
     } ELSE IF $owned.resource_kind = 'flight_recorder' {

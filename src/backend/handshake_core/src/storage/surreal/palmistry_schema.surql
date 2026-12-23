@@ -20,7 +20,7 @@ DEFINE INDEX OVERWRITE palmistry_verifier_scope_identity_unique ON TABLE palmist
 DEFINE INDEX OVERWRITE palmistry_verifier_scope_session_active_idx ON TABLE palmistry_durable_verifier FIELDS owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, session_id, retired_at;
 
 DEFINE TABLE OVERWRITE palmistry_watcher_custodian SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_custodian($this) OR fn::wp012_palmistry_watcher_read_custodian($this) FOR create, update, delete NONE;
+    PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_custodian($this) OR fn::wp012_palmistry_watcher_read_custodian($this) FOR create WHERE fn::wp012_palmistry_registration_custodian($this) FOR update, delete NONE;
 DEFINE FIELD OVERWRITE registration_operation_id ON TABLE palmistry_watcher_custodian TYPE uuid;
 DEFINE FIELD OVERWRITE process_uuid ON TABLE palmistry_watcher_custodian TYPE uuid;
 DEFINE FIELD OVERWRITE diagnostic_session_id ON TABLE palmistry_watcher_custodian TYPE uuid;
@@ -73,6 +73,8 @@ DEFINE FIELD OVERWRITE authority_action ON TABLE palmistry_watcher_adoption TYPE
 DEFINE INDEX OVERWRITE palmistry_watcher_adoption_operation_unique ON TABLE palmistry_watcher_adoption FIELDS operation_id UNIQUE;
 DEFINE FIELD OVERWRITE start_record_id ON TABLE palmistry_watcher_adoption TYPE string;
 
+DEFINE INDEX OVERWRITE palmistry_watcher_adoption_process_unique ON TABLE palmistry_watcher_adoption FIELDS process_uuid UNIQUE;
+
 -- Private access authenticates only; the sealed worker installs and consumes permits separately.
 DEFINE TABLE OVERWRITE palmistry_watcher_admission_config SCHEMAFULL
     PERMISSIONS FOR select WHERE $access IN ['palmistry_watcher_admission', 'palmistry_watcher_permit_installer'] AND fn::mt109_live_session()
@@ -118,11 +120,42 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_signin_scope($session: r
     RETURN array::len($grants) = 1;
 };
 
+DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_registration_signin_scope($session: record<authenticated_sessions>, $scope: object, $parent: record<protected_resources>, $grant: record<resource_grants>) {
+    IF $session.revoked_at != NONE OR $session.expires_at <= time::now()
+        OR $session.account_id.status != 'enabled' OR $session.principal_id.status != 'enabled'
+        OR $session.access_space_id.status != 'active' OR $session.principal_id.account_id != $session.account_id
+        OR $session.access_space_id.account_id != $session.account_id
+        OR $session.account_revocation_epoch != $session.account_id.revocation_epoch
+        OR $session.principal_revocation_epoch != $session.principal_id.revocation_epoch
+        OR $session.space_revocation_epoch != $session.access_space_id.revocation_epoch
+        OR $session.policy_version < $session.account_id.policy_version OR $session.policy_version < $session.principal_id.policy_version
+        OR $session.policy_version < $session.access_space_id.policy_version { RETURN false; };
+    IF $session.principal_id.capability_profile_id != 'Operator'
+        OR !($session.delegated_capabilities CONTAINS 'diagnostics.watcher.adopt_existing')
+        OR !($session.principal_id.delegated_capabilities CONTAINS 'diagnostics.watcher.adopt_existing')
+        OR record::id($session) != $scope.authenticated_session_id
+        OR record::id($session.account_id) != $scope.owner_account_id
+        OR record::id($session.principal_id) != $scope.actor_principal_id
+        OR record::id($session.access_space_id) != $scope.access_space_id { RETURN false; };
+    LET $parents = SELECT VALUE id FROM protected_resources WHERE id = $parent AND resource_kind = 'workspace'
+        AND external_resource_id = $scope.workspace_id AND lifecycle_state = 'active'
+        AND owner_account_id = $session.account_id AND access_space_id = $session.access_space_id LIMIT 2;
+    IF array::len($parents) != 1 OR !($session.delegated_capabilities CONTAINS 'fs.write' OR $session.delegated_capabilities CONTAINS '*')
+        OR !($session.principal_id.delegated_capabilities CONTAINS 'fs.write' OR $session.principal_id.delegated_capabilities CONTAINS '*') { RETURN false; };
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE id = $grant AND resource_id = $parent
+        AND account_id = $session.account_id AND principal_id = $session.principal_id
+        AND access_space_id = $session.access_space_id AND status = 'active' AND revoked_at = NONE
+        AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'create'
+        AND capability_ids CONTAINS 'fs.write' AND delegation_chain = $session.delegation_chain
+        AND policy_version <= $session.policy_version AND policy_version >= $parent.policy_version LIMIT 2;
+    RETURN array::len($grants) = 1;
+};
+
 DEFINE ACCESS OVERWRITE palmistry_watcher_admission ON DATABASE TYPE RECORD
     SIGNIN (SELECT * FROM authenticated_sessions WHERE id = type::record('authenticated_sessions', $scope.authenticated_session_id)
         AND token_hash = $token_hash AND channel_binding_hash = $channel_binding_hash
         AND channel_binding_hash != NONE
-        AND fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant)
+        AND (IF $purpose = 'register' { fn::wp012_palmistry_registration_signin_scope(id, $scope, $parent, $grant) } ELSE { fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant) })
         AND array::len(SELECT VALUE id FROM palmistry_watcher_admission_config WHERE key_version = $key_version
             AND revoked_at = NONE AND not_after > time::now()
             AND admission_verifier = crypto::sha256('handshake-watcher-admission-v1|palmistry_watcher_admission|' + $key_version + '|' + $installer_secret_hex) LIMIT 2) = 1 LIMIT 1)
@@ -131,7 +164,7 @@ DEFINE ACCESS OVERWRITE palmistry_watcher_permit_installer ON DATABASE TYPE RECO
     SIGNIN (SELECT * FROM authenticated_sessions WHERE id = type::record('authenticated_sessions', $scope.authenticated_session_id)
         AND token_hash = $token_hash AND channel_binding_hash = $channel_binding_hash
         AND channel_binding_hash != NONE
-        AND fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant)
+        AND (IF $purpose = 'register' { fn::wp012_palmistry_registration_signin_scope(id, $scope, $parent, $grant) } ELSE { fn::wp012_palmistry_admission_signin_scope(id, $scope, $resource, $parent, $grant) })
         AND array::len(SELECT VALUE id FROM palmistry_watcher_admission_config WHERE key_version = $key_version
             AND revoked_at = NONE AND not_after > time::now()
             AND installer_verifier = crypto::sha256('handshake-watcher-admission-v1|palmistry_watcher_permit_installer|' + $key_version + '|' + $installer_secret_hex) LIMIT 2) = 1 LIMIT 1)
@@ -144,10 +177,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_permit_current($permit: 
         OR $permit.actor_principal_id != <string>record::id($auth.principal_id)
         OR $permit.authenticated_session_id != <string>record::id($auth.id)
         OR $permit.access_space_id != <string>record::id($auth.access_space_id)
-        OR $permit.grant_version != $permit.authority_grant_id.grant_version { RETURN false; };
+        OR ($permit.purpose = 'adopt' AND $permit.grant_version != $permit.authority_grant_id.grant_version)
+        OR ($permit.purpose = 'register' AND $permit.grant_version != 1) OR $permit.purpose NOT IN ['adopt', 'register'] { RETURN false; };
     LET $config = SELECT VALUE id FROM palmistry_watcher_admission_config WHERE key_version = $permit.key_version
         AND revoked_at = NONE AND not_after >= $permit.expires_at AND not_after > time::now() LIMIT 2;
-    RETURN array::len($config) = 1 AND fn::wp012_palmistry_watcher_record($permit);
+    RETURN array::len($config) = 1 AND (IF $permit.purpose = 'register' { fn::wp012_palmistry_registration_scope($permit) } ELSE { fn::wp012_palmistry_watcher_record($permit) });
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_actual_identity($permit: object) {
     RETURN $access = 'palmistry_watcher_admission' AND $token.AC = $access
@@ -157,7 +191,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_actual_identity($permit:
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_install($permit: object) {
     RETURN $access = 'palmistry_watcher_permit_installer' AND $token.AC = $access AND $token.ID = <string>$auth.id
-        AND $permit.state = 'issued' AND $permit.purpose = 'adopt'
+        AND $permit.state = 'issued' AND $permit.purpose IN ['adopt', 'register']
         AND $permit.a_access = 'palmistry_watcher_admission' AND string::trim($permit.a_jti) != ''
         AND $permit.operation_id = type::uuid($permit.manifest.operation_id)
         AND $permit.manifest.purpose = $permit.purpose AND $permit.manifest.schema_version = 1
@@ -173,6 +207,7 @@ DEFINE TABLE OVERWRITE palmistry_watcher_operation_permit SCHEMAFULL
         OR fn::wp012_palmistry_admission_actual_identity($this)
         OR fn::wp012_palmistry_watcher_custodian($this)
         OR fn::wp012_palmistry_watcher_read_custodian($this)
+        OR (purpose = 'register' AND fn::wp012_palmistry_registration_scope($this))
     FOR create WHERE fn::wp012_palmistry_admission_install($this)
     FOR update WHERE fn::wp012_palmistry_admission_actual_identity($this)
     FOR delete NONE;

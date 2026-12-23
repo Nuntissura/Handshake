@@ -487,39 +487,77 @@ struct OriginalRunCreateRetention {
     finished: bool,
 }
 struct WatcherAdmissionCredentials {
-    secret_hex: String,
+    secret_hex: zeroize::Zeroizing<String>,
     key_version: String,
     not_after: chrono::DateTime<chrono::Utc>,
 }
 
-fn load_watcher_admission_credentials_from_environment()
-    -> Result<WatcherAdmissionCredentials, SurrealPalmistryError>
-{
-    let invalid = || SurrealPalmistryError::PermissionDenied;
-    let secret_hex = env::var("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_SECRET_HEX")
-        .map_err(|_| invalid())?;
+/// The key versions that a start of the backend makes for itself begin with this. A configured one may not.
+const WATCHER_ADMISSION_START_PREFIX: &str = "hsk-start-";
+
+/// Each start makes its own secret, which never leaves this process. An installer that sets all three values of the
+/// environment replaces it. One value alone, an empty one or a wrong one is refused: no watcher is admitted then.
+fn watcher_admission_credentials_of_this_start() -> Option<WatcherAdmissionCredentials> {
+    watcher_admission_credentials(
+        env::var_os("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_SECRET_HEX"),
+        env::var_os("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_KEY_VERSION"),
+        env::var_os("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_NOT_AFTER"),
+    )
+}
+
+fn watcher_admission_credentials(
+    secret_hex: Option<std::ffi::OsString>,
+    key_version: Option<std::ffi::OsString>,
+    not_after: Option<std::ffi::OsString>,
+) -> Option<WatcherAdmissionCredentials> {
+    if secret_hex.is_none() && key_version.is_none() && not_after.is_none() {
+        return new_watcher_admission_credentials();
+    }
+    let secret_hex = zeroize::Zeroizing::new(secret_hex?.into_string().ok()?);
     if secret_hex.len() != 64 || !secret_hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(invalid().into());
+        return None;
     }
-    let key_version = env::var("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_KEY_VERSION")
-        .map_err(|_| invalid())?;
-    if key_version.is_empty() || !key_version.bytes().all(|byte|
-        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    let key_version = key_version?.into_string().ok()?;
+    if key_version.is_empty() || key_version.starts_with(WATCHER_ADMISSION_START_PREFIX)
+        || !key_version.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
     {
-        return Err(invalid().into());
+        return None;
     }
-    let not_after = chrono::DateTime::parse_from_rfc3339(
-        &env::var("HANDSHAKE_WATCHER_ADMISSION_INSTALLER_NOT_AFTER")
-            .map_err(|_| invalid())?)
-        .map_err(|_| invalid())?;
-    if not_after.offset().local_minus_utc() != 0 {
-        return Err(invalid().into());
+    let not_after = chrono::DateTime::parse_from_rfc3339(&not_after?.into_string().ok()?).ok()?;
+    if not_after.offset().local_minus_utc() != 0 || not_after <= chrono::Utc::now() {
+        return None;
     }
-    let not_after = not_after.with_timezone(&chrono::Utc);
-    if not_after <= chrono::Utc::now() { return Err(invalid().into()); }
-    Ok(WatcherAdmissionCredentials {
-        secret_hex: secret_hex.to_ascii_lowercase(), key_version, not_after,
+    Some(WatcherAdmissionCredentials {
+        secret_hex: zeroize::Zeroizing::new(secret_hex.to_ascii_lowercase()),
+        key_version,
+        not_after: not_after.with_timezone(&chrono::Utc),
     })
+}
+
+fn new_watcher_admission_credentials() -> Option<WatcherAdmissionCredentials> {
+    let mut secret = zeroize::Zeroizing::new([0_u8; 32]);
+    if let Err(error) = getrandom::getrandom(&mut secret[..]) {
+        tracing::error!(%error, "no secret for the admission of crash watchers: none can be connected until the next start");
+        return None;
+    }
+    Some(WatcherAdmissionCredentials {
+        secret_hex: zeroize::Zeroizing::new(hex::encode(&secret[..])),
+        key_version: format!("{WATCHER_ADMISSION_START_PREFIX}{}", uuid::Uuid::now_v7()),
+        not_after: chrono::Utc::now() + chrono::Duration::days(30),
+    })
+}
+
+fn watcher_admission_budget(
+    credentials: Option<&WatcherAdmissionCredentials>,
+    configured: bool,
+    limit: Duration,
+) -> Result<WatcherAdmissionBudget, SurrealPalmistryError> {
+    let credentials = credentials.filter(|_| configured && !limit.is_zero())
+        .ok_or(SurrealPalmistryError::PermissionDenied)?;
+    if credentials.not_after <= chrono::Utc::now() {
+        return Err(SurrealPalmistryError::WatcherAdmissionExpired);
+    }
+    Ok(WatcherAdmissionBudget { limit, credential_not_after: credentials.not_after })
 }
 
 impl WatcherAdmissionCredentials {
@@ -569,7 +607,34 @@ IF array::len($existing) = 0 {
 COMMIT TRANSACTION;
 "#;
 
+#[derive(surrealdb::types::SurrealValue)]
+struct CurrentWatcherAdmissionKey {
+    key_version: Option<String>,
+}
+
+/// The secret of an earlier start is of no use to anybody any more: the process that had it is gone.
+async fn end_earlier_watcher_admission_secrets(
+    storage: &SurrealStorage,
+    key_version: Option<String>,
+) -> Result<(), SurrealStorageError> {
+    storage.with_admin_operation(move |admin| Box::pin(async move {
+        admin.client.query(
+            "UPDATE palmistry_watcher_admission_config SET revoked_at = time::now() \
+             WHERE string::starts_with(key_version, 'hsk-start-') \
+               AND ($key_version = NONE OR key_version != $key_version) AND revoked_at = NONE;",
+        ).bind(surrealdb::types::SurrealValue::into_value(CurrentWatcherAdmissionKey { key_version })).await?.check()?;
+        Ok(())
+    })).await
+}
+
 async fn initialize_watcher_admission_verifier(storage: &SurrealStorage) {
+    let key_version = storage.inner.watcher_admission_credentials.as_ref()
+        .map(|credentials| credentials.key_version.clone());
+    if let Err(error) = end_earlier_watcher_admission_secrets(storage, key_version).await {
+        tracing::error!(%error, "the watcher secrets of earlier starts could not be ended: no crash watcher is admitted");
+        storage.inner.watcher_admission_configured.store(false, Ordering::Release);
+        return;
+    }
     if let Some(credentials) = &storage.inner.watcher_admission_credentials {
         let configuration = WatcherAdmissionVerifierConfiguration {
             key_version: credentials.key_version.clone(),
@@ -635,6 +700,7 @@ struct WatcherAdmissionSigninScope {
 
 #[derive(surrealdb::types::SurrealValue)]
 struct WatcherAdmissionSigninParams {
+    purpose: String,
     scope: WatcherAdmissionSigninScope,
     resource: surrealdb::types::RecordId,
     parent: surrealdb::types::RecordId,
@@ -663,6 +729,7 @@ fn watcher_admission_signin_params(
     }
     let scope = prepared.authorization().exact_scope();
     Ok(WatcherAdmissionSigninParams {
+        purpose: prepared.manifest().purpose().as_str().to_owned(),
         scope: WatcherAdmissionSigninScope {
             owner_account_id: scope.owner_account_id.as_uuid().to_string(),
             actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
@@ -677,7 +744,7 @@ fn watcher_admission_signin_params(
         channel_binding_hash: original.channel_binding_hash.clone()
             .ok_or_else(watcher_admission_controller_error)?,
         key_version: credentials.key_version.clone(),
-        installer_secret_hex: credentials.secret_hex.clone(),
+        installer_secret_hex: String::clone(&credentials.secret_hex),
     })
 }
 
@@ -3671,17 +3738,11 @@ impl SurrealStorage {
     pub(crate) fn watcher_admission_operation_budget(&self)
         -> Result<WatcherAdmissionBudget, SurrealPalmistryError>
     {
-        let unavailable = || SurrealPalmistryError::PermissionDenied;
-        let credentials = self.inner.watcher_admission_credentials.as_ref()
-            .ok_or_else(unavailable)?;
-        let limit = self.effective_statement_timeout().min(Duration::from_secs(300));
-        if !self.inner.watcher_admission_configured.load(Ordering::Acquire)
-            || limit.is_zero() || credentials.not_after <= chrono::Utc::now() {
-            return Err(unavailable().into());
-        }
-        Ok(WatcherAdmissionBudget {
-            limit, credential_not_after: credentials.not_after,
-        })
+        watcher_admission_budget(
+            self.inner.watcher_admission_credentials.as_deref(),
+            self.inner.watcher_admission_configured.load(Ordering::Acquire),
+            self.effective_statement_timeout().min(Duration::from_secs(300)),
+        )
     }
 
     pub(crate) fn with_record_user_scope<T>(
@@ -3803,7 +3864,7 @@ impl SurrealStorage {
             inner: Arc::new(SurrealStorageInner {
                 work_profile_authority_gate: keyed_lock::KeyedLockRegistry::keyed(),
                 recovery_run_gate: keyed_lock::KeyedLockRegistry::keyed(),
-                watcher_admission_credentials: load_watcher_admission_credentials_from_environment().ok().map(Arc::new),
+                watcher_admission_credentials: watcher_admission_credentials_of_this_start().map(Arc::new),
                 watcher_admissions: StdMutex::new(BTreeMap::new()),
                 watcher_admission_configured: AtomicBool::new(false),
                 run_summary_filled: AtomicBool::new(false),
@@ -6614,6 +6675,76 @@ fn validate_supported_storage_path(path: &Path) -> Result<(), SurrealStorageErro
     }
 
     Ok(())
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod watcher_admission_secret_tests {
+    use super::*;
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+
+    fn from_values(
+        secret: Option<&str>, version: Option<&str>, not_after: Option<&str>,
+    ) -> Option<WatcherAdmissionCredentials> {
+        let value = |text: Option<&str>| text.map(std::ffi::OsString::from);
+        watcher_admission_credentials(value(secret), value(version), value(not_after))
+    }
+
+    async fn valid_versions(storage: &SurrealStorage) -> Vec<String> {
+        let mut answer = storage.test_admin_query(
+            "SELECT VALUE key_version FROM palmistry_watcher_admission_config WHERE revoked_at = NONE;".to_owned(),
+        ).await.expect("read the versions");
+        let mut versions = answer.take::<Vec<String>>(0).expect("the versions");
+        versions.sort();
+        versions
+    }
+
+    /// Red when two starts share a secret, when an incomplete or reserved value from outside is taken, when an ended
+    /// secret looks like a missing right, or when a secret outlives its start.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_every_start_has_its_own_watcher_secret_and_ends_the_earlier_ones() {
+        let first = from_values(None, None, None).expect("a secret");
+        let mut second = from_values(None, None, None).expect("a secret");
+        assert!(first.secret_hex != second.secret_hex && first.key_version != second.key_version);
+        let secret = first.secret_hex.as_str();
+        let later = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+        assert!(from_values(Some(secret), Some("installer-1"), Some(later.as_str())).is_some(), "all three values");
+        for (secret, version, not_after, label) in [
+            (Some(secret), None, None, "the secret alone"),
+            (None, Some("installer-1"), Some(later.as_str()), "no secret"),
+            (Some(""), Some(""), Some(""), "empty values"),
+            (Some(secret), Some(first.key_version.as_str()), Some(later.as_str()), "a version of a start"),
+        ] {
+            assert!(from_values(secret, version, not_after).is_none(), "{label}");
+        }
+        second.not_after = chrono::Utc::now();
+        let limit = Duration::from_secs(1);
+        assert!(matches!(
+            watcher_admission_budget(Some(&second), true, limit), Err(SurrealPalmistryError::WatcherAdmissionExpired),
+        ));
+        assert!(matches!(
+            watcher_admission_budget(Some(&first), false, limit), Err(SurrealPalmistryError::PermissionDenied),
+        ));
+
+        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
+        let storage = isolated.storage().clone();
+        let own = storage.inner.watcher_admission_credentials.as_ref().expect("the secret of this start")
+            .key_version.clone();
+        let verifier = "1".repeat(64);
+        for version in ["hsk-start-earlier", "installer-1"] {
+            storage.test_admin_query(format!(
+                "CREATE palmistry_watcher_admission_config SET key_version = '{version}', \
+                    admission_verifier = '{verifier}', installer_verifier = '{verifier}', \
+                    not_after = time::now() + 1d;",
+            )).await.expect("send the version").check().expect("the version is stored");
+        }
+        initialize_watcher_admission_verifier(&storage).await;
+        assert!(storage.inner.watcher_admission_configured.load(Ordering::Acquire), "the second time as the first");
+        assert_eq!(valid_versions(&storage).await, [own, "installer-1".to_owned()]);
+        end_earlier_watcher_admission_secrets(&storage, None).await.expect("a start without a valid secret");
+        assert_eq!(valid_versions(&storage).await, ["installer-1"]);
+        drop(storage);
+        isolated.cleanup().await.expect("remove the database");
+    }
 }
 
 #[cfg(all(test, windows))]

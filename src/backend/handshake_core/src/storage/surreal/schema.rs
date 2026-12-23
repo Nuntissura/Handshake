@@ -3468,9 +3468,14 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
         for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
     }
     assert_eq!(count, if production { 207 } else { 90 });
-    let external_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources "]);
-    let (&external_start, &external_end) = external_spans.first_key_value().expect("canonical external_resource_id declaration");
-    let external_statement = &SCHEMA[external_start..external_end];
+    // DX-172-GRANT-HOLDER-RESOURCE-READ-01 and MT-172: revision 172 changed these declarations, and the list before a
+    // continuation already sends them. No definition is sent twice.
+    let repeated = canonical_upgrade_spans(SCHEMA, &[
+        "DEFINE TABLE OVERWRITE protected_resources ",
+        "DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources ",
+        "DEFINE FIELD OVERWRITE storage_locator_hash ON TABLE protected_resources ",
+        "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_create(",
+    ]);
     let grant_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE TABLE OVERWRITE resource_grants "]);
     let (&start, &end) = grant_spans.first_key_value().expect("canonical resource_grants declaration");
     let grant = format!("\n{}\n", &SCHEMA[start..end]);
@@ -3488,14 +3493,13 @@ fn pre_argus_current_upgrade_statements(production: bool) -> String {
                 && !after.contains(ledger_statement),
             "Argus continuation must contain one complete canonical ledger declaration",
         );
-        // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the Argus base already emits the current
-        // protected_resources.external_resource_id; continuations must not repeat it.
-        let piece = format!("{before}{after}");
-        let piece = if result.contains(external_statement) {
-            piece.replace(&format!("{external_statement}\n"), "")
-        } else {
-            piece
-        };
+        let mut piece = format!("{before}{after}");
+        for (&start, &end) in &repeated {
+            let statement = &SCHEMA[start..end];
+            if result.contains(statement) {
+                piece = piece.replace(&format!("{statement}\n"), "");
+            }
+        }
         result.push_str(&piece);
     }
     result
@@ -5541,7 +5545,8 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
 // MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
-const FUNCTION_DEFINITION_COUNT: usize = 168;
+// MT-172 round 52: +1 (fn::wp012_search_block_read), +6 for the registration of a running crash watcher.
+const FUNCTION_DEFINITION_COUNT: usize = 175;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 591;
@@ -7881,6 +7886,12 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::mt172_diagnostics_settled",
     "function:fn::mt172_diagnostics_setup",
     "function:fn::mt172_diagnostics_visible",
+    "function:fn::wp012_palmistry_registration_custodian",
+    "function:fn::wp012_palmistry_registration_grant",
+    "function:fn::wp012_palmistry_registration_receipt",
+    "function:fn::wp012_palmistry_registration_resource",
+    "function:fn::wp012_palmistry_registration_scope",
+    "function:fn::wp012_palmistry_reserved_event",
     "index:workspace_diagnostics_approvals:mt172_diagnostics_approval_grant",
     "index:workspace_diagnostics_requests:mt172_diagnostics_request_grant",
     "index:workspace_diagnostics_requests:mt172_diagnostics_request_workspace",
@@ -7971,6 +7982,9 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "event:model_lane_authority:wp012_run_summary_follow",
     // MT-172 round 52: the text of an own chat of another login.
     "function:fn::wp012_earlier_chat_message",
+    // MT-172: the registration of a running crash watcher.
+    "function:fn::wp012_palmistry_registration_signin_scope",
+    "index:palmistry_watcher_adoption:palmistry_watcher_adoption_process_unique",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -9923,7 +9937,8 @@ async fn upgrade_workspace_claim_predecessor(
             schema_delta.push('\n');
         }
     }
-    schema_delta.push_str(&revision171::upgrade_statements(production));
+    let delta = revision171::upgrade_statements(production, &schema_delta);
+    schema_delta.push_str(&delta);
     if production {
         // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
         // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
@@ -10253,7 +10268,7 @@ COMMIT TRANSACTION;
         model_lane_upgrade.as_ref().map(|prepared| prepared.routing_sql_fragment()).unwrap_or_default(),
         revision166::cloud_upgrade_statements(production),
         revision171::upgrade_statements_after(
-            production, revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
+            production, revision171::PriorUpgrade::PreArgus,
         ));
     let SurrealValueData::Object(mut bindings) = SurrealValue::into_value(RoutingSuccessorBindings {
         version: SCHEMA_VERSION.to_owned(), previous_revision: PRE_ARGUS_RECEIPT_REVISION,
@@ -15517,7 +15532,8 @@ mod tests {
         // MT-172 part B0: +23 production declarations (the list of earlier runs: a table, 13 fields, two indexes, six functions
         // and an event).
         // MT-172 round 52: +1 production declaration (fn::wp012_earlier_chat_message).
-        assert_eq!(changed.len(), if production { 438 } else { 179 });
+        // MT-172: +12 shared and +8 production declarations (registration of a running crash watcher).
+        assert_eq!(changed.len(), if production { 458 } else { 191 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
@@ -15670,7 +15686,7 @@ mod tests {
             let model_lane = if production { include_str!("model_lane_schema.surql") } else { "" };
             let cloud = revision166::cloud_upgrade_statements(production);
             let revision172 = revision171::upgrade_statements_after(
-                production, revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
+                production, revision171::PriorUpgrade::PreArgus,
             );
             let fragments = [
                 (argus.as_str(), true),
@@ -15737,7 +15753,8 @@ mod tests {
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
         // MT-172 round 52: +1 function in the revision-172 block (fn::wp012_search_block_read).
-        assert_eq!(marked.len(), 93);
+        // MT-172: +6 functions for the registration of a running crash watcher.
+        assert_eq!(marked.len(), 99);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(

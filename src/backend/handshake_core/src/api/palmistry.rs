@@ -1016,6 +1016,17 @@ async fn adoption_login(
     })?;
     Ok(AdoptionCallerAuthentication::new(token, channel, context))
 }
+fn adoption_budget_error(error: crate::storage::surreal::SurrealPalmistryError) -> PalmistryLaunchError {
+    match error {
+        crate::storage::surreal::SurrealPalmistryError::WatcherAdmissionExpired => PalmistryLaunchError {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "HSK-503-WATCHER-ADMISSION-EXPIRED",
+            detail: "restart Handshake to connect crash watching again".to_owned(),
+        },
+        _ => PalmistryLaunchError::unavailable("native admission configuration unavailable"),
+    }
+}
+
 /// Without an answer of the store nobody knows whether the right exists: a busy lock is not a missing right.
 fn adoption_authority_error(
     error: crate::storage::surreal::resource_authority::ResourceAuthorityError,
@@ -1225,7 +1236,7 @@ async fn prepare_owned_watcher_adoption(
     }
     let authority = capture_adoption_authority(state, &authentication, operation_id, watcher_id).await?;
     let budget = state.receipt_storage.watcher_admission_operation_budget()
-        .map_err(|_| PalmistryLaunchError::unavailable("native admission configuration unavailable"))?;
+        .map_err(adoption_budget_error)?;
     let owner = Arc::new(OwnedWatcherAdoption::begin(
         request, authentication.caller, Arc::clone(&authority), budget,
     ));
@@ -5946,15 +5957,11 @@ mod adoption_lock_tests {
                 capability_ids: vec![ADOPT.to_owned()], expires_at: None, delegation_chain: Vec::new(),
             }).await.expect("the right to adopt").grant_id;
 
-            let mut request = super::adoption_wire_tests::request();
+            let mut request = watcher_request(watcher);
             request.adoption_operation_id = Some(id);
             request.adoption_intent = Some(AdoptionIntent::Begin);
-            let adopt = request.adopt_existing.as_mut().expect("the watcher of the request");
-            adopt.process_uuid = watcher;
-            adopt.os_creation_time_100ns =
-                UNIX_EPOCH_AS_FILETIME + u64::try_from(WATCHER_STARTED).expect("after 1970") * 10_000_000;
-            adopt.parent_os_creation_time_100ns = adopt.os_creation_time_100ns - 10_000_000;
-            adopt.original_scope = identity.exact.clone();
+            request.adopt_existing.as_mut().expect("the watcher of the request").original_scope =
+                identity.exact.clone();
 
             let authentication = self.authentication(&login).await;
             let authority = capture_adoption_authority(&self.state, &authentication, id, watcher).await
@@ -6290,6 +6297,9 @@ mod adoption_lock_tests {
         }
         let refused = adoption_authority_error(ResourceAuthorityError::Denied { decision_id: "test".to_owned() });
         assert_eq!((refused.status, refused.code), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
+        let expired = adoption_budget_error(crate::storage::surreal::SurrealPalmistryError::WatcherAdmissionExpired);
+        assert_eq!((expired.status, expired.code),
+            (StatusCode::SERVICE_UNAVAILABLE, "HSK-503-WATCHER-ADMISSION-EXPIRED"), "a new start helps");
     }
 
     // The tests below look at the stored rows of an admission. Rows that no product path can write yet are written
@@ -7024,7 +7034,7 @@ mod adoption_lock_tests {
     }
 
     /// Red when the look for the custodian, which comes before the permit is written, takes one of another login of the
-    /// same person. The rules of the database show it to that login too.
+    /// same person. The rules of the database do not show it to that login either.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt172_a_custodian_of_another_login_is_refused_before_a_permit_is_written() {
         let case = Case::open("adoption-custodian-login").await;
@@ -7071,6 +7081,361 @@ mod adoption_lock_tests {
             assert_eq!(input.is_some(), found, "{label}");
         }
         drop((first, second, operation));
+        case.close().await;
+    }
+
+    /// What a login needs to send its own statement to the database.
+    fn login_scope(login: &AuthenticatedModelLaneFixture) -> crate::storage::surreal::resource_authority::RecordUserScope {
+        crate::storage::surreal::resource_authority::RecordUserScope {
+            grant_id: None, workspace_id: Some(login.identity.workspace_id.clone()),
+            session_token: login.identity.session_token.clone(),
+            channel_binding_hash: Some(login.identity.channel_binding_hash.clone()),
+            resource_id: String::new(), session_id: login.identity.session_id.clone(),
+            capability_id: ADOPT.to_owned(), action: ResourceAction::Create,
+        }
+    }
+
+    /// A request for a watcher with times that a running system can have.
+    fn watcher_request(watcher: Uuid) -> PalmistryLaunchRequest {
+        let mut request = super::adoption_wire_tests::request();
+        let adopt = request.adopt_existing.as_mut().expect("the watcher of the request");
+        adopt.process_uuid = watcher;
+        adopt.os_creation_time_100ns =
+            UNIX_EPOCH_AS_FILETIME + u64::try_from(WATCHER_STARTED).expect("after 1970") * 10_000_000;
+        adopt.parent_os_creation_time_100ns = adopt.os_creation_time_100ns - 10_000_000;
+        request
+    }
+
+    fn with_changes(values: &serde_json::Value, changes: &serde_json::Value) -> serde_json::Value {
+        let mut changed = values.clone();
+        for (name, value) in changes.as_object().expect("the changed values") {
+            changed[name.as_str()] = value.clone();
+        }
+        changed
+    }
+
+    impl Case {
+        /// Sends a statement as `login` and answers whether `record` is there afterwards, with the answer as text.
+        async fn stored_by(
+            &self, login: &AuthenticatedModelLaneFixture, statement: &'static str, values: &serde_json::Value,
+            record: &str,
+        ) -> (bool, String) {
+            let values = values.clone();
+            let answer = self.storage.with_record_user_scope(
+                login_scope(login),
+                self.storage.with_data_operation(move |database| Box::pin(async move {
+                    database.query_values::<serde_json::Value, _>(statement, values).await
+                })),
+            ).await;
+            let mut there = self.storage.test_admin_query(format!("RETURN record::exists({record});")).await
+                .expect("look for the record");
+            (there.take::<Option<bool>>(0).expect("yes or no") == Some(true), format!("{answer:?}"))
+        }
+    }
+
+    /// The four rows of the registration of a watcher. An ordinary login cannot write them, and one with the permit
+    /// only with the values of the permit. The private login itself needs a real watcher, so the one function that asks
+    /// for it says yes here. The last part is red without the lock on the reserved words: the general rules of the
+    /// ledger say yes there to every event, as a wider rule of another patch might.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_only_a_permit_registers_a_watcher_and_only_with_its_own_values() {
+        const RESOURCE: &str = "CREATE type::record('protected_resources', $watcher_resource) SET \
+            resource_kind = 'palmistry_watcher', external_resource_id = $watcher, owner_account_id = $auth.account_id, \
+            created_by_principal_id = $auth.principal_id, created_in_session_id = $auth.id, \
+            access_space_id = $auth.access_space_id, \
+            parent_resource_id = type::record('protected_resources', $workspace_resource), \
+            creator_grant_id = type::record('resource_grants', $watcher_grant), schema_version = 1, \
+            lifecycle_state = 'active', policy_version = $auth.policy_version, classification = $classification, \
+            storage_locator_hash = $locator_hash, created_at = time::now(), updated_at = time::now() RETURN NONE;";
+        const GRANT: &str = "CREATE type::record('resource_grants', $watcher_grant) SET \
+            account_id = $auth.account_id, principal_id = $auth.principal_id, access_space_id = $auth.access_space_id, \
+            resource_id = type::record('protected_resources', $granted_resource), actions = $actions, \
+            capability_ids = $capability_ids, delegation_chain = $auth.delegation_chain, status = 'active', \
+            grant_version = 1, policy_version = $auth.policy_version, \
+            expires_at = type::datetime($grant_expires_at), created_at = time::now(), updated_at = time::now() \
+            RETURN NONE;";
+        const RECEIPT: &str = "CREATE type::record('kernel_event_ledger', $event_key) SET \
+            event_id = $event_key, event_version = '1', kernel_task_run_id = $operation, session_run_id = $diagnostic, \
+            aggregate_type = 'palmistry_watcher_registration', aggregate_id = $watcher, \
+            idempotency_key = 'palmistry-register:' + $operation, event_type = 'PALMISTRY_WATCHER_REGISTERED', \
+            actor_kind = $actor_kind, actor_id = $actor_id, payload_hash = $input_hash, \
+            source_component = 'palmistry_registration', payload = $event_payload, wsids = [$workspace], \
+            owner_account_id = $owner, actor_principal_id = $person, authenticated_session_id = $login, \
+            access_space_id = $space, workspace_id = $workspace, \
+            authority_resource_id = type::record('protected_resources', $watcher_resource), \
+            authority_parent_resource_id = type::record('protected_resources', $workspace_resource), \
+            authority_grant_id = type::record('resource_grants', $watcher_grant), authority_session_id = $auth.id, \
+            authority_capability_id = 'diagnostics.watcher.adopt_existing', authority_action = 'create' RETURN NONE;";
+        const CUSTODIAN: &str = "CREATE type::record('palmistry_watcher_custodian', $custodian) SET \
+            registration_operation_id = type::uuid($operation), process_uuid = type::uuid($watcher), \
+            diagnostic_session_id = type::uuid($diagnostic), launch_nonce = type::uuid($launch_nonce), \
+            parent_pid = $parent_pid, watcher_pid = $watcher_pid, parent_creation_time_100ns = $parent_created, \
+            watcher_creation_time_100ns = $watcher_created, executable_sha256 = $executable_sha256, \
+            verifying_key_hex = $verifying_key_hex, original_started_at = type::datetime($original_start.started_at), \
+            original_start_hash = $original_start_hash, verifier_record_id = $verifier, owner_account_id = $owner, \
+            actor_principal_id = $person, authenticated_session_id = $login, access_space_id = $space, \
+            workspace_id = $workspace, \
+            authority_resource_id = type::record('protected_resources', $watcher_resource), \
+            authority_parent_resource_id = type::record('protected_resources', $workspace_resource), \
+            original_start = $original_start, signed_native_registration_evidence = $evidence RETURN NONE;";
+        const EVENT: &str = "CREATE type::record('kernel_event_ledger', $event_key) SET \
+            event_id = $event_key, event_version = '1', kernel_task_run_id = 'test', session_run_id = 'test', \
+            aggregate_type = $aggregate, aggregate_id = 'test', idempotency_key = $key, event_type = $kind, \
+            actor_kind = 'operator', actor_id = 'test', payload_hash = $input_hash, source_component = $source, \
+            payload = {}, wsids = [$workspace] RETURN NONE;";
+
+        let case = Case::open("watcher-registration").await;
+        let login = case.fixture.another_login().await.expect("a login of the person");
+        let identity = &login.identity;
+        let (operation, watcher) = (Uuid::now_v7(), Uuid::now_v7());
+        let request = watcher_request(watcher);
+        let (verifier, start) = original_watcher(&request, [0x22; 32]);
+        let scope = json!({
+            "owner_account_id": identity.account_id, "actor_principal_id": identity.principal_id,
+            "authenticated_session_id": identity.session_id, "access_space_id": identity.access_space_id,
+            "workspace_id": identity.workspace_id,
+        });
+        let mut original_start = serde_json::to_value(&start).expect("the START as JSON");
+        original_start["metadata_jsonb"] = with_changes(&original_start["metadata_jsonb"], &scope);
+        let mut answer = case.storage.test_admin_query(format!(
+            "SELECT VALUE [record::id(id), record::id(creator_grant_id)] FROM protected_resources \
+             WHERE resource_kind = 'workspace' AND external_resource_id = '{}';", identity.workspace_id,
+        )).await.expect("read the workspace");
+        let workspace = answer.take::<Vec<Vec<String>>>(0).expect("the workspace and its grant").remove(0);
+        let parent_created = verifier.watcher_creation_time_100ns - 10_000_000;
+        let watcher_resource = Uuid::now_v7();
+        // In two parts: one would pass the recursion limit of the macro.
+        let values = with_changes(&json!({
+            "operation": operation, "watcher": watcher, "watcher_resource": watcher_resource,
+            "granted_resource": watcher_resource,
+            "watcher_grant": Uuid::now_v7(), "workspace_resource": workspace[0], "classification": "account_private",
+            "locator_hash": "66".repeat(32), "actions": ["reconcile"], "capability_ids": [ADOPT],
+            "grant_expires_at": (chrono::Utc::now() + chrono::Duration::minutes(20)).to_rfc3339(),
+            "event_key": format!("evt-palmistry-register-{operation}"), "diagnostic": verifier.session_id,
+            "actor_kind": identity.actor_kind, "actor_id": identity.actor_id, "input_hash": "44".repeat(32),
+            "event_payload": { "operation_id": operation, "process_uuid": watcher },
+        }), &json!({
+            "owner": identity.account_id, "person": identity.principal_id, "login": identity.session_id,
+            "space": identity.access_space_id, "workspace": identity.workspace_id, "custodian": "registered-custodian",
+            "launch_nonce": verifier.launch_nonce, "parent_pid": verifier.parent_pid,
+            "watcher_pid": verifier.watcher_pid, "parent_created": parent_created,
+            "watcher_created": verifier.watcher_creation_time_100ns, "executable_sha256": verifier.executable_sha256,
+            "verifying_key_hex": verifier.verifying_key_hex, "original_start": original_start,
+            "original_start_hash": "33".repeat(32), "verifier": "registered-verifier",
+            "evidence": { "signature": "test" }, "parent_grant": workspace[1],
+        }));
+        let mut foreign_start = original_start.clone();
+        foreign_start["owner_role"] = json!("another");
+        // Each row with its table, the value that names it, and changes that the permit does not allow.
+        let rows = [
+            (RESOURCE, "protected_resources", "watcher_resource", vec![
+                json!({ "watcher_resource": Uuid::now_v7() }), json!({ "watcher": Uuid::now_v7() }),
+                json!({ "watcher_grant": Uuid::now_v7() }), json!({ "classification": "private" }),
+            ]),
+            (GRANT, "resource_grants", "watcher_grant", vec![
+                json!({ "granted_resource": values["workspace_resource"] }),
+                json!({ "actions": ["reconcile", "read"] }), json!({ "capability_ids": [ADOPT, "fs.write"] }),
+                json!({ "grant_expires_at": (chrono::Utc::now() + chrono::Duration::hours(9)).to_rfc3339() }),
+            ]),
+            (RECEIPT, "kernel_event_ledger", "event_key", vec![
+                json!({ "event_payload": { "operation_id": operation } }), json!({ "input_hash": "55".repeat(32) }),
+            ]),
+            (CUSTODIAN, "palmistry_watcher_custodian", "custodian", vec![
+                json!({ "original_start": foreign_start }), json!({ "verifying_key_hex": "77".repeat(32) }),
+                json!({ "login": case.fixture.identity.session_id }),
+            ]),
+        ];
+        let record = |table: &str, name: &str, values: &serde_json::Value| {
+            let id = values[name].as_str().expect("the id of the row");
+            format!("type::record('{table}', '{id}')")
+        };
+        for &(statement, table, name, _) in &rows {
+            let (stored, _) = case.stored_by(&login, statement, &values, &record(table, name, &values)).await;
+            assert!(!stored, "{table} without a permit");
+        }
+
+        let mut permit = values.clone();
+        permit["manifest"] = json!({
+            "purpose": "register", "operation_id": operation,
+            "verifier": {
+                "process_uuid": watcher, "session_id": verifier.session_id, "launch_nonce": verifier.launch_nonce,
+                "parent_pid": verifier.parent_pid, "watcher_pid": verifier.watcher_pid,
+                "watcher_creation_time_100ns": verifier.watcher_creation_time_100ns,
+                "executable_sha256": verifier.executable_sha256, "verifying_key_hex": verifier.verifying_key_hex,
+            },
+            "parent_creation_time_100ns": parent_created, "original_start": original_start,
+            "original_start_hash": values["original_start_hash"], "custodian_record_id": values["custodian"],
+            "verifier_record_id": values["verifier"], "signed_native_evidence": values["evidence"],
+            "parent_grant_id": values["parent_grant"], "grant_expires_at": values["grant_expires_at"],
+            "ledger_record_id": values["event_key"], "event_payload": values["event_payload"],
+            "input_hash": values["input_hash"],
+        });
+        case.storage.test_admin_query_bound(
+            "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_actual_identity($permit: object) { RETURN true; }; \
+             CREATE palmistry_watcher_operation_permit SET operation_id = type::uuid($operation), \
+                purpose = 'register', state = 'consuming', a_access = 'palmistry_watcher_admission', \
+                a_auth = type::record('authenticated_sessions', $login), a_token_id = 'test', a_jti = 'test', \
+                key_version = 'test', expires_at = time::now() + 5m, manifest_hash = $input_hash, \
+                manifest = $manifest, owner_account_id = $owner, actor_principal_id = $person, \
+                authenticated_session_id = $login, access_space_id = $space, workspace_id = $workspace, \
+                authority_resource_id = type::record('protected_resources', $watcher_resource), \
+                authority_parent_resource_id = type::record('protected_resources', $workspace_resource), \
+                authority_grant_id = type::record('resource_grants', $watcher_grant), \
+                authority_session_id = type::record('authenticated_sessions', $login), \
+                authority_capability_id = 'diagnostics.watcher.adopt_existing', authority_action = 'reconcile', \
+                grant_version = 1;".to_owned(),
+            permit,
+        ).await.expect("send the permit").check().expect("the permit is stored");
+        for &(statement, table, name, ref changes) in &rows {
+            for change in changes {
+                let changed = with_changes(&values, change);
+                let (stored, _) = case.stored_by(&login, statement, &changed, &record(table, name, &changed)).await;
+                assert!(!stored, "{table} with another value than the permit: {change}");
+            }
+            let (stored, answer) = case.stored_by(&login, statement, &values, &record(table, name, &values)).await;
+            assert!(stored, "{table} with the values of the permit: {answer}");
+        }
+
+        case.admin(
+            "DELETE palmistry_watcher_operation_permit; \
+             DEFINE FUNCTION OVERWRITE fn::mt109_ledger_receipt($capability: option<string>, $event_type: string, \
+                $source: string, $aggregate: string, $payload: object, $wsids: array<string>) { RETURN true; }; \
+             DEFINE FUNCTION OVERWRITE fn::mt109_ledger_producer($resource: option<record<protected_resources>>, \
+                $session: option<record<authenticated_sessions>>, $capability: option<string>, \
+                $action: option<string>, $wsids: array<string>) { RETURN true; }; \
+             DEFINE FUNCTION OVERWRITE fn::mt153_loom_asset_receipt($row: object, $write: bool, $original: any) { \
+                RETURN true; };".to_owned(),
+        ).await;
+        for (name, word, open) in [
+            ("source", "test", true), ("aggregate", "loom_asset", true),
+            ("source", "palmistry_registration", false), ("source", "palmistry_recovery", false),
+            ("kind", "PALMISTRY_WATCHER_REGISTERED", false), ("kind", "PALMISTRY_WATCHER_REPORT_IMPORTED", false),
+            ("kind", "PALMISTRY_WATCHER_RETIRED", false),
+            ("aggregate", "palmistry_watcher_registration", false),
+            ("aggregate", "palmistry_watcher_recovery", false),
+            ("aggregate", "palmistry_watcher_retirement", false),
+            ("event_key", "evt-palmistry-register-test", false), ("event_key", "evt-palmistry-recovery-test", false),
+            ("event_key", "evt-palmistry-retire-test", false),
+            ("key", "palmistry-register:test", false), ("key", "palmistry-recovery:test", false),
+            ("key", "palmistry-retire:test", false),
+        ] {
+            let id = Uuid::now_v7();
+            // The rule has a branch of its own for the rows of an asset. The lock holds in both.
+            let mut row = json!({
+                "event_key": format!("evt-{id}"), "key": format!("test:{id}"), "kind": "TEST", "source": "test",
+                "aggregate": "loom_asset", "input_hash": "44".repeat(32), "workspace": identity.workspace_id,
+            });
+            row[name] = json!(word);
+            if word == "test" {
+                row["aggregate"] = json!("test");
+            }
+            let (stored, answer) =
+                case.stored_by(&login, EVENT, &row, &record("kernel_event_ledger", "event_key", &row)).await;
+            assert_eq!(stored, open, "{name} {word}: {answer}");
+        }
+        drop(login);
+        case.close().await;
+    }
+
+    /// Red when the rows of a watcher are shown to another login of the same person, whose grant to the watcher still
+    /// lives, or to another person.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_the_rows_of_a_watcher_are_read_only_by_its_own_login() {
+        let case = Case::open("watcher-rows").await;
+        let second = login_scope(&case.fixture.another_login().await.expect("another login of the same person"));
+        let stranger = login_scope(&case.fixture.colleague("stranger").await.expect("another person"));
+        let operation = case.begin().await;
+        let authority = case.authority(&operation);
+        let (login, exact) = (authority.record_user_scope(), authority.exact_scope());
+        let (verifier, start) = original_watcher(&operation.request, [0x22; 32]);
+        store_custodian(&case.storage, StoredCustodian {
+            custodian_registration_id: "custodian".to_owned(),
+            process_uuid: verifier.process_uuid, session_id: verifier.session_id, launch_nonce: verifier.launch_nonce,
+            parent_pid: verifier.parent_pid, watcher_pid: verifier.watcher_pid,
+            parent_creation_time_100ns: verifier.watcher_creation_time_100ns - 10_000_000,
+            watcher_creation_time_100ns: verifier.watcher_creation_time_100ns,
+            executable_sha256: verifier.executable_sha256.clone(), verifying_key_hex: verifier.verifying_key_hex.clone(),
+            original_started_at: start.started_at.to_rfc3339(), original_start_hash: "33".repeat(32),
+            owner_account_id: exact.owner_account_id.to_string(), actor_principal_id: exact.actor_principal_id.to_string(),
+            authenticated_session_id: exact.authenticated_session_id.to_string(),
+            access_space_id: exact.access_space_id.to_string(), workspace_id: exact.workspace_id.as_str().to_owned(),
+            authority_resource_id: login.resource_id.clone(),
+            authority_parent_resource_id: authority.workspace_parent().id.clone(),
+            original_start: serde_json::to_value(&start).expect("the START as JSON"),
+        }).await;
+        case.only_permit(&operation, operation.id, "register", "finalized", 5).await;
+        // The comparison of the START with the original is not asked here.
+        case.storage.test_admin_query_bound(
+            "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start_matches($row: object, $original: object) { \
+                RETURN true; }; \
+             LET $c = (SELECT * FROM palmistry_watcher_custodian)[0]; \
+             LET $grant = type::record('resource_grants', $grant_id); \
+             LET $login = type::record('authenticated_sessions', $c.authenticated_session_id); \
+             LET $ledger_row = type::record('kernel_event_ledger', 'evt-palmistry-register-' + $operation); \
+             CREATE $ledger_row SET event_id = record::id($ledger_row), event_version = '1', kernel_task_run_id = $operation, \
+                session_run_id = <string>$c.diagnostic_session_id, aggregate_type = 'palmistry_watcher_registration', \
+                aggregate_id = <string>$c.process_uuid, idempotency_key = 'palmistry-register:' + $operation, \
+                event_type = 'PALMISTRY_WATCHER_REGISTERED', actor_kind = 'operator', actor_id = 'test', \
+                payload_hash = $c.original_start_hash, source_component = 'palmistry_registration', \
+                payload = { operation_id: $operation, process_uuid: <string>$c.process_uuid }, \
+                wsids = [$c.workspace_id], \
+                owner_account_id = $c.owner_account_id, actor_principal_id = $c.actor_principal_id, \
+                authenticated_session_id = $c.authenticated_session_id, access_space_id = $c.access_space_id, \
+                workspace_id = $c.workspace_id, authority_resource_id = $c.authority_resource_id, \
+                authority_parent_resource_id = $c.authority_parent_resource_id, authority_grant_id = $grant, \
+                authority_session_id = $login, authority_capability_id = 'diagnostics.watcher.adopt_existing', \
+                authority_action = 'create'; \
+             CREATE type::record('palmistry_durable_verifier', $c.verifier_record_id) SET \
+                session_id = $c.diagnostic_session_id, launch_nonce = $c.launch_nonce, parent_pid = $c.parent_pid, \
+                watcher_pid = $c.watcher_pid, watcher_creation_time_100ns = $c.watcher_creation_time_100ns, \
+                process_uuid = $c.process_uuid, executable_sha256 = $c.executable_sha256, \
+                verifying_key_hex = $c.verifying_key_hex, event_ledger_event_id = $ledger_row, \
+                owner_account_id = $c.owner_account_id, actor_principal_id = $c.actor_principal_id, \
+                authenticated_session_id = $c.authenticated_session_id, access_space_id = $c.access_space_id, \
+                workspace_id = $c.workspace_id; \
+             CREATE type::record('kernel_process_lifecycle', <string>$c.process_uuid) SET \
+                process_uuid = $c.process_uuid, os_pid = $c.watcher_pid, \
+                parent_session_id = <string>$c.diagnostic_session_id, sandbox_adapter_id = 'palmistry_watcher', \
+                engine_kind = 'helper_subprocess', owner_role = 'handshake-native', \
+                started_at = $c.original_started_at, owner_account_id = $c.owner_account_id, \
+                actor_principal_id = $c.actor_principal_id, authenticated_session_id = $c.authenticated_session_id, \
+                access_space_id = $c.access_space_id, workspace_id = $c.workspace_id; \
+             CREATE type::record('palmistry_watcher_adoption', 'palmistry-adopt-' + $operation) SET \
+                operation_id = type::uuid($operation), process_uuid = $c.process_uuid, \
+                diagnostic_session_id = $c.diagnostic_session_id, launch_nonce = $c.launch_nonce, \
+                original_started_at = $c.original_started_at, original_custodian = $c.id, \
+                verifier = type::record('palmistry_durable_verifier', $c.verifier_record_id), \
+                event_ledger_event_id = $ledger_row, input_hash = $c.original_start_hash, \
+                owner_account_id = $c.owner_account_id, actor_principal_id = $c.actor_principal_id, \
+                authenticated_session_id = $c.authenticated_session_id, access_space_id = $c.access_space_id, \
+                workspace_id = $c.workspace_id, authority_resource_id = $c.authority_resource_id, \
+                authority_parent_resource_id = $c.authority_parent_resource_id, authority_grant_id = $grant, \
+                authority_session_id = $login, authority_capability_id = 'diagnostics.watcher.adopt_existing', \
+                authority_action = 'reconcile', start_record_id = <string>$c.process_uuid;".to_owned(),
+            json!({ "operation": operation.id, "grant_id": operation.grant }),
+        ).await.expect("send the rows").check().expect("the rows are stored");
+
+        for (scope, rows, reader) in [
+            (login, 1, "its own login"), (second, 0, "another login of the person"), (stranger, 0, "another person"),
+        ] {
+            for look in [
+                "SELECT VALUE <string>process_uuid FROM palmistry_watcher_custodian;",
+                "SELECT VALUE <string>process_uuid FROM palmistry_durable_verifier;",
+                "SELECT VALUE <string>process_uuid FROM kernel_process_lifecycle;",
+                "SELECT VALUE <string>process_uuid FROM palmistry_watcher_adoption;",
+                "SELECT VALUE <string>operation_id FROM palmistry_watcher_operation_permit;",
+                "SELECT VALUE event_type FROM kernel_event_ledger WHERE source_component = 'palmistry_registration';",
+            ] {
+                let found = case.storage.with_record_user_scope(
+                    scope.clone(),
+                    case.storage.with_data_operation(move |database| Box::pin(async move {
+                        database.query_values::<String, _>(look, json!({})).await
+                    })),
+                ).await.unwrap_or_else(|error| panic!("{reader}: {look} {error}"));
+                assert_eq!(found.len(), rows, "{reader}: {look}");
+            }
+        }
+        drop((authority, operation));
         case.close().await;
     }
 
