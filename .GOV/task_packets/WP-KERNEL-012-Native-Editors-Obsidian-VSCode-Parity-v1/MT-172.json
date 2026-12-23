@@ -58429,5 +58429,23 @@
     "sha256_prefix": "297edac5",
     "result": "three faults from combinations: 191 with a schema test (repaired by 219-v2), 213 with the lane save (213-v2), 213 with the drain (214)",
     "ordered": "two questions about writes at the same moment: a lane write beside a logout, a search or job beside the delete of its workspace"
+  },
+  "host_lead_20261223_reviews_hundred_eleventh_round": {
+    "recorded_at_utc": "2026-12-23T09:10:06.719559+00:00",
+    "basis": "source reading only",
+    "218": {
+      "a7712e22ec5e7484e": "GO",
+      "af19d44964f4edc04": "ACCEPT"
+    },
+    "both_reviewers_have_accepted": [
+      "218"
+    ],
+    "220-v2": {
+      "abdb3223ddf00424f": "design right, two conditions of the replaced rule are missing: enabled creator of the resource, capabilities of the principal"
+    },
+    "decision": "220-v3 with both conditions and a test for each; fec71899 is not used",
+    "limit_218": "a revoked or expired grant on a job artifact still stops the delete, as before",
+    "dropped_requests_v2_final_sha256": "bc21ced7b338f98449145a5eb21f59616f750f721452ef1660f5e23cb97ae764",
+    "schema_round": "218 is the last planned schema change; the round closes only after the reading of the other deletes by a2539380c15b9591e"
   }
 }
