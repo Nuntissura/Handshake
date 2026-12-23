@@ -52449,5 +52449,13 @@
       "asking for DELETE on a folder is refused while somebody else holds it or stands in it; without DELETE both work"
     ],
     "limit": "two governance exports into the same folder at once may mix their files, as at 98efa4d0"
+  },
+  "host_lead_20261223_reviews_thirty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T06:33:51.864529+00:00",
+    "reviewer": "a37e1919321a7c901",
+    "basis": "source reading only",
+    "108b-v2": "GO with one sentence to correct (an unreadable journal stops every new jail, not only a ReadWrite bind of one folder); the correction comes with 138b. 127-v2, 108b-v2, 138 and 138b are committed directly behind each other, because two reclaim sentences are untrue in between.",
+    "145": "GO; a6b0cac3c7533c6be open; run it on the final stack",
+    "106b_ordered": "unreadable_journal_keeps_the_logon_entry_and_its_record (committed with patch 106) expects a refusal that the code does not give while another readable journal names the entry. Read by the host lead: the code is right, the test is wrong; a6addd25ecae27ab8 changes the test only, reviewers a37e1919321a7c901 and a6b0cac3c7533c6be"
   }
 }
