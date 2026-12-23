@@ -40,7 +40,7 @@ use crate::pane_registry::{
 };
 use crate::popout_window::{popout_title_for, PopOutGeometry, PopOutManager};
 use crate::project_tabs::{
-    fetch_workspaces_authenticated, ProjectItem, ProjectTabBar, ProjectTabColors,
+    fetch_workspaces_authenticated, FetchState, ProjectItem, ProjectTabBar, ProjectTabColors,
     WorkspaceRootError, PROJECT_TAB_BAR_HEIGHT,
 };
 #[cfg(test)]
@@ -5886,6 +5886,9 @@ type WorkspaceActivationRequest = handshake_workspace_activation::WorkspaceActiv
     crate::local_account::AuthenticatedContext,
     WorkspaceActivationHandle,
 >;
+const WORKSPACE_ACTIVATION_NOT_READY: &str =
+    "Workspace activation is canonically applied; matching mounted readiness is unavailable.";
+
 type WorkspaceActivationState = handshake_workspace_activation::WorkspaceActivationState<
     crate::local_account::AuthenticatedContext,
     WorkspaceActivationHandle,
@@ -36362,6 +36365,87 @@ impl HandshakeApp {
         true
     }
 
+    /// What the user can do while no workspace is open, in one sentence, and the technical text behind it.
+    fn workspace_choice_text(&self) -> (String, Option<String>) {
+        let activation = &self.workspace_activation;
+        let technical = activation.error().map(str::to_owned);
+        let Some(account) = self.local_account.context.as_ref().filter(|account| account.is_active()) else {
+            return ("Log in at the top of the window first.".to_owned(), technical);
+        };
+        if self.backend_down {
+            return ("Handshake cannot reach its backend at the moment. It keeps trying.".to_owned(), technical);
+        }
+        let projects = self.project_tabs.projects();
+        if let Some(request) = activation.requests().iter().find(|request| Arc::ptr_eq(&request.account, account)) {
+            let name = projects.iter()
+                .find(|project| project.id == request.workspace_id && request.generation == activation.generation())
+                .map_or("the workspace", |project| project.name.as_str());
+            let text = match activation.error() {
+                None => format!("Opening {name}, please wait."),
+                Some(WORKSPACE_ACTIVATION_NOT_READY) =>
+                    format!("The backend opened {name}, but this window is not ready yet. Handshake keeps trying."),
+                Some(_) => format!("It is not clear yet whether {name} was opened. Handshake keeps asking."),
+            };
+            return (text, technical);
+        }
+        match self.project_tabs.fetch_state() {
+            FetchState::Loading => return ("Loading your workspaces, please wait.".to_owned(), technical),
+            FetchState::Error(error) =>
+                return ("Your workspaces could not be loaded. Choose \"Try again\".".to_owned(), Some(error.clone())),
+            FetchState::Idle => {}
+        }
+        if projects.is_empty() {
+            return ("Create your first workspace.".to_owned(), technical);
+        }
+        if technical.is_some() {
+            return ("The workspace could not be opened. Choose it again above.".to_owned(), technical);
+        }
+        ("Choose a workspace above.".to_owned(), None)
+    }
+
+    /// The middle of the window while no workspace is open.
+    fn show_workspace_choice(&mut self, ctx: &egui::Context) {
+        let (text, technical) = self.workspace_choice_text();
+        let allow_actions = !self.capturing_snapshot;
+        let mut refetch = false;
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let line = ui.label(text);
+            crate::accessibility::emit_interactive_node(ctx, line.id, "workspace-choice.line");
+            let loaded = matches!(self.project_tabs.fetch_state(), FetchState::Idle);
+            let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
+            if signed_in && loaded && self.project_tabs.projects().is_empty() {
+                self.local_account.show_first_workspace(ui, allow_actions);
+            }
+            if signed_in && matches!(self.project_tabs.fetch_state(), FetchState::Error(_)) {
+                let again = ui.button("Try again");
+                crate::accessibility::emit_interactive_node(ctx, again.id, "workspace-choice.try-again");
+                refetch = allow_actions && again.clicked();
+            }
+            if let Some(technical) = technical {
+                crate::waiting_items::details_fold(ui, "workspace-choice.details", |ui| { ui.label(technical); });
+            }
+        });
+        if refetch {
+            self.refetch_workspaces();
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "workspace-choice.try-again");
+        }
+    }
+
+    fn refetch_workspaces(&mut self) {
+        let base = self.rich_doc_base_url.clone();
+        let account = self.local_account.context.clone();
+        if let Some(handle) = self.runtime_handle.as_ref() {
+            if let Some(old) = self.workspaces_handle.take() {
+                old.abort();
+            }
+            self.project_tabs.set_loading();
+            self.workspaces_handle =
+                Some(handle.spawn(async move {
+                    fetch_workspaces_authenticated(&base, account).await
+                }));
+        }
+    }
+
     fn poll_workspace_activation(&mut self) {
         use handshake_account_activation::{WorkspaceActivationOutcome, WorkspaceActivationReadiness};
 
@@ -36422,7 +36506,7 @@ impl HandshakeApp {
                         WorkspaceActivationReadiness::Current { descriptor })
                         if descriptor == publication_witness.actual_runtime => true,
                     (WorkspaceActivationOutcome::Applied { .. }, _) => {
-                        self.workspace_activation.set_error(Some("Workspace activation is canonically applied; matching mounted readiness is unavailable.".to_owned()));
+                        self.workspace_activation.set_error(Some(WORKSPACE_ACTIVATION_NOT_READY.to_owned()));
                         false
                     }
                     (WorkspaceActivationOutcome::Unresolved, _) => {
@@ -38339,6 +38423,9 @@ impl HandshakeApp {
                 // is unreachable. Then ARM the next re-probe so a recovered backend is re-observed.
                 let reachable = matches!(self.health_status, HealthDisplayState::Ok(_));
                 self.note_backend_reachability(reachable);
+                if reachable {
+                    self.local_account.ask_setup_once();
+                }
                 self.health_next_poll_at =
                     Some(std::time::Instant::now() + HEALTH_REPROBE_INTERVAL);
             }
@@ -38589,17 +38676,7 @@ impl HandshakeApp {
         }
         self.show_crash_notices(ctx);
         if self.local_account.take_workspace_created() {
-            let base = self.rich_doc_base_url.clone();
-            let account = self.local_account.context.clone();
-            if let Some(handle) = self.runtime_handle.as_ref() {
-                if let Some(old) = self.workspaces_handle.take() {
-                    old.abort();
-                }
-                self.workspaces_handle =
-                    Some(handle.spawn(async move {
-                        fetch_workspaces_authenticated(&base, account).await
-                    }));
-            }
+            self.refetch_workspaces();
         }
 
         if self.account_has_private_state
@@ -38630,7 +38707,12 @@ impl HandshakeApp {
             if let Ok(mut queue) = self.cloud_access_cell.lock() {
                 queue.clear();
             }
-            egui::CentralPanel::default().show(ctx, |ui| { ui.label("Session unavailable. Workspace edits remain locked until you log in or confirm discard."); });
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.label("Your session has ended. Log in again at the top of the window. Unsaved edits are lost when you log in.");
+                crate::waiting_items::details_fold(ui, "session-ended.details", |ui| {
+                    ui.label("Session unavailable. Workspace edits remain locked until you log in or confirm discard.");
+                });
+            });
             return;
         }
 
@@ -38645,10 +38727,7 @@ impl HandshakeApp {
             if !self.capturing_snapshot {
                 if let Some(workspace) = selection { self.request_workspace_activation(&workspace); }
             }
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label(self.workspace_activation.error()
-                    .unwrap_or("Select a workspace. Workspace edits remain locked until activation is acknowledged."));
-            });
+            self.show_workspace_choice(ctx);
             if !self.capturing_snapshot && self.workspace_activation.requests().iter().any(|request| request.handle.is_some()) {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }

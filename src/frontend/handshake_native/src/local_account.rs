@@ -523,6 +523,12 @@ pub struct AccountUi {
     completion_owner: Option<std::sync::Weak<AuthenticatedContext>>,
     completion_owner_active: bool,
     setup_required: Option<bool>,
+    /// The setup state is asked once without a click: `Some(true)` while that question waits to be sent.
+    setup_question: Option<bool>,
+    /// The first account was just created and nobody has logged in since.
+    account_created: bool,
+    /// The first workspace was asked for outside the Account menu.
+    first_workspace_requested: bool,
     error: Option<String>,
     pending: Option<std::sync::mpsc::Receiver<Result<AccountResult, String>>>,
 }
@@ -571,6 +577,32 @@ impl AccountUi {
         std::mem::take(&mut self.reset_requested)
     }
 
+    /// Asks once, when the sign-in is open and the backend answers, whether an account exists.
+    pub fn ask_setup_once(&mut self) {
+        if self.context.is_none() && self.setup_question.is_none() {
+            self.setup_question = Some(self.setup_required.is_none());
+        }
+    }
+
+    /// The name field and the button for the first workspace, shown where no workspace exists yet.
+    pub fn show_first_workspace(&mut self, ui: &mut egui::Ui, allow_actions: bool) {
+        ui.horizontal_wrapped(|ui| {
+            account_text_edit(ui, "Workspace name", "account.first-workspace-name",
+                &mut self.workspace_name, &mut self.workspace_name_completion, allow_actions);
+            let create = ui.add_enabled(
+                self.pending.is_none() && !self.first_workspace_requested && !self.workspace_name.trim().is_empty(),
+                egui::Button::new("Create workspace"),
+            );
+            crate::accessibility::emit_interactive_node(ui.ctx(), create.id, "account.create-first-workspace");
+            if allow_actions && create.clicked() {
+                self.first_workspace_requested = true;
+                ui.ctx().request_repaint();
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                    ui.ctx(), "account.create-first-workspace");
+            }
+        });
+    }
+
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -593,11 +625,15 @@ impl AccountUi {
                     self.pending = None;
                     match result {
                         Ok(AccountResult::Status(required)) => self.setup_required = Some(required),
-                        Ok(AccountResult::Setup) => self.setup_required = Some(false),
+                        Ok(AccountResult::Setup) => {
+                            self.setup_required = Some(false);
+                            self.account_created = true;
+                        }
                         Ok(AccountResult::Login(context)) => {
                             self.context = Some(std::sync::Arc::new(context));
                             self.reset_requested = true;
                             self.confirm_discard = false;
+                            self.account_created = false;
                         }
                         Ok(AccountResult::Logout) => self.context = None,
                         Ok(AccountResult::Current(false)) => {
@@ -618,6 +654,7 @@ impl AccountUi {
             }
         }
         self.refresh_text_completions();
+        let first_workspace = allow_actions && std::mem::take(&mut self.first_workspace_requested);
         let mut action = if allow_actions
             && self.pending.is_none()
             && self.context.as_ref().is_some_and(|context| {
@@ -626,6 +663,16 @@ impl AccountUi {
                     .swap(false, std::sync::atomic::Ordering::AcqRel)
             }) {
             Some(4)
+        } else if first_workspace && self.pending.is_none() && self.context.is_some() {
+            Some(5)
+        } else if allow_actions
+            && self.pending.is_none()
+            && self.context.is_none()
+            && runtime.is_some()
+            && self.setup_question == Some(true)
+        {
+            self.setup_question = Some(false);
+            Some(0)
         } else {
             None
         };
@@ -675,14 +722,24 @@ impl AccountUi {
                         action_author = Some("account.create-workspace");
                     }
                 } else {
-                    ui.label("Account (Owner setup password: 12–1024 UTF-8 bytes)");
+                    let text = match self.setup_required {
+                        Some(true) => "No account exists yet. Create the first account. Password: at least 12 characters.",
+                        Some(false) if self.account_created => "The account was created. Log in now.",
+                        Some(false) => "Log in to your account.",
+                        None => "Log in to your account. If there is none yet, choose \"Check setup\".",
+                    };
+                    let line = ui.label(text);
+                    crate::accessibility::emit_interactive_node(ctx, line.id, "account.sign-in-line");
+                    if self.setup_required == Some(true) {
+                        line.on_hover_text("Password: 12–1024 UTF-8 bytes");
+                    }
                     account_text_edit(ui, "Account name", "account.name", &mut self.account_name,
                         &mut self.account_name_completion, allow_actions);
                     account_password_edit(ui, &mut self.password, allow_actions);
                     let button = ui.add_enabled(
                         self.pending.is_none(),
                         egui::Button::new(if self.setup_required == Some(true) {
-                            "Set up Owner"
+                            "Create the first account"
                         } else {
                             "Log in"
                         }),
@@ -746,7 +803,7 @@ impl AccountUi {
                 }
             }); };
             if authenticated {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let label = if account_error.is_some() {
                         egui::RichText::new("Account").color(ui.visuals().error_fg_color)
                     } else { egui::RichText::new("Account") };
@@ -764,7 +821,8 @@ impl AccountUi {
                     }
                     if let Some(error) = &account_error {
                         ctx.accesskit_node_builder(response.id, |node| node.set_description(error.clone()));
-                        response.on_hover_text(error);
+                        let line = ui.colored_label(ui.visuals().error_fg_color, error);
+                        crate::accessibility::emit_interactive_node(ctx, line.id, "account.menu-error");
                     }
                     if pending && menu.is_none() { ui.spinner(); }
                 });
@@ -1161,6 +1219,54 @@ mod tests {
         assert!(account.pending.is_none());
         assert!(account.error.as_deref().unwrap().contains("interrupted"));
         assert!(!account.take_reset_requested());
+    }
+
+    #[test]
+    fn first_start_asks_the_setup_state_once_and_offers_the_first_account() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let backend = format!("http://{}", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut buffer = [0; 4096];
+            let read = socket.read(&mut buffer).unwrap();
+            let body = r#"{"setup_required":true}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            (String::from_utf8_lossy(&buffer[..read]).into_owned(), listener)
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut account = AccountUi::default();
+        let frame = |account: &mut AccountUi| {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                account.show(ctx, &backend, "b".repeat(64), Some(runtime.handle()), true)
+            });
+            crate::accessibility::collect_ui_tree_snapshot(&output.platform_output.accesskit_update.unwrap())
+        };
+        frame(&mut account);
+        assert!(account.pending.is_none(), "nothing is asked before the backend answers");
+        account.ask_setup_once();
+        frame(&mut account);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while account.setup_required.is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            frame(&mut account);
+        }
+        assert_eq!(account.setup_required, Some(true), "{:?}", account.error);
+        let first_start = frame(&mut account);
+        let submit = first_start.find_by_author_id("account.submit").unwrap();
+        assert_eq!(submit.label.as_deref(), Some("Create the first account"));
+        assert!(first_start.to_json().contains("Password: at least 12 characters."));
+        account.ask_setup_once();
+        frame(&mut account);
+        assert!(account.pending.is_none(), "the setup state is asked only once without a click");
+        let (request, listener) = worker.join().unwrap();
+        assert!(request.starts_with("GET /authority/setup "), "{request}");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
     }
 
     #[test]
