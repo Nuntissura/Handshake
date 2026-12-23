@@ -1518,6 +1518,30 @@ impl SurrealStorage {
         Ok(())
     }
 
+    /// Whether the transaction of this publication committed, read as the system after its answer was lost. Its rows
+    /// stand or fall together, so the first registered artifact speaks for all of them. If it registered none, there is
+    /// nothing that anybody could refer to, and its files, if any, belong to nobody.
+    pub(super) async fn artifact_publication_has_committed(
+        &self, authority: &WorkspaceArtifactPublicationAuthorization,
+    ) -> Result<bool, ResourceAuthorityError> {
+        #[cfg(test)]
+        if matches!(super::engine_fault(Some(authority.operation_id())),
+            Some(super::EngineFault::LostCommitAnswer { looks_fail: true, .. }))
+        {
+            return Err(ResourceAuthorityError::InvalidInput("the look fails in this test"));
+        }
+        let registered = authority.expected_publications.lock()
+            .map_err(|_| ResourceAuthorityError::InvalidInput("artifact expected publications unavailable"))?
+            .first().map(|expected| (expected.publication.artifact_id.clone(), expected.publication.workspace_external_id.clone()));
+        let Some((artifact_id, workspace_id)) = registered else { return Ok(false) };
+        let operation_id = authority.operation_id().to_string();
+        self.with_transaction(move |transaction| Box::pin(async move {
+            let found = artifact_publications::read_artifact_publication_locator(
+                &transaction, &artifact_id, &workspace_id).await?;
+            Ok::<_, ResourceAuthorityError>(found.is_some_and(|found| found.producer_operation_id == operation_id))
+        })).await
+    }
+
     pub(crate) fn workspace_artifact_publication_observation(
         &self, authority: &WorkspaceArtifactPublicationAuthorization,
     ) -> super::AuthenticatedTransactionContextObservation {
@@ -14997,6 +15021,179 @@ mod role_publication_lock_tests {
         assert_conflict(running.await.expect("the activation runs to its end"), "activation");
         assert!(!case.storage.transaction_settlement_pending(operation_id), "the engine wrote nothing");
         case.assert_logout("write conflict of an activation").await;
+        case.close().await;
+    }
+
+    /// The managed artifact folder is named by an environment variable; these tests take turns with it.
+    static ARTIFACT_ROOT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    struct ArtifactRoot {
+        root: tempfile::TempDir,
+        previous: Option<std::ffi::OsString>,
+        _turn: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    impl ArtifactRoot {
+        async fn enter() -> Self {
+            let turn = ARTIFACT_ROOT.lock().await;
+            let root = tempfile::tempdir().expect("artifact folder");
+            let name = crate::storage::artifacts::HANDSHAKE_WORKSPACE_ROOT_ENV;
+            let previous = std::env::var_os(name);
+            std::env::set_var(name, root.path());
+            Self { root, previous, _turn: turn }
+        }
+    }
+
+    impl Drop for ArtifactRoot {
+        fn drop(&mut self) {
+            let name = crate::storage::artifacts::HANDSHAKE_WORKSPACE_ROOT_ENV;
+            match self.previous.take() {
+                Some(previous) => std::env::set_var(name, previous),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+
+    impl Case {
+        async fn publication(&self) -> Arc<WorkspaceArtifactPublicationAuthorization> {
+            Box::pin(self.storage.capture_workspace_artifact_publication_authorization(
+                Uuid::now_v7(), &self.fixture.capabilities, self.credentials(), &self.fixture.identity.workspace_id,
+            )).await.expect("the owner may publish")
+        }
+
+        fn publish<F>(&self, authority: &Arc<WorkspaceArtifactPublicationAuthorization>, operation: F)
+            -> impl std::future::Future<Output = Result<(), ResourceAuthorityError>> + Send + 'static
+        where F: for<'tx> FnOnce(WorkspaceArtifactPublicationPermit<'tx>)
+                -> super::super::SurrealTransactionOperation<'tx, (), ResourceAuthorityError> + Send + 'static,
+        {
+            let (storage, authority) = (self.storage.clone(), authority.clone());
+            async move { storage.with_workspace_artifact_publication(&authority, operation).await }
+        }
+
+        /// Until the background has done its work, or the limit is over.
+        #[cfg(windows)]
+        async fn wait_until(&self, case: &str, done: impl Fn() -> bool) {
+            tokio::time::timeout(LIMIT, async {
+                while !done() { tokio::time::sleep(Duration::from_millis(20)).await; }
+            }).await.unwrap_or_else(|_| panic!("{case}"));
+        }
+    }
+
+    /// Red without the repair, both: nothing could settle the entry any more, and it held the lock.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_artifact_publication_without_effect_frees_the_lock() {
+        let _root = ArtifactRoot::enter().await;
+        let case = Case::open("lock-publication-no-effect").await;
+
+        let authority = case.publication().await;
+        let operation_id = authority.operation_id();
+        super::super::set_engine_fault(operation_id, super::super::EngineFault::BeforeBegin);
+        let outcome = case.publish(&authority, |_permit| Box::pin(async { Ok(()) })).await;
+        assert!(outcome.is_err(), "the transaction never began");
+        drop(authority);
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "nothing was submitted");
+        case.assert_lock_free("failed before the start").await;
+
+        case.prepare_conflict().await;
+        let authority = case.publication().await;
+        let operation_id = authority.operation_id();
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let running = tokio::spawn(case.publish(&authority, move |permit| Box::pin(async move {
+            let _: Vec<surrealdb::types::Value> = permit.transaction().query_values_at(CONFLICT_WRITE, (), 0).await?;
+            callback.here().await;
+            Ok(())
+        })));
+        drop(authority);
+        case.write_in_between(&stop).await;
+        assert_conflict(running.await.expect("the request runs to its end"), "publication");
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "the engine wrote nothing");
+        case.assert_logout("write conflict of a publication").await;
+        case.close().await;
+    }
+
+    /// Red without the repair: a commit whose recheck fails kept the lock. A publication that registers no artifact,
+    /// like the reading step of the capability registry extraction, always fails its recheck.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_artifact_publication_that_committed_keeps_its_record_and_not_the_lock() {
+        let _root = ArtifactRoot::enter().await;
+        let case = Case::open("lock-publication-commit").await;
+        let authority = case.publication().await;
+        let operation_id = authority.operation_id();
+        let outcome = case.publish(&authority, |_permit| Box::pin(async { Ok(()) })).await;
+        assert!(outcome.is_err(), "the recheck finds no registered artifact");
+        assert!(case.storage.transaction_settlement_pending(operation_id), "the record of the commit stays");
+        drop(authority);
+        case.assert_logout("committed publication").await;
+        case.close().await;
+    }
+
+    /// Red without the repair: the entry stayed after the rollback, because only the request could settle it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_artifact_publication_whose_request_goes_away_frees_the_lock_after_the_rollback() {
+        let _root = ArtifactRoot::enter().await;
+        let case = Case::open("lock-publication-dropped").await;
+        let authority = case.publication().await;
+        let operation_id = authority.operation_id();
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let running = tokio::spawn(case.publish(&authority,
+            move |_permit| Box::pin(async move { callback.here().await; Ok(()) })));
+        drop(authority);
+        stop.wait_reached().await;
+        assert!(case.lock_is_held(), "no revocation while it runs");
+        running.abort();
+        case.assert_logout("dropped publication").await;
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "rolled back");
+        case.close().await;
+    }
+
+    /// Red without the repair: a commit without an answer kept the lock until the backend restarted.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_artifact_publication_without_an_answer_is_settled_by_a_later_look() {
+        use crate::storage::artifacts::{artifact_root_dir, ArtifactClassification, ArtifactLayer, ArtifactManifest,
+            ArtifactPayloadKind};
+        let root = ArtifactRoot::enter().await;
+        let case = Case::open("lock-publication-lost-answer").await;
+        for committed in [false, true] {
+            let authority = case.publication().await;
+            let operation_id = authority.operation_id();
+            let fault = |looks_fail| super::super::EngineFault::LostCommitAnswer { committed, looks_fail };
+            super::super::set_engine_fault(operation_id, fault(true));
+            let payload = format!("{{\"committed\":{committed}}}").into_bytes();
+            let manifest = ArtifactManifest {
+                artifact_id: Uuid::now_v7(), layer: ArtifactLayer::L3, kind: ArtifactPayloadKind::Report,
+                mime: "application/json".into(), filename_hint: None, created_at: Utc::now(), created_by_job_id: None,
+                source_entity_refs: Vec::new(), source_artifact_refs: Vec::new(), content_hash: sha256_hex(&payload),
+                size_bytes: payload.len() as u64, classification: ArtifactClassification::High, exportable: false,
+                retention_ttl_days: Some(1), pinned: None, hash_basis: None, hash_exclude_paths: Vec::new(),
+            };
+            let folder = artifact_root_dir(&root.root.path().canonicalize().expect("artifact folder"),
+                ArtifactLayer::L3, manifest.artifact_id);
+            let outcome = case.publish(&authority, move |permit| Box::pin(async move {
+                let persisted = permit.persist_file_artifact_owned(&manifest, &payload)
+                    .map_err(|_| ResourceAuthorityError::InvalidInput("the test artifact was not written"))?;
+                permit.register_persisted_artifact(&persisted).await?;
+                Ok(())
+            })).await;
+            assert!(outcome.is_err(), "the answer was lost");
+            drop(authority);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert!(case.lock_is_held(), "unknown: protected, also after a look that failed");
+            assert!(folder.join("payload").is_file(), "unknown: the files stay");
+
+            super::super::set_engine_fault(operation_id, fault(false));
+            case.assert_lock_free("settled by a later look").await;
+            assert_eq!(case.storage.transaction_settlement_pending(operation_id), committed,
+                "only a commit leaves a record");
+            if committed {
+                assert!(folder.join("payload").is_file(), "a published artifact stays");
+            } else {
+                case.wait_until("the files of a rollback are removed", || !folder.join("payload").exists()).await;
+            }
+        }
+        case.assert_logout("lost answer").await;
         case.close().await;
     }
 }

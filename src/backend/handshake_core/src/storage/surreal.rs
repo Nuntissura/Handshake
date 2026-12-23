@@ -2844,6 +2844,7 @@ enum AuthenticatedTransactionRetention {
         completed_result: Option<Box<dyn std::any::Any + Send>>,
         completed_error: Option<Box<dyn std::any::Any + Send>>,
         worker_finished: bool,
+        request_ended: bool,
         callback_succeeded: bool,
         canonical_terminal: Option<Arc<ArtifactPublicationCanonicalTerminalForOwner>>,
         owned_closure: Option<Arc<crate::storage::artifacts::ArtifactPublicationOwnedClosure>>,
@@ -2864,9 +2865,44 @@ enum AuthenticatedTransactionRetention {
         retention: resource_authority::RoleAuthorityTransactionRetention,
         phase: RoleTransactionPhase,
     },
-    /// A role operation that committed and whose request ended before it published its result. Nothing is published any
-    /// more, so neither the captured rights nor the publication lock are kept; the operation id stays taken.
-    RolePublicationEnded,
+    /// A role operation or an artifact publication that committed and whose request ended before it published its result.
+    /// Nothing is published any more, so neither the captured rights nor the publication lock are kept; the operation id
+    /// stays taken.
+    CommittedRequestEnded,
+}
+
+/// The request of one artifact publication, from its entry in the settlements to its end on whatever way.
+struct ArtifactPublicationRequest {
+    storage: SurrealStorage,
+    operation_id: uuid::Uuid,
+    runtime: tokio::runtime::Handle,
+}
+
+impl Drop for ArtifactPublicationRequest {
+    fn drop(&mut self) {
+        self.storage.end_artifact_publication_request(self.operation_id, &self.runtime);
+    }
+}
+
+/// Ends of a transaction that a test cannot provoke in the engine, for one operation.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) enum EngineFault {
+    BeforeBegin,
+    LostCommitAnswer { committed: bool, looks_fail: bool },
+}
+
+#[cfg(test)]
+static ENGINE_FAULTS: StdMutex<BTreeMap<uuid::Uuid, EngineFault>> = StdMutex::new(BTreeMap::new());
+
+#[cfg(test)]
+pub(crate) fn set_engine_fault(operation_id: uuid::Uuid, fault: EngineFault) {
+    ENGINE_FAULTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(operation_id, fault);
+}
+
+#[cfg(test)]
+fn engine_fault(operation_id: Option<uuid::Uuid>) -> Option<EngineFault> {
+    ENGINE_FAULTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id?).copied()
 }
 
 enum RoleTransactionPhase {
@@ -4196,6 +4232,100 @@ impl SurrealStorage {
         settlements.remove(&operation_id);
         Ok(*value)
     }
+    /// The request of an artifact publication has ended. Whatever it did not settle is settled here, or by the worker
+    /// if that is still running.
+    fn end_artifact_publication_request(&self, operation_id: uuid::Uuid, runtime: &tokio::runtime::Handle) {
+        {
+            let mut settlements = self.inner.transaction_settlements.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(Some(AuthenticatedTransactionRetention::WorkspaceArtifactPublication { request_ended, .. })) =
+                settlements.get_mut(&operation_id) else { return };
+            *request_ended = true;
+        }
+        self.settle_ended_artifact_publication(operation_id, None, runtime);
+    }
+
+    /// Ends the custody of a publication whose request and whose worker have ended. The publication lock and the
+    /// captured rights go at once: the request publishes nothing any more. A commit leaves the record of the operation.
+    /// The files are closed after it: those of a commit stay, those of a rollback are removed. While nobody knows
+    /// whether the transaction committed, everything stays, and the background looks until it knows.
+    fn settle_ended_artifact_publication(
+        &self, operation_id: uuid::Uuid, looked_up: Option<WorkspaceArtifactEngineFinalization>,
+        runtime: &tokio::runtime::Handle,
+    ) {
+        let mut settlements = self.inner.transaction_settlements.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(Some(AuthenticatedTransactionRetention::WorkspaceArtifactPublication {
+            original, resources, owned_finalization, worker_finished: true, request_ended: true, ..
+        })) = settlements.get(&operation_id) else { return };
+        let Some(finalization) = (*owned_finalization).or(looked_up) else {
+            drop(settlements);
+            tracing::error!(%operation_id, "artifact publication without an answer to its commit; looking for its end");
+            runtime.spawn(Self::look_for_artifact_publication_end(
+                Arc::downgrade(&self.inner), operation_id, runtime.clone()));
+            return;
+        };
+        let resources = resources.clone();
+        let terminal = ArtifactPublicationCanonicalTerminalForOwner {
+            original: original.clone(), resources: resources.clone(),
+            decision: match finalization {
+                WorkspaceArtifactEngineFinalization::Commit => ArtifactPublicationCanonicalDecision::Commit,
+                WorkspaceArtifactEngineFinalization::Rollback => ArtifactPublicationCanonicalDecision::Abort,
+            },
+        };
+        let ended = match finalization {
+            WorkspaceArtifactEngineFinalization::Commit => settlements.insert(
+                operation_id, Some(AuthenticatedTransactionRetention::CommittedRequestEnded)),
+            WorkspaceArtifactEngineFinalization::Rollback => settlements.remove(&operation_id),
+        };
+        drop(settlements);
+        drop(ended);
+        runtime.spawn_blocking(move || {
+            if let Err(error) = resources.close_after_canonical_terminal(&terminal) {
+                tracing::error!(%operation_id, %error, "the files of an ended artifact publication stay open");
+            }
+        });
+    }
+
+    /// Looks in the database whether a publication committed whose answer was lost. The engine has ended the commit
+    /// before the worker does, so one successful look is final; a look that fails is repeated.
+    async fn look_for_artifact_publication_end(
+        storage: std::sync::Weak<SurrealStorageInner>, operation_id: uuid::Uuid, runtime: tokio::runtime::Handle,
+    ) {
+        const LONGEST_WAIT: Duration = Duration::from_secs(30);
+        let mut wait = Duration::from_millis(250);
+        loop {
+            {
+                let Some(inner) = storage.upgrade() else { return };
+                let storage = SurrealStorage { inner };
+                let owner = match storage.inner.transaction_settlements.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
+                {
+                    Some(Some(AuthenticatedTransactionRetention::WorkspaceArtifactPublication { owner, .. })) => owner.clone(),
+                    _ => return,
+                };
+                let Ok(authority) = owner.downcast::<resource_authority::WorkspaceArtifactPublicationAuthorization>()
+                    else { return };
+                let looked = storage.artifact_publication_has_committed(&authority).await;
+                // This clone holds the publication lock as well.
+                drop(authority);
+                match looked {
+                    Ok(committed) => {
+                        storage.settle_ended_artifact_publication(operation_id, Some(if committed {
+                            WorkspaceArtifactEngineFinalization::Commit
+                        } else {
+                            WorkspaceArtifactEngineFinalization::Rollback
+                        }), &runtime);
+                        return;
+                    }
+                    Err(error) => tracing::warn!(%operation_id, %error, "the end of an artifact publication is still unknown"),
+                }
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(LONGEST_WAIT);
+        }
+    }
+
     pub(crate) async fn with_authenticated_transaction_context<T, E, F>(
         &self,
         original: Arc<WorkspaceArtifactPublicationOperationContext>,
@@ -4226,9 +4356,13 @@ impl SurrealStorage {
         let deadline = original.deadline;
         self.reserve_transaction_settlement(operation_id, Some(
             AuthenticatedTransactionRetention::WorkspaceArtifactPublication {
-                original: original.clone(), owner: retention.clone(), resources: resources.clone(), completed_result: None, completed_error: None, worker_finished: false, callback_succeeded: false, canonical_terminal: None, owned_closure: None, owned_finalization: None, reconciliation_read: None, canonical_read_client: None, settlement: ActualSettlement::Unobserved,
+                original: original.clone(), owner: retention.clone(), resources: resources.clone(), completed_result: None, completed_error: None, worker_finished: false, request_ended: false, callback_succeeded: false, canonical_terminal: None, owned_closure: None, owned_finalization: None, reconciliation_read: None, canonical_read_client: None, settlement: ActualSettlement::Unobserved,
             },
         )).map_err(E::from)?;
+        // From here on every way out, a dropped future included, gives the entry back or hands it to the background.
+        let _request = ArtifactPublicationRequest {
+            storage: self.clone(), operation_id, runtime: tokio::runtime::Handle::current(),
+        };
         let _result = self.transaction_worker(TransactionInvocation::Authenticated {
             scope, deadline, operation_id,
         }, Some(operation_id), None, TransactionSettlementMode::Mutation, operation).await;
@@ -4571,7 +4705,7 @@ impl SurrealStorage {
             }
             RoleTransactionPhase::EnginePendingRequestEnded => None,
             RoleTransactionPhase::CommitObservedPublicationPending => settlements.insert(
-                operation_id, Some(AuthenticatedTransactionRetention::RolePublicationEnded)),
+                operation_id, Some(AuthenticatedTransactionRetention::CommittedRequestEnded)),
         };
         // The entry holds the lock and captured rights; it goes away outside of the map's own lock.
         drop(settlements);
@@ -4980,6 +5114,10 @@ impl SurrealStorage {
                         if read_window.is_some_and(|(deadline, _)| Instant::now() >= deadline) {
                             return Err(SurrealStorageError::TransactionCancelled);
                         }
+                        #[cfg(test)]
+                        if matches!(engine_fault(settlement_id), Some(EngineFault::BeforeBegin)) {
+                            return Err(SurrealStorageError::Database(surrealdb::Error::internal("no transaction".to_owned())));
+                        }
                         let transaction = Arc::new(observe_result("transaction_begin", scoped.begin()).await?);
                         // The witness follows this SDK transaction through its borrowed
                         // callback and sole first finalizer, without another transaction Arc.
@@ -5149,6 +5287,16 @@ impl SurrealStorage {
                                 // external mirror cannot be undone or replayed safely.
                                 authority_mutation_submitted();
                                 worker_commit_submitted.store(true, Ordering::Release);
+                                #[cfg(test)]
+                                if let Some(EngineFault::LostCommitAnswer { committed, .. }) = engine_fault(settlement_id) {
+                                    if committed {
+                                        transaction.commit().await.map_err(SurrealStorageError::TransactionCommit)?;
+                                    } else {
+                                        transaction.cancel().await.map_err(SurrealStorageError::TransactionCancel)?;
+                                    }
+                                    return Err(SurrealStorageError::TransactionCommit(
+                                        surrealdb::Error::internal("the answer was lost".to_owned())));
+                                }
                                 transaction
                                     .commit()
                                     .await
@@ -5259,10 +5407,13 @@ impl SurrealStorage {
                 }
                 let remove = match settlements.get_mut(&operation_id) {
                     Some(Some(AuthenticatedTransactionRetention::WorkspaceArtifactPublication {
-                        settlement, worker_finished, ..
+                        settlement, worker_finished, owned_finalization, ..
                     })) => {
                         *settlement = observed;
                         *worker_finished = true;
+                        if without_effect && owned_finalization.is_none() {
+                            *owned_finalization = Some(WorkspaceArtifactEngineFinalization::Rollback);
+                        }
                         false
                     }
 
@@ -5323,7 +5474,7 @@ impl SurrealStorage {
                         if without_effect { retention.observe_worker_without_effect(*phase); }
                         false
                     }
-                    Some(Some(AuthenticatedTransactionRetention::RolePublicationEnded)) => false,
+                    Some(Some(AuthenticatedTransactionRetention::CommittedRequestEnded)) => false,
                     // The entry of an activation holds the publication lock as well.
                     Some(Some(AuthenticatedTransactionRetention::Activation(_))) => result.is_ok() || without_effect,
                     Some(Some(AuthenticatedTransactionRetention::OriginalRunCreate(_))) => false,
@@ -5340,7 +5491,7 @@ impl SurrealStorage {
                 let ended = if remove {
                     settlements.remove(&operation_id)
                 } else if role_publication_ended {
-                    settlements.insert(operation_id, Some(AuthenticatedTransactionRetention::RolePublicationEnded))
+                    settlements.insert(operation_id, Some(AuthenticatedTransactionRetention::CommittedRequestEnded))
                 } else {
                     None
                 };
@@ -5384,6 +5535,9 @@ impl SurrealStorage {
                             if completed_error.is_none() { *completed_error = Some(Box::new(error)); }
                         }
                     }
+                    drop(settlements);
+                    // Does nothing while the request is still there.
+                    storage.settle_ended_artifact_publication(operation_id, None, &tokio::runtime::Handle::current());
                     return Err(E::from(SurrealStorageError::TransactionSettlementPending { operation_id }));
                 }
             }
