@@ -446,13 +446,17 @@ mod windows_runtime {
             .map(|(hwnd, _)| hwnd)
             .collect();
 
+        // The child needs its exact test name, also when this file is a module of another
+        // test program.
+        let (_, module) = module_path!().split_once("::").expect("module path");
+        let child_test = format!("{module}::quiet_login_fixture_child");
         let login = spawner
             .launch_interactive_login_for_tests(
                 &config,
                 &[
                     "--ignored",
                     "--exact",
-                    "windows_runtime::quiet_login_fixture_child",
+                    &child_test,
                     "--nocapture",
                 ],
             )

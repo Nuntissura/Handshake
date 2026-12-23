@@ -7,8 +7,6 @@ mod manual_storage;
 mod mt_loop;
 #[path = "kernel_crdt_snapshot_tests.rs"]
 mod crdt_snapshot;
-#[path = "process_ledger_surreal_tests.rs"]
-mod process_ledger;
 #[path = "loom_search_v2_tests.rs"]
 mod loom_search;
 #[path = "cloud_official_cli_bridge_tests.rs"]
@@ -25,8 +23,6 @@ mod llm_routing;
 mod byok_leak;
 #[path = "process_runtime_owner_identity_surreal_tests.rs"]
 mod runtime_owner;
-#[path = "embedded_model_surreal_ledger_tests.rs"]
-mod embedded_ledger;
 #[path = "work_profile_provider_ref_tests.rs"]
 mod provider_ref;
 #[path = "user_manual_freshness_fixture_tests.rs"]
@@ -49,6 +45,26 @@ mod console_sse;
 mod workspace_crud;
 #[path = "surreal_document_crud_tests.rs"]
 mod document_crud;
+#[path = "mt152_fems_stage_guard_tests.rs"]
+mod fems_guard;
+#[path = "process_ledger_tests.rs"]
+mod ledger_contract;
+#[path = "model_runtime_process_ledger_tests.rs"]
+mod model_ledger;
+#[path = "cli_bridge_login_quiet_tests.rs"]
+mod cli_login;
+#[path = "cli_bridge_stream_drop_tests.rs"]
+mod cli_stream_drop;
+#[path = "cli_pipe_reader_cleanup_tests.rs"]
+mod cli_pipe_cleanup;
+#[path = "cli_bridge_model_allowlist_tests.rs"]
+mod cli_allowlist;
+#[path = "model_access_route_tests.rs"]
+mod model_access;
+#[path = "cloud_official_cli_bridge_live_tests.rs"]
+mod cli_live;
+#[path = "cloud_local_parity_smoke.rs"]
+mod lane_parity;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,

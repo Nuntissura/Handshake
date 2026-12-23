@@ -5,6 +5,12 @@ mod account_session_support;
 mod surreal_test_store_support;
 #[allow(dead_code)]
 mod user_manual_support;
+#[path = "model_lane_navigation_api_surreal_tests.rs"]
+mod api_scope;
+#[path = "process_ledger_surreal_tests.rs"]
+mod process_ledger;
+#[path = "embedded_model_surreal_ledger_tests.rs"]
+mod embedded_ledger;
 
 use axum::Extension;
 use handshake_core::api;
