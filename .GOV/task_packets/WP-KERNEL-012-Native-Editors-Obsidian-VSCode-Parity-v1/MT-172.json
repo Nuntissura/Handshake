@@ -55726,5 +55726,18 @@
       "177b"
     ],
     "167b_ordered": "the live CLI test uses a program that needs the feature test-utils, its target does not demand it; confirmed by the host lead in Cargo.toml 167-169"
+  },
+  "host_lead_20261223_row_56_promotion_receipt": {
+    "recorded_at_utc": "2026-12-23T07:53:30.001586+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "188": "dropped, the ordered test would be red because the product never looks promotion_receipt_ref up",
+    "same_at_98efa4d0": true,
+    "judgement": "open condition as recorded before, proposed owner MT-225, to be named to the final validator",
+    "source": "MT-017.json 2963-2972 of WP-1: applicable gate, receipt, validator and operator references resolve to stored evidence, no universal receipt class",
+    "must_not_be_cited": [
+      "ac9_lifecycle_surreal_tests.rs 1234, denied for a missing authority",
+      "ac9_policy_surreal_tests.rs 559, combined denials"
+    ],
+    "counts_only_for": "first_promotion_refuses_foreign_and_unknown_role_evidence_without_new_rows: operator and validator evidence"
   }
 }
