@@ -43557,5 +43557,34 @@
       "producer_authority_tests.rs: the waiver WP012-MT172-PROTECTED-BINDINGS-WAIVER-20261127 lists the file but does not mention this repair; patch 39-v2 is a host decision under the delegation of 2026-12-21 and is listed as such for the Operator"
     ],
     "compile_state": "No product test run found on any head after e801596a. 9fdfdb62 is the last compiled head, and only for the library and five test targets."
+  },
+  "host_lead_20261223_patches_36_37_39_behaviour_review": {
+    "recorded_at_utc": "2026-12-23T00:51:53.619044+00:00",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": {
+      "39_v2": "GO",
+      "39c": "GO",
+      "36_v2": "GO",
+      "36b": "GO",
+      "37": "HOLD for v2, no wrong STOP and no kill found",
+      "37b": "NO-GO, text"
+    },
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "ea89ae02f3c66f88d4b3be2f1643f6bab29c29cc",
+      "order": [
+        "39-v2, tree 0df8a829abcbeac0d75e0bb90beed6f30fd2f261",
+        "39c, tree 2124e0d016cc7be5d0d089d409ae5a1d05b64be9"
+      ]
+    },
+    "ordered": [
+      "36-v3: log and reports say that this run does not resume a held session and a start after the STOP does",
+      "36b-v2: that start must be in the same signed-in session",
+      "37-v2 and 37b-v2: the boot pass only makes the first look; a later periodic pass writes the STOP",
+      "37b-v2 is committed only together with patch 41, because no local row is stored today"
+    ],
+    "correction": "39-v2 registers the scope as active in the test; production does so only through register_authorization, by the reviewer's reading. Earlier wording 'as production does' is withdrawn.",
+    "open_condition": "Before session queueing is connected: a session can stay held without a request to the operator when its process row belongs to another host scope, has conflicting owner descriptors or its kill always fails. Log and report show it.",
+    "limit": "The new refusals in 39-v2 are checked as errors, not by error kind."
   }
 }
