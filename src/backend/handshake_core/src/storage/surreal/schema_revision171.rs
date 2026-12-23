@@ -212,6 +212,7 @@ const PRE_MEMBER_SHARED_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live(",
     "DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_association(",
@@ -1629,10 +1630,86 @@ IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_rec
     RETURN array::len($grants) > 0;
 };"#),
     ),
-    // MT-172 round 52: the values of a read stand in a LET of their own, so that its index serves.
+    // MT-172: the check of one session in short statements; a long condition uses up the depth of the engine.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live(",
+        Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live($session: record<authenticated_sessions>) {
+    RETURN $session != NONE AND record::exists($session)
+        AND $session.revoked_at = NONE
+        AND $session.expires_at > time::now()
+        AND $session.account_id.status = 'enabled'
+        AND $session.principal_id.status = 'enabled'
+        AND $session.access_space_id.status = 'active'
+        AND $session.principal_id.account_id = $session.account_id
+        AND $session.access_space_id.account_id = $session.account_id
+        AND $session.account_id.revocation_epoch = $session.account_revocation_epoch
+        AND $session.principal_id.revocation_epoch = $session.principal_revocation_epoch
+        AND $session.access_space_id.revocation_epoch = $session.space_revocation_epoch
+        AND $session.account_id.policy_version <= $session.policy_version
+        AND $session.principal_id.policy_version <= $session.policy_version
+        AND $session.access_space_id.policy_version <= $session.policy_version;
+};"#),
+    ),
+    // MT-172 round 52: the values of a read stand in a LET of their own, so that its index serves. MT-172: the check of
+    // a delegation edge in short statements.
     (
         "DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live(",
         Inverse::Fragments(&[
+            (
+                r#"        IF !fn::mt109_session_row_live($node) { RETURN false; };
+        IF $node.account_id != $session.account_id OR $node.access_space_id != $session.access_space_id { RETURN false; };"#,
+                r#"        IF !fn::mt109_session_row_live($node) OR $node.account_id != $session.account_id
+            OR $node.access_space_id != $session.access_space_id { RETURN false; };"#,
+            ),
+            (
+                r#"                IF !record::exists($child_grant) OR !record::exists($parent_grant) { RETURN false; };
+                LET $child = $child_grant.*;
+                LET $giver = $parent_grant.*;
+                LET $target = $child.resource_id.*;
+                IF $child.account_id != $node.account_id OR $child.principal_id != $node.principal_id
+                    OR $child.access_space_id != $node.access_space_id OR $child.delegation_chain != $node.delegation_chain { RETURN false; };
+                IF $giver.account_id != $parent.account_id OR $giver.principal_id != $parent.principal_id
+                    OR $giver.access_space_id != $parent.access_space_id OR $giver.delegation_chain != $parent.delegation_chain { RETURN false; };
+                IF $child.resource_id != $giver.resource_id OR $target.lifecycle_state != 'active'
+                    OR $target.owner_account_id != $node.account_id OR $target.access_space_id != $node.access_space_id
+                    OR $target.created_by_principal_id.status != 'enabled' { RETURN false; };
+                IF $child.status != 'active' OR $giver.status != 'active'
+                    OR $child.revoked_at != NONE OR $giver.revoked_at != NONE { RETURN false; };
+                IF ($child.expires_at != NONE AND $child.expires_at <= time::now())
+                    OR ($giver.expires_at != NONE AND $giver.expires_at <= time::now())
+                    OR ($giver.expires_at != NONE AND ($child.expires_at = NONE OR $child.expires_at > $giver.expires_at)) { RETURN false; };
+                IF $child.policy_version < $target.policy_version OR $child.policy_version > $node.policy_version
+                    OR $giver.policy_version < $target.policy_version OR $giver.policy_version > $parent.policy_version { RETURN false; };
+                IF !array::all(array::map($child.actions, |$action| $giver.actions CONTAINS $action)) { RETURN false; };
+                IF !array::all(array::map($child.capability_ids, |$cap| {
+                    ($giver.capability_ids CONTAINS '*' OR $giver.capability_ids CONTAINS $cap)
+                    AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
+                })) { RETURN false; };"#,
+                r#"                IF !record::exists($child_grant) OR !record::exists($parent_grant)
+                    OR $child_grant.account_id != $node.account_id OR $child_grant.principal_id != $node.principal_id
+                    OR $child_grant.access_space_id != $node.access_space_id OR $child_grant.delegation_chain != $node.delegation_chain
+                    OR $parent_grant.account_id != $parent.account_id OR $parent_grant.principal_id != $parent.principal_id
+                    OR $parent_grant.access_space_id != $parent.access_space_id OR $parent_grant.delegation_chain != $parent.delegation_chain
+                    OR $child_grant.resource_id != $parent_grant.resource_id
+                    OR $child_grant.resource_id.lifecycle_state != 'active'
+                    OR $child_grant.resource_id.owner_account_id != $node.account_id
+                    OR $child_grant.resource_id.access_space_id != $node.access_space_id
+                    OR $child_grant.resource_id.created_by_principal_id.status != 'enabled'
+                    OR $child_grant.status != 'active' OR $parent_grant.status != 'active'
+                    OR $child_grant.revoked_at != NONE OR $parent_grant.revoked_at != NONE
+                    OR ($child_grant.expires_at != NONE AND $child_grant.expires_at <= time::now())
+                    OR ($parent_grant.expires_at != NONE AND $parent_grant.expires_at <= time::now())
+                    OR ($parent_grant.expires_at != NONE AND ($child_grant.expires_at = NONE OR $child_grant.expires_at > $parent_grant.expires_at))
+                    OR $child_grant.policy_version < $child_grant.resource_id.policy_version
+                    OR $child_grant.policy_version > $node.policy_version
+                    OR $parent_grant.policy_version < $parent_grant.resource_id.policy_version
+                    OR $parent_grant.policy_version > $parent.policy_version
+                    OR !array::all(array::map($child_grant.actions, |$action| $parent_grant.actions CONTAINS $action))
+                    OR !array::all(array::map($child_grant.capability_ids, |$cap| {
+                        ($parent_grant.capability_ids CONTAINS '*' OR $parent_grant.capability_ids CONTAINS $cap)
+                        AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
+                    })) { RETURN false; };"#,
+            ),
             (
                 r#"            LET $node_account_id = $node.account_id;
             LET $node_principal_id = $node.principal_id;

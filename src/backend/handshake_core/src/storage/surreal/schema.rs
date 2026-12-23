@@ -15543,7 +15543,8 @@ mod tests {
         // MT-172: +6 shared and +3 production declarations (import of the report of an ended crash watcher).
         // MT-172: +1 shared declaration (fn::wp012_palmistry_watcher_receipt).
         // MT-172 round 52: +3 production declarations (the sender lane, context candidates and context message of the navigation).
-        assert_eq!(changed.len(), if production { 471 } else { 198 });
+        // MT-172: +1 shared declaration (fn::mt109_session_row_live).
+        assert_eq!(changed.len(), if production { 472 } else { 199 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

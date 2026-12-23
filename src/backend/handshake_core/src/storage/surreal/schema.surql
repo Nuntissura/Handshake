@@ -1026,7 +1026,7 @@ DEFINE TABLE OVERWRITE kernel_event_ledger SCHEMAFULL
                 } ELSE IF aggregate_type IN ['role_evidence', 'validator_designation', 'role_evidence_consumption'] {
                     fn::wp012_model_lane_role_ledger_create($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_role_evidence_create)
                 } ELSE {
-                    ((fn::mt109_ledger_receipt(authority_capability_id, event_type, source_component, aggregate_type, payload, wsids) AND fn::mt109_ledger_producer(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids) AND (aggregate_type != 'argus_action' OR (aggregate_id = payload.action_id AND correlation_id = payload.action_id AND kernel_task_run_id = 'argus:' + payload.connection_id AND session_run_id = 'argus:' + payload.connection_id AND idempotency_key = 'argus-action-receipt:' + payload.diagnostics_session_id + ':' + payload.action_id AND authority_action = 'create' AND authority_resource_id.resource_kind = 'flight_recorder' AND owner_account_id = payload.owner_account_id AND actor_principal_id = payload.actor_principal_id AND authenticated_session_id = payload.authenticated_session_id AND access_space_id = payload.access_space_id AND workspace_id = payload.workspace_id AND authenticated_session_id = record::id(authority_session_id) AND owner_account_id = record::id(authority_session_id.account_id) AND actor_principal_id = record::id(authority_session_id.principal_id) AND access_space_id = record::id(authority_session_id.access_space_id) AND authority_session_id = $auth.id AND owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND actor_kind IN ['operator', 'toolgate'] AND actor_kind = authority_session_id.principal_id.actor_kind AND actor_id = authority_session_id.principal_id.actor_id))) OR fn::mt120_document_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt120_workspace_state_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt120_nav_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_nav_quiet_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_index_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_loom_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt154_workspace_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt154_account_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt157_breakpoint_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::wp012_api_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_model_lane_receipt($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, false) OR fn::wp012_palmistry_watcher_receipt($this, true) OR fn::wp012_palmistry_registration_receipt($this, true) OR fn::wp012_palmistry_recovery_receipt($this, true) OR fn::wp012_palmistry_retirement_receipt($this, true) OR fn::wp012_member_revoke_receipt($this, true)) AND ((event_type != 'PALMISTRY_WATCHER_ADOPTED' AND aggregate_type != 'palmistry_watcher_adoption' AND !string::starts_with(event_id, 'evt-palmistry-adopt-')) OR fn::wp012_palmistry_admission_row($this, 'receipt'))
+                    ((fn::mt109_ledger_receipt(authority_capability_id, event_type, source_component, aggregate_type, payload, wsids) AND fn::mt109_ledger_producer(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids) AND (aggregate_type != 'argus_action' OR (aggregate_id = payload.action_id AND correlation_id = payload.action_id AND kernel_task_run_id = 'argus:' + payload.connection_id AND session_run_id = 'argus:' + payload.connection_id AND idempotency_key = 'argus-action-receipt:' + payload.diagnostics_session_id + ':' + payload.action_id AND authority_action = 'create' AND authority_resource_id.resource_kind = 'flight_recorder' AND owner_account_id = payload.owner_account_id AND actor_principal_id = payload.actor_principal_id AND authenticated_session_id = payload.authenticated_session_id AND access_space_id = payload.access_space_id AND workspace_id = payload.workspace_id AND authenticated_session_id = record::id(authority_session_id) AND owner_account_id = record::id(authority_session_id.account_id) AND actor_principal_id = record::id(authority_session_id.principal_id) AND access_space_id = record::id(authority_session_id.access_space_id) AND authority_session_id = $auth.id AND owner_account_id = record::id($auth.account_id) AND actor_principal_id = record::id($auth.principal_id) AND authenticated_session_id = record::id($auth.id) AND access_space_id = record::id($auth.access_space_id) AND actor_kind IN ['operator', 'toolgate'] AND actor_kind = authority_session_id.principal_id.actor_kind AND actor_id = authority_session_id.principal_id.actor_id))) OR fn::mt120_document_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt120_workspace_state_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt120_nav_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_nav_quiet_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_index_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, session_run_id, true) OR fn::mt120_loom_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt154_workspace_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt154_account_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::mt157_breakpoint_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true) OR fn::wp012_api_receipt(authority_resource_id, authority_session_id, authority_capability_id, authority_action, wsids, event_type, source_component, aggregate_type, aggregate_id, payload, actor_kind, actor_id, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) OR fn::wp012_model_lane_receipt($this, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_recovery_discovery_only, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, $execution_id, $stage_id, $record_kind, $aggregate_id, $record_id, $record_json, $event_id, $event_payload_json, $event_ledger_stream_id, $expected_event_stream_version, $expected_last_event_seq, false) OR (fn::wp012_palmistry_watcher_receipt($this, true) OR fn::wp012_palmistry_registration_receipt($this, true) OR fn::wp012_palmistry_recovery_receipt($this, true) OR fn::wp012_palmistry_retirement_receipt($this, true) OR fn::wp012_member_revoke_receipt($this, true))) AND ((event_type != 'PALMISTRY_WATCHER_ADOPTED' AND aggregate_type != 'palmistry_watcher_adoption' AND !string::starts_with(event_id, 'evt-palmistry-adopt-')) OR fn::wp012_palmistry_admission_row($this, 'receipt'))
                 }) AND (!fn::wp012_palmistry_reserved_event($this) OR fn::wp012_palmistry_registration_receipt($this, true) OR fn::wp012_palmistry_recovery_receipt($this, true) OR fn::wp012_palmistry_retirement_receipt($this, true))
                 FOR update, delete NONE;
 -- MT109_AUTHORITY_END
@@ -6350,20 +6350,21 @@ DEFINE ACCESS IF NOT EXISTS authenticated_session ON DATABASE TYPE RECORD
 -- delegated capability, and revocation/policy epochs at the table boundary.
 
 DEFINE FUNCTION OVERWRITE fn::mt109_session_row_live($session: record<authenticated_sessions>) {
-    RETURN $session != NONE AND record::exists($session)
-        AND $session.revoked_at = NONE
-        AND $session.expires_at > time::now()
-        AND $session.account_id.status = 'enabled'
-        AND $session.principal_id.status = 'enabled'
-        AND $session.access_space_id.status = 'active'
-        AND $session.principal_id.account_id = $session.account_id
-        AND $session.access_space_id.account_id = $session.account_id
-        AND $session.account_id.revocation_epoch = $session.account_revocation_epoch
-        AND $session.principal_id.revocation_epoch = $session.principal_revocation_epoch
-        AND $session.access_space_id.revocation_epoch = $session.space_revocation_epoch
-        AND $session.account_id.policy_version <= $session.policy_version
-        AND $session.principal_id.policy_version <= $session.policy_version
-        AND $session.access_space_id.policy_version <= $session.policy_version;
+    -- Short statements on purpose: every rule stands on this function, and a long condition uses up the depth of the engine.
+    IF $session = NONE OR !record::exists($session) { RETURN false; };
+    LET $row = $session.*;
+    IF $row.revoked_at != NONE OR !($row.expires_at > time::now()) { RETURN false; };
+    LET $account = $row.account_id.*;
+    LET $principal = $row.principal_id.*;
+    LET $space = $row.access_space_id.*;
+    IF $account.status != 'enabled' OR $principal.status != 'enabled' OR $space.status != 'active' { RETURN false; };
+    IF $principal.account_id != $row.account_id OR $space.account_id != $row.account_id { RETURN false; };
+    IF $account.revocation_epoch != $row.account_revocation_epoch
+        OR $principal.revocation_epoch != $row.principal_revocation_epoch
+        OR $space.revocation_epoch != $row.space_revocation_epoch { RETURN false; };
+    RETURN $account.policy_version <= $row.policy_version
+        AND $principal.policy_version <= $row.policy_version
+        AND $space.policy_version <= $row.policy_version;
 };
 
 DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authenticated_sessions>) {
@@ -6377,8 +6378,8 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
         OR array::len(array::distinct($path)) != array::len($path) { RETURN false; };
     LET $nodes = array::append($path, $session);
     FOR $node IN $nodes {
-        IF !fn::mt109_session_row_live($node) OR $node.account_id != $session.account_id
-            OR $node.access_space_id != $session.access_space_id { RETURN false; };
+        IF !fn::mt109_session_row_live($node) { RETURN false; };
+        IF $node.account_id != $session.account_id OR $node.access_space_id != $session.access_space_id { RETURN false; };
         LET $ancestors = $node.ancestor_session_ids ?? [];
         LET $depth = array::len($ancestors);
         IF $nodes[$depth] != $node OR $ancestors != array::slice($path, 0, $depth) { RETURN false; };
@@ -6409,30 +6410,29 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
             FOR $edge IN $edges {
                 LET $child_grant = $edge.child_grant_id;
                 LET $parent_grant = $edge.parent_grant_id;
-                IF !record::exists($child_grant) OR !record::exists($parent_grant)
-                    OR $child_grant.account_id != $node.account_id OR $child_grant.principal_id != $node.principal_id
-                    OR $child_grant.access_space_id != $node.access_space_id OR $child_grant.delegation_chain != $node.delegation_chain
-                    OR $parent_grant.account_id != $parent.account_id OR $parent_grant.principal_id != $parent.principal_id
-                    OR $parent_grant.access_space_id != $parent.access_space_id OR $parent_grant.delegation_chain != $parent.delegation_chain
-                    OR $child_grant.resource_id != $parent_grant.resource_id
-                    OR $child_grant.resource_id.lifecycle_state != 'active'
-                    OR $child_grant.resource_id.owner_account_id != $node.account_id
-                    OR $child_grant.resource_id.access_space_id != $node.access_space_id
-                    OR $child_grant.resource_id.created_by_principal_id.status != 'enabled'
-                    OR $child_grant.status != 'active' OR $parent_grant.status != 'active'
-                    OR $child_grant.revoked_at != NONE OR $parent_grant.revoked_at != NONE
-                    OR ($child_grant.expires_at != NONE AND $child_grant.expires_at <= time::now())
-                    OR ($parent_grant.expires_at != NONE AND $parent_grant.expires_at <= time::now())
-                    OR ($parent_grant.expires_at != NONE AND ($child_grant.expires_at = NONE OR $child_grant.expires_at > $parent_grant.expires_at))
-                    OR $child_grant.policy_version < $child_grant.resource_id.policy_version
-                    OR $child_grant.policy_version > $node.policy_version
-                    OR $parent_grant.policy_version < $parent_grant.resource_id.policy_version
-                    OR $parent_grant.policy_version > $parent.policy_version
-                    OR !array::all(array::map($child_grant.actions, |$action| $parent_grant.actions CONTAINS $action))
-                    OR !array::all(array::map($child_grant.capability_ids, |$cap| {
-                        ($parent_grant.capability_ids CONTAINS '*' OR $parent_grant.capability_ids CONTAINS $cap)
-                        AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
-                    })) { RETURN false; };
+                IF !record::exists($child_grant) OR !record::exists($parent_grant) { RETURN false; };
+                LET $child = $child_grant.*;
+                LET $giver = $parent_grant.*;
+                LET $target = $child.resource_id.*;
+                IF $child.account_id != $node.account_id OR $child.principal_id != $node.principal_id
+                    OR $child.access_space_id != $node.access_space_id OR $child.delegation_chain != $node.delegation_chain { RETURN false; };
+                IF $giver.account_id != $parent.account_id OR $giver.principal_id != $parent.principal_id
+                    OR $giver.access_space_id != $parent.access_space_id OR $giver.delegation_chain != $parent.delegation_chain { RETURN false; };
+                IF $child.resource_id != $giver.resource_id OR $target.lifecycle_state != 'active'
+                    OR $target.owner_account_id != $node.account_id OR $target.access_space_id != $node.access_space_id
+                    OR $target.created_by_principal_id.status != 'enabled' { RETURN false; };
+                IF $child.status != 'active' OR $giver.status != 'active'
+                    OR $child.revoked_at != NONE OR $giver.revoked_at != NONE { RETURN false; };
+                IF ($child.expires_at != NONE AND $child.expires_at <= time::now())
+                    OR ($giver.expires_at != NONE AND $giver.expires_at <= time::now())
+                    OR ($giver.expires_at != NONE AND ($child.expires_at = NONE OR $child.expires_at > $giver.expires_at)) { RETURN false; };
+                IF $child.policy_version < $target.policy_version OR $child.policy_version > $node.policy_version
+                    OR $giver.policy_version < $target.policy_version OR $giver.policy_version > $parent.policy_version { RETURN false; };
+                IF !array::all(array::map($child.actions, |$action| $giver.actions CONTAINS $action)) { RETURN false; };
+                IF !array::all(array::map($child.capability_ids, |$cap| {
+                    ($giver.capability_ids CONTAINS '*' OR $giver.capability_ids CONTAINS $cap)
+                    AND ($node.delegated_capabilities CONTAINS '*' OR $node.delegated_capabilities CONTAINS $cap)
+                })) { RETURN false; };
             };
         };
     };
@@ -9211,8 +9211,9 @@ DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_setup($setup: record<first_owner
 
 DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_bound($session: record<authenticated_sessions>) {
     LET $setup = first_owner_diagnostics:primary;
-    IF !fn::mt172_diagnostics_setup($setup) OR !fn::mt109_session_lineage_live($session)
-        OR $session.authentication_strength != 'credential_exchange' OR $session.parent_session_id != NONE
+    IF !fn::mt172_diagnostics_setup($setup) { RETURN NONE; };
+    IF !fn::mt109_session_lineage_live($session) { RETURN NONE; };
+    IF $session.authentication_strength != 'credential_exchange' OR $session.parent_session_id != NONE
         OR $session.account_id != $setup.account OR $session.principal_id != $setup.operator_principal
         OR $session.access_space_id != $setup.space OR $session.policy_version != $setup.policy_version
         OR $session.channel_binding_hash = NONE OR $session.channel_binding_hash != $setup.channel_hash

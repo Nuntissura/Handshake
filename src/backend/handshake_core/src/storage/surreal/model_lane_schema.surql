@@ -883,7 +883,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event($lane: object) {
 
 -- Catalog metadata is prepared administratively; runtime cannot seed or repair it.
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any) {
-    IF !fn::mt109_live_session() OR $wp012_original_grant = NONE
+    -- fn::wp012_model_lane_original_grant below checks the live session.
+    IF $auth = NONE OR !type::is_record($auth.id, 'authenticated_sessions') OR $wp012_original_grant = NONE
         OR $wp012_original_workspace != $row.workspace_id
         OR $wp012_original_session != record::id($auth.id)
         OR $row.owner_account_id != record::id($auth.account_id)
@@ -894,9 +895,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_original_operation($row: object, 
     LET $grant = type::record('resource_grants', $wp012_original_grant);
     LET $kind = IF $wp012_original_subject_kind = NONE { 'workspace' } ELSE { $wp012_original_subject_kind };
     LET $subject = IF $wp012_original_subject_id = NONE { $row.workspace_id } ELSE { $wp012_original_subject_id };
-    LET $admitted = fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, $kind, $subject) != NONE
-        AND fn::wp012_model_lane_original_grant($resource, $grant, $wp012_original_capability, $wp012_original_action)
-        AND fn::wp012_model_lane_operation_matrix($kind, $wp012_original_purpose, $wp012_original_action)
+    IF fn::wp012_model_lane_resource_domain($resource, $row.workspace_id, $kind, $subject) = NONE { RETURN false; };
+    IF !fn::wp012_model_lane_original_grant($resource, $grant, $wp012_original_capability, $wp012_original_action) { RETURN false; };
+    LET $admitted = fn::wp012_model_lane_operation_matrix($kind, $wp012_original_purpose, $wp012_original_action)
         AND ($wp012_original_purpose != 'navigation_read' OR $wp012_original_capability = 'model_lane.navigation.read')
         AND ($wp012_original_purpose != 'recovery_execute' OR $wp012_original_capability = 'model_lane.recovery.execute')
         AND ($wp012_original_purpose NOT IN ['routing_create', 'routing_transition', 'run_attachment', 'recovery_checkpoint_record', 'lane_lease_record', 'mt_runtime_status_record'] OR $wp012_original_capability = 'fs.write')
@@ -4739,8 +4740,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_original($row: object, $wp012_origin
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_routing_selected($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_routing_original: any, $wp012_routing_prior: any) {
     LET $binding = $wp012_routing_original;
-    IF !fn::wp012_routing_original($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior)
-        OR !type::is_string($binding.run_id) OR !type::is_string($binding.execution_id)
+    IF !fn::wp012_routing_original($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    IF !type::is_string($binding.run_id) OR !type::is_string($binding.execution_id)
         OR ($binding.run_id = '' AND $binding.execution_id = '') { RETURN false; };
     RETURN ($binding.run_id = '' OR $binding.run_id = $row.run_id)
         AND ($binding.execution_id = '' OR $binding.execution_id = $row.execution_id);
@@ -4757,7 +4758,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_receipt($row: object, $write: bool, 
         RETURN fn::wp012_routing_extra_receipt($row, $write, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision);
     };
     LET $scope = object::extend($row, { run_id: $row.kernel_task_run_id, execution_id: $row.session_run_id });
-    IF !fn::wp012_routing_selected($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) OR $row.source_component != 'model_lane_routing_executor'
+    -- For a write fn::wp012_routing_write_fence below checks the selection.
+    IF !$write AND !fn::wp012_routing_selected($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    IF $row.source_component != 'model_lane_routing_executor'
         OR $row.aggregate_type NOT IN ['model_lane_routing_execution', 'model_lane_routing_stage_attempt', 'model_lane_routing_outbox']
         OR $row.event_id != record::id($row.id) OR $row.event_version != 'kernel_event_v1'
         OR $row.event_type NOT IN ['MODEL_ADAPTER_INVOKED', 'MODEL_RESPONSE_RECORDED', 'SESSION_FAILED']
@@ -4772,8 +4775,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_receipt($row: object, $write: bool, 
         ELSE { 'hsk.model_lane_routing_outbox@4' };
     IF $row.payload.schema_id != $schema { RETURN false; };
     IF !$write { RETURN true; };
-    IF !fn::wp012_routing_write_fence($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-        OR $row.authority_resource_id != type::record('protected_resources', $wp012_original_resource)
+    IF !fn::wp012_routing_write_fence($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF $row.authority_resource_id != type::record('protected_resources', $wp012_original_resource)
         OR $row.authority_grant_id != type::record('resource_grants', $wp012_original_grant)
         OR $row.authority_action != $wp012_original_action OR $row.authority_capability_id != $wp012_original_capability
         OR $execution.execution_id != $scope.execution_id OR $execution.run_id != $scope.run_id
@@ -4790,15 +4793,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_receipt($row: object, $write: bool, 
     };
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: bool, $aggregate: string, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any) {
-    IF !fn::wp012_routing_selected($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    -- For a write fn::wp012_routing_write_fence below checks the selection.
+    IF !$write AND !fn::wp012_routing_selected($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
     LET $ledger = (SELECT * FROM ONLY $row.event_ledger_event_id);
     IF $ledger = NONE OR $ledger.event_sequence != $row.event_ledger_seq
         OR $ledger.aggregate_type != $aggregate OR $ledger.kernel_task_run_id != $row.run_id
         OR $ledger.session_run_id != $row.execution_id
         OR $ledger.owner_account_id != $row.owner_account_id OR $ledger.actor_principal_id != $row.actor_principal_id
         OR $ledger.authenticated_session_id != $row.authenticated_session_id
-        OR $ledger.access_space_id != $row.access_space_id OR $ledger.workspace_id != $row.workspace_id
-        OR !fn::wp012_routing_receipt($ledger, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+        OR $ledger.access_space_id != $row.access_space_id OR $ledger.workspace_id != $row.workspace_id { RETURN false; };
     IF $write AND !fn::wp012_routing_write_fence($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
     -- Only $execution.record_json is compared with the receipt, so $execution.revision must be the revision inside it.
     IF $write AND $execution.record_json.revision != $execution.revision { RETURN false; };
@@ -4807,6 +4810,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
     -- binds an outbox status to the execution.
     LET $stored = IF $write { LET $current = (SELECT * FROM ONLY $row.id); $current } ELSE { NONE };
     LET $replaced = $write AND $stored != NONE AND $row = $stored;
+    IF !fn::wp012_routing_receipt($ledger, $write AND !$replaced, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
     IF $replaced {
         IF $wp012_original_purpose != 'routing_transition' OR !type::is_int($expected_revision)
             OR $execution.execution_id != $row.execution_id OR $execution.run_id != $row.run_id
@@ -4827,8 +4831,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
             } ELSE IF $row.command_id != $outbox.command_id OR $row.stage_id != $outbox.stage_id
                 OR $row.attempt != $outbox.attempt { RETURN false; };
         };
-    } ELSE IF $write AND (($stored != NONE AND $ledger.event_sequence <= $stored.event_ledger_seq)
-        OR !fn::wp012_routing_receipt($ledger, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)) { RETURN false; };
+    } ELSE IF $write AND $stored != NONE AND $ledger.event_sequence <= $stored.event_ledger_seq { RETURN false; };
     -- An execution changes only as the product changes it: its own fields in $mutable, and of the stage map only the
     -- stage that this write names. An operator or validator stage succeeds only by its acknowledgement.
     -- Not compared: the hashes of graph and plan, run_span_id, locus_ref, initial_input_sha256, and whether the
@@ -5143,11 +5146,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_identity($row: object, $wp012
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_routing_role_source_access($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any) {
     LET $origin = $wp012_routing_original;
-    IF $row.record_kind != 'role_evidence' OR !fn::wp012_routing_original($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior)
-        OR $origin.action != 'update' OR $origin.capability_id != 'fs.write'
+    IF $row.record_kind != 'role_evidence' { RETURN false; };
+    IF !fn::wp012_routing_original($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    IF $origin.action != 'update' OR $origin.capability_id != 'fs.write'
         OR $origin.run_id != $row.run_id OR $origin.execution_id = ''
-        OR !type::is_object($origin.source_read)
-        OR !fn::wp012_routing_authority_snapshot($origin.source_read, $row, 'read', 'fs.read') { RETURN false; };
+        OR !type::is_object($origin.source_read) { RETURN false; };
+    IF !fn::wp012_routing_authority_snapshot($origin.source_read, $row, 'read', 'fs.read') { RETURN false; };
     LET $prior = $wp012_routing_prior;
     LET $ack = $wp012_routing_ack;
     LET $ack_mode = $wp012_original_purpose = 'routing_transition' AND type::is_object($ack)
@@ -5157,8 +5161,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_role_source_access($row: object, $wp
         AND $prior.execution_id = $origin.execution_id AND $row.event_id = $prior.event_id) { RETURN false; };
     LET $execution = IF $ack_mode {
         LET $events = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.observed_execution_event_id);
-        IF $events = NONE OR !fn::wp012_routing_receipt($events, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-            OR $events.aggregate_type != 'model_lane_routing_execution' { NONE } ELSE { $events.payload.record }
+        IF $events = NONE OR $events.aggregate_type != 'model_lane_routing_execution'
+            OR !fn::wp012_routing_receipt($events, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { NONE } ELSE { $events.payload.record }
     } ELSE {
         LET $origin_execution_id = $origin.execution_id;
         LET $rows = SELECT record_json FROM model_lane_routing_execution
@@ -5217,7 +5221,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_role_receipt($row: object, $write: b
     LET $body = $record.body;
     LET $candidate = object::extend($row, { record_kind: 'role_evidence', run_id: $row.kernel_task_run_id,
         record_json: encoding::json::encode($record) });
-    IF !fn::wp012_routing_role_source_access($candidate, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) OR $row.aggregate_id != $body.action.action_id
+    IF !fn::wp012_routing_role_source_access($candidate, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF $row.aggregate_id != $body.action.action_id
         OR $record.event.event_id != $row.event_id OR $record.event.event_seq != $row.event_sequence
         OR $record.event.transaction_seq != $row.event_sequence OR $record.event.stream_id != $row.session_run_id
         OR $row.session_run_id != 'role-authority:' + $body.run.run_id { RETURN false; };
@@ -5250,13 +5255,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_response_message($message: object, $
 DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any) {
     LET $ack = $wp012_routing_ack;
     LET $origin = $wp012_routing_original;
-    IF !fn::wp012_routing_selected($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) OR $wp012_original_purpose != 'routing_transition'
+    IF !fn::wp012_routing_selected($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    IF $wp012_original_purpose != 'routing_transition'
         OR !type::is_object($ack) OR $ack.operation_id != $origin.operation_id
         OR $ack.execution_id != $row.execution_id OR $origin.run_id != $row.run_id
-        OR !type::is_object($origin.source_read) OR !type::is_object($origin.source_create)
-        OR !fn::wp012_routing_authority_snapshot($origin.source_read, $row, 'read', 'fs.read')
-        OR !fn::wp012_routing_authority_snapshot($origin.source_create, $row, 'create', 'fs.write')
-        OR $expected_revision != $ack.observed_revision OR !$has_expected_claim
+        OR !type::is_object($origin.source_read) OR !type::is_object($origin.source_create) { RETURN false; };
+    IF !fn::wp012_routing_authority_snapshot($origin.source_read, $row, 'read', 'fs.read') { RETURN false; };
+    IF !fn::wp012_routing_authority_snapshot($origin.source_create, $row, 'create', 'fs.write') { RETURN false; };
+    IF $expected_revision != $ack.observed_revision OR !$has_expected_claim
         OR $expected_claim.stage_id != $ack.stage_id OR $expected_claim.attempt != $ack.attempt
         OR $expected_claim.lease_owner != $ack.lease_owner OR $expected_claim.fencing_token != $ack.fencing_token
         OR $expected_claim.observed_at_unix_ms >= $ack.lease_expires_at_unix_ms
@@ -5265,9 +5271,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
         OR $attempt.attempt != $ack.attempt OR $outbox.status != 'acked' { RETURN false; };
     LET $old_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.observed_execution_event_id);
     LET $attempt_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.observed_attempt_event_id);
-    IF $old_event = NONE OR $attempt_event = NONE
-        OR !fn::wp012_routing_receipt($old_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) OR !fn::wp012_routing_receipt($attempt_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-        OR $old_event.aggregate_type != 'model_lane_routing_execution' OR $old_event.aggregate_id != $row.execution_id
+    IF $old_event = NONE OR $attempt_event = NONE { RETURN false; };
+    IF !fn::wp012_routing_receipt($old_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF !fn::wp012_routing_receipt($attempt_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF $old_event.aggregate_type != 'model_lane_routing_execution' OR $old_event.aggregate_id != $row.execution_id
         OR $attempt_event.aggregate_type != 'model_lane_routing_stage_attempt'
         OR $attempt_event.aggregate_id != $row.execution_id + ':' + $ack.stage_id + ':' + <string>$ack.attempt { RETURN false; };
     LET $old = $old_event.payload.record;
@@ -5435,9 +5442,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
     };
     LET $ack_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.acknowledgement_event_id);
     LET $prior_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.prior_event_id);
-    IF $ack_event = NONE OR $prior_event = NONE OR !fn::wp012_routing_role_receipt($prior_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-        OR !fn::wp012_routing_role_receipt($ack_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
-        OR $artifact.artifact_sha256 != $hash OR $artifact.content_hash != $hash OR $message.payload_sha256 != $hash { RETURN false; };
+    IF $ack_event = NONE OR $prior_event = NONE { RETURN false; };
+    IF !fn::wp012_routing_role_receipt($prior_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF !fn::wp012_routing_role_receipt($ack_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF $artifact.artifact_sha256 != $hash OR $artifact.content_hash != $hash OR $message.payload_sha256 != $hash { RETURN false; };
     LET $body = encoding::json::decode($ack_event.payload.event_payload_json).body;
     IF $body.role != $stage.dispatch_target
         OR encoding::json::decode($prior_event.payload.event_payload_json).body.role != $stage.dispatch_target { RETURN false; };
@@ -5551,8 +5559,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write:
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $event = SELECT * FROM ONLY $row.event_ledger_event_id;
-    IF $row.record_kind != 'run' OR $event = NONE OR $event.event_type != 'MODEL_LANE_AUTHORITY_REPLACED'
-        OR !fn::wp012_run_attachment_receipt($event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true) OR $row.event_id != $event.event_id
+    IF $row.record_kind != 'run' OR $event = NONE OR $event.event_type != 'MODEL_LANE_AUTHORITY_REPLACED' { RETURN false; };
+    IF !fn::wp012_run_attachment_receipt($event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true) { RETURN false; };
+    IF $row.event_id != $event.event_id
         OR $row.event_seq != $event.event_sequence OR $row.transaction_seq != $row.event_seq
         OR $row.event_stream_version != $event.payload.event_stream_version
         OR $row.aggregate_id != $row.run_id OR $event.aggregate_id != $row.aggregate_id
@@ -5563,8 +5572,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000')) { RETURN false; };
     LET $payload = encoding::json::decode($event.payload.event_payload_json);
     LET $previous = SELECT * FROM ONLY type::record('kernel_event_ledger', $event.causation_id);
-    IF $previous = NONE OR !fn::wp012_run_attachment_receipt($previous, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true)
-        OR $previous.event_id != $event.causation_id OR $previous.aggregate_id != $row.aggregate_id
+    IF $previous = NONE { RETURN false; };
+    IF !fn::wp012_run_attachment_receipt($previous, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true) { RETURN false; };
+    IF $previous.event_id != $event.causation_id OR $previous.aggregate_id != $row.aggregate_id
         OR $previous.kernel_task_run_id != $row.run_id OR $previous.session_run_id != $event.session_run_id
         OR $previous.owner_account_id != $row.owner_account_id OR $previous.actor_principal_id != $row.actor_principal_id
         OR $previous.authenticated_session_id != $row.authenticated_session_id
@@ -5664,7 +5674,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_artifact_message($message: object, $
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_routing_extra_receipt($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any) {
     LET $scope = object::extend($row, { run_id: $row.kernel_task_run_id, execution_id: $row.session_run_id });
-    IF !fn::wp012_routing_selected($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) OR $row.source_component != 'model_lane_routing_executor'
+    -- For a write fn::wp012_routing_write_fence below checks the selection.
+    IF !$write AND !fn::wp012_routing_selected($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_routing_original, $wp012_routing_prior) { RETURN false; };
+    IF $row.source_component != 'model_lane_routing_executor'
         OR $row.aggregate_type IN ['model_lane_routing_execution', 'model_lane_routing_stage_attempt', 'model_lane_routing_outbox']
         OR !type::is_string($row.aggregate_type) OR string::trim($row.aggregate_type) = ''
         OR !type::is_string($row.aggregate_id) OR string::trim($row.aggregate_id) = ''
@@ -5675,7 +5687,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_extra_receipt($row: object, $write: 
         OR $row.authority_session_id != $auth.id OR $row.wsids != [$row.workspace_id]
         OR crypto::sha256(encoding::json::encode($row.payload)) != $row.payload_hash { RETURN false; };
     IF !$write { RETURN true; };
-    IF !fn::wp012_routing_write_fence($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) OR !type::is_array($extra_events) OR array::len($extra_events) > 4093
+    IF !fn::wp012_routing_write_fence($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision) { RETURN false; };
+    IF !type::is_array($extra_events) OR array::len($extra_events) > 4093
         OR $row.authority_resource_id != type::record('protected_resources', $wp012_original_resource)
         OR $row.authority_grant_id != type::record('resource_grants', $wp012_original_grant)
         OR $row.authority_action != $wp012_original_action OR $row.authority_capability_id != $wp012_original_capability { RETURN false; };
