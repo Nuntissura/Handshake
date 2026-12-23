@@ -109,10 +109,13 @@ pub(crate) fn advance_watcher_connection(
         Some((account, workspace_id)) => std::sync::Arc::ptr_eq(&slot.account, account)
             && (slot.workspace_id == workspace_id
                 || slot.connection.as_ref().is_some_and(|connection| !connection.refused_for_its_workspace())),
-        None => slot.account.is_active(),
+        None => slot.account.is_active()
+            && !slot.connection.as_ref().is_some_and(OwnedPalmistryAdoption::refused_for_its_workspace),
     });
     if !keep {
-        *handle.host_slot_mut() = None;
+        if handle.host_slot_mut().take().is_some() {
+            provenance.invalidate();
+        }
         let Some((account, workspace_id)) = admitted else {
             return;
         };
