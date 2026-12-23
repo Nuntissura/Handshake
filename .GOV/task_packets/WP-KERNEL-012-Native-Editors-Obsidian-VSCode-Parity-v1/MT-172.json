@@ -44917,5 +44917,28 @@
     "limit": "Covers only this gate; the hang procedure of the plan stays for hangs before or after it.",
     "reviewer": "a7712e22ec5e7484e",
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_draft_8_scripts_second_review": {
+    "recorded_at_utc": "2026-12-23T01:50:54.785866+00:00",
+    "refines": "host_lead_20261223_draft_8_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "ACCEPTED with two must-fixes; the plan as a whole waits for draft 9",
+    "met": [
+      "M2",
+      "M3",
+      "M4, depending on patch 51",
+      "M5"
+    ],
+    "must_fix": {
+      "S1": "make-stage.py binds the one allowed measurement to its exact target and selector and refuses anything else in that step; case added to test-measurement.py",
+      "S2": "hang-look.py confirms only after 10 minutes without work or for a panic in connect_isolated_console; any other panic is reported without confirming"
+    },
+    "also_ordered": [
+      "hang-look.py names the attempt it looked at",
+      "process id and creation time are compared again before any process is ended",
+      "measurement.diff leaves the folder and the hash list",
+      "batch-runtime.py is included in the hash list"
+    ],
+    "count_for_closeout": "Only tests that can pass are counted, not the measurement."
   }
 }
