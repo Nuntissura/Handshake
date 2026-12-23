@@ -65323,5 +65323,26 @@
     "hits_without_an_effect": "nine, each with its reason in the report",
     "no_hit": "refuses a right or gives one; none in the changed schema functions",
     "repair": "a3a61f433a76b1283, both places in one patch, and the clean-up statements read for all three forms"
+  },
+  "host_lead_20261223_A2a_c1": {
+    "recorded_at_utc": "2026-12-23T14:28:09.634082+00:00",
+    "patch": "r52/patches/A2a-c1-a-process-row-without-an-owner-does-not-end-the-owner-walk.patch 7b45df439550f1bc3177f1da8952ec4f2eddbf02bc8d02ca736d608fd126a20f",
+    "by": "a3a61f433a76b1283",
+    "replayed_by_the_host_lead": "behind the call depth repair gives 2f2e1d19671af0891c95f485e55c073995bbe9d1",
+    "form": "owner_runtime_instance_id >= the smallest uuid, so rows without an owner are never read and take no place in a page",
+    "tests": "an existing clean-up test stores one row without an owner; the_owner_walk_names_each_other_instance_of_this_host_once_and_the_newest_first is by reading already red without the repair",
+    "still_ordered": "other_sign_in in process_ledger/restart_resume.rs",
+    "reviews_open": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_manual_81_reading": {
+    "recorded_at_utc": "2026-12-23T14:28:09.634082+00:00",
+    "by": "a7712e22ec5e7484e",
+    "verdict": "three sentences to correct in collected-9.6, 8b and the condition of 9.1; the reasons of the three routes are true; nothing loses or exposes stored data",
+    "101_h1_c2": "GO",
+    "owner_of_the_corrections": "af7b957f013b5deab"
   }
 }
