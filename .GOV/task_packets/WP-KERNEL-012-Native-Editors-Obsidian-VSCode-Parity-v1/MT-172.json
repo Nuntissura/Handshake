@@ -52216,5 +52216,40 @@
     "recorded_at_utc": "2026-12-23T06:25:45.039024+00:00",
     "finding": "knowledge_ingestion_policy_decisions accepts an absolute candidate_path and any decision_id by a direct write",
     "decision": "NO LOSS: both field rules have the same text at 98efa4d0 (schema.surql 3693, 3696), at 34fb6f34~1 (4115, 4118) and today (4373, 4376), read by the host lead. No change."
+  },
+  "host_lead_20261223_folder_lock_probe": {
+    "recorded_at_utc": "2026-12-23T06:26:40.724486+00:00",
+    "by": "host lead, Python in a scratch folder, no product code, no build",
+    "script": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/folder-lock-probe/p.py 917ccff1db1c4673060f02a80b289db91728ad0c37b7e2a48d345e5c2872a480, result of the second run f9b4f4cee5f7fa11ae82cc90ce6bbbdd1dfda4eeed8cea1eb9a44d6e4e43a299",
+    "method": "opens a folder with the access and share mode that Custody::acquire uses for the workspace root",
+    "result": [
+      "refused with win32=32 while any process, the own one included, has the folder as its current folder",
+      "opens when that process stands in a subfolder or has ended",
+      "opens in the same situation when reading and writing are shared",
+      "while the lock is held nobody can list the folder and a second lock is refused"
+    ],
+    "meaning": "by this and by reading: every artifact write of the backend fails on Windows as long as a terminal, a tool or the backend itself stands in the workspace root, and a wait does not help. 98efa4d0 and 34fb6f34~1 had no such lock. Not yet shown in the product."
+  },
+  "host_lead_20261223_artifact_lock_decision": {
+    "recorded_at_utc": "2026-12-23T06:26:40.724486+00:00",
+    "extends": "host_lead_20261223_gap_read_g_first_losses, patch 146",
+    "decision": [
+      "the workspace root and its parents are opened with reading and writing shared and deletion not shared, so nobody can rename or replace them",
+      "Handshake writers exclude each other by a lock object of their own inside .handshake, not by the root; bounded wait",
+      "an upload takes that lock only for the publication; its temporary file stays protected by its own open handle",
+      "protection against outsiders moves to the folders of the artifact itself; what the design gives up compared with today is named in it",
+      "Master Spec 2.3.10.10 stays: write temp, sync, rename"
+    ],
+    "order": "abdb3223ddf00424f writes a short design first, af19d44964f4edc04 judges it, then the code. The two simple repairs, closed handles after a failure and the gate of a directory export, follow the same design.",
+    "reviewers_of_the_code": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_patch_137_review": {
+    "recorded_at_utc": "2026-12-23T06:26:40.724486+00:00",
+    "af19d44964f4edc04": "ACCEPT WITH CONDITIONS: the actor comes from the login and a contradicting value is refused; a job_id is accepted only for a job that the login may read in the authorized workspace, with the same refusal for unknown and foreign jobs",
+    "added_by_host_lead": "the authorized workspace is stored when the caller names none; the log uses fixed words; the two comments name POST /diagnostics",
+    "next": "137-v2 by aae5c5a0251ecda21, reviewed by both"
   }
 }
