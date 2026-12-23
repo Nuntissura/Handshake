@@ -56578,5 +56578,22 @@
     ],
     "checked_by_host_lead": "all four apply on de5a64e0ae0865ee9645dc833702a3b31aa66ce5, end tree 4fa378dec1a19d022894f420ac9a9e005fadebe9",
     "also": "the messages of 178 and 178b-v2 name their path exception"
+  },
+  "host_lead_20261223_review_198_and_the_receipt_outcome": {
+    "recorded_at_utc": "2026-12-23T08:16:06.230009+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "198": "GO, so both reviewers have accepted it; it joins commit release 10",
+    "limit": "in raw text mode and for kind Other any non-empty text counts as the review, nothing reads approve or reject",
+    "receipt_without_outcome": {
+      "clause": "none found that demands an outcome field; WP-1 MT-017 fixes the exact fields of the receipt without one",
+      "readers": "final promotion and the completion of a validator stage compare references and role only, so an approved decision can rest on a rejecting review",
+      "product_reach": "none found, only a test harness",
+      "judgement": "rule 3, EXCEPTION REQUESTED by name; must be repaired before any route records a final promotion or completes a validator stage, owner WP-1 MT-017 by its contract"
+    }
+  },
+  "host_lead_20261223_corrections_202_and_list_12": {
+    "recorded_at_utc": "2026-12-23T08:16:06.230009+00:00",
+    "202": "in the two lines the status and the text of the assertion may change, because the text explains the 403; the first file was already on the list as file 29",
+    "list_draft_12_sha256": "c4bae15f19ff9ffeb26d7ec7d5226a9834082b2af111b0e52f74d10588b8ca21, replaces 42105ff62cc7b4491c19c848dd1bd450de8ffc5f4bcc5d91523f2bd5ed6201da"
   }
 }
