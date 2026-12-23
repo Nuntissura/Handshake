@@ -1581,10 +1581,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
         -- MT-172 batch-14: a recovery event without an error code serializes it as JSON null;
         -- navigation_source_input.error_code is option<string>, so an absent code is left out. A stored object
         -- drops a key that holds NONE and is then no longer equal to the derived one.
-        IF $body.error_code = NONE OR $body.error_code = NULL {
-            RETURN { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind };
-        };
-        RETURN { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind, error_code: $body.error_code };
+        LET $input = { source_kind: 'recovery_event', run_id: $row.run_id, kind: $row.record_kind };
+        LET $coded = IF $body.error_code = NONE OR $body.error_code = NULL { $input }
+            ELSE { object::extend($input, { error_code: $body.error_code }) };
+        -- The declared field failstate_code carries the kind of the failure; the reader turns it into its code.
+        RETURN IF $body.failure_kind = NONE OR $body.failure_kind = NULL { $coded }
+            ELSE { object::extend($coded, { failstate_code: $body.failure_kind }) };
     };
     IF $row.record_kind NOT IN ['context_handoff', 'context_artifact'] { RETURN NONE; };
     LET $body = encoding::json::decode($row.record_json);

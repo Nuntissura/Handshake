@@ -8670,14 +8670,18 @@ impl ModelLaneStore {
         }
         Ok(())
     }
-    /// The error code that a lane or recovery event stores. `None`: its input is not shown to the caller.
+    /// The error code that a lane or recovery event stores, and the code of the failure kind of a recovery event.
+    /// `error_code` searches only the first. `None`: the input is not shown to the caller.
     async fn navigation_error_code(&self, row: &crate::storage::surreal::SurrealModelLaneNavigationRow, scope: &SurrealModelLaneScope,
-    ) -> ModelLaneResult<Option<Option<String>>> {
+    ) -> ModelLaneResult<Option<(Option<String>, Option<&'static str>)>> {
         let Some(input) = self.provider().await?.navigation_error_input(scope, row).await? else { return Ok(None); };
         if input.source_kind != row.record_kind || input.run_id != row.run_id {
             return Err(crdt_authority_denied("navigation error input differs from canonical source identity"));
         }
-        Ok(Some(if row.record_kind == "lane" { input.failstate_code } else { input.error_code }))
+        if row.record_kind == "lane" { return Ok(Some((input.failstate_code, None))); }
+        let failure_kind = input.failstate_code
+            .map(|kind| serde_json::from_value::<ModelLaneRecoveryFailureKind>(Value::String(kind))).transpose()?;
+        Ok(Some((input.error_code, failure_kind.map(|kind| kind.code()))))
     }
     async fn navigation_selected_source(&self, route_id: &str, selector: &crate::storage::surreal::NavigationReadSelector, scope: &SurrealModelLaneScope,
         mut memory_packs: BTreeMap<(String, String, i64), ModelLaneNavigationMemoryPack>) -> ModelLaneResult<ModelLaneNavigationProjection> {
@@ -8853,7 +8857,7 @@ impl ModelLaneStore {
         if error_lookup {
             for row in rows.iter().filter(|row| matches!(row.record_kind.as_str(), "lane" | "recovery_event")) {
                 match self.navigation_error_code(row, scope).await? {
-                    Some(code) if code.as_deref() != Some(selector.lookup_ref.as_str()) => {}
+                    Some((code, _)) if code.as_deref() != Some(selector.lookup_ref.as_str()) => {}
                     code => {
                         if code.is_some() { coded_rows.insert((row.record_kind.clone(), row.aggregate_id.clone())); }
                         handoffs_excluded.insert(row.run_id.clone());
@@ -8890,10 +8894,12 @@ impl ModelLaneStore {
         let run_id = one_navigation_run_id(&selector.lookup_ref, runs)?
             .ok_or_else(|| ModelLaneError::NotFound("navigation target".into()))?;
         let mut sources = Vec::new();
+        let mut failure_kind_codes = Vec::new();
         for (row, receipt) in visible.into_iter().filter(|(row, _)| row.run_id == run_id) {
-            let error_code = if matches!(row.record_kind.as_str(), "lane" | "recovery_event") {
-                self.navigation_error_code(&row, scope).await?.flatten()
-            } else { failstate_codes.remove(&(row.record_kind.clone(), row.aggregate_id.clone())) };
+            let (error_code, failure_kind_code) = if matches!(row.record_kind.as_str(), "lane" | "recovery_event") {
+                self.navigation_error_code(&row, scope).await?.unwrap_or_default()
+            } else { (failstate_codes.remove(&(row.record_kind.clone(), row.aggregate_id.clone())), None) };
+            failure_kind_codes.extend(failure_kind_code.map(str::to_owned));
             let memory_pack = if row.record_kind == "run" {
                 authorized_run_memory_packs.remove(&(row.run_id.clone(), receipt.event_id.clone(), receipt.event_seq))
             } else { None };
@@ -8913,6 +8919,10 @@ impl ModelLaneStore {
             route_id, lookup_kind, lookup_ref, selector.span_id.as_deref(),
             &run_id, sources,
         )?;
+        // The assembler takes one code for each source; a recovery event may carry two.
+        projection.error_codes.extend(failure_kind_codes);
+        projection.error_codes.sort_unstable();
+        projection.error_codes.dedup();
         if own_bundle_run {
             projection.lookup_kind = selector.lookup_kind.clone();
             projection.lookup_ref = selector.lookup_ref.clone();
@@ -15984,7 +15994,8 @@ pub use handshake_model_lane_navigation::{
 };
 
 /// Refuses a request that no stored record can answer, before anything is read: an empty value, or a sequence number
-/// that is no number. The database compares the number in its plain form.
+/// that is no number. The database compares the number in its plain form. An empty behavior id, tier or microtask id
+/// is no refusal: these three only narrow the rows of a run, and no row carries an empty one.
 fn checked_navigation_selector(
     mut selector: crate::storage::surreal::NavigationReadSelector,
 ) -> ModelLaneResult<crate::storage::surreal::NavigationReadSelector> {
@@ -15992,9 +16003,6 @@ fn checked_navigation_selector(
         (selector.lookup_kind.as_str(), Some(&selector.lookup_ref)),
         ("run_id", selector.run_id.as_ref()),
         ("span_id", selector.span_id.as_ref()),
-        ("behavior_id", selector.behavior_id.as_ref()),
-        ("tier", selector.tier.as_ref()),
-        ("micro_task_id", selector.micro_task_id.as_ref()),
         ("artifact_ref", selector.artifact_ref.as_ref()),
         ("context_bundle_id", selector.context_bundle_id.as_ref()),
     ];

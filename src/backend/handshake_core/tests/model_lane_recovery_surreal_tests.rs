@@ -1590,6 +1590,57 @@ async fn recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_an
     with_diagnostics_owner("five-child-scopes", check_child_scopes).await;
 }
 
+/// `error_codes` lists the error code of a recovery event and the code of its failure kind; `error_code` finds only the
+/// first. An empty behavior id, tier or microtask id on the diagnostics route leaves the rows out that it narrows, and
+/// the run answers. Red without the change: only `recovery-code` is listed, and each empty value is invalid input.
+#[tokio::test]
+async fn navigation_shows_the_failure_kind_of_a_recovery_event_and_answers_an_empty_diagnostics_filter() {
+    with_diagnostics_owner("failure-kind", check_failure_kind_and_empty_filter).await;
+}
+
+async fn check_failure_kind_and_empty_filter(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneNavigationLookup};
+    let posture = harness.posture("failure-kind").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("canonical source");
+    let (both, kind_only) = (ModelLaneRecoveryFailureKind::CrashedProcess, ModelLaneRecoveryFailureKind::MissingCheckpoint);
+    for (id, failure_kind, error_code) in [
+        ("event-both-codes", both, Some("recovery-code".to_owned())), ("event-kind-only", kind_only, None),
+    ] {
+        harness.recover(harness.store.record_recovery_event(NewModelLaneRecoveryEvent {
+            failure_kind: Some(failure_kind), error_code, ..recovery_event(&posture, &message, id)
+        })).await.expect("a recovery event with a failure kind");
+    }
+    harness.create_record(harness.store.record_diagnostic_tier_status(
+        diagnostic(&posture, ModelLaneDiagnosticTier::FlightRecorder))).await.expect("a diagnostic tier");
+    harness.create_record(harness.store.record_mt_runtime_status(mt_status(&posture))).await.expect("a microtask status");
+
+    let found = harness.navigation(harness.store.navigation_by_recovery(&posture.run_id)).await.expect("navigate by recovery");
+    assert_eq!(found.recovery_events.len(), 2);
+    assert_eq!(found.error_codes, [kind_only.code(), both.code(), "recovery-code"]);
+    let lookup = async |code: &str| harness.navigation(harness.store.navigation_by_lookup(ModelLaneNavigationLookup {
+        lookup_kind: Some("error_code".into()), lookup_ref: Some(code.into()), ..Default::default()
+    })).await;
+    let by_code = lookup("recovery-code").await.expect("the run by the error code");
+    assert_eq!((by_code.run.expect("run").run_id, by_code.error_codes), (posture.run_id.clone(), found.error_codes));
+    for code in [both.code(), kind_only.code()] {
+        let refused = lookup(code).await.expect_err("the code of a failure kind is shown, not searched");
+        assert!(matches!(refused, ModelLaneError::NotFound(_)), "{code}: {refused}");
+    }
+
+    for (behavior_id, tier, mt_id, rows) in [
+        (None, None, None, (1, 1)), (Some(""), None, None, (0, 1)), (None, Some(""), None, (0, 1)),
+        (None, None, Some(""), (1, 0)), (None, None, Some("  "), (1, 0)),
+    ] {
+        let case = format!("{behavior_id:?} {tier:?} {mt_id:?}");
+        let found = harness.navigation(harness.store.navigation_by_diagnostics(&posture.run_id, behavior_id, tier, mt_id))
+            .await.unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(found.run.expect("the run").run_id, posture.run_id, "{case}");
+        assert_eq!((found.diagnostic_tiers.len(), found.mt_runtime_statuses.len()), rows, "{case}");
+        assert_eq!(found.lookup_ref, behavior_id.or(tier).or(mt_id).unwrap_or(&posture.run_id), "{case}");
+    }
+}
+
 async fn check_child_scopes(harness: Harness<&mut IsolatedSurrealTestStore>) {
     let posture = harness.posture("five-child-scopes").await;
     let message = harness.create_record(harness.store.record_message(posture.message.clone()))

@@ -6887,9 +6887,12 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  or recovery event. When none in the run has it, it finds the context handoffs whose \
                  `reason_code` is equal; the answer then leaves out the other handoffs of the run and \
                  does not list the reason code in `error_codes`. `error_codes` also lists the failure \
-                 code of the run and of its messages, which `error_code` does not search. An empty \
+                 code of the run and of its messages, and the code of the failure kind of a recovery \
+                 event; `error_code` does not search these. An empty \
                  value, or an `event_ledger_seq` that is not a whole number, answers 400 \
-                 `bad_request`, whatever is stored. `lookup_kind` names the kind of the requested value; \
+                 `bad_request`, whatever is stored. Only an empty `behavior_id`, `tier` or `mt_id` of the \
+                 diagnostics route answers 200: the run with no diagnostic tier, or for `mt_id` with no \
+                 microtask status. `lookup_kind` names the kind of the requested value; \
                  `lookup_ref` repeats that value and does not prove that a matching row exists. \
                  The trace route returns `lookup_kind` `trace_span` \
                  with the span id, or the trace id when no span was given. A missing run alone does \

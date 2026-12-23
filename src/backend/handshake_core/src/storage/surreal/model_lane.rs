@@ -3028,8 +3028,7 @@ impl NavigationReadSelector {
             | "loom_ref" | "fems_ref" | "locus_ref" | "locus_binding_ref"
             | "event_ledger_event_id" | "event_ledger_seq" | "span_id" | "error_code")
             || self.lookup_ref.trim().is_empty()
-            || [&self.run_id, &self.span_id, &self.behavior_id, &self.tier, &self.micro_task_id,
-                &self.artifact_ref, &self.context_bundle_id]
+            || [&self.run_id, &self.span_id, &self.artifact_ref, &self.context_bundle_id]
                 .into_iter().any(|value| value.as_deref().is_some_and(|value| value.trim().is_empty()))
             || (self.span_id.is_some() && self.lookup_kind != "trace_id")
             || ((self.behavior_id.is_some() || self.tier.is_some() || self.micro_task_id.is_some())
@@ -3747,6 +3746,7 @@ pub(crate) struct NavigationMtRuntimeInput {
 pub(crate) struct NavigationErrorInput {
     pub(crate) source_kind: String,
     pub(crate) run_id: String,
+    /// The code of a lane. On a recovery event the kind of its failure.
     pub(crate) failstate_code: Option<String>,
     pub(crate) error_code: Option<String>,
 }
@@ -4130,13 +4130,13 @@ macro_rules! model_lane_derived_schema_refresh {
     () => { concat!(model_lane_source_input_refresh!("", ""), " UPDATE kernel_event_ledger SET navigation_semantic_input = fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only) WHERE navigation_semantic_input != fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only);") };
 }
 
-/// Revision 172 derives another stored input for messages, context handoffs and context artifacts, and for runs
-/// with a failstate code. The upgrade from revisions 167 to 171 runs this in its own transaction. Every other row
+/// Revision 172 derives another stored input for messages, context handoffs and context artifacts, for runs
+/// with a failstate code and for recovery events with a failure kind. The upgrade from revisions 167 to 171 runs this in its own transaction. Every other row
 /// derives the same value as before and is not written. `wp012_run_attachment_update` lets this update of a run
 /// pass because it changes nothing but the derived input; lanes, whose every update it checks as a transition, are
 /// left out by name. `kernel_event_ledger` derives the same value and is not touched.
 pub(super) const REVISION_172_SOURCE_INPUT_REFRESH: &str = model_lane_source_input_refresh!(
-    "record_kind IN ['run', 'message', 'context_handoff', 'context_artifact'] AND ", " RETURN NONE");
+    "record_kind IN ['run', 'message', 'context_handoff', 'context_artifact', 'recovery_event'] AND ", " RETURN NONE");
 
 /// A CRDT row statement whose second literal follows the EventLedger payload members.
 /// `navigation_read` never sees `payload`, so there the members are projected as values no canonical
