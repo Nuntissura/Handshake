@@ -62260,5 +62260,26 @@
     "required": "the registry tests run on the final tree, because a wrong result index would answer with nothing and not fail loudly",
     "follow_up": "a7712e22ec5e7484e lists for every moved result index of the 234 family which test would notice a wrong one",
     "not_measured": "that the engine uses the index with these names"
+  },
+  "host_lead_20261223_model_run_job_without_workflow_row": {
+    "recorded_at_utc": "2026-12-23T12:33:11.850936+00:00",
+    "by": "ad1ca30f2ac10807d, reading; text read by the host lead",
+    "finding": "ai_job_store.rs create: the workflow_runs row needs update with fs.write on the workspace, the ai_jobs row only create; a login with create alone stores a job whose workflow_run_id points to no row, and the answer is success",
+    "reach": "only the delegated login of a validator session has such a grant, and no code was found that lets it send POST /jobs",
+    "age": "the statement is older than MT-172; the file is in neither path list",
+    "decision": "named limit, not blocking; proposed for MT-153, UNASSIGNED; the validator lane design must not give that login a way to POST /jobs"
+  },
+  "host_lead_20261223_review_a6addd_of_cleanup_design_4": {
+    "recorded_at_utc": "2026-12-23T12:33:11.850936+00:00",
+    "verdict": "part A can go on with two corrections, part B needs a new section 8 and new counts",
+    "table": "confirms host_lead_20261223_review_af19_of_cleanup_design_4: normal table filled by an event without THROW, filled once from Rust row by row, repeatable after a restore",
+    "owners": "the same group is looked at twice before the cursor moves on",
+    "version_5": "ordered, all three reviews are in"
+  },
+  "host_lead_20261223_tests_253_mounts_8": {
+    "recorded_at_utc": "2026-12-23T12:33:11.850936+00:00",
+    "253": "GO of a6addd25ecae27ab8, tests only",
+    "mounts_8": "GO of a6addd25ecae27ab8, tests only, 8 tests, one process per test; accepted for release 20",
+    "234i1_v2": "GO of a6addd25ecae27ab8, af19d44964f4edc04 open"
   }
 }
