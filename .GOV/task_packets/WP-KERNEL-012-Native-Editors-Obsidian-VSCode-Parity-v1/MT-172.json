@@ -47703,5 +47703,24 @@
       "model_lane_navigation_api_tests api_scope::real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating",
       "model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts"
     ]
+  },
+  "host_lead_20261223_profile_launch_three_more_faults": {
+    "recorded_at_utc": "2026-12-23T03:48:07.854756+00:00",
+    "refines": "host_lead_20261223_profile_launch_link_fault",
+    "found_by": "a7712e22ec5e7484e, source reading only; the texts read by the host lead",
+    "faults": [
+      "A launch never becomes runtime_attached and its model session can neither be written nor read: three rules compare no_os_process_reason_ref with NONE, but Rust stores null, which the engine keeps apart from NONE",
+      "a failed, cancelled or expired admission is never closed: attached_lane_event_id != NONE is true for null",
+      "the transition is stored only as a ledger receipt; the recovery checkpoint and the profile launch test need a model_lane_authority row of the kind launch_admission_transition"
+    ],
+    "origin": "3fca9514, an MT-172 checkpoint",
+    "decision": "BLOCKING, all in patch 82",
+    "repairs": [
+      "accept NONE and NULL at the three places, and refuse a null process_ownership_ref there, which passes today",
+      "refuse attached_lane_event_id only if it is neither NONE nor NULL",
+      "the transition also writes its model_lane_authority row, in the same transaction and with its own rule; the test keeps its expectation"
+    ],
+    "probe_9": "goes through staged, consumed, runtime_attached and one closure as failed, with null as Rust really sends it",
+    "search": "the comparison of a nullable Rust field with NONE alone is the sixth pattern of the search for never-run paths"
   }
 }
