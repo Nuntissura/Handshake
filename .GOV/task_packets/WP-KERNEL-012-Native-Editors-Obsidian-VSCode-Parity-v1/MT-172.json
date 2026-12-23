@@ -56665,5 +56665,137 @@
       "the measured pins"
     ],
     "for_my_list_of_expected_changes": "fn::wp012_search_contributors"
+  },
+  "host_lead_20261223_compile_check_5_result": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "label": "DIAGNOSIS, no B7 and no runtime proof",
+    "state": "COMPILED, exit 0, no errors, 511 of 511 planned targets, 1944 s",
+    "head": "c7035a6d2e5b8cfb7b799ba919058566183cb160",
+    "tree": "949ff4f9ad63d81c5fbd9d950b5239a52f27c296",
+    "core_check_json_sha256": "a8185d50cc7e7c8fce385ce4d5b5ee8366167d5c6c725de67b5117ae7b6018df",
+    "cargo_err_log_sha256": "7e3232be0c98146f07cb886dcc7de6b8eea1386de25de457778e51808a3bc5fc",
+    "not_covered": [
+      "mounts-5 and every patch after mounts-4",
+      "two programs that need win-native-integration",
+      "the desktop app and the native app"
+    ],
+    "to_read": [
+      "api/palmistry.rs 3753 throws the answer of store_refusal_or_fault away",
+      "coordinator.rs 6078 with_current_validator_terminal has no caller"
+    ]
+  },
+  "host_lead_20261223_commit_releases_9b_and_10": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "decision": "RELEASED",
+    "to": "af7b957f013b5deab",
+    "clone": "r52/c2",
+    "base_head": "2f368984aa681fda262f07d74f648515b8e366f9",
+    "9b": {
+      "script": "r9bcommit.py 2850c1f1a4657b777150a4dbccce6d02998817bbe4fd05cf715678d9345f8202",
+      "input": "r9b.json 983acb6cb68f7eb1d50170ae5636f1040e2280c20ce2493e64f6c92af2ff90ba",
+      "end_tree": "949ff4f9ad63d81c5fbd9d950b5239a52f27c296"
+    },
+    "10": {
+      "patches": 30,
+      "script": "r10v3commit.py d975588be87575579b9036d3b4088b1ac664c7eff3bd122b57d02214142e6d1c",
+      "input": "r10v3.json 1776f45ef1c3956fffc63494e15b9e4bfd52066f5112a996d4485fe3d833229f",
+      "end_tree": "dceb5d4c255504416f26212425cc3936f48db5cd"
+    },
+    "checked_by_host_lead": "hashes of all 30 patches and messages, the script against r9bcommit.py, the end trees by an own replay",
+    "rule": "stop at the first difference, no push"
+  },
+  "host_lead_20261223_197a_v2": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "replaces": "197a and its entry, which both reviewers had accepted and which are not to be used",
+    "found_by": "the author ad1ca30f2ac10807d",
+    "fault": "the permission of loom_search_results asks for the grant a second time; the first search would have lost the result row of the view and the same search again would have failed",
+    "patch": "342267e83678202b4f59b36c08682c7af0094237a244e457939bafd07df2398b",
+    "entry": "48ac16044f8099e924fb4ee7621db7b7f658f2209355f6c7fdabc0b10e6665ec",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "path_exceptions": {
+      "schema_revision171.rs": "two entries in SHARED_DECLARATIONS and one line in PRE_MEMBER_SHARED_HEADERS",
+      "loom_search_schema.surql": "table loom_search_results, permissions select and create, only the branch for a view without a document"
+    },
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator",
+    "expected_changes": [
+      "fn::wp012_search_contributors",
+      "TABLE loom_search_results"
+    ],
+    "rule": "patch and entry in one commit"
+  },
+  "host_lead_20261223_reviews_eighty_sixth_round": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": {
+      "194": "GO",
+      "194b": "GO",
+      "189": "GO"
+    },
+    "a6b0cac3c7533c6be": {
+      "195": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "194b",
+      "195"
+    ],
+    "open": {
+      "194": "a6b0cac3c7533c6be",
+      "189": "a6addd25ecae27ab8"
+    },
+    "older_limit": "api/jobs.rs answers a store fault in the listing and an unknown job kind with status 200 and plain text; the arm is older than 34fb6f34"
+  },
+  "host_lead_20261223_patches_193v2_202v2_204_205_191": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "state": "written, not compiled, not run",
+    "193-v2": "d1f53fd74a24bf6735d5e3bc02185c03f08b11338b5ffb6728b62f643dbec58d, with 193b-v2 77be61cd5cf22c9feda007887d7b53015a98ce5f2a6f0689489f51377a6e34ff, only together; reviewers a37e1919321a7c901 and af19d44964f4edc04",
+    "202-v2": "29267202337fc485626a96cdfac55497ef8f2eaabd99c720698b2be6a43d1642; reviewers a7712e22ec5e7484e and af19d44964f4edc04",
+    "204": "583682c2f056068f1b5dd95c1e4c44a04bf946f451878249d07ac426e62ff732, a withdrawn grant is not covered; reviewers a37e1919321a7c901 and a6addd25ecae27ab8",
+    "205": "7be0e60835c14bcabde5dc60aad81933363a3e9097037a1f367e978ad4c41b34; reviewers a6b0cac3c7533c6be and a7712e22ec5e7484e",
+    "191": "05742efb04a44151e36f1dbb15151205e2f3b7ce92f46ad60f5d6524093f95e0; reviewers a7712e22ec5e7484e and af19d44964f4edc04",
+    "combined_tree_on_release_10": "5c1647443d8fdde279392b91c20c011583a9a733 with 197a-v2, 194, 194b, 195, 189, 190, 193-v2, 193b-v2, 199, 204, 202-v2, 205, 191; restore EQUAL, 2151 calls, 0 wrong"
+  },
+  "host_lead_20261223_decision_203": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "finding": "the clause is not met: base and vector are taken from the binding stored in the message and not from the document",
+    "decision": [
+      "head check in prepare_promotion_decision_surreal, inside the transaction that stores the decision, by the row with the highest update_seq of the document",
+      "denial StaleStateVector, stored, with the head vector as current_state_vector",
+      "a repeat returns the stored first answer unchanged",
+      "a later applied proposal makes an earlier undecided message stale; that follows from MUST NOT auto-rebase",
+      "no new lock"
+    ],
+    "why_no_lock": "the decision reads one snapshot and an update reads nothing of the decision, so decision before update is a valid order of the two; the event numbers may show the other order, named as a limit for the final validator",
+    "schema": "no change, so the schema round does not wait",
+    "files": [
+      "swarm_orchestration/model_lane.rs",
+      "storage/surreal/model_lane.rs",
+      "user_manual/seed.rs",
+      "tests/model_lane_promotion_surreal_tests.rs"
+    ]
+  },
+  "host_lead_20261223_activation_faults_native_app": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "by": "a3a61f433a76b1283, source reading only, not shown by a run",
+    "origin": "15b6c7cd of 2026-10-15",
+    "faults": [
+      "after log out and log in in the same window no workspace can be activated until the app is closed, once one was active",
+      "the same after a restart of only the backend"
+    ],
+    "owner": "app.rs and the crate workspace_activation are in neither path list of MT-172; the crate was assigned through MT-175, AC-008-6 of MT-088 names the reconnect",
+    "judgement": "open whole-WP condition, proposed to MT-175; no patch by MT-172",
+    "ready": "two quiet tests and a repair of about ten lines are written in the report and are to be kept in r52/closeout-drafts",
+    "limit_of_the_repair": "an unresolved request still blocks, the repeated read has no pause"
+  },
+  "host_lead_20261223_answers_to_the_plan": {
+    "recorded_at_utc": "2026-12-23T08:20:30.570924+00:00",
+    "to": "a668e1b86ce6575e9",
+    "r48_programs": "the diagnosis build may replace them as any build in this target does, after their sha256 are recorded and it is shown that no accepted proof still needs one of them to run; the R48 store stays",
+    "swarm_outbox": "through user_manual_knowledge_surreal_tests, if every selector exists there, one new process for each",
+    "routing_policy_test": "own small run on a copy in an artifact folder, offline, with an own release",
+    "desktop_app_tests": "decided after the app check",
+    "live_runner_reviewer": "a6b0cac3c7533c6be"
   }
 }
