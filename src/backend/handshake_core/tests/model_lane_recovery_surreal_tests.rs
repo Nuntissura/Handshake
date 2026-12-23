@@ -4492,15 +4492,17 @@ async fn a_checkpoint_of_a_run_with_300_messages_is_ready_within_its_limit() {
         harness.create_record(harness.store.record_message_with_payload_binding(message, payload))
             .await.unwrap_or_else(|error| panic!("message {index}: {error}"))
     };
-    // The coordinator is authorized before its limit begins, so the login is not in the time.
+    // `run_with_configured_registry` asks for the right again before it starts the work. The coordinator does not ask at
+    // the end of a lane, so the clock runs inside the work.
     let timed_capture = async |lane_id: &str| {
         let operation = harness.operation("fs.write", ResourceKind::Workspace,
             harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Create)
             .await.expect("workspace Create");
-        let started = std::time::Instant::now();
-        let captured = operation.run_with_configured_registry(harness.capabilities.clone(),
-            harness.store.capture_lane_checkpoint(run_id, lane_id)).await.expect("checkpoint");
-        (captured, started.elapsed())
+        operation.run_with_configured_registry(harness.capabilities.clone(), async {
+            let started = std::time::Instant::now();
+            let captured = harness.store.capture_lane_checkpoint(run_id, lane_id).await?;
+            Ok((captured, started.elapsed()))
+        }).await.expect("checkpoint")
     };
 
     record(0).await;
@@ -4516,6 +4518,81 @@ async fn a_checkpoint_of_a_run_with_300_messages_is_ready_within_its_limit() {
         {} messages with their payloads stored in {stored_in:?}", MESSAGES - 1);
     assert_eq!(captured.last_message_id, last.map(|message| message.inner.message_id), "it saw every message");
     assert!(with_all < LIMIT, "{MESSAGES} messages: {with_all:?}, 1 message: {with_one:?}, limit {LIMIT:?}");
+    harness.cleanup().await;
+}
+
+/// Eight lanes of one run end at the same time while the coordinator is not shutting down. Every checkpoint holds the
+/// whole run, so each lane waits for the checkpoints of the others. Red when one of them then takes as long as the
+/// coordinator waits for a checkpoint (`CHECKPOINT_LIMIT` in coordinator.rs), so that it would give it up, or when an
+/// end with its checkpoint takes as long as the time of a teardown (`teardown_timeout`).
+#[tokio::test]
+async fn eight_lanes_of_one_run_that_end_together_get_their_checkpoints_within_the_limits() {
+    const LANES: usize = 8;
+    const CHECKPOINT: std::time::Duration = std::time::Duration::from_secs(2);
+    const LANE_END: std::time::Duration = std::time::Duration::from_secs(5);
+    let harness = Harness::create("ended-together").await;
+    let posture = harness.posture("ended-together").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let (run, source) = harness.posture_run(&posture).await;
+    // `run_with_configured_registry` asks for the right again before it starts the work. The coordinator does not ask at
+    // the end of a lane, so both clocks run inside the work.
+    let operation = harness.operation("fs.write", ResourceKind::Workspace,
+        harness.scope.workspace.as_ref().expect("workspace").as_str(), ResourceAction::Create)
+        .await.expect("workspace Create");
+    // One end with its checkpoint, as a session does it.
+    let end_with_checkpoint = |lane_id: String, together: std::sync::Arc<tokio::sync::Barrier>| {
+        let (store, operation, registry, run_id) = (harness.store.clone(), operation.clone(),
+            harness.capabilities.clone(), posture.run_id.clone());
+        async move {
+            operation.run_with_configured_registry(registry, async {
+                // A lane whose question for the right fails never arrives; the others must not wait for it for ever.
+                tokio::time::timeout(std::time::Duration::from_secs(60), together.wait()).await
+                    .unwrap_or_else(|_| panic!("{lane_id} waited 60 s for the other lanes: one of them did not get the right"));
+                let started = std::time::Instant::now();
+                let end = store.record_lane_terminal_status(&lane_id, ModelLaneStatus::Completed, "the worker stopped").await;
+                let end_took = started.elapsed();
+                let checkpoint = store.capture_lane_checkpoint(&run_id, &lane_id).await;
+                Ok((lane_id.clone(), end, end_took, checkpoint, started.elapsed()))
+            }).await.unwrap_or_else(|error| panic!("the operation of {lane_id}: {error}"))
+        }
+    };
+    harness.launch(&run, &source, "lane-alone", &ModelId::new_v7()).await;
+    let mut results = vec![end_with_checkpoint("lane-alone".to_owned(),
+        std::sync::Arc::new(tokio::sync::Barrier::new(1))).await];
+
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(LANES));
+    let mut ends = Vec::new();
+    for index in 0..LANES {
+        let lane_id = format!("lane-together-{index}");
+        harness.launch(&run, &source, &lane_id, &ModelId::new_v7()).await;
+        ends.push((lane_id.clone(), end_with_checkpoint(lane_id, barrier.clone())));
+    }
+    let ends: Vec<_> = ends.into_iter().map(|(lane_id, end)| (lane_id, tokio::spawn(end))).collect();
+    // Every lane is waited for and printed before anything is judged.
+    for (lane_id, end) in ends {
+        results.push(end.await.unwrap_or_else(|error| panic!("the task of {lane_id}: {error}")));
+    }
+    println!("limits: checkpoint {CHECKPOINT:?}, lane end {LANE_END:?}");
+    for (lane_id, end, end_took, checkpoint, took) in &results {
+        println!("{lane_id}: end {end_took:?} ({}), checkpoint {:?} ({}), together {took:?}",
+            if end.is_ok() { "stored" } else { "failed" }, *took - *end_took,
+            if checkpoint.is_ok() { "stored" } else { "failed" });
+    }
+
+    let (mut ended, mut times) = (Vec::new(), Vec::new());
+    for (lane_id, end, end_took, checkpoint, took) in results {
+        ended.push(end.unwrap_or_else(|error| panic!("{lane_id} ends: {error}")));
+        checkpoint.unwrap_or_else(|error| panic!("{lane_id} gets its checkpoint: {error}"));
+        times.push((lane_id, took - end_took, took));
+    }
+    let recovered = harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.expect("recover the run");
+    assert_eq!(recovered.replay.messages, vec![message]);
+    let lanes = recovered.replay.lanes.into_iter().filter(|lane| lane.inner.lane_id != posture.lane_id).collect();
+    assert_eq!(in_lane_order(lanes), in_lane_order(ended), "every end is stored and read again");
+    for (lane_id, checkpoint_took, took) in times {
+        assert!(checkpoint_took < CHECKPOINT, "{lane_id}: checkpoint {checkpoint_took:?}, limit {CHECKPOINT:?}");
+        assert!(took < LANE_END, "{lane_id}: end and checkpoint {took:?}, limit {LANE_END:?}");
+    }
     harness.cleanup().await;
 }
 
