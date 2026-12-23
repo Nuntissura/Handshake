@@ -6463,13 +6463,7 @@ impl ModelLaneStore {
                 prepared.idempotency_key, existing.context_bundle_hash
             )));
         }
-        // An ended lane receives no new handoff. The repeat of a stored one was answered above.
-        let downstream_lane_id = &prepared.downstream_lane_id;
-        let downstream = provider.get(SurrealRecordKind::Lane, downstream_lane_id, &scope).await?
-            .map(surreal_lane_record).transpose()?;
-        if downstream.is_none_or(|lane| lane_has_ended(&lane)) {
-            return Err(ModelLaneError::NotFound(format!("lane_id {downstream_lane_id}")));
-        }
+        // A lane that has ended still takes a handoff: its next generation can consume it.
         let stored = provider
             .put_context_immutable(
                 SurrealRecordKind::ContextHandoff,
@@ -8003,6 +7997,12 @@ impl ModelLaneStore {
             ModelLaneError::Surreal(_)
             | ModelLaneError::Storage(_)
             | ModelLaneError::ScopeDenied(ScopeDenied::LifecycleAuthorityUnavailable) => {
+                // The answer does not name the cause, so only this line does.
+                tracing::error!(
+                    target: "handshake_core::model_lane_diagnostics",
+                    error = %error,
+                    "model_lane_diagnostics_read_failed"
+                );
                 ModelLaneError::Surreal(SurrealStorageError::ResourceAuthorityUnavailable)
             }
             other => other,
@@ -21199,6 +21199,69 @@ pub(crate) struct ValidatedModelLaneEnvelope {
     pub(crate) kernel_task_run_id: String,
     pub(crate) session_run_id: String,
     pub(crate) payload_hash: String,
+}
+
+#[cfg(test)]
+mod diagnostics_read_error_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("log lock").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The answer to a failed read and what the log says about it.
+    fn read_error(error: ModelLaneError) -> (ModelLaneError, String) {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let answer = tracing::subscriber::with_default(subscriber, || {
+            ModelLaneStore::diagnostics_read_error(error)
+        });
+        let log = String::from_utf8(log.0.lock().expect("log lock").clone()).expect("log is text");
+        (answer, log)
+    }
+
+    #[test]
+    fn a_store_failure_is_logged_with_its_cause_and_the_answer_does_not_name_it() {
+        let (answer, log) = read_error(ModelLaneError::Storage(StorageError::Database(
+            "index is damaged".to_owned(),
+        )));
+        assert!(matches!(
+            &answer,
+            ModelLaneError::Surreal(SurrealStorageError::ResourceAuthorityUnavailable)
+        ));
+        assert!(!answer.to_string().contains("damaged"), "{answer}");
+        assert!(
+            log.contains("ERROR")
+                && log.contains("model_lane_diagnostics_read_failed")
+                && log.contains("index is damaged"),
+            "{log}"
+        );
+    }
+
+    #[test]
+    fn a_refused_read_is_no_store_failure() {
+        let (answer, log) = read_error(ModelLaneError::AuthorityDenied("withheld".to_owned()));
+        assert!(matches!(
+            answer,
+            ModelLaneError::ScopeDenied(ScopeDenied::LifecycleUnknown)
+        ));
+        assert!(!log.contains("model_lane_diagnostics_read_failed"), "{log}");
+    }
 }
 
 #[cfg(test)]

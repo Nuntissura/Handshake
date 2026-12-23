@@ -721,9 +721,9 @@ async fn assert_source_scope_counterfactual(harness: &Harness, posture: &Surreal
 }
 
 /// The lane that sent the message ends before the handoff. Then the lane that consumes it ends as well: the repeat of
-/// the stored handoff returns it, but nothing new is handed to that lane and it consumes nothing.
+/// the stored handoff returns it and a new one is stored, but the ended lane consumes nothing.
 #[tokio::test]
-async fn an_ended_source_lane_is_handed_off_and_consumed_and_an_ended_downstream_lane_gets_nothing_new() {
+async fn an_ended_source_lane_is_handed_off_and_consumed_and_an_ended_downstream_lane_consumes_nothing() {
     use handshake_core::swarm_orchestration::model_lane::ModelLaneStatus;
     let harness = Harness::create("handoff-ended").await;
     let posture = harness.posture("handoff-ended").await;
@@ -753,9 +753,11 @@ async fn an_ended_source_lane_is_handed_off_and_consumed_and_an_ended_downstream
     end(&downstream).await;
     assert_eq!(harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("first")))
         .await.expect("the repeat of a stored handoff"), stored);
-    let refused = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("second")))
-        .await.expect_err("a new handoff to an ended lane");
-    assert!(matches!(&refused, ModelLaneError::NotFound(target) if *target == format!("lane_id {downstream}")), "{refused}");
+    let second = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("second")))
+        .await.expect("a new handoff to an ended lane");
+    assert_eq!(second.context_bundle_id, bundle);
+    assert_eq!(harness.workspace_read.run(harness.reader_store.replay_context_bundle_handoffs(&posture.run_id, &bundle))
+        .await.expect("both handoffs are stored"), vec![stored, second]);
     let refused = harness.workspace_read.run(
         harness.reader_store.consume_context_bundle_for_downstream(&posture.run_id, &bundle, &downstream))
         .await.expect_err("an ended lane consumes nothing").to_string();
@@ -763,8 +765,8 @@ async fn an_ended_source_lane_is_handed_off_and_consumed_and_an_ended_downstream
     harness.cleanup().await;
 }
 
-/// The lane that is to consume the message fails and is started again. While it has ended nothing is handed to it. Its
-/// next generation gets the handoff and consumes it.
+/// The lane that is to consume the message fails and is started again. While it has ended a handoff is stored, but not
+/// consumed. Its next generation gets another one and consumes both.
 #[tokio::test]
 async fn a_restarted_downstream_lane_is_handed_a_message_and_consumes_it() {
     use handshake_core::model_runtime::ModelId;
@@ -796,26 +798,32 @@ async fn a_restarted_downstream_lane_is_handed_a_message_and_consumes_it() {
     let source = record_advisory_context_source(&harness, &posture, &posture.lane_id, ModelLaneMessageKind::Proposal, 0).await;
     harness.workspace_create.run(harness.store.record_context_bundle_artifact_binding(artifact_binding(&posture, &source)))
         .await.expect("payload of the message");
-    let mut input = handoff(harness.scope.workspace.as_ref().expect("canonical workspace").as_str(), &posture, &source,
-        &downstream, "restarted", ModelLaneHandoffSelectionState::Selected, None);
-    input.authority_state = ModelLaneAuthority::Advisory;
+    let input = |suffix: &str| {
+        let mut input = handoff(harness.scope.workspace.as_ref().expect("canonical workspace").as_str(), &posture, &source,
+            &downstream, suffix, ModelLaneHandoffSelectionState::Selected, None);
+        input.authority_state = ModelLaneAuthority::Advisory;
+        input
+    };
 
     harness.workspace_create.run(harness.store.record_lane_terminal_status(&downstream, ModelLaneStatus::Failed,
         "the worker stopped")).await.expect("the first generation ends");
-    let refused = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input.clone()))
-        .await.expect_err("nothing is handed to an ended lane");
-    assert!(matches!(&refused, ModelLaneError::NotFound(target) if *target == format!("lane_id {downstream}")), "{refused}");
+    let waiting = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("ended")))
+        .await.expect("a handoff waits for the next generation");
+    let bundle = waiting.context_bundle_id.clone();
+    let refused = harness.workspace_read.run(harness.reader_store.consume_context_bundle_for_downstream(
+        &posture.run_id, &bundle, &downstream)).await.expect_err("an ended lane consumes nothing").to_string();
+    assert!(refused.contains(&format!("downstream_lane_id {downstream} is not replayable")), "{refused}");
 
     lane.restart_generation = 1;
     start_worker(&mut lane);
     let restarted = harness.workspace_create.run(harness.store.record_lane(lane)).await.expect("restart the failed lane");
     assert_eq!(restarted.restart_generation, 1);
-    let stored = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input))
+    let stored = harness.workspace_create.run(harness.store.record_context_bundle_handoff(input("restarted")))
         .await.expect("hand the message to the restarted lane");
     let consumed = harness.workspace_read.run(harness.reader_store.consume_context_bundle_for_downstream(
-        &posture.run_id, &stored.context_bundle_id, &downstream)).await.expect("the restarted lane consumes the message");
+        &posture.run_id, &bundle, &downstream)).await.expect("the restarted lane consumes the message");
     assert_eq!(consumed.downstream_lane_id, downstream);
-    assert_eq!(consumed.records, vec![stored]);
+    assert_eq!(consumed.records, vec![waiting, stored]);
     harness.cleanup().await;
 }
 
