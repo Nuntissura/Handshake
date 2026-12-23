@@ -63262,5 +63262,17 @@
     "recorded_at_utc": "2026-12-23T13:17:05.036332+00:00",
     "21c": "main-21c.rs c4bda690..., reviewed, HELD: B0 adds the state person; a new version follows with the text of B0",
     "23": "one finding of ac958711ea80ac78b: count the three ledger rows, so that a receipt that was never stored cannot read as SAME; with ad1ca30f2ac10807d"
+  },
+  "host_lead_20261223_probe_23_go": {
+    "recorded_at_utc": "2026-12-23T13:17:47.706851+00:00",
+    "release": "one run, after probe 22 and probe 20b, by a668e1b86ce6575e9; one confirming run only after a written diagnosis",
+    "main_23": "b76149d0a7376000e2491037c13d5b3d7d133dde2ff61870ed249e783701e89e",
+    "parts_23": "1ee84c0c4b1782a1c71a99e4da6a9b490aec11fd63b5a79b832b1db4b9eb0bc5",
+    "schema_tree": "30bc508e (release 19 with N4 version 2)",
+    "author": "ad1ca30f2ac10807d",
+    "reviewer": "ac958711ea80ac78b, GO by reading",
+    "compared_lines": 92,
+    "covers": "N4 only, not the later schema patches",
+    "probe_21": "held; B0 changes the rule, the state person and the two walks, a new version follows from the text of B0"
   }
 }
