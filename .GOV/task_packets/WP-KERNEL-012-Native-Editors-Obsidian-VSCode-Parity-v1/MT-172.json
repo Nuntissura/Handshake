@@ -54326,5 +54326,25 @@
     "tree": "6135d1372866ac103e24916b322b76e2ed8a0be3",
     "with_163": "a90b52de26b30eec95470d0ee6381b9eee220581",
     "state": "in review by a7712e22ec5e7484e and af19d44964f4edc04"
+  },
+  "host_lead_20261223_shutdown_panic_in_localset": {
+    "recorded_at_utc": "2026-12-23T07:27:13.629202+00:00",
+    "found_by": "abdb3223ddf00424f",
+    "basis": "source reading only",
+    "finding": "since fb5624af main runs in a LocalSet; at shutdown or a change of workspace drain_all can emit an end event there, the event bridge calls block_in_place and tokio panics. Only with a generation whose end event is not stored, or a refused session waiting for its clean-up",
+    "effect": "exit code 1; the stop of the model runtime, the drain of the process ledger and the clean close of the database are skipped",
+    "judgement": "loss, blocks, repaired by 169",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/block-in-place.tsv",
+    "table_sha256": "b61d65b44b954d0b29fe3b5e6f38b82571ef6f260f33290858d6ce3be144fbb8",
+    "169": {
+      "sha256": "a5c07a784b30e75419e78f1d0598ffb00e06687730a3a26c9374bd033b84dafc",
+      "state": "to be replaced by 169-v2: the helper goes into storage/mod.rs, because src/lib.rs and a new file are in no path list",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "af19d44964f4edc04"
+      ]
+    },
+    "limit": "eight other block_in_place calls: no path from the LocalSet found; inside a LocalSet they panic, five also on a one-thread runtime",
+    "attention": "composed_http_recovery_uses_authenticated_launch_and_preserves_get_state may be refused after 5 s on its one thread"
   }
 }
