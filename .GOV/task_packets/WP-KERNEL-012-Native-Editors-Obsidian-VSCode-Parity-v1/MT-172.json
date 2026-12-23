@@ -67998,5 +67998,13 @@
     "may_not": "overwrite or remove binaries the early look or a later step still uses; change the source; count as proof of MT-172",
     "why": "finds compile errors while the last repairs are still being written; the final compile on the new head stays required",
     "early_look_so_far": "749 plain tests: 735 green, 14 red. Store tests 49 of 310 at 22:56: 46 green, 3 red, all three the missing purpose routing_create that the repair series adds."
+  },
+  "host_lead_20261223_early_compile_check_third_run": {
+    "recorded_at": "2026-12-23 local",
+    "recorded_by": "host lead",
+    "extends": "host_lead_20261223_early_compile_check_release, same conditions: compile only, no test program run, joint copy r52/batch-work/s, slot on D:, no other compile on D:, -j 8 only with 60 GB or more commit memory free just before the start, else -j 2.",
+    "why": "Run 2 (commit f765947c) found 3 errors. The missing import in kernel_crdt_store.rs stopped handshake_core before type and borrow checks, so most of the backend is unchecked. A further error first seen in the final compile would cost a new head.",
+    "when": "One run, after the repairs of the 3 errors are approved and merged, together with any other approved patch that is in by then.",
+    "not_covered": "No test run, no build for use, no final compile."
   }
 }
