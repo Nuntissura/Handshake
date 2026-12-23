@@ -1157,6 +1157,8 @@ tokio::task_local! {
     pub(crate) static RESOURCE_ACCESS_AUTHORIZATION: crate::swarm_orchestration::resource_scope::ResourceAccessGrantAssociation;
     static INSIDE_SURREAL_OPERATION: ();
     static RECORD_USER_SCOPE: resource_authority::RecordUserScope;
+    /// Set only by [`SurrealStorage::with_worktree_vm_system_operation`].
+    static WORKTREE_VM_SYSTEM_OPERATION: ();
     static PROTECTED_TRANSACTION: ProtectedTransaction;
     static MODEL_LANE_OPERATION_PURPOSE: model_lane::ContextCoordinationPurpose;
     static CONFIGURED_CAPABILITY_REGISTRY: Option<Arc<crate::capabilities::CapabilityRegistry>>;
@@ -1190,6 +1192,9 @@ where F: Future<Output = T> {
 }
 
 pub(crate) fn current_record_user_scope() -> Option<resource_authority::RecordUserScope> {
+    if WORKTREE_VM_SYSTEM_OPERATION.try_with(|_| ()).is_ok() {
+        return None;
+    }
     RECORD_USER_SCOPE.try_with(Clone::clone).ok()
 }
 
@@ -3608,6 +3613,27 @@ impl SurrealStorage {
         F: for<'a> FnOnce(SurrealDataContext<'a>) -> SurrealOperation<'a, T> + Send,
     {
         self.with_data_operation_policy(operation, false).await
+    }
+
+    /// Runs one statement of the durable worktree VM registry as the system, also for a signed-in caller.
+    ///
+    /// The table `worktree_vm_bindings` gives no user any right, so a user would read "no row" from it and from
+    /// most of `kernel_process_lifecycle`, and could store nothing. The registry checks the right of the caller
+    /// itself and names the scope in every statement; nothing else may call this. The source test
+    /// `only_the_registry_works_as_the_system` lists the callers.
+    ///
+    /// An open protected transaction belongs to its user, so this refuses there.
+    pub(crate) async fn with_worktree_vm_system_operation<T, F>(&self, operation: F) -> Result<T, SurrealStorageError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(SurrealDataContext<'a>) -> SurrealOperation<'a, T> + Send,
+    {
+        if PROTECTED_TRANSACTION.try_with(|_| ()).is_ok() {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        WORKTREE_VM_SYSTEM_OPERATION
+            .scope((), Box::pin(self.with_data_operation(operation)))
+            .await
     }
 
     pub(crate) async fn with_data_operation_until_settled<T, F>(&self, operation: F) -> Result<T, SurrealStorageError>

@@ -39,7 +39,13 @@ use crate::sandbox::{
     ProcessSpec, ProcessStatus, ResourceLimits, SandboxAdapter, SandboxAdapterError, Signal,
     SnapshotRef, TrustClass, SANDBOX_MODE_METADATA_KEY, SANDBOX_MODE_PERSISTENT,
 };
-use crate::storage::surreal::{SurrealStorage, SurrealStorageError};
+use crate::storage::surreal::{
+    configured_capability_registry, current_model_lane_subject, current_record_user_scope,
+    resource_authority::{
+        AuthorizationRequest, RecordUserScope, ResourceAction, ResourceAuthorityError, ResourceKind,
+    },
+    SurrealStorage, SurrealStorageError,
+};
 use crate::swarm_orchestration::resource_scope::{
     ResourceAccessContext, ResourceScope, ScopeDenied,
 };
@@ -92,6 +98,17 @@ pub enum WorktreeVmError {
     InvalidPersistedState { state: String },
     #[error("persisted worktree VM binding is malformed: {reason}")]
     InvalidPersistedBinding { reason: String },
+    #[error("the signed-in caller has no current right to work with microVMs of this workspace: {reason}")]
+    CallerNotAuthorized { reason: &'static str },
+    #[error(
+        "the binding of worktree `{worktree_id}` is missing, so its end is not recorded; {local}"
+    )]
+    BindingMissing {
+        worktree_id: String,
+        local: &'static str,
+    },
+    #[error("the end of the microVM of worktree `{worktree_id}` is not recorded: its row is in state {state}")]
+    BindingStillOpen { worktree_id: String, state: String },
     #[error("durable worktree VM binding has no valid canonical EventLedger receipt")]
     EventLedgerReceiptMissing,
     #[error("durable worktree VM binding has ambiguous canonical EventLedger authority")]
@@ -189,6 +206,14 @@ pub(crate) struct WorktreeVmRestoreOutcome {
     pub binding_identity: Option<WorktreeVmBindingIdentity>,
 }
 
+/// What a signed-in caller needs a right for. The end of a VM and the reads need none: an end
+/// must also work after the right is gone, and both see only rows of the exact scope.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VmAction {
+    Start,
+    Snapshot,
+}
+
 #[derive(Clone)]
 struct WorktreeVmDurableStore {
     storage: SurrealStorage,
@@ -210,6 +235,9 @@ pub struct WorktreeVmRegistry {
     durable: Option<WorktreeVmDurableStore>,
     /// Ends the check of an earlier start or VM. Its row then stays unproven.
     shutdown: CancellationToken,
+    /// How many questions for the right of a caller are still answered; the later ones hang.
+    #[cfg(any(test, feature = "test-utils"))]
+    answered_caller_checks: std::sync::atomic::AtomicUsize,
 }
 
 impl WorktreeVmRegistry {
@@ -222,6 +250,8 @@ impl WorktreeVmRegistry {
             pending: Mutex::new(HashMap::new()),
             durable: None,
             shutdown: CancellationToken::new(),
+            #[cfg(any(test, feature = "test-utils"))]
+            answered_caller_checks: std::sync::atomic::AtomicUsize::new(usize::MAX),
         }
     }
 
@@ -253,6 +283,8 @@ impl WorktreeVmRegistry {
                 access,
             }),
             shutdown: CancellationToken::new(),
+            #[cfg(any(test, feature = "test-utils"))]
+            answered_caller_checks: std::sync::atomic::AtomicUsize::new(usize::MAX),
         }
     }
 
@@ -324,6 +356,7 @@ impl WorktreeVmRegistry {
             });
         }
         let _worktree_guard = self.worktree_guard(worktree_id).await?;
+        self.authorize_caller(VmAction::Start).await?;
         let planned = self
             .durable
             .as_ref()
@@ -379,6 +412,16 @@ impl WorktreeVmRegistry {
         } else {
             None
         };
+
+        if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
+            if let Err(refused) = self.authorize_caller(VmAction::Start).await {
+                // Other worktrees need not wait for this.
+                drop(map);
+                return Err(durable
+                    .release_unstarted(worktree_id, reservation_id, refused)
+                    .await);
+            }
+        }
 
         let handle = match self
             .adapter
@@ -471,6 +514,7 @@ impl WorktreeVmRegistry {
     /// serial `observe_path` for resume confirmation).
     pub async fn snapshot(&self, worktree_id: &str) -> Result<SnapshotRef, WorktreeVmError> {
         let _worktree_guard = self.worktree_guard(worktree_id).await?;
+        self.authorize_caller(VmAction::Snapshot).await?;
         let mut map = self.persistent.lock().await;
         let Some(durable) = &self.durable else {
             let handle =
@@ -531,6 +575,7 @@ impl WorktreeVmRegistry {
         manifest: Option<&WarmVmSnapshotManifest>,
     ) -> Result<WorktreeVmRestoreOutcome, WorktreeVmError> {
         let _worktree_guard = self.worktree_guard(worktree_id).await?;
+        self.authorize_caller(VmAction::Start).await?;
         let planned = self
             .durable
             .as_ref()
@@ -574,6 +619,16 @@ impl WorktreeVmRegistry {
         } else {
             None
         };
+
+        if let (Some(durable), Some(reservation_id)) = (&self.durable, reservation_id) {
+            if let Err(refused) = self.authorize_caller(VmAction::Start).await {
+                // Other worktrees need not wait for this.
+                drop(map);
+                return Err(durable
+                    .release_unstarted(worktree_id, reservation_id, refused)
+                    .await);
+            }
+        }
 
         let handle = match self
             .adapter
@@ -664,6 +719,40 @@ impl WorktreeVmRegistry {
             handle,
             binding_identity,
         })
+    }
+
+    /// Whether the caller may do this now. A registry without a store has no callers to tell apart.
+    /// No answer in time is a refusal: the second question of a start holds the registry lock.
+    async fn authorize_caller(&self, action: VmAction) -> Result<(), WorktreeVmError> {
+        let Some(durable) = &self.durable else {
+            return Ok(());
+        };
+        let question = async {
+            #[cfg(any(test, feature = "test-utils"))]
+            {
+                use std::sync::atomic::Ordering::SeqCst;
+                let left = &self.answered_caller_checks;
+                if left
+                    .fetch_update(SeqCst, SeqCst, |left| left.checked_sub(1))
+                    .is_err()
+                {
+                    std::future::pending::<()>().await;
+                }
+            }
+            Box::pin(durable.authorize_caller(action)).await
+        };
+        tokio::time::timeout(CALLER_CHECK_LIMIT, question)
+            .await
+            .unwrap_or(Err(WorktreeVmError::CallerNotAuthorized {
+                reason: "the database did not answer in time",
+            }))
+    }
+
+    /// The database answers `answered` more questions for the right of a caller, then none.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn stall_caller_checks_for_test(&self, answered: usize) {
+        self.answered_caller_checks
+            .store(answered, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The process-local lock of one worktree, shared by all registries of this process. It
@@ -1101,16 +1190,48 @@ impl WorktreeVmRegistry {
                         self.adapter.kill(handle, Signal::Term).await?;
                     }
                 }
-                if let Some((handle, _)) = cleanup {
-                    if map.get(worktree_id) == Some(&handle) {
+                let ended = cleanup.map(|(handle, _)| handle);
+                if let Some(handle) = &ended {
+                    if map.get(worktree_id) == Some(handle) {
                         map.remove(worktree_id);
                     }
                     let mut pending = self.pending.lock().await;
-                    if pending.get(worktree_id) == Some(&handle) {
+                    if pending.get(worktree_id) == Some(handle) {
                         pending.remove(worktree_id);
                     }
                 }
-                return Ok(());
+                // Success needs a row that tells about the end, or that nothing was ever there.
+                // This person may have a row under another login, which `load` does not show.
+                let row = durable.select_own_row(worktree_id).await?;
+                let still_open = match (&row, expected, &ended) {
+                    (None, None, None) => return Ok(()),
+                    (Some(row), Some(expected), _) if row.generation > expected.generation => {
+                        return Ok(());
+                    }
+                    (None, _, _) | (_, Some(_), _) => {
+                        return Err(WorktreeVmError::BindingMissing {
+                            worktree_id: worktree_id.to_string(),
+                            local: if ended.is_some() {
+                                "the microVM that this registry held was ended"
+                            } else {
+                                "this registry holds no microVM for it"
+                            },
+                        });
+                    }
+                    // Another VM of a later login is not the business of this teardown.
+                    (Some(row), None, Some(ended)) => {
+                        row.is_open()
+                            && StoredHandle::of(row)?.is_some_and(|stored| &stored.handle == ended)
+                    }
+                    (Some(row), None, None) => row.is_open() || row.end_is_unproven()?,
+                };
+                return match row {
+                    Some(row) if still_open => Err(WorktreeVmError::BindingStillOpen {
+                        worktree_id: worktree_id.to_string(),
+                        state: row.binding_state,
+                    }),
+                    _ => Ok(()),
+                };
             }
             if let Some(expected) = expected {
                 let binding = binding
@@ -1272,12 +1393,16 @@ const EVENT_SNAPSHOTTED: &str = "ARTIFACT_STORED";
 const EVENT_TERMINATED: &str = "SESSION_COMPLETED";
 const EVENT_COMPENSATED: &str = "SESSION_FAILED";
 
-/// `failure_reason` of a released reservation whose VM was killed with proof.
+/// `failure_reason` of a released reservation whose VM was killed with proof or never started.
 const RELEASED_VM_ENDED: &str = "reservation_released_vm_ended";
 /// `failure_reason` of every other release. The refusal of a start or a restore alone, and
 /// a reservation that got too old, do not prove that nothing runs.
 const RELEASED_END_NOT_PROVEN: &str = "reservation_released";
 
+/// For all database questions about the right of one caller. Much shorter than the statement limit of
+/// the storage (300 s), because every worktree of the registry waits for the question before a start.
+/// The coordinator waits as long for the workspace Create of a caller.
+const CALLER_CHECK_LIMIT: Duration = Duration::from_secs(5);
 const END_PROOF_LIMIT: Duration = Duration::from_secs(60);
 /// Covers the rollback of a failed start, which the adapter waits for, and the reclaim.
 const RECLAIM_LIMIT: Duration = Duration::from_secs(150);
@@ -1298,6 +1423,22 @@ impl StoredHandle {
             return Ok(None);
         }
         serde_json::from_str(&row.process_handle_json).map(Some)
+    }
+}
+
+impl StoredBindingRow {
+    fn is_open(&self) -> bool {
+        matches!(
+            self.binding_state.as_str(),
+            "reserved" | "active" | "snapshotted"
+        )
+    }
+
+    /// A released start whose planned VM may still run.
+    fn end_is_unproven(&self) -> Result<bool, serde_json::Error> {
+        Ok(self.binding_state == "failed"
+            && self.failure_reason.as_deref() != Some(RELEASED_VM_ENDED)
+            && StoredHandle::of(self)?.is_some())
     }
 }
 
@@ -1478,6 +1619,114 @@ impl WorktreeVmDurableStore {
             return Err(WorktreeVmError::WorkspaceScopeRequired);
         }
         Ok(scope)
+    }
+
+    /// The statements of this store run as the system, so the right of a signed-in caller is
+    /// asked for here, with the open operation of the caller. Without a signed-in user the
+    /// caller is Handshake itself.
+    ///
+    /// The answer holds for the moment of the question. A right that is revoked between it and
+    /// the next step does not stop that step.
+    async fn authorize_caller(&self, action: VmAction) -> Result<(), WorktreeVmError> {
+        let Some(caller) = current_record_user_scope() else {
+            return Ok(());
+        };
+        let scope = self.scope_strings()?;
+        let fits = current_model_lane_subject().is_some_and(|subject| {
+            subject.kind == ResourceKind::Workspace && subject.external_id == scope.workspace_id
+        }) && caller.capability_id == "fs.write"
+            && matches!(
+                caller.action,
+                ResourceAction::Create | ResourceAction::Update
+            )
+            && caller.workspace_id.as_deref() == Some(scope.workspace_id.as_str())
+            && caller.session_id == scope.authenticated_session_id;
+        if !fits {
+            return Err(WorktreeVmError::CallerNotAuthorized {
+                reason: "its open operation is not a change of this workspace under this login",
+            });
+        }
+        let grant_id = self
+            .current_workspace_grant(&caller, &scope, caller.action)
+            .await?;
+        if caller.grant_id.as_deref() != Some(grant_id.as_str()) {
+            return Err(WorktreeVmError::CallerNotAuthorized {
+                reason: "the right of its open operation was replaced",
+            });
+        }
+        // A recovery or a later wave runs under the Update of its request. A new VM needs the
+        // right to create as well; any Create right of this login on the workspace will do.
+        if action == VmAction::Start && caller.action == ResourceAction::Update {
+            self.current_workspace_grant(&caller, &scope, ResourceAction::Create)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Asks the database for the right of this login to `action` on the workspace of `scope`.
+    async fn current_workspace_grant(
+        &self,
+        caller: &RecordUserScope,
+        scope: &DurableScopeStrings,
+        action: ResourceAction,
+    ) -> Result<String, WorktreeVmError> {
+        let request = AuthorizationRequest {
+            session_token: caller.session_token.clone(),
+            channel_binding_hash: caller.channel_binding_hash.clone(),
+            capability_id: caller.capability_id.clone(),
+            resource_kind: ResourceKind::Workspace,
+            external_resource_id: scope.workspace_id.clone(),
+            action,
+        };
+        let decision = match configured_capability_registry() {
+            Some(registry) => {
+                self.storage
+                    .authorize_profiled_resource(&registry, request)
+                    .await
+            }
+            None => self.storage.authorize_protected_resource(request).await,
+        };
+        let decision = match decision {
+            Ok(decision) => decision,
+            Err(ResourceAuthorityError::Storage(error)) => return Err(error.into()),
+            Err(_) => {
+                return Err(WorktreeVmError::CallerNotAuthorized {
+                    reason: "the database gives this login no such right",
+                })
+            }
+        };
+        if decision.resource_id != caller.resource_id
+            || decision.account_id != scope.owner_account_id
+            || decision.principal_id != scope.actor_principal_id
+            || decision.session_id != scope.authenticated_session_id
+            || decision.access_space_id != scope.access_space_id
+        {
+            return Err(WorktreeVmError::CallerNotAuthorized {
+                reason: "the right belongs to another person or place",
+            });
+        }
+        Ok(decision.grant_id)
+    }
+
+    /// Gives a reservation back for which nothing was started, and returns why.
+    async fn release_unstarted(
+        &self,
+        worktree_id: &str,
+        reservation_id: Uuid,
+        refused: WorktreeVmError,
+    ) -> WorktreeVmError {
+        match self
+            .release_reservation(worktree_id, reservation_id, RELEASED_VM_ENDED)
+            .await
+        {
+            Ok(()) => refused,
+            Err(compensation) => WorktreeVmError::CompensationFailed {
+                worktree_id: worktree_id.to_string(),
+                operation: "refused start reservation compensation",
+                primary: refused.to_string(),
+                cleanup: compensation.to_string(),
+            },
+        }
     }
 
     fn serialization_key(&self, worktree_id: &str) -> Result<String, WorktreeVmError> {
@@ -1699,7 +1948,7 @@ impl WorktreeVmDurableStore {
         let event_id = bindings.event_id.clone();
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values::<StoredReceiptRow, _>(
@@ -1807,7 +2056,7 @@ impl WorktreeVmDurableStore {
         };
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<StoredBindingRow, _>(
@@ -2081,7 +2330,7 @@ impl WorktreeVmDurableStore {
             event_payload_hash,
         };
         let rows = self.storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<StoredBindingRow, _>(
@@ -2278,7 +2527,7 @@ impl WorktreeVmDurableStore {
         };
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<StoredBindingRow, _>(
@@ -2464,7 +2713,7 @@ impl WorktreeVmDurableStore {
         };
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<StoredBindingRow, _>(
@@ -2645,7 +2894,7 @@ impl WorktreeVmDurableStore {
         };
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values_at::<StoredBindingRow, _>(
@@ -2802,7 +3051,7 @@ impl WorktreeVmDurableStore {
         let bindings = self.scoped_record_bindings(worktree_id)?;
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values::<StoredBindingRow, _>(
@@ -2845,7 +3094,7 @@ impl WorktreeVmDurableStore {
         let bindings = self.scoped_record_bindings(worktree_id)?;
         let rows = self
             .storage
-            .with_data_operation(|database| {
+            .with_worktree_vm_system_operation(|database| {
                 Box::pin(async move {
                     database
                         .query_values::<StoredBindingRow, _>(
@@ -3621,6 +3870,66 @@ mod tests {
         )
         .await
         .expect("clean successor transient binding");
+    }
+
+    /// A caller inside its own open transaction must not get a statement of the system.
+    #[cfg(all(feature = "test-utils", feature = "surreal-test-support"))]
+    #[tokio::test]
+    async fn the_system_operation_refuses_inside_an_open_transaction_of_a_user() {
+        use crate::storage::surreal::ContextOperationCancellation;
+        use crate::test_harness::{
+            crdt_workspace::AuthenticatedModelLaneFixture,
+            surreal_test_store_support::IsolatedSurrealTestStore,
+        };
+
+        #[derive(SurrealValue)]
+        struct Question {
+            answer: String,
+        }
+        async fn asks(storage: SurrealStorage) -> Result<Vec<String>, SurrealStorageError> {
+            storage
+                .with_worktree_vm_system_operation(|database| {
+                    Box::pin(async move {
+                        let question = Question {
+                            answer: "reached".to_owned(),
+                        };
+                        database.query_values("RETURN [$answer];", question).await
+                    })
+                })
+                .await
+        }
+
+        let isolated = IsolatedSurrealTestStore::create()
+            .await
+            .expect("isolated database");
+        let owner = AuthenticatedModelLaneFixture::create(isolated.storage(), "vm-system", &[])
+            .await
+            .expect("sign in the owner");
+        let create = owner.workspace_create().await.expect("open the operation");
+        let storage = owner.storage.clone();
+        let (outside, inside) = create
+            .run_with_configured_registry(owner.capabilities.clone(), async move {
+                let outside = asks(storage.clone()).await;
+                let inner = storage.clone();
+                let inside = storage
+                    .with_owned_authenticated_transaction::<_, SurrealStorageError, _>(
+                        Uuid::now_v7(),
+                        ContextOperationCancellation::new(),
+                        move |_transaction| Box::pin(async move { Ok(asks(inner).await) }),
+                    )
+                    .await;
+                Ok((outside, inside))
+            })
+            .await
+            .expect("run as the signed-in owner");
+        assert_eq!(
+            outside.expect("a signed-in caller outside one"),
+            ["reached"]
+        );
+        assert!(matches!(
+            inside.expect("the transaction itself ends well"),
+            Err(SurrealStorageError::TransactionAuthorityRequired)
+        ));
     }
 }
 
