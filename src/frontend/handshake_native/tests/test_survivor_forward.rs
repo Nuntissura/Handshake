@@ -415,6 +415,11 @@ fn panel_tier3_section_populates_from_forwarded_records() {
         harness.query_by_label("forwarded").is_some(),
         "the forwarded-to-ledger flag must render for the forwarded record"
     );
+    assert_eq!(
+        harness.query_all_by_label("cannot be checked").count(),
+        2,
+        "the records without a signed report stay visible and say that they cannot be checked"
+    );
     assert!(
         harness.query_by_label("stale 6000ms").is_some(),
         "the freeze stale-duration evidence must render"

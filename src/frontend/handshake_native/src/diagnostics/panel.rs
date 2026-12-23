@@ -372,8 +372,15 @@ impl DiagnosticsPanel {
                 // POPULATED post-recovery (AC-013-6): one row per forwarded/known survivor record. Every
                 // value is typed (kind, codes, durations, exit code, LOCAL minidump path, timestamp) — no
                 // project content. The forwarded flag shows whether it rejoined the Flight Recorder ledger.
+                let reports = crate::diagnostics::survivor_forward::signed_reports();
                 for rec in &view.palmistry_records {
-                    palmistry_record_row(ui, rec, palette);
+                    let session_id = uuid::Uuid::parse_str(&rec.session_id).ok();
+                    let imported = reports
+                        .iter()
+                        .filter(|(session, kind, _)| Some(*session) == session_id && *kind == rec.kind)
+                        .map(|(_, _, imported)| *imported)
+                        .reduce(|all, imported| all && imported);
+                    palmistry_record_row(ui, rec, imported, palette);
                 }
             }
             // Honest status of the out-of-process visibility path so the operator knows whether the
@@ -405,6 +412,7 @@ impl DiagnosticsPanel {
 fn palmistry_record_row(
     ui: &mut egui::Ui,
     rec: &crate::diagnostics::PalmistrySurvivorView,
+    imported: Option<bool>,
     palette: &HsPalette,
 ) {
     use crate::diagnostics::PalmistrySurvivorKind;
@@ -475,10 +483,12 @@ fn palmistry_record_row(
             }
         }
         // The forwarded-to-ledger flag (the §6.13.7 recovery-rejoin signal).
-        let (fwd_text, fwd_color) = if rec.forwarded {
-            ("forwarded", palette.accent)
-        } else {
-            ("pending", palette.text_subtle)
+        // `imported` is the state of the signed report of the same event, `None` without one.
+        let (fwd_text, fwd_color) = match (rec.forwarded, imported) {
+            (true, _) => ("forwarded", palette.accent),
+            (false, Some(true)) => ("imported", palette.accent),
+            (false, Some(false)) => ("pending", palette.text_subtle),
+            (false, None) => ("cannot be checked", palette.text_subtle),
         };
         ui.label(egui::RichText::new(fwd_text).small().color(fwd_color));
     });

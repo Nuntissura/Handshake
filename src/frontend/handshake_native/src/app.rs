@@ -38509,6 +38509,27 @@ impl HandshakeApp {
         *self = fresh;
     }
 
+    /// What the import of crash reports told about earlier runs, after the login. Closing only hides it.
+    fn show_crash_notices(&self, ctx: &egui::Context) {
+        let notices = crate::internal_diagnostics::crash_notices();
+        if notices.is_empty() {
+            return;
+        }
+        egui::TopBottomPanel::top("handshake_crash_notices").show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(80.0).show(ui, |ui| {
+                for notice in &notices {
+                    ui.label(egui::RichText::new(notice).color(ui.visuals().warn_fg_color));
+                }
+            });
+            let close = ui.button("Close");
+            crate::accessibility::emit_interactive_node(ctx, close.id, "crash-notices.close");
+            if !self.capturing_snapshot && close.clicked() {
+                crate::internal_diagnostics::close_crash_notices();
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.close");
+            }
+        });
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.prepare_kumihimo(ctx);
         if !self.capturing_snapshot {
@@ -38532,6 +38553,7 @@ impl HandshakeApp {
         if self.local_account.take_reset_requested() {
             self.reset_account_workspace(ctx);
         }
+        self.show_crash_notices(ctx);
         if self.local_account.take_workspace_created() {
             let base = self.rich_doc_base_url.clone();
             let account = self.local_account.context.clone();

@@ -143,7 +143,9 @@ pub(crate) fn advance_watcher_connection(
         connection.stop(WatcherLine::RestartHandshake);
         return;
     }
-    connection.advance(runtime, std::time::Instant::now());
+    let now = std::time::Instant::now();
+    connection.advance(runtime, now);
+    connection.import_reports(runtime, now);
 }
 
 fn watcher_connection(
@@ -206,7 +208,7 @@ fn watcher_connection(
         },
     });
     OwnedPalmistryAdoption::new(
-        operation_id, ready, provenance.clone(), std::sync::Arc::clone(account), backend_base_url, request,
+        operation_id, ready, provenance.clone(), std::sync::Arc::clone(account), backend_base_url, request, paths,
     )
 }
 

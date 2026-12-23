@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     backtrace::Backtrace,
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     fmt,
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Seek, SeekFrom},
@@ -48,6 +48,7 @@ pub const INTERNAL_DIAGNOSTICS_BACKTRACE_LINE_CAP: usize = 128;
 pub const DEFAULT_RESOURCE_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 pub const DEFAULT_RING_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 pub const PALMISTRY_START_PATH: &str = "/internal-diagnostics/palmistry/start";
+const PALMISTRY_RECOVER_PATH: &str = "/internal-diagnostics/palmistry/recover";
 
 const RING_MAGIC: &[u8; 8] = b"HSKIDG01";
 const RING_HEADER_BYTES: usize = 128;
@@ -86,6 +87,10 @@ struct AdoptedProvenanceState {
     active: AtomicBool,
     line: Mutex<WatcherLine>,
     receipt_refused: AtomicBool,
+    /// For the login whose reports they are, and gone with it.
+    crash_notices: Mutex<Vec<String>>,
+    /// Reports that are not sent again before the next start of the app.
+    settled_reports: Mutex<HashSet<Uuid>>,
 }
 
 impl AdoptedProvenanceState {
@@ -116,6 +121,8 @@ impl AdoptedDiagnosticProvenance {
             active: AtomicBool::new(false),
             line: Mutex::new(WatcherLine::NoWorkspace),
             receipt_refused: AtomicBool::new(false),
+            crash_notices: Mutex::new(Vec::new()),
+            settled_reports: Mutex::new(HashSet::new()),
         });
         *current = Arc::downgrade(&state);
         Ok(Self { state })
@@ -156,6 +163,7 @@ impl AdoptedDiagnosticProvenance {
     pub fn invalidate(&self) {
         self.suspend();
         *lock_unpoisoned(&self.state.signing_secret) = None;
+        lock_unpoisoned(&self.state.crash_notices).clear();
         self.show_watcher_line(WatcherLine::NoWorkspace);
     }
 
@@ -228,6 +236,8 @@ pub struct RecoveredSurvivorSummary {
 struct PalmistryRecoverRequest<'a> {
     current_session_id: Uuid,
     launch_nonce: Uuid,
+    /// The watcher that wrote the report.
+    source_process_uuid: Uuid,
     summary: &'a RecoveredSurvivorSummary,
     proof: String,
 }
@@ -383,6 +393,7 @@ pub(crate) struct OwnedPalmistryAdoption {
     /// changes.
     next_at: Option<Instant>,
     retry: Duration,
+    reports: ReportImport,
 }
 
 impl OwnedPalmistryAdoption {
@@ -393,6 +404,7 @@ impl OwnedPalmistryAdoption {
         account: Arc<crate::local_account::AuthenticatedContext>,
         backend_base_url: &str,
         request: serde_json::Value,
+        paths: InternalDiagnosticsPaths,
     ) -> Result<Self, String> {
         if operation_id.is_nil() || !account.is_active()
             || ready.identity.session_id != provenance.session_id()
@@ -436,6 +448,7 @@ impl OwnedPalmistryAdoption {
             pending: None,
             next_at: Some(Instant::now()),
             retry: WATCHER_FIRST_RETRY,
+            reports: ReportImport::new(paths, backend_base_url),
         })
     }
 
@@ -639,6 +652,260 @@ impl OwnedPalmistryAdoption {
         }
         self.provenance.accept_adoption(&self.ready, receipt)
     }
+}
+
+const REPORT_FIRST_WAIT: Duration = Duration::from_secs(5);
+const REPORT_LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// What the answer of the backend means for the file of a report.
+enum ReportAnswer {
+    /// Stored. The only answer that writes the `.ack`.
+    Imported(RecoveredSurvivorSummary),
+    /// Another report is stored under the same id. No repetition changes that.
+    Conflict,
+    /// Broken, or not signed by its watcher. The file goes to `rejected`.
+    Rejected,
+    /// From another computer, or of a form that this app does not know. The file stays and is not sent again before
+    /// the next start of the app.
+    Kept,
+    /// The file stays and is sent again later. Also for a report that belongs to somebody else on this computer: the
+    /// backend does not tell the two apart, so nothing is shown.
+    Later,
+    /// The backend answers nobody now, so the other reports wait too.
+    Away,
+}
+
+fn report_answer(status: u16, body: serde_json::Value, record_id: Uuid) -> ReportAnswer {
+    #[derive(Deserialize)]
+    struct Reply {
+        imported: bool,
+        summary: RecoveredSurvivorSummary,
+    }
+    if status == 200 {
+        return match serde_json::from_value::<Reply>(body) {
+            Ok(reply) if reply.imported && reply.summary.imported && reply.summary.record_id == record_id =>
+                ReportAnswer::Imported(reply.summary),
+            _ => ReportAnswer::Later,
+        };
+    }
+    match (status, body["reason"].as_str().unwrap_or_default()) {
+        (409, "report_conflict") => ReportAnswer::Conflict,
+        (409, "other_host") => ReportAnswer::Kept,
+        (400, "report_invalid") => ReportAnswer::Rejected,
+        (401 | 503, _) => ReportAnswer::Away,
+        _ => ReportAnswer::Later,
+    }
+}
+
+/// Sends signed reports of earlier runs to the backend and does with each file what the answer asks for.
+struct ReportSender {
+    session_id: Uuid,
+    launch_nonce: Uuid,
+    backend_base_url: String,
+    paths: InternalDiagnosticsPaths,
+    account: Option<Arc<crate::local_account::AuthenticatedContext>>,
+}
+
+impl ReportSender {
+    async fn import(&self, summary: &RecoveredSurvivorSummary, signing_secret: &[u8; 32]) -> ReportAnswer {
+        let answer = self.send(summary, signing_secret).await;
+        match &answer {
+            ReportAnswer::Imported(_) => {
+                let ack = self.paths.recovered_dir.join(format!("{}.ack", summary.record_id));
+                match write_atomic_durable(&ack, b"flight_recorder_imported\n") {
+                    Ok(()) => show_report_imported(summary.record_id),
+                    Err(error) => tracing::warn!(
+                        %error, record_id = %summary.record_id, "an imported crash report could not be marked"
+                    ),
+                }
+            }
+            ReportAnswer::Rejected => quarantine_survivor_record(&self.paths, summary),
+            _ => {}
+        }
+        answer
+    }
+
+    async fn send(&self, summary: &RecoveredSurvivorSummary, signing_secret: &[u8; 32]) -> ReportAnswer {
+        let Ok(bytes) = fs::read(survivor_report_path(&self.paths, summary)) else {
+            return ReportAnswer::Later;
+        };
+        let Ok(report) = serde_json::from_slice::<palmistry_control_protocol::SurvivorReport>(&bytes) else {
+            return ReportAnswer::Kept;
+        };
+        let client = crate::backend_client::shared_http_client();
+        let url = format!("{}{PALMISTRY_RECOVER_PATH}", self.backend_base_url.trim_end_matches('/'));
+        let mut request = client.post(url).timeout(Duration::from_secs(8)).json(&PalmistryRecoverRequest {
+            current_session_id: self.session_id,
+            launch_nonce: self.launch_nonce,
+            source_process_uuid: report.process_uuid,
+            summary,
+            proof: recovery_proof(self.session_id, self.launch_nonce, summary, report.process_uuid, signing_secret),
+        });
+        if let Some(account) = &self.account {
+            let Ok(authorized) = account.authorize_builder(client.clone(), request) else {
+                return ReportAnswer::Away;
+            };
+            request = authorized;
+        }
+        let Ok(response) = request.send().await else {
+            return ReportAnswer::Away;
+        };
+        let status = response.status();
+        // Only a 401 says that the login is over. A 403 is also the answer for the report of somebody else.
+        if let Some(account) = self.account.as_ref().filter(|_| status == reqwest::StatusCode::UNAUTHORIZED) {
+            account.observe_status(status);
+        }
+        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        tracing::info!(
+            record_id = %summary.record_id, status = status.as_u16(), reason = body["reason"].as_str(),
+            "crash report sent"
+        );
+        report_answer(status.as_u16(), body, summary.record_id)
+    }
+}
+
+/// The list of recovered records in the app says so from now on, not only after the next start.
+fn show_report_imported(record_id: Uuid) {
+    let Some(shared) = ACTIVE_DIAGNOSTICS.get().and_then(|slot| lock_unpoisoned(slot).upgrade()) else {
+        return;
+    };
+    for item in &mut lock_unpoisoned(&shared.state).recovered_survivors {
+        item.imported |= item.record_id == record_id;
+    }
+    InternalDiagnostics { shared }.record(InternalDiagnosticEvent::mechanical(
+        DiagnosticMechanism::Palmistry,
+        DiagnosticEventState::Recovered,
+        Some(DiagnosticCode::WatcherRecoveredRecord),
+    ));
+}
+
+/// The import of the reports in the own folder for one connection. One pass over the folder at a time.
+struct ReportImport {
+    paths: InternalDiagnosticsPaths,
+    backend_base_url: String,
+    pending: Option<std::sync::mpsc::Receiver<Vec<(RecoveredSurvivorSummary, ReportAnswer)>>>,
+    next_at: Instant,
+    wait: Duration,
+}
+
+impl ReportImport {
+    fn new(paths: InternalDiagnosticsPaths, backend_base_url: &str) -> Self {
+        Self {
+            paths,
+            backend_base_url: backend_base_url.to_owned(),
+            pending: None,
+            next_at: Instant::now(),
+            wait: REPORT_FIRST_WAIT,
+        }
+    }
+}
+
+impl OwnedPalmistryAdoption {
+    /// Sends the reports of earlier runs while the own watcher is connected, with growing waits. Never waits itself.
+    pub(crate) fn import_reports(&mut self, runtime: &tokio::runtime::Handle, now: Instant) {
+        use std::sync::mpsc::TryRecvError;
+        if let Some(pending) = &self.reports.pending {
+            let answers = match pending.try_recv() {
+                Ok(answers) => answers,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => Vec::new(),
+            };
+            self.reports.pending = None;
+            self.reports.next_at = now + self.reports.wait;
+            self.reports.wait = (self.reports.wait * 2).min(REPORT_LONGEST_WAIT);
+            for (report, answer) in answers {
+                let notice = match answer {
+                    ReportAnswer::Imported(stored) => Some(crash_notice(&stored, true)),
+                    ReportAnswer::Conflict => Some(crash_notice(&report, false)),
+                    ReportAnswer::Kept | ReportAnswer::Rejected => None,
+                    ReportAnswer::Later | ReportAnswer::Away => continue,
+                };
+                if lock_unpoisoned(&self.provenance.state.settled_reports).insert(report.record_id) {
+                    lock_unpoisoned(&self.provenance.state.crash_notices).extend(notice);
+                }
+            }
+        }
+        if self.provenance.state.line() != WatcherLine::Connected || now < self.reports.next_at {
+            return;
+        }
+        let Some(signing_secret) = lock_unpoisoned(&self.provenance.state.signing_secret).as_ref().cloned() else {
+            return;
+        };
+        let sender = ReportSender {
+            session_id: self.provenance.state.session_id,
+            launch_nonce: self.provenance.state.launch_nonce,
+            backend_base_url: self.reports.backend_base_url.clone(),
+            paths: self.reports.paths.clone(),
+            account: Some(Arc::clone(&self.account)),
+        };
+        let settled = lock_unpoisoned(&self.provenance.state.settled_reports).clone();
+        let (answers, pending) = std::sync::mpsc::channel();
+        self.reports.pending = Some(pending);
+        runtime.spawn(async move {
+            let reports = scan_survivors(&sender.paths).unwrap_or_else(|error| {
+                tracing::warn!(%error, "the folder with the crash reports cannot be read");
+                Vec::new()
+            });
+            let mut found = Vec::new();
+            for report in reports {
+                // A report about this run belongs to a run that has not ended.
+                if report.imported || report.source_session_id == sender.session_id
+                    || settled.contains(&report.record_id)
+                {
+                    continue;
+                }
+                let answer = sender.import(&report, &signing_secret).await;
+                let away = matches!(answer, ReportAnswer::Away);
+                found.push((report, answer));
+                if away {
+                    break;
+                }
+            }
+            let _ = answers.send(found);
+        });
+    }
+}
+
+/// One sentence for the user about an earlier run. `stored` is false when the backend holds another report under the
+/// same id.
+fn crash_notice(report: &RecoveredSurvivorSummary, stored: bool) -> String {
+    let time = i64::try_from(report.observed_at_unix_ms).ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(|| "an unknown day".to_owned(), |time| {
+            time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()
+        });
+    // After a freeze Handshake may have gone on and ended as usual.
+    let (event, kind) = if report.kind == "gui_freeze" {
+        ("did not respond", "freeze")
+    } else {
+        ("ended unexpectedly", "crash")
+    };
+    if !stored {
+        return format!("Handshake {event} on {time}. This crash report does not fit the stored one.");
+    }
+    let exit = report.parent_exit_code.map(|code| format!(", exit 0x{code:X}")).unwrap_or_default();
+    let minidump = match report.minidump_status.as_str() {
+        "written" => "minidump written",
+        "failed_while_running" => "minidump failed",
+        _ => "no minidump",
+    };
+    format!("Handshake {event} on {time} ({kind}{exit}, {minidump}).")
+}
+
+/// What the import told about earlier runs since this login began.
+pub(crate) fn crash_notices() -> Vec<String> {
+    adopted_provenance().map(|state| lock_unpoisoned(&state.crash_notices).clone()).unwrap_or_default()
+}
+
+pub(crate) fn close_crash_notices() {
+    if let Some(state) = adopted_provenance() {
+        lock_unpoisoned(&state.crash_notices).clear();
+    }
+}
+
+/// Whether the backend has confirmed the import of this signed report.
+pub(crate) fn report_was_imported(record_id: Uuid) -> bool {
+    diagnostics_root().join("recovered").join(format!("{record_id}.ack")).is_file()
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -1259,65 +1526,18 @@ impl InternalDiagnostics {
                 .sort_by_key(|record| (record.observed_at_unix_ms, record.record_id));
         }
         let pending = self.recovered_survivors();
-        let client = reqwest::Client::new();
+        let sender = ReportSender {
+            session_id: self.shared.session_id,
+            launch_nonce: self.shared.launch_nonce,
+            backend_base_url: backend_base_url.to_owned(),
+            paths: self.shared.paths.clone(),
+            account: None,
+        };
         for summary in pending.into_iter().filter(|value| !value.imported) {
             let Some(signing_secret) = self.argus_signing_secret() else {
                 return;
             };
-            let proof = recovery_proof(
-                self.shared.session_id,
-                self.shared.launch_nonce,
-                &summary,
-                &signing_secret,
-            );
-            let url = format!(
-                "{}/internal-diagnostics/palmistry/recover",
-                backend_base_url.trim_end_matches('/')
-            );
-            let result = client
-                .post(url)
-                .timeout(Duration::from_secs(8))
-                .json(&PalmistryRecoverRequest {
-                    current_session_id: self.shared.session_id,
-                    launch_nonce: self.shared.launch_nonce,
-                    summary: &summary,
-                    proof,
-                })
-                .send()
-                .await;
-            let Ok(response) = result else { continue };
-            if !response.status().is_success() {
-                if response.status().is_client_error()
-                    && response.status() != reqwest::StatusCode::CONFLICT
-                    && response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS
-                {
-                    quarantine_survivor_record(&self.shared.paths, &summary);
-                }
-                continue;
-            }
-            let ack = self
-                .shared
-                .paths
-                .recovered_dir
-                .join(format!("{}.ack", summary.record_id));
-            if write_atomic_durable(&ack, b"flight_recorder_imported\n").is_err() {
-                continue;
-            }
-            {
-                let mut state = lock_unpoisoned(&self.shared.state);
-                if let Some(item) = state
-                    .recovered_survivors
-                    .iter_mut()
-                    .find(|item| item.record_id == summary.record_id)
-                {
-                    item.imported = true;
-                }
-            }
-            self.record(InternalDiagnosticEvent::mechanical(
-                DiagnosticMechanism::Palmistry,
-                DiagnosticEventState::Recovered,
-                Some(DiagnosticCode::WatcherRecoveredRecord),
-            ));
+            sender.import(&summary, &signing_secret).await;
         }
     }
 
@@ -1458,6 +1678,7 @@ fn recovery_proof(
     current_session_id: Uuid,
     launch_nonce: Uuid,
     summary: &RecoveredSurvivorSummary,
+    source_process_uuid: Uuid,
     signing_secret: &[u8; 32],
 ) -> String {
     use hmac::{Hmac, Mac};
@@ -1481,6 +1702,7 @@ fn recovery_proof(
             .unwrap_or_default(),
         summary.os_hung_window_confirmed.to_string(),
         summary.minidump_status.clone(),
+        source_process_uuid.to_string(),
     ] {
         bytes.extend_from_slice(&(value.len() as u64).to_le_bytes());
         bytes.extend_from_slice(value.as_bytes());
@@ -2220,13 +2442,13 @@ fn quarantine_survivor_record(
     paths: &InternalDiagnosticsPaths,
     summary: &RecoveredSurvivorSummary,
 ) {
-    quarantine_survivor(
-        paths,
-        &paths.survivor_dir.join(format!(
-            "survivor-{}-{}.json",
-            summary.observed_at_unix_ms, summary.record_id
-        )),
-    );
+    quarantine_survivor(paths, &survivor_report_path(paths, summary));
+}
+
+fn survivor_report_path(paths: &InternalDiagnosticsPaths, summary: &RecoveredSurvivorSummary) -> PathBuf {
+    paths
+        .survivor_dir
+        .join(format!("survivor-{}-{}.json", summary.observed_at_unix_ms, summary.record_id))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -2567,7 +2789,18 @@ mod tests {
                 active: AtomicBool::new(false),
                 line: Mutex::new(WatcherLine::TryingAgain),
                 receipt_refused: AtomicBool::new(false),
+                crash_notices: Mutex::new(Vec::new()),
+                settled_reports: Mutex::new(HashSet::new()),
             }),
+        }
+    }
+
+    fn watcher_paths(root: &Path) -> InternalDiagnosticsPaths {
+        InternalDiagnosticsPaths {
+            root: root.into(), ring: root.join("ring"), crash_dir: root.join("crashes"),
+            survivor_dir: root.join("survivors"), panic_signal: root.join("panic"), panic_ack: root.join("ack"),
+            shutdown_signal: root.join("shutdown"), ready_signal: root.join("ready"),
+            recovered_dir: root.join("recovered"),
         }
     }
 
@@ -2607,6 +2840,7 @@ mod tests {
         });
         OwnedPalmistryAdoption::new(
             Uuid::from_u128(4), ready, provenance.clone(), account.clone(), base, request,
+            watcher_paths(Path::new("unused")),
         )
         .unwrap()
     }
@@ -2764,6 +2998,122 @@ mod tests {
         let first: Vec<_> = requests.iter().map(|(first, _)| first.as_str()).collect();
         let start = "POST /internal-diagnostics/palmistry/start";
         assert_eq!(first, [start, start, start, start, "GET /authority/session"], "only the 401 checks the login");
+    }
+
+    #[test]
+    fn only_an_import_marks_a_report_and_only_a_broken_one_is_moved() {
+        use palmistry_control_protocol::{SurvivorMinidumpStatus, SurvivorReport, SurvivorReportKind};
+        let folder = tempfile::tempdir().unwrap();
+        let paths = watcher_paths(folder.path());
+        fs::create_dir_all(&paths.survivor_dir).unwrap();
+        fs::create_dir_all(&paths.recovered_dir).unwrap();
+        let start = unix_ms() - 60_000;
+        let source_process = Uuid::from_u128(0xAB);
+        let id = |number: u64| Uuid::from_u128(u128::from(number));
+        let file_of = |number: u64| paths.survivor_dir.join(format!("survivor-{}-{}.json", start + number, id(number)));
+        let ack_of = |number: u64| paths.recovered_dir.join(format!("{}.ack", id(number)));
+        let mut index = String::new();
+        for number in 1..=5_u64 {
+            let report = SurvivorReport {
+                heartbeat_stale_ms: None,
+                host_scope_id: "fixture-host".into(),
+                kind: SurvivorReportKind::UnexpectedExit,
+                launch_nonce: Uuid::from_u128(70),
+                minidump_status: SurvivorMinidumpStatus::Written,
+                observed_at_unix_ms: start + number,
+                os_hung_window_confirmed: false,
+                parent_creation_time_100ns: 8,
+                parent_exit_code: Some(0xC000_0005),
+                parent_pid: 42,
+                process_uuid: source_process,
+                record_id: id(number),
+                schema_id: palmistry_control_protocol::SURVIVOR_REPORT_SCHEMA_ID.into(),
+                session_id: Uuid::from_u128(71),
+                source_proof: "ab".repeat(64),
+                watcher_creation_time_100ns: 9,
+                watcher_pid: 43,
+            };
+            fs::write(file_of(number), serde_json::to_vec(&report).unwrap()).unwrap();
+            index.push_str(&format!("{}\n", report.file_name()));
+        }
+        fs::write(paths.survivor_dir.join(palmistry_control_protocol::SURVIVOR_INDEX_FILE_NAME), index).unwrap();
+
+        let refused = |code: &str, reason: &str| serde_json::json!({"error": code, "reason": reason, "detail": "x"});
+        let stored = serde_json::json!({
+            "imported": true, "idempotent": false, "retired": true, "cleanup_pending": false,
+            "summary": {
+                "record_id": id(1), "source_session_id": Uuid::from_u128(71), "kind": "unexpected_exit",
+                "observed_at_unix_ms": start + 1, "parent_pid": 42, "parent_exit_code": 0xC000_0005_u32,
+                "heartbeat_stale_ms": null, "os_hung_window_confirmed": false, "minidump_status": "written",
+                "imported": true,
+            },
+        });
+        let (base, served) = watcher_backend(vec![
+            (200, stored),
+            (403, refused("HSK-403-WATCHER-RECOVERY", "not_available")),
+            (409, refused("HSK-409-WATCHER-RECOVERY-CONFLICT", "report_conflict")),
+            (400, refused("PALMISTRY_LAUNCH_INVALID", "report_invalid")),
+            (500, refusal("internal_error")),
+            (409, refused("HSK-409-WATCHER-RECOVERY-PENDING", "application_not_ended")),
+            (401, refusal("HSK-401-FR-SESSION")),
+            (401, refusal("HSK-401-FR-SESSION")),
+        ]);
+        let provenance = watcher_provenance();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let account = crate::local_account::mock_account_context(&base);
+        let mut login = crate::local_account::AccountUi::default();
+        login.context = Some(account.clone());
+        let ctx = egui::Context::default();
+        let mut frame = || {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                login.show(ctx, &base, "b".repeat(64), Some(runtime.handle()), true)
+            });
+        };
+        let mut connection = watcher_connection(&base, &provenance, &account);
+        connection.reports = ReportImport::new(paths.clone(), &base);
+        let mut pass = |now: Instant| {
+            connection.import_reports(runtime.handle(), now);
+            while connection.reports.pending.is_some() {
+                thread::sleep(Duration::from_millis(2));
+                connection.import_reports(runtime.handle(), now);
+            }
+        };
+        let now = Instant::now();
+        pass(now);
+        assert!(!ack_of(1).exists(), "nothing is sent before the own watcher is connected");
+        *lock_unpoisoned(&provenance.state.signing_secret) = Some(Zeroizing::new([7; 32]));
+        provenance.state.active.store(true, Ordering::Release);
+        provenance.show_watcher_line(WatcherLine::Connected);
+        pass(now);
+        frame();
+        assert!(account.is_active(), "a report that this login may not import does not end the login");
+        pass(now + REPORT_FIRST_WAIT);
+        frame();
+
+        let requests = served.join().unwrap();
+        let sent: Vec<_> = requests.iter().map(|(first, body)| {
+            (first.as_str(), body.pointer("/summary/record_id").and_then(|id| id.as_str()).map(str::to_owned))
+        }).collect();
+        let report = |number: u64| ("POST /internal-diagnostics/palmistry/recover", Some(id(number).to_string()));
+        assert_eq!(sent, [
+            report(1), report(2), report(3), report(4), report(5), report(2), report(5),
+            ("GET /authority/session", None),
+        ]);
+        let body = &requests[1].1;
+        let summary: RecoveredSurvivorSummary = serde_json::from_value(body["summary"].clone()).unwrap();
+        assert_eq!(body["source_process_uuid"], source_process.to_string());
+        assert_eq!(body["proof"], recovery_proof(
+            provenance.state.session_id, provenance.state.launch_nonce, &summary, source_process, &[7; 32],
+        ));
+        assert_eq!((1..=5).filter(|number| ack_of(*number).exists()).collect::<Vec<_>>(), [1]);
+        assert_eq!((1..=5).filter(|number| file_of(*number).exists()).collect::<Vec<_>>(), [1, 2, 3, 5]);
+        let notices = lock_unpoisoned(&provenance.state.crash_notices).clone();
+        assert_eq!(notices.len(), 2, "{notices:?}");
+        assert!(notices[0].starts_with("Handshake ended unexpectedly on "), "{notices:?}");
+        assert!(notices[0].ends_with(" (crash, exit 0xC0000005, minidump written)."), "{notices:?}");
+        assert!(notices[1].ends_with(" This crash report does not fit the stored one."), "{notices:?}");
+        provenance.invalidate();
+        assert!(lock_unpoisoned(&provenance.state.crash_notices).is_empty(), "the next login does not see them");
     }
 
     /// The backend still starts a watcher of its own for a request without `mode`. The one builder of such a request

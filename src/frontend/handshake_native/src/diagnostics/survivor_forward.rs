@@ -285,6 +285,27 @@ pub fn read_default_survivor_records() -> Vec<PalmistrySurvivorView> {
     read_survivor_records_of(&survivor_dirs(std::env::var_os(ENV_PALMISTRY_SURVIVOR_DIR)))
 }
 
+/// The signed reports in the own folder of the app, the only ones that the backend imports: the session and the kind of
+/// the event, and whether it was imported. A record without one cannot be checked and stays as it is.
+pub(crate) fn signed_reports() -> Vec<(uuid::Uuid, PalmistrySurvivorKind, bool)> {
+    use palmistry_control_protocol::{is_survivor_report_name, SurvivorReport, SurvivorReportKind};
+    let Ok(entries) = std::fs::read_dir(crate::internal_diagnostics::own_survivor_dir()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(is_survivor_report_name))
+        .filter_map(|entry| serde_json::from_slice::<SurvivorReport>(&std::fs::read(entry.path()).ok()?).ok())
+        .map(|report| {
+            let kind = match report.kind {
+                SurvivorReportKind::UnexpectedExit => PalmistrySurvivorKind::Crash,
+                SurvivorReportKind::GuiFreeze => PalmistrySurvivorKind::Freeze,
+            };
+            (report.session_id, kind, crate::internal_diagnostics::report_was_imported(report.record_id))
+        })
+        .collect()
+}
+
 fn read_survivor_records_of(dirs: &[PathBuf]) -> Vec<PalmistrySurvivorView> {
     let mut views: Vec<_> = dirs.iter().flat_map(|dir| read_survivor_records(dir)).collect();
     newest_first(&mut views);
