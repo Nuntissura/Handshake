@@ -47924,5 +47924,37 @@
     "decision": "The early diagnosis also builds model_lane_context_bundle_surreal_tests for the handoff test of 78a: 37 cases, 9 targets, growth limit 19.2 GB instead of 18.0 (180.7 + 19.2 = 199.9 of 218.5 GB).",
     "reason": "78a opens handoff and consume for ended lanes; in the full plan this program comes only in stage c",
     "simulation": "The first run stopped at the freeze of stage c, because the simulation did not fill in the judgements of stage b; make-stage.py refused rightly. Corrected and started again by a668e1b86ce6575e9, no result yet."
+  },
+  "host_lead_20261223_patches_83_79_review": {
+    "recorded_at_utc": "2026-12-23T03:57:32.533491+00:00",
+    "refines": "host_lead_20261223_patches_83_79_received",
+    "reviewer": "a7712e22ec5e7484e",
+    "verdict": "83 GO, 79 GO, source reading only",
+    "limits": [
+      "83 never opens the review artifact itself, it proves its number, reference and hash",
+      "only the verdict accept is run; reject also ends as succeeded in the product and is not tested",
+      "79: two of the six tests write as database owner and do not prove the rules for signed-in users"
+    ],
+    "commit": "together with 69b and 82"
+  },
+  "host_lead_20261223_patch_69b_review_af19": {
+    "recorded_at_utc": "2026-12-23T03:57:32.533491+00:00",
+    "refines": "host_lead_20261223_patch_69b_received",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "GO for rights and refusals, source reading only",
+    "corrections_for_v3": [
+      "the comment on a_single_run_consent_without_bindings claims a red case that does not exist",
+      "the other-account case also checks the real reason",
+      "the hook moves, so that each comment stands on its own function"
+    ],
+    "waits_for": "review of a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_decision_ack_control_character": {
+    "recorded_at_utc": "2026-12-23T03:57:32.533491+00:00",
+    "refines": "host_lead_20261223_control_character_hash",
+    "found_by": "a7712e22ec5e7484e, source reading",
+    "finding": "The acknowledgement of an operator or validator decision compares the hash of the decision artifact with the form of the database (model_lane_schema.surql 4452 and 5101). With a control character in the decision text it is refused and the stage waits until its lease ends.",
+    "decision": "OPEN CONDITION, not in 84: no finished answer is lost, nothing false is stored, and the repair would either give up a second check in the database or change the hash of all artifacts. Owner UNASSIGNED, belongs to the common repair in canonical_json.rs.",
+    "remark": "kernel/trace_projection.rs recomputes event hashes in the old form; it reads only its own kernel proof today, not routing"
   }
 }
