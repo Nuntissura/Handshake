@@ -4969,6 +4969,47 @@ mod stage_launch {
         launch.finish().await;
     }
 
+    /// The cloud stage is refused before its provider is called, and another run already has the denial of its lane
+    /// name. Red without the match on `CLOUD_LANE_NAME_INDEX` in `deny_cloud_launch`: the error of the unique index
+    /// leaves the stage unsettled, and the route answers with an error. The coordinator cannot launch a BYOK stage
+    /// today, so every such stage ends here.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cloud_stage_whose_lane_name_another_run_was_refused_fails_with_its_denial() {
+        let launch = StageLaunch::open("stage-cloud-name-refused", ModelLaneRoutingPolicy::ParallelDebate,
+            ProviderKind::ByokCloud, End::CliStartFails { at_once: false }, false).await;
+        let mut elsewhere = launch.launched_lane(DEBATE_CLOUD);
+        let plan = elsewhere.projection_plan_ref.clone().expect("the plan of the cloud stage");
+        elsewhere.run_id = "run-elsewhere".into();
+        let refused = signed_in(&launch.seeded.authority, ResourceAction::Create, launch.seeded.store.record_lane(elsewhere))
+            .await.expect_err("the other run has no stored plan");
+        assert!(matches!(&refused, ModelLaneError::InvalidInput(reason)
+            if reason.starts_with("CX-MM-007 cloud lane launch denied for run_id run-elsewhere ")), "{refused}");
+
+        let held = launch.hold_spawn_of(DEBATE_CLOUD);
+        let order = async {
+            let start = held.await;
+            launch.wait_for_generation_of(DEBATE_LOCAL).await;
+            launch.assert_lease_of(DEBATE_CLOUD).await;
+            start.notify_one();
+        };
+        let (response, ()) = tokio::join!(launch.post("lifecycle", launch.payload()), order);
+        let batch = dispatched(response);
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(DEBATE_CLOUD, ModelLaneRoutingStageStateKind::Failed), (DEBATE_LOCAL, ModelLaneRoutingStageStateKind::Cancelled)]);
+        let ended = launch.seeded.snapshot().await.expect("the stored execution");
+        assert_eq!(ended, batch.execution);
+        assert_eq!((ended.status, ended.stages.len()), (ModelLaneRoutingExecutionStatus::Failed, 2), "no join was scheduled");
+        let (local, cloud) = (&ended.stages[DEBATE_LOCAL], &ended.stages[DEBATE_CLOUD]);
+        let cloud_lane_id = launch.plan.lane_of(DEBATE_CLOUD);
+        let denial = format!("CX-MM-007 cloud lane launch denied for run_id {} lane_id {cloud_lane_id}: \
+            invalid model lane input: ProjectionPlan {plan} is not durable", launch.plan.run.run_id);
+        assert!(cloud.detail.as_deref().is_some_and(|detail| detail.contains(&denial)), "{:?}", cloud.detail);
+        assert_eq!(local.detail.as_deref(), Some("routing sibling failed; immediate terminal cleanup"));
+        launch.assert_lanes(1, &[(launch.plan.lane_of(DEBATE_LOCAL), ModelLaneStatus::Cancelled, 0)]).await;
+        assert!(launch.lane_events_of(cloud_lane_id).await.is_empty(), "the refused cloud stage has no lane");
+        launch.finish().await;
+    }
+
     /// The stored end of the sibling fails once. The sibling is stopped all the same and the caller is told. What the
     /// stage of the sibling then says is left open: its own worker may still store an end.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

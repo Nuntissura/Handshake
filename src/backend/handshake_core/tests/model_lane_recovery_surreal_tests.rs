@@ -2770,6 +2770,28 @@ async fn a_later_refusal_of_the_same_cloud_lane_gives_its_own_reason_and_keeps_t
     harness.cleanup().await;
 }
 
+/// Red without the match on `CLOUD_LANE_NAME_INDEX` in `deny_cloud_launch`: the second run then gets the error of the
+/// unique index and not its denial. The missing row of the second run is a known limit.
+#[tokio::test]
+async fn a_refused_cloud_lane_name_is_refused_for_another_run_with_its_own_answer() {
+    let harness = Harness::create("cloud-name-refused-twice").await;
+    let posture = harness.posture("cloud-name-refused-twice").await;
+    let first = harness.unbacked_cloud_lane(&posture, &posture.run_id, "lane-refused-in-two-runs").await;
+    harness.refuse_cloud_lane(&first).await;
+    let stored = harness.cloud_denials(&posture.run_id).await;
+    assert_eq!(stored.len(), 1);
+
+    let second = harness.unbacked_cloud_lane(&posture, "run-elsewhere", "lane-refused-in-two-runs").await;
+    for _ in 0..2 {
+        harness.refuse_cloud_lane(&second).await;
+        assert_eq!(harness.cloud_denials(&posture.run_id).await, stored, "the first denial is unchanged");
+        assert!(harness.cloud_denials("run-elsewhere").await.is_empty(), "the second run has no denial row");
+    }
+    let (_, lane) = harness.posture_run(&posture).await;
+    assert_ne!(lane.lane_id, first.lane_id, "the run has only the lane of the posture");
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn prepared_cloud_launch_denies_missing_consent_after_genuine_durable_projection() {
     use handshake_core::swarm_orchestration::model_lane::{

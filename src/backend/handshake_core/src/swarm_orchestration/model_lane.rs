@@ -10299,6 +10299,14 @@ impl ModelLaneStore {
             // Run and lane already have a stored denial with other content. It stays, and this attempt is denied too.
             Err(ModelLaneError::Surreal(SurrealStorageError::Database(error)))
                 if error.to_string().contains(STORED_CLOUD_DENIAL_CONFLICT) => {}
+            // A lane name can have only one stored denial, and another run has it. That one stays, this attempt is
+            // denied too, and the run gets no denial row of its own.
+            Err(ModelLaneError::Surreal(SurrealStorageError::Database(error)))
+                if crate::storage::surreal::retry::is_unique_index_violation(&error.to_string()).as_deref()
+                    == Some(CLOUD_LANE_NAME_INDEX) =>
+            {
+                tracing::warn!("a cloud launch denial is not stored: another run has the denial of this lane name");
+            }
             published => published?,
         }
         Err(ModelLaneError::InvalidInput(format!(
@@ -12032,6 +12040,8 @@ fn surreal_context_bundle_handoff_record(
 
 /// Thrown by `CloudModelLaneStore::put_immutable` when the stored record of the same key has another body.
 const STORED_CLOUD_DENIAL_CONFLICT: &str = "cloud immutable identity conflict";
+/// The unique index of `model_lane_cloud_authority` over kind, aggregate and scope. It does not name the run.
+const CLOUD_LANE_NAME_INDEX: &str = "model_lane_cloud_authority_kind_aggregate_scope";
 
 fn recovery_cloud_provenance_error(error: SurrealStorageError) -> ModelLaneError {
     if matches!(&error, SurrealStorageError::InvalidCloudModelLaneRecord { .. })
