@@ -47069,5 +47069,22 @@
       "a forged value is not refused but replaced by the derived one before the event runs; only a value of the wrong type is refused",
       "by reading, other runs of the scope do not always fail; a read that checks the extended row ends with an error"
     ]
+  },
+  "host_lead_20261223_patch_75c_received": {
+    "recorded_at_utc": "2026-12-23T03:26:02.631900+00:00",
+    "refines": "host_lead_20261223_patch_75_review_af19",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/75c-promotion-consumption-run.patch",
+    "sha256": "5cde4485e852c6b55e9f94e8bf5912441d76e8d1f92ca80ca58644690f2da50f",
+    "base_tree": "8c2863d23718d88e34361b0d937a91a461fb5266, tree of 75",
+    "tree": "9ab85be1e9b045db1aea057352ce0300866a1b80",
+    "tree_with_76": "e3193f0aa6adf2833dc0ef1e7396ee72e26b4990",
+    "verified_by": "host lead, hash and trees",
+    "changed_definitions": [
+      "fn::wp012_promotion_receipt",
+      "table kernel_event_ledger, create rule"
+    ],
+    "reviewer": "af19d44964f4edc04",
+    "state": "in review, not compiled or run"
   }
 }
