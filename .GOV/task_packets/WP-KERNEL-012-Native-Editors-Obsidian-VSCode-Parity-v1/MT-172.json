@@ -47653,5 +47653,34 @@
       "lane diagnostics over HTTP"
     ],
     "consequence": "The early diagnosis is the first real run of these paths. Its results decide what is repaired before the long stages begin."
+  },
+  "host_lead_20261223_patch_80_withdrawn": {
+    "recorded_at_utc": "2026-12-23T03:47:22.905605+00:00",
+    "refines": [
+      "host_lead_20261223_patch_80_received",
+      "host_lead_20261223_second_cloud_denial"
+    ],
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "NO-GO: the new read of the stored denial is refused before any query, so every cloud denial would end as a storage error and would not be stored",
+    "decision": "80 is WITHDRAWN and not repaired. The repair needs storage/surreal/cloud_model_lane.rs, which is not an allowed path, and the reason for it had already fallen away, because routing does not reach the fault. The present product stays as it is.",
+    "open_condition": "A second cloud denial for the same lane with another reason or model session ends in a storage error instead of CX-MM-007. It still refuses. Origin 34fb6f34, owner UNASSIGNED."
+  },
+  "host_lead_20261223_routed_cli_raw_output": {
+    "recorded_at_utc": "2026-12-23T03:47:22.905605+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading only",
+    "finding": "A routed CLI stage stores the raw standard output. With Codex, or Claude in a JSON mode, that is the event log and not the answer: a cloud review then never parses and is tried up to three times; plan, debate and escalation store the log as content. Only Claude with raw_text gives the right content.",
+    "origin": "Older than MT-172: at 98efa4d0 Codex also had to use JsonStream, and the review was parsed as strictly (routing_execution.rs 863). Read by the host lead.",
+    "decision": "OPEN CONDITION, not blocking, owner UNASSIGNED; named to the final validator and to the Operator in plain words. No test may suggest that Codex works here.",
+    "smaller_points": [
+      "a review with the verdict reject also ends the execution as succeeded; no text found that says whether this is intended",
+      "an answer in a code fence or with an extra field is refused and tried again",
+      "a long candidate as a command line argument could exceed the Windows limit; not checked"
+    ]
+  },
+  "host_lead_20261223_routing_success_tests": {
+    "recorded_at_utc": "2026-12-23T03:47:22.905605+00:00",
+    "decision": "Patch 83, tests only: a cloud review that succeeds, and cloud_plan_local_execute with both stages, in routing_execution_surreal_tests. The name or a comment says that the output is plain text, not the Codex event form.",
+    "author": "aae5c5a0251ecda21",
+    "serves": "the MT-017 obligation on the routing policies; validator_lane stays unproven"
   }
 }
