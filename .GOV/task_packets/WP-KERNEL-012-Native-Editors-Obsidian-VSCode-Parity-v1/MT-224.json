@@ -935,6 +935,10 @@
     {
       "id": "OI224-10",
       "item": "Recorded 2026-12-23 by the host lead: the micro task executor has one model client, so one job cannot try local models first and then a cloud model with consent, as spec 2.6.6.8.9.1 describes. With local models selected the default chain ends at the person; with a cloud client it is stop, then cloud with consent. It was not possible at 98efa4d0 either. A second client in the executor belongs with the escalation to the cloud in OI224-9."
+    },
+    {
+      "id": "OI224-11",
+      "item": "Recorded 2026-12-23 by the host lead, by reading (page: Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/local-models-for-operator-chat.md): a person can no longer chat with a local model that runs in the built-in candle or llama.cpp engine. At 98efa4d0 Operator Chat accepted a ready local model of these two engines; since commit 3fca9514e the route refuses every local chat without an engine profile (engine_profile_required), and a profile knows only the GenieX engine, whose own page names only Qualcomm Snapdragon. On an x64 PC no local chat can start. Wanted: an engine profile kind for the built-in engines with any GGUF quantization, a GPU choice (gguf_loader.rs always loads CpuOnly), the model kept loaded between turns, and the model's own chat template. MT-196 owns engine profiles in settings and chat but names only GenieX in its acceptance; MT-195 owns the profile asset; MT-101 (AC-101-6) already asks for a live local model from the Operator's folder and is the natural proof. WP-KERNEL-012 must not close while this function is missing. Allocate the owner at claim time, early, because the Operator wants to use the app."
     }
   ],
   "hbr_delta_20261221": {

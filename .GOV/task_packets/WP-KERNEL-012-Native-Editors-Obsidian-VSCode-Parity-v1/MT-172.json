@@ -63512,5 +63512,56 @@
     "recorded_at_utc": "2026-12-23T13:25:24.860196+00:00",
     "a2539380c15b9591e": "reviews 260 and 181d (code), author of neither, unless a6addd25ecae27ab8 has begun one",
     "a6addd25ecae27ab8": "A1 and B0 first, then N6 v3, N10, N11, the watcher's schema parts, 261, 159c, 258, 259"
+  },
+  "host_lead_20261223_reviews_afternoon": {
+    "recorded_at_utc": "2026-12-23T13:27:16.280679+00:00",
+    "all_by_reading": "nothing compiled or run",
+    "a7712e22ec5e7484e_code_GO": [
+      "N10 188a0130",
+      "N6 v3 7286d9e8",
+      "181d 24495ac0",
+      "159c 8e8ad92a"
+    ],
+    "a6addd25ecae27ab8_no_blocking_finding": [
+      "A1 9ff1ea9d",
+      "B0 e8ef1b17",
+      "N7/N9 096531bc",
+      "N6 v3 7286d9e8"
+    ],
+    "still_open": [
+      "N10 rights and second code reading",
+      "N11",
+      "260 and the second reading of 181d with a2539380c15b9591e",
+      "159c second reading",
+      "261",
+      "258-v2",
+      "259-v3",
+      "A1-c1 and 243c-c1 combination"
+    ],
+    "new_versions": {
+      "258-v2": "581b37474cf99393f3b062d6d487b97842caa706082f20d8c13b88dca776d871",
+      "259-v3": "f9baa7fe34ece2313a1cd3563c8e5259271c71f73ea1f3d9ed6fd6835576a10b, base 258-v2 plus 261; replaces 259-v2",
+      "261": "does not apply on 258-v2 by itself, both add tests at one place; the resolved tree is 769814f6"
+    }
+  },
+  "host_lead_20261223_n6_cargo_exception": {
+    "recorded_at_utc": "2026-12-23T13:27:16.280679+00:00",
+    "granted": "one dependency line in src/backend/handshake_core/Cargo.toml for the crate handshake_validator_review, which is already in the repository, and its entries in handshake_core/Cargo.lock, app/src-tauri/Cargo.lock and handshake_native_composition_tests/Cargo.lock; the lock hash in schema_revision166_first_pin_tests.rs follows",
+    "reason": "the separate validator reads its report with the existing owner crate instead of a second reader; no outside package, no version change",
+    "proof": "a compile with --locked"
+  },
+  "host_lead_20261223_release_20_list_ready": {
+    "recorded_at_utc": "2026-12-23T13:27:16.280679+00:00",
+    "list": "r52/closeout-work/r20-v14.json 9a6a49e73aaec3bf88f3ea4a7c62d424520197b28152e77bac213e9dbd707bcb",
+    "script": "r52/closeout-work/r20commit-v8.py 82ffd76b64fee409a55b29bec8d0b1ad968157f3101320bdb40325b175682372",
+    "patches": 15,
+    "end_tree": "8fab9d41ef3348a9eaa95557e024717ad8eaae1d",
+    "state": "NOT released; the release waits for the result of the short check of the library tests, so that a type error there is repaired inside the release"
+  },
+  "host_lead_20261223_local_chat_missing": {
+    "recorded_at_utc": "2026-12-23T13:27:16.280679+00:00",
+    "finding": "no local model can be used in Operator Chat on the Operator's x64 PC; at 98efa4d0 a ready candle or llama.cpp model was accepted; changed by commit 3fca9514e with the engine profiles",
+    "owner": "MT-224 OI224-11, with MT-196, MT-195 and MT-101 named; not in the fixed finish line of MT-172",
+    "told_to_operator": "yes"
   }
 }
