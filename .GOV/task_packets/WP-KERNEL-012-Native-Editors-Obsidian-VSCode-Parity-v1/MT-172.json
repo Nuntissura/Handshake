@@ -47974,5 +47974,21 @@
     "finding": "When a micro-task moves to another local model, the swap is always refused: workflows.rs sends no metadata, and local_router.rs demands selection_request_id and expected_selection_revision. It ends as model_swap_failed; nothing false is stored. The existing test replaces the swap by a double that accepts everything.",
     "origin": "34fb6f34 (2026-10-11), not from the later MT-172 commits",
     "decision": "OPEN CONDITION, owner UNASSIGNED, named to the Operator. Not repaired here: workflows.rs is open to MT-172 only for the Ollama removal, and nothing in MT-172 depends on it. A repair must pass the revision that was really read."
+  },
+  "host_lead_20261223_patch_69b_review_a6b0": {
+    "recorded_at_utc": "2026-12-23T03:59:55.619410+00:00",
+    "refines": [
+      "host_lead_20261223_patch_69b_received",
+      "host_lead_20261223_patch_69b_review_af19"
+    ],
+    "reviewer": "a6b0cac3c7533c6be",
+    "verdict": "GO for behaviour and tests, source reading only",
+    "correction_for_v3": "BatchRig gets a teardown limit of 60 s instead of the default 5 s, as two other test files already have. Up to three cleanup receipts and the STOP share that limit, and older measurements of 1.3 to 1.7 s for each receipt come close to it. No asserted behaviour depends on the 5 s.",
+    "limits_for_the_final_validator": [
+      "The batch tests prove launch, storage, consent and ending of several cloud lanes; the test runtime returns no text, so a real provider request and stored model output of such a lane are NOT proven",
+      "a_run_that_names_a_lane_that_was_never_stored_stays_usable guards behaviour, but no single product line turns it red",
+      "the product has the same 5 s default: on a slow disk a revocation can answer that it did not finish and ask for a repeat; the consent is revoked by then"
+    ],
+    "next": "v3 with all corrections by a672583dc5aa3fd19, short second look by af19d44964f4edc04, then one commit round with 83 and 79"
   }
 }
