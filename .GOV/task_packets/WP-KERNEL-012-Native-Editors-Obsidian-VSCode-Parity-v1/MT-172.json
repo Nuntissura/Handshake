@@ -61731,5 +61731,37 @@
     "recorded_at_utc": "2026-12-23T12:07:58.246843+00:00",
     "text": "with ?surface= the event list of the Flight Recorder leaves out a diagnostic event when its diagnostic cannot be read and answers 200 without a word, also when the read itself failed; the same at 98efa4d0",
     "weight": "whole-WP condition"
+  },
+  "host_lead_20261223_chat_tests_cannot_compile": {
+    "recorded_at_utc": "2026-12-23T12:08:50.431786+00:00",
+    "found_by": "aae5c5a0251ecda21, confirmed by host lead in the source",
+    "finding": "tests/operator_chat_surreal_tests.rs has two top-level functions assert_ended_once, lines 3503 and 5875, since 213-v2; the whole target cannot compile, so none of its tests can have run since then",
+    "search": "a scan of all top-level names of handshake_core src and tests found no other double name without separate cfg conditions, except two places the scan cannot judge (nested or in test text: knowledge_code_index/symbols.rs A, workflows.rs md_crawl_forum_images with cfg any())",
+    "order_254": "the rename alone, author aae5c5a0251ecda21, reviewer a6addd25ecae27ab8 and a look by host lead; 250 is then based on it",
+    "core_check_5": "runs on a tree with this fault and will be red for this one target; with --keep-going the others are still checked",
+    "native_check": "changes its condition: it may start when the library and the programs of handshake_core compiled, also if test targets have errors"
+  },
+  "host_lead_20261223_patch_251": {
+    "recorded_at_utc": "2026-12-23T12:08:50.431786+00:00",
+    "sha256": "58f43419eca8bd92b062f4983047c0b21b87eceda156df729e8043247092d450",
+    "tree_on_42952b21": "566f6c53491e3974fc0b705672c87799c6c2ff7b",
+    "also_repairs": "by reading: without a grant row the old branch gave NONE and array::complement takes only arrays, so a workspace with a job artifact and no grant could not be deleted, the very case of 218; mt172_owner_deletes_a_workspace_with_a_job_artifact should be red without 251",
+    "open": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_accepted_for_release_19": {
+    "recorded_at_utc": "2026-12-23T12:08:50.431786+00:00",
+    "both_reviewers": {
+      "244-v3": "af19d44964f4edc04, a7712e22ec5e7484e",
+      "245-v2": "af19d44964f4edc04, a6addd25ecae27ab8",
+      "246": "earlier",
+      "234h": "earlier",
+      "243b": "earlier",
+      "247-v2": "a6addd25ecae27ab8, a7712e22ec5e7484e, part A0 only; remarks go into A1 and A2: EventsOnly for an open lane of this process, three inexact texts, a source test for the writers of an exit code"
+    },
+    "tree_so_far": "298845911c02e5ec328e25277a9948b2f9e82580 with 251, 248, 234i1 and 234i2, which are still in review",
+    "243b_list": "see host_lead_20261223_243b_go_both"
   }
 }
