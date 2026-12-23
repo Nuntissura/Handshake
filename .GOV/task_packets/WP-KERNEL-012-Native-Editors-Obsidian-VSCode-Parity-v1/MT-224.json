@@ -927,6 +927,10 @@
     {
       "id": "OI224-8",
       "item": "research_basis is pending; implementation may not start until it is recorded."
+    },
+    {
+      "id": "OI224-9",
+      "item": "Recorded 2026-12-23 by the host lead under the Operator direction 'do whatever is needed without dropping functionality of the app and feature intention': the native app needs an equivalent for the model starts that only the superseded desktop app (app/src-tauri) had: scheduled start, start of a local model from a file path, local and cloud pair start, resume, and escalation to the cloud. The old app refuses them with a clear message until then (source map: native equivalent or Operator decision). Not in this MT: a chat with one cloud model, a command-line tool or a helper agent that the signed-in person starts personally; MT-172 repairs that. Delegated starts by an agent stay here. WP-KERNEL-012 must not close while one of the listed starts has no native equivalent. Allocate slices or further MTs at claim time."
     }
   ],
   "hbr_delta_20261221": {

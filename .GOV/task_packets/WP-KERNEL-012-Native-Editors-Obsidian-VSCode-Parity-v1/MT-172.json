@@ -63127,5 +63127,63 @@
       "aae5c5a0251ecda21": "B0 and B1, unless B0 is nearly finished"
     },
     "not_in_b1": "the own crash report, waits for the Operator"
+  },
+  "host_lead_20261223_operator_no_more_technical_questions": {
+    "recorded_at_utc": "2026-12-23T13:12:04.237422+00:00",
+    "operator_verbatim": "stop asking me technical questions , do whatever is needed without dropping functionality of the app and feature intention.",
+    "decisions_by_host_lead": {
+      "crash_report_import": "yes: parts e, g and h2 of the watcher, only the same person, only a watcher whose end is proven, two kinds of ledger row and retired_at once; the schema part joins the present schema round",
+      "small_tasks": "draft 181c is not released, because it would drop the step to larger models. New patch by a37e1919321a7c901: selected model with two LoRA choices, then larger loaded local models, then the person decides, then a configured cloud model with consent",
+      "direct_chats": "a chat with one cloud model, a command-line tool or a helper agent started personally by the signed-in person comes back in MT-172 under that person's own record-user, author a6b0cac3c7533c6be, reviewers af19d44964f4edc04 and a6addd25ecae27ab8. Commit 9bba86ac of MT-172 had ended it. Delegated and scheduled starts stay refused until MT-224; if a helper agent needs an identity of its own, only that kind stays with MT-224",
+      "old_desktop_app": "model starts are refused there with a clear message (159c, author a37e1919321a7c901); the functions move to the native app and are entered as MT-224 open item OI224-9, without which WP-KERNEL-012 must not close"
+    },
+    "replaces": [
+      "host_lead_20261223_desktop_app_start_needs_operator",
+      "host_lead_20261223_direct_launch_scope_for_the_operator",
+      "waits_for_operator in host_lead_20261223_fixed_finish_line"
+    ],
+    "limit": "these are decisions of the host lead under the Operator's direction, not words of the Operator on each point; the final validator gets them by name",
+    "path_exceptions": [
+      "app/src-tauri/src/commands/swarm_schedule.rs for 159c",
+      "storage/surreal/loom_search.rs, loom_search_schema.surql and schema_revision171.rs for 243c",
+      "the files already recorded for the watcher parts also for e, g and h2"
+    ]
+  },
+  "host_lead_20261223_wsl_restart_without_kvm": {
+    "recorded_at_utc": "2026-12-23T13:12:04.237422+00:00",
+    "done": "wsl --shutdown at 14:08 local; before it only init and one idle catatonit helper ran in Ubuntu, docker-desktop was stopped, no container",
+    "result": "/dev/kvm still missing, no svm flag; WSL 2.6.3, Windows build 26300, VBS running",
+    "effect": "the live VM cases of PT026 cannot run yet",
+    "next": "cause by reading, ac958711ea80ac78b; no setting changed"
+  },
+  "host_lead_20261223_patches_after_the_split": {
+    "recorded_at_utc": "2026-12-23T13:12:04.237422+00:00",
+    "n1": "605b85551c35308dcfd3c611ca73a3dcb0e836b44a5d8f99d99e022981b55c9b, accepted by af19d44964f4edc04 (rights) and a7712e22ec5e7484e (code), by reading",
+    "n3": "3df2ef8fbf81e4058a3d0b7030625c3b8f6905d03b1fd9f2cae42000fe9b444c, rights accepted, code NO-GO: planned_validator_lane reads the run without a purpose, so it would always fail; repair with the author",
+    "n2": "c3cd81271b612be5804a17061bf01005558a361e8287c9c4df2075aba7996d59, in review; base changes with N3",
+    "n6": "307162caa2a7d297a7993efa6cc9feb705b89a7b7162d4b7c9836c8ce20ef087, in review; ships with N7 and N8",
+    "n7_n9_schema": "096531bc603b5e38480a4fff4e3a65bb1266778e838e594c81068ec4a92c6e35, in review; ships with N6",
+    "243c": "636bcc5c11e4ccf9e2b914450644d4d68a4237376442feda64b8afdc846bdda9, slow search, in review; does not apply on top of the N patches yet (schema.rs line 15455), needs a rebase; storing all matches was so at 98efa4d0: named limit, owner MT-212",
+    "probe_23": "3468e0cf48aeb9b83340fb72ac86cf1f50a6b88668178b1a729c51c84307a405, in review, not released",
+    "replayed_by_host": "26024a83 + N2 + N6 + N7/N9 = 3c16845a3cd49aef9fbb765c6125182e3141f680, restore EQUAL, 2161 calls, 0 wrong",
+    "state": "none compiled, none run"
+  },
+  "host_lead_20261223_small_plan_draft_12": {
+    "recorded_at_utc": "2026-12-23T13:12:04.237422+00:00",
+    "by": "a668e1b86ce6575e9",
+    "files": {
+      "plan.json": "5a9ef245fb41f9cdb648ba339b007b6e6d4b0eac4e4419b774268c9c0f930637",
+      "make-stage.py": "99489fbcf3a551d1715415c5ebddac10382dbb568e261642022ee2fca0478024",
+      "verify-runtime.py": "c9221f098a0a6763cf47a12eb078a8c62bc6eabee360bf42acf61dbb15516d86"
+    },
+    "size": "140 steps instead of 520, 2159 tests, likely 15.3 h of test steps (7.1 to 36.6) plus waiting for a quiet disk; estimate",
+    "finish_list": "version 2, 2eb32bbfcacf21a7ae52f1bcac0cab867ad7d19a64cffeae86acdbaf0bda0e71",
+    "decisions": {
+      "disk": "four small test programs are mounted into larger ones, test-only patch",
+      "pt004_cli": "the configuration the Operator selected on 2026-11-08 (official_cli_operator_selection_20261108); its own release before it runs",
+      "pair_of_255": "the two tests also accept the artifact root from HANDSHAKE_ARTIFACTS_ROOT, as HSK-ART-001 names it; no second folder",
+      "pt004_failure_reason": "settled before the build",
+      "pt026": "the contract demands genuine configured models, so configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail joins with the TinyLlama file; this ends the earlier decision to leave it out"
+    }
   }
 }
