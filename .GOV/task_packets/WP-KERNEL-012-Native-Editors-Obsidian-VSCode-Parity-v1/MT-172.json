@@ -46629,5 +46629,41 @@
     "path": "After the lease no further refusal was seen for update, snapshot and proposal rows, their receipts, and the final record. schema_revision171.rs needs no new entry.",
     "remaining": "A lease of scope workspace has no document, so the dependency rule keeps it unreadable, for promotion as well as source_read, recovery_execute and routing_diagnostics_read.",
     "decision": "75 stays two lines in fn::wp012_model_lane_crdt_lease_access and four tests; the dependency rule is not widened. Open question to the author: can a message with a binding under a workspace lease be stored at all? If so, its run could not be recovered or promoted, and the origin decides whether that blocks."
+  },
+  "host_lead_20261223_commit_release_59b_65b_74": {
+    "recorded_at_utc": "2026-12-23T03:07:02.512655+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "5544c8c48bfa143d55151bfcb83394980d50f1e1",
+    "order": [
+      "59b 9a039a2bbbd9304bf316f60afb9dd3046a6914d16e43078d2f267ff1a749df55",
+      "65b 2feed49bf26abcc4c96b35029d09523ec16aa7ff821c9a4a5742290f44d91f59",
+      "74 4470828ff5e84c144f525a2b1c6cfeb133ee417ff10a278bbd0510ed62669cb4"
+    ],
+    "expected_trees": [
+      "2050862d424a7d6df01e994be5f479eddd3c8da0",
+      "f6a1e7a310c94425bd3adb8e3478bda16f3c2d3b",
+      "21ca1bde7694746333b660b29cf1bad63a1dc9e6"
+    ],
+    "reviews": {
+      "59b, 74": "af19d44964f4edc04 GO, source reading only",
+      "65b": "a6b0cac3c7533c6be GO, source reading only"
+    },
+    "limits_59b": [
+      "the expiry test proves the session claim only; CLAIM_OWNED_PROCESS and the other claims have their own copies of that condition",
+      "the tampered link is refused by two layers, so removing one keeps the test green",
+      "the registry owner test creates and deletes a temporary AppContainer profile and may wake WSL; no tight time limit"
+    ]
+  },
+  "host_lead_20261223_single_run_cases": {
+    "recorded_at_utc": "2026-12-23T03:07:02.512655+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/single-run-consent-cases.md",
+    "sha256": "738a9ebc830eb10c2af829148e67a1bcb900e2b6a8a77177d51de8d88a6f626e",
+    "meaning": "binding wording of the cases for patch 69b"
+  },
+  "host_lead_20261223_real_model_receipt_link": {
+    "recorded_at_utc": "2026-12-23T03:07:02.512655+00:00",
+    "refines": "host_lead_20261223_receipt_corruption_fixture",
+    "test": "model_runtime_registry_api::configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail, lines 2028-2030",
+    "decision": "The false link is repaired as patch 73b by aae5c5a0251ecda21, reviewer a7712e22ec5e7484e: a receipt that exists, or no link. The test stays unselected in this round, because it needs a real model."
   }
 }
