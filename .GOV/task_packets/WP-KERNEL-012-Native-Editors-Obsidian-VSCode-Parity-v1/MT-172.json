@@ -65769,5 +65769,31 @@
     "gap": "the five commands do not reach the unit tests, test programs and programs of the core, which lines 57 to 63 change",
     "decision": "a sixth command, the one of core check 7, before composition; new script version, read by ad1ca30f2ac10807d",
     "state": "list open for the ui patches; NOT released"
+  },
+  "host_lead_20261223_ui_0": {
+    "recorded_at_utc": "2026-12-23T14:47:28.987017+00:00",
+    "patch": "ui-0-the-run-of-a-job-has-its-own-task.patch 1ab2bd0ff97cfa5881f7a190ace98577f41e173442f43c66ca019faed13dc71f",
+    "by": "a2539380c15b9591e",
+    "replayed_by_the_host_lead": "behind 101-h1-c3 gives eae2d99a80d376b0d5849b4fb68584f555a97c63; one file, api/jobs.rs",
+    "does": "POST /jobs and POST /jobs/:id/resume run in a task of their own and the request waits; a lost caller no longer ends an ordinary job; without a caller the run ends with its mount",
+    "tests": [
+      "a_job_reaches_its_end_when_its_caller_goes_away",
+      "a_run_in_its_own_task_has_no_right_after_the_sign_out"
+    ],
+    "reviews_open": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "saved_for_mt_224": "r52/closeout-drafts/mt224-micro-task-jobs.md 748e95cb34f28d6a3bfdd9d8ae76e325a01d56b5f28c9752a7def9921aa84bb8",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_native_check_2_script_b": {
+    "recorded_at_utc": "2026-12-23T14:47:28.987017+00:00",
+    "by": "a672583dc5aa3fd19",
+    "script": "r52/native-check-2/native-check-b.py f3a7285c2c352388f3b9e66a610fd21405ee0ff404329dca5598f4e0b3644dd9",
+    "start": "start-b.sh 4d166e694f0e1929f10efc496db3230da220d39d01307ef4faa12742838cd4dd",
+    "commands": 6,
+    "review_open": "ad1ca30f2ac10807d",
+    "state": "NOT released"
   }
 }
