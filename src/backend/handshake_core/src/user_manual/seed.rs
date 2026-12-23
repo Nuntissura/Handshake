@@ -7249,8 +7249,8 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                   projection drift against EventLedger authority. Treat empty `event_ledger_refs` \
                   as a producing-lane defect. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. None of \
                  these gaps permits inference from chat history.\n\n\
-                 Foreign callers (MT-172): a navigation read whose signed-in caller's exact five-ID \
-                 scope has no ModelLane scope registry row (for example another account's record \
+                 Foreign callers (MT-172): a navigation read whose exact five-ID scope is not the \
+                 scope of the signed-in session (for example another account's record \
                  user) answers the same constant `NotFound` (`navigation target`) as a navigation \
                  target that does not exist; every other failed authority check still answers \
                  `TransactionAuthorityRequired`, never an absence. EventLedger receipts behind \

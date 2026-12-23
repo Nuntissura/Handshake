@@ -180,6 +180,195 @@ async fn real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_no
         .expect("cleanup navigation API scope");
 }
 
+/// A new store as the product runs it: the schemas are installed before anybody signs in, so no login has a row in
+/// `model_lane_schema_registry`. The first login and the next one both navigate their own records. The records of the
+/// earlier login, a run that nobody stored and a scope that is not the one of the login all get the same 404.
+#[tokio::test]
+async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_else() {
+    use handshake_core::test_harness::crdt_workspace::{
+        AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity,
+    };
+    use sha2::{Digest, Sha256};
+
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate navigation login scope");
+    let storage = isolated.storage().clone();
+    let fixture = NavigationFixture::create(&storage, "navigation-login").await;
+    let posture = fixture.posture("navigation-login").await;
+    let absent_rows = fixture
+        .read
+        .run(fixture.store.schema_registry_rows())
+        .await
+        .expect_err("a login after the installation has no schema registry rows");
+    assert!(
+        absent_rows
+            .to_string()
+            .contains("canonical metadata missing"),
+        "{absent_rows}"
+    );
+    let first_run = fixture
+        .read
+        .run(fixture.store.replay_run(&posture.run_id))
+        .await
+        .expect("the run of the first login")
+        .run;
+    let NavigationFixture {
+        account,
+        scope,
+        lifecycle,
+        store,
+        create,
+        read,
+        nav,
+        document_update,
+        document_id: _,
+        model_id: _,
+        catalog,
+    } = fixture;
+    let first = ExactResourceScopeAttribution::try_from_resource_scope(&scope)
+        .expect("scope of the first login");
+    let state = app_state(storage.clone());
+    let ask = async |login: &account_session_support::OwnerSession,
+                     scope: &ExactResourceScopeAttribution,
+                     run_id: &str| {
+        let authority =
+            ProductLocalResourceScope::from_exact(scope.clone()).expect("complete scope");
+        let (base, server) = start_server(
+            api::model_lane_navigation::routes(state.clone())
+                .layer(Extension(authority))
+                .layer(Extension(lifecycle.clone())),
+        )
+        .await;
+        let response = login
+            .client()
+            .get(format!("{base}/swarm/model-lanes/navigation/runs/{run_id}"))
+            .send()
+            .await
+            .expect("navigation request");
+        let answer = (
+            response.status(),
+            response.json::<Value>().await.expect("JSON answer"),
+        );
+        server.abort();
+        let _ = server.await;
+        answer
+    };
+    let (status, body) = ask(&account.owner, &first, &posture.run_id).await;
+    assert_eq!(
+        (status, &body["run"]["run_id"]),
+        (reqwest::StatusCode::OK, &json!(posture.run_id)),
+        "{body}"
+    );
+
+    let signed_in = AuthenticatedModelLaneFixture {
+        storage: storage.clone(),
+        lifecycle: lifecycle.clone(),
+        capabilities: Arc::new(CapabilityRegistry::new()),
+        identity: AuthenticatedModelLaneIdentity {
+            scope: scope.clone(),
+            exact: first.clone(),
+            session_token: account.session_token.clone(),
+            channel_binding_hash: hex::encode(Sha256::digest(
+                account.channel_binding_token.as_bytes(),
+            )),
+            account_id: account.account_id.clone(),
+            principal_id: account.principal_id.clone(),
+            access_space_id: account.access_space_id.clone(),
+            session_id: account.session_id.clone(),
+            actor_kind: "operator".into(),
+            actor_id: account.actor_id.clone(),
+            workspace_id: first.workspace_id.as_str().to_owned(),
+        },
+    };
+    let next = Box::pin(signed_in.log_in_again())
+        .await
+        .expect("logout and login");
+    let mut login = account.owner.clone();
+    login.session_token = next.identity.session_token.clone();
+    login.session_id = next.identity.session_id.clone();
+    let mut own_run = first_run.inner.clone();
+    own_run.run_id = "run-next-login".into();
+    own_run.trace_id = "trace-next-login".into();
+    own_run.run_span_id = "run-span-next-login".into();
+    own_run.context_bundle_id = "context-bundle-next-login".into();
+    own_run.lane_ids = vec!["lane-next-login".into()];
+    own_run.event_ledger_stream_id = "model-lane://next-login".into();
+    own_run.idempotency_key = "run-next-login".into();
+    own_run.replay_order_key = "0001-next-login".into();
+    let next_store = next.store().with_model_catalog(catalog.clone());
+    let next_create = next
+        .workspace_create()
+        .await
+        .expect("authorize the next login");
+    next_create
+        .run(next_store.record_run(own_run))
+        .await
+        .expect("the next login records a run");
+
+    let (status, body) = ask(&login, &next.identity.exact, "run-next-login").await;
+    assert_eq!(
+        (status, &body["run"]["run_id"]),
+        (reqwest::StatusCode::OK, &json!("run-next-login")),
+        "{body}"
+    );
+    let never_stored = ask(&login, &next.identity.exact, "run-never-stored").await;
+    assert_eq!(never_stored.0, reqwest::StatusCode::NOT_FOUND);
+    assert_eq!(
+        ask(&login, &next.identity.exact, &posture.run_id).await,
+        never_stored,
+        "a run of the earlier login"
+    );
+    for foreign in one_field_mismatches(&next.identity.exact) {
+        assert_eq!(
+            ask(&login, &foreign, "run-next-login").await,
+            never_stored,
+            "{foreign:?}"
+        );
+    }
+    // The route compares the scope before the store does; the store refuses a foreign owner by itself.
+    let mut foreign_owner = next.identity.scope.clone();
+    foreign_owner.owner_account_id = OwnerAccountId::mint();
+    let foreign_store = next
+        .store_for(foreign_owner)
+        .expect("a store for another owner");
+    let navigation = next
+        .operation(
+            ResourceKind::Workspace,
+            &next.identity.workspace_id,
+            ResourceAction::Read,
+            "model_lane.navigation.read",
+        )
+        .await
+        .expect("the next login may navigate");
+    let refused = navigation
+        .run(foreign_store.navigation_by_run("run-next-login"))
+        .await
+        .expect_err("not the own scope");
+    assert!(
+        matches!(refused, lane::ModelLaneError::NotFound(_)),
+        "{refused}"
+    );
+
+    drop((
+        store,
+        create,
+        read,
+        nav,
+        document_update,
+        catalog,
+        next_store,
+        next_create,
+        foreign_store,
+        navigation,
+    ));
+    drop((signed_in, next, state, account, storage));
+    isolated
+        .cleanup()
+        .await
+        .expect("cleanup navigation login scope");
+}
+
 fn app_state(storage: SurrealStorage) -> AppState {
     let services = Arc::new(NoopServices);
     AppState {
@@ -392,7 +581,6 @@ impl NavigationFixture {
         let read = navigation_operation(storage, &account, &scope, ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "fs.read").await;
         let nav = navigation_operation(storage, &account, &scope, ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "model_lane.navigation.read").await;
         let document_update = navigation_operation(storage, &account, &scope, ResourceKind::RichDocument, &document_id, ResourceAction::Update, "fs.write").await;
-        bootstrap_production_schemas(storage).await.expect("administratively reconcile exact actual fixture metadata");
         Self { account, scope, lifecycle, store, create, read, nav, document_update, document_id, model_id, catalog }
     }
     async fn posture(&self, label: &str) -> SurrealAdmissibleCrdtPosture {

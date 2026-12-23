@@ -411,19 +411,17 @@ impl AuthenticatedModelLaneFixture {
     }
 
     /// Compose the production module schemas (model_lane_authority and the other dedicated
-    /// module tables; `IsolatedSurrealTestStore::create` bootstraps only the base schema) and
-    /// seed the ModelLane schema-registry rows for workspaces created after an exact-current
-    /// bootstrap (`reconcile_model_lane_schema_registry_for_test`). The one schema path for every
+    /// module tables; `IsolatedSurrealTestStore::create` bootstraps only the base schema), exactly as
+    /// the product does: a login or workspace made later gets no ModelLane schema-registry rows. A test
+    /// about these rows calls `reconcile_model_lane_schema_registry_for_test`. The one schema path for every
     /// authenticated fixture, including those whose authority comes from the mounted HTTP
     /// producers. Administrative metadata only; grants no authority.
     pub async fn compose_module_schemas(
         storage: &crate::storage::surreal::SurrealStorage,
     ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
         use crate::swarm_orchestration::model_lane::ModelLaneError;
-        crate::storage::surreal::bootstrap_production_schemas(storage).await.map_err(|error|
-            ModelLaneError::AuthorityDenied(format!("authenticated fixture module schemas: {error}")))?;
-        crate::storage::surreal::reconcile_model_lane_schema_registry_for_test(storage).await.map_err(|error|
-            ModelLaneError::AuthorityDenied(format!("authenticated fixture schema registry: {error}")))
+        crate::storage::surreal::bootstrap_production_schemas(storage).await.map(|_| ()).map_err(|error|
+            ModelLaneError::AuthorityDenied(format!("authenticated fixture module schemas: {error}")))
     }
 
     /// Register an authenticated five-field tuple ACTIVE on `storage`'s own lifecycle registry

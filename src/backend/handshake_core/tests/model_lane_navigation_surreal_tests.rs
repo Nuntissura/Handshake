@@ -1940,8 +1940,6 @@ impl NavigationFixture {
         let nav = navigation_operation(storage, &account, &scope, ResourceKind::Workspace, &workspace_id, ResourceAction::Read, "model_lane.navigation.read").await;
         let document_update = navigation_operation(storage, &account, &scope, ResourceKind::RichDocument, &document_id, ResourceAction::Update, "fs.write").await;
         bootstrap_production_schemas(storage).await.expect("administratively reconcile exact actual fixture metadata");
-        handshake_core::storage::surreal::reconcile_model_lane_schema_registry_for_test(storage).await
-            .expect("seed the schema registry for the fixture workspace (exact-current bootstrap does not)");
         Self { account, scope, lifecycle, store, create, read, nav, document_update, document_id, model_id, catalog }
     }
     async fn posture(

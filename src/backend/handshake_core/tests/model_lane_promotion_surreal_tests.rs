@@ -2894,8 +2894,8 @@ mod authenticated_promotion_fixture {
         /// The canonical shared fixture's schema and lifecycle path (CX-VERIFY-004, MT-172
         /// batch-14): this fixture's authority comes from the mounted HTTP setup/login/session/
         /// workspace producers (the surface under test), so only the module-schema composition
-        /// (`AuthenticatedModelLaneFixture::compose_module_schemas`: production module schemas plus
-        /// registry rows for workspaces created after bootstrap) and the ACTIVE lifecycle
+        /// (`AuthenticatedModelLaneFixture::compose_module_schemas`: the production module
+        /// schemas) and the ACTIVE lifecycle
         /// registration (`register_active`; resource_scope.rs `exact_read_scope` -> `require_active`)
         /// are taken from the shared fixture.
         pub(super) async fn register_active_scope(storage: &SurrealStorage, scope: &ResourceScope) {

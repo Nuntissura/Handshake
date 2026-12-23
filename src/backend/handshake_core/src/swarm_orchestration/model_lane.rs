@@ -8835,7 +8835,7 @@ impl ModelLaneStore {
             }
             store.navigation_selected_source(&route_id, &selected, &scope, verified_memory_packs).await
         }).await;
-        // HBR-PRIV-005: a caller whose exact five-ID scope has no ModelLane registry row observes the
+        // HBR-PRIV-005: a caller whose exact five-ID scope is not the one of the signed-in session observes the
         // same constant absence as a nonexistent navigation target.
         match result {
             Err(ModelLaneError::Surreal(SurrealStorageError::NavigationScopeAbsent)) => Err(ModelLaneError::NotFound("navigation target".into())),

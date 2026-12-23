@@ -259,6 +259,9 @@ async fn model_lane_context_bundle_persists_selection_state_and_replays() {
         &posture.run_id, &context_bundle_id, "lane-missing",
     ).await) }).await.expect("authorize wrong-downstream coordinator probe").unwrap_err();
     context_bundle_assertions::selection_assert!(condition, wrong.to_string().contains("downstream_lane_id"), "wrong downstream identity is explicit: {wrong}");
+    // This step is about the rows themselves; the product writes them only when it installs the module schemas.
+    handshake_core::storage::surreal::reconcile_model_lane_schema_registry_for_test(&harness.storage).await
+        .expect("seed the schema registry of the fixture");
     let schemas = harness.workspace_read.run(harness.reader_store.schema_registry_rows()).await.unwrap();
     for schema_id in ["hsk.model_lane_context_bundle_artifact@1", "hsk.model_lane_context_bundle_handoff@1"] {
         context_bundle_assertions::selection_assert!(condition, schemas.iter().any(|row| row.schema_id == schema_id));

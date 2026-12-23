@@ -497,6 +497,9 @@ async fn model_lane_schema_persists_and_replays_eventledger_rows() {
         model_lane_schema_pg_tests::replay_assert!(condition, !index.kind.to_ascii_uppercase().contains("UNIQUE"));
     }
 
+    // This step is about the rows themselves; the product writes them only when it installs the module schemas.
+    handshake_core::storage::surreal::reconcile_model_lane_schema_registry_for_test(&harness.storage).await
+        .expect("seed the schema registry of the fixture");
     let registry = harness.read.run(harness.store.schema_registry_rows()).await
         .expect("read exact scoped schema registry");
     for schema_id in [
@@ -1283,7 +1286,6 @@ async fn model_lane_schema_isolates_all_five_scope_fields_with_equal_logical_ids
             harness.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(second_session)),
             identity.workspace_id.clone(), session.session_id.clone(), session.token.clone(),
         )),
-        // Its creation also seeds the schema registry of the second workspace above.
         ("account", AuthenticatedModelLaneFixture::create(&harness.storage, "scope-other-account", &[])
             .await
             .expect("another authenticated account")),
