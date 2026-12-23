@@ -48984,5 +48984,41 @@
     "fault": "The new owner check compares only the process number. If Windows gives it to another program after a crash, the stored machine can never be stopped while that program runs.",
     "repair": "store and compare the creation time of the owner process as well; write the marker before the root is built; the manual names machines of older builds",
     "still_unproven": "that a machine really ends; the test with a real machine must run, a skipped run proves nothing"
+  },
+  "host_lead_20261223_patches_91_94_approach": {
+    "recorded_at_utc": "2026-12-23T04:34:40.397823+00:00",
+    "refines": [
+      "host_lead_20261223_strict_rule_first_results",
+      "host_lead_20261223_strict_rule_second_results"
+    ],
+    "author": "a672583dc5aa3fd19",
+    "design": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/design-91-94.txt",
+      "sha256": "7cbf85e3898f9d9bd7226b3cd93b1de70de8999fbe5ae23fd9afef346a04153a",
+      "read_by": "host lead"
+    },
+    "decision": {
+      "94": "GO, only deny_cloud_launch in swarm_orchestration/model_lane.rs; no exception needed",
+      "91": "may be drafted now; commit only after both reviewers agree and probe 12 has passed"
+    },
+    "scope_exception_91": {
+      "file": "src/backend/handshake_core/src/storage/surreal/cloud_model_lane_schema.surql",
+      "only": [
+        "body of fn::wp012_cloud_checkpoint_dependency_read",
+        "body of fn::wp012_cloud_checkpoint_denial_membership",
+        "body of fn::wp012_cloud_authority_read"
+      ],
+      "not": "no table, field, index or signature",
+      "basis": "packet.json#/operator_delegation_20261221; the refusal came with 3fca9514, a commit of MT-172"
+    },
+    "two_causes_added": [
+      "the membership function checks fences in a statement, where they can never pass",
+      "a refusal that is the last thing that happened is left out silently: the checkpoint is stored, but recovery does not return it"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "pin_effect": "the three functions join the record of expected changes"
   }
 }
