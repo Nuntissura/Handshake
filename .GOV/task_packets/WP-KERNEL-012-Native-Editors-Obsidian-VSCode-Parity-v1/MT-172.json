@@ -52144,5 +52144,44 @@
     "checked_by_host_lead": "head, tree, number of commits and a clean working tree",
     "state": "local test copy r52/c2 only; not pushed, not compiled, not tested",
     "134b_received": "9a533aa852b73415bd1446c9f602ff49cffa57646d9b14e9d5d97dedfdb52957, abdb3223ddf00424f, on top of 134; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be; its files are in both path lists"
+  },
+  "host_lead_20261223_reviews_thirty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T06:24:26.433837+00:00",
+    "reviewer": "af19d44964f4edc04",
+    "basis": "source reading only",
+    "136": "ACCEPT; the second reviewer a37e1919321a7c901 is open",
+    "127b": "ACCEPT WITH CONDITIONS, the follow-up is 126c; second reviewer open",
+    "134b": "ACCEPT; a6b0cac3c7533c6be open",
+    "known_property_136": "a signed-in person who already knows an exact id can learn from a 500 that a damaged foreign row exists; no content, owner, workspace or access",
+    "126c_ordered": {
+      "author": "aae5c5a0251ecda21, after 137",
+      "content": [
+        "confirm_pending_stop in process_ledger/reclaim.rs writes the STOP also after an Orphaned answer, because that answer arrives as a failed query; read and confirmed by the host lead. Orphaned leaves the row pending.",
+        "reconcile_and_reclaim_stale_session drops the report of run_stale_owned_session, so a lasting failure of a kill stays silent",
+        "the restart pass logs lasting errors at every tick"
+      ],
+      "corrects": "126b: only a proven end confirms a pending stop is not yet true for Orphaned"
+    }
+  },
+  "host_lead_20261223_design_140_changes_after_security_review": {
+    "recorded_at_utc": "2026-12-23T06:24:26.433837+00:00",
+    "changes": "host_lead_20261223_design_140_decisions, answers 3 and 7; both objections of af19d44964f4edc04 are accepted",
+    "lanes": "no objection",
+    "3_indexing_at_activation": [
+      "only documents whose owner account and access space equal those of the login and whose creator or last writer is provably this principal; the author names the stored field; the others are counted, logged and wait for a save",
+      "write only where the scope fields are still empty, checked in the same transaction; never replace an entry of another person",
+      "update right, deletion state and content hash per document at the time of writing, as the signed-in person",
+      "ends at logout, change of workspace and shutdown; the shutdown waits for the running batch",
+      "tests: a member activates before the owner; the right is withdrawn between two batches; two activations at once"
+    ],
+    "7_end_of_a_vm": [
+      "proof is a fresh answer of the owning adapter for exactly this handle: Exited, Killed or Ended; Orphaned, an error or a time limit refuse",
+      "the ledger alone counts only with an explicit list of accepted reasons, without the dropped holder, claim markers and a reclaim STOP without a confirmed end",
+      "every START row with this handle needs the proof",
+      "handle, adapter, sandbox_internal_id and the four fields are compared; the STOP is not older than the present generation",
+      "proof and replacement in one transaction; the update names login, generation, state and handle as read",
+      "the reference to the own snapshot survives"
+    ],
+    "140e": "a delivered event keeps its earlier login as author and opens neither lane nor transcript"
   }
 }
