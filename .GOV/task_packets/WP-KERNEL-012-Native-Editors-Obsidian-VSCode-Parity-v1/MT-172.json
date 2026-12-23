@@ -45835,5 +45835,57 @@
     "found_again_by": "a672583dc5aa3fd19",
     "added": "cloud_model_lane_schema.surql 242: the read asks for a held workspace fence, which checkpoint operations do not hold, and for a stored lane, which a refused launch never has. The manual says the denial is returned. No test is written for this original row (15 and 18), because the product does not do it.",
     "state": "The earlier classification is being checked against this and against the original test by af19d44964f4edc04."
+  },
+  "host_lead_20261223_precheck_full_started": {
+    "recorded_at_utc": "2026-12-23T02:31:52.632001+00:00",
+    "release": "host_lead_20261223_precheck_full_ad048915",
+    "pid": 150392,
+    "child_filetime": "134424666779609246",
+    "started_local": "2026-12-23T03:31:17+01:00",
+    "slot": "d",
+    "queue": "six readings of 0 from 03:25:59 to 03:31:09"
+  },
+  "host_lead_20261223_patches_56_59a_reviewed": {
+    "recorded_at_utc": "2026-12-23T02:31:52.632001+00:00",
+    "verdicts": {
+      "56-v2": "GO from a6b0cac3c7533c6be (lifecycle) and af19d44964f4edc04 (security)",
+      "59a": "GO for all ten tests from af19d44964f4edc04"
+    },
+    "basis": "source reading only",
+    "limits": [
+      "a raw store error in the new warning is not redacted; writer.rs already logs such errors",
+      "the checkout lock is a file in the shared temp folder: look there first if the scope test reports a checkout conflict"
+    ],
+    "improvements_in_59b": [
+      "the kill identity test also checks that the five conditions are joined with AND",
+      "the network test also refuses LoopbackOnly and Allowlist"
+    ],
+    "plan": "The ten tests of 59a and the five of 56-v2 go into the plan."
+  },
+  "host_lead_20261223_commit_release_56_59a": {
+    "recorded_at_utc": "2026-12-23T02:31:52.632001+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "830cb9c927d925530f5dd2a4be348a2635cd9764",
+    "order": [
+      "56-v2 5d901d642b0c74c72df8b30bbdb7ce9695f042346a3ec97cf9d04208b34323b5",
+      "59a 901d206452a7b3279cde167af48ed88ddf15fb8a8746643c153da3e69e125f75"
+    ],
+    "expected_trees": [
+      "0ed168ff46e13ff00e2de91d00d8e848e99881a0",
+      "22999eabfb5b1438ce40ab4513c395a089a5238a"
+    ],
+    "reviews": "host_lead_20261223_patches_56_59a_reviewed"
+  },
+  "host_lead_20261223_no_background_retry": {
+    "recorded_at_utc": "2026-12-23T02:31:52.632001+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading only",
+    "finding": "The core backend never starts the reaper; only the old desktop app does. A pending cleanup is retried by a routing start or recovery, another end of the same session, a failed or dropped generation, a consent revocation or an orderly shutdown. Expired leases are not collected either.",
+    "decision": "OPEN CONDITION, owner UNASSIGNED: 98efa4d0 is the same and MT-172 does not promise a background retry. It adds weight to the repairs 56, 62 and 65.",
+    "reaper_faults": [
+      "after each failed pass it sends SessionFailed without a stable id",
+      "it cannot finish a revocation cleanup"
+    ],
+    "manual": "seed.rs ~5269 says the lease reaper ends an expired session; corrected in patch 64.",
+    "patch_65_limit": "Covers repeats within one process only: the trace id is new after a restart, and reconcile_durable_cleanup_receipts_after_boot has no production caller."
   }
 }
