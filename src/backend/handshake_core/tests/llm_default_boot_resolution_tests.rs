@@ -21,10 +21,10 @@ use handshake_core::{
     llm::{
         boot::{
             assemble_local_runtime_client, assemble_local_runtime_client_with_registrations,
-            build_openai_compat_client, resolve_default_llm_client,
+            build_default_local_client, build_openai_compat_client, resolve_default_llm_client,
             resolve_default_llm_client_with_factory, DefaultLocalClientFactory,
         },
-        registry::{ProviderKind, ResolvedProvider},
+        registry::{LocalModelConfig, ProviderKind, ResolvedProvider},
         CompletionRequest, CompletionResponse, EmbeddingRequest, LlmClient, LlmError, ModelProfile,
         ModelTier, TokenUsage,
     },
@@ -33,6 +33,10 @@ use handshake_core::{
         KvCacheHandle, LoraStackHandle, ModelCapabilities, ModelId, ModelRegistration,
         ModelRuntime, ModelRuntimeError, OperatorId, ProviderKind as RuntimeProviderKind,
         RuntimeBinding, Score, SteeringHookHandle, TokenStream,
+    },
+    process_ledger::{
+        acquire_embedded_runtime_instance_lease, LedgerBatcher, LedgerBatcherConfig,
+        NoopOverflowSink,
     },
 };
 use uuid::Uuid;
@@ -411,6 +415,70 @@ async fn configured_default_boot_traverses_real_registry_and_local_dispatch() {
         .await
         .expect("injected local client response");
     assert_eq!(response.text, "FALLBACK");
+}
+
+/// A configured local model is refused without a process ledger, before its file is opened. The
+/// file does not exist, so a boot that opened it first would give another reason. The second boot
+/// differs only in the ledger and gets past this guard to the next one.
+#[tokio::test]
+async fn configured_local_boot_without_process_ledger_is_refused_before_artifact_access() {
+    let artifact_path = std::path::PathBuf::from("fixtures/models/mt172-no-such-model.safetensors");
+    assert!(!artifact_path.exists());
+    let resolved = ResolvedProvider {
+        provider_id: "local_runtime".to_string(),
+        kind: ProviderKind::LocalRuntime,
+        tier: ModelTier::Local,
+        base_url: "local://embedded-candle".to_string(),
+        model_id: "mt172-no-ledger".to_string(),
+        api_key_env: None,
+        local_model: Some(LocalModelConfig {
+            artifact_path,
+            sha256: [7; 32],
+            runtime_binding: RuntimeBinding::Candle,
+            display_name: "mt172-no-ledger".to_string(),
+            embedding_dimension: None,
+        }),
+        local_embedding_model: None,
+    };
+    let lease = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "mt172-no-ledger-host")
+        .expect("acquire the runtime lease");
+    let (ledger, _drain) =
+        LedgerBatcher::manual_for_tests(LedgerBatcherConfig::default(), Arc::new(NoopOverflowSink))
+            .expect("manual process ledger");
+
+    for (ledger, expected) in [
+        (
+            None,
+            "HSK-LOCAL-DISABLED: ProcessOwnershipLedger authority was not supplied; refusing model artifact access",
+        ),
+        (
+            Some(ledger),
+            "HSK-LOCAL-DISABLED: persistent model registry authority was not supplied; refusing model artifact access",
+        ),
+    ] {
+        let client = build_default_local_client(
+            &resolved,
+            Arc::new(CapturingRecorder::default()),
+            ledger,
+            None,
+            Some(lease.descriptor().clone()),
+        )
+        .await;
+        assert_eq!(client.profile().max_context_tokens, 0);
+        assert_eq!(client.profile().model_id, "mt172-no-ledger");
+        let error = client
+            .completion(CompletionRequest::new(
+                Uuid::now_v7(),
+                "hello".to_string(),
+                "mt172-no-ledger".to_string(),
+            ))
+            .await
+            .expect_err("the refused boot gives no working client");
+        assert!(
+            matches!(&error, LlmError::ProviderError(reason) if reason == expected),
+            "expected {expected:?}, got {error:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

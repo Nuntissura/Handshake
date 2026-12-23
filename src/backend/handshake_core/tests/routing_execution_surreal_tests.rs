@@ -2677,6 +2677,8 @@ mod stage_launch {
         processes: std::sync::Mutex<Vec<Uuid>>,
         /// One for every call of the factory.
         instances: std::sync::Mutex<Vec<ModelInstanceId>>,
+        /// Failed or abandoned starts that the coordinator told the factory to clean up.
+        compensated: std::sync::Mutex<Vec<ModelInstanceId>>,
         /// Unloads that succeeded.
         unloads: AtomicUsize,
         refuse_next_unload: AtomicBool,
@@ -2730,6 +2732,10 @@ mod stage_launch {
 
     #[async_trait]
     impl ModelSessionFactory for LocalFactory {
+        async fn cancel_pending_create(&self, request: &SpawnRequest) -> Result<(), SwarmError> {
+            self.probe.compensated.lock().expect("compensation probe").push(request.instance_id);
+            Ok(())
+        }
         async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
             self.probe.instances.lock().expect("instance probe").push(request.instance_id);
             if matches!(self.end, End::CliStartFails { .. }) && request.provider == Some(ProviderKind::OfficialCli) {
@@ -4189,12 +4195,34 @@ mod stage_launch {
         let events = launch.lane_events().await;
         assert_eq!(events.len(), 2, "{events:?}");
 
+        // The failed launch is stored on its own lane, which names no process. The coordinator only logs a lane that
+        // it cannot store and adds the reason to the detail of the stage.
+        let cloud_lane_id = launch.plan.lane_of(DEBATE_CLOUD);
+        let stored = launch.plan.replay(&launch.seeded.authority).await.lanes;
+        let failed = stored.iter().find(|lane| lane.lane_id == cloud_lane_id)
+            .unwrap_or_else(|| panic!("the failed cloud lane is stored: {:?}", cloud.detail));
+        assert_eq!((&failed.kind, &failed.status, &failed.recovery_state, failed.restart_generation),
+            (&ModelLaneKind::CliModel, &ModelLaneStatus::Failed, &ModelLaneRecoveryState::Reclaimable, 0));
+        assert_eq!(failed.failstate_code.as_deref(), Some("factory_failed"));
+        let failure = format!("dexterity/{}/{cloud_lane_id}/factory_failed", launch.plan.run.run_id);
+        assert_eq!(failed.startup_failure_ref, Some(format!("startup-failure://{failure}")));
+        assert_eq!(failed.reason_ref, Some(format!("reason://{failure}")));
+        assert_eq!((failed.process_ownership_ref.as_deref(), failed.no_os_process_reason_ref.as_deref()),
+            (None, Some(format!("no-os-process://factory-create-failed/{cloud_lane_id}").as_str())));
+        let cloud_events = launch.lane_events_of(cloud_lane_id).await;
+        assert_eq!(cloud_events.len(), 1, "{cloud_events:?}");
+        let compensated = launch.probe.compensated.lock().expect("compensation probe").clone();
+        assert_eq!(compensated.len(), 1, "the failed start is cleaned up once");
+        assert_eq!(failed.session_id, format!("swarm-session:{}", compensated[0]));
+
         let recovered = launch.dispatch("recover").await;
         assert!(recovered.dispatched.is_empty(), "{:?}", recovered.dispatched);
         assert_eq!(recovered.execution, ended);
         assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&ended));
         launch.assert_lanes(1, &lanes).await;
         assert_eq!(launch.lane_events().await, events);
+        assert_eq!(launch.plan.replay(&launch.seeded.authority).await.lanes, stored);
+        assert_eq!(launch.lane_events_of(cloud_lane_id).await, cloud_events);
         assert_eq!(launch.probe.instances.lock().expect("instance probe").len(), 2, "the recovery did not call the factory");
         launch.finish().await;
     }
