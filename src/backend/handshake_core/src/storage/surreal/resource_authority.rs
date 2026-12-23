@@ -1605,7 +1605,7 @@ impl SurrealStorage {
             capability_id: PALMISTRY_WATCHER_ADOPT_CAPABILITY.to_owned(),
             resource_kind: ResourceKind::PalmistryWatcher,
             external_resource_id: retained.watcher_id.to_string(),
-            action: ResourceAction::Read,
+            action: ResourceAction::Reconcile,
         };
         let source = self.read_producer_source_facts(request, &session, registry).await?;
         let parent = self.canonical_watcher_workspace_parent(retained.watcher_id).await?.ok_or_else(denied)?;

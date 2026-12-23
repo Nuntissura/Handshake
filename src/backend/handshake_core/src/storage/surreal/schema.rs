@@ -15455,7 +15455,8 @@ mod tests {
         // MT-172 round 52: +2 shared declarations (receipt_id and resolved_receipt_id of knowledge_ingestion_repair_queue).
         // MT-172 round 52: +2 shared declarations (the tables loom_canvas_placements and stage_capture_artifacts).
         // MT-172 round 52: +1 production declaration (fn::wp012_search_hit).
-        assert_eq!(changed.len(), if production { 382 } else { 174 });
+        // MT-172 round 52: +3 shared declarations (watcher_read_grant, watcher_start and admission_row of palmistry).
+        assert_eq!(changed.len(), if production { 385 } else { 177 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

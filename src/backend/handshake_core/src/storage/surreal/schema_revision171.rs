@@ -387,6 +387,34 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
         "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_access(",
         Inverse::Fragments(&[(DIAGNOSTICS_ACCESS_GUARD, "")]),
     ),
+    // MT-172: the right to reconcile an own watcher is enough to look at its admission, and the START of an adopted watcher
+    // has one spelling of the adapter and complete scope and owner columns.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_read_grant(",
+        Inverse::Fragments(&[("actions CONTAINS 'reconcile'", "actions CONTAINS 'read'")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start(",
+        Inverse::Fragments(&[("'palmistry_watcher'", "'palmistry-watcher'")]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_row(",
+        Inverse::Fragments(&[(
+            r#"
+            AND $row.owner_account_id = $permit.owner_account_id AND $row.actor_principal_id = $permit.actor_principal_id
+            AND $row.authenticated_session_id = $permit.authenticated_session_id
+            AND $row.access_space_id = $permit.access_space_id AND $row.workspace_id = $permit.workspace_id
+            AND $row.owner_runtime_instance_id != NONE AND $row.owner_host_scope_id != NONE AND $row.owner_lease_schema_id != NONE
+            AND $row.owner_lease_protocol != NONE AND $row.owner_lease_address != NONE AND $row.owner_lease_port != NONE
+            AND $row.owner_runtime_instance_id = type::uuid($manifest.original_start.runtime_owner.runtime_instance_id)
+            AND $row.owner_host_scope_id = $manifest.original_start.runtime_owner.host_scope_id
+            AND $row.owner_lease_schema_id = $manifest.original_start.runtime_owner.lease_schema_id
+            AND $row.owner_lease_protocol = $manifest.original_start.runtime_owner.lease_protocol
+            AND $row.owner_lease_address = $manifest.original_start.runtime_owner.lease_address
+            AND $row.owner_lease_port = $manifest.original_start.runtime_owner.lease_port"#,
+            "",
+        )]),
+    ),
     // DX-172-GRANT-HOLDER-RESOURCE-READ-01: the grant-holder read branch on the canonical external id.
     (
         "DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources ",

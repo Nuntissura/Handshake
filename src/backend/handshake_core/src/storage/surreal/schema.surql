@@ -7149,7 +7149,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_read_grant($resource: opti
     IF $resource = NONE OR $parent = NONE OR $grant = NONE { RETURN false; };
     IF $resource.resource_kind != 'palmistry_watcher' OR $resource.lifecycle_state != 'active' OR $resource.owner_account_id != $auth.account_id OR $resource.access_space_id != $auth.access_space_id OR $resource.created_by_principal_id != $auth.principal_id { RETURN false; };
     IF $resource.parent_resource_id != $parent OR $parent.resource_kind != 'workspace' OR $parent.lifecycle_state != 'active' OR $parent.owner_account_id != $auth.account_id OR $parent.access_space_id != $auth.access_space_id OR $parent.created_by_principal_id.status != 'enabled' { RETURN false; };
-    LET $exact = SELECT VALUE id FROM resource_grants WHERE id = $grant AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND resource_id = $resource AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'read' AND capability_ids CONTAINS 'diagnostics.watcher.adopt_existing' AND delegation_chain = $auth.delegation_chain AND policy_version <= $auth.policy_version AND policy_version >= $resource.policy_version AND policy_version >= $parent.policy_version;
+    LET $exact = SELECT VALUE id FROM resource_grants WHERE id = $grant AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND resource_id = $resource AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'reconcile' AND capability_ids CONTAINS 'diagnostics.watcher.adopt_existing' AND delegation_chain = $auth.delegation_chain AND policy_version <= $auth.policy_version AND policy_version >= $resource.policy_version AND policy_version >= $parent.policy_version;
     RETURN array::len($exact) = 1;
 };
 
@@ -7208,7 +7208,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start_matches($row: object
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start($row: object, $write: bool) {
-    IF $row.sandbox_adapter_id != 'palmistry-watcher' { RETURN false; };
+    IF $row.sandbox_adapter_id != 'palmistry_watcher' { RETURN false; };
     LET $custodians = SELECT VALUE id FROM palmistry_watcher_custodian WHERE process_uuid = $row.process_uuid AND original_started_at = $row.started_at AND watcher_pid = $row.os_pid AND <string>diagnostic_session_id = $row.parent_session_id LIMIT 2;
     IF array::len($custodians) != 1 { RETURN false; };
     RETURN fn::wp012_palmistry_watcher_start_matches($row, $custodians[0].original_start) AND (!$write OR (fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start')));
@@ -7257,7 +7257,18 @@ DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_row($row: object, $kind:
             AND $row.stopped_at = NONE
             AND $row.metadata.palmistry_original_start_hash = $manifest.original_start_hash
             AND $row.metadata.palmistry_original_start = $manifest.original_start
-            AND fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority);
+            AND fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority)
+            AND $row.owner_account_id = $permit.owner_account_id AND $row.actor_principal_id = $permit.actor_principal_id
+            AND $row.authenticated_session_id = $permit.authenticated_session_id
+            AND $row.access_space_id = $permit.access_space_id AND $row.workspace_id = $permit.workspace_id
+            AND $row.owner_runtime_instance_id != NONE AND $row.owner_host_scope_id != NONE AND $row.owner_lease_schema_id != NONE
+            AND $row.owner_lease_protocol != NONE AND $row.owner_lease_address != NONE AND $row.owner_lease_port != NONE
+            AND $row.owner_runtime_instance_id = type::uuid($manifest.original_start.runtime_owner.runtime_instance_id)
+            AND $row.owner_host_scope_id = $manifest.original_start.runtime_owner.host_scope_id
+            AND $row.owner_lease_schema_id = $manifest.original_start.runtime_owner.lease_schema_id
+            AND $row.owner_lease_protocol = $manifest.original_start.runtime_owner.lease_protocol
+            AND $row.owner_lease_address = $manifest.original_start.runtime_owner.lease_address
+            AND $row.owner_lease_port = $manifest.original_start.runtime_owner.lease_port;
     };
     IF $kind = 'adoption' {
         LET $starts = SELECT VALUE id FROM kernel_process_lifecycle WHERE process_uuid = type::uuid($native.process_uuid)

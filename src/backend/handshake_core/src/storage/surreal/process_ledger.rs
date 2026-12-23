@@ -1656,7 +1656,7 @@ pub(crate) fn stop_proves_process_end(
     Ok(())
 }
 
-/// The adapter names of the crash watcher. The launch stores the first, and the adoption demands the second.
+/// The adapter names of the crash watcher. Rows of an earlier version may have the second.
 const CRASH_WATCHER_ADAPTERS: [&str; 2] =
     [crate::sandbox::palmistry_watcher::PALMISTRY_WATCHER_ADAPTER_ID, "palmistry-watcher"];
 
@@ -3178,6 +3178,7 @@ WHERE stopped_at = NONE
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -3252,6 +3253,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -3326,6 +3328,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -3401,6 +3404,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -3452,6 +3456,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
             AND authenticated_session_id = $authenticated_session_id
             AND access_space_id = $access_space_id
             AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -3532,6 +3537,7 @@ WHERE stopped_at = NONE AND sandbox_adapter_id != NONE
     AND authenticated_session_id = $authenticated_session_id
     AND access_space_id = $access_space_id
     AND workspace_id = $workspace_id
+    AND metadata.palmistry_original_start_hash = NONE
     AND metadata.__handshake_internal_reclaim_receipt_v1 = NONE
     AND metadata.__handshake_internal_reclaim_durable_receipt_v1 = NONE
     AND ((owner_runtime_instance_id = NONE AND owner_host_scope_id = NONE
@@ -4013,6 +4019,8 @@ WHERE parent_session_id = $session_id AND stopped_at = NONE
 ORDER BY started_at, process_uuid LIMIT 2;
 "#;
 
+/// Without the rows of adopted watchers: such a watcher outlives the backend on purpose. One without a complete scope
+/// stays in the list as an error.
 const RESTART_LIFECYCLE_ROWS: &str = r#"
 SELECT process_uuid, parent_session_id, sandbox_adapter_id, owner_runtime_instance_id,
     owner_host_scope_id, owner_lease_schema_id, owner_lease_protocol,
@@ -4023,6 +4031,7 @@ WHERE stopped_at = NONE
     AND ((parent_session_id != NONE AND sandbox_adapter_id != NONE)
         OR owner_runtime_instance_id != NONE)
     AND (($complete_scope = true
+            AND (sandbox_adapter_id != 'palmistry_watcher' OR metadata.palmistry_original_start_hash = NONE)
             AND owner_account_id != NONE
             AND actor_principal_id != NONE
             AND authenticated_session_id != NONE
@@ -6035,6 +6044,83 @@ mod tests {
                 .contains("PROCESS_LEDGER_VERIFICATION_MISMATCH:0"),
             "verification failure marker must survive transaction rollback: {error}"
         );
+        storage.shutdown().await.expect("shutdown test store");
+    }
+
+    /// The clean-up after a restart leaves the row of an adopted watcher alone and still takes the other row of the same
+    /// session. No claim takes the watcher either.
+    #[tokio::test]
+    async fn mt172_the_row_of_an_adopted_watcher_is_never_reclaimed() {
+        let (_directory, storage, store) = open_test_store().await;
+        let free = std::net::UdpSocket::bind("127.0.0.1:0").expect("a port").local_addr().expect("its address");
+        let owner = ProcessRuntimeOwner {
+            runtime_instance_id: Uuid::now_v7(),
+            host_scope_id: "this-host".to_owned(),
+            lease_schema_id: EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+            lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+            lease_address: "127.0.0.1".to_owned(),
+            lease_port: free.port(),
+        };
+        let (watcher, other, session) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7().to_string());
+        let metadata = exact_scope_metadata();
+        let values = exact_scope(&metadata).expect("exact scope");
+        let scope = ReclaimResourceScope::try_from_stored(&values[0], &values[1], &values[2], &values[4], &values[3])
+            .expect("typed scope");
+        let mut adopted = metadata.clone();
+        adopted["palmistry_original_start_hash"] = serde_json::json!("33".repeat(32));
+        let start = |process: Uuid, adapter: &str, metadata: Value| {
+            LedgerEvent::Start(
+                scoped_start(process)
+                    .with_parent_session_id(session.clone())
+                    .with_sandbox_adapter_id(adapter)
+                    .with_sandbox_internal_id(process.to_string())
+                    .with_runtime_owner(owner.clone())
+                    .with_metadata_jsonb(metadata),
+            )
+        };
+        store
+            .write_batch(vec![
+                start(watcher, CRASH_WATCHER_ADAPTERS[0], adopted),
+                start(other, "reclaim-test-adapter", metadata),
+            ])
+            .await
+            .expect("store both rows");
+        let this_backend = Uuid::now_v7();
+        let source = SurrealModelLaneStaleSessionSource::new(
+            storage.clone(),
+            EmbeddedRuntimeInstanceDescriptor {
+                instance_id: this_backend,
+                host_scope_id: "this-host".to_owned(),
+                lease_protocol: EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL.to_owned(),
+                loopback_address: "127.0.0.1".parse().expect("a loopback address"),
+                loopback_port: 1,
+            },
+        )
+        .with_dead_owner_confirmation_gap(Duration::ZERO);
+
+        let sets = source.restart_process_sets().await.expect("look for rows of an ended backend");
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].authorized_process_uuids, [other]);
+        let claimed = store
+            .active_foreign_owner_processes_for_session(&scope, &session, this_backend, &[other])
+            .await
+            .expect("claim the other row");
+        assert_eq!(claimed.iter().map(|row| row.process_uuid).collect::<Vec<_>>(), [other]);
+
+        for (name, statement) in [
+            ("session", CLAIM_SESSION),
+            ("process", CLAIM_SESSION_PROCESS),
+            ("owned process", CLAIM_OWNED_PROCESS),
+            ("foreign owner", CLAIM_FOREIGN_SESSION),
+            ("stale session", CLAIM_STALE_OWNED_SESSION),
+        ] {
+            let bindings = SurrealProcessLedgerStore::claim_bindings(
+                &scope, &session, watcher, owner.runtime_instance_id, &owner.host_scope_id, this_backend,
+                vec![watcher, other],
+            );
+            let rows = store.claim_rows(statement, bindings).await.expect(name);
+            assert!(rows.iter().all(|row| row.process_uuid != watcher), "{name}");
+        }
         storage.shutdown().await.expect("shutdown test store");
     }
 

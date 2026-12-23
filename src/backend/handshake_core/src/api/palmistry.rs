@@ -620,6 +620,8 @@ enum LaunchSlot {
 enum WatcherLifecycleOwnership {
     AttachedReaper,
     DetachedReattached,
+    /// Taken over by an adoption. Its row ends only with its own observed end; nothing here reclaims it.
+    Adopted,
 }
 
 /// Exact child ownership for one launch attempt until ownership is transferred
@@ -1129,7 +1131,7 @@ fn uncertain_adoption_response(request: &PalmistryLaunchRequest) -> Response {
     (StatusCode::ACCEPTED, Json(uncertain_adoption_value(request))).into_response()
 }
 /// For an operation that did nothing because another one was first. Only for a caller whose right to this watcher is
-/// proven: everybody else gets the answer for an unknown watcher.
+/// proven: everybody else gets the answer for an unknown watcher, or 503 while another change of rights is busy.
 fn blocked_adoption_response(until: Option<chrono::DateTime<chrono::Utc>>) -> Response {
     (StatusCode::CONFLICT, Json(json!({
         "error": "HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION",
@@ -1155,7 +1157,8 @@ async fn read_owned_watcher_adoption(
     {
         return Err(PalmistryLaunchError::receipt_permission_denied());
     }
-    // Final for this operation id, also when the other operation has ended since.
+    // Final for this operation id while this backend runs, also when the other operation has ended since. After a
+    // restart nothing remembers it: once the way is free, a READ is uncertain and a BEGIN starts an adoption.
     let blocked = match &*owner.preparation.lock().unwrap_or_else(|e| e.into_inner()) {
         AdoptionPreparation::Blocked { until } => Some(*until),
         _ => None,
@@ -1441,7 +1444,7 @@ async fn publish_owned_watcher_admission(
                 request: publish_owner.request.clone(), receipt: receipt.clone(),
                 signing_secret: signing_secret.clone(), watcher_verifying_key: watcher_key,
                 diagnostic_envelopes: std::collections::VecDeque::new(),
-                lifecycle_ownership: WatcherLifecycleOwnership::DetachedReattached,
+                lifecycle_ownership: WatcherLifecycleOwnership::Adopted,
             });
             *publish_owner.publication.lock().unwrap_or_else(|e| e.into_inner()) = Some((receipt, signing_secret));
             Ok(())
@@ -2368,6 +2371,7 @@ fn source_has_attached_reaper(lifecycle_ownership: Option<WatcherLifecycleOwners
 
 fn source_allows_guarded_reclaim(lifecycle_ownership: Option<WatcherLifecycleOwnership>) -> bool {
     !source_has_attached_reaper(lifecycle_ownership)
+        && lifecycle_ownership != Some(WatcherLifecycleOwnership::Adopted)
 }
 
 fn source_shutdown_is_allowed(source_session_id: Uuid, current_session_id: Uuid) -> bool {
@@ -4711,6 +4715,7 @@ mod tests {
             WatcherLifecycleOwnership::DetachedReattached
         )));
         assert!(source_allows_guarded_reclaim(None));
+        assert!(!source_allows_guarded_reclaim(Some(WatcherLifecycleOwnership::Adopted)));
     }
 
     #[test]
@@ -5151,7 +5156,7 @@ mod tests {
                     .with_process_uuid(process_uuid)
                     .with_os_pid(watcher_pid)
                     .with_parent_session_id(session_id.to_string())
-                    .with_sandbox_adapter_id("palmistry-watcher")
+                    .with_sandbox_adapter_id(PALMISTRY_WATCHER_ADAPTER_ID)
                     .with_sandbox_internal_id(process_uuid.to_string())
                     .with_metadata_jsonb(json!({
                         "executable_sha256": "11".repeat(32),
@@ -5937,7 +5942,7 @@ mod adoption_lock_tests {
             ).await.expect("the resource of the watcher").resource_id;
             let grant = self.storage.grant_resource(&person.account_id, &person.access_space_id, ResourceGrantSpec {
                 principal_id: person.principal_id.clone(), resource_id: resource,
-                actions: vec![ResourceAction::Read, ResourceAction::Reconcile],
+                actions: vec![ResourceAction::Reconcile],
                 capability_ids: vec![ADOPT.to_owned()], expires_at: None, delegation_chain: Vec::new(),
             }).await.expect("the right to adopt").grant_id;
 
@@ -6664,6 +6669,104 @@ mod adoption_lock_tests {
         isolated.cleanup().await.expect("remove the database");
     }
 
+    #[derive(Clone, Debug, surrealdb::types::SurrealValue)]
+    struct AdoptedStart {
+        start_record_id: String,
+        process_uuid: Uuid,
+        session_id: Uuid,
+        watcher_pid: i64,
+        start_sandbox_internal_id: String,
+        start_engine_kind: String,
+        start_owner_role: String,
+        original_started_at: String,
+        original_start_hash: String,
+        original_start: serde_json::Value,
+        start_capabilities: serde_json::Value,
+        start_metadata: serde_json::Value,
+        owner_account_id: String,
+        actor_principal_id: String,
+        authenticated_session_id: String,
+        access_space_id: String,
+        workspace_id: String,
+    }
+
+    /// The START that an adoption writes is found by the look for the running watcher, and the rule of the database
+    /// refuses it when one of its eleven scope and owner columns is missing or differs from the permit. A whole
+    /// adoption needs a real watcher and its private login. So this runs the one statement that writes the START, taken
+    /// from the source, and replaces the three functions that ask for that login.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_the_start_of_an_adopted_watcher_names_its_login_and_its_runtime() {
+        let source = include_str!("../storage/surreal/palmistry.rs");
+        let mut lines = source.lines().map(str::trim)
+            .filter(|line| line.starts_with("CREATE type::record('kernel_process_lifecycle', $start_record_id)"));
+        let create = lines.next().expect("the adoption writes the START");
+        assert!(lines.next().is_none(), "one place writes the START");
+
+        let case = Case::open("adopted-start").await;
+        let operation = case.begin().await;
+        let (verifier, start) = original_watcher(&operation.request, [0x22; 32]);
+        let original_start = serde_json::to_value(&start).expect("the START as a value");
+        let exact = &case.fixture.identity.exact;
+        let row = AdoptedStart {
+            start_record_id: "adopted-start".to_owned(),
+            process_uuid: verifier.process_uuid, session_id: verifier.session_id, watcher_pid: verifier.watcher_pid,
+            start_sandbox_internal_id: verifier.process_uuid.to_string(),
+            start_engine_kind: start.engine_kind.as_str().to_owned(), start_owner_role: start.owner_role.clone(),
+            original_started_at: start.started_at.to_rfc3339(), original_start_hash: "33".repeat(32),
+            original_start, start_capabilities: start.sandbox_capabilities_snapshot.clone(),
+            start_metadata: start.metadata_jsonb.clone(),
+            owner_account_id: exact.owner_account_id.to_string(),
+            actor_principal_id: exact.actor_principal_id.to_string(),
+            authenticated_session_id: exact.authenticated_session_id.to_string(),
+            access_space_id: exact.access_space_id.to_string(),
+            workspace_id: exact.workspace_id.as_str().to_owned(),
+        };
+        const SCOPE: &str = "owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, \
+            authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, \
+            workspace_id: $workspace_id";
+        case.storage.test_admin_query_bound(format!("LET $authorization = {{ {SCOPE} }}; {create}"), row.clone()).await
+            .expect("send the START").check().expect("the START is stored");
+        assert!(case.state.palmistry_store.active_process_matches(&verifier).await.expect("look for the watcher"));
+
+        let permit = json!({
+            "owner_account_id": row.owner_account_id, "actor_principal_id": row.actor_principal_id,
+            "authenticated_session_id": row.authenticated_session_id, "access_space_id": row.access_space_id,
+            "workspace_id": row.workspace_id,
+            "manifest": {
+                "start_record_id": row.start_record_id, "original_start_hash": row.original_start_hash,
+                "original_start": row.original_start,
+            },
+        });
+        case.admin(format!(
+            "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_admission_manifest($purpose: string) {{ RETURN {permit}; }}; \
+             DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_record($row: object) {{ RETURN true; }}; \
+             DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start_matches($row: object, $original: object) {{ \
+                 RETURN true; }};",
+        )).await;
+        let (storage, watcher) = (&case.storage, verifier.process_uuid);
+        let allowed = |change: String| async move {
+            let mut answer = storage.test_admin_query(format!(
+                "LET $row = SELECT * FROM ONLY kernel_process_lifecycle WHERE process_uuid = u'{watcher}' LIMIT 1; \
+                 RETURN fn::wp012_palmistry_admission_row(object::extend($row, {{ {change} }}), 'start');",
+            )).await.expect("ask the rule");
+            answer.take::<Option<bool>>(1).expect("yes or no") == Some(true)
+        };
+        assert!(allowed("stopped_at: NONE".to_owned()).await, "the START as the adoption writes it");
+        for (column, wrong) in [
+            ("owner_account_id", "'another'"), ("actor_principal_id", "'another'"),
+            ("authenticated_session_id", "'another'"), ("access_space_id", "'another'"), ("workspace_id", "'another'"),
+            ("owner_runtime_instance_id", "rand::uuid::v7()"), ("owner_host_scope_id", "'another'"),
+            ("owner_lease_schema_id", "'another'"), ("owner_lease_protocol", "'another'"),
+            ("owner_lease_address", "'another'"), ("owner_lease_port", "1"),
+        ] {
+            for value in [wrong, "NONE"] {
+                assert!(!allowed(format!("{column}: {value}")).await, "{column} = {value}");
+            }
+        }
+        drop(operation);
+        case.close().await;
+    }
+
     /// Red when `register` and `retire_exact` answer success for a row that the rules of the database refused, or
     /// for one that is not there any more.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6687,9 +6790,9 @@ mod adoption_lock_tests {
         case.admin(format!(
             "CREATE type::record('kernel_process_lifecycle', '{watcher}') SET process_uuid = u'{watcher}', \
                 engine_kind = 'helper_subprocess', owner_role = 'handshake-native', \
-                started_at = time::now(), stopped_at = time::now(), metadata = {{ \
-                    owner_account_id: '{}', actor_principal_id: '{}', authenticated_session_id: '{}', \
-                    access_space_id: '{}', workspace_id: '{}' }};",
+                started_at = time::now(), stopped_at = time::now(), \
+                owner_account_id = '{}', actor_principal_id = '{}', authenticated_session_id = '{}', \
+                access_space_id = '{}', workspace_id = '{}';",
             scope.owner_account_id, scope.actor_principal_id, scope.authenticated_session_id, scope.access_space_id,
             scope.workspace_id.as_str(),
         )).await;
