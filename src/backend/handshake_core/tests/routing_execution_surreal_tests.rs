@@ -2687,6 +2687,8 @@ mod stage_launch {
         hold_unload: std::sync::Mutex<Option<Hold>>,
         /// The output of an official CLI stage in place of [`CLI_OUTPUT`].
         cli_output: std::sync::Mutex<Option<&'static str>>,
+        /// The prompt of every generation, in order.
+        prompts: std::sync::Mutex<Vec<String>>,
     }
 
     impl Probe {
@@ -2820,6 +2822,7 @@ mod stage_launch {
                 let refused = ModelRuntimeError::GenerateError(format!("model {} is not loaded", request.id));
                 return Box::pin(stream::once(async move { Err(refused) }));
             }
+            self.probe.prompts.lock().expect("prompt probe").push(request.prompt.text.clone());
             self.probe.generating.notify_one();
             let (end, output) = (self.end.clone(), self.output);
             Box::pin(stream::once(async move {
@@ -2916,8 +2919,9 @@ mod stage_launch {
                 .and_then(|stage| stage.lane_id.as_deref()).expect("the planned lane of the stage")
         }
         /// With `approver`, the operator authority of the decision is a genuine approval receipt. `cloud` is the
-        /// provider of the cloud stage of a debate or a cloud review. The in-process factory serves an official CLI, which needs no
-        /// consent record. A BYOK stage never starts here: see [`StageLaunch::store_ended_cloud_lane`].
+        /// provider of the cloud stage of a debate, a cloud review or a cloud plan. The in-process factory serves an
+        /// official CLI, which needs no consent record. A BYOK stage never starts here: see
+        /// [`StageLaunch::store_ended_cloud_lane`].
         async fn create(authority: &AuthenticatedModelLaneFixture, label: &str, policy: ModelLaneRoutingPolicy,
             cloud: ProviderKind, model: ModelId, checkout: &std::path::Path, approver: Option<&AccountBootstrapState>) -> Self {
             let store = authority.store();
@@ -2930,7 +2934,8 @@ mod stage_launch {
             let byok = cloud == ProviderKind::ByokCloud;
             if byok { input.projection_plan_ref = Some(format!("cloud-projection-plan://{successor_id}")); }
             let debate = policy == ModelLaneRoutingPolicy::ParallelDebate;
-            let runs_cloud = debate || policy == ModelLaneRoutingPolicy::CloudReview;
+            let runs_cloud = debate
+                || matches!(policy, ModelLaneRoutingPolicy::CloudReview | ModelLaneRoutingPolicy::CloudPlanLocalExecute);
             let cloud_checkout = checkout.join("cloud");
             if runs_cloud { std::fs::create_dir(&cloud_checkout).expect("own checkout of the cloud stage"); }
             let graph = ModelLaneRoutingGraph::for_policy(policy);
@@ -3074,7 +3079,7 @@ mod stage_launch {
     }
 
     impl StageLaunch {
-        /// `policy` is LocalFirst, OperatorLane, ParallelDebate or CloudReview.
+        /// `policy` is LocalFirst, OperatorLane, ParallelDebate, CloudReview or CloudPlanLocalExecute.
         async fn create(label: &str, policy: ModelLaneRoutingPolicy, end: End) -> Self {
             Self::open(label, policy, ProviderKind::OfficialCli, end, false).await
         }
@@ -3396,6 +3401,21 @@ mod stage_launch {
             assert_eq!(source.lane_id.as_deref(), Some(self.plan.lane_of(DEBATE_CLOUD)));
         }
 
+        /// The latest generation got the stored output of the stage `before` as its only predecessor output.
+        fn assert_latest_input(&self, before: &ModelLaneRoutingStageState) {
+            let prompts = self.probe.prompts.lock().expect("prompt probe");
+            let prompt = prompts.last().expect("a generation");
+            // The input is one JSON value, followed by the instruction of the stage.
+            let input = serde_json::Deserializer::from_str(prompt).into_iter::<Value>().next()
+                .expect("the stage input").expect("stage input JSON");
+            let outputs = input["predecessor_outputs"].as_array().expect("predecessor outputs");
+            assert_eq!(outputs.len(), 1, "{input}");
+            assert_eq!(outputs[0]["stage_id"], json!(before.stage_id));
+            assert_eq!(outputs[0]["output_ref"], json!(before.output_ref));
+            assert_eq!(outputs[0]["output_sha256"], json!(before.output_sha256));
+            assert_eq!(outputs[0]["payload"]["typed_output"],
+                before.output_payload.as_ref().expect("predecessor output")["typed_output"]);
+        }
         async fn stage_lane(&self) -> ModelLaneRecord {
             self.plan.replay(&self.seeded.authority).await.lanes.into_iter()
                 .find(|lane| lane.lane_id == self.plan.lane_id).expect("the replay shows the stage lane")
@@ -4430,6 +4450,73 @@ mod stage_launch {
                 (launch.plan.lane_of(REVIEW), ModelLaneStatus::Cancelled, 0)]).await;
             launch.finish().await;
         }
+    }
+
+    /// The review reads the candidate and answers with a verdict, which is stored as one artifact and one critique.
+    ///
+    /// The in-process CLI session answers with the plain JSON text. This is not the form of a real Codex session:
+    /// the product takes its raw event log as the output today, an open condition that this test does not cover.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_plain_text_cloud_review_stores_its_verdict_and_completes_the_execution() {
+        const CANDIDATE: &str = "local-candidate";
+        const REVIEW: &str = "cloud-review";
+        let launch = StageLaunch::create("stage-review-accept", ModelLaneRoutingPolicy::CloudReview, End::AtOnce).await;
+        *launch.probe.cli_output.lock().expect("CLI output") = Some(r#"{"verdict":"accept","review":"checked"}"#);
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(CANDIDATE, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Running);
+        let [messages, artifacts] = launch.stored_messages_and_artifacts().await;
+
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(REVIEW, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), batch.execution);
+        launch.assert_latest_input(&batch.execution.stages[CANDIDATE]);
+        let review = &batch.execution.stages[REVIEW];
+        assert_eq!(review.output_payload.as_ref().expect("review output")["typed_output"],
+            json!({ "schema_id": "hsk.model_lane_cloud_review_verdict@1", "verdict": "accept", "review": "checked" }));
+        assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 1, artifacts + 1]);
+        let replay = launch.plan.replay(&launch.seeded.authority).await;
+        let critiques: Vec<_> = replay.messages.iter()
+            .filter(|message| message.kind == ModelLaneMessageKind::Critique
+                && message.from_lane_id == launch.plan.lane_of(REVIEW))
+            .collect();
+        assert_eq!(critiques.len(), 1, "{critiques:?}");
+        assert_eq!((Some(&critiques[0].message_id), Some(&critiques[0].payload_ref), Some(&critiques[0].payload_sha256)),
+            (review.output_message_ref.as_ref(), review.output_ref.as_ref(), review.output_sha256.as_ref()));
+        launch.assert_lanes(2, &[(launch.plan.lane_of(CANDIDATE), ModelLaneStatus::Completed, 0),
+            (launch.plan.lane_of(REVIEW), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// The cloud stage writes the plan and the local stage then gets it as its input. The in-process CLI session
+    /// answers with plain text, see [`a_plain_text_cloud_review_stores_its_verdict_and_completes_the_execution`].
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_plain_text_cloud_plan_is_the_input_of_the_local_stage_that_completes_the_execution() {
+        const PLAN: &str = "cloud-plan";
+        const EXECUTE: &str = "local-execute";
+        let policy = ModelLaneRoutingPolicy::CloudPlanLocalExecute;
+        let launch = StageLaunch::create("stage-cloud-plan", policy, End::AtOnce).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(PLAN, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Running);
+
+        let batch = launch.dispatch("recover").await;
+        assert_eq!(batch.dispatched.iter().map(|stage| (stage.stage_id.as_str(), stage.state)).collect::<Vec<_>>(),
+            [(EXECUTE, ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(launch.seeded.snapshot().await.expect("the stored execution"), batch.execution);
+        let plan = &batch.execution.stages[PLAN];
+        assert_eq!(plan.output_payload.as_ref().expect("the plan")["typed_output"]["proposal"], CLI_OUTPUT);
+        launch.assert_latest_input(plan);
+        assert!(batch.execution.stages[EXECUTE].input_refs.contains(plan.output_ref.as_ref().expect("plan reference")));
+        launch.assert_output(&launch.plan, &batch, EXECUTE).await;
+        launch.assert_lanes(2, &[(launch.plan.lane_of(PLAN), ModelLaneStatus::Completed, 0),
+            (launch.plan.lane_of(EXECUTE), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
     }
 
     /// The BYOK lane is stored directly, with genuine consent records, and has ended. This proves that such a
