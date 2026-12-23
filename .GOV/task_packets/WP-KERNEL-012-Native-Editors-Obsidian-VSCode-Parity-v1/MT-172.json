@@ -67990,5 +67990,13 @@
     "may": "Implementer of the asset handshake_rich_formatting compiles and tests only the asset's own crates, target C:/.temp/WP-KERNEL-012/MT-193-r02/target-r04-h, -j 4, below-normal priority, growth under 1 GB, no slot marker, beside the running store tests. Alternates with the small compiles of the Vulkan lane, never both at once.",
     "why": "MT-194 findings of 2026-12-17 (typing over a selection, list off loses items) plus selections across different blocks. Repair in the asset, independent review, publication through the Asset Library, then the pin in the app. No workaround in the app.",
     "ends": "with the large MT-172 compile or on the word of the host lead"
+  },
+  "host_lead_20261223_early_compile_check_release": {
+    "at": "2026-12-23T21:57:02.946819+00:00",
+    "source": "MT-172/r52/batch-work/s, the local commit that holds look-1..26, routes-1..5 and editor-1..2 (all GO by reading; tree before editor-2 is 5f7ca953b349a99fdb0d20451a174ce5b261eef0)",
+    "may": "Builder a672583dc5aa3fd19 runs one compile check without linking (cargo check with tests) of handshake_core and handshake_native with the features of the test plan, locked and offline, incremental off, on D: in M/r07/t. The store tests of the early look pause between two tests for this time and continue afterwards. No other compile on D:. -j 8 only with 60 GB commit memory free just before start, else -j 2.",
+    "may_not": "overwrite or remove binaries the early look or a later step still uses; change the source; count as proof of MT-172",
+    "why": "finds compile errors while the last repairs are still being written; the final compile on the new head stays required",
+    "early_look_so_far": "749 plain tests: 735 green, 14 red. Store tests 49 of 310 at 22:56: 46 green, 3 red, all three the missing purpose routing_create that the repair series adds."
   }
 }
