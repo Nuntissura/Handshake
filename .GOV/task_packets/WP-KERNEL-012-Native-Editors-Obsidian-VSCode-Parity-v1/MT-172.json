@@ -45044,5 +45044,51 @@
       "af7b957f013b5deab": "index of the 261 commits by piece of work"
     },
     "reviewer": "a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_patch_54_release": {
+    "recorded_at_utc": "2026-12-23T02:00:11.888781+00:00",
+    "refines": "host_lead_20261223_patch_54_authority_review",
+    "behaviour_reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO",
+    "on_head": "dd48be2466eed3af34ebc049c61c09b33de05f63",
+    "tree": "11d9c6d069aa6a29ebb120c94e675241eb9d683f",
+    "file_sha256": "7b1b4e9ce7f89bf46f1f25fae73ad1a8ba08de1333a802178f10fcc6f1c0b6e9",
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "remarks": [
+      "the not-found way is not reachable with the scoped store and stays as a last resort",
+      "after a conflict a later store error of the manual drain is only logged; only tests call it"
+    ]
+  },
+  "host_lead_20261223_cleanup_repeats_refused_stop": {
+    "recorded_at_utc": "2026-12-23T02:00:11.888781+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading only",
+    "finding": "The coordinator sends the same refused STOP again on every cleanup attempt, about every 5 seconds. If the reclaimer closed the row and the coordinator did not learn of it within 5 seconds, the session stays in cleanup and keeps its launch slot and reserved memory until a restart.",
+    "origin": "Waiting and repeating came with 34fb6f34; 98efa4d0 sent the STOP once.",
+    "against_blocking": "No data is lost, it fails closed, it is narrow, a restart ends it.",
+    "repair_direction": "After a refused STOP read the row; only if exactly this process is durably ended may the cleanup finish. The refusal itself is never success.",
+    "state": "Judge asked whether an MT-172 record describes the behaviour; undecided until then."
+  },
+  "host_lead_20261223_draft_9_received": {
+    "recorded_at_utc": "2026-12-23T02:00:11.888781+00:00",
+    "author": "a668e1b86ce6575e9",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-9",
+    "hash_list_sha256": "5ae8cd28ddf45c5f6a8035f469a6d54371df8ce0794a06f1c47c3136fe96a749",
+    "tree": "11d9c6d069aa6a29ebb120c94e675241eb9d683f",
+    "author_states": "305 steps, 1643 tests, 1642 that can pass and 1 measurement, 23 targets, no stage g; offline script tests passed, full simulation not run because of the hold",
+    "hours_estimated": {
+      "running": [
+        11,
+        22,
+        39
+      ],
+      "with_waiting": [
+        11,
+        28,
+        69
+      ]
+    },
+    "space_high_gb": 217.1,
+    "reviewer": "af19d44964f4edc04, whole plan",
+    "state": "In review."
   }
 }
