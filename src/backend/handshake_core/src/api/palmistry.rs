@@ -6833,10 +6833,17 @@ mod adoption_lock_tests {
         assert!(store.active_for_session(session).await.expect("read the verifier").is_empty());
         store.register(verifier.clone()).await.expect("the registration of a retired verifier was applied");
 
-        // The event alone proves nothing.
-        case.admin(format!(
+        // The first time stays, whoever writes.
+        let active_again = format!(
             "UPDATE palmistry_durable_verifier SET retired_at = NONE WHERE process_uuid = u'{watcher}';",
-        )).await;
+        );
+        case.admin(active_again.clone()).await;
+        assert!(store.active_for_session(session).await.expect("read the verifier").is_empty(), "it stays retired");
+
+        // The event alone proves nothing. The rule of the field is taken away to bring this state about.
+        case.admin("DEFINE FIELD OVERWRITE retired_at ON TABLE palmistry_durable_verifier \
+                    TYPE option<datetime>;".to_owned()).await;
+        case.admin(active_again).await;
         let missing = store.retire_exact(session, nonce, watcher).await.expect_err("it is active").to_string();
         assert!(missing.contains(NOT_RETIRED), "{missing}");
         case.admin(format!("DELETE palmistry_durable_verifier WHERE process_uuid = u'{watcher}';")).await;
@@ -7338,11 +7345,14 @@ mod adoption_lock_tests {
     }
 
     /// Red when the rows of a watcher are shown to another login of the same person, whose grant to the watcher still
-    /// lives, or to another person.
+    /// lives, or to another person. After the proven end, and not before, another login of the same person reads what the
+    /// import of a crash report needs. It retires the verifier only behind the receipt, and does not choose the time.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt172_the_rows_of_a_watcher_are_read_only_by_its_own_login() {
         let case = Case::open("watcher-rows").await;
-        let second = login_scope(&case.fixture.another_login().await.expect("another login of the same person"));
+        const RETIRE: &str = "UPDATE palmistry_durable_verifier SET retired_at = d'2001-02-03T04:05:06Z' RETURN NONE;";
+        let other_login = case.fixture.another_login().await.expect("another login of the same person");
+        let second = login_scope(&other_login);
         let stranger = login_scope(&case.fixture.colleague("stranger").await.expect("another person"));
         let operation = case.begin().await;
         let authority = case.authority(&operation);
@@ -7397,7 +7407,9 @@ mod adoption_lock_tests {
                 process_uuid = $c.process_uuid, os_pid = $c.watcher_pid, \
                 parent_session_id = <string>$c.diagnostic_session_id, sandbox_adapter_id = 'palmistry_watcher', \
                 engine_kind = 'helper_subprocess', owner_role = 'handshake-native', \
-                started_at = $c.original_started_at, owner_account_id = $c.owner_account_id, \
+                started_at = $c.original_started_at, \
+                metadata = { os_creation_time_100ns: $c.watcher_creation_time_100ns, \
+                    palmistry_original_start_hash: $c.original_start_hash }, owner_account_id = $c.owner_account_id, \
                 actor_principal_id = $c.actor_principal_id, authenticated_session_id = $c.authenticated_session_id, \
                 access_space_id = $c.access_space_id, workspace_id = $c.workspace_id; \
              CREATE type::record('palmistry_watcher_adoption', 'palmistry-adopt-' + $operation) SET \
@@ -7415,26 +7427,60 @@ mod adoption_lock_tests {
             json!({ "operation": operation.id, "grant_id": operation.grant }),
         ).await.expect("send the rows").check().expect("the rows are stored");
 
-        for (scope, rows, reader) in [
-            (login, 1, "its own login"), (second, 0, "another login of the person"), (stranger, 0, "another person"),
-        ] {
-            for look in [
-                "SELECT VALUE <string>process_uuid FROM palmistry_watcher_custodian;",
-                "SELECT VALUE <string>process_uuid FROM palmistry_durable_verifier;",
-                "SELECT VALUE <string>process_uuid FROM kernel_process_lifecycle;",
-                "SELECT VALUE <string>process_uuid FROM palmistry_watcher_adoption;",
-                "SELECT VALUE <string>operation_id FROM palmistry_watcher_operation_permit;",
-                "SELECT VALUE event_type FROM kernel_event_ledger WHERE source_component = 'palmistry_registration';",
+        for ended in [false, true] {
+            if ended {
+                case.admin("UPDATE kernel_process_lifecycle SET stopped_at = time::now(), \
+                    stop_reason = 'observed_ended';".to_owned()).await;
+            }
+            for (scope, before, after, reader) in [
+                (&login, 1, 1, "its own login"), (&second, 0, 1, "another login of the person"),
+                (&stranger, 0, 0, "another person"),
             ] {
-                let found = case.storage.with_record_user_scope(
-                    scope.clone(),
-                    case.storage.with_data_operation(move |database| Box::pin(async move {
-                        database.query_values::<String, _>(look, json!({})).await
-                    })),
-                ).await.unwrap_or_else(|error| panic!("{reader}: {look} {error}"));
-                assert_eq!(found.len(), rows, "{reader}: {look}");
+                // The last three are not needed for an import, so another login never reads them.
+                for (look, needed) in [
+                    ("SELECT VALUE <string>process_uuid FROM palmistry_watcher_custodian;", true),
+                    ("SELECT VALUE <string>process_uuid FROM palmistry_durable_verifier;", true),
+                    ("SELECT VALUE <string>process_uuid FROM kernel_process_lifecycle;", true),
+                    ("SELECT VALUE <string>process_uuid FROM palmistry_watcher_adoption;", false),
+                    ("SELECT VALUE <string>operation_id FROM palmistry_watcher_operation_permit;", false),
+                    ("SELECT VALUE event_type FROM kernel_event_ledger \
+                      WHERE source_component = 'palmistry_registration';", false),
+                ] {
+                    let rows = if ended && needed { after } else { before };
+                    let found = case.storage.with_record_user_scope(
+                        scope.clone(),
+                        case.storage.with_data_operation(move |database| Box::pin(async move {
+                            database.query_values::<String, _>(look, json!({})).await
+                        })),
+                    ).await.unwrap_or_else(|error| panic!("{reader}, ended {ended}: {look} {error}"));
+                    assert_eq!(found.len(), rows, "{reader}, ended {ended}: {look}");
+                }
             }
         }
+
+        for receipt in [false, true] {
+            if receipt {
+                case.admin("LET $c = (SELECT * FROM palmistry_watcher_custodian)[0]; \
+                    LET $receipt = type::record('kernel_event_ledger', 'evt-palmistry-retire-' + <string>$c.process_uuid); \
+                    CREATE $receipt SET event_id = record::id($receipt), event_version = '1', kernel_task_run_id = 'test', \
+                        session_run_id = 'test', aggregate_type = 'palmistry_watcher_retirement', \
+                        aggregate_id = <string>$c.process_uuid, idempotency_key = 'palmistry-retire:test', \
+                        event_type = 'PALMISTRY_WATCHER_RETIRED', actor_kind = 'operator', actor_id = 'test', \
+                        payload_hash = $c.original_start_hash, source_component = 'palmistry_recovery', \
+                        payload = { custodian_registration_id: record::id($c.id) }, wsids = [$c.workspace_id];"
+                    .to_owned()).await;
+            }
+            let (_, answer) = case.stored_by(
+                &other_login, RETIRE, &json!({}), "type::record('palmistry_durable_verifier', 'none')",
+            ).await;
+            let mut found = case.storage.test_admin_query(
+                "SELECT VALUE <string>process_uuid FROM palmistry_durable_verifier WHERE retired_at > time::now() - 1h;"
+                    .to_owned(),
+            ).await.expect("read the verifier");
+            let retired = found.take::<Vec<String>>(0).expect("the retired verifier").len() == 1;
+            assert_eq!(retired, receipt, "retired now, with the receipt {receipt}: {answer}");
+        }
+        drop(other_login);
         drop((authority, operation));
         case.close().await;
     }

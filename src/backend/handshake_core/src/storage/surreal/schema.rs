@@ -5545,8 +5545,9 @@ const ACCESS_DEFINITION_COUNT: usize = 4;
 // MT-172 batch-05: +2 (fn::wp012_model_lane_linked_ledger_read, fn::wp012_resource_grant_holder_read).
 // MT-172 batch-06: +1 (fn::wp012_model_lane_crdt_own_ledger_read).
 // MT-172 batch-07: +1 (fn::wp012_model_lane_crdt_reviewer_receipt_read); batch-08: -1 (reverted, host-lead batch-08 decision 1).
-// MT-172 round 52: +1 (fn::wp012_search_block_read), +6 for the registration of a running crash watcher.
-const FUNCTION_DEFINITION_COUNT: usize = 175;
+// MT-172 round 52: +1 (fn::wp012_search_block_read), +6 for the registration of a running crash watcher,
+// +6 for the import of the report of an ended one.
+const FUNCTION_DEFINITION_COUNT: usize = 181;
 const SOURCE_TABLE_COUNT: usize = 313;
 const SOURCE_VIEW_COUNT: usize = 2;
 const SOURCE_NAMED_INDEX_COUNT: usize = 591;
@@ -7886,12 +7887,18 @@ const REVISION_172_SHARED_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::mt172_diagnostics_settled",
     "function:fn::mt172_diagnostics_setup",
     "function:fn::mt172_diagnostics_visible",
+    "function:fn::wp012_palmistry_earlier_custodian",
+    "function:fn::wp012_palmistry_earlier_verifier",
+    "function:fn::wp012_palmistry_import_scope",
+    "function:fn::wp012_palmistry_recovery_receipt",
     "function:fn::wp012_palmistry_registration_custodian",
     "function:fn::wp012_palmistry_registration_grant",
     "function:fn::wp012_palmistry_registration_receipt",
     "function:fn::wp012_palmistry_registration_resource",
     "function:fn::wp012_palmistry_registration_scope",
     "function:fn::wp012_palmistry_reserved_event",
+    "function:fn::wp012_palmistry_retirement_receipt",
+    "function:fn::wp012_palmistry_verifier_retirement",
     "index:workspace_diagnostics_approvals:mt172_diagnostics_approval_grant",
     "index:workspace_diagnostics_requests:mt172_diagnostics_request_grant",
     "index:workspace_diagnostics_requests:mt172_diagnostics_request_workspace",
@@ -15533,7 +15540,8 @@ mod tests {
         // and an event).
         // MT-172 round 52: +1 production declaration (fn::wp012_earlier_chat_message).
         // MT-172: +12 shared and +8 production declarations (registration of a running crash watcher).
-        assert_eq!(changed.len(), if production { 458 } else { 191 });
+        // MT-172: +6 shared and +3 production declarations (import of the report of an ended crash watcher).
+        assert_eq!(changed.len(), if production { 467 } else { 197 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {
@@ -15753,8 +15761,8 @@ mod tests {
         // MT-172 batch-06: +1 function in the revision-172 block (CRDT own-ledger read).
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
         // MT-172 round 52: +1 function in the revision-172 block (fn::wp012_search_block_read).
-        // MT-172: +6 functions for the registration of a running crash watcher.
-        assert_eq!(marked.len(), 99);
+        // MT-172: +6 functions for the registration of a running crash watcher, +6 for the import of its report.
+        assert_eq!(marked.len(), 105);
         for expected in marked {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(

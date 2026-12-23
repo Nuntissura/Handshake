@@ -77,7 +77,23 @@ const PALMISTRY_DECLARATIONS: &[(&str, Inverse)] = &[
         Inverse::Fragments(&[(
             "FOR create WHERE fn::wp012_palmistry_registration_custodian($this) FOR update, delete NONE;",
             "FOR create, update, delete NONE;",
-        )]),
+        ), (" OR fn::wp012_palmistry_earlier_custodian($this)", "")]),
+    ),
+    // MT-172: the person reads the watcher of an earlier login after its proven end, and can retire its verifier once.
+    (
+        "DEFINE TABLE OVERWRITE palmistry_durable_verifier ",
+        Inverse::Fragments(&[
+            (" OR fn::wp012_palmistry_earlier_verifier($this)", ""),
+            ("FOR update WHERE fn::wp012_palmistry_verifier_retirement($this) FOR delete NONE;", "FOR update, delete NONE;"),
+        ]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE retired_at ON TABLE palmistry_durable_verifier ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE retired_at ON TABLE palmistry_durable_verifier TYPE option<datetime>;"),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier ",
+        Inverse::Previous("DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier TYPE datetime DEFAULT time::now();"),
     ),
     ("DEFINE INDEX OVERWRITE palmistry_watcher_adoption_process_unique ON TABLE palmistry_watcher_adoption ", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_registration_signin_scope(", Inverse::Added),
@@ -446,7 +462,7 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_palmistry_watcher_start(",
-        Inverse::Fragments(&[("'palmistry_watcher'", "'palmistry-watcher'"), (r#"SELECT * FROM palmistry_watcher_custodian"#, r#"SELECT VALUE id FROM palmistry_watcher_custodian"#), (r#"AND (IF $write { fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start') } ELSE { fn::wp012_palmistry_watcher_custodian($custodians[0]) });"#, r#"AND (!$write OR (fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start')));"#)]),
+        Inverse::Fragments(&[("'palmistry_watcher'", "'palmistry-watcher'"), (r#"SELECT * FROM palmistry_watcher_custodian"#, r#"SELECT VALUE id FROM palmistry_watcher_custodian"#), (r#"AND (IF $write { fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start') } ELSE { fn::wp012_palmistry_watcher_custodian($custodians[0]) OR fn::wp012_palmistry_earlier_custodian($custodians[0]) });"#, r#"AND (!$write OR (fn::wp012_palmistry_watcher_record($row.metadata.palmistry_adoption_authority) AND fn::wp012_palmistry_admission_row($row, 'start')));"#)]),
     ),
     // MT-172: only the login that registered a watcher reads and writes it, and the registration has its own narrow rules.
     (

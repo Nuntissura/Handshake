@@ -1,4 +1,4 @@
-DEFINE TABLE OVERWRITE palmistry_durable_verifier SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_verifier($this) OR fn::wp012_palmistry_watcher_read_verifier($this) FOR create WHERE fn::wp012_palmistry_watcher_verifier($this) AND fn::wp012_palmistry_admission_row($this, 'verifier') FOR update, delete NONE;
+DEFINE TABLE OVERWRITE palmistry_durable_verifier SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_verifier($this) OR fn::wp012_palmistry_watcher_read_verifier($this) OR fn::wp012_palmistry_earlier_verifier($this) FOR create WHERE fn::wp012_palmistry_watcher_verifier($this) AND fn::wp012_palmistry_admission_row($this, 'verifier') FOR update WHERE fn::wp012_palmistry_verifier_retirement($this) FOR delete NONE;
 DEFINE FIELD OVERWRITE session_id ON TABLE palmistry_durable_verifier TYPE uuid;
 DEFINE FIELD OVERWRITE launch_nonce ON TABLE palmistry_durable_verifier TYPE uuid;
 DEFINE FIELD OVERWRITE parent_pid ON TABLE palmistry_durable_verifier TYPE int ASSERT $value > 0;
@@ -7,7 +7,7 @@ DEFINE FIELD OVERWRITE watcher_creation_time_100ns ON TABLE palmistry_durable_ve
 DEFINE FIELD OVERWRITE process_uuid ON TABLE palmistry_durable_verifier TYPE uuid;
 DEFINE FIELD OVERWRITE executable_sha256 ON TABLE palmistry_durable_verifier TYPE string ASSERT string::len($value) = 64;
 DEFINE FIELD OVERWRITE verifying_key_hex ON TABLE palmistry_durable_verifier TYPE string ASSERT string::len($value) = 64;
-DEFINE FIELD OVERWRITE retired_at ON TABLE palmistry_durable_verifier TYPE option<datetime>;
+DEFINE FIELD OVERWRITE retired_at ON TABLE palmistry_durable_verifier TYPE option<datetime> VALUE (IF $before != NONE { $before } ELSE IF $value != NONE { time::now() } ELSE { NONE });
 DEFINE FIELD OVERWRITE event_ledger_event_id ON TABLE palmistry_durable_verifier TYPE record<kernel_event_ledger> ASSERT record::exists($value) REFERENCE ON DELETE REJECT;
 DEFINE FIELD OVERWRITE owner_account_id ON TABLE palmistry_durable_verifier TYPE string ASSERT string::trim($value) != '';
 DEFINE FIELD OVERWRITE actor_principal_id ON TABLE palmistry_durable_verifier TYPE string ASSERT string::trim($value) != '';
@@ -15,12 +15,12 @@ DEFINE FIELD OVERWRITE authenticated_session_id ON TABLE palmistry_durable_verif
 DEFINE FIELD OVERWRITE access_space_id ON TABLE palmistry_durable_verifier TYPE string ASSERT string::trim($value) != '';
 DEFINE FIELD OVERWRITE workspace_id ON TABLE palmistry_durable_verifier TYPE string ASSERT string::trim($value) != '';
 DEFINE FIELD OVERWRITE storage_authority ON TABLE palmistry_durable_verifier TYPE 'embedded_surrealdb' DEFAULT 'embedded_surrealdb';
-DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier TYPE datetime DEFAULT time::now();
+DEFINE FIELD OVERWRITE created_at ON TABLE palmistry_durable_verifier TYPE datetime DEFAULT time::now() PERMISSIONS FOR select, create FULL FOR update NONE;
 DEFINE INDEX OVERWRITE palmistry_verifier_scope_identity_unique ON TABLE palmistry_durable_verifier FIELDS owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, session_id, launch_nonce, process_uuid UNIQUE;
 DEFINE INDEX OVERWRITE palmistry_verifier_scope_session_active_idx ON TABLE palmistry_durable_verifier FIELDS owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, workspace_id, session_id, retired_at;
 
 DEFINE TABLE OVERWRITE palmistry_watcher_custodian SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_custodian($this) OR fn::wp012_palmistry_watcher_read_custodian($this) FOR create WHERE fn::wp012_palmistry_registration_custodian($this) FOR update, delete NONE;
+    PERMISSIONS FOR select WHERE fn::wp012_palmistry_watcher_custodian($this) OR fn::wp012_palmistry_watcher_read_custodian($this) OR fn::wp012_palmistry_earlier_custodian($this) FOR create WHERE fn::wp012_palmistry_registration_custodian($this) FOR update, delete NONE;
 DEFINE FIELD OVERWRITE registration_operation_id ON TABLE palmistry_watcher_custodian TYPE uuid;
 DEFINE FIELD OVERWRITE process_uuid ON TABLE palmistry_watcher_custodian TYPE uuid;
 DEFINE FIELD OVERWRITE diagnostic_session_id ON TABLE palmistry_watcher_custodian TYPE uuid;
