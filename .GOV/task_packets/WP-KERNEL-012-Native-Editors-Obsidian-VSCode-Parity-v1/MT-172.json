@@ -57003,5 +57003,23 @@
       "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/native-activation-after-new-login.md",
       "sha256": "8465c47070f8d7bd3181293443e83ae06657096d170f7f254b601551ad2e8a45"
     }
+  },
+  "host_lead_20261223_review_202_v2": {
+    "recorded_at_utc": "2026-12-23T08:25:01.686830+00:00",
+    "a7712e22ec5e7484e": "GO, source reading only",
+    "both_reviewers_have_accepted": [
+      "202-v2"
+    ],
+    "release": "11",
+    "limits": [
+      "a damaged grant row under a sound resource row gives 503 to its holder, an unknown id 403; a stranger learns nothing",
+      "a false but well-formed token gets the 503 while the store is closed",
+      "routes that replace every error keep their own answer"
+    ],
+    "to_run": [
+      "both new tests",
+      "the closed-store part of the engine profiles test",
+      "the two diagnostics tests with 503"
+    ]
   }
 }
