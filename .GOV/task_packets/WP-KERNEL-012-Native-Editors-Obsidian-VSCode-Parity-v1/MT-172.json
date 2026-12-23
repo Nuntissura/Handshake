@@ -61083,5 +61083,31 @@
       "the native app shows only a failed request and ignores the new field; MT-212 proposed",
       "no receipt for a session still starting when the cancel comes, or after a crash before the first receipt"
     ]
+  },
+  "operator_decision_20261223_own_earlier_runs": {
+    "recorded_at_utc": "2026-12-23T11:44:25.787061+00:00",
+    "question_verbatim": "May Handshake, after you sign in again, close your own cut-off jobs in that workspace and show you what they were?",
+    "recommendation_given": "yes to both; continuing old jobs by itself stays off",
+    "operator_answer_verbatim": "ok i agree with your reasoning",
+    "effect": {
+      "close": "YES: only the same person and the same workspace, only once the old program is proven to have ended; without proof the job stays open and is named in the log",
+      "show": "YES: reading only, only the same person and the same workspace",
+      "continue": "NO: Handshake never continues old jobs by itself"
+    },
+    "allows": [
+      "the exception to host_lead_20261223_two_rule_decisions needed for exactly this",
+      "a change of WP012-P2-AUTH-R2-010 and R2-011 for exactly this, as a spec amendment with this decision as its source"
+    ],
+    "does_not_allow": [
+      "access of another person, principal, access space or workspace",
+      "use of consents, leases, claims or approvals of the earlier login",
+      "ending something without proof of death"
+    ],
+    "my_reading_told_to_the_operator": "the crash report of such a cut-off run is part of showing why it stopped; the Operator can object; stated again by name before the PASS",
+    "resolves": [
+      "question 3",
+      "question 5a",
+      "question 5b"
+    ]
   }
 }
