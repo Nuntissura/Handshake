@@ -1789,6 +1789,136 @@ async fn signed_in_second_launch_attaches_its_lane_to_the_existing_run() {
     harness.cleanup().await;
 }
 
+/// A run is navigated by run, lane and message before and after each of two extensions, while another run of the same
+/// scope answers as well. Its row then names the receipt of the last extension. A foreign login finds no target. A changed
+/// receipt of the last or of the previous extension hides the run, and the other run still answers.
+#[tokio::test]
+async fn an_extended_run_is_navigated_and_a_changed_extension_receipt_hides_only_that_run() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneNavigationProjection};
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
+
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    let (label, other_label) = ("extended-navigation", "extended-navigation-other");
+    let harness = Harness::create_with_capabilities(label, &[NAVIGATION]).await;
+    let registry = || harness.fixture.capabilities.clone();
+    let launch = |records| Box::pin(harness.create.run_with_configured_registry(
+        registry(), harness.store.record_prepared_launch(records)));
+    let extension = |lane_id: &str| (
+        sample_run_with_lanes(label, vec![lane_id.into()], false),
+        scoped_lane(label, lane_id, ModelLaneKind::LocalModel, RuntimeBinding::Local, LaunchAuthority::ModelRuntime),
+    );
+    let (created, first_lane) = launch((sample_run(label), sample_lane(label))).await.expect("the first launch creates the run");
+    let (other_run, other_lane) = launch((sample_run(other_label), sample_lane(other_label)))
+        .await.expect("another run of the same scope");
+    let message = harness.create.run(harness.store.record_message(sample_message(label)))
+        .await.expect("a message of the run");
+
+    let navigation = harness.fixture.operation(ResourceKind::Workspace, &harness.fixture.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("authorize canonical workspace navigation");
+    // The run id, the receipt that the run row names, its lanes in order, and its messages.
+    let shown = |projection: ModelLaneNavigationProjection| {
+        let run = projection.run.expect("the answer holds the run");
+        let mut lanes: Vec<String> = projection.lanes.into_iter().map(|lane| lane.lane_id).collect();
+        lanes.sort_unstable();
+        let messages: Vec<String> = projection.messages.into_iter().map(|message| message.message_id).collect();
+        (run.run_id, run.source.event_ledger_event_id, lanes, messages)
+    };
+    let other_shown = (other_run.run_id.clone(), other_run.event_ledger_event_id.clone(), vec![other_lane.lane_id.clone()], Vec::<String>::new());
+    let ask_run = |run_id: String| {
+        let (navigation, registry, store) = (&navigation, registry(), &harness.store);
+        Box::pin(async move { navigation.run_with_configured_registry(registry, store.navigation_by_run(&run_id)).await })
+    };
+
+    let mut run = created.clone();
+    let mut previous = created.clone();
+    let mut lanes = vec![first_lane.lane_id.clone()];
+    for added in [None, Some("lane-second"), Some("lane-third")] {
+        if let Some(lane_id) = added {
+            let (extended, lane) = launch(extension(lane_id)).await
+                .unwrap_or_else(|error| panic!("{lane_id} extends the run: {error}"));
+            assert_ne!(extended.event_ledger_event_id, run.event_ledger_event_id, "{lane_id}: a receipt of its own");
+            previous = std::mem::replace(&mut run, extended);
+            lanes.push(lane.lane_id);
+        }
+        let expected = (run.run_id.clone(), run.event_ledger_event_id.clone(), lanes.clone(), vec![message.message_id.clone()]);
+        assert_eq!(shown(ask_run(run.run_id.clone()).await.expect("navigate by run")), expected, "{added:?}");
+        for lane_id in &lanes {
+            let found = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_lane(lane_id))
+                .await.unwrap_or_else(|error| panic!("{added:?}: navigate by {lane_id}: {error}"));
+            assert_eq!(shown(found), expected, "{added:?}: {lane_id}");
+        }
+        let found = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_message(&message.message_id))
+            .await.expect("navigate by message");
+        assert_eq!(shown(found), expected, "{added:?}: message");
+        assert_eq!(shown(ask_run(other_run.run_id.clone()).await.expect("navigate the other run")), other_shown, "{added:?}");
+    }
+    assert_ne!(previous.event_ledger_event_id, created.event_ledger_event_id, "the run was extended twice");
+
+    // Another login of the same Principal in the same workspace: its answer is that for a run that never existed.
+    let identity = &harness.fixture.identity;
+    let session = harness.storage.issue_authenticated_session(&identity.account_id, &identity.principal_id,
+        &identity.access_space_id, Some(&identity.channel_binding_hash), std::time::Duration::from_secs(3600))
+        .await.expect("a second login");
+    let foreign_scope = harness.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+        uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
+    register_active_context(&harness.lifecycle, &foreign_scope);
+    let foreign = AuthenticatedModelLaneFixture {
+        storage: harness.storage.clone(),
+        lifecycle: harness.lifecycle.clone(),
+        capabilities: registry(),
+        identity: AuthenticatedModelLaneIdentity {
+            exact: ExactResourceScopeAttribution::try_from_resource_scope(&foreign_scope).expect("complete scope"),
+            scope: foreign_scope,
+            session_id: session.session_id.clone(),
+            session_token: session.token.clone(),
+            ..identity.clone()
+        },
+    };
+    let foreign_navigation = foreign.operation(ResourceKind::Workspace, &foreign.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("the second login may navigate its own records");
+    let foreign_store = foreign.store();
+    let mut answers = Vec::new();
+    for denied in [
+        foreign_navigation.run_with_configured_registry(registry(), foreign_store.navigation_by_run("run-never-stored")).await,
+        foreign_navigation.run_with_configured_registry(registry(), foreign_store.navigation_by_run(&run.run_id)).await,
+        foreign_navigation.run_with_configured_registry(registry(), foreign_store.navigation_by_lane("lane-third")).await,
+        foreign_navigation.run_with_configured_registry(registry(), foreign_store.navigation_by_message(&message.message_id)).await,
+    ] {
+        let denied = denied.expect_err("another login finds nothing");
+        assert!(matches!(denied, ModelLaneError::NotFound(_)), "{denied}");
+        answers.push(denied.to_string());
+    }
+    assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
+
+    // The receipt of the previous extension with another payload hash, then as it was.
+    let inspector = harness.inspector();
+    let ledger = inspector.table_selector("kernel_event_ledger").await.expect("kernel_event_ledger is in the embedded catalog");
+    let hash_field = || ledger.field("payload_hash").expect("ledger field exists");
+    let rows = inspector.project(&ledger, &[hash_field()], RowFilter::IdEquals(previous.event_ledger_event_id.clone()))
+        .await.expect("read the receipt of the previous extension as root");
+    assert_eq!(rows.len(), 1);
+    let hash = rows[0].values["payload_hash"].as_str().expect("payload hash").to_owned();
+    let mutator = harness.storage.test_mutator();
+    for (stored, hidden) in [("0".repeat(64), true), (hash, false)] {
+        let fields = [TestFieldMutation::new(hash_field(), TestMutationValue::string(stored))];
+        mutator.update_row(&ledger, previous.event_ledger_event_id.clone(), &fields).await.expect("write the receipt as root");
+        let answer = ask_run(run.run_id.clone()).await;
+        assert_eq!(answer.is_err(), hidden, "{answer:?}");
+        assert_eq!(shown(ask_run(other_run.run_id.clone()).await.expect("the other run still answers")), other_shown);
+    }
+
+    // The receipt of the last extension leaves the scope.
+    harness.store.test_corrupt_scoped_authority("run", &run.run_id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+        .await.expect("retarget the last extension receipt outside the owner scope");
+    let denied = ask_run(run.run_id.clone()).await.expect_err("a run without its own receipt is not navigated");
+    assert!(!denied.to_string().contains("computation depth"), "{denied}");
+    assert_eq!(shown(ask_run(other_run.run_id.clone()).await.expect("the other run still answers")), other_shown);
+    drop((mutator, inspector, navigation, foreign_navigation));
+    harness.cleanup().await;
+}
+
 /// Two identical second launches at once extend the run once. Then the lane id, run id and model id in the receipt of
 /// that extension are changed as the owner of the database, each with a payload hash that matches again. The run is
 /// then not read.

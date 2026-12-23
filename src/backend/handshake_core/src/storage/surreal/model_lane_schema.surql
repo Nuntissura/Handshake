@@ -4502,7 +4502,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_authority($row: object, $writ
         AND fn::wp012_routing_authority_snapshot($origin.source_update, $row, 'update', 'fs.write')
         AND fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences);
 };
-DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
+DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write: bool, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any, $wp012_run_attachment_identity_only: any) {
     IF $row.source_component != 'model_lane' OR $row.aggregate_type != 'run'
         OR $row.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
         OR $row.event_id != record::id($row.id) OR $row.event_version != 'kernel_event_v1'
@@ -4518,7 +4518,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write:
         OR $payload.actor_principal_id != $row.actor_principal_id OR $payload.authenticated_session_id != $row.authenticated_session_id
         OR $payload.access_space_id != $row.access_space_id OR $payload.workspace_id != $row.workspace_id
         OR $payload.record.run_id != $row.kernel_task_run_id OR $payload.record.event_ledger_stream_id != $row.session_run_id
-        OR !fn::wp012_model_lane_source_access($candidate, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+        OR !(IF !$write AND $wp012_original_purpose = 'navigation_read' AND $wp012_run_attachment_identity_only = true {
+            -- The row and its ledger read have passed the selector. It would call this function again for the same run.
+            fn::wp012_model_lane_original_operation($candidate, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
+        } ELSE { fn::wp012_model_lane_source_access($candidate, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) }) { RETURN false; };
     IF $row.event_type = 'MODEL_LANE_AUTHORITY_RECORDED' {
         RETURN !$write AND $row.payload.event_stream_version = 1
             AND $payload.schema_id IN ['hsk.model_lane_run@1', 'hsk.model_lane_run_extension@1'];
@@ -4554,7 +4557,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_receipt($row: object, $write:
 DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $event = SELECT * FROM ONLY $row.event_ledger_event_id;
     IF $row.record_kind != 'run' OR $event = NONE OR $event.event_type != 'MODEL_LANE_AUTHORITY_REPLACED'
-        OR !fn::wp012_run_attachment_receipt($event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) OR $row.event_id != $event.event_id
+        OR !fn::wp012_run_attachment_receipt($event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true) OR $row.event_id != $event.event_id
         OR $row.event_seq != $event.event_sequence OR $row.transaction_seq != $row.event_seq
         OR $row.event_stream_version != $event.payload.event_stream_version
         OR $row.aggregate_id != $row.run_id OR $event.aggregate_id != $row.aggregate_id
@@ -4565,7 +4568,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
             $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000')) { RETURN false; };
     LET $payload = encoding::json::decode($event.payload.event_payload_json);
     LET $previous = SELECT * FROM ONLY type::record('kernel_event_ledger', $event.causation_id);
-    IF $previous = NONE OR !fn::wp012_run_attachment_receipt($previous, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id)
+    IF $previous = NONE OR !fn::wp012_run_attachment_receipt($previous, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id, true)
         OR $previous.event_id != $event.causation_id OR $previous.aggregate_id != $row.aggregate_id
         OR $previous.kernel_task_run_id != $row.run_id OR $previous.session_run_id != $event.session_run_id
         OR $previous.owner_account_id != $row.owner_account_id OR $previous.actor_principal_id != $row.actor_principal_id
@@ -4579,13 +4582,14 @@ DEFINE FUNCTION OVERWRITE fn::wp012_run_attachment_identity($row: object, $wp012
 };
 DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
     WHEN $event = 'UPDATE' AND ($before.record_kind IN ['run', 'lane'] OR $after.record_kind IN ['run', 'lane']) THEN {
-        LET $mutable = ['record_json', 'search_terms', 'event_id', 'event_ledger_event_id', 'event_seq', 'event_stream_version', 'transaction_seq'];
+        LET $mutable = ['record_json', 'search_terms', 'event_id', 'event_ledger_event_id', 'event_seq', 'event_stream_version', 'transaction_seq', 'navigation_source_input'];
         IF $before.record_kind = 'lane' OR $after.record_kind = 'lane' {
             LET $operation = { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant };
             IF $operation.purpose != 'lane_create' OR $operation.action != 'create' OR $operation.capability != 'fs.write'
                 OR $before.event_stream_version != $expected_event_stream_version
                 OR $after.event_stream_version != $before.event_stream_version + 1
                 OR $after.event_id != $event_id OR $after.record_json != $record_json
+                OR $after.navigation_source_input != fn::wp012_model_lane_navigation_source_input($after, false)
                 OR $after.event_ledger_event_id.causation_id != $before.event_id
                 OR $after.event_ledger_event_id.payload.event_payload_json != $event_payload_json
                 OR $after.search_terms != (IF encoding::json::decode($event_payload_json).schema_id = 'hsk.model_lane@1' {
@@ -4603,6 +4607,7 @@ DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
             OR $before.record_json != $run_attachment.expected_record_json
             OR $before.event_stream_version != $run_attachment.expected_event_stream_version
             OR $after.record_json != $run_attachment.next_record_json OR $after.search_terms != $search_terms
+            OR $after.navigation_source_input != fn::wp012_model_lane_navigation_source_input($after, false)
             OR $after.event_stream_version != $before.event_stream_version + 1
             OR object::from_entries(array::filter(object::entries($before), |$entry| { $entry[0] NOT IN $mutable }))
                 != object::from_entries(array::filter(object::entries($after), |$entry| { $entry[0] NOT IN $mutable }))
