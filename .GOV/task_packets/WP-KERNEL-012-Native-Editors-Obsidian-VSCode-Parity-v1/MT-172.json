@@ -43330,5 +43330,41 @@
     "recorded_at_utc": "2026-12-23T00:40:20.111584+00:00",
     "fault": "The message of e55a94518679d228467d5ccc4170855468442a15 (patch 33) names a wrong route parameter; its code is right.",
     "decision": "The unpublished commits 33, 34a, 34 and 35 are rebuilt with unchanged trees and the corrected message, so their ids change. New ids are recorded after verification."
+  },
+  "host_lead_20261223_commits_rebuilt_and_38": {
+    "recorded_at_utc": "2026-12-23T00:41:32.223159+00:00",
+    "refines": "host_lead_20261223_commit_message_correction",
+    "head": "8ac9a552b2abba24f1b5c4871f42e8e21c3287b7",
+    "tree": "744964f95383ce709cc83e11854a74164df601cd",
+    "new_ids": {
+      "33": "4b4444095384b22217c09d4d7e090796f7029744",
+      "34a": "cbceed1206a6f155f1c57f118c3f3af9ae8de2d6",
+      "34": "aa41d1910bc248ab5880d48642a6b09f946e0b17",
+      "35": "ba032b2802ed19baf29d5c036db44d8e6feef399",
+      "38": "8ac9a552b2abba24f1b5c4871f42e8e21c3287b7"
+    },
+    "old_ids": {
+      "33": "e55a94518679d228467d5ccc4170855468442a15",
+      "34a": "0e3726f771a562dee48524bc1f69be00df115ace",
+      "34": "92bcf820eb2bdddf62e7995c9735914a0d91eef4",
+      "35": "89624a6a55bba91e04034672e8049ba54c8376ea"
+    },
+    "reading_rule": "Earlier records and verdicts that name an old id hold for the tree, which is unchanged; the new id replaces it.",
+    "verified": "trees, authors and messages compared by the host",
+    "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_35b_v2_release": {
+    "recorded_at_utc": "2026-12-23T00:41:32.223159+00:00",
+    "refines": "host_lead_20261223_patch_35b_review",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "8ac9a552b2abba24f1b5c4871f42e8e21c3287b7",
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/35b-v2-manual-workspace-delete-deadline.patch",
+      "sha256": "af86e5fb9c006f2c94770c432ec9da4bf295d2f71a4c7821aeb4b4c3e3d58e39",
+      "tree": "078003c24c44de85fdcb86c995124eeeceba2711"
+    },
+    "limit": "After a statement timeout the engine may still apply the delete later, so a workspace seen right after the 403 is no final proof; a repeated delete rereads first."
   }
 }
