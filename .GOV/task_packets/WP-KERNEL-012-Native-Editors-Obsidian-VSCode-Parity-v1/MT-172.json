@@ -42895,5 +42895,28 @@
     "tree": "7dfc41a0cd41c3902f00f5c19361ba1ceb26a1f0",
     "verified": "head, tree and clean status read by the host",
     "to_do": "The messages of 31 and 32 are inaccurate and are rewritten with unchanged trees before anything is published; the new ids replace this head."
+  },
+  "host_lead_20261223_recovery_scope_fields": {
+    "recorded_at_utc": "2026-12-23T00:22:25.581452+00:00",
+    "refines": "host_lead_20261223_patches_30_v2_31_32_review",
+    "examined_by": "a7712e22ec5e7484e, source reading only",
+    "result": "No product fault found. The five scope fields are enforced in several layers; losing one condition only in the discovery query shows no foreign run.",
+    "fields": {
+      "owner_account_id": "not guarded alone, state not reachable alone",
+      "actor_principal_id": "not guarded alone, state not reachable alone",
+      "access_space_id": "not guarded alone, state not reachable alone",
+      "authenticated_session_id": "reachable, test needed",
+      "workspace_id": "reachable, test needed"
+    },
+    "ordered_patch_34": [
+      "restart_recovery_keeps_runs_of_another_session_and_another_workspace_apart in model_lane_recovery_surreal_tests.rs, HBR-PRIV-002",
+      "a source-text test requiring all five conditions in both SELECTs of RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY"
+    ],
+    "limits_for_the_final_validator": [
+      "no product code calls recover_restartable_runs_at_boot, only tests do",
+      "after signing in again a person cannot recover runs of the earlier session through these functions: follows from the pinning rule, a product limit",
+      "the comment in resource_scope.rs near line 520 on boot recovery across accounts is outdated",
+      "the second-account case of patch 31 is no proof of each single field"
+    ]
   }
 }
