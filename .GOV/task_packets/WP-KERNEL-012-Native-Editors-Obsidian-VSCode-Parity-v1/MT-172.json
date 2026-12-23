@@ -50964,5 +50964,29 @@
     "tree_of_the_whole_stack": "6501c694c8a44cf51945644816c95c0a4156f767",
     "order": "after 118; same head as 106 and 112b",
     "open": "112b, the GenieX part: until then the caller of a hung start still waits"
+  },
+  "host_lead_20261223_reviews_twentieth_round": {
+    "recorded_at_utc": "2026-12-23T05:38:19.960874+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading, nothing compiled or run",
+    "patch_113_v2": "GO, complete with af19d44964f4edc04",
+    "patch_124b": "GO, only together with 124 and 126; af19d44964f4edc04 open. A VM of an older build whose restore folder was deleted is reported as ended although it runs; the repair, reading the folder name from the arguments of the process, goes into 124c",
+    "junction_question": "settled in the code by ad1ca30f2ac10807d in 112a: starts canonicalize before the lock, as at 98efa4d0; only a volume without a drive letter and a parent without READ_CONTROL were lost and are bound again. The reviewers have not confirmed it yet.",
+    "not_run_by_plan": "the test of 112a with a mounted volume needs administrator rights and is ignored; it goes to the final validator by name"
+  },
+  "host_lead_20261223_commit_release_2": {
+    "recorded_at_utc": "2026-12-23T05:38:19.960874+00:00",
+    "by": "af7b957f013b5deab",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "from_head": "273edb8b69100bd26e59a10ad84fe5928e762adc",
+    "from_tree": "699dd49eb855e17e937612c169eb917b84373252",
+    "patches_in_order": [
+      "114",
+      "113-v2",
+      "107",
+      "120"
+    ],
+    "expected_last_tree": "2f4a547c09cbcd840bc83202c6353db281b1f87a",
+    "rule": "as release 1"
   }
 }
