@@ -66239,5 +66239,16 @@
       "new-tests-for-the-plan-12 by abdb3223ddf00424f",
       "manual parts by af7b957f013b5deab"
     ]
+  },
+  "host_lead_20261223_manual_81_complete_draft": {
+    "recorded_at_utc": "2026-12-23T15:23:06.157311+00:00",
+    "draft": "closeout-work/m81/manual-81-complete-draft.patch 6a8e022cda408cdc19215785b81b4f079e56afde2fb2900d28f8f3ae31a08c8a by af7b957f013b5deab, on 62e3039e gives e45fb343bd1a7e1194be2b43eed4dc89a02fb338",
+    "second_reader": "a7712e22ec5e7484e",
+    "ui_4b_c4": "GO of a7712e22ec5e7484e, so every ui patch is accepted",
+    "query_bindings": "the result on 7f8a2f32 stays valid, because behind it only two numbers change in the backend",
+    "corrected_in_the_draft": "the app waits 330 seconds for a launch, not 15, and the launch goes on without its caller",
+    "checked_by_the_host_lead": "record_promotion_decision has no caller outside validator_route.rs, the harness and tests; so only validator_lane can be started and the card Approve is reached by tests only; the sentence of the manual is right",
+    "follows": "OI224-15 in MT-224; not part of the fixed finish line, the same gap stood at 98efa4d0; named to the Operator and to the final validator",
+    "native_check_2": "list b closed with end tree 62e3039e; scripts -c with a seventh command for the test behind the feature mounted-routing-cancel"
   }
 }
