@@ -59383,5 +59383,28 @@
       "230-v2": "f02bab38898fee194e53e3928ea4ef938cec2519"
     },
     "state": "NOT RELEASED"
+  },
+  "host_lead_20261223_query_bindings_script": {
+    "recorded_at_utc": "2026-12-23T09:38:36.184202+00:00",
+    "author": "ac958711ea80ac78b",
+    "file": "r52/engine-probe/query_bindings.py",
+    "sha256": "31551aedc74d2a690fddb0b64d746a6230036d640bac5d44ef893ec12560c459",
+    "self_test": "26 cases, 0 wrong",
+    "run_on": "2e037391, 10188 queries",
+    "protected_names": 0,
+    "variables_without_a_value": 129,
+    "real_faults": 1,
+    "not_shown_correct": "673 queries the script cannot resolve and 873 texts without a recognized query",
+    "use": "standing check on every candidate head before a build, beside fn_arguments.py"
+  },
+  "host_lead_20261223_prompt_feedback_import": {
+    "recorded_at_utc": "2026-12-23T09:38:36.184202+00:00",
+    "found_by": "ac958711ea80ac78b",
+    "checked_by_host_lead": "statement, macro, git history and owner read",
+    "basis": "source reading only, UNVERIFIED by a run",
+    "finding": "POST /atelier/prompt-feedback/import most likely fails with 403 for every signed-in user as soon as one row is sent: the batch statement does not pass on the four authority fields of its event, so the ledger row is refused",
+    "since": "34fb6f34; the file does not exist at 98efa4d0 nor at 34fb6f34~1",
+    "judgement": "the source map gives api/atelier_ckc_prompt_feedback.rs, atelier/prompt_feedback/* and the test file to MT-171, and the contract of MT-171 names them; no patch in MT-172; open condition of the whole WP, owner MT-171",
+    "repair_hint": "four LET lines as in collections.rs 2456 and sheet.rs 733, and a route test with a login"
   }
 }
