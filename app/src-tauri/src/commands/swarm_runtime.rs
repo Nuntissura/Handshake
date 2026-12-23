@@ -57,9 +57,11 @@
 //! `production_with_cloud_vault` to inject a specific vault + lane ids (tests,
 //! or a shared vault handle).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -67,7 +69,7 @@ use handshake_core::distillation::swarm_trace::{
     prepare_distillation_swarm_trace_queue_entry, DistillationSwarmTraceQueueEntry,
     SwarmTraceCandidate, SwarmTraceRouteMetadata, SwarmTraceRouteOutcome,
 };
-use handshake_core::flight_recorder::FlightRecorder;
+use handshake_core::flight_recorder::{FlightRecorder, FlightRecorderEvent};
 use handshake_core::model_runtime::cloud::{
     AllowlistedCliBridgeConfig, CliModelAllowlist, CliSubprocessSpawner, LiveCliSpawner,
     SecretsVault,
@@ -90,10 +92,10 @@ use handshake_core::swarm_orchestration::state_recovery::{
     ModelProviderKind, ParallelSwarmStateRecoveryStore,
 };
 use handshake_core::swarm_orchestration::{
-    BroadcastSwarmSink, ByokCloudProvider, CloudLaneFactoryConfig, DurableSwarmFrBridge,
-    FanoutSwarmSink, FlightRecorderSwarmSink, LiveSession, ModelInstanceId, ModelSessionFactory,
-    ModelSessionState, ProductionModelSessionFactory, RunBudget, SpawnRequest, SwarmConfig,
-    SwarmCoordinator, SwarmError, SwarmEvent, SwarmEventSink, SwarmResult,
+    BroadcastSwarmSink, ByokCloudProvider, CloudLaneFactoryConfig, FanoutSwarmSink,
+    FlightRecorderSwarmSink, LiveSession, ModelInstanceId, ModelSessionFactory, ModelSessionState,
+    ProductionModelSessionFactory, RunBudget, SpawnRequest, SwarmConfig, SwarmCoordinator,
+    SwarmError, SwarmEvent, SwarmEventSink, SwarmResult,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -292,10 +294,8 @@ pub struct SwarmRuntimeState {
     /// this (alongside the FR sink); the Tauri board forwarder subscribes here and
     /// re-emits typed deltas to the React board, replacing the 1500ms poll.
     board_events: Arc<BroadcastSwarmSink>,
-    /// rank-3: the durable FR bridge drain task (when a recorder is wired). Held
-    /// so it lives for the app's lifetime; dropping it stops persisting swarm
-    /// events. `None` when no recorder was supplied (the eprintln fallback).
-    _fr_drain_task: Option<tokio::task::JoinHandle<()>>,
+    /// Swarm events that the Flight Recorder does not have, for the resource snapshot.
+    unrecorded_events: Arc<UnrecordedSwarmEvents>,
     /// Integrated Terminal capture seam (spec §10.1). When wired (by lib.rs from
     /// the managed `TerminalRuntimeState`), a swarm spawn ALSO opens a read-only
     /// AiJob capture session bound to the swarm_id swimlane, so the operator can
@@ -370,20 +370,254 @@ fn load_official_cli_lane(
     Some((spawner, config))
 }
 
-/// Writes one swarm event to stderr, or says why it was not written. A window app without a
-/// console has no stderr on Windows, and the standard library reports success for a write there.
-fn write_swarm_event_to_stderr(payload: &serde_json::Value) -> Result<(), String> {
-    use std::io::Write;
+/// Bounded like the queue of the core bridge.
+const SWARM_EVENT_QUEUE_CAPACITY: usize = 1024;
+/// How long the end of a session waits for the recorder in total, as in the core bridge.
+const SWARM_EVENT_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often an end event is offered to the recorder within that time, and the pause in between.
+const SWARM_END_EVENT_ATTEMPTS: u32 = 3;
+const SWARM_END_EVENT_PAUSE: Duration = Duration::from_millis(100);
+/// This many refusals are logged one by one, later ones at most once in the interval.
+const SWARM_REFUSALS_LOGGED: u64 = 20;
+const SWARM_REFUSAL_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
-    let line = serde_json::to_string(payload)
-        .map_err(|error| format!("swarm event is not serializable: {error}"))?;
-    let mut stderr = std::io::stderr().lock();
-    #[cfg(windows)]
-    if std::os::windows::io::AsRawHandle::as_raw_handle(&stderr).is_null() {
-        return Err("swarm event not written: this process has no stderr".to_string());
+/// Counts the swarm events that the Flight Recorder does not have, with the latest reason.
+#[derive(Default)]
+struct UnrecordedSwarmEvents {
+    state: Mutex<UnrecordedState>,
+}
+
+#[derive(Default)]
+struct UnrecordedState {
+    count: u64,
+    reason: Option<String>,
+    /// Counted events that the writer still holds. It may store them after all.
+    given_up: HashSet<Uuid>,
+    refusals: u64,
+    refusals_logged: u64,
+    logged_at: Option<Instant>,
+}
+
+impl UnrecordedState {
+    fn add(&mut self, reason: &str) {
+        self.count += 1;
+        self.reason = Some(reason.to_string());
     }
-    writeln!(stderr, "{FR_EVT_SWARM_LIFECYCLE}: {line}")
-        .map_err(|error| format!("swarm event not written to stderr: {error}"))
+
+    /// One line with the kind of the event and the reason, never its content.
+    fn log_refusal(&mut self, kind: &str, reason: &str) {
+        use std::io::Write;
+        self.refusals += 1;
+        let due = self.refusals <= SWARM_REFUSALS_LOGGED
+            || self
+                .logged_at
+                .is_none_or(|at| at.elapsed() >= SWARM_REFUSAL_LOG_INTERVAL);
+        if !due {
+            return;
+        }
+        self.logged_at = Some(Instant::now());
+        self.refusals_logged += 1;
+        let _ = writeln!(
+            std::io::stderr(),
+            "{FR_EVT_SWARM_LIFECYCLE}: {kind} refused (refusal {} of this run): {reason}",
+            self.refusals
+        );
+    }
+}
+
+impl UnrecordedSwarmEvents {
+    fn lock(&self) -> std::sync::MutexGuard<'_, UnrecordedState> {
+        self.state.lock().expect("unrecorded events poisoned")
+    }
+
+    /// The sender stops waiting. The event counts from now on, unless the writer is done with it.
+    fn give_up(&self, event_id: Uuid, kind: &str, settled: &Receiver<()>) {
+        let mut state = self.lock();
+        if settled.try_recv() != Err(TryRecvError::Empty) {
+            return;
+        }
+        let reason = "no answer of the Flight Recorder in time";
+        state.given_up.insert(event_id);
+        state.add(reason);
+        state.log_refusal(kind, reason);
+    }
+
+    fn snapshot(&self) -> (u64, Option<String>) {
+        let state = self.lock();
+        (state.count, state.reason.clone())
+    }
+}
+
+/// The account of one event between the sender and the writer. Dropping it settles the event
+/// exactly once, also when the queue was full or the writer ended with the event in its queue.
+struct SwarmEventTicket {
+    event_id: Uuid,
+    kind: String,
+    result: Result<(), String>,
+    unrecorded: Arc<UnrecordedSwarmEvents>,
+    /// Set for an end event, which is repeated until the deadline while its sender waits.
+    waiting: Option<(SyncSender<()>, Instant)>,
+}
+
+impl SwarmEventTicket {
+    fn new(event: &FlightRecorderEvent, unrecorded: Arc<UnrecordedSwarmEvents>) -> Self {
+        Self {
+            event_id: event.event_id,
+            kind: event.payload["fr_event_id"]
+                .as_str()
+                .unwrap_or("swarm event")
+                .to_string(),
+            result: Err("the event writer has ended".to_string()),
+            unrecorded,
+            waiting: None,
+        }
+    }
+}
+
+impl Drop for SwarmEventTicket {
+    fn drop(&mut self) {
+        let mut state = self.unrecorded.lock();
+        let counted = state.given_up.remove(&self.event_id);
+        match &self.result {
+            Ok(()) if counted => {
+                state.count -= 1;
+                if state.count == 0 {
+                    state.reason = None;
+                }
+            }
+            Ok(()) => {}
+            Err(reason) => {
+                if !counted {
+                    state.add(reason);
+                }
+                state.log_refusal(&self.kind, reason);
+            }
+        }
+        // Still under the lock, so that `give_up` sees either this answer or an open event.
+        if let Some((settled, _)) = &self.waiting {
+            let _ = settled.try_send(());
+        }
+    }
+}
+
+type QueuedSwarmEvent = (FlightRecorderEvent, SwarmEventTicket);
+
+/// Starts the thread that hands swarm events to `recorder` in their order. It has a runtime of its
+/// own, so a sender may wait for it on any thread: in a current-thread runtime, in a LocalSet and
+/// outside of a runtime. It ends when every sender is gone and the queue is empty. If it cannot
+/// start or panics, the queue is dropped and every event in it is counted.
+fn spawn_swarm_event_writer(recorder: Arc<dyn FlightRecorder>) -> SyncSender<QueuedSwarmEvent> {
+    let (queue, events) = sync_channel::<QueuedSwarmEvent>(SWARM_EVENT_QUEUE_CAPACITY);
+    let started = std::thread::Builder::new()
+        .name("swarm-event-writer".to_string())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            for (event, mut ticket) in events {
+                let mut attempt = 1;
+                loop {
+                    ticket.result = runtime
+                        .block_on(recorder.record_event(event.clone()))
+                        .map_err(|error| format!("the Flight Recorder refused it: {error}"));
+                    let again = attempt < SWARM_END_EVENT_ATTEMPTS
+                        && ticket.waiting.as_ref().is_some_and(|(_, deadline)| {
+                            Instant::now() + SWARM_END_EVENT_PAUSE < *deadline
+                        });
+                    match &ticket.result {
+                        Err(reason) if again => {
+                            ticket.unrecorded.lock().log_refusal(&ticket.kind, reason);
+                        }
+                        _ => break,
+                    }
+                    std::thread::sleep(SWARM_END_EVENT_PAUSE);
+                    attempt += 1;
+                }
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("{FR_EVT_SWARM_LIFECYCLE}: event writer not started: {error}");
+    }
+    queue
+}
+
+/// Queues an event, or settles it at once as not recorded.
+fn queue_swarm_event(
+    queue: &SyncSender<QueuedSwarmEvent>,
+    event: FlightRecorderEvent,
+    ticket: SwarmEventTicket,
+) {
+    if let Err(TrySendError::Full((_, mut ticket))) = queue.try_send((event, ticket)) {
+        ticket.result = Err("the event queue is full".to_string());
+    }
+}
+
+/// Splits the events by their identity. An event that keeps its id ends a session or a generation.
+/// It can be repeated without a second row, so its sender waits for the recorder. Any other event
+/// is only queued.
+struct RecorderSwarmSink {
+    queued: Box<dyn SwarmEventSink>,
+    answered: Box<dyn SwarmEventSink>,
+}
+
+impl SwarmEventSink for RecorderSwarmSink {
+    fn emit(&self, event: SwarmEvent) -> Result<(), String> {
+        if event.stable_event_id().is_some() {
+            self.answered.emit(event)
+        } else {
+            self.queued.emit(event)
+        }
+    }
+}
+
+/// The Flight Recorder side of the swarm events. It accepts every event: a refusal would cancel a
+/// running start, and an ended session would keep its slot for as long as the recorder is broken.
+/// An event that the recorder does not have is counted in `unrecorded` instead, which the resource
+/// snapshot shows. Without a recorder that holds for every event. Stderr then gets a copy, but
+/// nothing relies on it: a window app may have none, and the standard library hides that.
+fn swarm_recorder_sink(
+    trace_id: Uuid,
+    recorder: Option<Arc<dyn FlightRecorder>>,
+    unrecorded: Arc<UnrecordedSwarmEvents>,
+) -> Arc<dyn SwarmEventSink> {
+    let Some(recorder) = recorder else {
+        return Arc::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "{FR_EVT_SWARM_LIFECYCLE}: {}",
+                event.payload
+            );
+            unrecorded
+                .lock()
+                .add("the app has no swarm Flight Recorder");
+            Ok(())
+        }));
+    };
+    let queue = spawn_swarm_event_writer(recorder);
+    let answered_queue = queue.clone();
+    let answered_unrecorded = Arc::clone(&unrecorded);
+    Arc::new(RecorderSwarmSink {
+        queued: Box::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            let ticket = SwarmEventTicket::new(&event, Arc::clone(&unrecorded));
+            queue_swarm_event(&queue, event, ticket);
+            Ok(())
+        })),
+        answered: Box::new(FlightRecorderSwarmSink::new(trace_id, move |event| {
+            let mut ticket = SwarmEventTicket::new(&event, Arc::clone(&answered_unrecorded));
+            let (event_id, kind) = (ticket.event_id, ticket.kind.clone());
+            let (settled, answer) = sync_channel(1);
+            ticket.waiting = Some((settled, Instant::now() + SWARM_EVENT_ANSWER_TIMEOUT));
+            queue_swarm_event(&answered_queue, event, ticket);
+            if answer.recv_timeout(SWARM_EVENT_ANSWER_TIMEOUT).is_err() {
+                answered_unrecorded.give_up(event_id, &kind, &answer);
+            }
+            Ok(())
+        })),
+    })
 }
 
 fn committed_memory_ceiling_from_env() -> Option<u64> {
@@ -495,7 +729,7 @@ impl SwarmRuntimeState {
 
     /// rank-3: production swarm runtime that PERSISTS every SwarmEvent into
     /// `recorder` (the deployed app passes the app-data-root DuckDB Flight
-    /// Recorder) via the DurableSwarmFrBridge, so swarm/VM lifecycle events are
+    /// Recorder) via `swarm_recorder_sink`, so swarm/VM lifecycle events are
     /// durable + replayable for the board drill-down + audit -- not just stderr.
     /// Mirrors `production()`'s cloud-lane wiring.
     pub fn production_with_fr_recorder(
@@ -615,27 +849,10 @@ impl SwarmRuntimeState {
         });
 
         let trace_id = Uuid::now_v7();
-        // rank-3: when a recorder is supplied, persist every SwarmEvent durably
-        // via the bridge (sync sink emit -> bounded channel -> async record_event);
-        // otherwise fall back to structured stderr. Hold the bridge drain task.
-        let (fr_sink, fr_drain): (Arc<dyn SwarmEventSink>, Option<tokio::task::JoinHandle<()>>) =
-            match recorder {
-                Some(rec) => {
-                    let (bridge, drain) = DurableSwarmFrBridge::spawn(rec, 1024);
-                    let sink: Arc<dyn SwarmEventSink> =
-                        Arc::new(FlightRecorderSwarmSink::new(trace_id, move |fr_event| {
-                            bridge.emit(fr_event)
-                        }));
-                    (sink, Some(drain))
-                }
-                None => {
-                    let sink: Arc<dyn SwarmEventSink> =
-                        Arc::new(FlightRecorderSwarmSink::new(trace_id, |event| {
-                            write_swarm_event_to_stderr(&event.payload)
-                        }));
-                    (sink, None)
-                }
-            };
+        // rank-3: when a recorder is supplied, persist every SwarmEvent durably;
+        // otherwise fall back to structured stderr and count the events.
+        let unrecorded_events = Arc::new(UnrecordedSwarmEvents::default());
+        let fr_sink = swarm_recorder_sink(trace_id, recorder, Arc::clone(&unrecorded_events));
         // rank-4: fan out to BOTH the FR sink and the live board broadcast, so one
         // coordinator drives durable capture + the live operator board.
         let board_events = Arc::new(BroadcastSwarmSink::new(1024));
@@ -660,7 +877,7 @@ impl SwarmRuntimeState {
             concurrency_cap: concurrency,
             _writer_task: writer_task,
             board_events,
-            _fr_drain_task: fr_drain,
+            unrecorded_events,
             terminal_capture: None,
             capture_sinks: Arc::new(Mutex::new(HashMap::new())),
             spawn_template_store,
@@ -1738,6 +1955,11 @@ pub struct SwarmResourceSnapshotIpc {
     /// Optional committed-memory ceiling, in bytes, for operator display.
     pub committed_memory_bytes_cap: Option<u64>,
     pub budget_exhausted: bool,
+    /// Swarm events of this app run that the Flight Recorder does not have. Zero is the healthy
+    /// state. A recorder that did not open counts every event.
+    pub swarm_events_not_recorded: u64,
+    /// Why the latest of them is missing.
+    pub swarm_events_not_recorded_reason: Option<String>,
 }
 
 /// Result of a chat generate: the full produced text + the token count. Honest
@@ -2316,6 +2538,8 @@ pub async fn kernel_swarm_resource_snapshot(
     let remaining = coordinator.remaining();
     let cap = state.concurrency_cap();
     let available = remaining.concurrency_permits_available;
+    let (swarm_events_not_recorded, swarm_events_not_recorded_reason) =
+        state.unrecorded_events.snapshot();
     Ok(SwarmResourceSnapshotIpc {
         concurrency_cap: cap,
         concurrency_in_use: cap.saturating_sub(available),
@@ -2327,6 +2551,8 @@ pub async fn kernel_swarm_resource_snapshot(
         committed_memory_bytes_remaining: remaining.committed_memory_bytes_remaining,
         committed_memory_bytes_cap: state.committed_memory_ceiling_bytes(),
         budget_exhausted: remaining.exhausted,
+        swarm_events_not_recorded,
+        swarm_events_not_recorded_reason,
     })
 }
 
@@ -3476,9 +3702,232 @@ mod tests {
     use super::*;
     use handshake_core::capabilities::CapabilityRegistry;
     use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::flight_recorder::{EventFilter, RecorderError};
     use handshake_core::swarm_orchestration::state_recovery::AttributionMode;
     use handshake_core::terminal::TerminalRuntime;
     use std::collections::VecDeque;
+
+    enum RecorderFault {
+        Refuse,
+        /// The row is stored, but the answer is an error.
+        StoreAndRefuse,
+        Panic,
+    }
+
+    /// The real recorder behind a fault in its first `faults` calls.
+    struct FaultyRecorder {
+        inner: DuckDbFlightRecorder,
+        fault: RecorderFault,
+        faults: usize,
+        calls: Mutex<usize>,
+    }
+
+    impl FaultyRecorder {
+        fn new(fault: RecorderFault, faults: usize) -> Arc<Self> {
+            Arc::new(Self {
+                inner: DuckDbFlightRecorder::new_in_memory(7).expect("test recorder"),
+                fault,
+                faults,
+                calls: Mutex::new(0),
+            })
+        }
+
+        fn calls(&self) -> usize {
+            *self.calls.lock().expect("recorder lock")
+        }
+
+        async fn stored(&self) -> Vec<Uuid> {
+            let events = self.inner.list_events(EventFilter::default()).await;
+            let events = events.expect("stored events");
+            events.into_iter().map(|event| event.event_id).collect()
+        }
+    }
+
+    #[async_trait]
+    impl FlightRecorder for FaultyRecorder {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            tokio::task::yield_now().await;
+            let call = {
+                let mut calls = self.calls.lock().expect("recorder lock");
+                *calls += 1;
+                *calls
+            };
+            if call > self.faults {
+                return self.inner.record_event(event).await;
+            }
+            match self.fault {
+                RecorderFault::Refuse => {}
+                RecorderFault::StoreAndRefuse => self.inner.record_event(event).await?,
+                RecorderFault::Panic => panic!("test recorder panics"),
+            }
+            Err(RecorderError::SinkError("disk full".to_string()))
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            self.inner.enforce_retention().await
+        }
+
+        async fn list_events(
+            &self,
+            filter: EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            self.inner.list_events(filter).await
+        }
+    }
+
+    fn test_swarm_sink(
+        recorder: Arc<FaultyRecorder>,
+    ) -> (Arc<dyn SwarmEventSink>, Arc<UnrecordedSwarmEvents>) {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let sink = swarm_recorder_sink(Uuid::now_v7(), Some(recorder), unrecorded.clone());
+        (sink, unrecorded)
+    }
+
+    fn swarm_ready_event() -> SwarmEvent {
+        SwarmEvent::SessionReady {
+            instance_id: ModelInstanceId::new(ModelId::new_v7(), 0),
+        }
+    }
+
+    fn swarm_end_event(event_id: Uuid) -> SwarmEvent {
+        SwarmEvent::SessionCancelled {
+            instance_id: ModelInstanceId::new(ModelId::new_v7(), 0),
+            reason: "test".to_string(),
+            event_id: Some(event_id),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_end_event_that_is_refused_once_is_stored_exactly_once_and_not_counted() {
+        for fault in [RecorderFault::Refuse, RecorderFault::StoreAndRefuse] {
+            let recorder = FaultyRecorder::new(fault, 1);
+            let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+            let event_id = Uuid::now_v7();
+
+            assert_eq!(sink.emit(swarm_end_event(event_id)), Ok(()));
+            assert_eq!(recorder.calls(), 2);
+            assert_eq!(recorder.stored().await, [event_id]);
+            assert_eq!(unrecorded.snapshot(), (0, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recorder_that_always_refuses_lets_the_session_end_and_counts_the_event_once() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, usize::MAX);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        assert_eq!(recorder.calls(), SWARM_END_EVENT_ATTEMPTS as usize);
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 1);
+        assert!(reason.is_some_and(|reason| reason.contains("disk full")));
+    }
+
+    #[tokio::test]
+    async fn a_refused_start_event_does_not_stop_the_start_and_is_counted() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 1);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+        let end = Uuid::now_v7();
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        // The answer to the end event proves that the event before it was handled.
+        assert_eq!(sink.emit(swarm_end_event(end)), Ok(()));
+        assert_eq!(recorder.stored().await, [end]);
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 1);
+        assert!(reason.is_some_and(|reason| reason.contains("disk full")));
+    }
+
+    #[tokio::test]
+    async fn events_are_counted_when_the_writer_dies_with_them_in_its_queue() {
+        let recorder = FaultyRecorder::new(RecorderFault::Panic, 1);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        // Its answer comes only after the queue is settled, or from the dead queue.
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        for _ in 0..500 {
+            if unrecorded.snapshot().0 == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(unrecorded.snapshot().0, 3);
+        assert_eq!(recorder.calls(), 1);
+    }
+
+    #[test]
+    fn an_event_that_is_stored_after_its_sender_gave_up_is_not_counted_any_more() {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let ticket = |settled| SwarmEventTicket {
+            event_id: Uuid::now_v7(),
+            kind: "test".to_string(),
+            result: Err("disk full".to_string()),
+            unrecorded: unrecorded.clone(),
+            waiting: Some((settled, Instant::now())),
+        };
+
+        let (settled, answer) = sync_channel(1);
+        let mut late = ticket(settled);
+        unrecorded.give_up(late.event_id, "test", &answer);
+        assert_eq!(unrecorded.snapshot().0, 1);
+        late.result = Ok(());
+        drop(late);
+        assert_eq!(unrecorded.snapshot(), (0, None));
+
+        // Refused in the end: still one event.
+        let (settled, answer) = sync_channel(1);
+        let refused = ticket(settled);
+        unrecorded.give_up(refused.event_id, "test", &answer);
+        drop(refused);
+        assert_eq!(unrecorded.snapshot().0, 1);
+
+        // Stored just before the sender gave up.
+        let (settled, answer) = sync_channel(1);
+        let mut stored = ticket(settled);
+        let event_id = stored.event_id;
+        stored.result = Ok(());
+        drop(stored);
+        unrecorded.give_up(event_id, "test", &answer);
+        assert_eq!(unrecorded.snapshot().0, 1);
+    }
+
+    #[test]
+    fn a_broken_recorder_does_not_flood_the_log() {
+        let mut state = UnrecordedState::default();
+        for _ in 0..1000 {
+            state.log_refusal("test", "disk full");
+        }
+        assert_eq!(state.refusals, 1000);
+        assert_eq!(state.refusals_logged, SWARM_REFUSALS_LOGGED);
+    }
+
+    #[tokio::test]
+    async fn without_a_recorder_no_event_is_refused_and_every_event_is_counted() {
+        let unrecorded = Arc::new(UnrecordedSwarmEvents::default());
+        let sink = swarm_recorder_sink(Uuid::now_v7(), None, unrecorded.clone());
+
+        assert_eq!(sink.emit(swarm_ready_event()), Ok(()));
+        assert_eq!(sink.emit(swarm_end_event(Uuid::now_v7())), Ok(()));
+        let (count, reason) = unrecorded.snapshot();
+        assert_eq!(count, 2);
+        assert!(reason.is_some());
+    }
+
+    /// `block_in_place` would panic here, although the runtime has several threads.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_end_event_can_wait_for_its_answer_inside_a_local_set() {
+        let recorder = FaultyRecorder::new(RecorderFault::Refuse, 0);
+        let (sink, unrecorded) = test_swarm_sink(recorder.clone());
+        let event_id = Uuid::now_v7();
+        let answer = tokio::task::LocalSet::new()
+            .run_until(async move { sink.emit(swarm_end_event(event_id)) })
+            .await;
+        assert_eq!(answer, Ok(()));
+        assert_eq!(recorder.stored().await, [event_id]);
+        assert_eq!(unrecorded.snapshot(), (0, None));
+    }
 
     #[derive(Default)]
     struct RecordingCloudAssistanceRecorder {
