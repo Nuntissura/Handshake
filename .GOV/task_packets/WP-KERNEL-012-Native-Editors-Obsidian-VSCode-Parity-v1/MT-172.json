@@ -48364,5 +48364,66 @@
     "tree": "c30b7458329adb2a5a9d50fc64d987bfd065db13",
     "verified_by": "host lead: head, tree, parent, clean clone; not pushed",
     "proof": "source reading and engine probe, not compiled or run in the product"
+  },
+  "host_lead_20261223_commit_release_82": {
+    "recorded_at_utc": "2026-12-23T04:11:19.812236+00:00",
+    "refines": "host_lead_20261223_patch_82_draft_received",
+    "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/82-profile-launch-links.patch",
+    "sha256": "a60631502255ca7e589e00194dd0be73f0270e789ccb8cd8c5a7f0628a3d77d1",
+    "head_before": "001e295309cc0fac36cec3ec1c44f0447821ce5d",
+    "tree_after": "eebe606330edd2fb7bda7fe9887105d53c6f1b15",
+    "same_as_draft": "every changed line equals draft 1 (4fc6e36e), compared by the host lead",
+    "reviews": "GO by af19d449 (rights) and a7712e22 (the whole way), both on condition of probe 9, which is met",
+    "by": "af7b957f013b5deab in r52/c2, one local commit, no push",
+    "tests": "82b, own patch and review; 82 is not closed without them",
+    "proof": "source reading and engine probe; the model session part rests on reading only",
+    "not_checked": "whether the parent session that the GUI sends always exists in model_sessions"
+  },
+  "host_lead_20261223_patch_86_scope": {
+    "recorded_at_utc": "2026-12-23T04:11:19.812236+00:00",
+    "refines": "host_lead_20261223_ended_profile_checkpoint",
+    "found_by": "a7712e22ec5e7484e, source reading",
+    "added": [
+      "recover_restartable_runs_at_boot stops at the first error. One profile run that has ended, or that never became attached, therefore stops the recovery of every other run in the scope. Recovery must pass over such a run with a stated reason and recover the others, without hiding real damage such as a false hash or a foreign row.",
+      "fn::wp012_engine_profile_session compares the present lane event with the event of the launch. If another caller ends the lane first, for instance a cancel, the model session stays ACTIVE for good. A session of a lane that has ended may still be closed, and only closed; nothing else of the rule becomes wider."
+    ],
+    "decision": "both BLOCKING for the same reason as 86: the rules come from MT-172 commits. The earlier note that treated the second one as a limit is replaced.",
+    "tests": [
+      "one profile run that never became attached next to a normal recoverable run",
+      "a lane ended by another caller, then the model session is closed; creating or activating a session on an ended lane stays refused"
+    ]
+  },
+  "host_lead_20261223_boot_recovery_caller": {
+    "recorded_at_utc": "2026-12-23T04:11:19.812236+00:00",
+    "found_by": "host lead, git",
+    "finding": "At 98efa4d0 the backend itself called recover_restartable_runs_at_boot at start (main.rs 118 and 541, with a time limit, before any consumer was served). This branch has no such caller; 98efa4d0 is not an ancestor, the merge base is 97a22310, and git finds no commit on any ref that removed or added the call by name.",
+    "correction": "host_lead_20261223_recovery_scope_fields names the missing caller as a limit but does not say that 98efa4d0 had one.",
+    "decision": "OPEN. a6b0cac3c7533c6be judges with evidence whether this is a behaviour that MT-172 had to preserve, together with the cleanup function that was called from the desktop app; the host lead decides after that."
+  },
+  "host_lead_20261223_diagnosis_coverage": {
+    "recorded_at_utc": "2026-12-23T04:11:19.812236+00:00",
+    "compared_by": "a7712e22ec5e7484e",
+    "added": [
+      "a_plain_text_cloud_plan_is_the_input_of_the_local_stage_that_completes_the_execution",
+      "a_plain_text_cloud_review_stores_its_verdict_and_completes_the_execution",
+      "surreal_store_proves_atomicity_idempotency_exact_scope_and_writer_drain",
+      "model_lane_navigation_routes_return_every_settled_observation",
+      "one test of 82b if it is built there",
+      "the local_first escalation test of 61c part 2 if it is built there"
+    ],
+    "order": [
+      "second-launch before nav-extended and nav-second-login",
+      "the two routing-coloured cases need routing-gate",
+      "no needs on cloud-end cases"
+    ],
+    "reached_by_no_case": [
+      "routing_diagnostics_read with success",
+      "second consent denial and a cloud checkpoint after a denial",
+      "workflow model swap and rebind",
+      "FEMS proposal, pack and stage",
+      "Palmistry",
+      "validator lane"
+    ],
+    "note": "these stay for the full stages or are recorded open conditions"
   }
 }
