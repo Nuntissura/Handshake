@@ -44780,5 +44780,53 @@
       "If reclaim ends a session the coordinator still holds, the later cleanup reports a missing authoritative START; it cancels and tears down first"
     ],
     "state": "Behaviour review by a6b0cac3c7533c6be still open; not released."
+  },
+  "host_lead_20261223_patch_43b_v3_committed": {
+    "recorded_at_utc": "2026-12-23T01:48:15.865372+00:00",
+    "by": "af7b957f013b5deab",
+    "head": "b3f2433be98b4a58979c23f17bf8ff744cdccc5a",
+    "tree": "a096c29ea4bc76d894da0ba38e260698212af0b7",
+    "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_draft_8_received": {
+    "recorded_at_utc": "2026-12-23T01:48:15.865372+00:00",
+    "author": "a668e1b86ce6575e9",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-8",
+    "hash_list_sha256": "2c1a1d2120111590ff42cc19bcb6fb69d4739cd9aa2b82298057705f05fdf6e1",
+    "author_states": "305 steps, 1636 tests, 26 targets, offline script tests passed; full simulation not run because of the hold",
+    "review": "Scripts by af19d44964f4edc04 now; the whole plan as draft 9 with 50, 51, 52 and 44.",
+    "hours_estimated": {
+      "running": [
+        11,
+        22,
+        39
+      ],
+      "with_waiting": [
+        11,
+        27,
+        69
+      ]
+    },
+    "cli_login_quiet": "Watches the real desktop; needs its own release and the Operator away from the PC for its run."
+  },
+  "host_lead_20261223_patches_51_52_received": {
+    "recorded_at_utc": "2026-12-23T01:48:15.865372+00:00",
+    "author": "a668e1b86ce6575e9",
+    "files": {
+      "51": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/51-mount-remaining-tests.patch",
+        "sha256": "ef1bcdd3b4e0d775a85666e343aca2c64700b431de79e7a021517a4016a3dc4e",
+        "tree_after_50b": "9415a4343b823004ae9dba4d44f5ccb0954c59a4"
+      },
+      "52": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/52-mount-three-files-for-space.patch",
+        "sha256": "b5c7c5feb54afefb1d84e58d654df6c5de75f06d17dca5eff48f4fa42e004aa8",
+        "tree": "cbf05faa3cbbbf0c607f3fd59087aee0b5f6e71c"
+      }
+    },
+    "scope": "Tests only, three files, all in both path lists.",
+    "decision": "Both accepted by the host in principle; 52 keeps the high space estimate at 217.1 GB instead of 218.8 against the limit of 218.5.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
   }
 }
