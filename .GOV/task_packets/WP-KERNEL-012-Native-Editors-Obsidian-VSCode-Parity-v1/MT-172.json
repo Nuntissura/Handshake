@@ -51120,5 +51120,23 @@
     "found_by": "abdb3223ddf00424f, compared by the host lead",
     "status": "open condition with design 101, owner of the file MT-173",
     "what": "the watcher is stored with the adapter id palmistry_watcher, but storage/surreal/palmistry.rs asks for palmistry-watcher when it checks a running watcher, so a normally started watcher is not recognised again. Both spellings stand at 98efa4d0 too, so it is no loss."
+  },
+  "host_lead_20261223_patch_124_split_and_115b_moved": {
+    "recorded_at_utc": "2026-12-23T05:45:12.054632+00:00",
+    "author": "ac958711ea80ac78b",
+    "124c": "gVisor kill and the deleted restore folder",
+    "124d": "Cloud Hypervisor with one VM for each exec",
+    "fact": "by reading, nothing waits for a running generation before the STOP; unload and cancel in model_runtime/sandbox_runtime.rs ignore the error of kill, the teardown calls kill again and returns its error, and is aborted after 5 seconds, which is an error too. So kill must prove the end and be safe to abort and to repeat.",
+    "limit": "comments in model_runtime/sandbox_runtime.rs that say a dropped child ends the VM stay wrong; the file is in neither path list",
+    "115b": {
+      "sha256": "66328561b4dac2952af7ec559e79f997c211e98bc9b5a6c41411e90e4238c57e",
+      "written_by": "ac958711ea80ac78b",
+      "finished_by": "abdb3223ddf00424f",
+      "state": "written, not reviewed"
+    }
+  },
+  "host_lead_20261223_review_of_118_v2": {
+    "recorded_at_utc": "2026-12-23T05:45:12.054632+00:00",
+    "verdict": "GO a2539380c15b9591e by reading; only the difference to 118-v3 is left for it"
   }
 }
