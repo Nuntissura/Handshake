@@ -6,7 +6,7 @@
   "wp_id": "WP-KERNEL-020-Touchstone-Local-Checks-And-Evals-v1",
   "base_wp_id": "WP-KERNEL-020-Touchstone-Local-Checks-And-Evals",
   "created_at_utc": "2026-12-23T16:24:09Z",
-  "updated_at_utc": "2026-12-23T16:24:09Z",
+  "updated_at_utc": "2026-12-23T16:33:19Z",
   "lifecycle": {
     "status": "STUB (NOT READY FOR DEV)",
     "activation_required": true,
@@ -16,7 +16,7 @@
   "name": {
     "working_name": "Touchstone",
     "meaning": "a touchstone is the stone that shows whether gold is real",
-    "state": "proposed by an agent on the Operator's request, not confirmed; one web search found no developer tool of that name in this field, no trademark check made",
+    "state": "chosen by the Operator, 2026-12-23: \"i like touchstone.\"; one web search found no developer tool of that name in this field, no trademark check made",
     "alternative": "Proofmark"
   },
   "operator_request_verbatim": [
@@ -24,7 +24,8 @@
     "the goal of this asset is to create evals and test suites and pre compile tests suites that are adaptable. so we stop writing tests suites ad hoc. this will later be implemented in Handshake desktop app first so it can help build itself and prevents moving goalposts in tests and proofs. you know what the contract is because its the workpackets, microtasks and picotasks.",
     "this work per projects, per wp, per mt per pt.",
     "i have been playing with this idea for a long time, a build in eval suite creator, with code linting and something like coderabit but local.",
-    "ok lets not work on this. can you place this somewhere in memory so we can revisit this for handshake desktop at some later point in its dev"
+    "ok lets not work on this. can you place this somewhere in memory so we can revisit this for handshake desktop at some later point in its dev",
+    "i dont care about proofs nobody does. only you, i only care about a working app, good ui, snappy app, deep interconnectivity of features etc. and the requirements will change from project to projects, currently i would use it for handshake, but it should be usable for everything software dev related."
   ],
   "draft_scope": {
     "summary": "Local, built into Handshake Desktop: tests, evals, linting and code review by a local model, driven by the contracts of a project, WP, MT or PT.",
@@ -41,7 +42,17 @@
     "open_questions": [
       "own Vulkan front end or a panel in the native app, which already draws with Vulkan",
       "what counts as an eval here"
-    ]
+    ],
+    "goal": "Touchstone answers one question for the Operator: is the app good? It works, the UI is clear, it is fast, and its features work together. Proofs are a means inside the tool, never its result.",
+    "what_it_judges": [
+      "the app works, by using it like a person does",
+      "the UI is clear, by real pictures of the running app",
+      "the app is snappy, by measured start, click and search times",
+      "features work together, by walks across several features",
+      "the code, by linting and local review before it goes in"
+    ],
+    "adaptable": "each project sets its own requirements; Handshake is the first user; it must fit any software project, so nothing in the core is tied to Handshake",
+    "report": "plain words and pictures for the Operator, no lists of proofs"
   },
   "reuse_first": [
     "cargo-nextest as the test runner",
