@@ -65211,5 +65211,21 @@
     "native_check_list": "open again for this one patch, 56 lines, end tree 9b2826e5409144e190f354cda39575004b75f508",
     "codes_of_part_c": "compared with the app by its author, by reading; d2 still open",
     "review_open": "a7712e22ec5e7484e, difference only"
+  },
+  "host_lead_20261223_probe_25b_prepared": {
+    "recorded_at_utc": "2026-12-23T14:24:21.064984+00:00",
+    "folder": "r52/engine-probe/proposed-25b-groups",
+    "files": {
+      "gen25.py": "79f7b3331cd32db6106afceb35dc32d7b023b81b39e2f05683fd5dcb9bd16717",
+      "parts-25.rs": "fd45553bd45d0baac9ef7cec633f38770b2273c012bb13729bd8d0eb147d1c88",
+      "top-25.rs": "f5340d858a1d46715fb561b6b014b85cd35829249114310de7de0c0c30f605a2"
+    },
+    "author": "ad1ca30f2ac10807d",
+    "lines": "112 expected as SAME; all 105 earlier ones kept, 7 new ones for the end of the stage",
+    "new_lines_reason": "they ask the end of the operator and validator stage, which probe 23 showed refused",
+    "time_of_a_commit_in_run_23": "about 5.5 s by the author's count; not separated into N4 text and unoptimised engine; the new version prints it",
+    "reviewer": "a6addd25ecae27ab8, parts and top now, the final file when the tree is named",
+    "waits_for": "the reviewed tree with the repair of the call depth",
+    "state": "NOT released"
   }
 }
