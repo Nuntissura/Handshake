@@ -65484,5 +65484,29 @@
     "expects": "SAME 112 DIFFERENT 0",
     "waits_for": "GO of a6addd25ecae27ab8 for exactly this file and the end of the compile checks",
     "state": "NOT released"
+  },
+  "host_lead_20261223_101_d2": {
+    "recorded_at_utc": "2026-12-23T14:35:26.761074+00:00",
+    "by": "abdb3223ddf00424f",
+    "patches": [
+      "101-d2-reattachment-after-a-backend-restart.patch e36532a8349c16b0c2f16ef71db163fdd2c54869ae73520421a7899091c44d9d",
+      "101-d2-c1-a-running-watcher-does-not-keep-its-backend-from-ending.patch fde06f95d6242fb13a74e4e031412aac022534da871056cd9028603da3f3a9f6"
+    ],
+    "replayed_by_the_host_lead": "on f8d6572c89d4608d2bd7e13ae0134bb19eeac250: 1f219e7cbd5d1358bd4bc059d0184966e0d2a8e2, then 703b0d293eb451debd27c5014f61a2e8aa8c442f; restore EQUAL, 0 wrong arguments, no schema text",
+    "fault_found_by_the_question_on_the_owner": "an adopted watcher counted as an open row of its backend, so every end in order, a sign-out or a change of workspace failed; d2-c1 leaves adopted watchers out of the count; c and d2 never go in without it",
+    "paths": "tests/model_lane_promotion_surreal_tests.rs and src/process_ledger/runtime.rs stand in both lists of the contract; no exception needed",
+    "design_101_v4_2_correction": "The runtime_owner of a registered watcher is the run of the backend that registered it, taken from its process ledger and never from the request; the lease of the native app is only probed at registration, adoption and reattachment. The owner says who registered the watcher, not who ends it: adopted watchers are left out of every clean-up by owner and of the open-row count at the end of a backend run, and only a look at the exact process ends their row. In 4.10 the sentence that both leases are never equal falls away.",
+    "start_without_mode": "400 on the mounted route before any effect; the older unmounted function keeps its complete behaviour; confirmed by the host lead",
+    "known_limits": [
+      "another sign-in cannot take over a running watcher; Handshake must be restarted",
+      "a START row whose process id now belongs to a process this user may not query stays open until that process ends",
+      "whether the app keeps its sign-in when only the backend restarts is not checked; the trial copy shows it"
+    ],
+    "reviews_open": [
+      "a6addd25ecae27ab8 (code of c-c1, d2, d2-c1)",
+      "af19d44964f4edc04 (rights of d2, d2-c1)",
+      "a37e1919321a7c901 (codes against the app)"
+    ],
+    "state": "not compiled, not run"
   }
 }
