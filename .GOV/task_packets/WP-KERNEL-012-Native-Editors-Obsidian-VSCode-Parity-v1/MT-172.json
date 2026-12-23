@@ -49930,5 +49930,15 @@
   "host_lead_20261223_patch_109_author": {
     "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
     "author": "ac958711ea80ac78b, in place of af7b957f013b5deab"
+  },
+  "host_lead_20261223_probe_11c_received": {
+    "recorded_at_utc": "2026-12-23T05:06:51.495105+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-checkpoint-of-a-profile-run/main-11c.rs",
+    "sha256": "d76ef1cb82c94a6f6223cd0d2b6893dcfb55d546005a8d7078e91ba18c403224",
+    "author": "a668e1b86ce6575e9",
+    "reader": "a7712e22ec5e7484e",
+    "expected": "SAME 195 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "state": "not released; waits for patch 110, a comparison of its text by script, and the reader",
+    "what_110_also_shows": "Under recovery_checkpoint_record a login can read the transition receipts of its other launches in the same workspace, as it already can for run and lane receipts. Accepted, because the row itself is already visible to that login and no other login or workspace gains access; reviewers of 110 check it."
   }
 }
