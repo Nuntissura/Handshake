@@ -45167,5 +45167,21 @@
       "a6b0cac3c7533c6be",
       "af19d44964f4edc04"
     ]
+  },
+  "host_lead_20261223_patch_55_received": {
+    "recorded_at_utc": "2026-12-23T02:05:01.112546+00:00",
+    "author": "a668e1b86ce6575e9",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/55-v2-restart-seed-typed-values.patch",
+    "sha256": "86d45db5da062dcede1e57d6fcaea632cee15909aad34a70ffc9fdfae7d10916",
+    "tree_on_11d9c6d0": "f0e8847114217d67c9ef9c2afd84f9f1de574ebd",
+    "scope": "Test setup only, tests/embedded_model_surreal_ledger_tests.rs.",
+    "repairs": [
+      "datetime, uuid and wsids seeded with the types the schema demands",
+      "the seed check counted over SELECT ... FROM ONLY, which gives no array, so it could never pass; ONLY dropped"
+    ],
+    "unchanged": "Everything from the runner call to the end of the test, the THROW and the assertion on the check.",
+    "status_of_the_test": "Stays the one measurement and is not counted as passed until it has run green once.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
   }
 }
