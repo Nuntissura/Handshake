@@ -53147,5 +53147,52 @@
       "if the adapter cannot start its rollback thread the root stays refused until Handshake restarts"
     ],
     "required_run": "live WSL: a late start without its root does not come up; the real adapter ends exactly the planned VM and leaves snapshot, manifest and restore source"
+  },
+  "host_lead_20261223_patches_forty_third_round": {
+    "recorded_at_utc": "2026-12-23T06:56:43.347187+00:00",
+    "basis": "written, not compiled, not run",
+    "received": {
+      "140b-v2": "b61c7fc2e0ae52cf281295d582c573985deae7d5326aa4f3bc6452d534cad76a",
+      "154": "6c8718420d343c5eae5cef823812fdb755cab1aa8c8e43d5a341ffb45f9233b8",
+      "146-v2": "f5091f860d85edabb2b89ae8e00d8dfe5944de9ddee0d1b3790afb4aaff40a94",
+      "156b": "2b809eafdbf99ed68a42a5bb078e2211886494bd980a5c72c1141c1c3a984841"
+    },
+    "limits": {
+      "140b-v2": "a document of a person that an agent changed is not found by search until its creator activates the workspace again or a person saves it; a document of an agent is not found until a person saves it",
+      "154": "the edit is refused if the login may no longer read the existing receipt",
+      "146-v2": [
+        "the POSIX form of the replace was not measured",
+        "a failed or cancelled write removes its own files at once",
+        "removing an artifact when the store does not exist succeeds on Windows"
+      ]
+    }
+  },
+  "host_lead_20261223_three_older_refusals": {
+    "recorded_at_utc": "2026-12-23T06:56:43.347187+00:00",
+    "found_by": "a672583dc5aa3fd19",
+    "checked_by_host_lead": "git grep at 98efa4d0, 34fb6f34~1 and 3899e660",
+    "basis": "source reading only",
+    "items": [
+      {
+        "what": "a Loom block that was deleted cannot be created again with the same id",
+        "where": "schema.surql protected_resources_external_unique, loom_canvas_store.rs 58",
+        "history": "absent at 98efa4d0, present at 34fb6f34~1",
+        "reached_by": "an API caller that names its own block id, or a link to a deleted target (api/loom.rs ensure_edge_target_exists)",
+        "owner_proposed": "MT-173 and MT-174"
+      },
+      {
+        "what": "Loom create routes refuse agents with 403",
+        "where": "api/loom.rs loom_create_write_context",
+        "history": "present at 34fb6f34~1",
+        "owner_proposed": "MT-174"
+      },
+      {
+        "what": "a memory pin set again with the same reason after an unpin is refused",
+        "where": "memory/pinned_core.rs 407",
+        "history": "not from 34fb6f34, no product caller found by the author",
+        "owner_proposed": "UNASSIGNED"
+      }
+    ],
+    "decision": "none comes from MT-172; open conditions, not repaired here"
   }
 }
