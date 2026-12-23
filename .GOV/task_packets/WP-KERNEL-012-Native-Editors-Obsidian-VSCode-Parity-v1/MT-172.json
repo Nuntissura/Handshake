@@ -64456,5 +64456,23 @@
       "B1b"
     ],
     "probe_25": "file made again when 101-e3 and the answer on the double fields are in"
+  },
+  "host_lead_20261223_files_draft_21": {
+    "recorded_at_utc": "2026-12-23T13:52:28.320310+00:00",
+    "file": "r52/closeout-drafts/files-outside-allowed-paths-draft-21.txt dea9b711f331202fd36a7353fabda7d74275dcbcbd2ac77bd260007a5551bd85",
+    "by": "a6b0cac3c7533c6be",
+    "covers": "75 files, 152 changes, up to tree 8b78640a198fe25d03ec88198b16ce8ef6f5366e",
+    "path_exceptions_granted_now_on_the_delegation": [
+      "storage/surreal/palmistry_schema.surql for 101-e-schema",
+      "storage/surreal/session_clean_up.rs, new file, for A2b-c1 and A3",
+      "swarm_orchestration/model_lane/session_clean_up.rs, new file, for A2b-c1 and A3",
+      "swarm_orchestration/tests/ac9_lifecycle_surreal_tests.rs for 261-c1 and 261b",
+      "swarm_orchestration/validator_route.rs, new file, for n8 and n12"
+    ],
+    "decided_after_probe_20b": [
+      "storage/fems_memory.rs, storage/surreal/wiki_store.rs, storage/surreal/knowledge.rs for 234i2",
+      "storage/surreal/knowledge.rs, storage/surreal/resource_authority.rs for 234i1-v2"
+    ],
+    "on_the_final_head": "files-outside-list.py --final; the list then goes to the Operator by name"
   }
 }
