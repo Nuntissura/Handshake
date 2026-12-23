@@ -69,6 +69,13 @@ pub struct UserManualAnchor {
     pub http_method: String,
 }
 
+/// One page with its ordered sections and anchors.
+pub type ManualPageRows = (
+    UserManualPage,
+    Vec<UserManualSection>,
+    Vec<UserManualAnchor>,
+);
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UserManualToolEntry {
     pub tool_id: String,
@@ -200,6 +207,19 @@ pub fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(input.as_bytes());
     format!("{:x}", hasher.finalize())
+}
+
+/// Record key of a seeded section.
+fn section_row_id(page_id: &str, position: usize) -> String {
+    sha256_hex(&format!("{page_id}:section:{position}"))
+}
+
+/// Record key of a seeded anchor.
+fn anchor_row_id(page_id: &str, anchor: &NewManualAnchor) -> String {
+    sha256_hex(&format!(
+        "{page_id}:anchor:{}:{}:{}",
+        anchor.anchor_kind, anchor.anchor_value, anchor.http_method
+    ))
 }
 
 fn section_rows_match_seed(stored: &[UserManualSection], expected: &[NewManualSection]) -> bool {
@@ -784,7 +804,7 @@ impl<'a> UserManualStore<'a> {
             .iter()
             .enumerate()
             .map(|(position, section)| SectionInput {
-                section_id: sha256_hex(&format!("{page_id}:section:{position}")),
+                section_id: section_row_id(&page_id, position),
                 page_id: page_record.clone(),
                 position: position as i64,
                 section_kind: section.section_kind.to_owned(),
@@ -797,10 +817,7 @@ impl<'a> UserManualStore<'a> {
             .anchors
             .iter()
             .map(|anchor| AnchorInput {
-                anchor_id: sha256_hex(&format!(
-                    "{page_id}:anchor:{}:{}:{}",
-                    anchor.anchor_kind, anchor.anchor_value, anchor.http_method
-                )),
+                anchor_id: anchor_row_id(&page_id, anchor),
                 page_id: page_record.clone(),
                 anchor_kind: anchor.anchor_kind.to_owned(),
                 anchor_value: anchor.anchor_value.clone(),
@@ -927,13 +944,7 @@ impl<'a> UserManualStore<'a> {
     pub async fn get_page_by_slug(
         &self,
         slug: &str,
-    ) -> StorageResult<
-        Option<(
-            UserManualPage,
-            Vec<UserManualSection>,
-            Vec<UserManualAnchor>,
-        )>,
-    > {
+    ) -> StorageResult<Option<ManualPageRows>> {
         #[derive(SurrealValue)]
         struct Bindings {
             slug: String,
@@ -1006,22 +1017,11 @@ impl<'a> UserManualStore<'a> {
         let Some((page, _, _)) = self.get_page_by_slug(slug).await? else {
             return Ok(None);
         };
-        let outbound = self
-            .anchors_for(&page.page_id)
-            .await?
-            .into_iter()
-            .filter(|anchor| anchor.anchor_kind == "page_link")
-            .map(|anchor| anchor.anchor_value)
-            .collect();
+        let outbound = linked_slugs(&self.anchors_for(&page.page_id).await?);
         let pages = self.list_pages(None, None, LIST_CAP).await?;
         let mut inbound = Vec::new();
         for candidate in pages {
-            if self
-                .anchors_for(&candidate.page_id)
-                .await?
-                .iter()
-                .any(|anchor| anchor.anchor_kind == "page_link" && anchor.anchor_value == slug)
-            {
+            if links_to(&self.anchors_for(&candidate.page_id).await?, slug) {
                 inbound.push(candidate.slug);
             }
         }
@@ -1030,60 +1030,15 @@ impl<'a> UserManualStore<'a> {
     }
 
     pub async fn search(&self, query: &str, limit: i64) -> StorageResult<Vec<ManualSearchHit>> {
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
+        let Some(mut matcher) = ManualMatcher::new(query) else {
             return Ok(Vec::new());
-        }
-        let limit = limit.clamp(1, LIST_CAP) as usize;
-        let mut hits = Vec::new();
+        };
         for page in self.list_pages(None, None, LIST_CAP).await? {
-            if page.slug.to_lowercase().contains(&needle)
-                || page.title.to_lowercase().contains(&needle)
-            {
-                hits.push(ManualSearchHit {
-                    result_kind: "page".to_owned(),
-                    result_ref: page.slug.clone(),
-                    page_slug: Some(page.slug.clone()),
-                    title: page.title,
-                    excerpt: String::new(),
-                });
-            }
-            for section in self.sections_for(&page.page_id).await? {
-                if section.title.to_lowercase().contains(&needle)
-                    || section.body_md.to_lowercase().contains(&needle)
-                {
-                    hits.push(ManualSearchHit {
-                        result_kind: "section".to_owned(),
-                        result_ref: page.slug.clone(),
-                        page_slug: Some(page.slug.clone()),
-                        title: section.title,
-                        excerpt: excerpt_around(&section.body_md, query),
-                    });
-                }
-            }
+            let sections = self.sections_for(&page.page_id).await?;
+            matcher.match_page(&page, &sections);
         }
-        for tool in self.list_tool_entries(None, None, LIST_CAP).await? {
-            if tool.tool_id.to_lowercase().contains(&needle)
-                || tool.name.to_lowercase().contains(&needle)
-                || tool.description.to_lowercase().contains(&needle)
-                || tool
-                    .http_route
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains(&needle)
-            {
-                hits.push(ManualSearchHit {
-                    result_kind: "tool".to_owned(),
-                    result_ref: tool.tool_id,
-                    page_slug: None,
-                    title: tool.name,
-                    excerpt: tool.description,
-                });
-            }
-        }
-        hits.truncate(limit);
-        Ok(hits)
+        matcher.match_tools(&self.list_tool_entries(None, None, LIST_CAP).await?);
+        Ok(matcher.into_hits(limit))
     }
 
     pub async fn upsert_tool_entry(&self, entry: &UserManualToolEntry) -> StorageResult<bool> {
@@ -1335,6 +1290,299 @@ impl<'a> UserManualStore<'a> {
         .next()
         .map(manual_version)
         .transpose()
+    }
+}
+
+fn linked_slugs(anchors: &[UserManualAnchor]) -> Vec<String> {
+    anchors
+        .iter()
+        .filter(|anchor| anchor.anchor_kind == "page_link")
+        .map(|anchor| anchor.anchor_value.clone())
+        .collect()
+}
+
+fn links_to(anchors: &[UserManualAnchor], slug: &str) -> bool {
+    anchors
+        .iter()
+        .any(|anchor| anchor.anchor_kind == "page_link" && anchor.anchor_value == slug)
+}
+
+/// The search rule of the manual, the same for stored rows and the built-in corpus.
+struct ManualMatcher<'q> {
+    query: &'q str,
+    needle: String,
+    hits: Vec<ManualSearchHit>,
+}
+
+impl<'q> ManualMatcher<'q> {
+    /// `None` when there is nothing to search for.
+    fn new(query: &'q str) -> Option<Self> {
+        let needle = query.trim().to_lowercase();
+        (!needle.is_empty()).then(|| Self {
+            query,
+            needle,
+            hits: Vec::new(),
+        })
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        text.to_lowercase().contains(&self.needle)
+    }
+
+    fn match_page(&mut self, page: &UserManualPage, sections: &[UserManualSection]) {
+        if self.matches(&page.slug) || self.matches(&page.title) {
+            self.hits.push(ManualSearchHit {
+                result_kind: "page".to_owned(),
+                result_ref: page.slug.clone(),
+                page_slug: Some(page.slug.clone()),
+                title: page.title.clone(),
+                excerpt: String::new(),
+            });
+        }
+        for section in sections {
+            if self.matches(&section.title) || self.matches(&section.body_md) {
+                self.hits.push(ManualSearchHit {
+                    result_kind: "section".to_owned(),
+                    result_ref: page.slug.clone(),
+                    page_slug: Some(page.slug.clone()),
+                    title: section.title.clone(),
+                    excerpt: excerpt_around(&section.body_md, self.query),
+                });
+            }
+        }
+    }
+
+    fn match_tools(&mut self, tools: &[UserManualToolEntry]) {
+        for tool in tools {
+            if self.matches(&tool.tool_id)
+                || self.matches(&tool.name)
+                || self.matches(&tool.description)
+                || self.matches(tool.http_route.as_deref().unwrap_or(""))
+            {
+                self.hits.push(ManualSearchHit {
+                    result_kind: "tool".to_owned(),
+                    result_ref: tool.tool_id.clone(),
+                    page_slug: None,
+                    title: tool.name.clone(),
+                    excerpt: tool.description.clone(),
+                });
+            }
+        }
+    }
+
+    fn into_hits(mut self, limit: i64) -> Vec<ManualSearchHit> {
+        self.hits.truncate(limit.clamp(1, LIST_CAP) as usize);
+        self.hits
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading without a store.
+// ---------------------------------------------------------------------------
+
+/// The compiled-in corpus as the rows a fresh seed would write, in the order the store reads them.
+/// The two times of a page are the time of this projection and mean nothing.
+pub struct BuiltinManual {
+    pages: Vec<ManualPageRows>,
+    tools: Vec<UserManualToolEntry>,
+    features: Vec<UserManualFeatureEntry>,
+    aliases: Vec<LegacyAliasRow>,
+}
+
+impl BuiltinManual {
+    pub fn get() -> &'static Self {
+        static BUILTIN: std::sync::OnceLock<BuiltinManual> = std::sync::OnceLock::new();
+        BUILTIN.get_or_init(|| Self::from_corpus(super::seed::seed_corpus()))
+    }
+
+    fn from_corpus(corpus: super::seed::SeedCorpus) -> Self {
+        let mut pages: Vec<ManualPageRows> = super::seed::projected_manual_pages(&corpus)
+            .into_iter()
+            .zip(&corpus.pages)
+            .map(|(row, page)| {
+                let sections = page
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .map(|(position, section)| UserManualSection {
+                        section_id: section_row_id(&row.page_id, position),
+                        page_id: row.page_id.clone(),
+                        position: position as i32,
+                        section_kind: section.section_kind.to_owned(),
+                        title: section.title.clone(),
+                        body_md: section.body_md.clone(),
+                        body_json: section.body_json.clone(),
+                    })
+                    .collect();
+                let mut anchors: Vec<_> = page
+                    .anchors
+                    .iter()
+                    .map(|anchor| UserManualAnchor {
+                        anchor_id: anchor_row_id(&row.page_id, anchor),
+                        page_id: row.page_id.clone(),
+                        anchor_kind: anchor.anchor_kind.to_owned(),
+                        anchor_value: anchor.anchor_value.clone(),
+                        http_method: anchor.http_method.to_owned(),
+                    })
+                    .collect();
+                anchors.sort_by(|left, right| {
+                    (&left.anchor_kind, &left.anchor_value, &left.anchor_id).cmp(&(
+                        &right.anchor_kind,
+                        &right.anchor_value,
+                        &right.anchor_id,
+                    ))
+                });
+                (row, sections, anchors)
+            })
+            .collect();
+        pages.sort_by(|(left, ..), (right, ..)| left.slug.cmp(&right.slug));
+        let super::seed::SeedCorpus {
+            mut tools,
+            mut features,
+            mut aliases,
+            ..
+        } = corpus;
+        tools.sort_by(|left, right| left.tool_id.cmp(&right.tool_id));
+        features.sort_by(|left, right| left.feature_id.cmp(&right.feature_id));
+        aliases.sort_by(|left, right| left.alias.cmp(&right.alias));
+        Self {
+            pages,
+            tools,
+            features,
+            aliases,
+        }
+    }
+}
+
+fn first_rows<'r, T: Clone + 'r>(rows: impl Iterator<Item = &'r T>, limit: i64) -> Vec<T> {
+    rows.take(limit.clamp(1, LIST_CAP) as usize).cloned().collect()
+}
+
+/// Where a manual read takes its rows from: the store of the mounted workspace, or the compiled-in
+/// corpus while no workspace is mounted. Both answer in the same order and with the same limits.
+pub enum ManualSource<'a> {
+    Stored(UserManualStore<'a>),
+    Builtin(&'static BuiltinManual),
+}
+
+impl<'a> ManualSource<'a> {
+    pub fn of(db: Option<&'a SurrealDatabase>) -> Self {
+        match db {
+            Some(db) => Self::Stored(UserManualStore::new(db)),
+            None => Self::Builtin(BuiltinManual::get()),
+        }
+    }
+
+    pub async fn get_page_by_slug(&self, slug: &str) -> StorageResult<Option<ManualPageRows>> {
+        match self {
+            Self::Stored(store) => store.get_page_by_slug(slug).await,
+            Self::Builtin(manual) => {
+                Ok(manual.pages.iter().find(|(page, ..)| page.slug == slug).cloned())
+            }
+        }
+    }
+
+    pub async fn list_pages(
+        &self,
+        page_kind: Option<&str>,
+        audience: Option<&str>,
+        limit: i64,
+    ) -> StorageResult<Vec<UserManualPage>> {
+        match self {
+            Self::Stored(store) => store.list_pages(page_kind, audience, limit).await,
+            Self::Builtin(manual) => Ok(first_rows(
+                manual.pages.iter().map(|(page, ..)| page).filter(|page| {
+                    page_kind.is_none_or(|kind| page.page_kind == kind)
+                        && audience.is_none_or(|audience| page.audience == audience)
+                }),
+                limit,
+            )),
+        }
+    }
+
+    pub async fn page_links(
+        &self,
+        slug: &str,
+    ) -> StorageResult<Option<(Vec<String>, Vec<String>)>> {
+        match self {
+            Self::Stored(store) => store.page_links(slug).await,
+            Self::Builtin(manual) => Ok(manual
+                .pages
+                .iter()
+                .find(|(page, ..)| page.slug == slug)
+                .map(|(_, _, anchors)| {
+                    let inbound = manual
+                        .pages
+                        .iter()
+                        .filter(|(_, _, anchors)| links_to(anchors, slug))
+                        .map(|(page, ..)| page.slug.clone())
+                        .collect();
+                    (linked_slugs(anchors), inbound)
+                })),
+        }
+    }
+
+    pub async fn search(&self, query: &str, limit: i64) -> StorageResult<Vec<ManualSearchHit>> {
+        match self {
+            Self::Stored(store) => store.search(query, limit).await,
+            Self::Builtin(manual) => {
+                let Some(mut matcher) = ManualMatcher::new(query) else {
+                    return Ok(Vec::new());
+                };
+                for (page, sections, _) in &manual.pages {
+                    matcher.match_page(page, sections);
+                }
+                matcher.match_tools(&manual.tools);
+                Ok(matcher.into_hits(limit))
+            }
+        }
+    }
+
+    pub async fn list_tool_entries(
+        &self,
+        status: Option<&str>,
+        origin: Option<&str>,
+        limit: i64,
+    ) -> StorageResult<Vec<UserManualToolEntry>> {
+        match self {
+            Self::Stored(store) => store.list_tool_entries(status, origin, limit).await,
+            Self::Builtin(manual) => Ok(first_rows(
+                manual.tools.iter().filter(|tool| {
+                    status.is_none_or(|status| tool.status == status)
+                        && origin.is_none_or(|origin| tool.origin == origin)
+                }),
+                limit,
+            )),
+        }
+    }
+
+    pub async fn get_tool_entry(
+        &self,
+        tool_id: &str,
+    ) -> StorageResult<Option<UserManualToolEntry>> {
+        match self {
+            Self::Stored(store) => store.get_tool_entry(tool_id).await,
+            Self::Builtin(manual) => {
+                Ok(manual.tools.iter().find(|tool| tool.tool_id == tool_id).cloned())
+            }
+        }
+    }
+
+    pub async fn list_feature_entries(
+        &self,
+        limit: i64,
+    ) -> StorageResult<Vec<UserManualFeatureEntry>> {
+        match self {
+            Self::Stored(store) => store.list_feature_entries(limit).await,
+            Self::Builtin(manual) => Ok(first_rows(manual.features.iter(), limit)),
+        }
+    }
+
+    pub async fn list_legacy_aliases(&self) -> StorageResult<Vec<LegacyAliasRow>> {
+        match self {
+            Self::Stored(store) => store.list_legacy_aliases().await,
+            Self::Builtin(manual) => Ok(first_rows(manual.aliases.iter(), LIST_CAP)),
+        }
     }
 }
 

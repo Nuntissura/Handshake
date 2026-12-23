@@ -2404,14 +2404,33 @@ const PLANNED_FLIGHT_RECORDER_EVENT_FAMILIES: &[(&str, &str)] = &[
 /// tiny, explicit, and every entry carries the reason it is not a
 /// [`SurfaceDescriptor`](super::registry::SurfaceDescriptor). Adding an entry is
 /// a reviewable act, not a side effect.
-const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[(
-    "GET",
-    "/health",
-    "the liveness probe mounted directly on the root axum router in `backend_runtime/mod.rs`; \
-     it is an operational readiness endpoint with no workspace, identity, or \
-     model semantics, so it owns no SurfaceGroup page and no SurfaceDescriptor \
-     row. The startup page documents it as a `curl` liveness check only.",
-)];
+const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[
+    (
+        "GET",
+        "/health",
+        "the liveness probe mounted directly on the root axum router in `backend_runtime/mod.rs`; \
+         it is an operational readiness endpoint with no workspace, identity, or \
+         model semantics, so it owns no SurfaceGroup page and no SurfaceDescriptor \
+         row. The startup page documents it as a `curl` liveness check only.",
+    ),
+    ("GET", "/authority/setup", SIGN_IN_ROUTE),
+    ("POST", "/authority/setup", SIGN_IN_ROUTE),
+    ("POST", "/authority/login", SIGN_IN_ROUTE),
+    ("GET", "/authority/session", SIGN_IN_ROUTE),
+    ("POST", "/authority/session", SIGN_IN_ROUTE),
+    ("POST", "/authority/logout", SIGN_IN_ROUTE),
+    (
+        "GET",
+        "/workspaces",
+        "the list of the own workspaces, mounted beside the sign-in routes; a caller needs it to \
+         choose what to mount. The startup page documents it with them.",
+    ),
+];
+
+const SIGN_IN_ROUTE: &str =
+    "a sign-in route of `api/authority.rs`, mounted beside the workspace router so that it answers \
+     before a workspace is mounted. It is no knowledge surface and no tool for a model, so it has \
+     no SurfaceDescriptor row. The startup page documents how a person signs in with it.";
 
 /// Every Flight Recorder event id the product can actually emit, assembled from
 /// compiled sources only: two exhaustive enums plus the free-standing `pub const`

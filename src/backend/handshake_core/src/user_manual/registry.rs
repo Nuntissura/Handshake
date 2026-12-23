@@ -1621,7 +1621,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/pages/:slug",
         "Read one UserManual page with ordered sections and anchors.",
         "slug path param.",
-        "JSON {page, sections, anchors} + bootstrap receipt id."
+        "JSON {page, sections, anchors} + bootstrap receipt id. While no workspace is mounted: the built-in page with receipt null and receipt_reason."
     ),
     surface!(
         "usermanual.pages.links",
@@ -1684,7 +1684,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/quickstarts/:area",
         "No-context quickstart bundle for an area (index|editor|loom|retrieval|validation|state-recovery).",
         "area path param.",
-        "JSON bundled quickstart pages + startup commands."
+        "JSON bundled quickstart pages + startup commands + bootstrap receipt id. While no workspace is mounted: the built-in pages with receipt null and receipt_reason."
     ),
     surface!(
         "usermanual.freshness",
@@ -1693,7 +1693,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/freshness",
         "Freshness verdicts: seeded pages vs compiled-in corpus vs surface registry.",
         "None.",
-        "JSON verdict rows (current/stale_content/uncovered_surface/dangling_anchor/missing_page)."
+        "JSON verdict rows (current/stale_content/uncovered_surface/dangling_anchor/missing_page). 503 workspace_activation_required while no workspace is mounted."
     ),
     surface!(
         "usermanual.access_points.list",
@@ -1711,7 +1711,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/legacy/model-manual",
         "Legacy ModelManual bridge: returns the canonical mapped payload AND emits a compatibility receipt (spec 10.15.8).",
         "None (legacy callers).",
-        "JSON {deprecated: true, canonical, payload} + compatibility receipt id. Each canonical page carries slug, title and its stored manual_version and content_hash."
+        "JSON {deprecated: true, canonical, payload} + compatibility receipt id. Each canonical page carries slug, title and its stored manual_version and content_hash. 503 workspace_activation_required with the quickstart to read instead while no workspace is mounted."
     ),
     surface!(
         "usermanual.legacy.aliases",
@@ -1747,7 +1747,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/usermanual/resync",
         "Re-seed the manual corpus from the compiled-in seed (idempotent; receipts per changed page). Write-gated.",
         "x-hsk-actor-kind operator|system|local_model required; cloud_model and unauthenticated are DENIED (403).",
-        "JSON resync report (pages changed, version row) + receipt ids."
+        "JSON resync report (pages changed, version row) + receipt ids. 503 workspace_activation_required while no workspace is mounted."
     ),
     // -- atelier storage authority (api/atelier.rs; MT-138 readiness gate) ---
     // Declared here because the seeded `atelier-storage-authority` page

@@ -3,6 +3,7 @@
 //! * MT-201 UserManualBackendApi — list / read / search / link routes.
 //! * MT-199 UserManualModelQuickstartBundles — per-area bundles.
 //! * MT-200 UserManualInAppAccess — access points resolve against live rows.
+//! * The same reads from the built-in corpus while no workspace is mounted.
 //! * MT-203 LegacyManualShimTests — bridge route + compatibility receipt.
 //! * MT-204 UserManualFreshnessCheck — current / tampered verdicts.
 //! * MT-205 UserManualVisualDebugProof — HTML projection selectors +
@@ -36,7 +37,7 @@ use handshake_core::user_manual::fixtures::{
 use handshake_core::user_manual::registry::{
     probe_path, wp009_surface_registry, SurfaceDescriptor, SurfaceGroup,
 };
-use handshake_core::user_manual::seed::{ensure_seeded, QUICKSTART_AREAS};
+use handshake_core::user_manual::seed::{ensure_seeded, seed_corpus, QUICKSTART_AREAS};
 use handshake_core::user_manual::store::UserManualStore;
 use handshake_core::user_manual::USER_MANUAL_VERSION;
 use serde_json::Value;
@@ -1350,6 +1351,245 @@ async fn mt201_pages_list_and_read_with_bootstrap_receipt_proof(backend: &Manual
     assert_eq!(missing.status(), 404);
     let body: Value = missing.json().await.expect("404 json");
     assert_eq!(body["error"], "not_found");
+}
+
+/// The manual reads that are served without a workspace, with one or more addresses for each route.
+fn manual_read_paths() -> Vec<String> {
+    let mut paths: Vec<String> = [
+        "/usermanual/pages",
+        "/usermanual/pages?kind=quickstart&limit=3",
+        "/usermanual/pages?audience=model",
+        "/usermanual/pages?limit=0",
+        "/usermanual/search?q=%20BackLinks%20",
+        "/usermanual/search?q=workspace&limit=7",
+        "/usermanual/search?q=usermanual.pages",
+        "/usermanual/tools",
+        "/usermanual/tools?status=wired&limit=5",
+        "/usermanual/tools?origin=wp009_surface",
+        "/usermanual/tools/usermanual.pages.get",
+        "/usermanual/features",
+        "/usermanual/access-points",
+        "/usermanual/legacy/aliases",
+        "/usermanual/migration-plan",
+        "/usermanual/spec-enrichment-seed",
+    ]
+    .map(str::to_owned)
+    .into();
+    for page in seed_corpus().pages {
+        let page = format!("/usermanual/pages/{}", page.slug);
+        paths.push(format!("{page}/links"));
+        paths.push(format!("{page}/projection"));
+        paths.push(format!("{page}/projection?format=markdown"));
+        paths.push(page);
+    }
+    paths.extend(QUICKSTART_AREAS.iter().map(|area| format!("/usermanual/quickstarts/{area}")));
+    paths
+}
+
+async fn manual_answer(http: &reqwest::Client, url: &str) -> Value {
+    let response = http.get(url).send().await.unwrap_or_else(|error| panic!("{url}: {error}"));
+    assert_eq!(response.status(), 200, "{url}");
+    response.json().await.unwrap_or_else(|error| panic!("{url}: {error}"))
+}
+
+/// Takes out what differs by design between a stored and a built-in answer. Anchors with the same
+/// kind and value have no defined order in the store.
+fn comparable(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for field in [
+                "source",
+                "source_note",
+                "receipt",
+                "receipt_reason",
+                "bootstrap_receipt_event_id",
+                "bootstrap_identity_used",
+                "ledger_event_id",
+                "created_at",
+                "updated_at",
+                "note",
+            ] {
+                fields.remove(field);
+            }
+            if let Some(Value::Array(anchors)) = fields.get_mut("anchors") {
+                anchors.sort_by_key(|anchor| {
+                    ["anchor_kind", "anchor_value", "http_method"]
+                        .map(|key| anchor[key].as_str().unwrap_or_default().to_owned())
+                });
+            }
+            if let Some(Value::String(rendered)) = fields.get_mut("rendered") {
+                let mut lines: Vec<&str> = rendered
+                    .lines()
+                    .filter(|line| {
+                        !line.starts_with("updated_at: ")
+                            && !line.starts_with("This is an on-demand projection")
+                    })
+                    .collect();
+                lines.sort_unstable();
+                let lines = lines.join("\n");
+                *rendered = lines;
+            }
+            fields.values_mut().for_each(comparable);
+        }
+        Value::Array(items) => items.iter_mut().for_each(comparable),
+        _ => {}
+    }
+}
+
+/// Red when the built-in corpus is read in another order, with another filter, limit, search rule or
+/// record id than the seeded store. Only the time, the source and the receipt may differ.
+#[tokio::test]
+async fn the_built_in_manual_answers_like_a_freshly_seeded_store() {
+    with_manual_store(|backend| {
+        Box::pin(the_built_in_manual_answers_like_a_freshly_seeded_store_proof(backend))
+    })
+    .await;
+}
+
+async fn the_built_in_manual_answers_like_a_freshly_seeded_store_proof(
+    backend: &ManualTestBackend,
+) {
+    let fx = fixture(backend).await;
+    let (builtin, server) = start_server(api::user_manual::routes_without_workspace()).await;
+    let _server = ServerGuard(server);
+    for path in manual_read_paths() {
+        let mut stored = manual_answer(&fx.http, &format!("{}{path}", fx.base)).await;
+        assert!(stored.get("source").is_none(), "{path} from the store is unchanged");
+        let mut answer = manual_answer(&fx.http, &format!("{builtin}{path}")).await;
+        assert_eq!(answer["source"], "builtin_corpus", "{path}");
+        assert!(answer["source_note"].is_string(), "{path}");
+        assert_eq!(
+            answer,
+            manual_answer(&fx.http, &format!("{builtin}/api{path}")).await,
+            "{path} under /api"
+        );
+        comparable(&mut stored);
+        comparable(&mut answer);
+        assert_eq!(answer, stored, "{path}");
+    }
+    for path in [
+        "/usermanual/pages/zzz-no-such-page",
+        "/usermanual/tools/zzz-no-such-tool",
+        "/usermanual/quickstarts/zzz",
+        "/usermanual/search?q=%20",
+        "/usermanual/pages/manual-toc/projection?format=pdf",
+    ] {
+        let mut answers = Vec::new();
+        for base in [&fx.base, &builtin] {
+            let response = fx.http.get(format!("{base}{path}")).send().await.expect("refused read");
+            let status = response.status();
+            answers.push((status, response.json::<Value>().await.expect("error json")));
+        }
+        assert!(answers[0].0.is_client_error(), "{path}");
+        assert_eq!(answers[0], answers[1], "{path}");
+    }
+}
+
+fn anonymous_client() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().build().expect("build loopback client")
+}
+
+/// Red when a route that needs the store or a receipt, a write, or any other route is served without a
+/// workspace, and when the product answers such a request with something else than these routes.
+#[tokio::test]
+async fn without_a_workspace_everything_but_a_manual_read_is_refused() {
+    let runtime = include_str!("../src/backend_runtime/mod.rs");
+    assert!(runtime.contains(
+        "None => dispatch_router(api::user_manual::routes_without_workspace(), request).await"
+    ));
+
+    let (base, server) = start_server(api::user_manual::routes_without_workspace()).await;
+    let _server = ServerGuard(server);
+    let http = anonymous_client();
+    let refused = serde_json::json!({"code": "workspace_activation_required"});
+    let mut legacy = refused.clone();
+    legacy["quickstart"] = "/usermanual/quickstarts/index".into();
+    for prefix in ["", "/api"] {
+        for (method, path, expected) in [
+            ("GET", "/usermanual/freshness", &refused),
+            ("POST", "/usermanual/resync", &refused),
+            ("GET", "/usermanual/legacy/model-manual", &legacy),
+            ("POST", "/usermanual/pages", &refused),
+            ("DELETE", "/usermanual/pages/manual-toc", &refused),
+            ("GET", "/usermanual", &refused),
+            ("GET", "/knowledge/ingestion/roots", &refused),
+            ("GET", "/operator-chat/models", &refused),
+        ] {
+            let method = reqwest::Method::from_bytes(method.as_bytes()).expect("method");
+            let response = http
+                .request(method.clone(), format!("{base}{prefix}{path}"))
+                .header("x-hsk-actor-kind", "operator")
+                .send()
+                .await
+                .expect("refused request");
+            assert_eq!(response.status(), 503, "{method} {prefix}{path}");
+            let body: Value = response.json().await.expect("refusal json");
+            assert_eq!(&body, expected, "{method} {prefix}{path}");
+        }
+    }
+    let quickstart = legacy["quickstart"].as_str().expect("quickstart address");
+    manual_answer(&http, &format!("{base}{quickstart}")).await;
+}
+
+/// The page answer as the native pane reads it. The declaration of the receipt field is compared with
+/// the source of the pane, because that crate cannot be used here.
+#[derive(serde::Deserialize)]
+struct NativePageContent {
+    page: Value,
+    #[serde(default)]
+    sections: Vec<Value>,
+    #[serde(default)]
+    anchors: Vec<Value>,
+    #[serde(default)]
+    bootstrap_receipt_event_id: String,
+    #[serde(default)]
+    bootstrap_identity_used: bool,
+}
+
+/// Red when a page without a receipt carries `bootstrap_receipt_event_id`: the pane cannot read a null
+/// there and would show no page at all.
+#[tokio::test]
+async fn the_native_pane_reads_a_page_without_a_receipt() {
+    let pane = include_str!("../../../frontend/handshake_native/src/user_manual_pane.rs")
+        .replace("\r\n", "\n");
+    assert!(pane.contains(
+        "pub struct UserManualPageContent {\n    pub page: Value,\n    #[serde(default)]\n    \
+         pub sections: Vec<Value>,\n    #[serde(default)]\n    pub anchors: Vec<Value>,\n    \
+         #[serde(default)]\n    pub bootstrap_receipt_event_id: String,\n    #[serde(default)]\n    \
+         pub bootstrap_identity_used: bool,\n}"
+    ));
+
+    let (base, server) = start_server(api::user_manual::routes_without_workspace()).await;
+    let _server = ServerGuard(server);
+    let http = anonymous_client();
+    let mut answer = manual_answer(&http, &format!("{base}/usermanual/pages/manual-toc")).await;
+    for field in ["receipt", "created_at", "updated_at", "ledger_event_id"] {
+        let owner = if field == "receipt" { &answer } else { &answer["page"] };
+        assert_eq!(owner.get(field), Some(&Value::Null), "{field}");
+    }
+    assert!(answer["receipt_reason"].as_str().is_some_and(|reason| !reason.is_empty()));
+
+    let read: NativePageContent = serde_json::from_value(answer.clone()).expect("the pane reads it");
+    assert_eq!(read.page["slug"], "manual-toc");
+    assert!(!read.sections.is_empty() && !read.anchors.is_empty());
+    assert!(read.bootstrap_receipt_event_id.is_empty() && !read.bootstrap_identity_used);
+    answer["bootstrap_receipt_event_id"] = Value::Null;
+    assert!(serde_json::from_value::<NativePageContent>(answer).is_err());
+
+    let list = manual_answer(&http, &format!("{base}/usermanual/pages")).await;
+    assert_eq!(list["manual_version"], USER_MANUAL_VERSION);
+    assert!(list["pages"].as_array().unwrap().iter().all(|page| page["updated_at"].is_null()));
+    let quickstart = manual_answer(&http, &format!("{base}/usermanual/quickstarts/index")).await;
+    assert!(quickstart.get("bootstrap_receipt_event_id").is_none());
+    assert_eq!(quickstart.get("receipt"), Some(&Value::Null));
+    let markdown = manual_answer(
+        &http,
+        &format!("{base}/usermanual/pages/manual-toc/projection?format=markdown"),
+    )
+    .await;
+    let rendered = markdown["rendered"].as_str().expect("markdown");
+    assert!(rendered.contains("\nupdated_at: null\n"));
+    assert!(!rendered.contains("rows remain canonical"));
 }
 
 #[tokio::test]

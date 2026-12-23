@@ -85,26 +85,53 @@ pub fn render_page_html(
     out
 }
 
-/// Render a manual page as a `<topic>`-tagged markdown projection.
+/// Render a stored manual page as a `<topic>`-tagged markdown projection.
 pub fn render_page_markdown(
     page: &UserManualPage,
     sections: &[UserManualSection],
     anchors: &[UserManualAnchor],
+) -> String {
+    page_markdown(
+        page,
+        sections,
+        anchors,
+        &format!("\"{}\"", page.updated_at.to_rfc3339()),
+        "This is an on-demand projection. The embedded SurrealDB UserManual rows remain canonical.",
+    )
+}
+
+/// Render a page of the compiled-in corpus, which has no stored row and no time of change.
+pub fn render_builtin_page_markdown(
+    page: &UserManualPage,
+    sections: &[UserManualSection],
+    anchors: &[UserManualAnchor],
+) -> String {
+    page_markdown(
+        page,
+        sections,
+        anchors,
+        "null",
+        "This is an on-demand projection of the manual built into the program. No workspace is mounted, \
+         so no stored row was read.",
+    )
+}
+
+fn page_markdown(
+    page: &UserManualPage,
+    sections: &[UserManualSection],
+    anchors: &[UserManualAnchor],
+    updated_at: &str,
+    origin: &str,
 ) -> String {
     let mut out = String::new();
     out.push_str("---\n");
     out.push_str(&format!("file_id: usermanual-{}\n", page.slug));
     out.push_str("file_kind: UserManualPageProjection\n");
     out.push_str(&format!("manual_version: \"{}\"\n", page.manual_version));
-    out.push_str(&format!(
-        "updated_at: \"{}\"\n",
-        page.updated_at.to_rfc3339()
-    ));
+    out.push_str(&format!("updated_at: {updated_at}\n"));
     out.push_str("---\n\n");
     out.push_str(&format!("# {}\n\n", page.title));
-    out.push_str(
-        "This is an on-demand projection. The embedded SurrealDB UserManual rows remain canonical.\n\n",
-    );
+    out.push_str(&format!("{origin}\n\n"));
     for section in sections {
         out.push_str(&format!(
             "<topic id=\"{}-{}\" status=\"current\" version=\"{}\" summary=\"{}\">\n\n",

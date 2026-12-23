@@ -279,7 +279,9 @@ fn page_manual_toc() -> NewUserManualPage {
                 "How to use this manual",
                 "This is the Handshake UserManual: the built-in, no-context operating manual for \
                  models and operators. Every page is an embedded SurrealDB authority row served over \
-                 `GET /usermanual/pages/:slug`. Start here with no prior context:\n\n\
+                 `GET /usermanual/pages/:slug`; while no workspace is mounted the same pages come from \
+                 the manual built into the program ([[usermanual-surface]]). Start here with no prior \
+                 context:\n\n\
                  1. `GET /usermanual/pages` — list all pages.\n\
                  2. `GET /usermanual/pages/handshake-product-purpose` — what Handshake is.\n\
                  3. `GET /usermanual/pages/startup-and-run-commands` — how to start and probe the product.\n\
@@ -490,6 +492,44 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  [[embedded-store-recovery]] and [[state-recovery-guide]].",
             ),
             section(
+                "startup",
+                "Set up the owner, sign in, mount a workspace",
+                "Until a workspace is mounted, the backend serves only `GET /health`, the routes under \
+                 `/authority`, `GET /workspaces`, `POST /workspaces` and the reads of this manual; every \
+                 other route answers 503 with code `workspace_activation_required`.\n\n\
+                 In the native app a person enters account name and password in the account controls: \
+                 \"Set up Owner\" while no owner exists, otherwise \"Log in\". \"Check setup\" asks \
+                 which of the two applies.\n\n\
+                 The same over HTTP. Each call below needs the header `x-hsk-channel-binding-token` of \
+                 the running native app. Without it, and for a refused sign-in or session, the answer is \
+                 403 `HSK-403-PROTECTED-RESOURCE` without a reason:\n\n\
+                 1. `GET /authority/setup` — `setup_required` tells whether the owner must be created.\n\
+                 2. `POST /authority/setup` {account_name, password} — creates the owner once; a repeat \
+                 after a completed setup is refused. The name has 1 to 128 bytes, the password 12 to \
+                 1024 bytes of UTF-8. This does not sign in.\n\
+                 3. `POST /authority/login` {account_name, password} — returns `token`, `account_id`, \
+                 `principal_id` and `access_space_id`. The token is valid for 60 seconds and works once.\n\
+                 4. `POST /authority/session` {account_id, principal_id, access_space_id, \
+                 authentication_token} with that token — returns `session_token` and `expires_at`. Send \
+                 the session token as `x-hsk-session-token` with every later call, together with the \
+                 header above.\n\
+                 5. `GET /workspaces` lists the workspaces, `POST /workspaces` {name} creates one.\n\
+                 6. `POST /authority/session` {workspace_id, operation_id} — mounts the workspace; \
+                 `operation_id` is a new UUID. After 503 `activation_unavailable` it is open whether the \
+                 workspace was mounted.\n\
+                 7. `GET /authority/session` shows the signed-in account, `POST /authority/logout` ends \
+                 the session.",
+            ),
+            section(
+                "safety",
+                "Passwords belong to the person",
+                "A model leaves steps 2 to 4 to the person at the native app. It never asks for a \
+                 password, never invents, guesses, types, repeats or stores one, and never puts one in a \
+                 message, prompt, log, file, address or command line. When an owner must be set up or \
+                 somebody must sign in, it says so and waits. The session token and the channel token \
+                 are secrets as well: never log, store or show them.",
+            ),
+            section(
                 "run_commands",
                 "Run scoped tests (the validation path)",
                 "Always run SCOPED test targets, one cargo invocation at a time — never the full \
@@ -589,8 +629,10 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  own typed receipts. The UserManual read surface accepts \
                  anonymous calls (it is the bootstrap surface — it must be readable \
                  before identity is known); Notes/Loom needs no identity headers but does need the \
-                 account session. Manual page reads synthesize and RETURN a bootstrap \
-                 receipt so even anonymous discovery is auditable.",
+                 account session. While a workspace is mounted, Manual page reads synthesize and RETURN \
+                 a bootstrap receipt so even anonymous discovery is auditable. Before that they write \
+                 none and say so, see [[usermanual-surface]]. How a session starts: \
+                 [[startup-and-run-commands]].",
                 json!({
                     "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
                     "required_headers": ["x-hsk-actor-id", "x-hsk-kernel-task-run-id", "x-hsk-session-run-id"],
@@ -691,6 +733,8 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
         anchors: {
             let mut a = vec![
                 page_link("permissions-and-safety"),
+                page_link("startup-and-run-commands"),
+                page_link("usermanual-surface"),
                 route_anchor("GET", "/usermanual/tools"),
                 route_anchor("GET", "/knowledge/memory/visual-debug"),
             ];
@@ -1910,9 +1954,22 @@ fn page_usermanual_surface() -> NewUserManualPage {
                  `missing_legacy_alias` | `stale_legacy_alias`.",
             ),
             section(
+                "startup",
+                "Before a workspace is mounted",
+                "The reads then come from the manual built into the program, at the same addresses and \
+                 also under `/api`. Each answer carries `source` with the value `builtin_corpus` and a \
+                 `source_note`. A page and a quickstart carry no `bootstrap_receipt_event_id` but \
+                 `receipt` null with a `receipt_reason`, and the times of a page are null.\n\n\
+                 `GET /usermanual/freshness`, `POST /usermanual/resync` and \
+                 `GET /usermanual/legacy/model-manual` need the store or a receipt. They answer 503 with \
+                 code `workspace_activation_required`; the legacy answer names the quickstart to read \
+                 instead. How to mount a workspace: [[startup-and-run-commands]].",
+            ),
+            section(
                 "failure_modes",
                 "Failure modes",
-                "- 404 `not_found` — unknown slug/tool/area/alias.\n\
+                "- 503 `workspace_activation_required` — no workspace is mounted, and the route needs one.\n\
+                 - 404 `not_found` — unknown slug/tool/area/alias.\n\
                  - 400 `bad_request` — empty search query, bad format/area token.\n\
                  - 403 `forbidden` — resync attempted by `cloud_model`/`unauthenticated`.\n\
                  - `stale_content` freshness verdicts — the binary's seed changed but the DB \
@@ -1935,7 +1992,10 @@ fn page_usermanual_surface() -> NewUserManualPage {
                  feature, or alias is stale, uncovered, dangling, missing, or unseeded.",
             ),
         ],
-        vec![page_link("manual-toc")],
+        vec![
+            page_link("manual-toc"),
+            page_link("startup-and-run-commands"),
+        ],
         vec!["10.15.8".into(), "12.7".into()],
     )
 }

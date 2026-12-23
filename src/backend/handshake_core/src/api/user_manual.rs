@@ -12,6 +12,11 @@
 //! RETURN the receipt id, so even anonymous discovery is auditable (spec
 //! 2.3.13.11 receipt law; spec 10.15.8 compatibility receipts).
 //!
+//! Before a workspace is mounted no store is served, and a receipt would belong to no session.
+//! [`routes_without_workspace`] then answers the reads from the compiled-in corpus through the same
+//! handlers, names that source, and says that no receipt was written. What needs the store or a
+//! receipt (freshness, resync, the legacy bridge) stays refused, like every other route.
+//!
 //! Write stance: the ONLY write route is `POST /usermanual/resync`, gated on
 //! an explicitly asserted actor kind (`operator` | `system` | `local_model`).
 //! `cloud_model`, `validator`, and unauthenticated callers are DENIED (403,
@@ -21,8 +26,10 @@
 //! manual text cannot be injected at runtime through this surface.
 
 use axum::{
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Query, Request, State},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -35,11 +42,13 @@ use crate::storage::surreal::SurrealDatabase;
 use crate::storage::StorageError;
 use crate::user_manual::freshness::check_freshness;
 use crate::user_manual::migration_plan::naming_migration_plan;
-use crate::user_manual::projection::{render_page_html, render_page_markdown};
+use crate::user_manual::projection::{
+    render_builtin_page_markdown, render_page_html, render_page_markdown,
+};
 use crate::user_manual::registry::{user_manual_access_points, wp009_surface_registry};
 use crate::user_manual::seed::{ensure_seeded, QUICKSTART_AREAS};
 use crate::user_manual::spec_seed::spec_enrichment_seed;
-use crate::user_manual::store::{UserManualStore, LIST_CAP};
+use crate::user_manual::store::{ManualSource, UserManualStore, LIST_CAP};
 use crate::user_manual::{ROUTE_NAMESPACE, USER_MANUAL_VERSION};
 use crate::AppState;
 
@@ -49,6 +58,68 @@ const HSK_HEADER_KERNEL_TASK_RUN_ID: &str = "x-hsk-kernel-task-run-id";
 const HSK_HEADER_SESSION_RUN_ID: &str = "x-hsk-session-run-id";
 
 pub fn routes(state: AppState) -> Router {
+    let reads = read_routes(ManualReads(Some(db_for(&state))));
+    Router::new()
+        .route("/usermanual/freshness", get(freshness))
+        .route("/usermanual/legacy/model-manual", get(legacy_model_manual))
+        .route("/usermanual/resync", post(resync))
+        .with_state(state)
+        .merge(reads)
+}
+
+/// What the backend serves beside its bootstrap routes while no workspace is mounted, at `/` and
+/// under `/api`: the manual reads from the compiled-in corpus. Everything else, and every method
+/// other than a read, keeps the answer that a workspace must be activated first.
+pub fn routes_without_workspace() -> Router {
+    let manual = read_routes(ManualReads(None)).route(
+        "/usermanual/legacy/model-manual",
+        get(legacy_model_manual_without_workspace),
+    );
+    manual
+        .clone()
+        .nest("/api", manual)
+        .fallback(|| async { workspace_activation_required() })
+        .layer(axum::middleware::from_fn(
+            |request: Request, next: Next| async move {
+                if matches!(*request.method(), Method::GET | Method::HEAD) {
+                    next.run(request).await
+                } else {
+                    workspace_activation_required().into_response()
+                }
+            },
+        ))
+}
+
+fn workspace_activation_required() -> ApiError {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"code": "workspace_activation_required"})),
+    )
+}
+
+/// The database of the mounted workspace, or none while no workspace is mounted.
+#[derive(Clone)]
+struct ManualReads(Option<SurrealDatabase>);
+
+impl ManualReads {
+    fn source(&self) -> ManualSource<'_> {
+        ManualSource::of(self.0.as_ref())
+    }
+
+    /// An answer names its source only when that is not the store.
+    fn answer(&self, mut body: Value) -> Json<Value> {
+        if self.0.is_none() {
+            body["source"] = json!("builtin_corpus");
+            body["source_note"] = json!(
+                "No workspace is mounted. This comes from the manual built into the program, \
+                 not from stored rows."
+            );
+        }
+        Json(body)
+    }
+}
+
+fn read_routes(reads: ManualReads) -> Router {
     Router::new()
         .route("/usermanual/pages", get(list_pages))
         .route("/usermanual/pages/:slug", get(get_page))
@@ -59,17 +130,14 @@ pub fn routes(state: AppState) -> Router {
         .route("/usermanual/tools/:tool_id", get(get_tool))
         .route("/usermanual/features", get(list_features))
         .route("/usermanual/quickstarts/:area", get(quickstart))
-        .route("/usermanual/freshness", get(freshness))
         .route("/usermanual/access-points", get(access_points))
-        .route("/usermanual/legacy/model-manual", get(legacy_model_manual))
         .route("/usermanual/legacy/aliases", get(legacy_aliases))
         .route("/usermanual/migration-plan", get(migration_plan))
         .route(
             "/usermanual/spec-enrichment-seed",
             get(spec_enrichment_seed_rows),
         )
-        .route("/usermanual/resync", post(resync))
-        .with_state(state)
+        .with_state(reads)
 }
 
 type ApiError = (StatusCode, Json<Value>);
@@ -138,14 +206,19 @@ fn manual_identity(headers: &HeaderMap) -> ManualIdentity {
     }
 }
 
+/// The receipt of one open page and whether its identity was synthesized. None while no workspace
+/// is mounted.
 async fn append_read_receipt(
-    db: &SurrealDatabase,
-    identity: &ManualIdentity,
+    source: &ManualSource<'_>,
+    headers: &HeaderMap,
     action: &str,
     subject: &str,
-) -> Result<String, ApiError> {
-    let store = UserManualStore::new(db);
-    store
+) -> Result<Option<(String, bool)>, ApiError> {
+    let ManualSource::Stored(store) = source else {
+        return Ok(None);
+    };
+    let identity = manual_identity(headers);
+    let receipt = store
         .append_manual_receipt(
             action,
             subject,
@@ -157,7 +230,17 @@ async fn append_read_receipt(
             }),
         )
         .await
-        .map_err(storage_error)
+        .map_err(storage_error)?;
+    Ok(Some((receipt, identity.bootstrap)))
+}
+
+/// The native pane reads a missing `bootstrap_receipt_event_id` as "no receipt" but cannot read a
+/// null there, so that field is left out.
+fn without_receipt(body: &mut Value) {
+    body["receipt"] = Value::Null;
+    body["receipt_reason"] = json!(
+        "No workspace is mounted, so this read belongs to no session and no receipt was written."
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -172,12 +255,11 @@ struct ListPagesQuery {
 }
 
 async fn list_pages(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Query(params): Query<ListPagesQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let pages = store
+    let source = reads.source();
+    let pages = source
         .list_pages(
             params.kind.as_deref(),
             params.audience.as_deref(),
@@ -185,7 +267,7 @@ async fn list_pages(
         )
         .await
         .map_err(storage_error)?;
-    Ok(Json(json!({
+    Ok(reads.answer(json!({
         "manual_version": USER_MANUAL_VERSION,
         "route_namespace": ROUTE_NAMESPACE,
         "count": pages.len(),
@@ -197,44 +279,52 @@ async fn list_pages(
             "manual_version": p.manual_version,
             "content_hash": p.content_hash,
             "status": p.status,
-            "updated_at": p.updated_at,
+            "updated_at": reads.0.as_ref().map(|_| p.updated_at),
         })).collect::<Vec<_>>(),
     })))
 }
 
 async fn get_page(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Path(slug): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
+    let source = reads.source();
     let Some((page, sections, anchors)) =
-        store.get_page_by_slug(&slug).await.map_err(storage_error)?
+        source.get_page_by_slug(&slug).await.map_err(storage_error)?
     else {
         return Err(not_found(format!("no UserManual page with slug '{slug}'")));
     };
-    let identity = manual_identity(&headers);
-    let receipt = append_read_receipt(&db, &identity, "page_opened", &slug).await?;
-    Ok(Json(json!({
+    let receipt = append_read_receipt(&source, &headers, "page_opened", &slug).await?;
+    let mut body = json!({
         "page": page,
         "sections": sections,
         "anchors": anchors,
-        "bootstrap_receipt_event_id": receipt,
-        "bootstrap_identity_used": identity.bootstrap,
-    })))
+    });
+    match receipt {
+        Some((receipt, bootstrap)) => {
+            body["bootstrap_receipt_event_id"] = json!(receipt);
+            body["bootstrap_identity_used"] = json!(bootstrap);
+        }
+        None => {
+            // The built-in page was never written, so it has no times.
+            body["page"]["created_at"] = Value::Null;
+            body["page"]["updated_at"] = Value::Null;
+            without_receipt(&mut body);
+        }
+    }
+    Ok(reads.answer(body))
 }
 
 async fn page_links(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Path(slug): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let Some((outbound, inbound)) = store.page_links(&slug).await.map_err(storage_error)? else {
+    let source = reads.source();
+    let Some((outbound, inbound)) = source.page_links(&slug).await.map_err(storage_error)? else {
         return Err(not_found(format!("no UserManual page with slug '{slug}'")));
     };
-    Ok(Json(json!({
+    Ok(reads.answer(json!({
         "slug": slug,
         "outbound": outbound,
         "inbound": inbound,
@@ -247,7 +337,7 @@ struct ProjectionQuery {
 }
 
 async fn page_projection(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Path(slug): Path<String>,
     Query(params): Query<ProjectionQuery>,
 ) -> Result<Json<Value>, ApiError> {
@@ -257,24 +347,30 @@ async fn page_projection(
             "unsupported projection format '{format}' (html | markdown)"
         )));
     }
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
+    let source = reads.source();
     let Some((page, sections, anchors)) =
-        store.get_page_by_slug(&slug).await.map_err(storage_error)?
+        source.get_page_by_slug(&slug).await.map_err(storage_error)?
     else {
         return Err(not_found(format!("no UserManual page with slug '{slug}'")));
     };
-    let rendered = match format.as_str() {
-        "html" => render_page_html(&page, &sections, &anchors),
-        _ => render_page_markdown(&page, &sections, &anchors),
+    let rendered = match (format.as_str(), &source) {
+        ("html", _) => render_page_html(&page, &sections, &anchors),
+        (_, ManualSource::Stored(_)) => render_page_markdown(&page, &sections, &anchors),
+        (_, ManualSource::Builtin(_)) => render_builtin_page_markdown(&page, &sections, &anchors),
     };
-    Ok(Json(json!({
+    let note = match source {
+        ManualSource::Stored(_) => {
+            "projection only — the SurrealDB UserManual rows remain canonical"
+        }
+        ManualSource::Builtin(_) => "projection only — of the manual built into the program",
+    };
+    Ok(reads.answer(json!({
         "slug": slug,
         "format": format,
         "manual_version": page.manual_version,
         "content_hash": page.content_hash,
         "rendered": rendered,
-        "note": "projection only — the SurrealDB UserManual rows remain canonical",
+        "note": note,
     })))
 }
 
@@ -289,20 +385,19 @@ struct SearchQuery {
 }
 
 async fn search(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Query(params): Query<SearchQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let query = params.q.unwrap_or_default();
     if query.trim().is_empty() {
         return Err(bad_request("query parameter 'q' is required and non-empty"));
     }
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let hits = store
+    let source = reads.source();
+    let hits = source
         .search(&query, params.limit.unwrap_or(50))
         .await
         .map_err(storage_error)?;
-    Ok(Json(json!({
+    Ok(reads.answer(json!({
         "query": query.trim(),
         "count": hits.len(),
         "results": hits,
@@ -317,12 +412,11 @@ struct ListToolsQuery {
 }
 
 async fn list_tools(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Query(params): Query<ListToolsQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let tools = store
+    let source = reads.source();
+    let tools = source
         .list_tool_entries(
             params.status.as_deref(),
             params.origin.as_deref(),
@@ -330,33 +424,31 @@ async fn list_tools(
         )
         .await
         .map_err(storage_error)?;
-    Ok(Json(json!({"count": tools.len(), "tools": tools})))
+    Ok(reads.answer(json!({"count": tools.len(), "tools": tools})))
 }
 
 async fn get_tool(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Path(tool_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let Some(tool) = store
+    let source = reads.source();
+    let Some(tool) = source
         .get_tool_entry(&tool_id)
         .await
         .map_err(storage_error)?
     else {
         return Err(not_found(format!("no UserManual tool entry '{tool_id}'")));
     };
-    Ok(Json(json!({"tool": tool})))
+    Ok(reads.answer(json!({"tool": tool})))
 }
 
-async fn list_features(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let features = store
+async fn list_features(State(reads): State<ManualReads>) -> Result<Json<Value>, ApiError> {
+    let source = reads.source();
+    let features = source
         .list_feature_entries(LIST_CAP)
         .await
         .map_err(storage_error)?;
-    Ok(Json(json!({"count": features.len(), "features": features})))
+    Ok(reads.answer(json!({"count": features.len(), "features": features})))
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +456,7 @@ async fn list_features(State(state): State<AppState>) -> Result<Json<Value>, Api
 // ---------------------------------------------------------------------------
 
 async fn quickstart(
-    State(state): State<AppState>,
+    State(reads): State<ManualReads>,
     Path(area): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
@@ -375,10 +467,9 @@ async fn quickstart(
             QUICKSTART_AREAS.join(", ")
         )));
     }
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
+    let source = reads.source();
     let quickstart_slug = format!("quickstart-{area}");
-    let Some((page, sections, anchors)) = store
+    let Some((page, sections, anchors)) = source
         .get_page_by_slug(&quickstart_slug)
         .await
         .map_err(storage_error)?
@@ -393,7 +484,7 @@ async fn quickstart(
     let mut bundled = Vec::new();
     for anchor in &anchors {
         if anchor.anchor_kind == "page_link" {
-            let Some((linked_page, linked_sections, _)) = store
+            let Some((linked_page, linked_sections, _)) = source
                 .get_page_by_slug(&anchor.anchor_value)
                 .await
                 .map_err(storage_error)?
@@ -410,10 +501,9 @@ async fn quickstart(
             }));
         }
     }
-    let identity = manual_identity(&headers);
     let receipt =
-        append_read_receipt(&db, &identity, "quickstart_opened", &quickstart_slug).await?;
-    Ok(Json(json!({
+        append_read_receipt(&source, &headers, "quickstart_opened", &quickstart_slug).await?;
+    let mut body = json!({
         "area": area,
         "manual_version": page.manual_version,
         "quickstart": {
@@ -423,8 +513,12 @@ async fn quickstart(
             "anchors": anchors,
         },
         "linked_pages": bundled,
-        "bootstrap_receipt_event_id": receipt,
-    })))
+    });
+    match receipt {
+        Some((receipt, _)) => body["bootstrap_receipt_event_id"] = json!(receipt),
+        None => without_receipt(&mut body),
+    }
+    Ok(reads.answer(body))
 }
 
 // ---------------------------------------------------------------------------
@@ -463,14 +557,13 @@ async fn freshness(
 // MT-200 access points + registry projections.
 // ---------------------------------------------------------------------------
 
-async fn access_points(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    // Verify targets resolve against the LIVE database (an access point to a
+async fn access_points(State(reads): State<ManualReads>) -> Result<Json<Value>, ApiError> {
+    // Verify targets resolve against the source that is served (an access point to a
     // missing page is a defect surfaced here, not in the UI).
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
+    let source = reads.source();
     let mut rows = Vec::new();
     for ap in user_manual_access_points() {
-        let resolves = store
+        let resolves = source
             .get_page_by_slug(ap.target_page_slug)
             .await
             .map_err(storage_error)?
@@ -486,12 +579,12 @@ async fn access_points(State(state): State<AppState>) -> Result<Json<Value>, Api
             "target_resolves": resolves,
         }));
     }
-    Ok(Json(json!({"count": rows.len(), "access_points": rows})))
+    Ok(reads.answer(json!({"count": rows.len(), "access_points": rows})))
 }
 
-async fn migration_plan() -> Json<Value> {
+async fn migration_plan(State(reads): State<ManualReads>) -> Json<Value> {
     let plan = naming_migration_plan();
-    Json(json!({
+    reads.answer(json!({
         "plan_id": plan.plan_id,
         "spec_anchor": plan.spec_anchor,
         "canonical_term": plan.canonical_term,
@@ -500,8 +593,8 @@ async fn migration_plan() -> Json<Value> {
     }))
 }
 
-async fn spec_enrichment_seed_rows() -> Json<Value> {
-    Json(json!({
+async fn spec_enrichment_seed_rows(State(reads): State<ManualReads>) -> Json<Value> {
+    reads.answer(json!({
         "manual_version": USER_MANUAL_VERSION,
         "rows": spec_enrichment_seed(),
     }))
@@ -561,11 +654,18 @@ async fn legacy_model_manual(
     })))
 }
 
-async fn legacy_aliases(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let db = db_for(&state);
-    let store = UserManualStore::new(&db);
-    let aliases = store.list_legacy_aliases().await.map_err(storage_error)?;
-    Ok(Json(json!({"count": aliases.len(), "aliases": aliases})))
+/// Spec 10.15.8 demands a receipt for every use of the bridge. Without a workspace none can be
+/// written, so the bridge is refused and names the page to start with.
+async fn legacy_model_manual_without_workspace() -> Response {
+    let (status, Json(mut body)) = workspace_activation_required();
+    body["quickstart"] = json!("/usermanual/quickstarts/index");
+    (status, Json(body)).into_response()
+}
+
+async fn legacy_aliases(State(reads): State<ManualReads>) -> Result<Json<Value>, ApiError> {
+    let source = reads.source();
+    let aliases = source.list_legacy_aliases().await.map_err(storage_error)?;
+    Ok(reads.answer(json!({"count": aliases.len(), "aliases": aliases})))
 }
 
 // ---------------------------------------------------------------------------

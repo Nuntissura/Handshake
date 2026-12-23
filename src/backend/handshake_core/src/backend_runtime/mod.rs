@@ -333,10 +333,7 @@ async fn run(
                         });
                         axum::response::Response::from_parts(parts, axum::body::Body::from_stream(body))
                     },
-                    None => axum::response::IntoResponse::into_response((
-                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                        Json(serde_json::json!({"code":"workspace_activation_required"})),
-                    )),
+                    None => dispatch_router(api::user_manual::routes_without_workspace(), request).await,
                 }
             }
         }).layer(cors);
