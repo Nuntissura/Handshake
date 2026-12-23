@@ -7915,6 +7915,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_lane_launch_event",
     // MT-172 round 52: the default model that an earlier login chose.
     "function:fn::wp012_model_registry_prior_selection",
+    // MT-172 round 52: the hit that a search receipt names for a stored hit.
+    "function:fn::wp012_search_hit",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15452,7 +15454,8 @@ mod tests {
         // MT-172 round 52: +5 shared declarations (fn::mt109_session_lineage_live and four artifact read functions).
         // MT-172 round 52: +2 shared declarations (receipt_id and resolved_receipt_id of knowledge_ingestion_repair_queue).
         // MT-172 round 52: +2 shared declarations (the tables loom_canvas_placements and stage_capture_artifacts).
-        assert_eq!(changed.len(), if production { 381 } else { 174 });
+        // MT-172 round 52: +1 production declaration (fn::wp012_search_hit).
+        assert_eq!(changed.len(), if production { 382 } else { 174 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

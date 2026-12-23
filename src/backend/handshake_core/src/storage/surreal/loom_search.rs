@@ -2342,6 +2342,14 @@ mod search_after_a_new_login_tests {
         }
     }
 
+    async fn evidence(login: &Login, query: &str, content_type: Option<LoomBlockContentType>)
+        -> StorageResult<SurrealLoomSearchEvidence> {
+        let store = SurrealLoomSearchStore::new(login.storage.clone());
+        let request = LoomSearchV2Request { query: query.to_owned(), content_type, limit: 25, ..Default::default() };
+        act(login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read,
+            store.search(&login.identity.exact, &request)).await
+    }
+
     /// Red at the state before this change: the key of a search receipt named only the hits, so the second search with the
     /// same hits, or without any, ended with an error (500 for the user) instead of a result or an empty list. The list
     /// names every search that failed. It goes red as well if two searches shared a receipt, or if a repeated search
@@ -2352,14 +2360,6 @@ mod search_after_a_new_login_tests {
         struct ReceiptKey { event_id: String }
         #[derive(Debug, PartialEq, SurrealValue)]
         struct Asked { login: String, workspace: String, query: String }
-
-        async fn evidence(login: &Login, query: &str, content_type: Option<LoomBlockContentType>)
-            -> StorageResult<SurrealLoomSearchEvidence> {
-            let store = SurrealLoomSearchStore::new(login.storage.clone());
-            let request = LoomSearchV2Request { query: query.to_owned(), content_type, limit: 25, ..Default::default() };
-            act(login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read,
-                store.search(&login.identity.exact, &request)).await
-        }
 
         let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
         let storage = backend.storage.clone();
@@ -2413,6 +2413,211 @@ mod search_after_a_new_login_tests {
             assert!(!again.changed && receipts.contains(&again.receipt_event_id), "{name}: no second receipt");
         }
         drop((first, second, stranger, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    #[derive(Clone, SurrealValue)]
+    struct SearchKey { result_set_id: String, receipt_event_id: String }
+
+    #[derive(SurrealValue)]
+    struct ChangedHit { row: surrealdb::types::Value, change: surrealdb::types::Value }
+
+    const STORED_HITS: &str = "SELECT * OMIT id, created_at FROM loom_search_results \
+        WHERE result_set_id = type::record('loom_search_result_sets', $result_set_id) ORDER BY ordinal ASC;";
+
+    /// The hits that a search stored, read by the database owner.
+    async fn stored_hits<T: SurrealValue + Send + 'static>(storage: &SurrealStorage, key: &SearchKey) -> Vec<T> {
+        let key = key.clone();
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<T, _>(STORED_HITS, key).await
+        })).await.expect("the database owner reads the stored hits")
+    }
+
+    /// How many of the stored hits this login may read.
+    async fn readable_hits(login: &Login, key: &SearchKey) -> usize {
+        let key = key.clone();
+        act(login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read, async {
+            Ok(login.storage.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<String, _>("SELECT VALUE result_id FROM loom_search_results \
+                    WHERE result_set_id = type::record('loom_search_result_sets', $result_set_id);", key).await
+            })).await?)
+        }).await.expect("the login reads the stored hits").len()
+    }
+
+    /// Writes a stored hit again as this login, with the fields of `change` in place of its own.
+    async fn write_hit(login: &Login, row: &surrealdb::types::Value, change: impl SurrealValue) {
+        let hit = ChangedHit { row: row.clone(), change: change.into_value() };
+        act(login, ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Read, async {
+            login.storage.with_data_operation(move |database| Box::pin(async move {
+                database.query_bound("LET $hit = object::extend($row, $change); \
+                    CREATE type::record('loom_search_results', $hit.result_id) CONTENT $hit;", hit).await
+            })).await?;
+            Ok(())
+        }).await.expect("the rule of the table refuses a hit without an error");
+    }
+
+    /// Red at the state before this change: the rule of the table looked for the hit without its place, so it refused
+    /// every hit, the search stored none, and the same search again ended with an error. It goes red as well if a hit
+    /// could differ from the receipt, or if anyone but the login of the search could read it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_stored_hits_are_those_of_the_receipt_and_only_their_login_reads_them() {
+        fn id(record: &RecordId) -> &str {
+            match &record.key {
+                surrealdb::types::RecordIdKey::String(id) => id,
+                other => panic!("a text id, not {other:?}"),
+            }
+        }
+
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let first = Box::pin(Login::create(&storage, "loom-stored-hits", &[])).await.expect("signed-in owner");
+        let (harbour, bridge) = (note(&first, "alpha harbour").await, note(&first, "alpha bridge").await);
+        link(&first, &harbour, &bridge).await;
+        let found = evidence(&first, "alpha", None).await.expect("the search runs");
+        assert!(found.changed, "a new search is recorded");
+        let key = SearchKey {
+            result_set_id: found.result_set_id.clone(), receipt_event_id: found.receipt_event_id.clone(),
+        };
+
+        let receipt = key.clone();
+        let named = storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<Value, _>("SELECT payload.ordered_hits AS hits \
+                FROM type::record('kernel_event_ledger', $receipt_event_id);", receipt).await
+        })).await.expect("the database owner reads the receipt");
+        let named = named[0]["hits"].as_array().expect("the hits of the receipt");
+        let stored = stored_hits::<SearchResultContent>(&storage, &key).await;
+        assert_eq!((stored.len(), named.len(), found.response.hits.len()), (2, 2, 2));
+        for (place, ((row, named), hit)) in stored.iter().zip(named).zip(&found.response.hits).enumerate() {
+            assert_eq!((row.ordinal, row.edge_degree), (place as i64, 1), "{row:?}");
+            assert_eq!((id(&row.block_id), row.score), (hit.block.block_id.as_str(), hit.score), "the answer");
+            for (field, value) in [("result_id", row.result_id.as_str()), ("block_id", id(&row.block_id)),
+                ("source_index_event_id", id(&row.source_index_event_id)), ("highlight", row.highlight.as_str())] {
+                assert_eq!(named[field].as_str(), Some(value), "hit {place}: {field}");
+            }
+            for (field, value) in [("score", row.score), ("fts_rank", row.fts_rank), ("trgm_sim", row.trgm_sim),
+                ("vector_sim", row.vector_sim), ("ordinal", row.ordinal as f64), ("edge_degree", row.edge_degree as f64)] {
+                assert_eq!(named[field].as_f64(), Some(value), "hit {place}: {field}");
+            }
+        }
+        let again = evidence(&first, "alpha", None).await.expect("the same search again");
+        assert_eq!((again.changed, &again.result_set_id, &again.receipt_event_id),
+            (false, &key.result_set_id, &key.receipt_event_id), "the recorded search");
+
+        // A colleague who may read the workspace and both blocks, and another login of the same person.
+        let colleague = Box::pin(first.colleague("reader")).await.expect("second person");
+        for (kind, resource) in [(ResourceKind::Workspace, &first.identity.workspace_id),
+            (ResourceKind::LoomBlock, &harbour), (ResourceKind::LoomBlock, &bridge)] {
+            first.grant_to(&colleague, kind, resource, &[ResourceAction::Read]).await.expect("read right");
+        }
+        read_block(&colleague, &harbour).await.expect("positive control: the colleague opens the block");
+        let second = Box::pin(first.another_login()).await.expect("a second login of the same person");
+        assert_eq!(readable_hits(&first, &key).await, 2, "positive control");
+        assert_eq!(readable_hits(&colleague, &key).await, 0, "a colleague");
+        assert_eq!(readable_hits(&second, &key).await, 0, "another login");
+
+        // The login writes the hits again. The rule takes them only as the receipt names them.
+        let rows = stored_hits::<surrealdb::types::Value>(&storage, &key).await;
+        let gone = key.clone();
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_bound("DELETE loom_search_results \
+                WHERE result_set_id = type::record('loom_search_result_sets', $result_set_id);", gone).await
+        })).await.expect("the database owner removes the hits");
+        // One value differs, and only its own comparison with the receipt refuses the row.
+        for change in [json!({"result_id": "LSH-another"}), json!({"score": 99.0}), json!({"fts_rank": 99.0}),
+            json!({"trgm_sim": 99.0}), json!({"vector_sim": 99.0}), json!({"edge_degree": 7}),
+            json!({"highlight": "another"})] {
+            write_hit(&first, &rows[0], change.clone()).await;
+            assert!(stored_hits::<SearchResultContent>(&storage, &key).await.is_empty(), "refused: {change}");
+        }
+        // More than one condition refuses each of these, so they do not show which one does. Another place has another
+        // result and block in the receipt, and the index receipt must also be the present one of the block. The index
+        // fingerprint is no value of the row: the rule reads it from the index row of the block.
+        #[derive(SurrealValue)]
+        struct OtherReceipt { source_index_event_id: RecordId }
+        #[derive(SurrealValue)]
+        struct OtherBlock { block_id: RecordId, source_index_event_id: RecordId }
+        let (block_id, source_index_event_id) = (stored[1].block_id.clone(), stored[1].source_index_event_id.clone());
+        for (name, change) in [
+            ("another place", json!({"ordinal": 1}).into_value()),
+            ("the index receipt of another block",
+                OtherReceipt { source_index_event_id: source_index_event_id.clone() }.into_value()),
+            ("another block with its index receipt", OtherBlock { block_id, source_index_event_id }.into_value()),
+        ] {
+            write_hit(&first, &rows[0], change).await;
+            assert!(stored_hits::<SearchResultContent>(&storage, &key).await.is_empty(), "refused: {name}");
+        }
+        for row in &rows {
+            write_hit(&first, row, json!({})).await;
+        }
+        assert_eq!(readable_hits(&first, &key).await, 2, "positive control: the unchanged hits");
+        assert!(!evidence(&first, "alpha", None).await.expect("the same search again").changed);
+
+        first.give_up(ResourceKind::LoomBlock, &harbour).await.expect("the right is withdrawn");
+        assert_eq!(readable_hits(&first, &key).await, 0, "without the right on one of the blocks");
+        drop((first, colleague, second, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// Before this change a signed-in search stored no hit, so no login ever deleted a block that has some. The table
+    /// refuses a login every delete of a hit. It goes red if that stopped the delete of a block or of a document, or
+    /// if a hit of a deleted block stayed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_block_and_a_document_with_stored_hits_are_deleted_together_with_these_hits() {
+        use crate::storage::knowledge::KnowledgeStore;
+
+        async fn hit_blocks(storage: &SurrealStorage, key: &SearchKey) -> std::collections::BTreeSet<String> {
+            stored_hits::<SearchResultContent>(storage, key).await.into_iter().map(|hit| match hit.block_id.key {
+                surrealdb::types::RecordIdKey::String(id) => id,
+                other => panic!("a text id, not {other:?}"),
+            }).collect()
+        }
+
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let login = Box::pin(Login::create(&storage, "loom-delete-hits", &[])).await.expect("signed-in owner");
+        let database = SurrealDatabase::new(storage.clone());
+        let workspace = login.identity.workspace_id.as_str();
+        let (harbour, bridge) = (note(&login, "alpha harbour").await, note(&login, "alpha bridge").await);
+        let document = login.create_document("alpha handbook").await.expect("the document is created and indexed");
+        let blocks = |ids: &[&String]| ids.iter().map(|id| (*id).clone()).collect::<std::collections::BTreeSet<_>>();
+
+        let found = evidence(&login, "alpha", None).await.expect("the search runs");
+        let key = SearchKey { result_set_id: found.result_set_id, receipt_event_id: found.receipt_event_id };
+        assert_eq!(hit_blocks(&storage, &key).await, blocks(&[&harbour, &bridge, &document]), "positive control");
+
+        let context = WriteContext::human(Some(login.identity.actor_id.clone()));
+        act(&login, ResourceKind::LoomBlock, &harbour, ResourceAction::Delete,
+            database.delete_loom_block(&context, workspace, &harbour)).await.expect("the block is deleted");
+        assert!(read_block(&login, &harbour).await.is_err(), "the block is gone");
+        assert_eq!(hit_blocks(&storage, &key).await, blocks(&[&bridge, &document]), "without the deleted block");
+
+        // As the document route does, with the receipt that it writes.
+        login.operation(ResourceKind::RichDocument, &document, ResourceAction::Delete, "fs.write").await
+            .expect("the login may delete its document")
+            .run(async {
+                let stored = database.get_knowledge_rich_document(&document).await?.expect("the document is there");
+                let receipt = NewKernelEvent::builder("loom-delete-hits", login.identity.session_id.clone(),
+                    KernelEventType::KnowledgeRichDocumentDeleted, KernelActor::Operator(login.identity.actor_id.clone()))
+                    .aggregate("knowledge_rich_document", document.clone())
+                    .source_component("knowledge_documents_api")
+                    .payload(json!({
+                        "event": "deleted", "workspace_id": workspace, "doc_version": stored.doc_version,
+                        "title": stored.title, "minted_by_principal": login.identity.principal_id,
+                        "declared_actor_id": login.identity.actor_id,
+                    }))
+                    .build().expect("the receipt of the delete");
+                let deleted = database.delete_knowledge_rich_document_atomic(&stored, receipt).await?;
+                assert!(deleted.loom_block_deleted);
+                Ok(())
+            }).await.expect("the document is deleted");
+        assert!(read_block(&login, &document).await.is_err(), "the block of the document is gone");
+        assert_eq!(hit_blocks(&storage, &key).await, blocks(&[&bridge]), "without the deleted document");
+
+        let after = evidence(&login, "alpha", None).await.expect("the same search after the deletes");
+        assert!(after.changed && after.result_set_id != key.result_set_id, "a search of its own");
+        let key = SearchKey { result_set_id: after.result_set_id, receipt_event_id: after.receipt_event_id };
+        assert_eq!(hit_blocks(&storage, &key).await, blocks(&[&bridge]));
+        drop((login, database, storage));
         backend.close_and_remove().await.expect("remove the store");
     }
 
