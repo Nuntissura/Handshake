@@ -45319,5 +45319,27 @@
       "57-v2 8711ab325e8e75f5aa89425f7c93b2312628817b305b9d072a74f59310d90086"
     ],
     "expected_tree": "0c8474e724ecb1c42bf3c53280bdb38f78c5b167"
+  },
+  "host_lead_20261223_patch_56_received": {
+    "recorded_at_utc": "2026-12-23T02:12:37.948928+00:00",
+    "refines": "host_lead_20261223_patch_56_order",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/56-cleanup-accepts-durably-closed-process.patch",
+    "sha256": "0947dfb36d75d002f458f7b65e67d578f528315e785507c2fc8f6980b85e8914",
+    "tree_on_52986587": "81eacf346740caf3e12de85e6ca5bf0c1e04bb1f",
+    "tree_after_57_v2": "5bc92692ff168c46e26a530ef92fd5ec3932269b",
+    "scope": "coordinator.rs and tests/operator_chat_surreal_tests.rs",
+    "tests": "five; two expected red without the repair, target operator_chat_surreal_tests",
+    "stated_gaps": [
+      "no test for the time limit of the closure read and for a missing store",
+      "end events checked in the recording sink, not in a durable outbox",
+      "with an undecided lane save the evidence receipt can be missing",
+      "retry_orphan_cleanup resends in the same way and was not in the order"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "state": "In review; not committed, compiled or run."
   }
 }
