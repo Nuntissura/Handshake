@@ -67809,5 +67809,25 @@
     ],
     "run_by": "a672583dc5aa3fd19, once, in the background",
     "after_it": "trial copy for the Operator before the test round"
+  },
+  "host_lead_20261223_composition_check_release": {
+    "recorded_at_utc": "2026-12-23T19:15:31.770560+00:00",
+    "released": true,
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+    "scripts": {
+      "composition-check.py": "54e7ae614e7713e4edb310d16147f10937619a9323cd01dd1d18b9fc29b45659",
+      "start.sh": "1c6ffd18edf94031c91753db177e4e5739cdeae752b5773497cd11bb85afe93b"
+    },
+    "commands": {
+      "composition": "cargo check --locked --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --tests -j 8 --keep-going",
+      "composition_cancel": "cargo check --locked --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_operator_chat_mounted_cancel --features mounted-routing-cancel -j 8 --keep-going"
+    },
+    "conditions": [
+      "after the production build and the start of the trial copy",
+      "GO of ad1ca30f2ac10807d by comparison with native-check-c.py",
+      "60 GB or more free for new programs"
+    ],
+    "run_by": "a668e1b86ce6575e9, once"
   }
 }
