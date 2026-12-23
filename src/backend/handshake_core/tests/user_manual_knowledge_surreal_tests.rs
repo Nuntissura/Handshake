@@ -97,6 +97,12 @@ mod ingestion_fixture;
 mod ingestion_lifecycle;
 #[path = "knowledge_ingestion_policy_tests.rs"]
 mod ingestion_policy;
+#[path = "parallel_swarm_state_recovery_tests.rs"]
+mod swarm_recovery;
+#[path = "swarm_distillation_trace_tests.rs"]
+mod distillation_trace;
+#[path = "gvisor_adapter_tests.rs"]
+mod gvisor_adapter;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
