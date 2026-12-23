@@ -1312,14 +1312,16 @@ async fn a_promotion_stores_the_named_stage_models_and_refuses_an_incomplete_lis
 /// Ports the fenced `model_lane_promotion_pg_tests` advisory-input authority matrix
 /// (`model_lane_promotion_durably_denies_tampered_advisory_eventledger_input` and the advisory
 /// scope arm of `model_lane_exact_scope_authority_rejects_message_run_lane_and_navigation_tamper`)
-/// onto the embedded substrate. A promotion decision may never be Approved from an advisory input
-/// whose durable projection or canonical EventLedger receipt has been tampered with.
+/// onto the embedded substrate. The table permission or the exact-scope query hides an advisory input whose
+/// durable projection or canonical EventLedger receipt has been tampered with, so the promotion does not find
+/// it: every corruption stores exactly one denial for the input ref. Before the change the same input is approved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_authority() {
     use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
 
     let mut harness = Harness::create("advisory-tamper").await;
     let result = std::panic::AssertUnwindSafe(async {
+        let inspector = harness.storage.test_inspector();
         for (index, corruption) in [
             ModelLaneAuthorityTestCorruption::ProjectionScope,
             ModelLaneAuthorityTestCorruption::IncompleteAttribution,
@@ -1332,7 +1334,7 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
         {
             let label = format!("advisory-tamper-{index}");
             let store = harness.iteration(&label).await;
-            let result = std::panic::AssertUnwindSafe(async {
+            let result = std::panic::AssertUnwindSafe(Box::pin(async {
                 let seeded = AC9_DESIGNATION_PROBE.scope((), seed_authority(&store, &label, true)).await;
                 let proposal_id = format!("message-mt004-{label}-proposal");
                 let run_id = format!("run-mt004-{label}");
@@ -1341,6 +1343,16 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                 };
                 assert!(holds_proposal(&store.replay_run(&run_id).await.expect("signed-in replay")));
                 assert!(holds_proposal(&store.replay_run_as_store_owner(&run_id).await.expect("owner replay")));
+                let control = store
+                    .record_promotion_decision(sample_decision(
+                        &label,
+                        &format!("decision-control-{index}"),
+                        &format!("idem-control-{index}"),
+                        seeded.proposal_version,
+                    ))
+                    .await
+                    .expect("decide on the unchanged advisory input");
+                assert_eq!(control.outcome, ModelLanePromotionOutcome::Approved);
                 store
                     .test_corrupt_scoped_authority("message", &proposal_id, corruption)
                     .await
@@ -1366,43 +1378,67 @@ async fn promotion_denies_tampered_advisory_input_on_projection_and_receipt_auth
                     );
                 }
 
-                let decision = store
+                let before = stored_rows(&inspector).await;
+                let decision_id = format!("decision-advisory-{index}");
+                let denied = store
                     .record_promotion_decision(sample_decision(
                         &label,
-                        &format!("decision-advisory-{index}"),
+                        &decision_id,
                         &format!("idem-advisory-{index}"),
                         seeded.proposal_version,
                     ))
-                    .await;
-                match decision {
-                    Ok(record) => {
-                        println!("advisory tamper {corruption:?}: stored as a decision");
-                        assert_eq!(
-                            record.outcome,
-                            ModelLanePromotionOutcome::Denied,
-                            "{corruption:?}: tampered advisory input produced an approved promotion"
-                        );
-                        assert_eq!(
-                            record.denial_reason,
-                            Some(ModelLanePromotionDenialReason::InputRefMismatch),
-                            "{corruption:?}: tampered advisory input must deny on input-ref authority"
-                        );
-                    }
-                    Err(_) => {
-                        println!("advisory tamper {corruption:?}: refused with an error");
-                        // A fail-closed error is also an acceptable denial of authority, provided no
-                        // approved decision became durable. Only a replay that succeeds can show that.
-                        let records = store
-                            .replay_promotion_decisions(&run_id)
-                            .await
-                            .unwrap_or_else(|error| panic!("{corruption:?}: decisions must stay readable: {error}"));
-                        assert!(
-                            records.iter().all(|record| record.outcome != ModelLanePromotionOutcome::Approved),
-                            "{corruption:?}: tampered advisory input left an approved promotion"
-                        );
-                    }
+                    .await
+                    .unwrap_or_else(|error| panic!("{corruption:?}: the denial must be stored: {error}"));
+                assert_eq!(
+                    (denied.outcome, denied.denial_reason),
+                    (ModelLanePromotionOutcome::Denied, Some(ModelLanePromotionDenialReason::InputRefMismatch)),
+                    "{corruption:?}"
+                );
+                let proposal_ref = format!("model-lane-message://{proposal_id}");
+                assert!(
+                    denied.input_refs.contains(&proposal_ref) && denied.selected_input_refs == [proposal_ref],
+                    "{corruption:?}: the denial names the tampered input"
+                );
+
+                let after = stored_rows(&inspector).await;
+                for rows in ["messages", "message_events"] {
+                    assert_eq!(after[rows], before[rows], "{corruption:?}: a denial changes no {rows}");
                 }
-            }).catch_unwind().await;
+                for family in [
+                    "model_lane_authority/promotion_decision",
+                    "kernel_event_ledger/promotion_decision",
+                    "model_lane_authority/role_evidence_consumption",
+                    "kernel_event_ledger/role_evidence_consumption",
+                ] {
+                    let count = |rows: &serde_json::Value| rows["settlement"][family].as_array().expect("row set").len();
+                    assert_eq!(count(&after), count(&before) + 1, "{corruption:?}: one denial adds one {family} row");
+                }
+                assert_eq!(
+                    store.replay_promotion_decisions(&run_id).await.expect("the decisions stay readable"),
+                    vec![control, denied.clone()],
+                    "{corruption:?}"
+                );
+
+                // The receipt of the denial names the promotion operation and the role consumption it belongs to. Read as stored:
+                // the reader of kernel events knows neither the event type nor the actor kind of model-lane rows.
+                let operation_id = store.authorities.lock().await[&run_id].operations[&decision_id].to_string();
+                let receipt = |kind: &str, id: &str| {
+                    let rows = after["settlement"][format!("kernel_event_ledger/{kind}")].as_array().expect("row set")
+                        .iter().filter(|row| row["values"]["aggregate_id"] == id).collect::<Vec<_>>();
+                    assert_eq!(rows.len(), 1, "{corruption:?}: one {kind} receipt for {id}");
+                    let values = &rows[0]["values"];
+                    let body: serde_json::Value = serde_json::from_str(values["payload"]["event_payload_json"].as_str()
+                        .expect("receipt body text")).expect("receipt body");
+                    (values["event_id"].clone(), body)
+                };
+                let (decision_event, decision_body) = receipt("promotion_decision", &decision_id);
+                let (consumption_event, consumption_body) = receipt("role_evidence_consumption", &operation_id);
+                assert_eq!(decision_event, denied.event_ledger_event_id, "{corruption:?}");
+                assert_eq!(decision_body["record"]["denial_reason"], "input_ref_mismatch", "{corruption:?}");
+                assert_eq!(decision_body["promotion_consumption_operation_id"], operation_id, "{corruption:?}");
+                assert_eq!(decision_body["promotion_consumption_event_id"], consumption_event, "{corruption:?}");
+                assert_eq!(consumption_body["decision_id"], decision_id, "{corruption:?}");
+            })).catch_unwind().await;
             finish_cleanup(result, async {
                 store.drain_roles().await.expect("role runtimes drain under Create");
             }).await;

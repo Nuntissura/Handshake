@@ -3564,6 +3564,15 @@ async fn recovery_membership_reads_fail_closed_without_the_held_run_fence_or_for
 
 #[tokio::test]
 async fn replay_records_require_original_create_scope_fences_and_paired_receipts() {
+    use handshake_core::storage::surreal::SurrealStorageError;
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+
+    /// The table permission of the EventLedger refuses the receipt, so the write stops before the record.
+    fn assert_receipt_refused<T: std::fmt::Debug>(result: ModelLaneResult<T>, case: &str) {
+        assert!(matches!(&result, Err(ModelLaneError::Surreal(SurrealStorageError::Database(error)))
+            if error.to_string().contains("context final event allocation is not canonical")), "{case}: {result:?}");
+    }
+
     let harness = Harness::create("replay-records").await;
     let posture = harness.posture("replay-records").await;
     let lease = lease(&posture, "lease-fence", "2099-01-01T00:00:00Z");
@@ -3577,24 +3586,36 @@ async fn replay_records_require_original_create_scope_fences_and_paired_receipts
     lifecycle.register_active(ExactResourceScopeAttribution::try_from_resource_scope(&scope)
         .expect("complete foreign scope")).expect("component lifecycle");
     let foreign = ModelLaneStore::new_scoped_with_lifecycle(harness.storage.clone(), scope, lifecycle);
-    assert!(harness.create_record(foreign.record_lane_lease(lease.clone())).await.is_err());
-    assert!(harness.create_record(foreign.record_mt_runtime_status(status.clone())).await.is_err());
+    // Refused before a record is written: another account, or the recovery capability in place of `fs.write`.
+    for (case, refused) in [
+        ("lease of a foreign account",
+            harness.create_record(foreign.record_lane_lease(lease.clone())).await.map(|_| ())),
+        ("status of a foreign account",
+            harness.create_record(foreign.record_mt_runtime_status(status.clone())).await.map(|_| ())),
+        ("lease under recovery",
+            harness.recover(harness.store.record_lane_lease(lease.clone())).await.map(|_| ())),
+        ("status under recovery",
+            harness.recover(harness.store.record_mt_runtime_status(status.clone())).await.map(|_| ())),
+    ] {
+        assert!(matches!(&refused, Err(ModelLaneError::Surreal(SurrealStorageError::TransactionAuthorityRequired))),
+            "{case}: {refused:?}");
+    }
     drop(foreign);
-    assert!(harness.recover(harness.store.record_lane_lease(lease.clone())).await.is_err());
-    assert!(harness.recover(harness.store.record_mt_runtime_status(status.clone())).await.is_err());
+    assert_eq!(stored_counts(&harness.storage, "lease").await, lease_before);
+    assert_eq!(stored_counts(&harness.storage, "mt_runtime_status").await, status_before);
 
     for tamper in ["drop_run_proof", "drop_lane_proofs", "wrong_replay_schema", "wrong_replay_purpose"] {
         harness.store.test_install_checkpoint_fence_tamper(&lease.lease_id, Some(tamper)).await.unwrap();
         let result = harness.create_record(harness.store.record_lane_lease(lease.clone())).await;
         harness.store.test_install_checkpoint_fence_tamper(&lease.lease_id, None).await.unwrap();
-        assert!(result.is_err(), "lease admitted with {tamper}");
+        assert_receipt_refused(result, &format!("lease with {tamper}"));
         assert_eq!(stored_counts(&harness.storage, "lease").await, lease_before);
 
         if tamper != "drop_lane_proofs" {
             harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, Some(tamper)).await.unwrap();
             let result = harness.create_record(harness.store.record_mt_runtime_status(status.clone())).await;
             harness.store.test_install_checkpoint_fence_tamper(&status.mt_status_id, None).await.unwrap();
-            assert!(result.is_err(), "status admitted with {tamper}");
+            assert_receipt_refused(result, &format!("status with {tamper}"));
             assert_eq!(stored_counts(&harness.storage, "mt_runtime_status").await, status_before);
         }
     }
