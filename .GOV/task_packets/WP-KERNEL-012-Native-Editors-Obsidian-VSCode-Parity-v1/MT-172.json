@@ -60257,5 +60257,26 @@
       "production_declarations": 381
     },
     "not_released": "waits for the probes, the open reviews, 234d and 242"
+  },
+  "host_lead_20261223_desktop_app_check_result": {
+    "recorded_at_utc": "2026-12-23T11:05:31.421413+00:00",
+    "release": "host_lead_20261223_desktop_app_check_release",
+    "head": "a90c718550811f119edf0053d420896146fa662f",
+    "tree": "47ed106ef6b11e4dbf910e32ab7692603b7a1a02",
+    "state": "COMPILED",
+    "exit": 0,
+    "seconds": 3880,
+    "errors": 0,
+    "warning_lines": 612,
+    "app_check_json_sha256": "4c5e57eb1bbcc6e9debe362e6d0c047354512f00c340edd2fbdc4e058de1c107",
+    "cargo_err_log_sha256": "b1ae34c0410a55e5e3da6fcbfc1f08ae839004090f7e71cd77042ba0af2daf05",
+    "growth_on_c": 0,
+    "downloads": 0,
+    "meaning": "DIAGNOSIS only: library, programs and tests of app/src-tauri type-check on this head; no test ran; covers nothing of releases 12 to 17; the 18 app tests red by reading stay open"
+  },
+  "host_lead_20261223_agents_cut_off_by_the_usage_limit": {
+    "recorded_at_utc": "2026-12-23T11:05:31.421413+00:00",
+    "what": "about 11:30 to 11:40 local time all working agents ended with HTTP 429 weekly limit; their work so far is kept; they were asked to continue after 12:05",
+    "effect": "no file of the clone c2 changed; no result was accepted from a cut-off run"
   }
 }
