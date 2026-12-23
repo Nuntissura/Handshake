@@ -42797,5 +42797,31 @@
     "library": "732 unplanned unit tests in 67 files touched by commits naming MT-172. The 231 that passed in union-13 in files changed after d1b7c73f are planned, and the three model_run tests in workflows.rs; the other groups are listed by file with their run.",
     "open_failures": "13 library tests failed in union-04 and union-13: ac9 pair (open record exists), four in api::loom, workspace deletion in api::workspaces and storage::surreal::workspaces, two local_accounts, two producer_authority, one llm. Cause, owner and present state are being traced before any build.",
     "limit": "Expected green is a forecast from reading source."
+  },
+  "host_lead_20261223_patch_29_authority_review": {
+    "recorded_at_utc": "2026-12-23T00:14:29.387598+00:00",
+    "refines": "host_lead_20261223_patch_29_test_review",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "ACCEPT WITH CONDITIONS: no fixture right wider than the route, no weakened check.",
+    "ordered_29b": [
+      "race test: data checks (one success, two events, latest row) before the stale assertion, all kept",
+      "read rule of workspace_settings_authority: raw select as owner user one row, as a second signed-in user none",
+      "save inside a Read operation: refused, no row, no event",
+      "specific refusal texts instead of is_err only, for the tamper checks and the three foreign scopes"
+    ],
+    "ordered_plan": [
+      "api::workspaces::tests::owned_workspace_state_routes_roundtrip_and_deny_other_account (settings GET and PUT over the real route, 403 for another account)",
+      "active_selection_cas_has_one_winner_stable_retry_and_no_failed_mutation, with the other mounted database tests of the registry file"
+    ],
+    "zero_rows_cause": "By source two separate causes, both removed: empty bindings inside the database function (9a677a3f) and the incomplete test schema (patch 29). If '0 rows' returns it is a new finding.",
+    "settings_conflict": "Confirmed by source: no lost write, no doubled write, no receipt without a row. Known gap means Storage(...) with 'Cannot COMMIT: Transaction conflict' and 'This transaction can be retried' only.",
+    "for_the_mt173_note": [
+      "a client without generation and key that repeats after a timeout can write twice or overwrite newer settings",
+      "a repeat with an old key returns the current row"
+    ],
+    "limits": [
+      "registry reads by hash and lists run as database owner in these tests: they prove the query filter, not the read permission",
+      "request in the read permission of model_runtime_registry is not covered for a user with fs.write but without fs.read; by the reviewer an error there would refuse, not open"
+    ]
   }
 }
