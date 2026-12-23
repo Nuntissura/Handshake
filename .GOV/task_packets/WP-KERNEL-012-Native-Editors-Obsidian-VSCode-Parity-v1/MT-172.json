@@ -63198,5 +63198,24 @@
     "n6": "307162caa2a7d297a7993efa6cc9feb705b89a7b7162d4b7c9836c8ce20ef087, GO by a7712e22ec5e7484e by reading",
     "change_ordered": "a report with recommend_accept and a blocking finding is not signed; new version by a37e1919321a7c901",
     "open": "a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_core_check_6_first_fault": {
+    "recorded_at_utc": "2026-12-23T13:13:53.412148+00:00",
+    "state": "core-check-6 still running",
+    "finding": "three E0405 for the trait SurrealValue in the test module adoption_lock_tests of api/palmistry.rs, from the tests of 252-v2 and 252b; the main library compiled",
+    "effect": "the types of all unit tests inside the library are not checked yet",
+    "decision": "import patch by abdb3223ddf00424f into release 20, then one short check of the library with its unit tests on the warm target, with its own release, before probe 22"
+  },
+  "host_lead_20261223_n3_v2_n2_v2": {
+    "recorded_at_utc": "2026-12-23T13:13:53.412148+00:00",
+    "n3_v2": "1c0e17091a4c5beaddb7848e08dbf1bdd5f3b7240137f1874afd93b5f8008dcf",
+    "n2_v2": "cf5922a902c4c86499917657ae3dbd4a3862b52e92887133531a528854ea7430",
+    "replace": [
+      "3df2ef8f...",
+      "c3cd8127..."
+    ],
+    "change": "the read of the run has its purpose; the lane id must belong to the validator stage of the launch plan",
+    "replayed_by_host": "6eeedf08 + N3 v2 + N2 v2 + N6 + N7/N9 = fb7cb0a60e160fbbba171bd28d9d238586bbb4a0, restore EQUAL, 2161 calls, 0 wrong",
+    "state": "in review, not compiled, not run"
   }
 }
