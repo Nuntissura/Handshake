@@ -50427,5 +50427,22 @@
       "the commit of each change is not looked up in tables 1 and 3",
       "two candidates in gvisor/adapter.rs and warm_agent_package.rs are still being settled"
     ]
+  },
+  "host_lead_20261223_tools_demanded_by_the_sandboxes": {
+    "recorded_at_utc": "2026-12-23T05:23:01.292507+00:00",
+    "found_by": "a7712e22ec5e7484e and a6b0cac3c7533c6be, by reading",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-behaviour-read-3.tsv",
+      "sha256": "9c17ca8d85ba9ebe9413cfa3d07668fad9a0fe36e6d4b29d7528dd2dc0c40017",
+      "replaces": "da52fdb7 of host_lead_20261223_lost_behaviour_read_3; now 43 rows without a loss and 8 with one"
+    },
+    "cloud_hypervisor": "prerequisite_state refuses the adapter without pgrep and pkill, which no other product line of the file uses since the clean-up goes through /proc; 98efa4d0 did not ask for them. Blocks.",
+    "gvisor": "verify_available asks for pgrep and pkill for the clean-up after a restart, which 98efa4d0 did not have. A host with runsc and without the two tools was accepted there. MT-172 did not cause it, but 98efa4d0 counts for this file, so it blocks.",
+    "warm_agent_package": "no loss, the file is the same at 98efa4d0 and the build asks for git too",
+    "decision": "patch_124, ac958711ea80ac78b, after 115: both adapters no longer ask for the two tools; gVisor finds its surviving programs through /proc with the same proof of ownership as today; the clean-up itself stays",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
   }
 }
