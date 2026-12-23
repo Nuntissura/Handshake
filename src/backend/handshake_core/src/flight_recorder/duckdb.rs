@@ -552,6 +552,19 @@ impl DuckDbFlightRecorder {
 
         let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
 
+        // Decided under the lock that also covers the INSERT, and before the proof control, so
+        // that a repeated event never consumes a selected fault.
+        match Self::stored_content_matches(&conn, &event, &wsids_str, &payload_str)? {
+            Some(true) => return Ok(()),
+            Some(false) => {
+                return Err(RecorderError::InvalidEvent(format!(
+                    "event_id {} is already recorded with divergent content",
+                    event.event_id
+                )));
+            }
+            None => {}
+        }
+
         #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
         let proof_snapshot = if self.proof_control.selected_fault(event.event_id) {
             match Self::proof_snapshot(&conn) {
@@ -635,6 +648,73 @@ impl DuckDbFlightRecorder {
         insertion.map_err(|error| RecorderError::SinkError(error.to_string()))?;
 
         Ok(())
+    }
+
+    /// Whether the row stored under this event id holds the same content; `None` without a row.
+    ///
+    /// `ingest_sequence` is the arrival order the recorder assigns itself and is not content.
+    /// Both timestamps pass the same cast, so digits below the stored microsecond do not count.
+    fn stored_content_matches(
+        conn: &DuckDbConnection,
+        event: &FlightRecorderEvent,
+        wsids: &str,
+        payload: &str,
+    ) -> Result<Option<bool>, RecorderError> {
+        let failure = |error: duckdb::Error| RecorderError::SinkError(error.to_string());
+        let mut statement = conn
+            .prepare(
+                r#"
+                SELECT
+                    CAST(trace_id AS VARCHAR) IS NOT DISTINCT FROM ?
+                    AND timestamp IS NOT DISTINCT FROM CAST(? AS TIMESTAMPTZ)
+                    AND actor IS NOT DISTINCT FROM ?
+                    AND actor_id IS NOT DISTINCT FROM ?
+                    AND event_type IS NOT DISTINCT FROM ?
+                    AND job_id IS NOT DISTINCT FROM ?
+                    AND workflow_id IS NOT DISTINCT FROM ?
+                    AND model_id IS NOT DISTINCT FROM ?
+                    AND model_session_id IS NOT DISTINCT FROM ?
+                    AND activity_span_id IS NOT DISTINCT FROM ?
+                    AND session_span_id IS NOT DISTINCT FROM ?
+                    AND capability_id IS NOT DISTINCT FROM ?
+                    AND policy_decision_id IS NOT DISTINCT FROM ?
+                    AND CAST(wsids AS VARCHAR) IS NOT DISTINCT FROM ?,
+                    CAST(payload AS VARCHAR)
+                FROM events
+                WHERE event_id = CAST(? AS UUID)
+            "#,
+            )
+            .map_err(failure)?;
+        let mut rows = statement
+            .query(duckdb::params![
+                event.trace_id.to_string(),
+                event.timestamp.to_rfc3339(),
+                event.actor.to_string(),
+                event.actor_id.as_str(),
+                event.event_type.to_string(),
+                event.job_id.as_deref(),
+                event.workflow_id.as_deref(),
+                event.model_id.as_deref(),
+                event.model_session_id.as_deref(),
+                event.activity_span_id.as_deref(),
+                event.session_span_id.as_deref(),
+                event.capability_id.as_deref(),
+                event.policy_decision_id.as_deref(),
+                wsids,
+                event.event_id.to_string(),
+            ])
+            .map_err(failure)?;
+        let Some(row) = rows.next().map_err(failure)? else {
+            return Ok(None);
+        };
+        let columns_match: bool = row.get(0).map_err(failure)?;
+        let stored_payload: String = row.get(1).map_err(failure)?;
+        // A producer that repeats an event from its own JSON copy has parsed the payload once.
+        // Parsing may move the last digit of a float, so the stored text is parsed likewise.
+        let payload_matches = stored_payload == payload
+            || serde_json::from_str::<Value>(&stored_payload)
+                .is_ok_and(|stored| stored == event.payload);
+        Ok(Some(columns_match && payload_matches))
     }
 
     #[cfg(all(feature = "test-utils", feature = "duckdb-flight-recorder"))]
@@ -1709,6 +1789,113 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].trace_id, trace_id);
         assert_eq!(events[0].job_id, Some("job-123".to_string()));
+        Ok(())
+    }
+
+    fn fully_populated_event() -> FlightRecorderEvent {
+        let mut event = test_event(Uuid::now_v7(), Some("job-repeat"))
+            .with_actor_id("Cafe\u{301}-producer")
+            .with_workflow_id("workflow-repeat")
+            .with_model_id("model-repeat")
+            .with_model_session_id("model-session-repeat")
+            .with_activity_span("activity-span-repeat")
+            .with_session_span("session-span-repeat")
+            .with_capability("capability-repeat")
+            .with_policy_decision("policy-repeat")
+            .with_wsids(vec!["wsid-a".to_string(), "wsid-b".to_string()]);
+        event.timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 123_456_789)
+            .expect("valid timestamp fixture");
+        event.payload["message"] = json!("Cafe\u{301} \"quoted\"");
+        event.payload["ratios"] = json!([0.1 + 0.2, 1.0 / 3.0, 1.2345678901234567e-7]);
+        event
+    }
+
+    #[tokio::test]
+    async fn identical_event_id_and_content_is_an_idempotent_success(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let bare = test_event(Uuid::now_v7(), None);
+        for event in [fully_populated_event(), bare] {
+            recorder.record_event(event.clone()).await?;
+            recorder.record_event(event.clone()).await?;
+            // The swarm outbox repeats an event from the JSON copy that it keeps.
+            let from_json: FlightRecorderEvent =
+                serde_json::from_str(&serde_json::to_string(&event)?)?;
+            recorder.record_event(from_json).await?;
+
+            let filter = EventFilter {
+                event_id: Some(event.event_id),
+                ..EventFilter::default()
+            };
+            let stored = recorder.list_events(filter.clone()).await?;
+            assert_eq!(stored.len(), 1, "an identical repeat must not add a row");
+            assert_eq!(stored[0].job_id, event.job_id);
+            assert_eq!(stored[0].wsids, event.wsids);
+
+            // An event that was read back carries the stored microsecond and is the same event.
+            recorder.record_event(stored[0].clone()).await?;
+            assert_eq!(recorder.list_events(filter).await?.len(), 1);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn same_event_id_with_divergent_content_is_rejected_without_overwrite(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = DuckDbFlightRecorder::new_in_memory(7)?;
+        let original = fully_populated_event();
+        recorder.record_event(original.clone()).await?;
+        let filter = EventFilter {
+            event_id: Some(original.event_id),
+            ..EventFilter::default()
+        };
+        let before = recorder.list_events(filter.clone()).await?;
+        assert_eq!(before.len(), 1);
+
+        let changes: [(&str, fn(&mut FlightRecorderEvent)); 18] = [
+            ("trace_id", |event| event.trace_id = Uuid::now_v7()),
+            ("timestamp", |event| {
+                event.timestamp = event.timestamp + chrono::Duration::microseconds(1)
+            }),
+            ("actor", |event| event.actor = FlightRecorderActor::Agent),
+            ("actor_id", |event| event.actor_id = "other".to_string()),
+            ("event_type", |event| {
+                event.event_type = FlightRecorderEventType::SessionCreated
+            }),
+            ("job_id", |event| event.job_id = Some("other".to_string())),
+            ("job_id absent", |event| event.job_id = None),
+            ("workflow_id", |event| event.workflow_id = None),
+            ("model_id", |event| event.model_id = None),
+            ("model_session_id", |event| event.model_session_id = None),
+            ("activity_span_id", |event| event.activity_span_id = None),
+            ("session_span_id", |event| event.session_span_id = None),
+            ("capability_id", |event| event.capability_id = None),
+            ("policy_decision_id", |event| event.policy_decision_id = None),
+            ("wsids", |event| event.wsids.reverse()),
+            ("wsids absent", |event| event.wsids.clear()),
+            ("payload value", |event| {
+                event.payload["message"] = json!("divergent event content")
+            }),
+            ("payload key", |event| event.payload["added"] = Value::Null),
+        ];
+        for (field, change) in changes {
+            let mut divergent = original.clone();
+            change(&mut divergent);
+            let error = recorder
+                .record_event(divergent)
+                .await
+                .expect_err("same event_id with divergent content must be rejected");
+            assert!(
+                matches!(error, RecorderError::InvalidEvent(ref message) if message.contains("divergent content")),
+                "unexpected refusal for {field}: {error}"
+            );
+            let after = recorder.list_events(filter.clone()).await?;
+            assert_eq!(
+                serde_json::to_value(&after)?,
+                serde_json::to_value(&before)?,
+                "a refused {field} must leave the stored row unchanged"
+            );
+        }
         Ok(())
     }
 

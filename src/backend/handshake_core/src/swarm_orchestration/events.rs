@@ -1215,6 +1215,77 @@ mod tests {
         assert!(collected.lock().unwrap().is_empty());
     }
 
+    /// The process stopped after the recorder took the oldest terminal event and before its
+    /// outbox row was removed. The repeat must be accepted, or no later row is ever delivered.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn terminal_event_recorded_before_its_outbox_mark_does_not_hold_later_events(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use super::super::resource_scope::{
+            AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+            WorkspaceScopeRef,
+        };
+        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter, FlightRecorder};
+
+        let scope = ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::mint(),
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: WorkspaceScopeRef::new("workspace-outbox-repeat")
+                .expect("valid workspace scope"),
+        };
+        let produced = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&produced);
+        let sink =
+            FlightRecorderSwarmSink::new_scoped(Uuid::now_v7(), scope.clone(), move |event| {
+                captured.lock().expect("capture poisoned").push(event);
+                Ok(())
+            });
+        for instance in [1, 2] {
+            sink.emit(SwarmEvent::SessionCompleted {
+                instance_id: ModelInstanceId::new(
+                    crate::model_runtime::ModelId::new_v7(),
+                    instance,
+                ),
+                event_id: Some(Uuid::now_v7()),
+            })?;
+        }
+        let events: Vec<FlightRecorderEvent> =
+            produced.lock().expect("capture poisoned").clone();
+
+        let backend = crate::storage::tests::embedded_test_backend().await?;
+        let outbox = SurrealSwarmOutboxStore::new_exact(backend.storage.clone(), scope);
+        for event in &events {
+            outbox
+                .persist(&event.event_id.to_string(), serde_json::to_string(event)?, 8)
+                .await?;
+        }
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7)?);
+        recorder.record_event(events[0].clone()).await?;
+
+        let (bridge, drain) =
+            DurableSwarmFrBridge::spawn_with_surreal_outbox(recorder.clone(), outbox.clone(), 8);
+        let drained = drain.drain_and_join(Duration::from_secs(30)).await;
+
+        assert!(drained, "the shutdown drain must deliver both terminal events");
+        assert_eq!(bridge.terminal_retry_count(), 0, "no delivery may be refused");
+        assert_eq!(outbox.next_pending().await?, None, "no outbox row may remain");
+        for event in &events {
+            let stored = recorder
+                .list_events(EventFilter {
+                    event_id: Some(event.event_id),
+                    ..EventFilter::default()
+                })
+                .await?;
+            assert_eq!(stored.len(), 1, "each terminal event is recorded exactly once");
+            assert_eq!(stored[0].payload, event.payload);
+        }
+        drop((bridge, drain, outbox));
+        backend.close_and_remove().await?;
+        Ok(())
+    }
+
     struct TestRecordingSink {
         events: std::sync::Arc<Mutex<Vec<SwarmEvent>>>,
     }
