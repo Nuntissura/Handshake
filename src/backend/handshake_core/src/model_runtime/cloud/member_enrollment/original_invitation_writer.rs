@@ -124,6 +124,10 @@ mod original_invitation_writer {
             &self, expected: OriginalIssueRow, descriptor: EnrollmentDescriptor,
         ) -> AccountFuture<'_>;
         fn bind_original(&self, expected: OriginalIssueRow) -> AccountFuture<'_>;
+        // For the drain of the shutdown only: true when it is proven that the
+        // LAST failed call wrote nothing, that its rollback succeeded, or that
+        // its commit succeeded and only the later read got no answer.
+        fn last_failure_is_settled(&self) -> bool { false }
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +152,9 @@ mod original_invitation_writer {
         entropy_error: Option<getrandom::Error>,
         put_result: Option<Result<(), SecretsVaultError>>,
         lock_error: Option<std::io::Error>,
+        // A step was sent to Account or to the vault, and its result is not
+        // proven: no answer, or an answer that is not (yet) found to match.
+        unproven_step: bool,
         panic: Option<Box<dyn Any + Send>>,
         outcome: Option<WorkerOutcome>,
     }
@@ -247,6 +254,20 @@ mod original_invitation_writer {
             match completion.attempt.as_ref()?.outcome.as_ref()? {
                 WorkerOutcome::Stopped(reason) => Some(*reason),
                 WorkerOutcome::Recovered(_) => None,
+            }
+        }
+
+        // For the drain of the shutdown. The Stop reason does not say where the
+        // worker stopped, so a stop is settled only when no step is unproven.
+        // A panic, a lost worker and a worker that still runs are not settled.
+        pub(crate) fn settled_for_shutdown(&self) -> bool {
+            if !matches!(lock(&self.0.join).result.as_ref(), Some(Ok(()))) { return false; }
+            let completion = lock(&self.0.completion);
+            let Some(attempt) = completion.attempt.as_ref() else { return false; };
+            attempt.panic.is_none() && match &attempt.outcome {
+                Some(WorkerOutcome::Recovered(_)) => true,
+                Some(WorkerOutcome::Stopped(_)) => !attempt.unproven_step,
+                None => false,
             }
         }
 
@@ -421,10 +442,13 @@ mod original_invitation_writer {
         Ok(())
     }
 
+    // Leaves the step unproven; the caller clears the mark after its comparison.
     fn observe_account(
+        account: &dyn AccountOriginalController,
         result: AccountResult, attempt: &mut Attempt,
         intent: &OriginalIssueIntent,
     ) -> Result<OriginalIssueRow, Stop> {
+        attempt.unproven_step = result.is_ok() || !account.last_failure_is_settled();
         attempt.account_results.push(result);
         match attempt.account_results.last() {
             Some(Ok(Some(row))) if row.intent == *intent && !row.revision.0.is_empty() => {
@@ -437,10 +461,13 @@ mod original_invitation_writer {
 
     enum Lookup { Missing, Present([u8; 32]) }
 
+    // Leaves the step unproven, as observe_account does. A read without an
+    // answer wrote nothing, so then only an earlier put is unproven.
     fn lookup(
         vault: &OsKeychainSecretsVault, intent: &OriginalIssueIntent,
         attempt: &mut Attempt,
     ) -> Result<Lookup, Stop> {
+        attempt.unproven_step = true;
         attempt.lookups.push(vault.get(&intent.vault_reference));
         match attempt.lookups.last() {
             Some(Ok(secret)) => {
@@ -450,7 +477,10 @@ mod original_invitation_writer {
                 )))
             }
             Some(Err(SecretsVaultError::NoSecretForLane(_))) => Ok(Lookup::Missing),
-            _ => Err(Stop::Unknown),
+            _ => {
+                attempt.unproven_step = attempt.put_result.is_some();
+                Err(Stop::Unknown)
+            }
         }
     }
 
@@ -465,12 +495,13 @@ mod original_invitation_writer {
     ) -> Result<EnrollmentDescriptor, Stop> {
         preflight(custody)?;
         currently_valid(&descriptor).map_err(|_| Stop::InvalidOriginal)?;
+        attempt.unproven_step = true;
         match &row.state {
             OriginalIssueState::Bound(value) if value == &descriptor => {}
             OriginalIssueState::WriteStarted(value) if value == &descriptor => {
                 let previous_revision = row.revision.clone();
                 let committed = observe_account(
-                    runtime.block_on(account.bind_original(row)), attempt, &custody.intent,
+                    account, runtime.block_on(account.bind_original(row)), attempt, &custody.intent,
                 )?;
                 if committed.revision == previous_revision
                     || committed.state != OriginalIssueState::Bound(descriptor.clone())
@@ -480,6 +511,7 @@ mod original_invitation_writer {
             }
             _ => return Err(Stop::Conflict),
         }
+        attempt.unproven_step = false;
         preflight(custody)?;
         currently_valid(&descriptor).map_err(|_| Stop::InvalidOriginal)?;
         Ok(descriptor)
@@ -493,8 +525,9 @@ mod original_invitation_writer {
         preflight(custody)?;
         let intent = &custody.intent;
         let row = observe_account(
-            runtime.block_on(account.reserve_original(intent.clone())), attempt, intent,
+            account, runtime.block_on(account.reserve_original(intent.clone())), attempt, intent,
         )?;
+        attempt.unproven_step = false;
         preflight(custody)?;
         // Read existing FIRST. Missing is first-write eligible ONLY together
         // with the canonical positively observed Reserved state below.
@@ -504,6 +537,7 @@ mod original_invitation_writer {
                 | OriginalIssueState::Bound(descriptor), Lookup::Present(actual)) => {
                 if !intent.matches_descriptor(descriptor) { return Err(Stop::Conflict); }
                 exact_digest(actual, descriptor.token_digest())?;
+                attempt.unproven_step = false;
                 let descriptor = descriptor.clone();
                 return finish_binding(runtime, account, custody, attempt, row, descriptor);
             }
@@ -513,6 +547,7 @@ mod original_invitation_writer {
                 Lookup::Missing) => return Err(Stop::Unknown),
             (OriginalIssueState::Reserved, Lookup::Missing) => {}
         }
+        attempt.unproven_step = false;
         preflight(custody)?;
         // A distinct preparation CLAIM id, never a replacement operation id.
         // Durable claiming precedes entropy so crash recovery cannot remint.
@@ -520,13 +555,14 @@ mod original_invitation_writer {
         attempt.preparation_claim_id = Some(claim_id);
         let previous_revision = row.revision.clone();
         let preparing = observe_account(
-            runtime.block_on(account.claim_preparation(row, claim_id)), attempt, intent,
+            account, runtime.block_on(account.claim_preparation(row, claim_id)), attempt, intent,
         )?;
         if preparing.revision == previous_revision
             || preparing.state != (OriginalIssueState::Preparing { claim_id })
         {
             return Err(Stop::Conflict);
         }
+        attempt.unproven_step = false;
         preflight(custody)?;
         let mut raw = Zeroizing::new([0u8; 32]);
         if let Err(error) = getrandom::getrandom(&mut raw[..]) {
@@ -540,7 +576,7 @@ mod original_invitation_writer {
         preflight(custody)?;
         let previous_revision = preparing.revision.clone();
         let started = observe_account(
-            runtime.block_on(account.mark_write_started(preparing, descriptor.clone())),
+            account, runtime.block_on(account.mark_write_started(preparing, descriptor.clone())),
             attempt, intent,
         )?;
         if started.revision == previous_revision
@@ -548,13 +584,17 @@ mod original_invitation_writer {
         {
             return Err(Stop::Conflict);
         }
+        attempt.unproven_step = false;
         preflight(custody)?;
         // Re-probe after durable admission. Existing matching bytes are reused;
         // mismatch/backend uncertainty never invokes overwriting put.
         match lookup(vault, intent, attempt)? {
             Lookup::Present(actual) => exact_digest(actual, descriptor.token_digest())?,
             Lookup::Missing => {
+                // Nothing was put yet.
+                attempt.unproven_step = false;
                 preflight(custody)?;
+                attempt.unproven_step = true;
                 let secret = attempt.candidate.as_ref().ok_or(Stop::Unknown)?;
                 attempt.put_result = Some(vault.put(&intent.vault_reference, secret.as_str()));
                 // Retain the WHOLE original put result even on error. Neither
@@ -565,7 +605,32 @@ mod original_invitation_writer {
                 }
             }
         }
+        attempt.unproven_step = false;
         finish_binding(runtime, account, custody, attempt, started, descriptor)
+    }
+
+    #[cfg(all(test, feature = "runtime-full"))]
+    mod tests {
+        use super::*;
+        use crate::storage::surreal::resource_authority::{test_original_invitation, UNREADABLE_NAMESPACE_LENGTH};
+
+        /// Red if a read without an answer always counts as unproven, and if it never does.
+        #[test]
+        fn a_read_without_an_answer_is_unproven_only_after_the_put() {
+            let namespace = "n".repeat(UNREADABLE_NAMESPACE_LENGTH);
+            let vault = OsKeychainSecretsVault::new(namespace.clone());
+            let intent = test_original_invitation(&namespace, std::time::Duration::from_secs(30)).intent;
+            for (row, put_result, unproven) in [
+                ("before the put", None, false),
+                ("after the put", Some(Ok(())), true),
+                ("after a put without an answer", Some(Err(SecretsVaultError::KeychainBackend("injected".to_owned()))), true),
+            ] {
+                let mut attempt = Attempt { put_result, ..Attempt::default() };
+                assert!(matches!(lookup(&vault, &intent, &mut attempt), Err(Stop::Unknown)), "{row}");
+                assert!(matches!(attempt.lookups.as_slice(), [Err(SecretsVaultError::KeychainBackend(_))]), "{row}");
+                assert_eq!(attempt.unproven_step, unproven, "{row}");
+            }
+        }
     }
 }
 // Required integration boundaries, NOT delivered authority:

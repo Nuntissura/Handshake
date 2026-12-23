@@ -5348,6 +5348,21 @@ pub(super) fn read_got_no_answer(error: &SurrealStorageError) -> bool {
     }
 }
 
+/// For the drains of the shutdown: this failure of `with_owned_authenticated_transaction` proves that the transaction
+/// left nothing. Its worker returns a refusal of the callback, a panic, a time limit and a cancellation only after the
+/// engine confirmed the rollback, and what fails before the begin wrote nothing. The commit, the rollback, the worker
+/// and an unknown earlier transaction of the same operation have their own types.
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+fn transaction_left_nothing(error: &SurrealStorageError) -> bool {
+    !matches!(error,
+        SurrealStorageError::TransactionCommit(_)
+        | SurrealStorageError::TransactionCancel(_)
+        | SurrealStorageError::TransactionWorker(_)
+        | SurrealStorageError::TransactionSettlementPending { .. }
+        | SurrealStorageError::TransactionRetentionMismatch { .. }
+        | SurrealStorageError::AlbumMutationUnknown { .. })
+}
+
 impl From<ResourceAuthorityError> for SurrealStorageError {
     fn from(error: ResourceAuthorityError) -> Self {
         match error {
@@ -7335,6 +7350,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 #[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
 mod producer_authority_tests;
+#[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
+pub(crate) use settled_failure_tests::{original as test_original_invitation, UNREADABLE_NAMESPACE_LENGTH};
 
 // NEW Source027 private Account-to-schema binding consumer.
 // Defined in resource_authority.rs, alongside existing protected role bindings.
@@ -9007,9 +9024,22 @@ struct AccountOriginalRowController {
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     owned_claim: tokio::sync::Mutex<Option<OriginalIssueRow>>,
     cancellation: std::sync::Arc<super::ContextOperationCancellation>,
+    /// The answer of `last_failure_is_settled`. One call runs at a time; see `busy`.
+    failure_settled: std::sync::atomic::AtomicBool,
+}
+/// The storage error in a failure of the original account controller, if it is one.
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+fn original_account_storage_error(error: &AccountError) -> Option<&SurrealStorageError> {
+    error.downcast_ref::<SurrealStorageError>().or_else(|| match error.downcast_ref::<ResourceAuthorityError>() {
+        Some(ResourceAuthorityError::Storage(error)) => Some(error),
+        _ => None,
+    })
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl AccountOriginalRowController {
+    fn note_failure(&self, settled: bool) {
+        self.failure_settled.store(settled, std::sync::atomic::Ordering::SeqCst);
+    }
     fn begin(&self) -> Result<OriginalAccountCallGuard, AccountError> {
         use std::sync::atomic::Ordering::SeqCst;
         if self.uncertain.load(SeqCst) || self.busy.compare_exchange(false, true, SeqCst, SeqCst).is_err() {
@@ -9022,7 +9052,9 @@ impl AccountOriginalRowController {
         Ok(OriginalAccountCallGuard { uncertain: self.uncertain.clone(), busy: self.busy.clone(), complete: false })
     }
     async fn transition(&self, step: OriginalAccountStep) -> AccountResult {
+        self.note_failure(true); // Nothing was sent yet.
         self.authority.require_original_submission_live()?;
+        self.note_failure(false);
         let mut guard = self.begin()?;
         // Each durable phase must finish its own real transaction before the
         // external writer can advance. Never run this inside another callback.
@@ -9168,14 +9200,20 @@ impl AccountOriginalRowController {
                 }),
             ),
             ),
-        ).await?;
+        ).await.inspect_err(|error| {
+            self.note_failure(original_account_storage_error(error).is_none_or(transaction_left_nothing));
+        })?;
         // The existing worker awaited commit. Its ACK alone does not release a
         // preparation or write: a new canonical query independently reconciles it.
         let Some(expected_after) = expected_after else { return Ok(None); };
+        self.note_failure(true); // Committed, and not read back yet.
         authority.require_original_submission_live()?;
         let canonical = SurrealStorage::with_operation_deadline(
             authority.original_submission.original_deadline.into_std(), authority.canonical_read(),
-        ).await?;
+        ).await.inspect_err(|error| {
+            self.note_failure(original_account_storage_error(error).is_some_and(read_got_no_answer));
+        })?;
+        self.note_failure(false); // An answer that is not compared yet.
         authority.require_original_submission_live()?;
         let Some(canonical) = canonical else { return Ok(None); };
         if canonical != expected_after { return Err(original_account_fault("postcommit canonical original differs")); }
@@ -9196,6 +9234,7 @@ impl AccountOriginalController for AccountOriginalRowController {
     }
     fn observe(&self, operation: Uuid) -> AccountFuture<'_> {
         Box::pin(async move {
+            self.note_failure(false);
             self.authority.require_original_submission_live()?;
             let mut guard = self.begin()?;
             if operation != self.authority.intent.operation_id {
@@ -9217,6 +9256,9 @@ impl AccountOriginalController for AccountOriginalRowController {
     }
     fn bind_original(&self, expected: OriginalIssueRow) -> AccountFuture<'_> {
         Box::pin(self.transition(OriginalAccountStep::Bind(expected)))
+    }
+    fn last_failure_is_settled(&self) -> bool {
+        self.failure_settled.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 #[derive(Debug)]
@@ -9338,6 +9380,7 @@ impl SurrealStorage {
             busy: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             owned_claim: tokio::sync::Mutex::new(None),
             cancellation: super::ContextOperationCancellation::new(),
+            failure_settled: std::sync::atomic::AtomicBool::new(false),
         })
         }).await
     }
@@ -9402,6 +9445,17 @@ pub(crate) enum MemberInvitationIssueBoundaryError {
         error: crate::model_runtime::cloud::member_enrollment::AccountError,
     },
     Admission(crate::model_runtime::cloud::member_enrollment::InvitationAdmissionError<std::io::Error>),
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberInvitationIssueBoundaryError {
+    /// For the drain of the shutdown: the steps before the admission only read.
+    pub(crate) fn settled_for_shutdown(&self) -> bool {
+        match self {
+            Self::Authentication { .. } | Self::Capture { .. } | Self::Configuration { .. } => true,
+            Self::Observation { error } => error.settled_for_shutdown(),
+            Self::Admission(error) => error.settled_for_shutdown(),
+        }
+    }
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl SurrealStorage {
@@ -11079,7 +11133,24 @@ impl MemberRevocationOutcome {
 pub(crate) enum MemberRevocationFailure {
     Authority(ResourceAuthorityError),
     Storage(SurrealStorageError),
+    /// The read after the commit failed.
+    Readback(SurrealStorageError),
+    /// The read after the commit does not show the revocation that was committed.
+    ReadbackMismatch(ResourceAuthorityError),
     Join(tokio::task::JoinError),
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberRevocationFailure {
+    /// For the drain of the shutdown: nothing was written, the rollback was confirmed, or the commit was confirmed and
+    /// the later read got no answer.
+    pub(crate) fn settled_for_shutdown(&self) -> bool {
+        match self {
+            Self::Authority(ResourceAuthorityError::Storage(error)) | Self::Storage(error) => transaction_left_nothing(error),
+            Self::Authority(_) => true,
+            Self::Readback(error) => read_got_no_answer(error),
+            Self::ReadbackMismatch(_) | Self::Join(_) => false,
+        }
+    }
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl From<SurrealStorageError> for MemberRevocationFailure {
@@ -11220,7 +11291,8 @@ impl MemberRevocationController {
     // It reuses the same storage and original record-user scope. It does not
     // rerun an active/revocation CAS after Unknown or a cancelled HTTP waiter.
     pub(crate) async fn canonical_reobserve(&self) -> MemberRevocationResult {
-        let expected = self.expected.get().ok_or_else(member_revocation_denied)?;
+        let mismatch = || MemberRevocationFailure::ReadbackMismatch(member_revocation_denied());
+        let expected = self.expected.get().ok_or_else(mismatch)?;
         let bindings = MemberRevocationFinalBinding {
             original: self.prepared.lookup().original, event: expected.expected.receipt.record.clone(),
         };
@@ -11229,12 +11301,12 @@ impl MemberRevocationController {
             self.prepared.storage.with_data_operation(move |db| Box::pin(async move {
                 db.query_values_at(MEMBER_REVOCATION_FINAL, bindings, 0).await
             })),
-        ).await?;
-        let [row] = rows.as_slice() else { return Err(member_revocation_denied().into()); };
+        ).await.map_err(MemberRevocationFailure::Readback)?;
+        let [row] = rows.as_slice() else { return Err(mismatch()); };
         if row.original != expected.expected.original
             || row.receipt.clone().into_value() != expected.expected.receipt.clone().into_value()
             || row.sequence != expected.expected.sequence || row.sequence <= 0
-        { return Err(member_revocation_denied().into()); }
+        { return Err(mismatch()); }
         Ok(MemberRevocationOutcome { event: expected.event.clone(), sequence: row.sequence })
     }
     pub(crate) async fn wait(&self) -> std::sync::Arc<MemberRevocationResult> {
@@ -11374,6 +11446,17 @@ pub(crate) enum MemberRevocationSeedFailure {
     Preparation(ResourceAuthorityError),
     Admission(MemberRevocationAdmissionError),
     Join(tokio::task::JoinError),
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberRevocationSeedFailure {
+    /// For the drain of the shutdown: the preparation only reads, and a refused admission starts no effect.
+    pub(crate) fn settled_for_shutdown(&self) -> bool {
+        match self {
+            Self::Preparation(_) => true,
+            Self::Admission(error) => !matches!(error, MemberRevocationAdmissionError::RegistryPoisoned { .. }),
+            Self::Join(_) => false,
+        }
+    }
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 pub(crate) type MemberRevocationSeedResult =
@@ -14146,5 +14229,224 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
         assert!(is_pending(operation.drain().await), "a lost worker");
         drop((operation, storage));
         backend.close_and_remove().await.expect("remove the store");
+    }
+}
+
+#[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
+mod settled_failure_tests {
+    //! Which failures of an invitation and of a revocation are settled for the shutdown.
+    use super::*;
+    use crate::model_runtime::cloud::member_enrollment::{
+        InvitationAdmissionError, InvitationLifecycle, OriginalInvitationWriter, Ticket,
+    };
+    use crate::model_runtime::cloud::secrets_vault::OsKeychainSecretsVault;
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+
+    fn engine() -> surrealdb::Error { surrealdb::Error::internal("injected".to_owned()) }
+
+    fn refused_query() -> SurrealStorageError {
+        SurrealStorageError::Database(surrealdb::Error::query(
+            "injected".to_owned(), surrealdb::types::QueryError::Cancelled,
+        ))
+    }
+
+    async fn lost_worker() -> tokio::task::JoinError {
+        let lost = tokio::spawn(std::future::pending::<()>());
+        lost.abort();
+        lost.await.expect_err("the worker was aborted")
+    }
+
+    /// The Windows credential store refuses such a name before it reads or writes anything.
+    pub(crate) const UNREADABLE_NAMESPACE_LENGTH: usize = 40_000;
+
+    pub(crate) fn original(namespace: &str, lifetime: Duration) -> OriginalSubmission {
+        let id = || Uuid::now_v7().to_string();
+        let time = |value: DateTime<Utc>| enrollment::Timestamp::new(value.timestamp(), value.timestamp_subsec_nanos())
+            .expect("timestamp");
+        let administrator_resource = id();
+        let source = || enrollment::SourceRef::new(administrator_resource.clone(), id(), 1, vec![1], vec![0], None)
+            .expect("source");
+        let operation_id = Uuid::now_v7();
+        let issued = Utc::now() - chrono::Duration::seconds(1);
+        OriginalSubmission {
+            original_deadline: tokio::time::Instant::now() + lifetime,
+            intent: OriginalIssueIntent {
+                operation_id,
+                original_enroller: enrollment::IdentityScope::new(id(), id(), id(), id(), id()).expect("enroller"),
+                staged: enrollment::StagedIdentity::new(id(), id(), id()).expect("staged identity"),
+                account_name: "isolated invitation".to_owned(),
+                administrator_resource: administrator_resource.clone(),
+                enroll_source: source(), assignment_source: source(),
+                issued_at: time(issued), expires_at: time(issued + chrono::Duration::seconds(60)),
+                session_expires_at: time(issued + chrono::Duration::hours(1)), policy_expires_at: None,
+                purpose: "identity_enrollment".to_owned(), vault_namespace: namespace.to_owned(),
+                vault_reference: format!("invitation/identity_enrollment/{}", operation_id.hyphenated()),
+            },
+        }
+    }
+
+    enum Reserve { Refused, OtherOriginal, Prepared, Reserved, Panics, Waits { entered: Arc<Semaphore>, release: Arc<Semaphore> } }
+
+    /// Never lets a writer reach the write of a secret: the claim after the reservation is always refused.
+    struct Account { reserve: Reserve, settled: bool }
+
+    impl AccountOriginalController for Account {
+        fn reserve_original(&self, intent: OriginalIssueIntent) -> AccountFuture<'_> {
+            Box::pin(async move {
+                let row = |intent, state| Ok(Some(OriginalIssueRow { intent, revision: AccountRevision(vec![1]), state }));
+                match &self.reserve {
+                    Reserve::Refused => Err(original_account_fault("injected")),
+                    Reserve::OtherOriginal => row(
+                        original(&intent.vault_namespace, Duration::from_secs(30)).intent, OriginalIssueState::Reserved,
+                    ),
+                    Reserve::Prepared => row(intent, OriginalIssueState::Preparing { claim_id: Uuid::now_v7() }),
+                    Reserve::Reserved => row(intent, OriginalIssueState::Reserved),
+                    Reserve::Panics => panic!("injected"),
+                    Reserve::Waits { entered, release } => {
+                        entered.add_permits(1);
+                        let _released = release.acquire().await;
+                        Err(original_account_fault("injected"))
+                    }
+                }
+            })
+        }
+        fn observe(&self, _: Uuid) -> AccountFuture<'_> { Box::pin(async { Ok(None) }) }
+        fn claim_preparation(&self, _: OriginalIssueRow, _: Uuid) -> AccountFuture<'_> {
+            Box::pin(async { Err(original_account_fault("injected")) })
+        }
+        fn mark_write_started(&self, _: OriginalIssueRow, _: enrollment::EnrollmentDescriptor) -> AccountFuture<'_> {
+            Box::pin(async { Ok(None) })
+        }
+        fn bind_original(&self, _: OriginalIssueRow) -> AccountFuture<'_> { Box::pin(async { Ok(None) }) }
+        fn last_failure_is_settled(&self) -> bool { self.settled }
+    }
+
+    struct Writers { root: tempfile::TempDir, namespace: String }
+
+    impl Writers {
+        fn new() -> Self {
+            Self {
+                root: tempfile::tempdir().expect("lock directory"),
+                namespace: format!("handshake-settled-failure-test-{}", Uuid::now_v7()),
+            }
+        }
+        fn admit(&self, lifecycle: &InvitationLifecycle, original: OriginalSubmission, account: Account)
+            -> Result<Ticket, InvitationAdmissionError<std::io::Error>> {
+            lifecycle.admit_original(original, || OriginalInvitationWriter::new(
+                self.root.path(), Arc::new(OsKeychainSecretsVault::new(self.namespace.clone())), Arc::new(account),
+            ))
+        }
+    }
+
+    /// Real refusals by the writer: another writer holds the lock of the same invitation, and the deadline has passed.
+    /// Red before: the drain accepted no writer that stopped.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_invitation_that_wrote_nothing_does_not_block_the_shutdown() {
+        let writers = Writers::new();
+        let submission = original(&writers.namespace, Duration::from_secs(30));
+        let (entered, release) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0)));
+        let holder = InvitationLifecycle::new();
+        let held = writers.admit(&holder, submission.clone(), Account {
+            reserve: Reserve::Waits { entered: entered.clone(), release: release.clone() }, settled: false,
+        }).ok().expect("the first writer is admitted");
+        entered.acquire().await.expect("the first writer holds the lock").forget();
+
+        let second = InvitationLifecycle::new();
+        let refused = writers.admit(&second, submission, Account { reserve: Reserve::Panics, settled: false })
+            .ok().expect("the second writer is admitted");
+        refused.drain().await;
+        let settled = second.drain().await;
+        release.add_permits(1);
+        held.drain().await;
+        assert!(settled, "the held lock refused the writer before its first step");
+        assert!(!holder.drain().await, "the first writer has no answer to its reservation");
+
+        let expired = InvitationLifecycle::new();
+        writers.admit(&expired, original(&writers.namespace, Duration::ZERO), Account {
+            reserve: Reserve::Panics, settled: false,
+        }).ok().expect("the late writer is admitted");
+        // The drain waits only until the deadline, so the worker may still end.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !expired.drain().await { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.expect("a writer that stopped at its deadline is settled");
+    }
+
+    /// The false rows go red if the drain accepts too much; the true rows are red before.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_invitation_with_an_unproven_step_blocks_the_shutdown() {
+        let writers = Writers::new();
+        for (row, reserve, account_settled, expected) in [
+            ("a refused reservation", Reserve::Refused, true, true),
+            ("a reservation without an answer", Reserve::Refused, false, false),
+            ("the row of another invitation", Reserve::OtherOriginal, true, false),
+            ("an earlier claim without a known end", Reserve::Prepared, true, false),
+            ("a refused claim", Reserve::Reserved, true, true),
+            ("a claim without an answer", Reserve::Reserved, false, false),
+            ("a panic", Reserve::Panics, true, false),
+        ] {
+            let lifecycle = InvitationLifecycle::new();
+            let submission = original(&writers.namespace, Duration::from_secs(30));
+            let ticket = writers.admit(&lifecycle, submission.clone(), Account { reserve, settled: account_settled })
+                .ok().expect("the writer is admitted");
+            // First the worker, because the drain of the lifecycle cancels it.
+            ticket.drain().await;
+            assert_eq!(lifecycle.drain().await, expected, "{row}");
+
+            let mut different = submission;
+            different.intent.account_name = "another name".to_owned();
+            let refused = writers.admit(&lifecycle, different, Account { reserve: Reserve::Panics, settled: false });
+            assert!(matches!(&refused, Err(error @ InvitationAdmissionError::Service(_)) if error.settled_for_shutdown()));
+            let late = writers.admit(&lifecycle, original(&writers.namespace, Duration::from_secs(30)), Account {
+                reserve: Reserve::Panics, settled: false,
+            });
+            assert!(matches!(&late, Err(error @ InvitationAdmissionError::Closed { .. }) if error.settled_for_shutdown()));
+        }
+        // The claim would be unsettled here, so this row also proves that the read stopped the writer.
+        let unreadable = Writers { namespace: "n".repeat(UNREADABLE_NAMESPACE_LENGTH), ..Writers::new() };
+        let lifecycle = InvitationLifecycle::new();
+        unreadable.admit(&lifecycle, original(&unreadable.namespace, Duration::from_secs(30)), Account {
+            reserve: Reserve::Reserved, settled: false,
+        }).ok().expect("the writer is admitted").drain().await;
+        assert!(lifecycle.drain().await, "a credential store that cannot be read before the put");
+        assert!(!InvitationAdmissionError::<std::io::Error>::RegistryPoisoned {
+            original: original(&writers.namespace, Duration::ZERO),
+        }.settled_for_shutdown());
+    }
+
+    #[tokio::test]
+    async fn a_revocation_with_an_unknown_outcome_blocks_the_shutdown() {
+        type Failure = MemberRevocationFailure;
+        let operation_id = Uuid::now_v7();
+        let denied = || ResourceAuthorityError::InvalidInput("injected");
+        for (row, expected, failure) in [
+            ("refused inside the transaction", true, Failure::Authority(denied())),
+            ("refused by the database inside it", true, Failure::Authority(refused_query().into())),
+            ("not begun", true, Failure::Storage(SurrealStorageError::Closed)),
+            ("cancelled", true, Failure::Storage(SurrealStorageError::TransactionCancelled)),
+            ("commit failed", false, Failure::Storage(SurrealStorageError::TransactionCommit(engine()))),
+            ("rollback failed", false, Failure::Storage(SurrealStorageError::TransactionCancel(engine()))),
+            ("worker lost", false, Failure::Storage(SurrealStorageError::TransactionWorker("injected".to_owned()))),
+            ("earlier transaction unknown", false, Failure::Storage(
+                SurrealStorageError::TransactionSettlementPending { operation_id },
+            )),
+            ("committed, no answer to the read", true, Failure::Readback(refused_query())),
+            ("committed, unreadable answer", false, Failure::Readback(SurrealStorageError::Database(engine()))),
+            ("committed, other answer", false, Failure::ReadbackMismatch(denied())),
+            ("controller lost", false, Failure::Join(lost_worker().await)),
+        ] {
+            assert_eq!(failure.settled_for_shutdown(), expected, "{row}");
+        }
+        assert!(MemberRevocationSeedFailure::Preparation(denied()).settled_for_shutdown());
+        assert!(!MemberRevocationSeedFailure::Join(lost_worker().await).settled_for_shutdown());
+    }
+
+    #[test]
+    fn a_failure_of_the_original_account_names_its_storage_error() {
+        let commit: AccountError = Box::new(SurrealStorageError::TransactionCommit(engine()));
+        assert!(original_account_storage_error(&commit).is_some_and(|error| !transaction_left_nothing(error)));
+        let read: AccountError = Box::new(ResourceAuthorityError::Storage(refused_query()));
+        assert!(original_account_storage_error(&read).is_some_and(read_got_no_answer));
+        assert!(original_account_storage_error(&original_account_fault("injected")).is_none());
     }
 }

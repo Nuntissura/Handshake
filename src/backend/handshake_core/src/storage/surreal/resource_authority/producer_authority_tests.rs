@@ -203,6 +203,25 @@ impl MemberPermitCase {
         if login.is_err() || exchange.is_err() {
             return Err("row 8 original work remains unsettled; retain the owned fixture".into());
         }
+        // A refusal can be settled, so the reason of the writer is printed in both cases.
+        if let Some(ticket) = &self.ticket {
+            if let CustodyObservation::Unknown { worker: Some(worker), .. } = ticket.drain().await.observation {
+                if worker.joined {
+                    use std::io::Write;
+                    let operation = ticket.original().intent.operation_id;
+                    let stage = if storage.transaction_settlement_pending(operation) {
+                        "transaction_unsettled"
+                    } else {
+                        Self::durable_invitation_stage(storage, operation).await
+                    };
+                    let writer = ticket.inspect_writer_failure(writer_failure_category)
+                        .unwrap_or_else(|| "unobserved".to_owned());
+                    let _ = writeln!(std::io::stderr(),
+                        "row 8 joined invitation writer durable_stage={stage} deadline_exceeded={} {writer}",
+                        worker.deadline_exceeded);
+                }
+            }
+        }
         if !invitation_settled {
             let installation_started = self.installation
                 .lock().unwrap_or_else(|error| error.into_inner()).is_some();
@@ -225,15 +244,6 @@ impl MemberPermitCase {
                 if failure.is_some()
                     && !storage.transaction_settlement_pending(original.intent.operation_id)
                 {
-                    if let CustodyObservation::Unknown { worker: Some(worker), .. } = &observation {
-                        use std::io::Write;
-                        let stage = Self::durable_invitation_stage(storage, original.intent.operation_id).await;
-                        let writer = ticket.inspect_writer_failure(writer_failure_category)
-                            .unwrap_or_else(|| "unobserved".to_owned());
-                        let _ = writeln!(std::io::stderr(),
-                            "row 8 joined invitation writer durable_stage={stage} deadline_exceeded={} {writer}",
-                            worker.deadline_exceeded);
-                    }
                     return Ok(failure);
                 }
             }

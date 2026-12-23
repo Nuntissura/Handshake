@@ -693,6 +693,14 @@ mod member_enrollment_http_owner {
     use std::{collections::HashMap, future::Future, sync::{Arc, Mutex, OnceLock}};
 
     pub(crate) enum WorkerFailure<E> { Outcome(E), Join(tokio::task::JoinError), Unobserved }
+    /// For the drain of the shutdown: a finished worker, and `settled` for its failure. A lost worker is not settled.
+    fn worker_settled<T, E>(outcome: &Result<T, WorkerFailure<E>>, settled: impl FnOnce(&E) -> bool) -> bool {
+        match outcome {
+            Ok(_) => true,
+            Err(WorkerFailure::Outcome(failure)) => settled(failure),
+            Err(WorkerFailure::Join(_) | WorkerFailure::Unobserved) => false,
+        }
+    }
     struct WorkerState<T, E> {
         handle: Option<tokio::task::JoinHandle<Result<T, E>>>,
         outcome: Option<Arc<Result<T, WorkerFailure<E>>>>,
@@ -746,6 +754,16 @@ mod member_enrollment_http_owner {
         Admission(account::MemberInvitationIssueBoundaryError),
         DifferentOriginal { retained: invitation::Ticket },
         RegistryPoisoned { retained: invitation::Ticket },
+    }
+    impl IssueFailure {
+        /// The capture only reads. Where a ticket exists, the drain of the invitation lifecycle judges its worker.
+        fn settled_for_shutdown(&self) -> bool {
+            match self {
+                Self::Capture(_) | Self::DifferentOriginal { .. } => true,
+                Self::Admission(error) => error.settled_for_shutdown(),
+                Self::RegistryPoisoned { .. } => false,
+            }
+        }
     }
     pub(crate) struct IssueFrame {
         input: IssueInput,
@@ -1007,13 +1025,14 @@ mod member_enrollment_http_owner {
             let mut issues = Vec::with_capacity(self.issues.len());
             for issue in &self.issues {
                 let outcome = issue.worker.wait().await;
-                complete &= outcome.as_ref().is_ok();
+                complete &= worker_settled(&outcome, IssueFailure::settled_for_shutdown);
                 issues.push(outcome);
             }
             let mut reads = Vec::with_capacity(self.reads.len());
             for read in &self.reads {
                 let outcome = read.worker.wait().await;
-                complete &= outcome.as_ref().is_ok();
+                // A read that fails wrote nothing.
+                complete &= worker_settled(&outcome, |_| true);
                 reads.push(outcome);
             }
             let mut deliveries = Vec::with_capacity(self.deliveries.len());
@@ -1030,6 +1049,47 @@ mod member_enrollment_http_owner {
         }
     }
 
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// An issue and a read without a valid session are really refused. Red before: the drain accepted neither.
+        /// The lost worker held before as well.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn refused_requests_do_not_block_the_shutdown() {
+            let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+            let runtime = MemberEnrollmentHttpRuntime::new(
+                backend.storage.clone(), Arc::new(crate::capabilities::CapabilityRegistry::new()),
+                Arc::new(invitation::InvitationLifecycle::new()),
+            );
+            let credentials = || account::RoleAuthorityAuthInput::new("0".repeat(64), "1".repeat(64));
+            let request: MemberEnrollmentIssueRequest = serde_json::from_value(serde_json::json!({
+                "request_id": uuid::Uuid::now_v7(), "account_name": "refused invitation",
+                "workspace_id": uuid::Uuid::now_v7().to_string(),
+                "administrator_resource": uuid::Uuid::now_v7().to_string(),
+                "current_password": "not the password of an owner",
+            })).expect("issue request");
+            let issue = runtime.begin_issue(request, credentials()).ok().expect("the issue is admitted");
+            let read = runtime.issuer_metadata(uuid::Uuid::now_v7(), credentials()).ok().expect("the read is admitted");
+            assert!(matches!(issue.worker.wait().await.as_ref(),
+                Err(WorkerFailure::Outcome(IssueFailure::Capture(_)))), "the store refused the issue");
+            assert!(matches!(read.worker.wait().await.as_ref(),
+                Err(WorkerFailure::Outcome(ReadFailure::Issuer(_)))), "the store refused the read");
+            assert!(runtime.begin_shutdown().drain().await.complete, "refused requests are settled");
+
+            let lost = Arc::new(ReadFrame {
+                input: ReadInput::Issuer { operation: uuid::Uuid::now_v7(), credentials: credentials() },
+                deadline: tokio::time::Instant::now(), worker: Worker::unstarted(),
+            });
+            lost.worker.start(std::future::pending());
+            lost.worker.state.lock().await.handle.as_ref().expect("started worker").abort();
+            runtime.admission.lock().expect("admission").reads.push(lost);
+            assert!(!runtime.begin_shutdown().drain().await.complete, "a lost worker is not settled");
+
+            drop((issue, read, runtime));
+            backend.close_and_remove().await.expect("the store releases its files");
+        }
+    }
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 pub(crate) use member_enrollment_http_owner::{

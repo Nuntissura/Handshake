@@ -211,10 +211,14 @@ impl MemberRevocationLifecycle {
         };
         let Some((seeds, effects)) = inventory else { return false; };
         let seed_report = futures::future::join_all(seeds.iter().map(|owner| owner.wait())).await;
-        let seeds_settled = seed_report.iter().all(|outcome| outcome.as_ref().is_ok());
+        let seeds_settled = seed_report.iter().all(|outcome| {
+            outcome.as_ref().as_ref().err().is_none_or(|failure| failure.settled_for_shutdown())
+        });
         self.seed_reports.lock().await.push(seed_report);
         let report = futures::future::join_all(effects.iter().map(|owner| owner.wait())).await;
-        let settled = seeds_settled && report.iter().all(|outcome| outcome.as_ref().is_ok());
+        let settled = seeds_settled && report.iter().all(|outcome| {
+            outcome.as_ref().as_ref().err().is_none_or(|failure| failure.settled_for_shutdown())
+        });
         self.reports.lock().await.push(report);
         settled
     }
@@ -278,5 +282,33 @@ impl MemberEnrollmentHttpLifecycle {
         let complete = report.complete;
         self.reports.lock().await.push(report);
         complete
+    }
+}
+
+#[cfg(test)]
+mod settled_failure_tests {
+    use super::*;
+
+    /// A revocation without a valid session is really refused. Red before: the drain did not accept it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_revocation_does_not_block_the_shutdown() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let runtime = Arc::new(MemberRevocationRuntime::new(backend.storage.clone()));
+        let refused = runtime.begin(
+            Arc::new(crate::capabilities::CapabilityRegistry::new()),
+            crate::storage::surreal::resource_authority::MemberRevocationServerInput {
+                request_selector: uuid::Uuid::now_v7(), enrollment_operation_id: uuid::Uuid::now_v7(),
+                workspace: uuid::Uuid::now_v7().to_string(), administrator_resource: uuid::Uuid::now_v7().to_string(),
+                credentials: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
+                    "0".repeat(64), "1".repeat(64),
+                ),
+                password: zeroize::Zeroizing::new("not the password of an owner".to_owned()),
+            },
+        ).ok().expect("the revocation is admitted");
+        assert!(refused.wait().await.as_ref().is_err(), "the store refused it");
+        let lifecycle = MemberRevocationLifecycle::new(runtime);
+        assert!(lifecycle.drain().await, "a refused revocation is settled");
+        drop((lifecycle, refused));
+        backend.close_and_remove().await.expect("the store releases its files");
     }
 }

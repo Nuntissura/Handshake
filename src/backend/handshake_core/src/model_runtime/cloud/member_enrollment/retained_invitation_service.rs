@@ -357,6 +357,18 @@ mod retained_invitation_service {
             }
         }
 
+        // For the drain of the shutdown, after drain() of this ticket. A writer
+        // that refused the original started nothing; Conflict, a panic and an
+        // admission without a result stay unsettled.
+        fn settled_for_shutdown(&self) -> bool {
+            match &*retained_lock(&self.entry.admission) {
+                Admission::Accepted(access) => access.settled_for_shutdown(),
+                Admission::Rejected(failure) => matches!(failure.as_ref(),
+                    RawAdmissionFailure::Writer(Stop::InvalidOriginal | Stop::Unknown)),
+                Admission::Reserved => false,
+            }
+        }
+
         // Read-only diagnostic view: the accepted worker's Stop reason and its
         // last Account step error. No retry, mutation or secret material.
         #[cfg(any(test, feature = "surreal-test-support"))]
@@ -473,6 +485,18 @@ mod retained_invitation_service {
         Service(RejectedSubmission),
     }
 
+    impl<E> InvitationAdmissionError<E> {
+        // For the drains of the shutdown: a refusal before a writer exists wrote
+        // nothing. Where an entry exists, the drain of the lifecycle judges it.
+        pub(crate) fn settled_for_shutdown(&self) -> bool {
+            match self {
+                Self::Closed { .. } | Self::Writer { .. } => true,
+                Self::RegistryPoisoned { .. } => false,
+                Self::Service(rejected) => !matches!(rejected.reason,
+                    RejectionReason::RegistryPoisoned | RejectionReason::AdmissionUnobserved { .. }),
+            }
+        }
+    }
 
     struct InvitationRegistry {
         accepting: bool,
@@ -582,6 +606,8 @@ mod retained_invitation_service {
             }
         }
 
+        // True when every original is settled: completed and acknowledged, also
+        // after its deadline, or stopped without an unproven step.
         pub(crate) async fn drain(&self) -> bool {
             self.begin_shutdown();
             let shutdown = self.shutdown_set();
@@ -596,10 +622,12 @@ mod retained_invitation_service {
                         CustodyObservation::Completed(completed) => {
                             let acknowledgement = entry.owner.acknowledge(&item.retained, completed);
                             settled &= acknowledgement.is_ok();
-                            settled &= completed.worker_finished_at() <= item.retained.original().original_deadline;
+                            if completed.worker_finished_at() > item.retained.original().original_deadline {
+                                tracing::warn!("a member invitation was completed after its deadline");
+                            }
                             acknowledgements.push(acknowledgement);
                         }
-                        CustodyObservation::Unknown { .. } => settled = false,
+                        CustodyObservation::Unknown { .. } => settled &= item.retained.settled_for_shutdown(),
                     }
                 }
             }
