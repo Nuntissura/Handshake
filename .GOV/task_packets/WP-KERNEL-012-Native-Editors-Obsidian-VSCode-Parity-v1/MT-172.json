@@ -60747,5 +60747,53 @@
     "result": "a folder with one parsed file that has an import answers 500 each time; the index stays half filled; the reason is only in the log",
     "since": "456dc63a (2026-09-20), before 34fb6f34; at 98efa4d0 the route file does not exist",
     "decision": "no blocker of MT-172; open whole-WP condition, MT-140 proposed"
+  },
+  "host_lead_20261223_release_17_committed": {
+    "recorded_at_utc": "2026-12-23T11:30:53.363755+00:00",
+    "head": "5e6a698110a289ee3ef7ecf60ccb0462403f581e",
+    "tree": "98002f258bc2409ef3b2e6b849eebe768bae90f3",
+    "commits_after_a26f58ef": 126,
+    "clean": true,
+    "verified_by_host_lead": true,
+    "state": "not pushed, not compiled, not run"
+  },
+  "host_lead_20261223_design_101_v2": {
+    "recorded_at_utc": "2026-12-23T11:30:53.363755+00:00",
+    "file": "r52/closeout-drafts/design-101-v2.md",
+    "sha256": "f87a803854a3159a784343e13b4516cf9f397aab976bb3dac1b2531060272900",
+    "author": "abdb3223ddf00424f",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "part_a": "ordered as patch 245, inside the paths",
+    "path_changes_X1_to_X14": "not granted; decided per file after the reviews",
+    "open": [
+      "may the work profile selected in the workspace at registration be recorded as such; the spec forbids current-time substitution and does not say whether this counts",
+      "who supplies HANDSHAKE_WATCHER_ADMISSION_INSTALLER_*",
+      "may a later sign-in finish what an earlier one left (Operator)"
+    ]
+  },
+  "host_lead_20261223_order_234h": {
+    "recorded_at_utc": "2026-12-23T11:30:53.363755+00:00",
+    "234g": {
+      "sha256": "92d87a661efe642318a106b2e20aa2eae0bb396e0d0c76f8100fb69e68d777bd",
+      "tree": "e1acdd360305b5878a23446adce3d92c9d52c677"
+    },
+    "finding": "the table of ledger reads judged a statement as no loss when its form was old; since 34fb6f34 a login pays the select rule for every scanned ledger row, so the slowness is MT-172's own; every save of a Loom block reads the ledger this way",
+    "order": "loom_search.rs 442, 484, 497; model_lane.rs 927, 951, 973, 1037; knowledge.rs 1750, 1752; promotion_store.rs 89, 119, 121, 151; kernel_queue_store.rs 142, as far as they run under a login",
+    "path_exceptions": [
+      "storage/surreal/loom_search.rs",
+      "storage/surreal/knowledge.rs",
+      "storage/surreal/promotion_store.rs"
+    ],
+    "limited_to": "these statements and the statement index of their calls",
+    "measured": "only the search read in 15b; the others are by reading"
+  },
+  "host_lead_20261223_compile_check_7_ordered": {
+    "recorded_at_utc": "2026-12-23T11:30:53.363755+00:00",
+    "released": false,
+    "content": "c2 5e6a6981 plus the open patches of release 18, in app-clone; then the native check on the same head",
+    "reason": "nothing after patch 192 was ever compiled"
   }
 }
