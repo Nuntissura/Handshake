@@ -60374,5 +60374,27 @@
       "an operation_id of only zeros answers 500 without effect",
       "two requests at the same time are still decided by the unique rules"
     ]
+  },
+  "host_lead_20261223_texts_read_9b3fec7f": {
+    "recorded_at_utc": "2026-12-23T11:13:08.492408+00:00",
+    "file": "r52/projection/texts-read-9b3fec7f.tsv",
+    "sha256": "05c48ab45f927e355f9daa10744cd2b54ae15ed9d3425a3c05997cbf046a5256",
+    "reader": "a7712e22ec5e7484e",
+    "rows": 97,
+    "tree": "9b3fec7f1e32829b8dd9f974132972b0660b3b12",
+    "result": "no blocking fault, by reading",
+    "reference_actions_changed_since_the_pin_base": {
+      "none to REJECT": [
+        "knowledge_crdt_agent_lane_leases.last_transition_event_id",
+        "knowledge_crdt_agent_lane_leases.recorded_event_id",
+        "knowledge_crdt_ai_edit_proposals.last_transition_event_id"
+      ],
+      "UNSET to CASCADE": [
+        "knowledge_ingestion_repair_queue.receipt_id",
+        "knowledge_ingestion_repair_queue.resolved_receipt_id"
+      ]
+    },
+    "changed_since_f02bab38": 34,
+    "open": "comparison with the real pin list of the final head; read-ahead only, releases nothing"
   }
 }
