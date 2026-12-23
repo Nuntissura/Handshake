@@ -67869,5 +67869,17 @@
       "the trial copy is not started or open"
     ],
     "run_by": "a668e1b86ce6575e9, once"
+  },
+  "host_lead_20261223_final_compile_result_and_published": {
+    "recorded_at_utc": "2026-12-23T19:47:52.344390+00:00",
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+    "final_compile": "COMPILED, 0 errors, 17 min 43 s, -j 8",
+    "receipt": "r51/b7-5979c3aa/b7.json",
+    "receipt_sha256": "640a4d88868dd54af89b135eba4d8d9bfc405a08f3f0af83c83a34db380503fa",
+    "published": "normal fast-forward of feat/WP-KERNEL-012 from ec118fb3, 609 commits; worktree, tracking ref and remote match, clean; no main integration",
+    "tests_of_this_version": "none run yet, MT-172 has not passed",
+    "trial_copy": "The Operator asked to open it when built. A small patch for the trial copy only (r52/patches/trial-fix.patch, ef0fbfad) opens notes from the project tree, pinned notes and Notes Search; not part of this head.",
+    "later_owner_MT_212": "documents in the project tree, bookmarks and Notes Search hits open a placeholder page (app.rs 26005, 26018, 39698 at this head); a gap already at 98efa4d0"
   }
 }
