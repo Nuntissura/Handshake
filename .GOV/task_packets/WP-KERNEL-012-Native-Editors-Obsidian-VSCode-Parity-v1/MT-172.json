@@ -63390,5 +63390,60 @@
     "replaces": "n6_v2",
     "change": "the example report in the prompt recommends changes, so a repeated example is never signed",
     "state": "both reviewers passed version 2; the difference is still to be confirmed"
+  },
+  "host_lead_20261223_watcher_split_and_files": {
+    "recorded_at_utc": "2026-12-23T13:22:31.602993+00:00",
+    "split": {
+      "abdb3223ddf00424f": [
+        "b",
+        "schema part of e",
+        "c",
+        "d2",
+        "Rust part of e"
+      ],
+      "a37e1919321a7c901": [
+        "f1",
+        "g",
+        "h1",
+        "h2"
+      ]
+    },
+    "rule": "the two share no file; process_ledger.rs is agreed with a3a61f433a76b1283",
+    "path_exceptions": {
+      "f1": [
+        "src/backend/handshake_core/src/sandbox/palmistry_watcher.rs",
+        "src/backend/handshake_core/src/process_ledger/reclaim.rs",
+        "src/backend/handshake_core/src/storage/surreal/process_ledger.rs"
+      ],
+      "g": [
+        "src/frontend/palmistry/src/survivor_store.rs",
+        "src/frontend/palmistry/src/main.rs",
+        "src/frontend/palmistry/src/control.rs",
+        "src/frontend/handshake_native/src/diagnostics/palmistry_launch.rs",
+        "src/frontend/handshake_native/src/palmistry.rs",
+        "src/frontend/handshake_native/src/internal_diagnostics.rs",
+        "one existing crate that watcher and app both depend on already, for the moved signing code"
+      ],
+      "h1_h2": [
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/main.rs",
+        "src/frontend/handshake_native/src/diagnostics/palmistry_launch.rs",
+        "src/frontend/handshake_native/src/internal_diagnostics.rs"
+      ],
+      "tests": "the existing test files of these crates that the changed behaviour concerns, by name in the patch header"
+    },
+    "owner_of_the_native_files": "MT-175; changed here only as far as the crash watcher needs it",
+    "not_in": "part r (a new watcher for each sign-in) and with it the socket name in the host port library (X16): named limit, after a second sign-in in the same app run the app shows the watcher as not connected and reports stay on disk"
+  },
+  "host_lead_20261223_a1_rights_accepted": {
+    "recorded_at_utc": "2026-12-23T13:22:31.602993+00:00",
+    "a1": "9ff1ea9d8970a524d38724a84cb56449fbb758a4eadca1297adc874432ecdbfa",
+    "by": "af19d44964f4edc04, ACCEPT by reading",
+    "code_review": "a6addd25ecae27ab8 open",
+    "to_a2b": [
+      "lane and receipt as two statements with their own bindings in one transaction",
+      "tests of the closing and of its refusals"
+    ],
+    "named_limit": "owners with open work are not looked at first, so an older lane can wait longer; nothing is lost"
   }
 }
