@@ -49799,5 +49799,14 @@
         "HANDSHAKE_SANDBOX_ROOT=/ is treated as not set; not in the list of what 98efa4d0 did"
       ]
     }
+  },
+  "host_lead_20261223_reviews_ninth_round": {
+    "recorded_at_utc": "2026-12-23T05:01:43.911310+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading",
+    "patch_90b_v2": "GO; complete with af19d44964f4edc04",
+    "patch_105": "GO; complete, tests only. Limit: the two grants start together but are not forced to overlap at the write, so a green run is no strict proof of the fence.",
+    "patch_102": "GO; a7712e22ec5e7484e open; 98efa4d0 did not look at the finish reason at all, so nothing is lost",
+    "reading_of_the_216_rows": "process_ledger, sandbox, flight_recorder and kernel go from af19d44964f4edc04 to a6b0cac3c7533c6be; af19d44964f4edc04 keeps swarm_orchestration"
   }
 }
