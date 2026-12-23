@@ -45226,5 +45226,44 @@
     "open": "Four of the 37 tests open a store and do not close it themselves; whether the runtime check catches HANDSHAKE_TEST_STORE_CLEANUP_FAILURE is checked in draft 10.",
     "reviewer": "af19d44964f4edc04",
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_unrecorded_commits_read": {
+    "recorded_at_utc": "2026-12-23T02:11:06.647382+00:00",
+    "refines": "host_lead_20261223_commit_index",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/original-history/unrecorded-commits.tsv",
+    "sha256": "cee3c8eea7c7f7fa68b3ad7e46e65cfc0b379fdc2a543714221c5d56d9221b6e",
+    "result": "No product check, refusal or constraint found removed without a replacement.",
+    "tests_relaxed": {
+      "26b970c5": "the CRDT five-field scope test accepts a proof from the source text for ten queries; still at head, tightened by 7dcd11b5",
+      "15415cd6": "the manual route test probes definition-only surfaces with an unregistered method and no longer reaches their handlers; still at head",
+      "b776cbbf": "the predecessor test compares the final catalog and not each statement"
+    },
+    "checks_moved": {
+      "b776cbbf": "first owner workspace claim from the UPDATE permission to an event that throws and skips updates without $auth",
+      "e256ae1b": "password_verifier and credential_revision use inline field checks; since 240c51c2 the event holds the whole check",
+      "a0c056f5": "promotion fixture root check rests on create_in"
+    },
+    "reasons": "Unknown where the commit and the r49 and r50 reports give none; not supplied afterwards.",
+    "own_share_of_the_reviewer": [
+      "96fc81f6",
+      "f6397561",
+      "2030ff58",
+      "15415cd6",
+      "9f10c17a",
+      "f0bf35a1",
+      "d53a939a",
+      "b0eb46a0",
+      "26b970c5",
+      "7dcd11b5"
+    ],
+    "second_reader": "a6b0cac3c7533c6be reads these ten and judges the three relaxed tests and the moved checks by the one measure."
+  },
+  "host_lead_20261223_patch_55_review": {
+    "recorded_at_utc": "2026-12-23T02:11:06.647382+00:00",
+    "refines": "host_lead_20261223_patch_55_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only",
+    "verdict": "GO",
+    "state": "Committed together with 57-v2 once that has its review. The test is not counted as passed until it has run green once."
   }
 }
