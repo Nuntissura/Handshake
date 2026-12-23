@@ -59040,5 +59040,55 @@
       "an unknown end that did commit rows without an artifact is treated as a rollback; the steps of that kind only read",
       "the tests set HANDSHAKE_WORKSPACE_ROOT for the whole process: one process per case"
     ]
+  },
+  "host_lead_20261223_workspace_author_kind_lost": {
+    "recorded_at_utc": "2026-12-23T09:28:18.332553+00:00",
+    "found_by": "a7712e22ec5e7484e, read again by the host lead",
+    "finding": "POST /workspaces with x-hsk-actor-kind AI and an own job and workflow is accepted and stored as HUMAN, without job and workflow; 98efa4d0 stored the actor kind, the job and the workflow of the request",
+    "since": "456dc63a (2026-09-20)",
+    "corrects": "host_lead_20261223_rows_43_and_52_settled, part 52, and row 62 of the exceptions table v7: it is a loss of original history and blocks",
+    "order_230": {
+      "author": "aae5c5a0251ecda21",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "a37e1919321a7c901"
+      ],
+      "scope": "api/workspaces.rs and, by exception, storage/surreal/workspaces.rs only for actor kind, job and workflow of the ordinary creation; no schema change; the actor id stays the one of the login; the stored original of the first owner stays unchanged"
+    },
+    "exception_basis": "packet.json#/operator_delegation_20261221, as for 132; goes onto the list for the Operator"
+  },
+  "host_lead_20261223_doubtful_rows_settled": {
+    "recorded_at_utc": "2026-12-23T09:28:18.332553+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/doubtful-rows-settled.tsv",
+    "sha256": "8ec695128d2ddcc7eaeb22d66d687d89ea84a67051b265d76a060505fb6c557e",
+    "rows": 114,
+    "result": {
+      "certain": 78,
+      "wrong": 4,
+      "wrong_in_part": 9,
+      "outdated_repaired": 8,
+      "outdated_text": 5,
+      "only_a_run_can_decide": 10
+    },
+    "row_8": "only the start of the recovery stays a blocker; the checkpoints are written since 191 and 192 and need their runs",
+    "row_45": "unchanged: open condition of MT-174, conflict named for the final validator",
+    "row_24": "path-cover.tsv is outdated; the exceptions for resource_authority.rs with their functions go into one list for the Operator",
+    "row_545": "does not block MT-172: the criterion is one of the whole WP (packet.json#/scope/acceptance_criteria/10) and the route is no part of the contract of MT-172; it blocks the acceptance of the WP; MT-064 proposed"
+  },
+  "host_lead_20261223_plan_tests_read_part_1": {
+    "recorded_at_utc": "2026-12-23T09:28:18.332553+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/plan-tests-read.tsv",
+    "sha256": "929be17d2ff5646c1a9afe2de9fdb84d402182b2f254955e26522f2aa4ae510e",
+    "tests": 243,
+    "nothing_found": 238,
+    "stops_without_226": [
+      "routing_execution 323",
+      "routing_execution 646"
+    ],
+    "expected_red_open_condition": "navigation_api 492",
+    "not_in_draft_11": 15,
+    "order": "a668e1b86ce6575e9 plans each of the 15 or gives one evidenced reason"
   }
 }
