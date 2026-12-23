@@ -46038,5 +46038,39 @@
       "open_condition": "No test was found for: audience wider than the targets and a receipt the plan does not name at the store; capability drift, adapter drift, duplicate SHA, missing stored row and uncommitted READY id in the registry API; a changed display name or path keeps the revision; a selection during an integrity fault. The rules stand in the source. Owner UNASSIGNED."
     },
     "tests_that_cannot_pass": "Three native window tests named by the manual click a MODELS menu that does not exist; outside MT-172's lists, with the row 11 condition."
+  },
+  "host_lead_20261223_branch_guard_line_moved": {
+    "recorded_at_utc": "2026-12-23T02:40:42.500466+00:00",
+    "found_by": "af19d44964f4edc04 with a Python port of the scan",
+    "checked_by": "host lead at c2 308d1fd4",
+    "finding": "if_branch_subquery_guard_tests::no_if_branch_in_the_crate_holds_only_a_select would be red: its list names storage/surreal.rs line 6231, but the statement now stands at 6593. MT-172's own patches moved it. The statement is unchanged and was judged harmless; the guard is right to fail.",
+    "repair": "Patch 67 by af7b957f013b5deab: the line number only, no change to the scan. It is committed last, and the port of the scan is run on the final head before the freeze.",
+    "also_ordered": "af19d44964f4edc04 lists all tests that read source files, count lines or pin text, and checks them at the head."
+  },
+  "host_lead_20261223_patches_62_63_security_review": {
+    "recorded_at_utc": "2026-12-23T02:40:42.500466+00:00",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdicts": {
+      "62a": "GO",
+      "62b": "GO, one low note",
+      "63": "GO",
+      "62c": "GO"
+    },
+    "low_note_62b": "After a factory drain and a holder lost without its STOP, nobody writes the STOP; the row stays open until the restart reconciliation, and no false STOP is written. The comment about the next drain is not true in that case. Small repair or a corrected comment, once a6b0cac3c7533c6be has reviewed too.",
+    "limit_63": "A forged write by a signed-in user is answered as a success although verifier and revision stay unchanged."
+  },
+  "host_lead_20261223_mapping_part_1_rest_checked": {
+    "recorded_at_utc": "2026-12-23T02:40:42.500466+00:00",
+    "refines": "host_lead_20261223_mapping_part_1_checked",
+    "reviewer": "af19d44964f4edc04",
+    "checked": "All 34 rows without the AC1 mark; bodies compared for the 17 COVERED rows and seven LOST ones, the rest by row text.",
+    "now_AC1": [
+      "line 65 exact_environment_preserves_explicit_system_root: LOST, auth",
+      "line 75 production registry holds the native and the Palmistry adapter: LOST, durability",
+      "line 87 local and BYOK launches: LOST in part, durability (both refs of the cloud projection plan resolve to one stored binding)"
+    ],
+    "covered_and_AC1": "line 90 selection route, auth",
+    "tests_ordered": "With 59b and 59c by aae5c5a0251ecda21.",
+    "reduced_check": "line 67: a wrong manual count alone is neither reported nor healed; only the store owner can cause it. Limit."
   }
 }
