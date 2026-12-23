@@ -4708,12 +4708,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
     LET $observed = array::filter(object::entries(fn::wp012_routing_execution_projection($old).stages), |$entry| { $entry[0] = $ack.stage_id });
     IF array::len($observed) != 1
         OR $observed[0][1] != object::extend($stage, { event_ledger_event_id: '', event_ledger_seq: 0 }) { RETURN false; };
-    -- The stored target of the stage chooses who decides. So far only an operator can: the success of a validator stage
-    -- needs three receipts of the role validator whose issuer is not the login, and nothing issues those yet.
-    IF $stage.dispatch_target != 'operator' { RETURN false; };
-    -- The one end that an acknowledgement writes.
-    IF $execution.record_json.status != 'succeeded' OR $execution.record_json.failure_reason != $old.failure_reason
-        OR $execution.record_json.cancel_reason != $old.cancel_reason { RETURN false; };
+    -- The stored target of the stage chooses who decides. An operator acknowledgement writes one end, a success. For a
+    -- validator the stored report chooses the end, further below.
+    IF $stage.dispatch_target NOT IN ['operator', 'validator'] OR $execution.record_json.cancel_reason != $old.cancel_reason
+        OR ($stage.dispatch_target = 'operator' AND ($execution.record_json.status != 'succeeded'
+            OR $execution.record_json.failure_reason != $old.failure_reason)) { RETURN false; };
     LET $mutable = ['status', 'failure_reason', 'cancel_reason', 'revision', 'stages', 'event_ledger_event_id', 'event_ledger_seq'];
     IF object::from_entries(array::filter(object::entries($old), |$entry| { $entry[0] NOT IN $mutable }))
         != object::from_entries(array::filter(object::entries($execution.record_json), |$entry| { $entry[0] NOT IN $mutable }))
@@ -4743,6 +4742,123 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
     IF array::len($artifacts) != 1 { RETURN false; };
     LET $artifact = encoding::json::decode($artifacts[0].record_json);
     LET $hash = crypto::sha256(encoding::json::encode($artifact.payload_json));
+    IF $stage.dispatch_target = 'validator' {
+        -- Two scopes. The login owns the execution, the decision, the messages, the answer and the protected record.
+        -- The three receipts belong to its delegated runner, whose scope only the protected record names.
+        LET $login = { owner_account_id: $row.owner_account_id, actor_principal_id: $row.actor_principal_id,
+            authenticated_session_id: $row.authenticated_session_id, access_space_id: $row.access_space_id, workspace_id: $row.workspace_id };
+        LET $protected_event_id = $ack.protected_event_id;
+        LET $records = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence_consumption'
+            AND event_id = $protected_event_id LIMIT 2;
+        IF array::len($records) != 1 OR !fn::wp012_model_lane_role_consumption_identity($records[0]) { RETURN false; };
+        LET $protected = encoding::json::decode($records[0].record_json);
+        LET $runner = $protected.exact_consumer_scope;
+        LET $issuance = <string>$protected.consumer_operation_id;
+        -- fn::wp012_model_lane_role_consumption_authority: the session of the runner is a live child of the login, both
+        -- read grants are current, and the designation names this runner, run, subject and expected base.
+        IF $protected.issuer_scope != $login OR $runner.actor_principal_id = $login.actor_principal_id
+            OR !fn::wp012_model_lane_role_consumption_authority($protected)
+            OR [$protected.run.run_id, $protected.run.trace_id, $protected.run.coordinator_session_id, $protected.run.owner_session,
+                $protected.run.work_packet_id, $protected.run.micro_task_id, $protected.run.task_board_id, $protected.run.locus_binding_ref]
+                != [$old.run_id, $old.trace_id, $old.coordinator_session_id, $old.owner_session,
+                $old.work_packet_id, $old.micro_task_id, $old.task_board_id, $old.locus_ref] { RETURN false; };
+        -- Every target of the protected record is the stored row, by event and hash.
+        LET $target_ids = array::map($protected.targets, |$target| { type::record('model_lane_authority', $target.record_id) });
+        LET $targets = SELECT * FROM $target_ids;
+        LET $proven = array::filter($targets, |$target| {
+            LET $entry = { record_kind: $target.record_kind, record_id: <string>record::id($target.id), event_id: $target.event_id,
+                record_sha256: crypto::sha256($target.record_json), issuer_scope: { owner_account_id: $target.owner_account_id,
+                    actor_principal_id: $target.actor_principal_id, authenticated_session_id: $target.authenticated_session_id,
+                    access_space_id: $target.access_space_id, workspace_id: $target.workspace_id } };
+            RETURN $entry IN $protected.targets AND $target.run_id = $old.run_id;
+        });
+        IF array::len($proven) != array::len($protected.targets) { RETURN false; };
+        LET $own = array::filter($proven, |$target| { fn::wp012_promotion_scope_matches($target, $login) });
+        -- The prior is the receipt that the selecting decision names, not only the one that the stage names.
+        LET $priors = array::filter($proven, |$target| { $target.record_kind = 'role_evidence' AND $target.event_id = $ack.prior_event_id });
+        LET $deciding_id = $old.selecting_decision_id;
+        LET $decisions = SELECT record_json, event_id FROM model_lane_authority WHERE record_kind = 'promotion_decision'
+            AND aggregate_id = $deciding_id AND run_id = $row.run_id
+            AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+            AND workspace_id = $row.workspace_id LIMIT 2;
+        LET $verdict_event_id = $ack.verdict_event_id;
+        LET $verdicts = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence' AND event_id = $verdict_event_id LIMIT 2;
+        LET $closing_event_id = $ack.acknowledgement_event_id;
+        LET $closings = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence' AND event_id = $closing_event_id LIMIT 2;
+        IF array::len($priors) != 1 OR array::len($decisions) != 1 OR array::len($verdicts) != 1 OR array::len($closings) != 1
+            OR !fn::wp012_model_lane_role_record_identity($priors[0], $runner)
+            OR !fn::wp012_model_lane_role_record_identity($verdicts[0], $runner)
+            OR !fn::wp012_model_lane_role_record_identity($closings[0], $runner)
+            OR $verdicts[0].event_ledger_event_id.payload.issuance_operation_id != $issuance
+            OR $closings[0].event_ledger_event_id.payload.issuance_operation_id != $issuance { RETURN false; };
+        LET $decision = encoding::json::decode($decisions[0].record_json);
+        LET $prior_ref = 'eventledger://role-authority/' + $priors[0].event_id;
+        IF $decision.outcome != 'approved' OR $decisions[0].event_id != $old.selecting_decision_event_id
+            OR $decision.validator_authority_ref != $prior_ref OR $stage.authority_ref != $prior_ref { RETURN false; };
+        LET $prior = encoding::json::decode($priors[0].record_json).body;
+        LET $given = encoding::json::decode($verdicts[0].record_json).body;
+        LET $closing = encoding::json::decode($closings[0].record_json).body;
+        LET $purpose = { stage_acknowledgement: { execution_id: $old.execution_id, stage_id: $stage.stage_id, lane_id: $stage.expected_lane_id,
+            authority_request_message_ref: $stage.authority_request_message_ref, prior_receipt_ref: $prior_ref,
+            selecting_decision_id: $deciding_id } };
+        LET $common = ['validator', $purpose, $protected.designation_ref, $protected.run, object::extend($protected.expected, { aggregate_version: 0 })];
+        -- Two different receipts: the verdict judges the candidate with this review, the acknowledgement repeats
+        -- subject and review of the prior.
+        IF [$prior.role, $prior.purpose, $prior.designation, $prior.run, $prior.expected, $prior.subject]
+                != ['validator', 'prior_selection', $protected.designation_ref, $protected.run, $protected.expected, $protected.subject]
+            OR [$given.role, $given.purpose, $given.designation, $given.run, object::extend($given.expected, { aggregate_version: 0 })] != $common
+            OR [$closing.role, $closing.purpose, $closing.designation, $closing.run, object::extend($closing.expected, { aggregate_version: 0 })] != $common
+            OR [$given.action.action_id, $given.action.idempotency_key]
+                != ['validator-stage-verdict:' + $issuance, 'validator-stage-verdict:' + $issuance]
+            OR [$closing.action.action_id, $closing.action.idempotency_key]
+                != ['validator-stage-acknowledgement:' + $issuance, 'validator-stage-acknowledgement:' + $issuance]
+            OR $closing.subject != $prior.subject OR $closing.validator_execution != $prior.validator_execution { RETURN false; };
+        LET $performed = $given.validator_execution;
+        LET $requests = array::filter($own, |$target| { $target.record_kind = 'message' AND $target.aggregate_id = $stage.authority_request_message_ref });
+        LET $reviews = array::filter($own, |$target| { $target.record_kind = 'message' AND $target.aggregate_id = $performed.request_message_ref });
+        LET $answers = array::filter($own, |$target| { $target.record_kind = 'context_artifact' AND $target.event_id = $performed.execution_event.event_id });
+        LET $candidates = array::filter($own, |$target| { $target.record_kind = 'context_artifact'
+            AND encoding::json::decode($target.record_json).artifact_ref = $given.subject.artifact_ref });
+        IF [array::len($requests), array::len($reviews), array::len($answers), array::len($candidates)] != [1, 1, 1, 1]
+            OR $performed.request_message_ref IN [$stage.authority_request_message_ref, $prior.validator_execution.request_message_ref]
+            OR $performed.runner_principal != $runner.actor_principal_id
+            OR $performed.runner_lane_id != $prior.validator_execution.runner_lane_id
+            OR $performed.invocation_ref = $prior.validator_execution.invocation_ref { RETURN false; };
+        LET $request = encoding::json::decode($requests[0].record_json).inner;
+        LET $candidate = encoding::json::decode($candidates[0].record_json);
+        IF $given.subject != { artifact_ref: $request.payload_ref, manifest_ref: $candidate.artifact_manifest_ref,
+                version: <string>$candidates[0].event_stream_version, sha256: $request.payload_sha256 }
+            OR $candidate.artifact_sha256 != $request.payload_sha256
+            OR $performed.verdict_artifact != { artifact_ref: $artifact.artifact_ref, manifest_ref: $artifact.artifact_manifest_ref,
+                version: <string>$answers[0].event_stream_version, sha256: $hash }
+            OR $performed.execution_event != { event_id: $answers[0].event_id, stream_id: $artifact.event_ledger_stream_id,
+                event_seq: $answers[0].event_seq, transaction_seq: $answers[0].transaction_seq }
+            OR encoding::json::decode($answers[0].record_json) != $artifact OR $artifact.artifact_kind != 'validator_review_output'
+            OR $artifact.artifact_sha256 != $hash OR $artifact.content_hash != $hash OR $message.payload_sha256 != $hash
+            OR !type::is_string($artifact.payload_json) { RETURN false; };
+        -- The report that the runner signed chooses the end. Its task and its other fields are checked by the product.
+        LET $report = encoding::json::decode($artifact.payload_json);
+        LET $accepts = $report.recommendation = 'recommend_accept';
+        IF $report.schema_id != 'hsk.validator_routing_proposal_review_report@1'
+            OR $report.recommendation NOT IN ['recommend_accept', 'recommend_changes']
+            OR [$report.subject_ref, $report.subject_sha256, $report.artifact_version]
+                != [$given.subject.artifact_ref, $given.subject.sha256, $given.subject.version]
+            OR $execution.record_json.status != (IF $accepts { 'succeeded' } ELSE { 'failed' })
+            OR ($accepts AND $execution.record_json.failure_reason != $old.failure_reason)
+            OR (!$accepts AND (!type::is_string($execution.record_json.failure_reason) OR string::trim($execution.record_json.failure_reason) = ''
+                OR !type::is_string($attempt.record_json.detail) OR string::trim($attempt.record_json.detail) = '')) { RETURN false; };
+        LET $ends = array::filter(object::entries($execution.record_json.stages), |$entry| { $entry[0] = $ack.stage_id });
+        RETURN array::len($ends) = 1 AND $ends[0][1] = $attempt.record_json
+            AND $attempt.record_json = object::extend($stage, { state: IF $accepts { 'succeeded' } ELSE { 'failed' }, output_ref: $message.payload_ref,
+                output_message_ref: $message.message_id, output_sha256: $hash,
+                output_payload: { schema_id: 'hsk.model_lane_routing_output_pointer@1', artifact_ref: $message.payload_ref,
+                    message_ref: $message.message_id, artifact_sha256: $hash,
+                    typed_output: { schema_id: 'hsk.model_lane_routing_authority_response_metadata@1', verdict: $report.recommendation } },
+                lease_owner: NULL, fencing_token: NULL, lease_expires_at_unix_ms: NULL,
+                detail: IF $accepts { NULL } ELSE { $attempt.record_json.detail },
+                event_ledger_event_id: '', event_ledger_seq: 0, updated_at_unix_ms: $attempt.record_json.updated_at_unix_ms });
+    };
     LET $ack_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.acknowledgement_event_id);
     LET $prior_event = SELECT * FROM ONLY type::record('kernel_event_ledger', $ack.prior_event_id);
     IF $ack_event = NONE OR $prior_event = NONE OR !fn::wp012_routing_role_receipt($prior_event, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
@@ -5059,6 +5175,26 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_source_access($row: object, $write
         IF $row.aggregate_id != $frame.decision_id OR $row.run_id != $frame.run_id
             OR $row.idempotency_key != $input.idempotency_key OR !type::is_string($frame.prepared_record_json)
             OR !fn::wp012_promotion_current($row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+        IF $record.outcome = 'approved' {
+            -- The first review must have ended with an accepting report on exactly the approved artifact. The runner
+            -- signed the hash of that report. fn::wp012_promotion_current has compared the receipt with its stored row.
+            LET $review = encoding::json::decode($frame.initial_validator_receipt_json).body;
+            LET $review_answer = $review.validator_execution.verdict_artifact;
+            LET $answer_event_id = $review.validator_execution.execution_event.event_id;
+            LET $answers = SELECT * FROM model_lane_authority WHERE record_kind = 'context_artifact' AND event_id = $answer_event_id
+                AND run_id = $row.run_id AND owner_account_id = $owner.owner_account_id
+                AND actor_principal_id = $owner.actor_principal_id AND authenticated_session_id = $owner.authenticated_session_id
+                AND access_space_id = $owner.access_space_id AND workspace_id = $owner.workspace_id LIMIT 2;
+            IF array::len($answers) != 1 { RETURN false; };
+            LET $answer = encoding::json::decode($answers[0].record_json);
+            IF !type::is_string($answer.payload_json) OR $answer.artifact_ref != $review_answer.artifact_ref
+                OR $review_answer.sha256 != crypto::sha256(encoding::json::encode($answer.payload_json)) { RETURN false; };
+            LET $report = encoding::json::decode($answer.payload_json);
+            LET $approved = [$record.promoted_artifact_ref, $record.promoted_artifact_sha256, $record.promoted_artifact_version];
+            IF $report.schema_id != 'hsk.validator_routing_proposal_review_report@1' OR $report.recommendation != 'recommend_accept'
+                OR [$report.subject_ref, $report.subject_sha256, $report.artifact_version] != $approved
+                OR [$review.subject.artifact_ref, $review.subject.sha256, $review.subject.version] != $approved { RETURN false; };
+        };
         LET $prepared = encoding::json::decode($frame.prepared_record_json);
         RETURN $record = object::extend($prepared, { event_ledger_event_id: '', event_ledger_seq: 0,
             event_stream_version: 0, transaction_seq: 0 })
@@ -5075,7 +5211,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_source_access($row: object, $write
     };
     IF $row.record_kind = 'context_artifact' {
         RETURN $record.artifact_ref = $input.promoted_artifact_ref
-            OR $record.artifact_ref = $selectors.operator.expectation.subject.artifact_ref;
+            OR $record.artifact_ref = $selectors.operator.expectation.subject.artifact_ref
+            OR $row.event_id = encoding::json::decode($frame.initial_validator_receipt_json).body.validator_execution.execution_event.event_id;
     };
     RETURN false;
 };
