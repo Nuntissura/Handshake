@@ -58834,5 +58834,16 @@
       "225"
     ],
     "unverified": "whether the start of the real program stays below 120 s on a loaded machine"
+  },
+  "host_lead_20261223_rules_never_true": {
+    "recorded_at_utc": "2026-12-23T09:22:23.587333+00:00",
+    "by": "abdb3223ddf00424f, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/rules-that-are-never-true.tsv",
+    "sha256": "7ffa4814780e4af040687316927f4a17be6e5e650364d8af459a01b54ebb237c",
+    "rows": 11,
+    "row_2": "POST /jobs with the id of an old document is always refused; worked at 98efa4d0, refused before 34fb6f34; same cause and same judgement as host_lead_20261223_legacy_documents_routes: EXCEPTION REQUESTED by name, because D-154-1 forbids rights on that table and stores of 98efa4d0 are refused",
+    "row_4": "OPEN QUESTION, may block: a context bundle written by the retrieval repair stops the delete of the workspace; every guard of fn::mt120_workspace_delete is to be compared with what an ordinary route writes and with 98efa4d0; if something was lost, patch 228 in the present schema round, author abdb3223ddf00424f, reviewers a2539380c15b9591e and a7712e22ec5e7484e",
+    "row_5": "the semantic catalogue is always empty, no product writer found; whether one existed at 98efa4d0 is to be settled by the same author",
+    "rows_6_to_8": "no product caller, named limits"
   }
 }
