@@ -62,8 +62,9 @@ impl ApiRouteRuntime {
         }).await.clone()
     }
 
-    /// For a coordinator that did not stop. It may still write, so both writers only store what waits now:
-    /// neither is closed, and the liveness lease stays. Returns whether the events were flushed.
+    /// For a runtime that is retained: its coordinator or the member enrollment did not end. A coordinator may
+    /// still write, so both writers only store what waits now: neither is closed, and the liveness lease stays.
+    /// Returns whether the events were flushed.
     pub(crate) async fn store_queued_after_coordinator_failure(&self) -> bool {
         self.store_queued_within(COORDINATOR_FAILURE_FLUSH_LIMIT).await.0
     }
@@ -414,15 +415,16 @@ mod coordinator_failure_tests {
         }
     }
 
-    /// Its unfinished work cannot be settled, so the real coordinator does not stop.
-    struct UnsettledFactory;
+    /// Unless `settled`, its unfinished work cannot be settled, so the real coordinator does not stop.
+    struct IdleFactory { settled: bool }
 
     #[async_trait::async_trait]
-    impl ModelSessionFactory for UnsettledFactory {
+    impl ModelSessionFactory for IdleFactory {
         async fn create(&self, _request: &SpawnRequest) -> SwarmResult<LiveSession> {
             Err(SwarmError::LedgerFailed("this test starts no session".into()))
         }
         async fn drain_pending_creates(&self) -> SwarmResult<()> {
+            if self.settled { return Ok(()); }
             Err(SwarmError::LedgerFailed("injected: a pending create is not settled".into()))
         }
     }
@@ -441,7 +443,9 @@ mod coordinator_failure_tests {
 
     impl Fixture {
         /// One event and one START wait. The ledger writer does not flush by itself during a test.
-        async fn open() -> Self {
+        async fn open() -> Self { Self::with_factory(IdleFactory { settled: false }).await }
+
+        async fn with_factory(factory: IdleFactory) -> Self {
             let backend = embedded_test_backend().await.expect("isolated store");
             let target = Arc::new(Target {
                 open: tokio::sync::Semaphore::new(0), events: Mutex::default(), rows: Mutex::default(),
@@ -466,7 +470,7 @@ mod coordinator_failure_tests {
             let start = ProcessStart::new(ProcessEngineKind::SandboxContainer, "CODER".to_owned(), None);
             ledger.ledger().record_start_lossless(start.clone()).expect("the START is accepted");
             let coordinator = Arc::new(SwarmCoordinator::new(
-                SwarmConfig::new(RunBudget::defaulted(1)), Arc::new(UnsettledFactory),
+                SwarmConfig::new(RunBudget::defaulted(1)), Arc::new(factory),
                 Arc::new(RecordingSwarmSink::new()), ledger.ledger(),
             ));
             let lease = acquire_embedded_runtime_instance_lease(Uuid::now_v7(), "coordinator-failure-test")
@@ -546,5 +550,33 @@ mod coordinator_failure_tests {
         assert!(fixture.ledger.flush_queued(Duration::from_secs(10)).await);
         assert_eq!(fixture.target.stored().1, [fixture.started()], "stored once");
         fixture.close().await;
+    }
+
+    /// Red at the state before this change: the runtime was retained without a word to its coordinator, and nothing
+    /// was stored.
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_enrollment_that_stays_unsettled_leaves_no_waiting_event_or_row_unstored() {
+        use crate::backend_runtime::retire_enrollment;
+
+        for coordinator_stops in [true, false] {
+            let fixture = Fixture::with_factory(IdleFactory { settled: coordinator_stops }).await;
+            fixture.target.open.add_permits(1);
+            retire_enrollment(async { true }, Duration::from_secs(30), Some(&fixture.runtime)).await
+                .expect("a settled enrollment");
+            assert!(fixture.runtime.coordinator_shutdown.get().is_none(), "the orderly shutdown goes on by itself");
+
+            let (reason, expected) = if coordinator_stops {
+                (retire_enrollment(async { false }, Duration::from_secs(30), Some(&fixture.runtime)).await, "unproven")
+            } else {
+                (retire_enrollment(std::future::pending(), Duration::from_millis(50), Some(&fixture.runtime)).await, "deadline")
+            };
+            assert!(reason.expect_err("the failure stays the answer").contains(expected));
+            assert_eq!(fixture.target.stored(), (1, vec![fixture.started()]));
+            let stopped = fixture.runtime.coordinator_shutdown.get().expect("the coordinator was asked to stop");
+            assert_eq!(stopped.is_ok(), coordinator_stops, "{stopped:?}");
+            UdpSocket::bind(fixture.lease_address).expect_err("the lease is still held");
+            fixture.close().await;
+        }
     }
 }

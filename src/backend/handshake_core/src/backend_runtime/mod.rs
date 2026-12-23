@@ -40,6 +40,7 @@ const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longer than the 60 seconds that the engine allows one write.
 #[cfg(feature = "os-keychain")]
 const ENROLLMENT_DRAIN_TIMEOUT: Duration = Duration::from_secs(75);
+const COORDINATOR_DRAIN_TIMEOUT: Duration = Duration::from_secs(35);
 
 mod configuration;
 mod genie_x;
@@ -162,6 +163,31 @@ async fn retain_failed_runtime_with_consumer(
     retain_failed_runtime(terminal, &message).await
 }
 
+/// Waits for the member enrollment to end. If that stays unproven, the runtime is retained, and the host may end
+/// the process as soon as it reads the reason. So a `mounted` runtime first asks its coordinator to stop and
+/// stores what waits.
+#[cfg(feature = "os-keychain")]
+pub(crate) async fn retire_enrollment(
+    drain: impl std::future::Future<Output = bool>,
+    limit: Duration,
+    mounted: Option<&api::ApiRouteRuntime>,
+) -> Result<(), &'static str> {
+    // Giving up the wait leaves the workers with their retained owners.
+    let reason = match tokio::time::timeout(limit, drain).await {
+        Ok(true) => return Ok(()),
+        Ok(false) => "member enrollment retirement remains unproven; backend owner retained",
+        Err(_) => "member enrollment retirement missed its deadline; backend owner retained",
+    };
+    if let Some(runtime) = mounted {
+        if let Err(error) = runtime.quiesce_swarm(COORDINATOR_DRAIN_TIMEOUT).await {
+            tracing::error!(target: "handshake_core::swarm_orchestration", %error,
+                "the coordinator did not retire after a failed enrollment retirement");
+        }
+        runtime.store_queued_after_coordinator_failure().await;
+    }
+    Err(reason)
+}
+
 async fn run(
     options: RuntimeOptions,
     consumer: Option<Arc<dyn RuntimeConsumer>>,
@@ -277,28 +303,24 @@ async fn run(
     #[cfg(feature = "os-keychain")]
     let member_enrollment_http_lifecycle = Arc::new(member_recipient_startup::MemberEnrollmentHttpLifecycle::new(Arc::clone(&member_enrollment_http_runtime)));
     macro_rules! drain_enrollment {
-        ($consumer_error:expr) => {{
+        ($consumer_error:expr) => { drain_enrollment!($consumer_error, None, {}) };
+        ($consumer_error:expr, $mounted:expr, $before_retention:block) => {{
             #[cfg(feature = "os-keychain")]
             {
                 member_enrollment_http_lifecycle.begin_shutdown();
                 recipient_lifecycle.begin_shutdown();
                 invitation_lifecycle.begin_shutdown();
                 revocation_lifecycle.begin_shutdown();
-                // Giving up the wait leaves the workers with their retained owners.
-                let settled = tokio::time::timeout(ENROLLMENT_DRAIN_TIMEOUT, async {
+                let retired = retire_enrollment(async {
                     let http_settled = member_enrollment_http_lifecycle.drain().await;
                     let (recipient_settled, invitations_settled, revocations_settled, sessions_settled) = tokio::join!(
                         recipient_lifecycle.drain(), invitation_lifecycle.drain(), revocation_lifecycle.drain(),
                         member_session_lifecycle.drain(),
                     );
                     http_settled && recipient_settled && invitations_settled && revocations_settled && sessions_settled
-                }).await;
-                let failure = match settled {
-                    Ok(true) => None,
-                    Ok(false) => Some("member enrollment retirement remains unproven; backend owner retained"),
-                    Err(_) => Some("member enrollment retirement missed its deadline; backend owner retained"),
-                };
-                if let Some(reason) = failure {
+                }, ENROLLMENT_DRAIN_TIMEOUT, $mounted).await;
+                if let Err(reason) = retired {
+                    $before_retention
                     retain_failed_runtime_with_consumer(&terminal, reason, $consumer_error).await;
                 }
             }
@@ -777,10 +799,12 @@ async fn run(
             && (publication_result.is_ok() || connection_drain_timed_out
                 || serve_result.is_some() || process_shutdown_requested)
         {
-            drain_enrollment!(consumer_error.as_deref());
+            drain_enrollment!(consumer_error.as_deref(), Some(&api_runtime), {
+                state.llm_client.leave_open_for_reconciliation();
+            });
         }
 
-        if let Err(error) = api_runtime.quiesce_swarm(Duration::from_secs(35)).await {
+        if let Err(error) = api_runtime.quiesce_swarm(COORDINATOR_DRAIN_TIMEOUT).await {
             state.llm_client.leave_open_for_reconciliation();
             tracing::error!(target: "handshake_core::swarm_orchestration", error = %error,
                 "actual coordinator did not retire; its writers stay open and scope replacement is forbidden");
