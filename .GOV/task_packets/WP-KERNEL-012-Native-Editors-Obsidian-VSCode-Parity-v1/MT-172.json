@@ -52724,5 +52724,20 @@
       "api/jobs.rs 448, repaired in 136-v3",
       "api/operator_chat.rs 1553, private import from 115b-v2, patch 155 ordered from a6addd25ecae27ab8"
     ]
+  },
+  "host_lead_20261223_reviews_forty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T06:45:24.491740+00:00",
+    "reviewer": "a6b0cac3c7533c6be",
+    "basis": "source reading only",
+    "GO": [
+      "153",
+      "137b-v2 (137b-v3 follows, only the limit of 100 jobs changes)",
+      "106b-v2"
+    ],
+    "NO_GO": {
+      "144": "five names without an import in tests/knowledge_crdt_proof_tests.rs; the GO of a6addd25ecae27ab8 had missed it; 144-v2 ordered"
+    },
+    "145": "all 517 pinned terms are present with 138 and 138b",
+    "ordered": "a6b0cac3c7533c6be reads all patches after tree f01cb7df only for compile faults, because the running check does not contain them"
   }
 }
