@@ -47117,5 +47117,25 @@
     "result_sha256": "37a2514a1f2aceaf60ea004b7e8972361a98507162921e72819f635bc0b36377",
     "covers": "the library with its unit tests and the eight programs changed by patches 56 to 70; clone clean, slot released, nothing added on C, read by the host lead",
     "limit": "compile only; no test has run; patches after 70 are not covered; not a B7"
+  },
+  "host_lead_20261223_commit_release_75_75c_76": {
+    "recorded_at_utc": "2026-12-23T03:27:09.012097+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "c7c986849180c37c2290e205406eaebe3efd5652",
+    "order": [
+      "75 f0ea8f8db245247e367fc976f2b32a4e42191bcfaa211940846375df5a733900",
+      "75c 5cde4485e852c6b55e9f94e8bf5912441d76e8d1f92ca80ca58644690f2da50f",
+      "76 8280a392df8995638cc15f0e1130d9ccb4e84e1812370c642d61c80e4ab528ad"
+    ],
+    "expected_trees": [
+      "8c2863d23718d88e34361b0d937a91a461fb5266",
+      "9ab85be1e9b045db1aea057352ce0300866a1b80",
+      "e3193f0aa6adf2833dc0ef1e7396ee72e26b4990"
+    ],
+    "reviews": {
+      "75, 75c": "af19d44964f4edc04 and a6b0cac3c7533c6be GO",
+      "76": "a7712e22ec5e7484e GO"
+    },
+    "proof": "source reading only; the repair counts as proven only after the promotion tests have run"
   }
 }
