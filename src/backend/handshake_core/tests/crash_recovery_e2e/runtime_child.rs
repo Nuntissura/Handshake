@@ -64,7 +64,8 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
     let data_dir = root.join("surreal-store");
     let ready_file = root.join("child-ready.json");
     let stdout = File::create(root.join("child-stdout.log")).expect("create child stdout");
-    let stderr = File::create(root.join("child-stderr.log")).expect("create child stderr");
+    let stderr_file = root.join("child-stderr.log");
+    let stderr = File::create(&stderr_file).expect("create child stderr");
     let mut command = Command::new(std::env::current_exe().expect("resolve current test binary"));
     command
         .arg("--exact")
@@ -84,14 +85,25 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
     let started = Instant::now();
     while !ready_file.exists() && started.elapsed() < Duration::from_secs(120) {
         if let Some(status) = child.try_wait().expect("poll MT-195 child") {
-            panic!("MT-195 child exited before readiness: {status:?}");
+            panic!(
+                "MT-195 child exited before readiness after {:.1} seconds: {status:?}\n\
+                 end of child-stderr.log:\n{}",
+                started.elapsed().as_secs_f64(),
+                child_stderr_tail(&stderr_file)
+            );
         }
         thread::sleep(Duration::from_millis(25));
     }
     if !ready_file.exists() {
+        let waited = started.elapsed();
         let _ = child.kill();
         let _ = child.wait();
-        panic!("MT-195 child did not publish readiness within 120 seconds");
+        panic!(
+            "MT-195 child did not publish readiness within 120 seconds, waited {:.1} seconds\n\
+             end of child-stderr.log:\n{}",
+            waited.as_secs_f64(),
+            child_stderr_tail(&stderr_file)
+        );
     }
     let ready: ChildReadyEvidence =
         serde_json::from_slice(&std::fs::read(&ready_file).expect("read MT-195 child readiness"))
@@ -111,6 +123,22 @@ pub fn spawn_and_hard_kill_child(root: &Path) -> KilledChildEvidence {
         data_dir,
         ready,
         exit_status,
+    }
+}
+
+/// The last 4,000 characters: the log lies in a temporary folder that goes away with the test.
+fn child_stderr_tail(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            let start = text
+                .char_indices()
+                .rev()
+                .nth(3_999)
+                .map_or(0, |(index, _)| index);
+            text[start..].to_owned()
+        }
+        Err(error) => format!("child-stderr.log could not be read: {error}"),
     }
 }
 
