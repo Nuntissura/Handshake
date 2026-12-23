@@ -2594,7 +2594,8 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          `shutdown_wait` (`DEFAULT_SHUTDOWN_WAIT` {shutdown_wait_s} s; `with_shutdown_wait_timeout`, \
          zero rejected) and otherwise gets `ShutdownStillInProgress` while the close continues. A retryable barrier failure reinstalls a fresh cancellation token and reopens the \
          wrapper for another attempt; a terminal failure after the handle was dropped leaves it CLOSED and \
-         reports `Shutdown(error)` on every later call.\n\
+         reports the same failure on every later call: `EngineReleaseUnproven`, or `Shutdown(error)` when \
+         the probe itself failed.\n\
          5. Statement bounds: engine timeouts are OFF by default (`engine_query_timeout: None`, \
          `engine_transaction_timeout: None`), so no engine-side deadline caps a statement \
          unless a caller opts in with `SurrealStorageConfig::with_engine_timeouts(Some(query), \

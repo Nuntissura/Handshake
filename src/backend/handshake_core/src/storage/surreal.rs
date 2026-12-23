@@ -2661,7 +2661,44 @@ mod masked_statement_cause_tests {
     }
 }
 
-type SharedShutdownResult = Result<(), Arc<str>>;
+type SharedShutdownResult = Result<(), ShutdownFailure>;
+
+/// What every caller of one close learns, also a later one. [`SurrealStorageError`] cannot be cloned,
+/// so the two outcomes a caller has to tell apart keep their type here and the rest keeps its text.
+#[derive(Clone)]
+enum ShutdownFailure {
+    StillInProgress { waited_ms: u128 },
+    EngineReleaseUnproven { waited_ms: u128 },
+    Other(Arc<str>),
+}
+
+impl From<SurrealStorageError> for ShutdownFailure {
+    fn from(error: SurrealStorageError) -> Self {
+        match error {
+            SurrealStorageError::ShutdownStillInProgress { waited_ms } => {
+                Self::StillInProgress { waited_ms }
+            }
+            SurrealStorageError::EngineReleaseUnproven { waited_ms } => {
+                Self::EngineReleaseUnproven { waited_ms }
+            }
+            other => Self::Other(Arc::from(other.to_string())),
+        }
+    }
+}
+
+impl From<ShutdownFailure> for SurrealStorageError {
+    fn from(failure: ShutdownFailure) -> Self {
+        match failure {
+            ShutdownFailure::StillInProgress { waited_ms } => {
+                Self::ShutdownStillInProgress { waited_ms }
+            }
+            ShutdownFailure::EngineReleaseUnproven { waited_ms } => {
+                Self::EngineReleaseUnproven { waited_ms }
+            }
+            ShutdownFailure::Other(text) => Self::Shutdown(text),
+        }
+    }
+}
 
 enum ShutdownCoordinatorState {
     Open,
@@ -2670,7 +2707,7 @@ enum ShutdownCoordinatorState {
     },
     Closed,
     Failed {
-        error: Arc<str>,
+        error: ShutdownFailure,
     },
 }
 
@@ -5523,7 +5560,7 @@ impl SurrealStorage {
             match &*coordinator {
                 ShutdownCoordinatorState::Closed => return Ok(()),
                 ShutdownCoordinatorState::Failed { error } => {
-                    return Err(SurrealStorageError::Shutdown(Arc::clone(error)));
+                    return Err(error.clone().into());
                 }
                 ShutdownCoordinatorState::Closing { receiver } => receiver.clone(),
                 ShutdownCoordinatorState::Open => {
@@ -5546,7 +5583,7 @@ impl SurrealStorage {
         let wait = async {
             loop {
                 if let Some(result) = receiver.borrow().clone() {
-                    return result.map_err(SurrealStorageError::Shutdown);
+                    return result.map_err(SurrealStorageError::from);
                 }
                 receiver.changed().await.map_err(|_| {
                     SurrealStorageError::Shutdown(Arc::from(
@@ -5576,7 +5613,7 @@ impl SurrealStorage {
                 | ShutdownAttemptError::DrainTimedOut(error)
                 | ShutdownAttemptError::Terminal(error) => error,
             };
-            Arc::<str>::from(error.to_string())
+            ShutdownFailure::from(error)
         });
 
         let mut coordinator = inner.shutdown.lock().await;
@@ -5598,7 +5635,7 @@ impl SurrealStorage {
                 // no longer exists.
                 inner.lifecycle.store(LIFECYCLE_CLOSED, Ordering::Release);
                 *coordinator = ShutdownCoordinatorState::Failed {
-                    error: Arc::clone(error),
+                    error: error.clone(),
                 };
             }
             Err(_) => {
@@ -5759,6 +5796,61 @@ mod transaction_conflict_tests {
         ] {
             let shown = format!("{error:?}");
             assert_eq!(state_after(error), 1, "{shown}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod shutdown_failure_tests {
+    use super::*;
+
+    /// Red when `run_shutdown` publishes a drain that timed out as text. It is called directly, because
+    /// the caller of `shutdown` waits just as long and would answer with the same type by itself.
+    #[tokio::test]
+    async fn a_timed_out_drain_is_published_with_its_type_and_the_close_can_be_retried() {
+        let temp = tempfile::tempdir().expect("create temporary root");
+        let config = SurrealStorageConfig::for_store_path(temp.path().join("store"))
+            .and_then(|config| config.with_shutdown_wait_timeout(Duration::from_secs(30)))
+            .expect("configure store")
+            .with_drain_grace(Duration::ZERO);
+        let mut storage = SurrealStorage::open(config).await.expect("open storage");
+        let shutdown_wait = &mut Arc::get_mut(&mut storage.inner)
+            .expect("test owns the only inner reference")
+            .config
+            .shutdown_wait;
+        let ordinary_wait = std::mem::replace(shutdown_wait, Duration::from_millis(50));
+
+        let lease = storage.inner.client.read().await;
+        storage.inner.lifecycle.store(LIFECYCLE_CLOSING, Ordering::Release);
+        let (sender, receiver) = watch::channel(None);
+        SurrealStorage::run_shutdown(Arc::clone(&storage.inner), sender).await;
+        drop(lease);
+
+        let published = receiver.borrow().clone().expect("run_shutdown publishes its result");
+        let error = SurrealStorageError::from(published.expect_err("the lease blocks the drain"));
+        assert!(
+            matches!(error, SurrealStorageError::ShutdownStillInProgress { waited_ms } if waited_ms >= 50),
+            "{error:?}"
+        );
+        assert!(!storage.is_closed().await && !storage.is_accepting_operations());
+
+        Arc::get_mut(&mut storage.inner)
+            .expect("run_shutdown released its reference")
+            .config
+            .shutdown_wait = ordinary_wait;
+        storage.shutdown().await.expect("a later call completes the close");
+        assert!(storage.is_closed().await);
+    }
+
+    #[test]
+    fn every_other_failure_keeps_its_text() {
+        let failure = ShutdownFailure::from(SurrealStorageError::EmptyDataDirectory);
+        for error in [failure.clone(), failure].map(SurrealStorageError::from) {
+            assert!(matches!(&error, SurrealStorageError::Shutdown(_)), "{error:?}");
+            assert_eq!(
+                error.to_string(),
+                format!("embedded database shutdown failed: {}", SurrealStorageError::EmptyDataDirectory)
+            );
         }
     }
 }
@@ -6010,6 +6102,64 @@ mod windows_path_tests {
             "probe must return inside its budget, took {:?}",
             started.elapsed()
         );
+    }
+
+    /// Red when the stored failure of a close without a release proof reaches a later caller as text.
+    #[tokio::test]
+    async fn every_later_caller_learns_that_the_engine_release_is_unproven() {
+        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+
+        let temp = tempfile::tempdir().expect("create temporary root");
+        let config = SurrealStorageConfig::for_store_path(temp.path().join("actual-store"))
+            .expect("configure store");
+        let mut storage = SurrealStorage::open(config).await.expect("open storage");
+
+        // The proof looks at a lock that this test holds instead of the one the engine releases.
+        let held_store_path = temp.path().join("held-store");
+        std::fs::create_dir(&held_store_path).expect("create held store path");
+        let _held_lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .share_mode(0)
+            .open(held_store_path.join("LOCK"))
+            .expect("hold exclusive RocksDB-style lock");
+        let config = &mut Arc::get_mut(&mut storage.inner)
+            .expect("test owns the only inner reference")
+            .config;
+        config.path = held_store_path;
+        config.shutdown_wait = Duration::from_millis(200);
+
+        // This caller waits as long as the close may take, so either bound can end its wait.
+        let first = storage.shutdown().await.expect_err("the release is never proven");
+        assert!(
+            matches!(
+                first,
+                SurrealStorageError::ShutdownStillInProgress { .. }
+                    | SurrealStorageError::EngineReleaseUnproven { .. }
+            ),
+            "{first:?}"
+        );
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !storage.is_closed().await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the close ends within its budget");
+
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            let later = storage.shutdown().await.expect_err("the failure stays observable");
+            assert!(
+                matches!(later, SurrealStorageError::EngineReleaseUnproven { .. }),
+                "{later:?}"
+            );
+            texts.push(later.to_string());
+        }
+        assert_eq!(texts[0], texts[1]);
+        assert!(!storage.is_accepting_operations());
+        assert!(storage.inner.client.read().await.is_none());
     }
 
     #[tokio::test]
