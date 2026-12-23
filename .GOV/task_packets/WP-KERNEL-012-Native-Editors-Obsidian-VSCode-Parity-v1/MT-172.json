@@ -48100,5 +48100,63 @@
     "difference_84": "only the export line in storage/surreal.rs, text and code otherwise the same as f0db93c3",
     "basis": "source reading, not compiled or run",
     "open": "second review of 84 by af19d44964f4edc04"
+  },
+  "host_lead_20261223_patch_82_draft_received": {
+    "recorded_at_utc": "2026-12-23T04:04:43.609956+00:00",
+    "refines": [
+      "host_lead_20261223_profile_launch_link_fault",
+      "host_lead_20261223_profile_launch_three_more_faults",
+      "host_lead_20261223_engine_profile_link_fault",
+      "host_lead_20261223_orphan_recovery_null"
+    ],
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/82-draft1-profile-launch-links.patch",
+    "sha256": "4fc6e36ed03204462bffe2f3a91de5020f6b8cba3953f01f236421146a3098bf",
+    "base": "80770c735967a115e08b874dace817dbaf377077",
+    "tree": "f1aff99235d5a2efdfa1f45dcae2b5098e8499b9",
+    "verified_by": "host lead: hash and tree reproduced, the whole difference read; it also applies together with 69b-v3, 83, 79, 64-v2 and 84",
+    "changed_definitions": [
+      "fn::wp012_profile_admission_state_access",
+      "EVENT profile_admission_state_preimage_guard",
+      "fn::wp012_validator_association_record",
+      "fn::wp012_profile_admission_transition_record",
+      "fn::wp012_profile_checkpoint_runtime",
+      "fn::wp012_model_lane_source_access",
+      "fn::wp012_engine_profile_session",
+      "fn::wp012_engine_profile_row"
+    ],
+    "new_revision_171_entry": "fn::wp012_engine_profile_row, previous text",
+    "tests": "82b by a672583dc5aa3fd19",
+    "state": "draft until probe 9; reviews may begin",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_probes_9_10_release": {
+    "recorded_at_utc": "2026-12-23T04:04:43.609956+00:00",
+    "decision": "RELEASED, one compile and one run each, one after the other, once the second reader has found each source sound and slots c and d are free",
+    "probes": [
+      {
+        "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-9.rs",
+        "sha256": "031babab79b15b4230cfe3cb3de78e1d8e471fae12a3ba5c1ca4b42981ad10d4",
+        "author": "aae5c5a0251ecda21",
+        "expected_last_line": "## finished: SAME 213 DIFFERENT 0"
+      },
+      {
+        "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-10.rs",
+        "sha256": "cf5a55f8e222e52f96fb1af1605eaf02d1bc138e52136545885ed3c28b4cb661",
+        "author": "af7b957f013b5deab",
+        "expected_last_line": "SAME 261 DIFFERENT 0"
+      }
+    ],
+    "reader": "a668e1b86ce6575e9",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run <source> <sha256> <scratchpad>/engine-probe/out-9 and out-10, with full paths",
+    "order": "9 first, because 82 waits for it",
+    "rule": "No retry. A DIFFERENT line is a result and goes to the host lead and the author.",
+    "limits": [
+      "in-memory engine with stand-ins, named in the header of each source; no proof of the product"
+    ]
   }
 }
