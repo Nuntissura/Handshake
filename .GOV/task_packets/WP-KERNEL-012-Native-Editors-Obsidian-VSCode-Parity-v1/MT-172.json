@@ -51600,5 +51600,40 @@
       "an answer InProgress or Failed leads to a kill under the same kill operation, and a STOP follows only when that kill succeeds; a container that stays in the state created would otherwise keep its row open for ever",
       "a pending row is asked again in the next pass without waiting for the lease"
     ]
+  },
+  "host_lead_20261223_reviews_twenty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T06:03:59.794816+00:00",
+    "by": "a6b0cac3c7533c6be",
+    "basis": "source reading only",
+    "GO": [
+      "124e",
+      "124d-v2",
+      "124c-v2",
+      "118-v3",
+      "122",
+      "128-v2",
+      "112a-v3 (difference)",
+      "112b-v2 (difference)",
+      "112c",
+      "133",
+      "119b",
+      "126b"
+    ],
+    "complete_with_two_reviewers": [
+      "118-v3",
+      "122",
+      "128-v2"
+    ],
+    "answered": "the NO GO for 124c and 124d is lifted, only together with 124e, 124c-v2 and 124d-v2; af19d44964f4edc04 is open for these three",
+    "privacy": "no path found on which a person sees an event of somebody else in 118-v3, 122 and 128-v2",
+    "for_128b": [
+      "a replayed stage capture must not make the person who replays it the owner of the event",
+      "the preview event of Loom (workflows.rs 22823), terminal events with a workspace (terminal/mod.rs 642) and late block-view events: the author said the first is readable with 128 and the second names no workspace; the author and the reviewer settle it from the source"
+    ],
+    "limits": [
+      "118-v3: a refused row waits up to 10 minutes, also when the right is given meanwhile, and a store fault at sign-in counts as a refusal there; before it was tried every 2 seconds. Delay only, nothing is lost. For the final validator by name.",
+      "122: FR-EVT-MEM-005 and the memory events written by workflows stay hidden",
+      "112c: a panic in the start could free the locks without a proven end; the author closes it with the next version"
+    ]
   }
 }
