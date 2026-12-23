@@ -60642,5 +60642,30 @@
     "a7712e22ec5e7484e": "GO by reading",
     "af19d44964f4edc04": "accepted; its condition is one green run on the final tree and two manual points",
     "added_limit": "an exact repeat answers 500 when the running session recorded a message since the first request, as before 242b"
+  },
+  "host_lead_20261223_patches_243_234f_order_234g": {
+    "recorded_at_utc": "2026-12-23T11:27:04.055964+00:00",
+    "author": "a2539380c15b9591e",
+    "243": {
+      "sha256": "340511db10aa8b9c036f729b1db6da8f19605edae12a815a34e7a4b373c2af1a",
+      "tree": "f6e993266e0e4bddb282c09578f87511730239b0",
+      "new_function": "fn::wp012_search_hit",
+      "declarations": "382/174",
+      "waits_for": "probe 15c"
+    },
+    "234f": {
+      "sha256": "3f4917e2e16bc60fb741a669d39af8b16b94252c59f88ac834cd5ee70fa07166",
+      "tree": "824be6889a8bbb95d727697a568487edabc31d4d",
+      "path_exception": "atelier/collections.rs, only REORDER_ALBUM_ITEMS_STATEMENT",
+      "waits_for": "probe 18 v2"
+    },
+    "order_234g": "PERSIST_SEARCH_QUERY in storage/surreal/loom_search.rs, values of the ledger read in LETs of their own; path exception for these statements only",
+    "tree_with_release_17_on_top": "149831dbcb0882a283f7e45b5f540a66d7fd0b45",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "limit": "a search recorded without hits by an older build stays refused in the same login; a restart of the backend alone does not end the login, at most 12 hours",
+    "question_to_the_reviewers": "do the hits that are now really stored stop an older delete"
   }
 }
