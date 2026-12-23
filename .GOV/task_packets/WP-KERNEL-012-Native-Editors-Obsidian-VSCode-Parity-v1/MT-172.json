@@ -60328,5 +60328,15 @@
     "waiting_for_the_operator": "63 rows, 20 questions; Q1 has no row, 21 with it",
     "doubtful": 154,
     "accepts_nothing": "working table; the final validator decides"
+  },
+  "host_lead_20261223_order_234d_withdrawn": {
+    "recorded_at_utc": "2026-12-23T11:07:23.678866+00:00",
+    "corrects": "host_lead_20261223_patches_234c_240_241_and_order_234d",
+    "decision": "234d is not written; atelier/sheet.rs and atelier/collections.rs get no exception",
+    "finding": "by reading 25 Atelier statements lost an index of 98efa4d0 that a binding would restore, 3 more need a new text; sheet.rs 733 reads the whole event ledger twice per event",
+    "reason": "the source map names MT-171 as execution owner of these Atelier files and MT-171.json lists Atelier files in its paths; the losses came with 4ed7b60a (2026-08-27) and bfcf691a, before 34fb6f34",
+    "checked_by_me": "source map entries of collections, exports, intake, media, pose, settings, sheet; 4ed7b60a is an ancestor of 00caecea",
+    "status": "open whole-WP condition, owner MT-171 for the files its contract names, UNASSIGNED for any other; the loss is not hidden and goes on the list for the Operator",
+    "stays_in_mt172": "234c in atelier/intake.rs, because 34fb6f34 made these reads worse"
   }
 }
