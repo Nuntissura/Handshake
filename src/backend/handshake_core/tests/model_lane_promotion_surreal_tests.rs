@@ -736,15 +736,6 @@ async fn first_promotion_refuses_foreign_and_unknown_role_evidence_without_new_r
             &store.bootstrap, store.authorization.clone(), Uuid::now_v7(), input));
         operation.run_with_configured_registry(store.bootstrap.capability_registry.clone(), decision).await
     }
-    /// Decisions, role consumptions and messages with their EventLedger rows.
-    async fn stored_rows(inspector: &SurrealTestInspector) -> serde_json::Value {
-        json!({
-            "settlement": promotion_settlement_sets(inspector).await,
-            "messages": canonical_rows(inspector, "model_lane_authority", "record_kind", "message").await,
-            "message_events": canonical_rows(inspector, "kernel_event_ledger", "aggregate_type", "message").await,
-            "authority_rows": table_count(inspector, "model_lane_authority").await,
-        })
-    }
 
     let (run_a, run_b) = ("run-mt004-role-evidence-a", "run-mt004-role-evidence-b");
     let mut harness = Harness::create("role-evidence").await;
@@ -1507,6 +1498,89 @@ async fn promoted_message_projection_and_receipt_tamper_deny_replay_and_retry() 
     }
 }
 
+/// One approved and one denied decision, equal but for the schema that denies the second one. The same promoted message is
+/// refused with another artifact ref, hash or version, with a decision that does not exist and with the denied decision.
+/// A refusal stores nothing, not even its idempotency key: the unchanged message is accepted afterwards.
+///
+/// It restores two checks that `model_lane_promotion_appends_eventledger_and_replays_decision` and
+/// `model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation` held at 98efa4d0.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promoted_message_needs_an_approved_decision_and_its_exact_artifact() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    let label = "promoted-binding";
+    let run_id = format!("run-mt004-{label}");
+    let mut harness = Harness::create(label).await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let seeded = AC9_DESIGNATION_PROBE.scope((), Box::pin(seed_authority(store, label, true))).await;
+        let mut denied = sample_decision(label, "decision-denied", "idem-denied", seeded.proposal_version);
+        denied.schema_id = "hsk.model_lane_message@999".into();
+        let denied = store.record_promotion_decision(denied).await.expect("store the denial");
+        assert_eq!((denied.outcome, denied.denial_reason),
+            (ModelLanePromotionOutcome::Denied, Some(ModelLanePromotionDenialReason::SchemaMismatch)));
+        let approved = store.record_promotion_decision(
+            sample_decision(label, "decision-approved", "idem-approved", seeded.proposal_version))
+            .await.expect("store the approval");
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+
+        let inspector = harness.storage.test_inspector();
+        let before = stored_rows(&inspector).await;
+        let count = |rows: &serde_json::Value| rows.as_array().expect("row set").len();
+        assert_eq!(count(&before["settlement"]["model_lane_authority/promotion_decision"]), 2);
+        for rows in ["messages", "message_events"] {
+            assert_eq!(count(&before[rows]), 2, "the two advisory {rows} are compared");
+        }
+
+        let message = sample_promoted_message(label, "decision-approved", 0);
+        let changed = |change: &dyn Fn(&mut NewModelLaneMessage)| {
+            let mut message = message.clone();
+            change(&mut message);
+            message
+        };
+        let other_artifact = "Promoted ModelLaneMessage requires exact approved PromotionGate resolution and \
+            artifact binding for promotion_decision_id decision-approved";
+        // The table permission hides a denied decision from this write, so it gets the answer of an unknown one.
+        let no_approval = "Promoted ModelLaneMessage requires approved PromotionGate resolution for promotion_decision_id";
+        for (case, input, expected) in [
+            ("another artifact ref", changed(&|message| message.promoted_artifact_ref =
+                Some(format!("artifact://mt004/{label}/other"))), other_artifact.to_owned()),
+            ("another artifact hash", changed(&|message| message.promoted_artifact_sha256 =
+                Some(promoted_artifact_hash("another artifact"))), other_artifact.to_owned()),
+            ("another artifact version", changed(&|message| message.promoted_artifact_version = Some("2".into())),
+                other_artifact.to_owned()),
+            ("an unknown decision", changed(&|message| message.promotion_decision_id = Some("decision-missing".into())),
+                format!("{no_approval} decision-missing")),
+            ("a denied decision", changed(&|message| message.promotion_decision_id = Some("decision-denied".into())),
+                format!("{no_approval} decision-denied")),
+        ] {
+            let refused = store.record_message(input).await;
+            assert!(matches!(&refused, Err(ModelLaneError::InvalidInput(reason)) if *reason == expected),
+                "{case}: {refused:?}");
+            assert_eq!(stored_rows(&inspector).await, before, "{case} must leave no row");
+        }
+
+        let promoted = store.record_message(message).await.expect("the unchanged message is accepted");
+        assert_eq!((&promoted.authority, promoted.promotion_decision_id.as_deref()),
+            (&ModelLaneAuthority::Promoted, Some("decision-approved")));
+        let after = stored_rows(&inspector).await;
+        for rows in ["messages", "message_events"] {
+            assert_eq!(count(&after[rows]), 3, "only the accepted message adds to the {rows}");
+        }
+        assert_eq!(after["settlement"], before["settlement"], "no message changes a decision");
+        assert!(store.replay_run(&run_id).await.expect("replay the run").messages.contains(&promoted));
+    })).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
+    if result.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: cleanup.err(),
+        }));
+    }
+}
+
 /// Every read of a promoted message checks its decision again, so each reading operation must reach that decision.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promoted_message_is_read_by_handoff_consume_recovery_and_diagnostics() {
@@ -1889,6 +1963,16 @@ async fn foreign_scope_run_and_lane_cannot_manufacture_message_append_authority(
     cross_account_append::run().await.expect("genuine cross-account append isolation and settled runtime");
 }
 
+
+/// Decisions, role consumptions and messages with their EventLedger rows.
+async fn stored_rows(inspector: &SurrealTestInspector) -> serde_json::Value {
+    json!({
+        "settlement": promotion_settlement_sets(inspector).await,
+        "messages": canonical_rows(inspector, "model_lane_authority", "record_kind", "message").await,
+        "message_events": canonical_rows(inspector, "kernel_event_ledger", "aggregate_type", "message").await,
+        "authority_rows": table_count(inspector, "model_lane_authority").await,
+    })
+}
 
 async fn promotion_settlement_sets(inspector: &SurrealTestInspector) -> serde_json::Value {
     let mut sets = serde_json::Map::new();
