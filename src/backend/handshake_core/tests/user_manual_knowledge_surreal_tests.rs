@@ -89,6 +89,14 @@ mod session_run_ledger;
 mod sandbox_adapter_trait;
 #[path = "windows_native_jail_adapter_tests.rs"]
 mod windows_native_jail_adapter;
+#[path = "knowledge_ingestion_api_tests.rs"]
+mod ingestion_api;
+#[path = "knowledge_ingestion_fixture_tests.rs"]
+mod ingestion_fixture;
+#[path = "knowledge_ingestion_lifecycle_tests.rs"]
+mod ingestion_lifecycle;
+#[path = "knowledge_ingestion_policy_tests.rs"]
+mod ingestion_policy;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
