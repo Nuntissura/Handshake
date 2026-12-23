@@ -62828,5 +62828,14 @@
     "low": [
       "a busy authority lock gives 503 for a foreign watcher and 403 for an unknown one; needs the random id; not new"
     ]
+  },
+  "host_lead_20261223_255_go_252d_first_go": {
+    "recorded_at_utc": "2026-12-23T12:53:01.144856+00:00",
+    "255": "GO of a6addd25ecae27ab8, compared assertion by assertion with 98efa4d0; tests only, one reviewer is enough",
+    "252d": "GO of a6addd25ecae27ab8; second reviewer a7712e22ec5e7484e",
+    "252c_code_side": "a6addd25ecae27ab8 in place of a7712e22ec5e7484e",
+    "combined_places": "no conflict in operator_chat.rs, coordinator.rs and storage/surreal.rs, by reading",
+    "guard_line": "no_if_branch_in_the_crate_holds_only_a_select stays red until patch 67 gets the final line",
+    "dropped": "the own run of five desktop app tests, unless the sorting shows that MT-172 changed what they assert"
   }
 }
