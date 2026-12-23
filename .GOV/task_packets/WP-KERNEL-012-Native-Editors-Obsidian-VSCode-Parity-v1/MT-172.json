@@ -51865,5 +51865,63 @@
       "the 12 gone and 3 changed functions of api/mod.rs",
       "the 216 test entries of Cargo.toml belong to part E"
     ]
+  },
+  "host_lead_20261223_patches_and_reviews_thirty_second_round": {
+    "recorded_at_utc": "2026-12-23T06:13:35.557271+00:00",
+    "basis": "source reading only, nothing compiled or run",
+    "received": {
+      "123c": "9d14c9dee0130f68c6ffe80c09d3035a350a7571901c7c818f8fbbed826dd6e0, read in the folder, its report is open",
+      "128c": "652bb15e17b865474ebcd01dc6e61f645978badd48dbd4664ee51b5cab9f4d01",
+      "135": "bb42537e8a9b515ee0433a9c7130407e45f9cdc148c27c0220213df53a00a665",
+      "136": "ccfc4cd53f32996ea5c607a14d877e4edd47186c6bd87c8fc8168773007ac5c2"
+    },
+    "checked_by_host_lead": "hashes; the whole stack with all of them applies, tree 07a2dcbdff1155750d1432225d251e3d018e07a5",
+    "complete_with_two_reviewers": [
+      "134",
+      "112c-v2"
+    ],
+    "GO a6b0cac3c7533c6be": [
+      "128b",
+      "139 for the claim, with 139b"
+    ],
+    "134b_ordered": "skip a terminal event in the console that was already shown, the missed caller in retry_session_cleanups_for_routing, no STOP by a dropped lifecycle on a START mismatch, one comment",
+    "decision_135_point_3": "a message without a stored payload keeps stopping the recovery of its run. 98efa4d0 did not ask this of ordinary messages, but the check of f96d076e (CX-MM-006) exists only to refuse this, tests and the manual with its repair step demand it, and recovery has no caller in the product. Protection, named to the final validator.",
+    "136_limits": "a store fault in the login check itself and at the sign-in inside authorize_resource_grant still ends as 403"
+  },
+  "host_lead_20261223_design_140_decisions": {
+    "recorded_at_utc": "2026-12-23T06:13:35.557271+00:00",
+    "design": "r52/closeout-drafts/design-140.md d3dc78e48c274496f54d8e355361553341bde6b62fdf5a81b687a1b91ca56a59, by a3a61f433a76b1283",
+    "lanes": {
+      "decision": "PROTECTION, not repaired: navigation, recovery, routing and diagnostics reads of runs of an earlier login stay refused, and the chat transcript with them, because it reads the same records through the same rule",
+      "authority": "Master Spec 2.3.13.12.9 WP012-P2-AUTH-R2-010 (foreign session 404) and packet.json#/auth_mapping_r2_adoption_20261011 unit WP012-P2-AUTH-R2-011 (Deny foreign/new session old tuple under existing exact scope), adopted with the Operator quote Approve R2 adoption and implementation",
+      "corrects": "host_lead_20261223_loss_own_data_after_new_login and host_lead_20261223_own_data_inventory for lanes, routing, cloud lanes and lane diagnostics",
+      "for_the_end": "that the transcript falls under this sentence is an interpretation of the host lead; named to the final validator. Whether a person should read own runs of an earlier login is a question for the final Operator list and would need a change of the specification."
+    },
+    "answers": {
+      "2": "the principal stays in every condition; that an owner does not find a document last saved by a member is an open condition",
+      "3": "documents without an index receipt are indexed at activation, in the background, in bounded batches, as the signed-in person and only where that person may update; a failure is logged and never stops the activation",
+      "4": "yes, as in 2b: rows per login, the first row of a new login takes its model from the predecessor",
+      "5": "140f waits: first the fact whether any product client reads lane diagnostics or can ask for the right at all",
+      "6": "finishing an own interrupted import is no act for an earlier login; the contract of MT-153 names it, so it is an open condition there",
+      "7": "yes, reserve may accept a STOP with a proven end for exactly this handle and the same four; without such a proof the VM stays refused",
+      "8": "exceptions for the paths below",
+      "9": "repaired here as 140h; CG-07 changes for reading only, create and update stay exact"
+    },
+    "path_exceptions": {
+      "storage/surreal/loom_search.rs": "140a: the search queries, the source of the re-index and tests",
+      "storage/surreal/knowledge.rs": "140b: the two projection statements, their callers and tests",
+      "storage/surreal/swarm_outbox.rs": "140e: next_pending, mark_delivered, record_failure and tests",
+      "storage/surreal/workspace_settings.rs and workspace_settings_schema.surql": "140h: the read query, the select permission and the first save after a new login"
+    },
+    "authors": {
+      "140a, 140b, 140h": "a672583dc5aa3fd19",
+      "140c": "a3a61f433a76b1283",
+      "140d": "ac958711ea80ac78b",
+      "140e": "ad1ca30f2ac10807d"
+    },
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
   }
 }
