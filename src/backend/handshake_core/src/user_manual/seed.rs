@@ -32,6 +32,12 @@ use super::store::{
     UserManualFeatureEntry, UserManualPage, UserManualStore, UserManualToolEntry, LIST_CAP,
 };
 use super::USER_MANUAL_VERSION;
+use crate::kernel::crdt::actor_site::{
+    KnowledgeActorKind, KNOWLEDGE_ACTOR_IDENT_MAX_LEN, KNOWLEDGE_SITE_ID_DERIVATION_V1,
+};
+use crate::kernel::crdt::rich_document_snapshot::RICH_DOCUMENT_SCHEMA_ID;
+use crate::kernel::crdt::state_vector::KNOWLEDGE_STATE_VECTOR_PREFIX_V1;
+use crate::kernel::crdt::yjs_bridge::{YJS_UPDATE_ENCODING_V1, YJS_UPDATE_ENVELOPE_SCHEMA_ID};
 use crate::kernel::model_manual::kernel002_no_context_model_manual;
 use crate::model_manual::{model_manual, CommandStatus};
 use crate::storage::surreal::{
@@ -1919,6 +1925,84 @@ fn page_memory_surface() -> NewUserManualPage {
     )
 }
 
+/// The request of the CRDT page: the first update of a new draft, one paragraph with the text "Hi". A test runs the
+/// check of the push route on it.
+fn crdt_push_example() -> serde_json::Value {
+    json!({
+        "envelope": {
+            "schema_id": YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+            "encoding": YJS_UPDATE_ENCODING_V1,
+            "workspace_id": "0199a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b",
+            "document_id": "KRD-0199a1b2c3d47e5f8a6b7c8d9e0f1a2c",
+            "crdt_document_id": "KCRDT-0199a1b2c3d47e5f8a6b7c8d9e0f1a2c",
+            "update_id": "example-update-1",
+            "actor_id": "local_model:example-writer",
+            "site_id": "site-afc6507f5c71a220",
+            "session_id": "example-session",
+            "trace_id": "example-trace",
+            "document_schema_id": RICH_DOCUMENT_SCHEMA_ID,
+            "update_b64": "AQP/oJn+CgAHAQdkZWZhdWx0AwlwYXJhZ3JhcGgHAP+gmf4KAAYEAP+gmf4KAQJIaQA=",
+            "update_sha256": "dabd9085284c02a4b33a1c5dbb7b983e70d0506251d1b880dd41866337898c3c",
+            "state_vector_before": KNOWLEDGE_STATE_VECTOR_PREFIX_V1,
+            "state_vector_after": format!("{KNOWLEDGE_STATE_VECTOR_PREFIX_V1}site-afc6507f5c71a220=1"),
+        }
+    })
+}
+
+/// The fixed values come from the constants of the code, so the text cannot differ from them.
+fn crdt_push_section() -> NewManualSection {
+    let example = crdt_push_example();
+    let body = format!(
+        "Steps, here with Yjs in JavaScript:\n\
+         1. Pull with `since_update_seq=0`. Apply the bytes of every entry of `result.updates` in the given \
+         order with `Y.applyUpdate(doc, bytes)`. Keep `result.head_state_vector`.\n\
+         2. Derive `site_id` and the client id (see below).\n\
+         3. Set `doc.clientID` to the client id before the first edit and again after every applied \
+         update. Yjs takes a new random id when a client applies its own earlier updates. Edits under \
+         another id are refused and cannot be renamed.\n\
+         4. Call `before = Y.encodeStateVector(doc)`, edit, then `update = Y.encodeStateAsUpdate(doc, before)`. \
+         The Handshake editor keeps its text in `doc.getXmlFragment(\"default\")`.\n\
+         5. Push. After `stored`, the returned `head_state_vector` is the `state_vector_before` of the next push. \
+         After `stale_base`, pull and apply the newer updates and send the same update again with a new `update_id` \
+         and new state vectors. If no answer arrives, send the unchanged request again.\n\n\
+         Fields of `envelope`, all required:\n\
+         - `schema_id`: always `{envelope_schema}`.\n\
+         - `encoding`: always `{encoding}`, the format of `Y.encodeStateAsUpdate`, not of the V2 functions.\n\
+         - `document_schema_id`: `{document_schema}`. The pull asks for it as well.\n\
+         - `workspace_id`, `document_id`: the workspace and the RichDocument (`KRD-...`).\n\
+         - `crdt_document_id`: the `crdt_document_id` of the document. If it has none, `KCRDT-` and the part of \
+         `document_id` after `KRD-`. A document save accepts no other.\n\
+         - `update_id`: an id of your choice, new for each update.\n\
+         - `actor_id`: `kind:name`. The kind is one of {kinds}. The name has up to {name_len} characters out of \
+         letters, digits, `.`, `_` and `-`.\n\
+         - `site_id`: `site-` and the first 16 hex digits (lower case) of the SHA-256 of \
+         `{derivation}|<workspace_id>|<crdt_document_id>|<actor_id>`. The client id is the number that the first 8 of these \
+         digits give, read as hexadecimal.\n\
+         - `session_id`, `trace_id`: your ids for this session and this call, not empty.\n\
+         - `update_b64`: the update in standard Base64 with padding.\n\
+         - `update_sha256`: the SHA-256 of the update bytes (not of the Base64 text), in lower-case hex.\n\
+         - `state_vector_before`: the current `head_state_vector`. This is a text of Handshake, not the \
+         result of `Y.encodeStateVector`. A new draft has `{prefix}`, others for example \
+         `{prefix}site-a=3;site-b=1`, with the sites in alphabetical order.\n\
+         - `state_vector_after`: the same text with your own site exactly one higher, or added with `=1` if it is new, \
+         however many edits the update holds.\n\n\
+         A complete request for a new draft. Its paragraph `Hi` was written with the client id {client_id}, \
+         from the digits `{client_digits}`:\n\n\
+         ```json\n{request}\n```",
+        envelope_schema = YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+        encoding = YJS_UPDATE_ENCODING_V1,
+        document_schema = RICH_DOCUMENT_SCHEMA_ID,
+        kinds = KnowledgeActorKind::ALL.map(|kind| format!("`{}`", kind.as_str())).join(", "),
+        name_len = KNOWLEDGE_ACTOR_IDENT_MAX_LEN,
+        derivation = KNOWLEDGE_SITE_ID_DERIVATION_V1,
+        prefix = KNOWLEDGE_STATE_VECTOR_PREFIX_V1,
+        client_id = 0xafc6507f_u32,
+        client_digits = "afc6507f",
+        request = serde_json::to_string_pretty(&example).unwrap_or_default(),
+    );
+    section_with_json("workflows", "Push an update", &body, example)
+}
+
 fn page_crdt_surface() -> NewUserManualPage {
     surface_page(
         "crdt-collaboration-surface",
@@ -1930,6 +2014,7 @@ fn page_crdt_surface() -> NewUserManualPage {
          not authority — drafts become authority only through the validated document save / \
          promotion path with EventLedger receipts.",
         vec![
+            crdt_push_section(),
             section(
                 "failure_modes",
                 "Failure modes",
@@ -10438,6 +10523,83 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// The check of the push route accepts the request of the manual, so its fixed values, the derived site, the hash,
+    /// the client id inside the update and the state vectors agree with the code. The text and the registry row name
+    /// every field of the envelope.
+    #[test]
+    fn the_push_request_of_the_crdt_page_passes_the_check_of_the_route() {
+        use crate::kernel::crdt::actor_site::derive_knowledge_site_id;
+        use crate::kernel::crdt::yjs_bridge::{validate_yjs_update_envelope, YjsUpdateEnvelopeV1};
+
+        let page = page_crdt_surface();
+        let section = page
+            .sections
+            .iter()
+            .find(|section| section.title == "Push an update")
+            .expect("the CRDT page has the section");
+        let (_, rest) = section
+            .body_md
+            .split_once("```json\n")
+            .expect("the text has the request");
+        let (request, _) = rest.split_once("\n```").expect("the request ends");
+        let request: serde_json::Value =
+            serde_json::from_str(request).expect("the request is JSON");
+        assert_eq!(section.body_json.as_ref(), Some(&request));
+
+        let sent = &request["envelope"];
+        let envelope: YjsUpdateEnvelopeV1 =
+            serde_json::from_value(sent.clone()).expect("every field is there");
+        assert_eq!(
+            &serde_json::to_value(&envelope).expect("the envelope is JSON"),
+            sent,
+            "and no other"
+        );
+        let checked =
+            validate_yjs_update_envelope(&envelope).expect("the route accepts the request");
+        assert_eq!(envelope.document_schema_id, RICH_DOCUMENT_SCHEMA_ID);
+        assert!(checked.before.is_empty(), "a new draft");
+        let mut next = checked.before.clone();
+        next.increment(&envelope.site_id);
+        assert_eq!(checked.after, next, "exactly one step");
+
+        let site = derive_knowledge_site_id(
+            &envelope.workspace_id,
+            &envelope.crdt_document_id,
+            &checked.actor,
+        );
+        let client_id = format!(
+            "the client id {}, from the digits `{:08x}`",
+            site.yjs_client_id, site.yjs_client_id
+        );
+        assert!(section.body_md.contains(&client_id), "{client_id}");
+        assert!(site
+            .site_id
+            .starts_with(&format!("site-{:08x}", site.yjs_client_id)));
+
+        let row = wp009_surface_registry()
+            .iter()
+            .find(|surface| surface.surface_id == "knowledge.crdt.push")
+            .expect("the push route is registered");
+        assert!(
+            row.expected_input.contains(page.slug.as_str())
+                && row.expected_input.contains("'Push an update'")
+        );
+        let (rules, _) = section
+            .body_md
+            .split_once("```json")
+            .expect("the text has the request");
+        for field in sent.as_object().expect("the envelope is an object").keys() {
+            assert!(
+                row.expected_input.contains(field.as_str()),
+                "the registry row lacks {field}"
+            );
+            assert!(
+                rules.contains(&format!("`{field}`")),
+                "the text lacks {field}"
+            );
+        }
+    }
 
     /// The consent page tells in which order an operator-chat cloud launch binds its two artifacts.
     #[test]

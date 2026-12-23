@@ -560,8 +560,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/knowledge/crdt/updates/push",
         "Push a Yjs-compatible CRDT update for a document draft; KNOWLEDGE_CRDT_UPDATE_RECORDED receipt.",
-        "Account session + live channel binding (Update+fs.write on the RichDocument and its workspace); JSON {envelope: {workspace_id, document_id (an owned RichDocument), crdt_document_id, update_b64, state vectors, actor/session/trace ids}}.",
-        "JSON result (stored, already_stored or denied) + navigation receipt; 409 when denied: invalid envelope, not based on the current head, or update_id stored with other content."
+        "Account session + live channel binding (Update+fs.write on the RichDocument and its workspace); JSON {envelope: {schema_id, encoding, workspace_id, document_id (an owned RichDocument), crdt_document_id, update_id, actor_id, site_id, session_id, trace_id, document_schema_id, update_b64, update_sha256, state_vector_before, state_vector_after}}, all required. The page crdt-collaboration-surface, section 'Push an update', has the value of each field, the order of the steps and a complete request. Set doc.clientID to the derived client id before the first edit and again after every applied update.",
+        "JSON result (stored, already_stored or denied) + navigation receipt; 409 when denied: invalid envelope (also content of another client id, an XML hook (Y.XmlHook), or an update without any change), not based on the current head, or update_id stored with other content."
     ),
     surface!(
         "knowledge.crdt.pull",

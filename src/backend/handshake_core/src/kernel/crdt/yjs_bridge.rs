@@ -25,6 +25,19 @@
 //! client's job. That keeps the backend free of any external
 //! CRDT service while staying byte-compatible with the bundled frontend
 //! stack (MT-078 proves the no-external-relay posture).
+//!
+//! What a client must do (the manual page `crdt-collaboration-surface` has the
+//! whole order with a complete request):
+//!   * Set `doc.clientID` to its derived id (`yjs_client_id`) before the first
+//!     edit and again after every applied update. When a client applies its own
+//!     earlier updates, for example after a reload, Yjs 13.6.27 takes a new
+//!     random id (`src/utils/Transaction.js`, lines 353 to 355). Edits made
+//!     under that id are refused, and they cannot be renamed afterwards.
+//!   * Advance its own site in the state vector by exactly one step with each
+//!     push, however many edits the update holds.
+//!
+//! Also refused: an update that neither inserts nor deletes anything, and an
+//! XML hook (`Y.XmlHook`), which the decoder cannot read.
 
 use std::{
     collections::HashMap,
