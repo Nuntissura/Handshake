@@ -55,8 +55,10 @@ struct NavigationGrantBindings { resource_id: surrealdb::types::RecordId }
 #[derive(SurrealValue)]
 struct NavigationGrant { grant_id: String, resource_id: String, grant_version: i64, policy_version: i64, capability_profile_id: String }
 
+/// The index of the SELECT in [`NAVIGATION_GRANT_QUERY`], after its three LET statements.
+const NAVIGATION_GRANT_RESULT: usize = 3;
 // SurrealDB 3.2 rejects an ORDER BY idiom absent from the projection; grant_id is the projected key of id.
-const NAVIGATION_GRANT_QUERY: &str = "SELECT record::id(id) AS grant_id, record::id(resource_id) AS resource_id, grant_version, policy_version, principal_id.capability_profile_id AS capability_profile_id FROM resource_grants WHERE account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id AND resource_id = $resource_id AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'read' AND capability_ids CONTAINS 'model_lane.navigation.read' AND delegation_chain = $auth.delegation_chain AND policy_version <= $auth.policy_version AND resource_id.policy_version <= policy_version AND resource_id.created_by_principal_id.status = 'enabled' AND $auth.principal_id.delegated_capabilities CONTAINS 'model_lane.navigation.read' ORDER BY grant_id ASC LIMIT 2;";
+const NAVIGATION_GRANT_QUERY: &str = "LET $login_account_id = $auth.account_id; LET $login_principal_id = $auth.principal_id; LET $login_access_space_id = $auth.access_space_id; SELECT record::id(id) AS grant_id, record::id(resource_id) AS resource_id, grant_version, policy_version, principal_id.capability_profile_id AS capability_profile_id FROM resource_grants WHERE account_id = $login_account_id AND principal_id = $login_principal_id AND access_space_id = $login_access_space_id AND resource_id = $resource_id AND resource_id.lifecycle_state = 'active' AND resource_id.owner_account_id = $auth.account_id AND resource_id.access_space_id = $auth.access_space_id AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now()) AND actions CONTAINS 'read' AND capability_ids CONTAINS 'model_lane.navigation.read' AND delegation_chain = $auth.delegation_chain AND policy_version <= $auth.policy_version AND resource_id.policy_version <= policy_version AND resource_id.created_by_principal_id.status = 'enabled' AND $auth.principal_id.delegated_capabilities CONTAINS 'model_lane.navigation.read' ORDER BY grant_id ASC LIMIT 2;";
 
 // Select an existing canonical grant as the native record user, without the
 // audit-writing authorization helper. The provider revalidates this original
@@ -111,9 +113,10 @@ pub(crate) async fn resolve_navigation_authorization(
         Ok(captured) => captured, Err(_) => return Err(unavailable()),
     };
     let rows = surreal.with_record_user_scope(original.clone(), surreal.with_data_operation(|database| Box::pin(async move {
-        database.query_values::<NavigationGrant, _>(
+        database.query_values_at::<NavigationGrant, _>(
             NAVIGATION_GRANT_QUERY,
             NavigationGrantBindings { resource_id: locator.id },
+            NAVIGATION_GRANT_RESULT,
         ).await
     }))).await;
     let mut rows = match rows {
@@ -459,8 +462,8 @@ mod navigation_grant_query_tests {
         let resource_record = surrealdb::types::RecordId::new("protected_resources", resource.resource_id.clone());
         let rows = storage
             .with_record_user_scope(scope, storage.with_data_operation(|database| Box::pin(async move {
-                database.query_values::<NavigationGrant, _>(
-                    NAVIGATION_GRANT_QUERY, NavigationGrantBindings { resource_id: resource_record },
+                database.query_values_at::<NavigationGrant, _>(
+                    NAVIGATION_GRANT_QUERY, NavigationGrantBindings { resource_id: resource_record }, NAVIGATION_GRANT_RESULT,
                 ).await
             })))
             .await

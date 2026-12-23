@@ -15449,7 +15449,8 @@ mod tests {
         // engine_profile_row).
         // MT-172 round 52: +1 shared declaration (fn::mt120_workspace_delete).
         // MT-172 round 52: +1 shared declaration (fn::mt120_document_delete).
-        assert_eq!(changed.len(), if production { 372 } else { 165 });
+        // MT-172 round 52: +5 shared declarations (fn::mt109_session_lineage_live and four artifact read functions).
+        assert_eq!(changed.len(), if production { 377 } else { 170 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

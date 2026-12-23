@@ -149,6 +149,11 @@ const PRE_MEMBER_SHARED_HEADERS: &[&str] = &[
     "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create(",
     "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read(",
+    "DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_read(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_association(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_create(",
+    "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_read(",
     "DEFINE TABLE OVERWRITE artifact_publication ",
     "DEFINE FIELD OVERWRITE manifest_json ON TABLE artifact_publication ",
 ];
@@ -1439,6 +1444,95 @@ IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $wo
     RETURN array::len($grants) > 0;
 };"#),
     ),
+    // MT-172 round 52: the values of a read stand in a LET of their own, so that its index serves.
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live(",
+        Inverse::Fragments(&[
+            (
+                r#"            LET $node_account_id = $node.account_id;
+            LET $node_principal_id = $node.principal_id;
+            LET $node_access_space_id = $node.access_space_id;
+            LET $grants = SELECT VALUE id FROM resource_grants
+                WHERE account_id = $node_account_id AND principal_id = $node_principal_id
+                  AND access_space_id = $node_access_space_id AND delegation_chain = $node.delegation_chain
+"#,
+                r#"            LET $grants = SELECT VALUE id FROM resource_grants
+                WHERE account_id = $node.account_id AND principal_id = $node.principal_id
+                  AND access_space_id = $node.access_space_id AND delegation_chain = $node.delegation_chain
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_read(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $holder_account_id = $auth.account_id;
+    LET $holder_principal_id = $auth.principal_id;
+    LET $holder_access_space_id = $auth.access_space_id;
+    LET $granted_resource_id = $row.id;
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $granted_resource_id
+        AND account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id
+"#,
+                r#"    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $row.id
+        AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_association(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $row_workspace_external_id = $row.workspace_external_id;
+    LET $parents = SELECT VALUE id FROM protected_resources
+        WHERE id = type::record('protected_resources', $row.workspace_resource_id) AND resource_kind = 'workspace'
+        AND external_resource_id = $row_workspace_external_id AND lifecycle_state = 'active'
+        AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
+        AND created_by_principal_id.status = 'enabled' LIMIT 2;
+    IF array::len($parents) != 1 { RETURN false; };
+    LET $row_artifact_id = $row.artifact_id;
+    LET $artifacts = SELECT VALUE id FROM protected_resources
+        WHERE id = type::record('protected_resources', $row.artifact_resource_id) AND resource_kind = 'artifact'
+        AND external_resource_id = $row_artifact_id AND parent_resource_id = $parents[0] AND lifecycle_state = 'active'
+"#,
+                r#"    LET $parents = SELECT VALUE id FROM protected_resources
+        WHERE id = type::record('protected_resources', $row.workspace_resource_id) AND resource_kind = 'workspace'
+        AND external_resource_id = $row.workspace_external_id AND lifecycle_state = 'active'
+        AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
+        AND created_by_principal_id.status = 'enabled' LIMIT 2;
+    IF array::len($parents) != 1 { RETURN false; };
+    LET $artifacts = SELECT VALUE id FROM protected_resources
+        WHERE id = type::record('protected_resources', $row.artifact_resource_id) AND resource_kind = 'artifact'
+        AND external_resource_id = $row.artifact_id AND parent_resource_id = $parents[0] AND lifecycle_state = 'active'
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_create(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $published_resource = type::record('protected_resources', $row.artifact_resource_id);
+    LET $resources = SELECT * FROM protected_resources WHERE id = $published_resource LIMIT 2;
+"#,
+                r#"    LET $resources = SELECT * FROM protected_resources WHERE id = type::record('protected_resources', $row.artifact_resource_id) LIMIT 2;
+"#,
+            ),
+        ]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_read(",
+        Inverse::Fragments(&[
+            (
+                r#"    LET $published_resource = type::record('protected_resources', $row.artifact_resource_id);
+    LET $resources = SELECT * FROM protected_resources WHERE id = $published_resource LIMIT 2;
+"#,
+                r#"    LET $resources = SELECT * FROM protected_resources WHERE id = type::record('protected_resources', $row.artifact_resource_id) LIMIT 2;
+"#,
+            ),
+        ]),
+    ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read($row: object) {
@@ -1933,7 +2027,37 @@ THEN {
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_application_evidence(",
-        Inverse::Fragments(&[(
+        Inverse::Fragments(&[
+            (
+                r#"    LET $proposal_workspace_id = $proposal.workspace_id;
+    LET $proposal_document_id = $proposal.document_id;
+    LET $proposal_crdt_document_id = $proposal.crdt_document_id;
+    LET $proof_base_update_id = $proof.base_update_id;
+    LET $proof_base_snapshot_id = $proof.base_snapshot_id;
+    LET $bases = SELECT * FROM kernel_crdt_updates WHERE update_id = $proof_base_update_id
+        AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
+        AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
+        AND workspace_id = $proposal_workspace_id AND document_id = $proposal_document_id
+        AND crdt_document_id = $proposal_crdt_document_id AND update_seq = $proposal.base_update_seq;
+    LET $snapshots = SELECT * FROM kernel_crdt_snapshots WHERE snapshot_id = $proof_base_snapshot_id
+        AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
+        AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
+        AND workspace_id = $proposal_workspace_id AND document_id = $proposal_document_id
+        AND crdt_document_id = $proposal_crdt_document_id AND covered_update_seq = $proposal.base_update_seq;
+"#,
+                r#"    LET $bases = SELECT * FROM kernel_crdt_updates WHERE update_id = $proof.base_update_id
+        AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
+        AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
+        AND workspace_id = $proposal.workspace_id AND document_id = $proposal.document_id
+        AND crdt_document_id = $proposal.crdt_document_id AND update_seq = $proposal.base_update_seq;
+    LET $snapshots = SELECT * FROM kernel_crdt_snapshots WHERE snapshot_id = $proof.base_snapshot_id
+        AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
+        AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
+        AND workspace_id = $proposal.workspace_id AND document_id = $proposal.document_id
+        AND crdt_document_id = $proposal.crdt_document_id AND covered_update_seq = $proposal.base_update_seq;
+"#,
+            ),
+            (
             r#"    // Empty strings stand for a part that does not exist: the update at base 0, and the snapshot at a base without one.
     RETURN (($proposal.base_update_seq = 0 AND $proposal.base_state_vector = 'hsk-sv1:'
                 AND $proof.base_update_id = '' AND $proof.base_update_event_id = '')

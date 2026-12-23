@@ -1190,11 +1190,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_context_sources($scope
                 OR $context.artifact_ref != $source.inner.payload_ref
                 OR $context.artifact_sha256 != $source.inner.payload_sha256
                 OR $context.content_hash != $source.inner.payload_sha256 { RETURN false; };
-            LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $binding.update_id
-                AND document_id = $binding.document_id AND crdt_document_id = $binding.crdt_document_id
+            LET $scope_workspace_id = $scope.workspace_id;
+            LET $binding_document_id = $binding.document_id;
+            LET $binding_crdt_document_id = $binding.crdt_document_id;
+            LET $binding_update_id = $binding.update_id;
+            LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $binding_update_id
+                AND document_id = $binding_document_id AND crdt_document_id = $binding_crdt_document_id
                 AND owner_account_id = $scope.owner_account_id AND actor_principal_id = $scope.actor_principal_id
                 AND authenticated_session_id = $scope.authenticated_session_id AND access_space_id = $scope.access_space_id
-                AND workspace_id = $scope.workspace_id;
+                AND workspace_id = $scope_workspace_id;
             IF array::len($updates) != 1 OR !fn::wp012_model_lane_crdt_document_identity($updates[0], false)
                 OR $updates[0].update_sha256 != $crdt.update_sha256
                 OR $updates[0].update_seq != $crdt.update_seq
@@ -1874,7 +1878,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_block_metadata_
         OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR !type::is_string(record::id($row.id)) OR $row.id != type::record('blocks', record::id($row.id))
         OR !type::is_string(record::id($row.document_id)) OR $row.document_id != type::record('documents', record::id($row.document_id)) { RETURN false; };
-    LET $documents = SELECT VALUE id FROM documents WHERE id = $row.document_id
+    LET $row_document_id = $row.document_id;
+    LET $documents = SELECT VALUE id FROM documents WHERE id = $row_document_id
         AND workspace_id = type::record('workspaces', $scope.workspace_id) LIMIT 2;
     IF array::len($documents) != 1 OR !fn::mt120_document_access(record::id($row.document_id), $scope.workspace_id, 'read', 'fs.read') { RETURN false; };
     LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
@@ -2151,17 +2156,20 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_crdt_receipt($row: obj
         RETURN $source.event_ledger_event_id = $row.id
             AND fn::wp012_model_lane_navigation_crdt_dependency($source, IF $snapshot { 'snapshot' } ELSE { 'update' }, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
+    LET $row_owner_account_id = $row.owner_account_id;
+    LET $row_actor_principal_id = $row.actor_principal_id;
+    LET $row_authenticated_session_id = $row.authenticated_session_id;
     IF $row.aggregate_type = 'knowledge_crdt_lease' {
         LET $leases = SELECT * FROM knowledge_crdt_agent_lane_leases
-            WHERE owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
-            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+            WHERE owner_account_id = $row_owner_account_id AND actor_principal_id = $row_actor_principal_id
+            AND authenticated_session_id = $row_authenticated_session_id AND access_space_id = $row.access_space_id
             AND workspace_id = $row.workspace_id AND (recorded_event_id = $row.id OR last_transition_event_id = $row.id);
         RETURN array::len($leases) = 1 AND fn::wp012_model_lane_navigation_crdt_dependency($leases[0], 'lease', $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF $row.aggregate_type NOT IN ['knowledge_crdt_ai_edit_proposal', 'knowledge_ai_edit_promotion'] { RETURN false; };
     LET $proposals = SELECT * FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $row.aggregate_id
-        AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
-        AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+        AND owner_account_id = $row_owner_account_id AND actor_principal_id = $row_actor_principal_id
+        AND authenticated_session_id = $row_authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
     IF array::len($proposals) != 1 OR !fn::wp012_model_lane_navigation_crdt_dependency($proposals[0], 'proposal', $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
     LET $proposal = $proposals[0];
@@ -2169,8 +2177,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_crdt_receipt($row: obj
         $proposal.promotion_requested_event_id, $proposal.promotion_accepted_event_id] { RETURN false; };
     IF $row.id != $proposal.applied_event_id { RETURN true; };
     LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $proposal.applied_update_id
-        AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
-        AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+        AND owner_account_id = $row_owner_account_id AND actor_principal_id = $row_actor_principal_id
+        AND authenticated_session_id = $row_authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
     RETURN array::len($updates) = 1 AND fn::wp012_model_lane_crdt_document_identity($updates[0], false)
         AND fn::wp012_model_lane_application_evidence($proposal, $updates[0], $row);
@@ -2685,8 +2693,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
     };
     IF $wp012_original_purpose = 'navigation_read' {
         IF $write OR $navigation_selection = NONE OR !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { RETURN false; };
+        LET $row_event_id = $row.event_id;
         LET $sources = SELECT * FROM model_lane_authority
-            WHERE event_id = $row.event_id AND record_kind = $row.record_kind AND aggregate_id = $row.aggregate_id
+            WHERE event_id = $row_event_id AND record_kind = $row.record_kind AND aggregate_id = $row.aggregate_id
             AND run_id = $row.run_id AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
             AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
@@ -3317,7 +3326,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_dependency_access($row: obje
                 $row.workspace_id, 'rich_document', $row.document_id)
                 = type::record('protected_resources', $wp012_original_resource);
     };
-    LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = IF $wp012_original_purpose = 'consume' { 'context_handoff' } ELSE { 'message' }
+    LET $source_record_kind = IF $wp012_original_purpose = 'consume' { 'context_handoff' } ELSE { 'message' };
+    LET $sources = SELECT * FROM model_lane_authority WHERE record_kind = $source_record_kind
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id;
@@ -3762,16 +3772,21 @@ DEFINE TABLE OVERWRITE knowledge_crdt_ai_edit_proposals SCHEMAFULL
     FOR delete NONE;
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_application_evidence($proposal: object, $update: object, $receipt: object) {
     LET $proof = $receipt.payload.application_evidence;
-    LET $bases = SELECT * FROM kernel_crdt_updates WHERE update_id = $proof.base_update_id
+    LET $proposal_workspace_id = $proposal.workspace_id;
+    LET $proposal_document_id = $proposal.document_id;
+    LET $proposal_crdt_document_id = $proposal.crdt_document_id;
+    LET $proof_base_update_id = $proof.base_update_id;
+    LET $proof_base_snapshot_id = $proof.base_snapshot_id;
+    LET $bases = SELECT * FROM kernel_crdt_updates WHERE update_id = $proof_base_update_id
         AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
         AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
-        AND workspace_id = $proposal.workspace_id AND document_id = $proposal.document_id
-        AND crdt_document_id = $proposal.crdt_document_id AND update_seq = $proposal.base_update_seq;
-    LET $snapshots = SELECT * FROM kernel_crdt_snapshots WHERE snapshot_id = $proof.base_snapshot_id
+        AND workspace_id = $proposal_workspace_id AND document_id = $proposal_document_id
+        AND crdt_document_id = $proposal_crdt_document_id AND update_seq = $proposal.base_update_seq;
+    LET $snapshots = SELECT * FROM kernel_crdt_snapshots WHERE snapshot_id = $proof_base_snapshot_id
         AND owner_account_id = $proposal.owner_account_id AND actor_principal_id = $proposal.actor_principal_id
         AND authenticated_session_id = $proposal.authenticated_session_id AND access_space_id = $proposal.access_space_id
-        AND workspace_id = $proposal.workspace_id AND document_id = $proposal.document_id
-        AND crdt_document_id = $proposal.crdt_document_id AND covered_update_seq = $proposal.base_update_seq;
+        AND workspace_id = $proposal_workspace_id AND document_id = $proposal_document_id
+        AND crdt_document_id = $proposal_crdt_document_id AND covered_update_seq = $proposal.base_update_seq;
     // Empty strings stand for a part that does not exist: the update at base 0, and the snapshot at a base without one.
     RETURN (($proposal.base_update_seq = 0 AND $proposal.base_state_vector = 'hsk-sv1:'
                 AND $proof.base_update_id = '' AND $proof.base_update_event_id = '')
@@ -4226,8 +4241,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_record_access($row: object, $write: 
         IF $aggregate = 'model_lane_routing_execution' {
             IF $row.revision != $expected_revision { RETURN false; };
         } ELSE {
+            LET $row_execution_id = $row.execution_id;
             LET $head = (SELECT VALUE record_json FROM model_lane_routing_execution
-                WHERE execution_id = $row.execution_id AND run_id = $row.run_id
+                WHERE execution_id = $row_execution_id AND run_id = $row.run_id
                 AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
                 AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
                 AND workspace_id = $row.workspace_id LIMIT 2);
@@ -4294,10 +4310,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_access($row: object, $write: 
             IF !type::is_string($origin.selecting_decision_id) OR $origin.selecting_decision_id != $row.aggregate_id
                 OR $record.decision_id != $row.aggregate_id OR $record.run_id != $origin.run_id { RETURN false; };
             LET $seq = $row.event_seq ?? $row.event_sequence;
+            LET $origin_run_id = $origin.run_id;
             LET $matches = SELECT * FROM model_lane_routing_execution
                 WHERE owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
                 AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
-                AND workspace_id = $row.workspace_id AND run_id = $origin.run_id
+                AND workspace_id = $row.workspace_id AND run_id = $origin_run_id
                 AND execution_id = record_json.execution_id AND run_id = record_json.run_id
                 AND record_json.selecting_decision_id = $origin.selecting_decision_id
                 AND record_json.selecting_decision_event_id = $row.event_id
@@ -4336,8 +4353,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_source_access($row: object, $write: 
         };
     };
     IF $row.record_kind = 'message' AND $origin.input_ref = 'model-lane-message://' + $row.aggregate_id { RETURN true; };
+    LET $origin_execution_id = $origin.execution_id;
     LET $executions = SELECT record_json FROM model_lane_routing_execution
-        WHERE execution_id = $origin.execution_id AND run_id = $row.run_id
+        WHERE execution_id = $origin_execution_id AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;
@@ -4465,8 +4483,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_role_source_access($row: object, $wp
         IF $events = NONE OR !fn::wp012_routing_receipt($events, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision)
             OR $events.aggregate_type != 'model_lane_routing_execution' { NONE } ELSE { $events.payload.record }
     } ELSE {
+        LET $origin_execution_id = $origin.execution_id;
         LET $rows = SELECT record_json FROM model_lane_routing_execution
-            WHERE execution_id = $origin.execution_id AND run_id = $row.run_id
+            WHERE execution_id = $origin_execution_id AND run_id = $row.run_id
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
             AND workspace_id = $row.workspace_id LIMIT 2;
@@ -4585,8 +4604,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_routing_ack_fence($row: object, $wp012_origi
         != object::from_entries(array::filter(object::entries($execution.record_json), |$entry| { $entry[0] NOT IN $mutable }))
         OR object::from_entries(array::filter(object::entries(fn::wp012_routing_execution_projection($old).stages), |$entry| { $entry[0] != $ack.stage_id }))
         != object::from_entries(array::filter(object::entries($execution.record_json.stages), |$entry| { $entry[0] != $ack.stage_id })) { RETURN false; };
+    LET $row_execution_id = $row.execution_id;
     LET $current = SELECT record_json FROM model_lane_routing_execution
-        WHERE execution_id = $row.execution_id AND run_id = $row.run_id
+        WHERE execution_id = $row_execution_id AND run_id = $row.run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
         AND workspace_id = $row.workspace_id LIMIT 2;

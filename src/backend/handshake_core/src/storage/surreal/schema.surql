@@ -6396,9 +6396,12 @@ DEFINE FUNCTION OVERWRITE fn::mt109_session_lineage_live($session: record<authen
             LET $edges = $node.delegation_grant_edges ?? [];
             LET $child_ids = array::map($edges, |$edge| $edge.child_grant_id);
             IF array::len($edges) = 0 OR array::len(array::distinct($child_ids)) != array::len($edges) { RETURN false; };
+            LET $node_account_id = $node.account_id;
+            LET $node_principal_id = $node.principal_id;
+            LET $node_access_space_id = $node.access_space_id;
             LET $grants = SELECT VALUE id FROM resource_grants
-                WHERE account_id = $node.account_id AND principal_id = $node.principal_id
-                  AND access_space_id = $node.access_space_id AND delegation_chain = $node.delegation_chain
+                WHERE account_id = $node_account_id AND principal_id = $node_principal_id
+                  AND access_space_id = $node_access_space_id AND delegation_chain = $node.delegation_chain
                   AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now());
             IF array::sort($grants) != array::sort($child_ids) { RETURN false; };
             FOR $edge IN $edges {
@@ -6861,7 +6864,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_api_receipt($resource: option<record<protect
             OR !type::is_string($payload.binding.trace_id) OR string::len($payload.binding.trace_id) != 36
             OR !type::is_string($payload.binding.workflow_id) OR string::len($payload.binding.workflow_id) != 36
             OR !type::is_string($payload.envelope.grant_id) OR string::trim($payload.envelope.grant_id) = '' { RETURN false; };
-        LET $grants = SELECT * FROM resource_grants WHERE id = type::record('resource_grants', $payload.envelope.grant_id);
+        LET $envelope_grant = type::record('resource_grants', $payload.envelope.grant_id);
+        LET $grants = SELECT * FROM resource_grants WHERE id = $envelope_grant;
         IF array::len($grants) != 1 { RETURN false; };
         LET $grant = $grants[0];
         RETURN $grant.account_id = $auth.account_id AND $grant.principal_id = $auth.principal_id
@@ -9078,7 +9082,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_linked_ledger_read($row: object, 
         OR $row.owner_account_id != record::id($auth.account_id) OR $row.actor_principal_id != record::id($auth.principal_id)
         OR $row.authenticated_session_id != record::id($auth.id) OR $row.access_space_id != record::id($auth.access_space_id)
         OR array::len($row.wsids) != 1 OR $row.wsids[0] != $row.workspace_id { RETURN false; };
-    LET $sources = SELECT * FROM model_lane_authority WHERE event_ledger_event_id = $row.id AND event_id = $row.event_id
+    LET $row_event_id = $row.event_id;
+    LET $sources = SELECT * FROM model_lane_authority WHERE event_ledger_event_id = $row.id AND event_id = $row_event_id
         AND record_kind = $row.aggregate_type AND aggregate_id = $row.aggregate_id AND run_id = $row.kernel_task_run_id
         AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
         AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
@@ -9093,8 +9098,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_resource_grant_holder_read($row: object) {
         OR $row.lifecycle_state != 'active' OR $row.created_by_principal_id.status != 'enabled'
         OR !(($auth.delegated_capabilities CONTAINS '*') OR ($auth.delegated_capabilities CONTAINS 'fs.read'))
         OR !(($auth.principal_id.delegated_capabilities CONTAINS '*') OR ($auth.principal_id.delegated_capabilities CONTAINS 'fs.read')) { RETURN false; };
-    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $row.id
-        AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
+    LET $holder_account_id = $auth.account_id;
+    LET $holder_principal_id = $auth.principal_id;
+    LET $holder_access_space_id = $auth.access_space_id;
+    LET $granted_resource_id = $row.id;
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $granted_resource_id
+        AND account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id
         AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND delegation_chain = $auth.delegation_chain AND capability_ids CONTAINS 'fs.read'
         AND policy_version >= $row.policy_version AND policy_version <= $auth.policy_version;
@@ -9351,8 +9360,12 @@ DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_receipt($request: record<workspa
 
 DEFINE FUNCTION OVERWRITE fn::mt172_diagnostics_settled($approval: object, $row: object) {
     IF !fn::mt172_diagnostics_evidence($approval, $row) { RETURN false; };
-    LET $matches = SELECT * FROM resource_grants WHERE account_id = $row.account AND principal_id = $row.principal
-        AND access_space_id = $row.space AND resource_id = $row.resource
+    LET $settled_account = $row.account;
+    LET $settled_principal = $row.principal;
+    LET $settled_space = $row.space;
+    LET $settled_resource = $row.resource;
+    LET $matches = SELECT * FROM resource_grants WHERE account_id = $settled_account AND principal_id = $settled_principal
+        AND access_space_id = $settled_space AND resource_id = $settled_resource
         AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND actions CONTAINS 'read' AND capability_ids CONTAINS 'diagnostics.read' LIMIT 2;
     RETURN array::len($matches) = 1 AND fn::mt172_diagnostics_exact_grant($matches[0], $row);
@@ -10448,18 +10461,21 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             $row.access_space_id, $row.workspace_id], '\u0000'));
         LET $lane = SELECT * FROM ONLY type::record('model_lane_authority', $lane_key);
         LET $body = encoding::json::decode($lane.record_json);
+        LET $row_workspace_id = $row.workspace_id;
+        LET $payload_document_id = $row.payload.document_id;
+        LET $payload_crdt_document_id = $row.payload.crdt_document_id;
         // The base is the stored update at the base sequence. Base 0 is the empty document: it has no update.
-        LET $bases = SELECT * FROM kernel_crdt_updates WHERE document_id = $row.payload.document_id
-            AND crdt_document_id = $row.payload.crdt_document_id AND update_seq = $row.payload.base_update_seq
+        LET $bases = SELECT * FROM kernel_crdt_updates WHERE document_id = $payload_document_id
+            AND crdt_document_id = $payload_crdt_document_id AND update_seq = $row.payload.base_update_seq
             AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
-            AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
+            AND access_space_id = $row.access_space_id AND workspace_id = $row_workspace_id;
         // A snapshot is not required. One that stands at the base must have the same state vector.
-        LET $differing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $row.payload.document_id
-            AND crdt_document_id = $row.payload.crdt_document_id AND covered_update_seq = $row.payload.base_update_seq
+        LET $differing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $payload_document_id
+            AND crdt_document_id = $payload_crdt_document_id AND covered_update_seq = $row.payload.base_update_seq
             AND state_vector != $row.payload.base_state_vector AND owner_account_id = $row.owner_account_id
             AND actor_principal_id = $row.actor_principal_id AND authenticated_session_id = $row.authenticated_session_id
-            AND access_space_id = $row.access_space_id AND workspace_id = $row.workspace_id;
+            AND access_space_id = $row.access_space_id AND workspace_id = $row_workspace_id;
         RETURN fn::wp012_model_lane_source_identity($lane, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND $lane.run_id = $row.kernel_task_run_id
             AND fn::wp012_model_lane_lane_runs($row, $covering[0].lane_id, $row.session_run_id, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences })
             AND $body.session_id = $row.session_run_id AND $body.kind = $row.payload.actor_kind
@@ -10499,10 +10515,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             OR $row.payload.decided_event_id != record::id($source.decided_event_id)
             OR $row.payload.applied_event_id != record::id($source.applied_event_id)
             OR $row.payload.application_update_id != $source.applied_update_id { RETURN false; };
-        LET $head = SELECT * FROM kernel_crdt_updates WHERE document_id = $source.document_id
-            AND crdt_document_id = $source.crdt_document_id AND owner_account_id = $source.owner_account_id
+        LET $source_workspace_id = $source.workspace_id;
+        LET $source_document_id = $source.document_id;
+        LET $source_crdt_document_id = $source.crdt_document_id;
+        LET $head = SELECT * FROM kernel_crdt_updates WHERE document_id = $source_document_id
+            AND crdt_document_id = $source_crdt_document_id AND owner_account_id = $source.owner_account_id
             AND actor_principal_id = $source.actor_principal_id AND authenticated_session_id = $source.authenticated_session_id
-            AND access_space_id = $source.access_space_id AND workspace_id = $source.workspace_id ORDER BY update_seq DESC LIMIT 1;
+            AND access_space_id = $source.access_space_id AND workspace_id = $source_workspace_id ORDER BY update_seq DESC LIMIT 1;
         IF array::len($head) != 1 OR $head[0].update_id != $source.applied_update_id
             OR $head[0].update_seq != $source.base_update_seq + 1 { RETURN false; };
         IF $row.event_type = 'PROMOTION_REQUESTED' {
@@ -10538,17 +10557,21 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_proposal_receipt($row: object, $w
             AND $row.payload.reviewer_capability_id = $wp012_original_capability
             AND $row.payload.diff_sha256 = $source.diff_sha256;
     };
-    LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $row.payload.applied_update_id
+    LET $source_workspace_id = $source.workspace_id;
+    LET $source_document_id = $source.document_id;
+    LET $source_crdt_document_id = $source.crdt_document_id;
+    LET $payload_applied_update_id = $row.payload.applied_update_id;
+    LET $updates = SELECT * FROM kernel_crdt_updates WHERE update_id = $payload_applied_update_id
         AND owner_account_id = $source.owner_account_id AND actor_principal_id = $source.actor_principal_id
         AND authenticated_session_id = $source.authenticated_session_id AND access_space_id = $source.access_space_id
-        AND workspace_id = $source.workspace_id AND document_id = $source.document_id
-        AND crdt_document_id = $source.crdt_document_id;
+        AND workspace_id = $source_workspace_id AND document_id = $source_document_id
+        AND crdt_document_id = $source_crdt_document_id;
     // An application names no snapshot only when none stands at the base now. Later reads do not ask again.
-    LET $standing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $source.document_id
-        AND crdt_document_id = $source.crdt_document_id AND covered_update_seq = $source.base_update_seq
+    LET $standing = SELECT VALUE id FROM kernel_crdt_snapshots WHERE document_id = $source_document_id
+        AND crdt_document_id = $source_crdt_document_id AND covered_update_seq = $source.base_update_seq
         AND owner_account_id = $source.owner_account_id AND actor_principal_id = $source.actor_principal_id
         AND authenticated_session_id = $source.authenticated_session_id
-        AND access_space_id = $source.access_space_id AND workspace_id = $source.workspace_id;
+        AND access_space_id = $source.access_space_id AND workspace_id = $source_workspace_id;
     RETURN array::len($updates) = 1 AND fn::wp012_model_lane_application_evidence($source, $updates[0], $row)
         AND ($row.payload.application_evidence.base_snapshot_id != '' OR array::len($standing) = 0)
         AND $wp012_original_purpose = 'proposal_apply' AND $source.review_state = 'approved'
@@ -10596,8 +10619,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_receipt($row: object, $write
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_role_ledger_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_role_evidence_create: any, $wp012_role_evidence_consume: any, $wp012_role_evidence_capture: any) {
     IF $row.source_component != 'model_lane' OR $row.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_MESSAGE_RECORDED']
         OR ($wp012_role_evidence_consume = NONE AND $wp012_role_evidence_create = NONE AND $wp012_role_evidence_capture = NONE) { RETURN false; };
+    LET $row_event_id = $row.event_id;
     LET $sources = SELECT * FROM model_lane_authority
-        WHERE event_ledger_event_id = $row.id AND event_id = $row.event_id LIMIT 2;
+        WHERE event_ledger_event_id = $row.id AND event_id = $row_event_id LIMIT 2;
     -- DX-172-ROLE-CREATE-READBACK-01 (CG-27, R2-007): during the role-evidence create the writer reads
     -- back only the ledger row it just allocated (its event, record kind and issuance operation), with
     -- the row's tuple equal to $auth and its workspace equal to the creation context's workspace, before
@@ -10739,7 +10763,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
         IF array::len($runs) != 1
             OR encoding::json::decode($runs[0].record_json).event_ledger_stream_id != $event_ledger_stream_id
             OR !fn::wp012_profile_checkpoint_runtime(object::extend($row, { run_id: $run_id }), $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
-        LET $sources = SELECT * FROM model_lane_authority WHERE event_id = $row.event_id
+        LET $row_event_id = $row.event_id;
+        LET $sources = SELECT * FROM model_lane_authority WHERE event_id = $row_event_id
             AND event_ledger_event_id = $row.id AND record_kind = $row.aggregate_type
             AND aggregate_id = $row.aggregate_id AND run_id = $run_id
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
@@ -10890,7 +10915,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_receipt($row: object, $write: boo
     };
     IF !$write AND $wp012_original_purpose = 'recovery_checkpoint_record'
         AND $row.kernel_task_run_id = $run_id AND $row.session_run_id = $event_ledger_stream_id {
-        LET $sources = SELECT * FROM model_lane_authority WHERE event_id = $row.event_id
+        LET $row_event_id = $row.event_id;
+        LET $sources = SELECT * FROM model_lane_authority WHERE event_id = $row_event_id
             AND record_kind = $row.aggregate_type AND aggregate_id = $row.aggregate_id AND run_id = $row.kernel_task_run_id
             AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
             AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
@@ -11020,8 +11046,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_artifact_workspace_create($workspace_resourc
         OR $workspace_resource.created_by_principal_id.status != 'enabled'
         OR !($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'fs.write')
         OR !($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'fs.write') { RETURN false; };
+    LET $holder_account_id = $auth.account_id;
+    LET $holder_principal_id = $auth.principal_id;
+    LET $holder_access_space_id = $auth.access_space_id;
     LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $workspace_resource
-        AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
+        AND account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id
         AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND delegation_chain = $auth.delegation_chain AND actions CONTAINS 'create' AND capability_ids CONTAINS 'fs.write'
         AND policy_version >= $workspace_resource.policy_version AND policy_version <= $auth.policy_version;
@@ -11048,8 +11077,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_artifact_resource_read($row: object) {
         OR $row.parent_resource_id.created_by_principal_id.status != 'enabled'
         OR !($auth.delegated_capabilities CONTAINS '*' OR $auth.delegated_capabilities CONTAINS 'artifact.read')
         OR !($auth.principal_id.delegated_capabilities CONTAINS '*' OR $auth.principal_id.delegated_capabilities CONTAINS 'artifact.read') { RETURN false; };
-    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $row.id
-        AND account_id = $auth.account_id AND principal_id = $auth.principal_id AND access_space_id = $auth.access_space_id
+    LET $holder_account_id = $auth.account_id;
+    LET $holder_principal_id = $auth.principal_id;
+    LET $holder_access_space_id = $auth.access_space_id;
+    LET $granted_resource_id = $row.id;
+    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $granted_resource_id
+        AND account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id
         AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND delegation_chain = $auth.delegation_chain AND actions CONTAINS 'read' AND capability_ids CONTAINS 'artifact.read'
         AND policy_version >= $row.policy_version AND policy_version >= $row.parent_resource_id.policy_version
@@ -11060,15 +11093,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_association($row: objec
     LET $wp012_navigation_memory_metadata_only = true;
     IF !fn::mt109_live_session() OR $row.registration_version != 1
         OR $row.id != type::record('artifact_publication', $row.artifact_id) { RETURN false; };
+    LET $row_workspace_external_id = $row.workspace_external_id;
     LET $parents = SELECT VALUE id FROM protected_resources
         WHERE id = type::record('protected_resources', $row.workspace_resource_id) AND resource_kind = 'workspace'
-        AND external_resource_id = $row.workspace_external_id AND lifecycle_state = 'active'
+        AND external_resource_id = $row_workspace_external_id AND lifecycle_state = 'active'
         AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
         AND created_by_principal_id.status = 'enabled' LIMIT 2;
     IF array::len($parents) != 1 { RETURN false; };
+    LET $row_artifact_id = $row.artifact_id;
     LET $artifacts = SELECT VALUE id FROM protected_resources
         WHERE id = type::record('protected_resources', $row.artifact_resource_id) AND resource_kind = 'artifact'
-        AND external_resource_id = $row.artifact_id AND parent_resource_id = $parents[0] AND lifecycle_state = 'active'
+        AND external_resource_id = $row_artifact_id AND parent_resource_id = $parents[0] AND lifecycle_state = 'active'
         AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
         AND created_by_principal_id.status = 'enabled' LIMIT 2;
     RETURN array::len($artifacts) = 1;
@@ -11076,13 +11111,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_association($row: objec
 DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_create($row: object) {
     LET $wp012_navigation_memory_metadata_only = true;
     IF !fn::wp012_artifact_publication_association($row) { RETURN false; };
-    LET $resources = SELECT * FROM protected_resources WHERE id = type::record('protected_resources', $row.artifact_resource_id) LIMIT 2;
+    LET $published_resource = type::record('protected_resources', $row.artifact_resource_id);
+    LET $resources = SELECT * FROM protected_resources WHERE id = $published_resource LIMIT 2;
     RETURN array::len($resources) = 1 AND fn::wp012_artifact_resource_create($resources[0]);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_read($row: object) {
     LET $wp012_navigation_memory_metadata_only = true;
     IF !fn::wp012_artifact_publication_association($row) { RETURN false; };
-    LET $resources = SELECT * FROM protected_resources WHERE id = type::record('protected_resources', $row.artifact_resource_id) LIMIT 2;
+    LET $published_resource = type::record('protected_resources', $row.artifact_resource_id);
+    LET $resources = SELECT * FROM protected_resources WHERE id = $published_resource LIMIT 2;
     RETURN array::len($resources) = 1 AND fn::wp012_artifact_resource_read($resources[0]);
 };
 DEFINE FUNCTION OVERWRITE fn::wp012_artifact_publication_full_read($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {

@@ -38,9 +38,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_active_payload($payload: obje
         OR !type::is_string($payload.reason) OR string::trim($payload.reason) = '' { RETURN false; };
     IF $validate_target {
         IF !fn::wp012_model_registry_request($payload, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action) { RETURN false; };
+        LET $payload_owner_account_id = $payload.owner_account_id;
+        LET $payload_actor_principal_id = $payload.actor_principal_id;
+        LET $payload_authenticated_session_id = $payload.authenticated_session_id;
         LET $targets = SELECT runtime_role, lifecycle_state FROM model_runtime_registry
-            WHERE owner_account_id = $payload.owner_account_id AND actor_principal_id = $payload.actor_principal_id
-            AND authenticated_session_id = $payload.authenticated_session_id AND access_space_id = $payload.access_space_id
+            WHERE owner_account_id = $payload_owner_account_id AND actor_principal_id = $payload_actor_principal_id
+            AND authenticated_session_id = $payload_authenticated_session_id AND access_space_id = $payload.access_space_id
             AND workspace_id = type::record('workspaces', $payload.workspace_id)
             AND artifact_sha256 = $payload.target_artifact_sha256 LIMIT 2;
         IF array::len($targets) != 1 OR $targets[0].lifecycle_state != 'active'
