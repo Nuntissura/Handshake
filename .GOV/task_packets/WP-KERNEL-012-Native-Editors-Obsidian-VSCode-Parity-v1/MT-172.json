@@ -43227,5 +43227,30 @@
       "under heavy disk load the new delete test can turn red wrongly, not green wrongly: not beside other load",
       "account, principal and access space are guarded alone only by the source-text test"
     ]
+  },
+  "host_lead_20261223_patches_35b_38_received": {
+    "recorded_at_utc": "2026-12-23T00:37:21.338451+00:00",
+    "base": "0e3726f771a562dee48524bc1f69be00df115ace with 34 and 35, tree 652cfc2def1c2eee9febbdb7cf0a75cb91484bdb",
+    "35b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/35b-manual-workspace-delete-deadline.patch",
+      "sha256": "f0b63ed7c2fe8463c96c6a45355a79c5aa10d774b13405822e45f0958ff997e1",
+      "tree": "b6e394678ec8c532e92f273b43b410863509eab1"
+    },
+    "38": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/38-commit-conflict-settles-fence.patch",
+      "sha256": "a6205995545dcd3a84d8212de35203cc216c1f6702480242b6a39ad7bb646335",
+      "tree_after_35b": "d041462920a16e8ef839db50cfd0117b88876922"
+    },
+    "manual_version": "USER_MANUAL_VERSION is raised once for the whole round, after the last change of the manual.",
+    "state": "In review, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_logout_conflict": {
+    "recorded_at_utc": "2026-12-23T00:37:21.338451+00:00",
+    "refines": "host_lead_20261223_writer_fence_decision_reviewed",
+    "examined_by": "aae5c5a0251ecda21, source and records only",
+    "fault": "If a Loom block or knowledge document write of the same session commits while its logout is open, the logout can fail with a conflict. .check() hides the text, so the writer fence stays until a restart, the user stays logged in and other authority actions are refused. Not shown by a run.",
+    "origin": "57599788, 2026-10-14, recorded under MT-174 (swarm_p1_source_checkpoint_20261014), not an MT-172 change.",
+    "decision": "NOT repaired in MT-172: not caused by its work and local_accounts.rs is outside its paths, so no waiver is taken for it. Owner MT-174 proposed. Goes to the Operator's final list marked as important.",
+    "ready_repair": "In logout_local_account_unfenced replace .check() by the existing check_query_response, which selects the first unmasked error; with patch 38 the fence is then released and logout can be repeated."
   }
 }
