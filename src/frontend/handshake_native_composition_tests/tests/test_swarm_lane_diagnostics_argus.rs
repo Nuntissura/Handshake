@@ -777,7 +777,14 @@ fn native_consumes_backend_generated_schema_v3_projection_artifact() {
         );
     }
     assert_unique_swarm_author_ids(&harness);
-        artifact_root.join("handshake-test").join("wp1-final-audit")
+        // The fixture compares this folder with its own as a path, so it gets the spelling of the fixture.
+        let joint_root = handshake_core::test_harness::surreal_test_store_support::canonical_artifacts_root_for_proof()
+            .expect("verified canonical artifact root");
+        assert_eq!(
+            std::fs::canonicalize(&joint_root).expect("resolve the artifact root of the joint part"), artifact_root,
+            "the joint part must use the artifact root that the projection was read from"
+        );
+        joint_root.join("handshake-test").join("wp1-final-audit")
     };
     let joint_nonce = std::env::var("HANDSHAKE_MT017_NATIVE_JOINT_DIAGNOSTICS_PROOF_NONCE")
         .expect("joint native proof requires its original producer nonce");
