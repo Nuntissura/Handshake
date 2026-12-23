@@ -1496,7 +1496,8 @@ async fn row7_subagent_output_needs_the_receipt_of_its_live_lane_body() {
         LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, PumpedProcessLedgerDrain,
     };
     use handshake_core::swarm_orchestration::model_lane::{
-        ModelLaneStatus, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
+        ModelLaneAuthority, ModelLaneStatus, NewModelLaneContextBundleArtifactBinding,
+        NewModelLaneMessage,
     };
     use handshake_core::swarm_orchestration::{
         RecordingSwarmSink, RunBudget, SwarmConfig, SwarmCoordinator, SwarmError,
@@ -1558,13 +1559,23 @@ async fn row7_subagent_output_needs_the_receipt_of_its_live_lane_body() {
         "SubagentManager output does not match its coordinator-issued lane receipt";
     type Change = fn(&mut NewModelLaneMessage, &mut NewModelLaneContextBundleArtifactBinding);
     let other_lane_id = other_lane.lane_id.clone();
-    let changes: [(&str, Change, &str); 5] = [
+    let changes: [(&str, Change, &str); 7] = [
         ("the run of the message", |message, _| message.run_id = "run-row7-subagent-other".into(), NOT_OF_THE_RECEIPT),
         ("the owner of the message", |message, _| message.owner_session = "ANOTHER-OWNER".into(), NOT_OF_THE_RECEIPT),
         ("the run of the binding", |_, binding| binding.run_id = "run-row7-subagent-other".into(), NOT_OF_THE_RECEIPT),
         ("the owner of the binding", |_, binding| binding.owner_session = "ANOTHER-OWNER".into(), NOT_OF_THE_RECEIPT),
         ("the diagnostic payload", |message, _| message.diagnostic_payload = json!("text"),
             "SubagentManager output diagnostic_payload must be an object"),
+        ("an operator decision with its reference text", |message, _| {
+            message.authority = ModelLaneAuthority::OperatorDecision;
+            message.operator_decision_ref = Some("operator-decision://row7/claimed".into());
+        }, "SubagentManager output persistence failed: invalid model lane input: ModelLaneMessage authority \
+            operator_decision is not allowed for source lane kind subagent"),
+        ("a validator verdict with its reference text", |message, _| {
+            message.authority = ModelLaneAuthority::ValidatorVerdict;
+            message.validator_verdict_ref = Some("validator-verdict://row7/claimed".into());
+        }, "SubagentManager output persistence failed: invalid model lane input: ModelLaneMessage authority \
+            validator_verdict is not allowed for source lane kind subagent"),
     ];
     let mut refused = Vec::new();
     for (label, change, reason) in changes {

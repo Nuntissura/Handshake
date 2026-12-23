@@ -7282,9 +7282,10 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  no-OS launch authority, then atomically commits the typed ModelLaneMessage and \
                  payload binding. The store methods themselves do not check the receipt, so a \
                  receipt reference in a stored message is no proof. After a restart of the lane \
-                 under the same id the old receipt works again, and an output can call itself an \
-                 operator decision or a validator verdict if it carries the required reference \
-                 text, so do not take either from the message alone. The operator-chat path keeps no receipt and records no manager \
+                 under the same id the old receipt works again. The store accepts `operator_decision` \
+                 only from a lane of kind `human_operator` and `validator_verdict` only from a lane of \
+                 kind `validator`, so it refuses both for manager output. `record_message` does not look \
+                 up the reference text of such a message. The operator-chat path keeps no receipt and records no manager \
                  output, so do not report any for a lane that it created. A cancelled terminal \
                  lane rejects both rows. The \
                  harness is also the proof surface for mid-stream cancellation: coordinator-owned generation \

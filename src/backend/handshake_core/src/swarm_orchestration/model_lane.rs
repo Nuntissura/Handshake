@@ -4810,6 +4810,19 @@ impl ModelLaneStore {
                     .into(),
             ));
         }
+        // The lane decides who may speak with authority. The reference text of a message proves nothing.
+        let authority_lane = match input.authority {
+            ModelLaneAuthority::OperatorDecision => Some(ModelLaneKind::HumanOperator),
+            ModelLaneAuthority::ValidatorVerdict => Some(ModelLaneKind::Validator),
+            _ => None,
+        };
+        if authority_lane.is_some_and(|kind| source_lane.kind != kind) {
+            return Err(ModelLaneError::InvalidInput(format!(
+                "ModelLaneMessage authority {} is not allowed for source lane kind {}",
+                input.authority.as_str(),
+                source_lane.kind.as_str()
+            )));
+        }
         let promotion = if input.authority == ModelLaneAuthority::Promoted {
             Some(
                 self.resolve_surreal_promoted_message_guard(provider, input, scope)

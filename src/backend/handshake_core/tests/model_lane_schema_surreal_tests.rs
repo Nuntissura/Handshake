@@ -2270,6 +2270,68 @@ async fn messages_of_three_lanes_at_once_are_stored_once_each_and_replayed_in_th
     harness.cleanup().await;
 }
 
+/// Every message carries the reference text that its authority needs, so only the kind of the sending lane differs.
+/// Red when a model lane may send an operator decision or a validator verdict, or when the lanes of the operator and
+/// of a validator may send each other's.
+#[tokio::test]
+async fn only_the_operator_lane_decides_and_only_the_validator_lane_gives_a_verdict() {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let label = "authority-by-lane";
+    let harness = Harness::create(label).await;
+    let lanes = [
+        sample_lane(label),
+        scoped_lane(label, "lane-cli", ModelLaneKind::CliModel, RuntimeBinding::CliBridge, LaunchAuthority::CliBridge),
+        scoped_lane(label, "lane-subagent", ModelLaneKind::Subagent, RuntimeBinding::Subagent,
+            LaunchAuthority::SubagentManager),
+        scoped_lane(label, "lane-human", ModelLaneKind::HumanOperator, RuntimeBinding::Human, LaunchAuthority::Operator),
+        scoped_lane(label, "lane-validator", ModelLaneKind::Validator, RuntimeBinding::Validator,
+            LaunchAuthority::ValidatorRunner),
+    ];
+    let lane_ids = lanes.iter().map(|lane| lane.lane_id.clone()).collect::<Vec<_>>();
+    harness.as_create(harness.store.record_run(sample_run_with_lanes(label, lane_ids, false))).await
+        .expect("store the run");
+    for lane in &lanes {
+        harness.as_create(harness.store.record_lane(lane.clone())).await.expect("store the lane");
+    }
+    let run_id = run_id(label);
+    let mut stored = Vec::new();
+    for lane in &lanes {
+        for (authority, sender) in [
+            (ModelLaneAuthority::OperatorDecision, ModelLaneKind::HumanOperator),
+            (ModelLaneAuthority::ValidatorVerdict, ModelLaneKind::Validator),
+        ] {
+            let case = format!("{}-from-{}", authority.as_str(), lane.kind.as_str());
+            let mut message = sample_message_with(label, &case);
+            message.from_lane_id = lane.lane_id.clone();
+            message.locus_binding = lane.locus_binding.clone();
+            message.authority = authority.clone();
+            match authority {
+                ModelLaneAuthority::OperatorDecision =>
+                    message.operator_decision_ref = Some("operator-decision://mt002/claimed".into()),
+                _ => message.validator_verdict_ref = Some("validator-verdict://mt002/claimed".into()),
+            }
+            let before = harness.ledger_rows_where("kernel_task_run_id", &run_id).await;
+            let outcome = harness.as_create(harness.store.record_message(message)).await;
+            if lane.kind == sender {
+                stored.push(outcome.unwrap_or_else(|error| panic!("{case}: {error:?}")));
+                continue;
+            }
+            match outcome {
+                Err(ModelLaneError::InvalidInput(detail)) => assert_eq!(detail, format!(
+                    "ModelLaneMessage authority {} is not allowed for source lane kind {}",
+                    authority.as_str(), lane.kind.as_str()
+                )),
+                outcome => panic!("{case} must be refused, got {outcome:?}"),
+            }
+            assert_eq!(harness.ledger_rows_where("kernel_task_run_id", &run_id).await, before, "{case} stores nothing");
+        }
+    }
+    let replay = harness.read.run(harness.store.replay_run(&run_id)).await.expect("replay the run");
+    assert_eq!(replay.messages, stored);
+    assert_eq!(stored.len(), 2);
+    harness.cleanup().await;
+}
+
 /// One table of refused writes on two stored runs. Each refusal names its own reason and stores no receipt. The same
 /// inputs without the defect are stored.
 #[tokio::test]

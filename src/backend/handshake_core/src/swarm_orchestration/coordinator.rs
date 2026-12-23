@@ -2798,9 +2798,9 @@ impl SwarmCoordinator {
     ///
     /// The methods of ModelLaneStore do not check the receipt, so a receipt
     /// reference in a stored message is no proof. After a restart of the lane
-    /// under the same id the old receipt works again. The authority of the message
-    /// is not restricted: with the reference text that it requires, an output can
-    /// call itself an operator decision or a validator verdict.
+    /// under the same id the old receipt works again. The store refuses an output
+    /// that calls itself an operator decision or a validator verdict, because the
+    /// lane is neither the operator's nor a validator's.
     pub async fn record_operator_subagent_manager_output(
         &self,
         manager: &OperatorSubagentManagerLane,
