@@ -4075,6 +4075,19 @@ impl OperatorChatLaunchService {
         let parent = bootstrap.surreal.authorize_validator_delegation_parent(
             &bootstrap.capability_registry, auth, &request.scope,
         ).await.map_err(OperatorChatError::ValidatorAssociationReadback)?;
+        // The later writes check the same again. Refused here, the operation id and the session stay free.
+        crate::storage::surreal::SurrealModelLaneStore::check_runner_designation_input(request)
+            .map_err(|error| OperatorChatError::Invalid(error.to_string()))?;
+        let unfit = || OperatorChatError::Invalid("requested task snapshot does not fit".into());
+        let task = serde_json::from_value(request.requested_task_snapshot.clone())
+            .map_err(|_| unfit())?;
+        Box::pin(parent.map_requested_association_task(
+            &bootstrap.surreal, &bootstrap.capability_registry, &request.scope, Arc::new(task),
+        )).await.map_err(|error| match error {
+            // Only the comparison with the allowed operations answers this; a lost right is `Denied`.
+            crate::storage::surreal::resource_authority::ResourceAuthorityError::InvalidInput(_) => unfit(),
+            error => OperatorChatError::ValidatorAssociationReadback(error),
+        })?;
         let registered = self.coordinator.registered_validator_instance_by_ref(
             &request.runner.instance_ref,
         )?;

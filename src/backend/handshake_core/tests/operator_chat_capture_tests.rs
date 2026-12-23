@@ -1697,6 +1697,17 @@ mod validator_designation_route {
                 agent.identity.session_token.as_str(),
                 body_of(&agent),
             ),
+            (
+                "not the Owner, an empty text",
+                &agent_router,
+                &agent,
+                agent.identity.session_token.as_str(),
+                {
+                    let mut body = body_of(&agent);
+                    body["subject"]["artifact_ref"] = json!("");
+                    body
+                },
+            ),
         ] {
             let answer = json_answer(designate(router, login, token, &channel, &body).await);
             assert_eq!(answer, refused, "{name}");
@@ -1751,15 +1762,6 @@ mod validator_designation_route {
                 &bad_request,
             ),
             (
-                "a task snapshot that cannot be read",
-                // The operation id of an attempt that got this far stays taken.
-                under_another_operation(changed(
-                    "/requested_task_snapshot/format_version",
-                    json!("1"),
-                )),
-                &bad_request,
-            ),
-            (
                 "a session that does not run",
                 changed(
                     "/runner/instance_ref",
@@ -1779,6 +1781,54 @@ mod validator_designation_route {
                 .await,
             );
             assert_eq!(&answer, expected, "{name}");
+            assert_eq!(stored(&storage).await, before, "{name}: nothing is stored");
+        }
+
+        // The Owner, with a text or a task snapshot that cannot be stored. Every request has the
+        // operation id of the good one below, so none of them may use it up.
+        let read_task = body["requested_task_snapshot"]["operations"][0].clone();
+        let operations = "/requested_task_snapshot/operations";
+        for (name, body) in [
+            ("an empty text", changed("/subject/artifact_ref", json!(""))),
+            (
+                "a text that is too long",
+                changed("/retention/policy_ref", json!("p".repeat(513))),
+            ),
+            (
+                "a control character",
+                changed("/expected/aggregate_id", json!("a\u{0}b")),
+            ),
+            (
+                "a blank idempotency key",
+                changed("/action/idempotency_key", json!(" ")),
+            ),
+            (
+                "a snapshot that cannot be read",
+                changed("/requested_task_snapshot/format_version", json!("1")),
+            ),
+            (
+                "a snapshot of another version",
+                changed("/requested_task_snapshot/format_version", json!(2)),
+            ),
+            (
+                "a snapshot of another workspace",
+                changed(
+                    "/requested_task_snapshot/operations/0/external_resource_id",
+                    json!("another-workspace"),
+                ),
+            ),
+            (
+                "a snapshot without one operation",
+                changed(operations, json!([read_task])),
+            ),
+            (
+                "a snapshot with one operation twice",
+                changed(operations, json!([read_task, read_task])),
+            ),
+        ] {
+            let token = owner.identity.session_token.as_str();
+            let answer = designate(&owner_router, &owner, token, &channel, &body).await;
+            assert_eq!(json_answer(answer), bad_request, "{name}");
             assert_eq!(stored(&storage).await, before, "{name}: nothing is stored");
         }
 

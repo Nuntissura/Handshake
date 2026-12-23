@@ -9146,6 +9146,20 @@ COMMIT TRANSACTION;
         self.put_runner_designation_with_event_custody(transaction, issuer, Some(original_event_id), Some(custody)).await
     }
 
+    /// The checks that the writes of a designation and of its producer association make on the texts of the caller.
+    /// The producer association and its login are stored before the designation, so ask this first.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) fn check_runner_designation_input(
+        input: &crate::swarm_orchestration::model_lane::WorkspaceValidatorRunnerDesignationInput,
+    ) -> Result<(), SurrealStorageError> {
+        validate_identity(&input.operation_id.to_string(), &input.action.idempotency_key)?;
+        handshake_role_authority::canonical::prepare_operator(&handshake_role_authority::domain::ApproveOperatorArtifact {
+            action: input.action.clone(), scope: input.scope.clone(), run: input.run.clone(),
+            subject: input.subject.clone(), expected: input.expected.clone(), retention: input.retention.clone(),
+        }).map_err(|_| SurrealStorageError::InvalidModelLaneRecord { reason: "invalid Owner designation binding" })?;
+        Ok(())
+    }
+
     async fn put_runner_designation_with_event_custody(
         &self,
         transaction: &super::SurrealTransactionContext<'_>,

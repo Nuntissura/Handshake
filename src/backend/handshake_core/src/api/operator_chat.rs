@@ -1410,13 +1410,9 @@ async fn fetch_transcript(
 
 /// A caller who may not designate gets the constant denial of the guarded routes. The service checks the
 /// rights before it writes, and only that check reports `ValidatorAssociationReadback`. An unknown commit
-/// is not a refusal, although `login_refused` counts it as one. A `requested_task_snapshot` that cannot be read
-/// is a bad request: it is decoded before the first write.
+/// is not a refusal, although `login_refused` counts it as one.
 fn designation_api_error(err: OperatorChatError) -> ApiError {
-    use crate::storage::surreal::{
-        resource_authority::{ResourceAuthorityError, ValidatorAssociationFault},
-        SurrealStorageError,
-    };
+    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
     match &err {
         OperatorChatError::ValidatorAssociationReadback(ResourceAuthorityError::Storage(
             SurrealStorageError::TransactionSettlementPending { .. },
@@ -1425,13 +1421,6 @@ fn designation_api_error(err: OperatorChatError) -> ApiError {
             if crate::api::authority::login_refused(error) =>
         {
             crate::api::authority::constant_denial()
-        }
-        OperatorChatError::ValidatorAssociationRetained(failure)
-            if failure.with_fault(|fault| {
-                matches!(fault, ValidatorAssociationFault::TaskSnapshotDecode(_))
-            }) == Some(true) =>
-        {
-            (StatusCode::BAD_REQUEST, Json(json!({"error": "bad_request"})))
         }
         _ => launch_api_error(err),
     }
