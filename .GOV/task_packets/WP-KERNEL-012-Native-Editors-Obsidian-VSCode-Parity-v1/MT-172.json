@@ -48260,5 +48260,25 @@
     ],
     "dropped_tests": "217fa833 removed coordinator_restart_adopts_cleanup_pending_after_exact_durable_stop and coordinator_restart_keeps_cleanup_pending_without_exact_durable_stop; no test calls the function now. Named to the final validator under AC2.",
     "manual": "one sentence for each of the first two conditions, with patch 85, under version 2.0.48"
+  },
+  "host_lead_20261223_commit_69b_64_83_79_done": {
+    "recorded_at_utc": "2026-12-23T04:08:03.014657+00:00",
+    "refines": "host_lead_20261223_commit_release_69b_64_83_79",
+    "head": "23b57c34f8bb7a9f9850ba1367eb33bac4b3074a",
+    "tree": "93ee1400637c27c88db357d498109f543f55c1ea",
+    "commits": {
+      "69b-v4": "2bb77ba385ce7b546c202b5cedd38a00be3efe41",
+      "64-v2": "d5773e43063197f6109d4272f437c4e6ac677d8d",
+      "83": "77d62154f8f01f3067ee8cebf7d410424daabb72",
+      "79": "23b57c34f8bb7a9f9850ba1367eb33bac4b3074a"
+    },
+    "verified_by": "host lead: head, tree, four commits after 80770c73, clean clone; not pushed",
+    "proof": "source only, not compiled or run",
+    "next": [
+      "84 after probe 10b",
+      "82 and 82b after probe 9 and both reviews",
+      "85 GenieX, does not hold up the early diagnosis",
+      "81, then the pin commit"
+    ]
   }
 }
