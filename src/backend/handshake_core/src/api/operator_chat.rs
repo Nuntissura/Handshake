@@ -268,7 +268,7 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         )
         .route(
             "/operator-chat/validator-designation",
-            post(scoped_designate_validator_runner),
+            guard("fs.write", ResourceAction::Create, post(scoped_designate_validator_runner)),
         )
         .route(
             "/operator-chat/cloud/single-run/grant-launch",
@@ -564,7 +564,7 @@ async fn scoped_designate_validator_runner(
         let designation = routing_service(&state)?
             .designate_authenticated_validator(
                 bootstrap, authentication, request,
-            ).await.map_err(launch_api_error)?;
+            ).await.map_err(designation_api_error)?;
         serde_json::to_value(designation).map(Json).map_err(|_| (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "validator_designation_projection_unavailable"})),
@@ -1400,6 +1400,24 @@ async fn fetch_transcript(
     })))
 }
 
+/// A caller who may not designate gets the constant denial of the guarded routes. The service checks the
+/// rights before it writes, and only that check reports `ValidatorAssociationReadback`. An unknown commit
+/// is not a refusal, although `login_refused` counts it as one.
+fn designation_api_error(err: OperatorChatError) -> ApiError {
+    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+    match &err {
+        OperatorChatError::ValidatorAssociationReadback(ResourceAuthorityError::Storage(
+            SurrealStorageError::TransactionSettlementPending { .. },
+        )) => launch_api_error(err),
+        OperatorChatError::ValidatorAssociationReadback(error)
+            if crate::api::authority::login_refused(error) =>
+        {
+            crate::api::authority::constant_denial()
+        }
+        _ => launch_api_error(err),
+    }
+}
+
 fn launch_api_error(err: OperatorChatError) -> ApiError {
     match err {
         OperatorChatError::AcknowledgementCommitted { event_id, operation_id, .. } => (
@@ -1495,6 +1513,32 @@ impl FlightRecorder for NoopOperatorChatRecorder {
 #[cfg(test)]
 mod client_safety_tests {
     use super::*;
+
+    #[test]
+    fn only_a_proven_refusal_of_a_designation_is_the_constant_denial() {
+        use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealStorageError};
+        let refused = (StatusCode::FORBIDDEN, json!({"error": "HSK-403-PROTECTED-RESOURCE"}));
+        let failed = (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "launch_failed_closed"}));
+        let readback = OperatorChatError::ValidatorAssociationReadback;
+        for (error, expected) in [
+            (readback(ResourceAuthorityError::Denied { decision_id: "decision".into() }), &refused),
+            (readback(ResourceAuthorityError::InvalidInput("delegation parent scope mismatch")), &refused),
+            (readback(SurrealStorageError::Closed.into()), &failed),
+            (readback(SurrealStorageError::StatementTimeout { waited_ms: 1 }.into()), &failed),
+            (
+                readback(SurrealStorageError::TransactionSettlementPending { operation_id: Uuid::nil() }.into()),
+                &failed,
+            ),
+            (
+                OperatorChatError::Invalid("another run".into()),
+                &(StatusCode::BAD_REQUEST, json!({"error": "bad_request"})),
+            ),
+        ] {
+            let name = error.to_string();
+            let (status, Json(body)) = designation_api_error(error);
+            assert_eq!(&(status, body), expected, "{name}");
+        }
+    }
 
     fn request(lane_kind: OperatorChatLaneKind, model_id: &str) -> OperatorChatLaunchRequest {
         OperatorChatLaunchRequest {

@@ -4,6 +4,9 @@
 mod account_session_support;
 #[cfg(all(feature = "runtime-full", feature = "surreal-test-support"))]
 mod user_manual_support;
+#[cfg(all(feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
+#[allow(dead_code)]
+mod large_stack_support;
 
 mod process_ledger_surreal_support;
 
@@ -1153,4 +1156,641 @@ async fn operator_chat_launch_drives_runtime_and_captures_one_message_per_comple
         .await
         .expect("retire the isolated composed store");
     eprintln!("MT017_OPERATOR_CHAT_STAGE=proof:complete");
+}
+
+/// `POST /operator-chat/validator-designation` over the mounted router, against a session that is
+/// still generating.
+#[cfg(all(feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
+mod validator_designation_route {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    use axum::http::StatusCode;
+    use handshake_core::model_runtime::cloud::CliCancellationContext;
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::storage::surreal::{
+        SurrealDatabase, SurrealProcessLedgerStore, SurrealStorage,
+    };
+    use handshake_core::storage::tests::embedded_test_backend;
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+    use sha2::{Digest, Sha256};
+
+    /// Stands in for the CLI process: it reports its start and answers only after `release`.
+    struct HeldCliSpawner {
+        started: tokio::sync::watch::Sender<Option<CliInvocationContext>>,
+        release: Arc<AtomicBool>,
+        answer: LoopbackCliSpawner,
+    }
+
+    impl CliSubprocessSpawner for HeldCliSpawner {
+        fn spawn(
+            &self,
+            config: &CliBridgeConfig,
+            invocation: &CliInvocationContext,
+            model_name: &str,
+            prompt: &str,
+        ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
+            self.answer.spawn(config, invocation, model_name, prompt)
+        }
+
+        fn spawn_streaming_cancellable(
+            &self,
+            config: &CliBridgeConfig,
+            invocation: &CliInvocationContext,
+            model_name: &str,
+            prompt: &str,
+            chunk_sender: &tokio::sync::mpsc::Sender<Vec<u8>>,
+            cancellation: &CliCancellationContext,
+        ) -> Result<CliInvocationReceipt, OfficialCliBridgeError> {
+            self.started.send_replace(Some(invocation.clone()));
+            while !self.release.load(Ordering::SeqCst) {
+                if cancellation.is_cancelled() {
+                    return Ok(CliInvocationReceipt {
+                        model_id: ModelId::new_v7(),
+                        stdout: String::new(),
+                        pid: Some(4242),
+                        exit_code: None,
+                        cancelled: true,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            self.answer
+                .spawn_streaming(config, invocation, model_name, prompt, chunk_sender)
+        }
+    }
+
+    /// Ends the held process when the test fails before it does so itself.
+    struct ReleaseOnDrop(Arc<AtomicBool>);
+
+    impl Drop for ReleaseOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// The routes as the product mounts them for the login of `fixture`.
+    fn mounted(
+        app: &handshake_core::AppState,
+        fixture: &AuthenticatedModelLaneFixture,
+        service: Arc<OperatorChatLaunchService>,
+    ) -> axum::Router {
+        handshake_core::api::operator_chat::scoped_routes(
+            handshake_core::api::operator_chat::OperatorChatState::production()
+                .with_account_bootstrap(handshake_core::AccountBootstrapState::from(app))
+                .with_launch_service(service),
+        )
+        .layer(axum::Extension(
+            handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
+                fixture.identity.exact.clone(),
+            )
+            .expect("mount the scope of this login"),
+        ))
+        .layer(axum::Extension(fixture.lifecycle.clone()))
+    }
+
+    /// A service on the store of `fixture` that runs no session.
+    fn idle_service(
+        fixture: &AuthenticatedModelLaneFixture,
+        ledger: &LedgerBatcher,
+    ) -> Arc<OperatorChatLaunchService> {
+        Arc::new(OperatorChatLaunchService::new(
+            Arc::new(SwarmCoordinator::new_with_model_lane_store(
+                SwarmConfig::new(RunBudget::defaulted(1)),
+                Arc::new(CountingFactory {
+                    calls: Arc::new(AtomicUsize::new(0)),
+                }),
+                Arc::new(RecordingSwarmSink::new()),
+                ledger.clone(),
+                fixture.store(),
+            )),
+            None::<Arc<ModelCatalog>>,
+            Arc::new(CapturingRecorder::default()),
+        ))
+    }
+
+    async fn designate(
+        router: &axum::Router,
+        caller: &AuthenticatedModelLaneFixture,
+        session_token: &str,
+        channel: &str,
+        body: &Value,
+    ) -> (StatusCode, String) {
+        use tower::ServiceExt;
+
+        let request = axum::http::Request::builder()
+            .method("POST")
+            .uri("/operator-chat/validator-designation")
+            .header(account_session_support::SESSION_TOKEN_HEADER, session_token)
+            .header(
+                account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
+                channel,
+            )
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .expect("route request");
+        let response = caller
+            .with_configured_registry(Box::pin(router.clone().oneshot(request)))
+            .await
+            .expect("route response");
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .expect("route body");
+        (
+            status,
+            String::from_utf8(bytes.to_vec()).expect("UTF-8 route body"),
+        )
+    }
+
+    fn json_answer(answer: (StatusCode, String)) -> (StatusCode, Value) {
+        let (status, body) = answer;
+        let body = serde_json::from_str(&body)
+            .unwrap_or_else(|error| panic!("{status} {body:?} is not JSON: {error}"));
+        (status, body)
+    }
+
+    async fn rows_of_kind(
+        storage: &SurrealStorage,
+        table: &str,
+        field: &str,
+        kind: &str,
+        fields: &[&str],
+    ) -> Vec<std::collections::BTreeMap<String, Value>> {
+        let inspector = storage.test_inspector();
+        let table = inspector.table_selector(table).await.expect("select table");
+        let fields = fields
+            .iter()
+            .map(|name| table.field(name).expect("select field"))
+            .collect::<Vec<_>>();
+        inspector
+            .project(
+                &table,
+                &fields,
+                RowFilter::FieldEquals {
+                    field: table.field(field).expect("select kind field"),
+                    value: ScalarValue::from(kind),
+                },
+            )
+            .await
+            .expect("read rows")
+            .into_iter()
+            .map(|row| row.values)
+            .collect()
+    }
+
+    /// Everything a designation stores: the two authority rows, their EventLedger events, and the
+    /// principal, the login and the grants of the runner.
+    async fn stored(storage: &SurrealStorage) -> std::collections::BTreeMap<String, u64> {
+        let mut counts = std::collections::BTreeMap::new();
+        for kind in ["validator_designation", "producer_association"] {
+            for (table, field) in [
+                ("model_lane_authority", "record_kind"),
+                ("kernel_event_ledger", "aggregate_type"),
+            ] {
+                let rows = rows_of_kind(storage, table, field, kind, &[field]).await;
+                counts.insert(format!("{table}/{kind}"), rows.len() as u64);
+            }
+        }
+        let inspector = storage.test_inspector();
+        for name in ["principals", "authenticated_sessions", "resource_grants"] {
+            let table = inspector.table_selector(name).await.expect("select table");
+            let count = inspector
+                .row_count(&table, RowFilter::All)
+                .await
+                .expect("count rows");
+            counts.insert(name.to_owned(), count);
+        }
+        counts
+    }
+
+    #[test]
+    fn mt172_validator_designation_route_refuses_other_callers_and_stores_one_designation() {
+        large_stack_support::run_on_large_stack(
+            "mt172-validator-designation-route",
+            large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+            designation_route_body,
+        );
+    }
+
+    async fn designation_route_body() {
+        let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+            .lock()
+            .await;
+        let binding = account_session_support::NativeBindingEnv::install();
+        let channel = binding.token().to_owned();
+        let backend = embedded_test_backend()
+            .await
+            .expect("open the composed SurrealDB schema");
+        let storage = backend.storage.clone();
+        let owner = AuthenticatedModelLaneFixture::create_with_channel_binding(
+            &storage,
+            "validator-designation-route",
+            &[],
+            Some(&hex::encode(Sha256::digest(channel.as_bytes()))),
+        )
+        .await
+        .expect("an Owner with a workspace");
+        let workspace = owner.identity.workspace_id.clone();
+        let database = SurrealDatabase::new(storage.clone());
+        let app = user_manual_support::app_state_for(&database).await;
+
+        let process_store = Arc::new(
+            SurrealProcessLedgerStore::open(storage.clone())
+                .await
+                .expect("open ProcessLedger on the composed store"),
+        );
+        let (ledger, ledger_writer) = LedgerBatcher::spawn(
+            process_store.clone(),
+            Arc::new(NoopOverflowSink),
+            LedgerBatcherConfig::default(),
+        );
+        let recorder = Arc::new(CapturingRecorder::default());
+        let (started, mut process_started) = tokio::sync::watch::channel(None);
+        let release = Arc::new(AtomicBool::new(false));
+        let _release_on_drop = ReleaseOnDrop(release.clone());
+        let cloud = CloudLaneFactoryConfig::unconfigured()
+            .with_official_cli_provider_replay_captured(
+                "codex",
+                Arc::new(HeldCliSpawner {
+                    started,
+                    release: release.clone(),
+                    answer: LoopbackCliSpawner::from_lines(&codex_stream_lines()),
+                }),
+                AllowlistedCliBridgeConfig::new(
+                    loopback_cli_config(),
+                    CliModelAllowlist::new(vec!["gpt-5-codex".to_string()])
+                        .expect("loopback allowlist"),
+                ),
+                Some(Arc::new(CloudLaneObservability {
+                    flight_recorder: recorder.clone(),
+                    consent: None,
+                })),
+            );
+        let store = owner.store();
+        let service = Arc::new(OperatorChatLaunchService::new(
+            Arc::new(SwarmCoordinator::new_with_model_lane_store(
+                // The held process stays silent for longer than the usual idle limit.
+                SwarmConfig::new(RunBudget::defaulted(8))
+                    .with_provider_deadlines(Duration::from_secs(600), Duration::from_secs(600))
+                    .with_lease_ttl(Duration::from_secs(600)),
+                Arc::new(
+                    ProductionModelSessionFactory::new(ledger.clone(), cloud, None)
+                        .with_durable_worktree_vm_store(&store),
+                ),
+                Arc::new(RecordingSwarmSink::new()),
+                ledger.clone(),
+                store.clone(),
+            )),
+            None::<Arc<ModelCatalog>>,
+            recorder,
+        ));
+
+        // The launch goes on in the background until the held process is released.
+        let create = owner
+            .workspace_create()
+            .await
+            .expect("authorize Workspace Create");
+        let selection = codex_cli_selection(existing_working_dir(), "audit the repo", "operator-1");
+        let mut launch = Box::pin(create.run_with_configured_registry(
+            owner.capabilities.clone(),
+            async { Ok(service.launch_scoped(&selection, &owner.identity.exact).await) },
+        ));
+        let invocation = tokio::select! {
+            ended = &mut launch => panic!("the launch ended before its process started: {ended:?}"),
+            started = tokio::time::timeout(
+                Duration::from_secs(120),
+                process_started.wait_for(Option::is_some),
+            ) => started
+                .expect("the process starts in time")
+                .expect("the spawner is alive")
+                .clone()
+                .expect("the invocation"),
+        };
+        let runs =
+            rows_of_kind(&storage, "model_lane_authority", "record_kind", "run", &["run_id"]).await;
+        assert_eq!(runs.len(), 1, "one launch stores one run");
+        let run = store
+            .replay_run(runs[0]["run_id"].as_str().expect("run id"))
+            .await
+            .expect("the run of the live session")
+            .run;
+
+        let operation_id = Uuid::now_v7().to_string();
+        let sha = |value: &str| hex::encode(Sha256::digest(value.as_bytes()));
+        let body = json!({
+            "operation_id": operation_id,
+            "action": {
+                "action_id": operation_id,
+                "request_id": operation_id,
+                "idempotency_key": operation_id,
+            },
+            "scope": owner.identity.exact,
+            "run": {
+                "run_id": run.run_id,
+                "trace_id": run.trace_id,
+                "coordinator_session_id": run.coordinator_session_id,
+                "owner_session": run.owner_session,
+                "work_packet_id": run.work_packet_id,
+                "micro_task_id": run.micro_task_id,
+                "task_board_id": run.task_board_id,
+                "locus_binding_ref": run
+                    .locus_binding
+                    .as_ref()
+                    .expect("the run names its Locus binding")
+                    .locus_binding_ref,
+                "launch_plan_hash": sha("launch plan"),
+            },
+            "subject": {
+                "artifact_ref": "artifact-store://validator-designation-route/subject",
+                "manifest_ref": "artifact-store://validator-designation-route/manifest",
+                "version": "1",
+                "sha256": sha("subject"),
+            },
+            "expected": {
+                "aggregate_id": "validator-designation-route",
+                "aggregate_version": 1,
+                "base_ref": null,
+                "base_vector_ref": null,
+                "schema_id": "validator-designation-route@1",
+            },
+            "retention": {
+                "policy_ref": "retention://validator-designation-route",
+                "authority_class": "Owner",
+                "replay_policy_ref": "replay://validator-designation-route",
+                "artifact_retention_ttl_days": null,
+            },
+            "runner": {
+                "instance_ref": invocation.session_id.expect("the runtime names its instance"),
+                "spawn_generation": invocation
+                    .checkout_lease_owner_generation
+                    .expect("the runtime names its generation"),
+            },
+            "requested_task_snapshot": {
+                "format_version": 1,
+                "task_id": "validator-designation-route",
+                "claimed_revision": 1,
+                "operations": [
+                    {
+                        "tool": "delegate_workspace_read",
+                        "resource_kind": ResourceKind::Workspace,
+                        "external_resource_id": workspace,
+                        "action": ResourceAction::Read,
+                        "capability_id": "fs.read",
+                    },
+                    {
+                        "tool": "delegate_workspace_create",
+                        "resource_kind": ResourceKind::Workspace,
+                        "external_resource_id": workspace,
+                        "action": ResourceAction::Create,
+                        "capability_id": "fs.write",
+                    },
+                ],
+            },
+        });
+        let body_of = |login: &AuthenticatedModelLaneFixture| {
+            let mut body = body.clone();
+            body["scope"] = json!(login.identity.exact);
+            body
+        };
+
+        // Another login of the Owner, a person who may only read, and an agent with every right.
+        let second_login = owner
+            .another_login()
+            .await
+            .expect("the Owner signs in once more");
+        let reader = owner.colleague("reader").await.expect("a second person");
+        owner
+            .grant_to(
+                &reader,
+                ResourceKind::Workspace,
+                &workspace,
+                &[ResourceAction::Read],
+            )
+            .await
+            .expect("let the second person read");
+        let agent = owner.agent("runner").await.expect("a spawned agent");
+        owner
+            .grant_to(
+                &agent,
+                ResourceKind::Workspace,
+                &workspace,
+                &[ResourceAction::Create, ResourceAction::Read],
+            )
+            .await
+            .expect("let the agent read and create");
+
+        let owner_router = mounted(&app, &owner, service.clone());
+        let second_router = mounted(&app, &second_login, idle_service(&second_login, &ledger));
+        let reader_router = mounted(&app, &reader, idle_service(&reader, &ledger));
+        let agent_router = mounted(&app, &agent, idle_service(&agent, &ledger));
+
+        // An empty request reaches the check of the body only with the rights on the mounted
+        // workspace: the second login and the agent have them, so their refusals below have
+        // another reason.
+        for (name, router, login) in [
+            ("second login", &second_router, &second_login),
+            ("agent", &agent_router, &agent),
+        ] {
+            let (status, _) = designate(
+                router,
+                login,
+                &login.identity.session_token,
+                &channel,
+                &json!({}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+        }
+
+        let before = stored(&storage).await;
+        let refused = (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        );
+        let unknown_token = "0".repeat(64);
+        for (name, router, login, token, body) in [
+            (
+                "unknown login",
+                &owner_router,
+                &owner,
+                unknown_token.as_str(),
+                body.clone(),
+            ),
+            (
+                "another login of the Owner",
+                &owner_router,
+                &second_login,
+                second_login.identity.session_token.as_str(),
+                body.clone(),
+            ),
+            (
+                "no right to create",
+                &reader_router,
+                &reader,
+                reader.identity.session_token.as_str(),
+                body_of(&reader),
+            ),
+            (
+                "no right to create, empty request",
+                &reader_router,
+                &reader,
+                reader.identity.session_token.as_str(),
+                json!({}),
+            ),
+            (
+                "not the Owner",
+                &agent_router,
+                &agent,
+                agent.identity.session_token.as_str(),
+                body_of(&agent),
+            ),
+        ] {
+            let answer = json_answer(designate(router, login, token, &channel, &body).await);
+            assert_eq!(answer, refused, "{name}");
+            assert_eq!(stored(&storage).await, before, "{name}: nothing is stored");
+        }
+
+        // The Owner, with a request that does not fit the running session.
+        let changed = |pointer: &str, value: Value| {
+            let mut changed = body.clone();
+            *changed.pointer_mut(pointer).expect("a field of the request") = value;
+            changed
+        };
+        let generation = body["runner"]["spawn_generation"]
+            .as_u64()
+            .expect("spawn generation");
+        let bad_request = (StatusCode::BAD_REQUEST, json!({"error": "bad_request"}));
+        let failed_closed = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": "launch_failed_closed"}),
+        );
+        for (name, body, expected) in [
+            (
+                "another run",
+                changed("/run/run_id", json!("another-run")),
+                &bad_request,
+            ),
+            (
+                "another coordinator session",
+                changed("/run/coordinator_session_id", json!("another-parent")),
+                &bad_request,
+            ),
+            (
+                "another start of the session",
+                changed("/runner/spawn_generation", json!(generation + 1)),
+                &bad_request,
+            ),
+            (
+                "the scope of another login",
+                body_of(&second_login),
+                &bad_request,
+            ),
+            (
+                "a session that does not run",
+                changed(
+                    "/runner/instance_ref",
+                    json!(format!("{}#{}", Uuid::now_v7(), Uuid::now_v7())),
+                ),
+                &failed_closed,
+            ),
+        ] {
+            let answer = json_answer(
+                designate(
+                    &owner_router,
+                    &owner,
+                    &owner.identity.session_token,
+                    &channel,
+                    &body,
+                )
+                .await,
+            );
+            assert_eq!(&answer, expected, "{name}");
+            assert_eq!(stored(&storage).await, before, "{name}: nothing is stored");
+        }
+
+        // The unchanged request of the Owner is stored and answered.
+        let (status, designation) = json_answer(
+            designate(
+                &owner_router,
+                &owner,
+                &owner.identity.session_token,
+                &channel,
+                &body,
+            )
+            .await,
+        );
+        assert_eq!(status, StatusCode::OK, "{designation}");
+        for field in [
+            "operation_id",
+            "action",
+            "scope",
+            "run",
+            "subject",
+            "expected",
+            "retention",
+        ] {
+            assert_eq!(designation["request"][field], body[field], "{field}");
+        }
+        let runner = &designation["request"]["runner"];
+        assert_eq!(
+            runner["producer_instance_ref"],
+            body["runner"]["instance_ref"]
+        );
+        assert_eq!(
+            runner["producer_spawn_generation"],
+            body["runner"]["spawn_generation"]
+        );
+        let mut expected = before.clone();
+        for (name, added) in [
+            ("model_lane_authority/validator_designation", 1),
+            ("kernel_event_ledger/validator_designation", 1),
+            ("model_lane_authority/producer_association", 1),
+            ("kernel_event_ledger/producer_association", 1),
+            ("principals", 1),
+            ("authenticated_sessions", 1),
+            ("resource_grants", 2),
+        ] {
+            *expected.get_mut(name).expect("a counted table") += added;
+        }
+        assert_eq!(stored(&storage).await, expected);
+        let rows = rows_of_kind(
+            &storage,
+            "model_lane_authority",
+            "record_kind",
+            "validator_designation",
+            &["aggregate_id", "run_id", "event_id", "record_json"],
+        )
+        .await;
+        let row = &rows[0];
+        let record_json = row["record_json"].as_str().expect("stored designation");
+        let record: Value = serde_json::from_str(record_json).expect("designation JSON");
+        assert_eq!(row["aggregate_id"], json!(operation_id));
+        assert_eq!(row["run_id"], json!(run.run_id));
+        assert_eq!(row["event_id"], designation["event"]["event_id"]);
+        assert_eq!(record["request"], designation["request"]);
+        assert_eq!(designation["content_hash"], json!(sha(record_json)));
+
+        // The designated session goes on and ends like any other.
+        release.store(true, Ordering::SeqCst);
+        let launched = launch
+            .await
+            .expect("authenticate Workspace Create")
+            .expect("the designated session completes");
+        assert_eq!(launched.captured_message_count, 3);
+
+        let ledger_outcome =
+            drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(10)).await;
+        assert!(
+            matches!(ledger_outcome, LedgerDrainJoinOutcome::Flushed),
+            "got {ledger_outcome:?}"
+        );
+        drop((owner_router, second_router, reader_router, agent_router));
+        drop((service, store, process_store, ledger, create, app, database));
+        drop((owner, second_login, reader, agent, storage));
+        backend
+            .close_and_remove()
+            .await
+            .expect("retire the isolated composed store");
+    }
 }
