@@ -1,6 +1,8 @@
 //! MT-018 mixed ModelLane/CRDT scope, restart, and atomic-denial proof.
 
 mod cloud_model_lane_surreal_support;
+#[allow(dead_code)]
+mod large_stack_support;
 mod surreal_test_store_support;
 
 use cloud_model_lane_surreal_support as cloud_support;
@@ -1360,5 +1362,286 @@ async fn every_routing_stage_output_with_an_unknown_crdt_update_is_refused_and_s
         }
     }
     assert_eq!(stages, 13, "a changed set of stages needs a new look at this test");
+    harness.close().await;
+}
+
+// ---------------------------------------------------------------------------
+// WP-1 packet row 7 "subagent" and "cancellation" cases: the output of a
+// SubagentManager enters through the coordinator, with the receipt of its lane.
+// ---------------------------------------------------------------------------
+
+/// The launch of a subagent lane whose run fits `row7_output_binding` and `row7_lane_output_message`.
+fn row7_subagent_launch(
+    run_id: &str,
+) -> handshake_core::swarm_orchestration::model_lane::DexterityLaunchAdapterRequest {
+    use handshake_core::swarm_orchestration::model_lane::{
+        DexterityLaunchAdapterKind, DexterityLaunchAdapterRequest, ModelLaneStatus,
+    };
+    DexterityLaunchAdapterRequest {
+        adapter_kind: DexterityLaunchAdapterKind::Subagent,
+        run_id: run_id.into(),
+        lane_id: format!("lane-{run_id}"),
+        trace_id: format!("trace-{run_id}"),
+        run_span_id: format!("span-{run_id}"),
+        lane_span_id: format!("span-lane-{run_id}"),
+        coordinator_session_id: format!("coordinator-session-{run_id}"),
+        routing_policy: "dexterity_registry_normalized".into(),
+        context_bundle_id: format!("ctx-{run_id}"),
+        event_ledger_stream_id: format!("mlane-stream-{run_id}"),
+        artifact_namespace: format!("artifact://model-lane/{run_id}"),
+        work_packet_id: Some(cloud_support::WP_ID.into()),
+        micro_task_id: Some(cloud_support::MT_ID.into()),
+        task_board_id: Some(ROW7_TASK_BOARD.into()),
+        owner_session: ROW7_OWNER.into(),
+        locus_binding_ref: format!("locus://wp1/row7/{run_id}"),
+        role: "subagent-lane".into(),
+        backend: None,
+        adapter_id: None,
+        model_id: Some("model://row7/subagent".into()),
+        session_id: format!("session-{run_id}"),
+        model_session_id: format!("model-session-{run_id}"),
+        extra_capability_token_ids: vec![],
+        requested_tool_capability_tokens: vec!["tool-capability://read-context".into()],
+        effective_capability_snapshot_ref: None,
+        capability_negotiation_ref: None,
+        provider_feature_profile_ref: None,
+        requested_execution_policy_ref: None,
+        effective_execution_policy_ref: None,
+        projection_plan_ref: None,
+        consent_receipt_ref: None,
+        tool_gate_decision_refs: vec!["toolgate://row7/subagent-read-context".into()],
+        status: Some(ModelLaneStatus::Ready),
+        heartbeat_at_utc: Some("2026-08-30T12:00:00Z".into()),
+        lease_expires_at_utc: Some("2026-08-30T12:05:00Z".into()),
+        reclaim_after_utc: Some("2026-08-30T12:06:00Z".into()),
+        restart_generation: 0,
+        cancellation_ref: None,
+        reclaim_policy_ref: None,
+        terminal_status_mapping_ref: None,
+        process_ownership_ref: None,
+        no_os_process_reason_ref: None,
+        backpressure_ref: None,
+        loop_counter_ref: Some(format!("loop-counter://row7/{run_id}")),
+        last_runtime_status_ref: Some(format!("runtime-status://row7/{run_id}")),
+        last_recovery_event_ref: Some(format!("recovery://row7/{run_id}")),
+        startup_failure_code: None,
+        startup_failure_ref: None,
+        reason_ref: None,
+        run_recovery_hint_ref: Some("usermanual://model-lane-launch-adapters#run".into()),
+        lane_recovery_hint_ref: Some("usermanual://model-lane-launch-adapters#lane".into()),
+        memory_pack_ref: format!("memory-pack://fems/{run_id}"),
+        memory_pack_hash: "a1".repeat(32),
+        determinism_mode: "deterministic_replay".into(),
+        budget_summary_ref: "budget://row7".into(),
+        selected_model_id: None,
+        candidate_model_ids: vec!["model://row7/subagent".into()],
+        procedural_review_status: "reviewed_by_kernel_builder".into(),
+        truncation_warning_ref: None,
+        rejection_reason_refs: vec![],
+    }
+}
+
+/// Counts the starts that the coordinator asks for. A subagent lane asks for none.
+struct Row7CountingFactory(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+#[async_trait::async_trait]
+impl handshake_core::swarm_orchestration::ModelSessionFactory for Row7CountingFactory {
+    async fn create(
+        &self,
+        _request: &handshake_core::swarm_orchestration::SpawnRequest,
+    ) -> Result<
+        handshake_core::swarm_orchestration::LiveSession,
+        handshake_core::swarm_orchestration::SwarmError,
+    > {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(handshake_core::swarm_orchestration::SwarmError::FactoryFailed(
+            "a subagent lane starts no model session".into(),
+        ))
+    }
+}
+
+/// The stored messages and payload bindings of every run.
+async fn row7_message_and_binding_rows(storage: &SurrealStorage) -> [u64; 2] {
+    use handshake_core::storage::surreal::RowFilter;
+    let inspector = storage.test_inspector();
+    let authority = inspector
+        .table_selector("model_lane_authority")
+        .await
+        .expect("lane authority table");
+    let mut counts = [0; 2];
+    for (count, kind) in counts.iter_mut().zip(["message", "context_artifact"]) {
+        let of_kind = RowFilter::FieldEquals {
+            field: authority.field("record_kind").expect("record_kind"),
+            value: kind.to_owned().into(),
+        };
+        *count = inspector
+            .row_count(&authority, of_kind)
+            .await
+            .expect("count the stored rows");
+    }
+    counts
+}
+
+#[test]
+fn row7_subagent_output_needs_the_receipt_of_its_live_lane() {
+    large_stack_support::run_on_large_stack(
+        "row7_subagent_output_needs_the_receipt_of_its_live_lane",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        row7_subagent_output_needs_the_receipt_of_its_live_lane_body,
+    );
+}
+
+async fn row7_subagent_output_needs_the_receipt_of_its_live_lane_body() {
+    use handshake_core::process_ledger::{
+        LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, PumpedProcessLedgerDrain,
+    };
+    use handshake_core::swarm_orchestration::model_lane::{
+        ModelLaneStatus, NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage,
+    };
+    use handshake_core::swarm_orchestration::{
+        RecordingSwarmSink, RunBudget, SwarmConfig, SwarmCoordinator, SwarmError,
+    };
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let harness = cloud_support::Harness::create("row7-subagent").await;
+    let (ledger, drain) =
+        LedgerBatcher::manual_for_tests(LedgerBatcherConfig::default(), Arc::new(NoopOverflowSink))
+            .expect("manual process ledger");
+    let drain = PumpedProcessLedgerDrain::start(drain);
+    let factory_calls = Arc::new(AtomicUsize::new(0));
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(1)),
+        Arc::new(Row7CountingFactory(factory_calls.clone())),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let (run_id, other_run_id) = ("run-row7-subagent", "run-row7-subagent-other");
+    let (_, lane, receipt) = harness
+        .as_create(async {
+            Ok(coordinator
+                .launch_operator_subagent_model_lane(row7_subagent_launch(run_id))
+                .await)
+        })
+        .await
+        .expect("sign in for the launch")
+        .expect("launch the subagent lane");
+    let (_, other_lane, other_receipt) = harness
+        .as_create(async {
+            Ok(coordinator
+                .launch_operator_subagent_model_lane(row7_subagent_launch(other_run_id))
+                .await)
+        })
+        .await
+        .expect("sign in for the other launch")
+        .expect("launch the other subagent lane");
+    let output = |stage_id: &str| {
+        let payload = row7_routing_output_payload(
+            run_id,
+            stage_id,
+            vec![],
+            json!({"schema_id": "hsk.model_lane_routing_proposal@1", "proposal": stage_id}),
+        );
+        let binding = row7_output_binding(run_id, stage_id, &payload);
+        (row7_lane_output_message(run_id, &lane, stage_id, &binding), binding)
+    };
+    let submit = |receipt, (message, binding): (NewModelLaneMessage, NewModelLaneContextBundleArtifactBinding)| {
+        let submitted = coordinator.record_operator_subagent_manager_output(receipt, message, binding);
+        harness.as_create(async move { Ok(submitted.await) })
+    };
+
+    // Each refused output differs from the accepted one below in the named value alone.
+    const NOT_OF_THE_RECEIPT: &str =
+        "SubagentManager output does not match its coordinator-issued lane receipt";
+    type Change = fn(&mut NewModelLaneMessage, &mut NewModelLaneContextBundleArtifactBinding);
+    let other_lane_id = other_lane.lane_id.clone();
+    let changes: [(&str, Change, &str); 5] = [
+        ("the run of the message", |message, _| message.run_id = "run-row7-subagent-other".into(), NOT_OF_THE_RECEIPT),
+        ("the owner of the message", |message, _| message.owner_session = "ANOTHER-OWNER".into(), NOT_OF_THE_RECEIPT),
+        ("the run of the binding", |_, binding| binding.run_id = "run-row7-subagent-other".into(), NOT_OF_THE_RECEIPT),
+        ("the owner of the binding", |_, binding| binding.owner_session = "ANOTHER-OWNER".into(), NOT_OF_THE_RECEIPT),
+        ("the diagnostic payload", |message, _| message.diagnostic_payload = json!("text"),
+            "SubagentManager output diagnostic_payload must be an object"),
+    ];
+    let mut refused = Vec::new();
+    for (label, change, reason) in changes {
+        let (mut message, mut binding) = output("subagent");
+        change(&mut message, &mut binding);
+        refused.push((label, submit(&receipt, (message, binding)).await, reason));
+    }
+    let (mut message, binding) = output("subagent");
+    message.from_lane_id = other_lane_id;
+    refused.push(("the lane", submit(&receipt, (message, binding)).await, NOT_OF_THE_RECEIPT));
+    refused.push((
+        "the receipt of another lane",
+        submit(&other_receipt, output("subagent")).await,
+        NOT_OF_THE_RECEIPT,
+    ));
+    for (label, answer, reason) in refused {
+        let answer = answer.expect("sign in for the output");
+        assert!(
+            matches!(&answer, Err(SwarmError::LedgerFailed(text)) if text == reason),
+            "{label}: {answer:?}"
+        );
+    }
+    assert_eq!(row7_message_and_binding_rows(&harness.storage).await, [0, 0]);
+
+    let (message, binding) = output("subagent");
+    let stored = submit(&receipt, (message.clone(), binding.clone()))
+        .await
+        .expect("sign in for the output")
+        .expect("store the output of the live lane");
+    assert_eq!(stored.from_lane_id, lane.lane_id);
+    assert_eq!(stored.payload_ref, binding.artifact_payload_ref);
+    let receipt_ref = stored.diagnostic_payload["subagent_manager_receipt_ref"]
+        .as_str()
+        .expect("the message names the receipt");
+    assert!(
+        receipt_ref.starts_with(&format!(
+            "subagent-manager-receipt://{run_id}/{}/",
+            lane.lane_id
+        )),
+        "{receipt_ref}"
+    );
+    assert_eq!(row7_message_and_binding_rows(&harness.storage).await, [1, 1]);
+    let again = submit(&receipt, (message, binding))
+        .await
+        .expect("sign in for the retry")
+        .expect("the same output again");
+    assert_eq!(again, stored, "a retry reads the stored output");
+    assert_eq!(row7_message_and_binding_rows(&harness.storage).await, [1, 1]);
+
+    harness
+        .as_create(harness.store.record_lane_terminal_status(
+            &lane.lane_id,
+            ModelLaneStatus::Cancelled,
+            "the operator cancelled the subagent",
+        ))
+        .await
+        .expect("cancel the lane");
+    let late = submit(&receipt, output("subagent-late"))
+        .await
+        .expect("sign in for the late output");
+    assert!(
+        matches!(&late, Err(SwarmError::LedgerFailed(text))
+            if text.contains("cannot append ModelLaneMessage for terminal source lane")),
+        "{late:?}"
+    );
+    assert_eq!(row7_message_and_binding_rows(&harness.storage).await, [1, 1]);
+
+    let read = row7_read_operation(&harness).await;
+    let replay = read
+        .run(harness.store.replay_run(run_id))
+        .await
+        .expect("replay the subagent run");
+    assert_eq!(replay.messages, [stored]);
+    assert_eq!(replay.lanes[0].status, ModelLaneStatus::Cancelled);
+    assert_eq!(factory_calls.load(Ordering::SeqCst), 0, "no model session was started");
+    drop(read);
+    drop(coordinator);
+    drop(drain);
     harness.close().await;
 }

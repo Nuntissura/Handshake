@@ -43,8 +43,8 @@ use super::model_lane::{
     CloudRevocationCleanupTarget,
     DexterityLaunchAdapterRegistry, DexterityLaunchAdapterRequest, LaunchAuthority,
     ModelLaneDownstreamContextBundle, ModelLaneKind, ModelLaneMessageRecord, ModelLaneRecord,
-    ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLaneContextBundleArtifactBinding,
-    NewModelLaneMessage, RuntimeBinding as ModelLaneRuntimeBinding,
+    ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane,
+    NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, RuntimeBinding as ModelLaneRuntimeBinding,
 };
 use super::resource_scope::ExactResourceScopeAttribution;
 use super::state::ModelSessionState;
@@ -1735,6 +1735,15 @@ pub struct OperatorSubagentManagerLane {
     manager_receipt_ref: String,
 }
 
+/// Whether the SubagentManager owns `lane` and no process stands behind it.
+pub(super) fn is_no_process_subagent_lane(lane: &NewModelLane) -> bool {
+    lane.kind == ModelLaneKind::Subagent
+        && lane.runtime_binding == ModelLaneRuntimeBinding::Subagent
+        && lane.launch_authority == LaunchAuthority::SubagentManager
+        && lane.process_ownership_ref.is_none()
+        && lane.no_os_process_reason_ref.is_some()
+}
+
 struct PendingSpawn {
     cancel: CancellationToken,
     spawn_generation: u64,
@@ -2779,6 +2788,78 @@ impl SwarmCoordinator {
             ),
         };
         Ok((run, lane, manager))
+    }
+
+    /// Store one output of the SubagentManager and its payload binding together.
+    /// This is the checked entry point for such output. Run, lane and owner must
+    /// equal those of the receipt, the lane must exist in the scope of the login,
+    /// and it must be a SubagentManager lane without a process. The store refuses
+    /// the output of a lane that has ended.
+    ///
+    /// The methods of ModelLaneStore do not check the receipt, so a receipt
+    /// reference in a stored message is no proof. After a restart of the lane
+    /// under the same id the old receipt works again. The authority of the message
+    /// is not restricted: with the reference text that it requires, an output can
+    /// call itself an operator decision or a validator verdict.
+    pub async fn record_operator_subagent_manager_output(
+        &self,
+        manager: &OperatorSubagentManagerLane,
+        mut message: NewModelLaneMessage,
+        binding: NewModelLaneContextBundleArtifactBinding,
+    ) -> SwarmResult<ModelLaneMessageRecord> {
+        if message.run_id != manager.run_id
+            || message.from_lane_id != manager.lane_id
+            || message.owner_session != manager.owner_session
+            || binding.run_id != manager.run_id
+            || binding.owner_session != manager.owner_session
+        {
+            return Err(SwarmError::LedgerFailed(
+                "SubagentManager output does not match its coordinator-issued lane receipt".into(),
+            ));
+        }
+        let Some(store) = self.inner.model_lane_store.as_ref() else {
+            return Err(SwarmError::LedgerFailed(
+                "SubagentManager output requires ModelLaneStore".into(),
+            ));
+        };
+        let lane = store
+            .message_source_lane(&manager.lane_id)
+            .await
+            .map_err(|err| {
+                SwarmError::LedgerFailed(format!(
+                    "SubagentManager lane {} lookup failed: {err}",
+                    manager.lane_id
+                ))
+            })?
+            .ok_or_else(|| {
+                SwarmError::LedgerFailed(format!(
+                    "SubagentManager lane {} is missing",
+                    manager.lane_id
+                ))
+            })?;
+        if lane.run_id != manager.run_id || !is_no_process_subagent_lane(&lane) {
+            return Err(SwarmError::LedgerFailed(format!(
+                "lane {} is not a coordinator-owned no-OS SubagentManager lane",
+                manager.lane_id
+            )));
+        }
+        let diagnostic = message.diagnostic_payload.as_object_mut().ok_or_else(|| {
+            SwarmError::LedgerFailed(
+                "SubagentManager output diagnostic_payload must be an object".into(),
+            )
+        })?;
+        diagnostic.insert(
+            "subagent_manager_receipt_ref".into(),
+            serde_json::Value::String(manager.manager_receipt_ref.clone()),
+        );
+        store
+            .record_message_with_payload_binding(message, binding)
+            .await
+            .map_err(|err| {
+                SwarmError::LedgerFailed(format!(
+                    "SubagentManager output persistence failed: {err}"
+                ))
+            })
     }
 
     /// Start the single background reaper task. Idempotent: a second call is a

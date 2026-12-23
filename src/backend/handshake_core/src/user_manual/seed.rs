@@ -7238,10 +7238,16 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  `SwarmCoordinator::launch_operator_subagent_model_lane`: it is a \
                  SubagentManager-owned no-OS lane and never invokes ModelSessionFactory. The \
                  coordinator returns an unforgeable `OperatorSubagentManagerLane` receipt. \
-                 The operator-chat path persists the operator prompt on that lane and captures no \
-                 manager output; the coordinator has no entry point that records manager output, \
-                 so do not report any for such a lane. A cancelled terminal lane rejects later \
-                 message and payload-binding rows. The \
+                 The checked entry point for manager output is \
+                 `record_operator_subagent_manager_output`, which rechecks run/lane/owner and \
+                 no-OS launch authority, then atomically commits the typed ModelLaneMessage and \
+                 payload binding. The store methods themselves do not check the receipt, so a \
+                 receipt reference in a stored message is no proof. After a restart of the lane \
+                 under the same id the old receipt works again, and an output can call itself an \
+                 operator decision or a validator verdict if it carries the required reference \
+                 text, so do not take either from the message alone. The operator-chat path keeps no receipt and records no manager \
+                 output, so do not report any for a lane that it created. A cancelled terminal \
+                 lane rejects both rows. The \
                  harness is also the proof surface for mid-stream cancellation: coordinator-owned generation \
                  persists each newline-complete activity before polling the next chunk, so a \
                  captured prefix remains replayable; a cancelled terminal lane receipt is durable; \

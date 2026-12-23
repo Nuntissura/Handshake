@@ -4605,6 +4605,29 @@ impl ModelLaneStore {
         surreal_lane_record(stored)
     }
 
+    /// The lane that a message is to come from, read under the Create operation that writes the message.
+    pub(crate) async fn message_source_lane(
+        &self,
+        lane_id: &str,
+    ) -> ModelLaneResult<Option<ModelLaneRecord>> {
+        if !matches!(crate::storage::surreal::current_record_user_scope().map(|scope| scope.action),
+            Some(crate::storage::surreal::resource_authority::ResourceAction::Create)) {
+            return Err(ModelLaneError::AuthorityDenied("ModelLane source creation requires its original authenticated Create operation".into()));
+        }
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::GuardedMessage,
+            async {
+                let scope = self.surreal_write_scope("ModelLaneMessage source lane")?;
+                self.provider()
+                    .await?
+                    .get(SurrealRecordKind::Lane, lane_id, &scope)
+                    .await?
+                    .map(surreal_lane_record)
+                    .transpose()
+            },
+        ).await
+    }
+
     pub async fn record_message(
         &self,
         input: NewModelLaneMessage,

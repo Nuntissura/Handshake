@@ -5594,7 +5594,9 @@ mod lane_restart {
         ModelLaneRecordKind, ModelLaneScope, RowFilter, SurrealModelLaneStore, SurrealStorageError, TestFieldMutation,
         TestMutationValue,
     };
-    use crate::swarm_orchestration::coordinator::{routing_launch_generation, RoutingRunFailure};
+    use crate::swarm_orchestration::coordinator::{
+        is_no_process_subagent_lane, routing_launch_generation, RoutingRunFailure,
+    };
     use crate::swarm_orchestration::model_lane::{
         build_failed_launch_records, build_successful_launch_records, dexterity_spawn_model_session_id,
         lane_restart_model_tests::engine_profile,
@@ -6328,6 +6330,33 @@ mod lane_restart {
             launches.store.test_record_cloud_lane_without_launch_check(failed)).await.expect("the consented failed lane");
         assert_eq!(cloud_rows(&launches).await, ["cloud_lane", "consent_receipt", "projection_plan"]);
         launches.cleanup().await;
+    }
+
+    /// The SubagentManager may write only for a lane of its own that has no process.
+    #[test]
+    fn a_lane_belongs_to_the_subagent_manager_only_with_each_of_its_marks() {
+        let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(52)),
+            "WP-KERNEL-012", "MT-172").expect("launch contract");
+        let (_, local) = build_failed_launch_records(&request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("the lane of a local launch");
+        assert!(!is_no_process_subagent_lane(&local), "a local lane");
+        let subagent = altered(&local, |lane| {
+            lane.kind = ModelLaneKind::Subagent;
+            lane.runtime_binding = LaneBinding::Subagent;
+            lane.launch_authority = LaunchAuthority::SubagentManager;
+            lane.process_ownership_ref = None;
+            lane.no_os_process_reason_ref = Some("no-os-process://subagent".into());
+        });
+        assert!(is_no_process_subagent_lane(&subagent));
+        for (label, lane) in [
+            ("another kind", altered(&subagent, |lane| lane.kind = ModelLaneKind::LocalModel)),
+            ("another runtime", altered(&subagent, |lane| lane.runtime_binding = LaneBinding::Local)),
+            ("another launch authority", altered(&subagent, |lane| lane.launch_authority = LaunchAuthority::ModelRuntime)),
+            ("a process", altered(&subagent, |lane| lane.process_ownership_ref = Some("process-ledger://subagent".into()))),
+            ("no reason for the missing process", altered(&subagent, |lane| lane.no_os_process_reason_ref = None)),
+        ] {
+            assert!(!is_no_process_subagent_lane(&lane), "{label}");
+        }
     }
 
     /// Stores an execution on the run of `launches` whose local stage has its lane.
