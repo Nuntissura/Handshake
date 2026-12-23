@@ -58049,5 +58049,22 @@
       "207-v2"
     ],
     "follows": "a last version with one corrected error text"
+  },
+  "host_lead_20261223_keys_without_an_owner": {
+    "recorded_at_utc": "2026-12-23T08:59:04.675184+00:00",
+    "by": "a37e1919321a7c901, source reading only, tree 445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/keys-without-an-owner.tsv",
+    "sha256": "f801ee25202da9324db5e91dd85d4b4a242d987ad8750d1238ea46c71fe1fdf1",
+    "rows": 42,
+    "result": "no second case like the one repaired by 212",
+    "open_whole_wp_conditions": [
+      "seven unique indexes of Atelier count over the whole store while the rows are private per account; not reached today, MT-154 or MT-171 proposed",
+      "POST /role_mailbox/messages takes a raw key without a login and answers a second sender with the earlier message, the same at 98efa4d0"
+    ],
+    "not_settled": [
+      "where the routing execution_id comes from",
+      "whether five kinds of ids are stored as record ids",
+      "whether the preference index counts when the character part is NONE"
+    ]
   }
 }
