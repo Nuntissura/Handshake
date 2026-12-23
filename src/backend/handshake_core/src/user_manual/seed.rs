@@ -6637,7 +6637,23 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  canonical event families such as RUN_CREATED, LANE_STARTED, \
                  MESSAGE_RECORDED, PAYLOAD_REF_MISSING, RECOVERY_REQUESTED, \
                  REPLAY_RECONSTRUCTED, RECOVERY_FAILED, and ORPHAN_DETECTED to \
-                 EventLedger rows with trace/span/session/model-session metadata.",
+                 EventLedger rows with trace/span/session/model-session metadata.\n\n\
+                 Handshake writes a checkpoint after the launch of a lane and after its end, also after the \
+                 end that a restart records for a lane that was left over. `capture_lane_checkpoint` \
+                 builds it from the stored run and keeps one for each stored version of the lane. \
+                 `last_message_id` and the open payload refs mean what the checkpoint saw: a later \
+                 message is not in it, and recovery reads that message from the store. Open payload refs \
+                 belong to messages for lanes that have not ended. The lane status is that of the lane; \
+                 `recovery_state` is that of the run and stays `restartable` while one of its lanes \
+                 runs.\n\n\
+                 A checkpoint never fails a launch, an end or a shutdown. It may take two seconds, and \
+                 during a shutdown all end checkpoints together may take two seconds. What does not fit is \
+                 left out with a warning in the log, and the earlier checkpoints stay valid. There is \
+                 also no new checkpoint, only a warning, when the lane names no work packet, microtask or \
+                 task board, when the end was stored without the workspace Create of the caller, and when \
+                 a message of the run is damaged or may not be read by the caller. A failed launch, the \
+                 operator's own lane in a chat and the end of a cloud lane through the withdrawal of its \
+                 consent get none either.",
                 json!({
                     "checkpoint_schema": "hsk.model_lane_recovery_checkpoint@1",
                     "event_schema": "hsk.model_lane_recovery_event@1",

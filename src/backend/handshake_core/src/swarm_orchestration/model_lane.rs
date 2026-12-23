@@ -9111,6 +9111,132 @@ impl ModelLaneStore {
     }
 
     async fn record_recovery_checkpoint_source(&self, input: NewModelLaneRecoveryCheckpoint) -> ModelLaneResult<ModelLaneRecoveryCheckpointRecord> {
+        let store = self.clone();
+        let run_id = input.run_id.clone();
+        self.in_recovery_checkpoint_transaction(run_id, move || async move {
+            store.record_recovery_checkpoint_in_transaction(input).await
+        }).await
+    }
+
+    /// Records where one lane of a run stands now, and returns the checkpoint.
+    ///
+    /// The record is built inside the transaction that stores it, so its event number is the head of the run at
+    /// that moment. There is one checkpoint for each stored version of a lane: a repeat returns the stored one.
+    /// `last_message_id` and `open_payload_refs` say what this checkpoint saw. Later messages are not in it;
+    /// recovery reads them from the store. `lane_status` is that of the lane, `recovery_state` that of the run.
+    ///
+    /// A run with a message that the caller may not read gets no new checkpoint. Recovery refuses such a run,
+    /// and a checkpoint could only name an older message as the last one. Its earlier checkpoints stay valid.
+    pub async fn capture_lane_checkpoint(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+    ) -> ModelLaneResult<ModelLaneRecoveryCheckpointRecord> {
+        require_token("run_id", run_id)?;
+        require_token("lane_id", lane_id)?;
+        let store = self.clone();
+        let (run, lane) = (run_id.to_owned(), lane_id.to_owned());
+        crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::RecoveryCheckpointRecord,
+            self.in_recovery_checkpoint_transaction(run_id.to_owned(), move || async move {
+                store.capture_lane_checkpoint_in_transaction(&run, &lane).await
+            }),
+        ).await
+    }
+
+    async fn capture_lane_checkpoint_in_transaction(
+        &self,
+        run_id: &str,
+        lane_id: &str,
+    ) -> ModelLaneResult<ModelLaneRecoveryCheckpointRecord> {
+        let scope = self.surreal_write_scope("capture ModelLane checkpoint")?;
+        let provider = self.provider().await?;
+        let mut lanes = Vec::new();
+        for row in provider.list_run(SurrealRecordKind::Lane, run_id, &scope).await? {
+            provider.validate_event_link(SurrealRecordKind::Lane, &row, &scope).await?;
+            lanes.push(surreal_lane_record(row)?);
+        }
+        let lane = lanes.iter().find(|lane| lane.lane_id == lane_id)
+            .ok_or_else(|| ModelLaneError::NotFound(format!("lane_id {lane_id} in run_id {run_id}")))?;
+        let idempotency_key = format!("lane-checkpoint:{run_id}:{lane_id}:{}", lane.event_ledger_event_id);
+        if let Some((stored, membership)) = self.stored_recovery_checkpoint(&idempotency_key, &scope).await? {
+            self.validate_checkpoint_cloud_membership(&stored, membership.as_ref(), &scope).await?;
+            return Ok(stored);
+        }
+        let required = |name: &str, value: &Option<String>| value.clone().ok_or_else(|| {
+            ModelLaneError::InvalidInput(format!("a checkpoint of lane {lane_id} needs its {name}"))
+        });
+        let work_packet_id = required("work_packet_id", &lane.work_packet_id)?;
+        let micro_task_id = required("micro_task_id", &lane.micro_task_id)?;
+        let task_board_id = required("task_board_id", &lane.task_board_id)?;
+
+        let mut messages = Vec::new();
+        // The engine stops at a message whose record is no JSON. Skipping it would make the checkpoint look complete.
+        let undecodable = |error: SurrealStorageError| match &error {
+            SurrealStorageError::Database(source) if source.message().contains(ENGINE_JSON_DECODE_FAILURE) => {
+                ModelLaneError::IntegrityViolation(format!("run {run_id} has a message whose record is no JSON: {error}"))
+            }
+            _ => error.into(),
+        };
+        for row in provider.list_run(SurrealRecordKind::Message, run_id, &scope).await.map_err(undecodable)? {
+            messages.push(surreal_message_record(row)?);
+        }
+        let readable: BTreeSet<_> = messages.iter()
+            .map(|message| (message.message_id.clone(), message.event_ledger_event_id.clone(), message.event_ledger_seq))
+            .collect();
+        let recorded = provider
+            .checkpoint_message_receipts(run_id, &lane.event_ledger_stream_id, &scope)
+            .await
+            .map_err(undecodable)?;
+        if readable != recorded {
+            return Err(ModelLaneError::AuthorityDenied(format!(
+                "run {run_id} has a message that is not readable or differs from its receipt; recovery refuses such a run"
+            )));
+        }
+        let last_event_ledger_seq = provider
+            .run_event_high_watermark(run_id, &lane.event_ledger_stream_id, &scope)
+            .await?
+            .ok_or_else(|| ModelLaneError::IntegrityViolation(
+                "checkpoint run has no exact-scope EventLedger high watermark".into(),
+            ))?;
+        self.record_recovery_checkpoint_in_transaction(NewModelLaneRecoveryCheckpoint {
+            checkpoint_id: format!("checkpoint-{}", lane.event_ledger_event_id),
+            run_id: run_id.to_owned(),
+            lane_id: Some(lane_id.to_owned()),
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            lane_status: lane.status.clone(),
+            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+            last_event_ledger_seq,
+            last_message_id: messages.iter().max_by_key(|message| message.event_ledger_seq)
+                .map(|message| message.message_id.clone()),
+            open_payload_refs: open_payload_refs(&lanes, &messages),
+            lease_id: None,
+            idempotency_scope: format!("recovery:{run_id}"),
+            recovery_state: run_recovery_state(&lanes),
+            recovery_event_ref: None,
+            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+            work_packet_id,
+            micro_task_id,
+            task_board_id,
+            owner_session: lane.owner_session.clone(),
+            idempotency_key,
+            created_at_utc: Utc::now().to_rfc3339(),
+            recovery_hint_ref: None,
+            diagnostic_payload: json!({
+                "lane_event_ledger_event_id": lane.event_ledger_event_id,
+                "lane_event_ledger_seq": lane.event_ledger_seq,
+            }),
+        }).await
+    }
+
+    /// Runs `work` in one transaction that holds the fences of the run, under the caller's own Workspace Create.
+    async fn in_recovery_checkpoint_transaction<T, F, Fut>(&self, run_id: String, work: F) -> ModelLaneResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ModelLaneResult<T>> + Send + 'static,
+    {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
         let scope = self.surreal_write_scope("record ModelLane recovery checkpoint")?;
         let original = crate::storage::surreal::current_record_user_scope()
@@ -9131,47 +9257,56 @@ impl ModelLaneStore {
             return Err(ModelLaneError::AuthorityDenied("checkpoint capture subject differs from its original workspace".into()));
         }
         let provider = self.provider().await?.clone();
-        let store = self.clone();
-        let run_id = input.run_id.clone();
         crate::storage::surreal::with_model_lane_subject(subject,
             provider.with_context_bundle_transaction(
                 crate::storage::surreal::ContextCoordinationPurpose::RecoveryCheckpointRecord,
                 run_id, Vec::new(), scope,
-                move || async move { store.record_recovery_checkpoint_in_transaction(input).await },
+                work,
             ),
         ).await
+    }
+
+    /// The stored checkpoint of this key, with the cloud denials that it names.
+    async fn stored_recovery_checkpoint(
+        &self,
+        idempotency_key: &str,
+        scope: &SurrealModelLaneScope,
+    ) -> ModelLaneResult<Option<(ModelLaneRecoveryCheckpointRecord, Option<RecoveryCheckpointCloudMembership>)>> {
+        let provider = self.provider().await?;
+        let mut existing = provider
+            .find_by_term(
+                SurrealRecordKind::RecoveryCheckpoint,
+                &format!("idempotency_key={idempotency_key}"),
+                scope,
+            )
+            .await?;
+        if existing.len() > 1 {
+            return Err(ModelLaneError::AmbiguousLookup(format!(
+                "recovery checkpoint idempotency_key {idempotency_key}"
+            )));
+        }
+        let Some(existing) = existing.pop() else { return Ok(None) };
+        provider
+            .validate_event_link(SurrealRecordKind::RecoveryCheckpoint, &existing, scope)
+            .await?;
+        let membership: RecoveryCheckpointCloudEnvelope = serde_json::from_str(&existing.record_json)?;
+        Ok(Some((surreal_recovery_checkpoint_record(existing)?, membership.cloud_consent_denial_membership)))
     }
 
     async fn record_recovery_checkpoint_in_transaction(&self, input: NewModelLaneRecoveryCheckpoint) -> ModelLaneResult<ModelLaneRecoveryCheckpointRecord> {
         validate_recovery_checkpoint(&input)?;
         let scope = self.surreal_write_scope("record ModelLane recovery checkpoint")?;
         let provider = self.provider().await?;
-        let existing = provider
-            .find_by_term(
-                SurrealRecordKind::RecoveryCheckpoint,
-                &format!("idempotency_key={}", input.idempotency_key),
-                &scope,
-            )
-            .await?;
-        if existing.len() > 1 {
-            return Err(ModelLaneError::AmbiguousLookup(format!(
-                "recovery checkpoint idempotency_key {}",
-                input.idempotency_key
-            )));
-        }
-        if let Some(existing) = existing.into_iter().next() {
-            provider
-                .validate_event_link(SurrealRecordKind::RecoveryCheckpoint, &existing, &scope)
-                .await?;
-            let membership: RecoveryCheckpointCloudEnvelope = serde_json::from_str(&existing.record_json)?;
-            let existing = surreal_recovery_checkpoint_record(existing)?;
+        if let Some((existing, membership)) =
+            self.stored_recovery_checkpoint(&input.idempotency_key, &scope).await?
+        {
             ensure_idempotent_input_matches(
                 "model_lane_recovery_checkpoint",
                 &input.idempotency_key,
                 &existing.inner,
                 &input,
             )?;
-            self.validate_checkpoint_cloud_membership(&existing, membership.cloud_consent_denial_membership.as_ref(), &scope).await?;
+            self.validate_checkpoint_cloud_membership(&existing, membership.as_ref(), &scope).await?;
             return Ok(existing);
         }
         let run_row = provider
@@ -18014,6 +18149,38 @@ fn require_refs_disjoint(
     Ok(())
 }
 
+/// How the engine names a text that `encoding::json::decode` cannot read (surrealdb-core 3.2.0, fnc/encoding.rs).
+const ENGINE_JSON_DECODE_FAILURE: &str = "encoding::json::decode(). Invalid JSON";
+
+/// What a checkpoint says about its run: the search for runs to recover reads only the latest checkpoint of a
+/// run, so the end of one lane must not hide another lane that still runs.
+fn run_recovery_state(lanes: &[ModelLaneRecord]) -> ModelLaneRecoveryState {
+    if lanes.iter().any(|lane| !lane_has_ended(lane) && lane.status != ModelLaneStatus::Reclaimable) {
+        ModelLaneRecoveryState::Restartable
+    } else if lanes.iter().any(|lane| lane.status == ModelLaneStatus::Reclaimable
+        || lane.recovery_state == ModelLaneRecoveryState::Reclaimable)
+    {
+        ModelLaneRecoveryState::Reclaimable
+    } else {
+        ModelLaneRecoveryState::Terminal
+    }
+}
+
+/// The payloads of the messages to a lane that has not ended, each once and in the order of the messages. A
+/// broadcast goes to every lane but its sender; the coordinator is no lane.
+fn open_payload_refs(lanes: &[ModelLaneRecord], messages: &[ModelLaneMessageRecord]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    messages.iter()
+        .filter(|message| lanes.iter().any(|lane| !lane_has_ended(lane) && match &message.to_lane {
+            ModelLaneTarget::Lane(target) => *target == lane.lane_id,
+            ModelLaneTarget::Broadcast => message.from_lane_id != lane.lane_id,
+            ModelLaneTarget::Coordinator => false,
+        }))
+        .filter(|message| seen.insert(message.payload_ref.as_str()))
+        .map(|message| message.payload_ref.clone())
+        .collect()
+}
+
 fn validate_recovery_checkpoint(input: &NewModelLaneRecoveryCheckpoint) -> ModelLaneResult<()> {
     require_token("checkpoint_id", &input.checkpoint_id)?;
     require_token("run_id", &input.run_id)?;
@@ -22634,6 +22801,48 @@ mod profile_admission_tests {
         assert_eq!(admissions.recover(&run_id).await, recovered, "a second recovery finds the same");
         assert_eq!(admissions.stored(&admission).await, transitions, "recovery leaves the admission alone");
         admissions.close().await;
+    }
+
+    /// Red when a profile run gets a checkpoint before its lane is attached or none after it, or when the state of a
+    /// run is taken from one lane alone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_profile_lane_is_captured_after_its_attachment_and_after_its_end() {
+        let admissions = Admissions::open("admission-capture").await;
+        let mut admission = admissions.consumed(far_expiry()).await;
+        let lane = admissions.save_lane(&admission).await;
+        let run_id = admission.run_id().to_owned();
+        let capture = || admissions.created(admissions.store.capture_lane_checkpoint(&run_id, &lane.lane_id));
+        capture().await.expect_err("a lane that is not attached has no checkpoint");
+        assert_eq!(admissions.checkpoint_ids(&run_id).await, Vec::<String>::new());
+        admissions
+            .step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+            .await
+            .expect("attach the lane");
+        let first = capture().await.expect("checkpoint the attached lane");
+        assert_eq!((&first.lane_status, &first.recovery_state), (&lane.status, &ModelLaneRecoveryState::Restartable));
+        assert_eq!(admissions.recover(&run_id).await.checkpoint, first);
+        let ended = admissions.cancel_lane(&lane).await;
+        let last = capture().await.expect("checkpoint the ended lane");
+        assert_eq!((&last.lane_status, &last.recovery_state), (&ended.status, &ModelLaneRecoveryState::Terminal));
+        assert_eq!(admissions.recover(&run_id).await.checkpoint, last);
+        assert_eq!(admissions.boot().await.expect("recover all runs"), Vec::new(), "nothing left to restart");
+        admissions.close().await;
+
+        let with = |status: ModelLaneStatus| {
+            let mut lane = lane.clone();
+            lane.inner.recovery_state = recovery_for_status(&status);
+            lane.inner.status = status;
+            lane
+        };
+        use ModelLaneStatus::{Cancelled, Completed, Failed, Planned, Ready, Reclaimable, Running, Waiting};
+        for live in [Planned, Ready, Running, Waiting] {
+            let lanes = [with(Completed), with(Reclaimable), with(live)];
+            assert_eq!(run_recovery_state(&lanes), ModelLaneRecoveryState::Restartable);
+        }
+        for left in [Failed, Reclaimable] {
+            assert_eq!(run_recovery_state(&[with(Completed), with(left)]), ModelLaneRecoveryState::Reclaimable);
+        }
+        assert_eq!(run_recovery_state(&[with(Completed), with(Cancelled)]), ModelLaneRecoveryState::Terminal);
     }
 
     /// Red when the end of the lane hides a checkpoint that was stored before, or refuses a later one.

@@ -4070,6 +4070,15 @@ struct RunEventBindings {
     subject_id: Option<String>,
 }
 
+/// Where one receipt of a run stands, without its content.
+#[derive(Debug, SurrealValue)]
+struct StoredRunReceiptPlace {
+    aggregate_type: String,
+    aggregate_id: String,
+    event_id: String,
+    event_sequence: i64,
+}
+
 #[derive(Debug, SurrealValue)]
 struct StoredEventSequence {
     event_seq: i64,
@@ -11157,6 +11166,45 @@ COMMIT TRANSACTION;
         })).await?;
         if rows.len() > 1 { return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "recovery stream head is ambiguous" }); }
         Ok(rows.pop().map(|row| row.event_seq))
+    }
+
+    /// The receipts of all messages of a run, as message id, event id and event number, for a checkpoint.
+    ///
+    /// Under the checkpoint purpose the ledger admits the receipt of a message also when the reader may not
+    /// read the message itself, so a hidden message is missing only from the rows. The stream is bound as for
+    /// [`Self::run_event_high_watermark`], because the permission compares it. Every run that has a lane has
+    /// receipts: an empty answer means that they were not admitted, never that there are none.
+    pub(crate) async fn checkpoint_message_receipts(
+        &self,
+        run_id: &str,
+        event_ledger_stream_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<BTreeSet<(String, String, i64)>, SurrealStorageError> {
+        validate_scope(scope)?;
+        validate_identity(run_id, run_id)?;
+        validate_identity(event_ledger_stream_id, event_ledger_stream_id)?;
+        if self.require_recovery_head_authority()? != ContextCoordinationPurpose::RecoveryCheckpointRecord {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        let bindings = run_event_bindings(run_id, Some(event_ledger_stream_id), 0, scope);
+        let receipts = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<StoredRunReceiptPlace, _>(
+                "SELECT aggregate_type, aggregate_id, event_id, event_sequence FROM kernel_event_ledger
+                 WHERE source_component = 'model_lane'
+                   AND kernel_task_run_id = $run_id AND session_run_id = $event_ledger_stream_id
+                   AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                   AND authenticated_session_id = $authenticated_session_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
+                bindings,
+            ).await
+        })).await?;
+        if receipts.is_empty() {
+            return Err(SurrealStorageError::TransactionAuthorityRequired);
+        }
+        Ok(receipts.into_iter()
+            .filter(|receipt| receipt.aggregate_type == ModelLaneRecordKind::Message.as_str())
+            .map(|receipt| (receipt.aggregate_id, receipt.event_id, receipt.event_sequence))
+            .collect())
     }
 
     pub(crate) async fn process_is_durably_closed(

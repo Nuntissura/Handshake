@@ -1930,15 +1930,7 @@ async fn check_unreadable_document(harness: Harness<&mut IsolatedSurrealTestStor
     both.sort();
     assert_eq!(shown().await, both);
 
-    let document_read = AuthorizationRequest {
-        session_token: harness.session_token.clone(),
-        channel_binding_hash: Some(harness.channel_hash.clone()),
-        capability_id: "fs.read".into(), resource_kind: ResourceKind::RichDocument,
-        external_resource_id: harness.document_id.clone(), action: ResourceAction::Read,
-    };
-    let grant = harness.storage.authorize_protected_resource(document_read.clone()).await.expect("the reader may read the document");
-    harness.storage.revoke_grant(&grant.grant_id).await.expect("revoke the right to read the document");
-    assert!(harness.storage.authorize_protected_resource(document_read).await.is_err(), "no other grant is left");
+    harness.revoke_document_read().await;
     assert_eq!(shown().await, vec![plain.message_id.clone()]);
 }
 
@@ -4242,6 +4234,24 @@ impl<I> Harness<I> {
             .unwrap_or_else(|error| panic!("{lane_id} is launched: {error}"))
     }
 
+    /// Takes the reader's right to the document of the postures away.
+    async fn revoke_document_read(&self) {
+        let document_read = AuthorizationRequest {
+            session_token: self.session_token.clone(),
+            channel_binding_hash: Some(self.channel_hash.clone()),
+            capability_id: "fs.read".into(), resource_kind: ResourceKind::RichDocument,
+            external_resource_id: self.document_id.clone(), action: ResourceAction::Read,
+        };
+        let grant = self.storage.authorize_protected_resource(document_read.clone()).await.expect("the reader may read the document");
+        self.storage.revoke_grant(&grant.grant_id).await.expect("revoke the right to read the document");
+        assert!(self.storage.authorize_protected_resource(document_read).await.is_err(), "no other grant is left");
+    }
+
+    async fn capture(&self, run_id: &str, lane_id: &str)
+        -> ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveryCheckpointRecord> {
+        self.create_record(self.store.capture_lane_checkpoint(run_id, lane_id)).await
+    }
+
     async fn end_lane(&self, lane_id: &str, status: ModelLaneStatus) -> ModelLaneRecord {
         self.create_record(self.store.record_lane_terminal_status(lane_id, status, "the worker stopped")).await
             .unwrap_or_else(|error| panic!("{lane_id} ends: {error}"))
@@ -4318,6 +4328,108 @@ async fn recovery_and_replay_return_ended_and_restarted_lanes_with_their_message
 
     let replay = harness.read(harness.store.replay_run(&posture.run_id)).await.expect("read the run");
     assert_eq!((in_lane_order(replay.lanes), replay.messages), (lanes, vec![message]));
+    harness.cleanup().await;
+}
+
+/// Red when a checkpoint names another end of the run than its own moment, lists a payload that no live lane still
+/// waits for, is stored twice for one version of a lane, or calls a run ended while one of its lanes still runs.
+#[tokio::test]
+async fn a_captured_checkpoint_says_where_the_run_stands_once_per_lane_version() {
+    let harness = Harness::create("captured").await;
+    let posture = harness.posture("captured").await;
+    let run_id = posture.run_id.as_str();
+    let (run, source) = harness.posture_run(&posture).await;
+    harness.launch(&run, &source, "lane-second", &ModelId::new_v7()).await;
+    let first_lane = posture.lane_id.as_str();
+    let mut messages = Vec::new();
+    for (label, from, to) in [
+        ("to-second", first_lane, ModelLaneTarget::Lane("lane-second".into())),
+        ("to-all", first_lane, ModelLaneTarget::Broadcast),
+        ("to-first", "lane-second", ModelLaneTarget::Lane(first_lane.into())),
+        ("to-coordinator", first_lane, ModelLaneTarget::Coordinator),
+    ] {
+        let (mut message, payload) = ordinary_payload_case(&posture, label);
+        message.from_lane_id = from.into();
+        message.to_lane = to;
+        harness.create_record(harness.store.record_context_bundle_artifact_binding(payload)).await.expect(label);
+        messages.push(harness.create_record(harness.store.record_message(message)).await.expect(label));
+    }
+    let payload = |index: usize| messages[index].payload_ref.clone();
+
+    let running = harness.capture(run_id, first_lane).await.expect("checkpoint of a running lane");
+    assert_eq!(running.lane_id.as_deref(), Some(first_lane));
+    assert_eq!((&running.lane_status, &running.recovery_state), (&source.status, &ModelLaneRecoveryState::Restartable));
+    assert_eq!(running.last_event_ledger_seq, messages[3].event_ledger_seq);
+    assert_eq!(running.last_message_id.as_ref(), Some(&messages[3].message_id));
+    assert_eq!(running.open_payload_refs, [payload(0), payload(1), payload(2)]);
+    assert_eq!(running.lease_id, None);
+    assert_eq!(harness.capture(run_id, first_lane).await.expect("repeat"), running);
+    assert_eq!(stored_counts(&harness.storage, "recovery_checkpoint").await, (1, 1));
+    let recovered = harness.recover(harness.store.recover_run_after_restart(run_id)).await.expect("recover the run");
+    assert_eq!((recovered.checkpoint, recovered.replay.messages), (running.clone(), messages.clone()));
+
+    // The last event of the run is now the checkpoint of the other lane.
+    let second = harness.capture(run_id, "lane-second").await.expect("checkpoint of the second lane");
+    assert_eq!(second.last_event_ledger_seq, running.event_ledger_seq);
+    let recovered = harness.recover(harness.store.recover_run_after_restart(run_id)).await.expect("recover the run again");
+    assert_eq!(recovered.checkpoint, second);
+
+    let ended = harness.end_lane("lane-second", ModelLaneStatus::Completed).await;
+    let one_left = harness.capture(run_id, "lane-second").await.expect("checkpoint of the first end");
+    assert_eq!(one_left.last_event_ledger_seq, ended.event_ledger_seq);
+    assert_eq!((&one_left.lane_status, &one_left.recovery_state),
+        (&ModelLaneStatus::Completed, &ModelLaneRecoveryState::Restartable), "the first lane still runs");
+    assert_eq!(one_left.open_payload_refs, [payload(2)]);
+    assert_eq!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.expect("search the runs").len(), 1);
+    harness.end_lane(first_lane, ModelLaneStatus::Completed).await;
+    let none_left = harness.capture(run_id, first_lane).await.expect("checkpoint of the last end");
+    assert_eq!(none_left.recovery_state, ModelLaneRecoveryState::Terminal);
+    assert_eq!(none_left.open_payload_refs, Vec::<String>::new());
+    assert_eq!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.expect("search the runs"), vec![]);
+    harness.cleanup().await;
+}
+
+/// Red when a checkpoint is stored although a message of the run is no JSON or may not be read, so that an older
+/// message would stand as the last one, or although the lane names no task board.
+#[tokio::test]
+async fn a_run_with_an_unreadable_message_gets_no_new_checkpoint_and_keeps_the_older_one() {
+    use handshake_core::storage::surreal::TestModelLaneField::RecordJson;
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let harness = Harness::create("captured-unreadable").await;
+    let posture = harness.posture("captured-unreadable").await;
+    let run_id = posture.run_id.as_str();
+    let (run, source) = harness.posture_run(&posture).await;
+    harness.create_record(harness.store.record_message(message_between(&posture, &posture.lane_id, None, "readable")))
+        .await.expect("message without a document");
+    let bound = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("bound message");
+    assert!(bound.crdt_authority_binding.is_some());
+    let older = harness.capture(run_id, &posture.lane_id).await.expect("checkpoint while every message is readable");
+    assert_eq!(older.last_message_id.as_ref(), Some(&bound.message_id));
+    harness.launch(&run, &source, "lane-second", &ModelId::new_v7()).await;
+    let assert_refused = async |case: &str| {
+        let refused = harness.capture(run_id, "lane-second").await.expect_err(case);
+        assert_eq!(stored_counts(&harness.storage, "recovery_checkpoint").await, (1, 1), "{case}");
+        assert_eq!(harness.capture(run_id, &posture.lane_id).await.expect("the older checkpoint"), older, "{case}");
+        refused
+    };
+
+    let record = harness.storage.test_swap_model_lane_field(RecordJson, "message", &bound.message_id, "no JSON")
+        .await.expect("damage the message as the store owner");
+    let refused = assert_refused("a message that is no JSON").await;
+    assert!(matches!(&refused, ModelLaneError::IntegrityViolation(reason) if reason.contains(run_id)), "{refused:?}");
+    harness.storage.test_swap_model_lane_field(RecordJson, "message", &bound.message_id, &record)
+        .await.expect("restore the message");
+
+    let lane = harness.storage.test_rewrite_model_lane_record("lane", "lane-second",
+        |lane| lane["task_board_id"] = serde_json::Value::Null).await.expect("take the task board off the lane");
+    let refused = assert_refused("a lane without a task board").await;
+    assert!(matches!(&refused, ModelLaneError::InvalidInput(reason) if reason.contains("task_board_id")), "{refused:?}");
+    harness.storage.test_rewrite_model_lane_record("lane", "lane-second", |changed| *changed = lane)
+        .await.expect("restore the lane");
+
+    harness.revoke_document_read().await;
+    let refused = assert_refused("a message that the caller may not read").await;
+    assert!(matches!(&refused, ModelLaneError::AuthorityDenied(reason) if reason.contains(run_id)), "{refused:?}");
     harness.cleanup().await;
 }
 

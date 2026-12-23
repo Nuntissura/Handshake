@@ -99,6 +99,16 @@ struct Harness {
 }
 
 impl Harness {
+    /// The checkpoints of a run in their order, read as the store owner: a signed-in read hides them.
+    async fn checkpoints(&self, run_id: &str) -> Vec<String> {
+        let receipts = self.store.test_scoped_authority_receipts(run_id, 64).await.expect("receipts as the store owner");
+        receipts
+            .into_iter()
+            .filter(|receipt| receipt.record_kind == "recovery_checkpoint")
+            .map(|receipt| receipt.aggregate_id)
+            .collect()
+    }
+
     /// Every test owns an exclusive embedded store: sharing one database across
     /// concurrent tests was measured to fail with key-value commit conflicts.
     async fn create(label: &str) -> Self {
@@ -1872,6 +1882,11 @@ async fn model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope() {
             vec!["run", "lane"],
             "adapter {adapter_kind:?} must append exactly one run and one lane event atomically"
         );
+        assert_eq!(
+            harness.checkpoints(&launch.run_id).await,
+            [format!("checkpoint-{}", lane.event_ledger_event_id)],
+            "adapter {adapter_kind:?}: the launch is followed by one checkpoint of its lane"
+        );
 
         // --- positive access: the exact launch owner sees its own lane ---
         read.run(exact_reader.replay_run(&launch.run_id))
@@ -2035,8 +2050,89 @@ async fn a_launch_names_its_cleanup_and_a_failed_subagent_start_is_stored_as_rec
     assert_eq!(lane.reason_ref.as_deref(), Some("reason://mt003/4/subagent-startup"));
     let replay = read.run(harness.store.replay_run(&run.run_id)).await.expect("replay the run of the subagent");
     assert_eq!(replay.lanes, vec![lane]);
+    assert_eq!(harness.checkpoints(&run.run_id).await, Vec::<String>::new(), "a failed start has no checkpoint");
 
     coordinator.drain_all().await.expect("end the local session");
+    drop(read);
+    drop(auth);
+    harness.cleanup().await;
+}
+
+/// Red when the end of a lane has no checkpoint, or when a checkpoint that never finishes stops a launch, an end or the
+/// shutdown, or turns up as an error of one of them.
+#[tokio::test]
+async fn an_ended_lane_is_checkpointed_and_a_stalled_checkpoint_changes_no_launch_end_or_shutdown() {
+    let (harness, auth) = authenticated_launch_harness("launch-checkpoints").await;
+    let read = auth.read_on(&harness.storage, &harness.exact).await;
+    let registry = DexterityLaunchAdapterRegistry::standard();
+    let kind = DexterityLaunchAdapterKind::LocalModelRuntime;
+    let (ledger, drain) = LedgerBatcher::manual_for_tests(
+        LedgerBatcherConfig { capacity: 256, ..LedgerBatcherConfig::default() },
+        Arc::new(NoopOverflowSink),
+    )
+    .expect("manual process ledger");
+    let _pumped_drain = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory {
+            ledger: ledger.clone(),
+            loads: Arc::new(AtomicUsize::new(0)),
+            unloads: Arc::new(AtomicUsize::new(0)),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        harness.store.clone(),
+    );
+    let start = async |idx: usize| {
+        let launch = registry
+            .normalize(launch_request(kind.clone(), idx, ModelLaneStatus::Ready))
+            .expect("normalize the local launch");
+        let spawn = spawn_request_for_adapter(kind.clone(), idx, spawn_contract_from_normalized(&launch));
+        let session = auth.create
+            .run_with_configured_registry(auth.capabilities.clone(), async { Ok(coordinator.spawn_session(spawn).await) })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect("start the local session");
+        (session, launch.run_id)
+    };
+    let cancel = async |session| {
+        auth.create
+            .run_with_configured_registry(auth.capabilities.clone(), async {
+                Ok(coordinator.cancel_session(session, "the test ends it").await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect("end the session");
+    };
+    let lane = async |run_id: &str| {
+        let replay = read.run(harness.store.replay_run(run_id)).await.expect("read the run");
+        replay.lanes.into_iter().next().expect("its lane")
+    };
+
+    let (session, run_id) = start(0).await;
+    let launched = lane(&run_id).await;
+    cancel(session).await;
+    let ended = lane(&run_id).await;
+    assert_eq!(ended.status, ModelLaneStatus::Cancelled);
+    assert_eq!(
+        harness.checkpoints(&run_id).await,
+        [&launched, &ended].map(|lane| format!("checkpoint-{}", lane.event_ledger_event_id))
+    );
+
+    coordinator.stall_checkpoints_for_test();
+    let (session, cancelled) = start(1).await;
+    cancel(session).await;
+    let (_, first) = start(2).await;
+    let (_, second) = start(3).await;
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async { Ok(coordinator.drain_all().await) })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("a checkpoint that is left out is no error of the shutdown");
+    for run_id in [&cancelled, &first, &second] {
+        assert_eq!(lane(run_id).await.status, ModelLaneStatus::Cancelled, "{run_id}");
+        assert_eq!(harness.checkpoints(run_id).await, Vec::<String>::new(), "{run_id}");
+    }
     drop(read);
     drop(auth);
     harness.cleanup().await;
