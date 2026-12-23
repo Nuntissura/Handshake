@@ -46451,5 +46451,69 @@
     "test": "schema_writer_field_guard_tests::database_writers_only_write_fields_the_composed_schema_defines",
     "cause": "Our test a_failed_engine_transaction_names_its_statement_without_the_value (storage/surreal.rs, commit 5414317b) contains CREATE person:one SET name twice.",
     "decision": "Patch 74 by af7b957f013b5deab: split the keyword in the two test strings as the guard's own probes do. The guard and its list stay unchanged. Reviewer af19d44964f4edc04."
+  },
+  "host_lead_20261223_precheck_full_result": {
+    "recorded_at_utc": "2026-12-23T03:01:16.294604+00:00",
+    "release": "host_lead_20261223_precheck_full_ad048915",
+    "head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+    "state": "COMPILE_FAILED",
+    "exit": 101,
+    "seconds": 1615.7,
+    "precheck_json_sha256": "3ac71692fde1f22f692cb3ced3632c56472461b9eed5e5f26faa1aa8cc0af385",
+    "cargo_err_log_sha256": "e2b8cf7df61782fff54575e1662ccd1151644231dad957004ce0674c882ed760",
+    "errors": "Two E0277 in tests/crash_recovery_e2e/runtime_chaos.rs (306, 1417), in crash_recovery_e2e and model_lane_recovery_surreal_tests. --keep-going was set and the log names no other program as failed; the library and its unit tests compiled.",
+    "clone": "unchanged before and after",
+    "slot": "d released 03:58:21",
+    "disk": "no growth on C under the WP folders",
+    "repair": "patch 70, committed as 899e1736d016e0bd98996ade22f9a374966fd7a3",
+    "not_proven": "nothing after ad048915; no B7, no test ran"
+  },
+  "host_lead_20261223_promotion_crdt_lease_read": {
+    "recorded_at_utc": "2026-12-23T03:01:16.294604+00:00",
+    "found_by": "af7b957f013b5deab while writing the test for mapping-part-2 row 21; source read by the host lead as well",
+    "basis": "source reading only",
+    "fault": "fn::wp012_model_lane_crdt_lease_access (model_lane_schema.surql 3373) does not pass final_promotion_read on to fn::wp012_model_lane_crdt_dependency_access, which has a branch for exactly this purpose. So a signed-in user cannot promote a message with a CRDT binding; the promotion ends with 'stored CRDT lease authority is unavailable' (model_lane.rs 5278), and StaleBase and StaleStateVector are never reached.",
+    "origin": "The purpose came into this schema with f96d076e, Integrate MT172 joined routing authority: MT-172's own work.",
+    "judgement": "Blocks MT-172 by rule 1 of the scope boundary, unless the repair test shows that the reading is wrong.",
+    "decision": "Patch 75 by af7b957f013b5deab: the lease read also passes final_promotion_read on, read only, through the existing dependency rule. No other purpose, no write. With a positive control over a stored binding, StaleBase, StaleStateVector, and a refused lease of a foreign document. Reviewers af19d44964f4edc04 and a6b0cac3c7533c6be.",
+    "pins": "The definition joins the list of expected changes. schema_revision171.rs already holds its previous text; the author confirms that no new entry is needed."
+  },
+  "host_lead_20261223_proof_table_decisions": {
+    "recorded_at_utc": "2026-12-23T03:01:16.294604+00:00",
+    "source": "a7712e22ec5e7484e, list for items 3 to 5, source reading at 899e1736",
+    "patch_76": "aae5c5a0251ecda21 after 59c, tests only: (1) a tampered current production catalogue is refused with HANDSHAKE_SURREAL_PRODUCTION_CATALOG_MISMATCH and HANDSHAKE_SURREAL_PRODUCTION_TABLE_SET_MISMATCH; (2) a first promotion decision with foreign or unknown role evidence is refused without new rows, then approved with the true selectors; (3) a mount for knowledge_ingestion_hardening_tests if a program is built anyway. Reviewer a7712e22ec5e7484e.",
+    "to_plan": "api::model_runtime_registry::tests::durable_authority_errors_do_not_cross_the_http_boundary in stage a",
+    "named_limits": [
+      "after a restart the other seven navigation surfaces are not asked again",
+      "after a restart the operator chat test compares only messages",
+      "mt085_mt094 passes no event instead of an event that does not exist; the record::exists rule of the schema stays unproven"
+    ],
+    "after_69": "expired and mismatched consent with a provider counter",
+    "open_condition": "promotion_gate_ref and promotion_receipt_ref are checked only for form and never resolved by production code; not lost by MT-172 (98efa4d0 did the same). Proposed owner MT-225. The harness test ac9_canonical_gate_resolver_rejects_unresolved_and_cross_run_event_ids must not be cited as its proof."
+  },
+  "host_lead_20261223_patches_71_to_61c_1": {
+    "recorded_at_utc": "2026-12-23T03:01:16.294604+00:00",
+    "order_on_899e1736": [
+      {
+        "patch": "71",
+        "sha256": "7bcf80813ac2dd0795966e61534f843e533abf4e0139176a33a9ee6a1ab1ba2b",
+        "tree": "bd88d5594025b8adf6ae665dc198cc3c4ea98d09",
+        "state": "GO by a7712e22ec5e7484e; commit released"
+      },
+      {
+        "patch": "72",
+        "sha256": "6ad3adcd1b0d5cca3203698770d19d786e28f2849c2b36073d1914eeefa9a4dc",
+        "tree": "e867dddad9e7057370ac5762d3ac52b66deb29c0",
+        "reviewer": "a7712e22ec5e7484e"
+      },
+      {
+        "patch": "61c-1",
+        "sha256": "a7897359fc87da682c6ccea168e545cc53516682e4c4037656cc800d6992a863",
+        "tree": "6e8da77f69faed5e8d50c3b7a31c3e80ff159f80",
+        "reviewer": "a6b0cac3c7533c6be"
+      }
+    ],
+    "verified_by": "host lead: hashes and trees",
+    "live_worktree_test": "Stays outdated beyond the import: it installs no process ledger schema and has no authenticated Create. It is ignored, in no step, and stays in the open whole-WP condition; no further change here."
   }
 }
