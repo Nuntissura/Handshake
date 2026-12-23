@@ -47225,5 +47225,26 @@
       "a7712e22ec5e7484e"
     ],
     "state": "in review; commit only after probe 8b has confirmed the strict form"
+  },
+  "host_lead_20261223_probe_8b_release": {
+    "recorded_at_utc": "2026-12-23T03:29:52.479694+00:00",
+    "refines": [
+      "host_lead_20261223_probe_8_received",
+      "host_lead_20261223_probe_8_second_reading"
+    ],
+    "decision": "RELEASED, one compile and one run, once the reader has found the difference to main-8.rs sound and slots c and d are free",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-8b.rs",
+    "sha256": "9b54c3f16e6949325b0c28542b76c6b07f721a433c44f41bca004d3a79d150be",
+    "author": "aae5c5a0251ecda21",
+    "reader": "a668e1b86ce6575e9",
+    "difference_read_by_host_lead": "one case added, two comments changed, nothing else",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-8b.rs 9b54c3f16e6949325b0c28542b76c6b07f721a433c44f41bca004d3a79d150be <scratchpad>/engine-probe/out-8, with full paths",
+    "expected_last_line": "## finished: SAME 152 DIFFERENT 0",
+    "rule": "No retry. A DIFFERENT line is a result and goes to the host lead and the author.",
+    "replaces": "main-8.rs, never released",
+    "limits": [
+      "stand-ins for lane_create_projection, attachment authority and identity, and the read check of the field always say yes; the probe shows nothing about them"
+    ]
   }
 }
