@@ -50825,5 +50825,21 @@
     "content": "new status Ended, proven end with unknown exit code; Orphaned means unknown",
     "corrected": "gVisor did not answer Orphaned after a restart, it failed with stale handle, so such rows stayed open",
     "limit": "a gVisor sandbox that still runs after a restart is ended only by the clean-up at restart, not by the reclaim; by the author this was so before. Not extended here."
+  },
+  "host_lead_20261223_decisions_126": {
+    "recorded_at_utc": "2026-12-23T05:34:37.564401+00:00",
+    "author": "abdb3223ddf00424f",
+    "source": "the author read moby v28.0.0 and podman v5.4.0, one version each",
+    "docker_dead": "proven end; decided in status() of sandbox/docker/adapter.rs. The parser and tests/docker_adapter_tests.rs, which is outside the paths of MT-172, stay unchanged.",
+    "stay_unknown": [
+      "Docker removing",
+      "Podman removing",
+      "Podman dead, a state that Podman does not have"
+    ]
+  },
+  "host_lead_20261223_gvisor_reclaim_limit_confirmed": {
+    "recorded_at_utc": "2026-12-23T05:34:37.564401+00:00",
+    "by": "ac958711ea80ac78b, by reading",
+    "fact": "98efa4d0 could not end a gVisor sandbox by the reclaim after a restart either, kill refused the handle as stale; named limit, no loss"
   }
 }
