@@ -641,6 +641,59 @@ fn protected_workspace_denial() -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
+/// Says whether a store error is a refusal, and names its cause without the text of the error.
+/// That text can hold record ids or stored values, so it goes neither to the caller nor to the log.
+fn workspace_store_cause(
+    error: &crate::storage::surreal::resource_authority::ResourceAuthorityError,
+) -> (bool, &'static str) {
+    use crate::storage::surreal::resource_authority::ResourceAuthorityError;
+    use crate::storage::surreal::SurrealStorageError;
+    match error {
+        ResourceAuthorityError::Denied { .. } => (true, "denied"),
+        ResourceAuthorityError::InvalidInput(_) => (true, "authority_input_refused"),
+        ResourceAuthorityError::Entropy(_) => (false, "entropy"),
+        ResourceAuthorityError::Storage(error) => match error {
+            SurrealStorageError::Database(error)
+            | SurrealStorageError::TransactionCommit(error)
+            | SurrealStorageError::TransactionCancel(error) => (
+                error.is_thrown() || error.is_not_allowed(),
+                error.kind_str(),
+            ),
+            SurrealStorageError::TransactionAuthorityRequired => (true, "authority_required"),
+            // The creation worker reports every failure this way, a refused grant included, so it
+            // has to stay a refusal. Its own log line names the phase and the class.
+            SurrealStorageError::TransactionSettlementPending { .. } => {
+                (true, "settlement_pending")
+            }
+            SurrealStorageError::Closed => (false, "storage_closed"),
+            SurrealStorageError::StatementTimeout { .. } => (false, "statement_timeout"),
+            SurrealStorageError::StatementBudgetExhausted { .. } => (false, "budget_exhausted"),
+            SurrealStorageError::InvalidWorkspaceRecord { .. } => {
+                (false, "invalid_workspace_record")
+            }
+            _ => (false, "storage_error"),
+        },
+    }
+}
+
+/// Answer for a caller whose login is proven: a refusal stays the constant denial, a fault of the
+/// store is a 500. The native app ends its login on a 403, so a fault must not look like one.
+fn workspace_store_error(
+    operation: &'static str,
+    error: &crate::storage::surreal::resource_authority::ResourceAuthorityError,
+) -> (StatusCode, Json<ErrorResponse>) {
+    let (refused, cause) = workspace_store_cause(error);
+    if refused {
+        tracing::warn!(target: "handshake_core", route = "/workspaces", operation, cause, "workspace request refused by the store");
+        return protected_workspace_denial();
+    }
+    tracing::error!(target: "handshake_core", route = "/workspaces", operation, cause, "workspace store failed");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse { error: "db_error" }),
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorkspaceCreationInput {
@@ -714,7 +767,7 @@ async fn create_workspace_bootstrap(
                 &state.capability_registry,
             )
             .await
-            .map_err(|_| protected_workspace_denial())?
+            .map_err(|error| workspace_store_error("create_with_diagnostics", &error))?
     } else {
         let scope = crate::storage::surreal::resource_authority::RecordUserScope {
             workspace_id: Some(uuid::Uuid::now_v7().to_string()),
@@ -744,9 +797,7 @@ async fn create_workspace_bootstrap(
                 );
                 #[cfg(test)]
                 eprintln!("workspace-create atomic-createfailed: {error}");
-                #[cfg(not(test))]
-                let _ = error;
-                protected_workspace_denial()
+                workspace_store_error("create", &error)
             })?
     };
     tracing::info!(
@@ -790,7 +841,7 @@ async fn list_workspaces_bootstrap(
         .surreal
         .list_account_workspaces(token, &channel.binding_hash)
         .await
-        .map_err(|_| protected_workspace_denial())?;
+        .map_err(|error| workspace_store_error("list", &error))?;
     Ok(Json(
         rows.into_iter()
             .map(|row| WorkspaceResponse {
@@ -2535,6 +2586,114 @@ pub(crate) mod tests {
             root_after.take::<Option<serde_json::Value>>(0)?,
             Some(json!({"revoked": 1, "active_equivalent": 0})),
             "revoked root grant is never recreated or revived by workspace creation"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn workspace_store_error_separates_a_fault_from_a_refusal() {
+        use crate::storage::surreal::resource_authority::ResourceAuthorityError as Authority;
+        use crate::storage::surreal::SurrealStorageError as Storage;
+        use surrealdb::types::{AuthError, NotAllowedError};
+        const SECRET: &str = "workspaces:protected-id";
+        let text = || SECRET.to_owned();
+        let refused = (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE");
+        let fault = (StatusCode::INTERNAL_SERVER_ERROR, "db_error");
+        for (error, expected) in [
+            (
+                Authority::Denied {
+                    decision_id: text(),
+                },
+                refused,
+            ),
+            (Authority::InvalidInput("authentication denied"), refused),
+            (
+                Storage::Database(surrealdb::Error::thrown(text())).into(),
+                refused,
+            ),
+            (
+                Storage::Database(surrealdb::Error::not_allowed(
+                    text(),
+                    NotAllowedError::Auth(AuthError::InvalidAuth),
+                ))
+                .into(),
+                refused,
+            ),
+            (Storage::TransactionAuthorityRequired.into(), refused),
+            (
+                Storage::TransactionSettlementPending {
+                    operation_id: Uuid::nil(),
+                }
+                .into(),
+                refused,
+            ),
+            (
+                Storage::Database(surrealdb::Error::internal(text())).into(),
+                fault,
+            ),
+            (Storage::Closed.into(), fault),
+            (Storage::StatementTimeout { waited_ms: 1 }.into(), fault),
+            (Authority::Entropy(text()), fault),
+        ] {
+            let (_, cause) = workspace_store_cause(&error);
+            assert!(
+                !cause.contains(SECRET),
+                "the logged cause holds the text of the error"
+            );
+            let (status, Json(body)) = workspace_store_error("list", &error);
+            assert_eq!((status, body.error), expected, "{error:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_list_reports_a_store_fault_as_500_and_a_missing_login_as_403(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "workspace-list-fault").await?;
+        let workspace = create_owned_test_workspace(&state, &headers).await?;
+        let listed = list_workspaces(State(state.clone()), headers.clone())
+            .await
+            .map_err(|_| "the healthy listing failed")?
+            .0;
+        assert!(listed.iter().any(|row| row.id == workspace.id));
+
+        // A stored row that no longer decodes is a fault of the store, not a refusal.
+        state
+            .surreal
+            .test_admin_query(
+                "DEFINE FIELD OVERWRITE name ON TABLE workspaces TYPE string | int;".to_owned(),
+            )
+            .await?
+            .check()?;
+        state
+            .surreal
+            .test_admin_query_bound(
+                "UPDATE type::record('workspaces', $id) SET name = 7;".to_owned(),
+                json!({"id": workspace.id}),
+            )
+            .await?
+            .check()?;
+        let (status, Json(body)) = list_workspaces(State(state.clone()), headers.clone())
+            .await
+            .err()
+            .ok_or("a row that cannot be decoded was listed")?;
+        assert_eq!(
+            (status, body.error),
+            (StatusCode::INTERNAL_SERVER_ERROR, "db_error")
+        );
+
+        // The same store without a proven login shows nothing of the fault.
+        let mut forged = headers;
+        forged.insert("x-hsk-session-token", "0".repeat(64).parse()?);
+        let (status, Json(body)) = list_workspaces(State(state.clone()), forged)
+            .await
+            .err()
+            .ok_or("a forged login was accepted")?;
+        assert_eq!(
+            (status, body.error),
+            (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE")
         );
         Ok(())
     }

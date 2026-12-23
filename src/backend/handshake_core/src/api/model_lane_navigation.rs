@@ -212,8 +212,12 @@ fn model_lane_api_error(err: ModelLaneError) -> ApiError {
         ModelLaneError::ScopeDenied(_) => {
             (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"})))
         }
-        ModelLaneError::AuthorityDenied(_) =>
-            (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"}))),
+        // The caller sees only absence. The detail can name records, so the log says no more than
+        // that the store refused a request which had passed the navigation grant.
+        ModelLaneError::AuthorityDenied(_) => {
+            tracing::error!(target: "handshake_core::model_lane_navigation", "model_lane_navigation_integrity_failure: the store denied authority after the navigation grant");
+            (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"})))
+        }
         ModelLaneError::Surreal(crate::storage::surreal::SurrealStorageError::ResourceAuthorityUnavailable) =>
             (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "navigation_authority_unavailable"}))),
         ModelLaneError::Surreal(crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired) =>
@@ -476,6 +480,44 @@ mod navigation_grant_query_tests {
             assert_eq!((row.grant_version, row.policy_version), (1, 1));
             assert_eq!(row.capability_profile_id, "Operator");
         }
+    }
+
+    #[test]
+    fn an_authority_denial_is_logged_without_its_detail_and_answered_as_absent() {
+        use super::{model_lane_api_error, ModelLaneError};
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log lock").extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        const SECRET: &str = "CX-MM-007 ConsentReceipt protected-id";
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let (status, axum::Json(body)) = tracing::subscriber::with_default(subscriber, || {
+            model_lane_api_error(ModelLaneError::AuthorityDenied(SECRET.to_owned()))
+        });
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(body, serde_json::json!({"error": "not_found"}));
+        let log = String::from_utf8(log.0.lock().expect("log lock").clone()).expect("log is text");
+        assert!(
+            log.contains("ERROR") && log.contains("model_lane_navigation_integrity_failure"),
+            "{log}"
+        );
+        assert!(!log.contains("protected-id"), "{log}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
