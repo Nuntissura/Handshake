@@ -64362,5 +64362,32 @@
     "not_a_new_gate": "it takes the place of nothing; the compile command on the final head stays as it is",
     "opens_no_store": "so the pins are not needed for it",
     "prepared_by": "a672583dc5aa3fd19 (list of patches), run by a668e1b86ce6575e9 after its own release"
+  },
+  "host_lead_20261223_101_e2_and_A3": {
+    "recorded_at_utc": "2026-12-23T13:50:50.233749+00:00",
+    "101_e2": {
+      "sha256": "94ef92c8b9097110ad34e1a9007acda7c16c8770cf70d569dc0f42c613307256",
+      "by": "abdb3223ddf00424f",
+      "content": "the ledger rule for an adoption answers false first for every other kind of row; meets the condition of af19d44964f4edc04, who reads the difference",
+      "counts": "468 changed declarations in production, 198 in the base; 181 functions"
+    },
+    "A3": {
+      "sha256": "fecafa93e5946fdc7d2fba50ebb03e0ef07e028aa0127ed374b15f646d303362",
+      "by": "a3a61f433a76b1283",
+      "content": "the sign-in starts the clean-up: first search after 35 seconds, then every 30 while something waits, at most 10 minutes; ends at once when nothing is open; the old clean-up after boot, which nobody called, is removed",
+      "changes_manual_text": "seed.rs, which patch 81 changes too",
+      "reviews": "a6addd25ecae27ab8 (code), af19d44964f4edc04 (rights), open"
+    },
+    "order_of_the_chain": "c8eb3898, 101-e2, 265, 260b, n12, A3",
+    "tree_on_the_whole_chain": "421b6c8480ae2a28ac1840bfd0b7530e9dbe2902; restore EQUAL, 0 wrong",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_probe_25_second_file": {
+    "recorded_at_utc": "2026-12-23T13:50:50.233749+00:00",
+    "file": "r52/engine-probe/proposed-25-combined-schema/final-2/main-25.rs d8556ed154e3f54563041e7add74a11a48bb050fab9e1c1846d0031344f9e863",
+    "made_from": "421b6c8480ae2a28ac1840bfd0b7530e9dbe2902 with gen25.py 250a1741",
+    "takes_the_place_of": "9e36021a, never to be run",
+    "waits_for": "GO of a6addd25ecae27ab8 for exactly this file",
+    "state": "NOT released"
   }
 }
