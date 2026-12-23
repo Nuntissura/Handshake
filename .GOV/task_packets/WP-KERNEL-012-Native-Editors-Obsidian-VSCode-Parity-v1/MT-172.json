@@ -43456,5 +43456,24 @@
       "the 29 candidates count only after their assertions were compared",
       "the planned column is confirmed by someone other than its author"
     ]
+  },
+  "host_lead_20261223_patches_40_37c_received": {
+    "recorded_at_utc": "2026-12-23T00:47:52.476619+00:00",
+    "refines": "host_lead_20261223_sign_in_tests_cause_and_waiver",
+    "author": "a672583dc5aa3fd19",
+    "base_tree": "9b107fcf80848a855a4d23e091d06a6218a6f41e",
+    "40": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/40-sign-in-test-object-binding.patch",
+      "sha256": "b31f240023920af2cdb03eda57694fc9888022bb2350c28b61a40e5646cbbb66",
+      "tree": "a345c16b4dffd3aa1ce67a444e6faab9998b5114",
+      "within_waiver": "only the binding of one test query"
+    },
+    "37c": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/37c-manual-embedded-tool-entry.patch",
+      "sha256": "ee2e5ed2c04d838f76d245ec339332d3a34a02e5b789b95f3726c2afd3957b09",
+      "tree": "1e8836cabc2ace02f542bade10d9479583168231"
+    },
+    "dead_test_file": "substrate_smoke.rs: the author found no mod declaration, so its test never runs; it has the same binding fault and an old function name. Not touched, owner UNASSIGNED, final list.",
+    "state": "In review, not committed, not compiled, not run."
   }
 }
