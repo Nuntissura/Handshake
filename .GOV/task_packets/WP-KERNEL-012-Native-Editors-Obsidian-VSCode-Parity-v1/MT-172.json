@@ -54021,5 +54021,39 @@
       "140i-2-v4"
     ],
     "ordered": "158-v2"
+  },
+  "host_lead_20261223_path_cover": {
+    "recorded_at_utc": "2026-12-23T07:19:18.560796+00:00",
+    "by": "a6b0cac3c7533c6be, by script and reading",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/path-cover.tsv",
+    "sha256": "ef97641921c16adf13e25e68d689389fd968f17553f436151c0376190cc26f7c",
+    "compared": "ec118fb3 to tree 516f73e4a80e8def988af9e007f574cdf12c4629",
+    "files": {
+      "all": 160,
+      "both lists": 122,
+      "both lists and additional": 6,
+      "only additional": 5,
+      "only execution list by Operator decision": 3,
+      "only an exception of the host lead": 24
+    },
+    "without_cover": 0,
+    "exceptions_stated_more_exactly": {
+      "storage/surreal/workspace_settings.rs": "140h changes every save: retry after a commit conflict, a new record id of the receipt, updated_at",
+      "storage/surreal/knowledge.rs": "140b adds document_index_write, index_own_document and index_own_documents_batch",
+      "storage/surreal/loom_search.rs": "154 makes idempotency_key of KernelReceiptWrite pub(crate)"
+    },
+    "schema_revision171": "fn::wp012_model_registry_prior_selection (140c-v2) is added to the recorded entries of revision 166 and 171",
+    "basis_named_openly": "the 24 exceptions rest on the delegation of 2026-12-21, which was written when the Operator was away for a couple of hours; that it still holds is the host lead's interpretation. The Operator sees all 24 files by name and decides; without a yes they are not covered.",
+    "api_loom_and_workflows": "their entry in the execution list is bound to the Ollama removal, the present changes are exceptions"
+  },
+  "host_lead_20261223_review_151_v3_first": {
+    "recorded_at_utc": "2026-12-23T07:19:18.560796+00:00",
+    "a6b0cac3c7533c6be": "GO by reading; 144-v3 fits",
+    "open": "af19d44964f4edc04",
+    "limits": [
+      "a record_json that is no JSON probably gives the general storage error instead of NotFound",
+      "a damaged newest run that names an unreadable document is skipped by latest without a warning"
+    ],
+    "to_run": "the latest cases with {} and with the earlier record"
   }
 }
