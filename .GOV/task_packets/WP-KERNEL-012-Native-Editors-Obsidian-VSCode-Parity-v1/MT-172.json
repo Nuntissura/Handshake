@@ -45973,5 +45973,28 @@
     },
     "open": "No test for the race between cancelling a GenieX creation and handing it over; ordered as 62d.",
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_patch_61a_reviewed": {
+    "recorded_at_utc": "2026-12-23T02:37:18.622147+00:00",
+    "refines": "host_lead_20261223_patch_61a_received",
+    "reviewer": "a6b0cac3c7533c6be instead of a7712e22ec5e7484e",
+    "verdict": "GO for all seven tests and the test-only read",
+    "basis": "source reading only",
+    "limits": [
+      "seven of the ten damaged rows are protected at least twice: removing one line alone leaves the test green",
+      "the foreign decision case turns red only when both the database line and the Rust check go",
+      "the outbox status row does not prove the Rust status comparison",
+      "the 30 s stage lease can give a false red on a very slow machine, never a false green"
+    ],
+    "optional": "compare the full refusal text in both decision cases; may go into 61b",
+    "stop_reason": "duplicate_instance_rollback after a cancelled load is confirmed; open point, owner UNASSIGNED."
+  },
+  "host_lead_20261223_commit_release_61a": {
+    "recorded_at_utc": "2026-12-23T02:37:18.622147+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "bab9b9536c1e1721c843c3143b07a4393b355661",
+    "patch": "61a 76d08b06d37129a9885bb7bcde432206cb9cf051abef3b85c44bfb4e87d15ee0",
+    "expected_tree": "e0f9e927c97f28c5423908e13ad59663410b9a63",
+    "next": "62a, 62b, 63 and 62c follow on it after their reviews; final tree of those four on 61a: 5c5abdc14a7926328e8cc42ef995803a13fa66ed."
   }
 }
