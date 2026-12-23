@@ -66000,5 +66000,20 @@
       "a damaged request row of the own login makes the whole list fail with an error",
       "time of the list and choice of the index not measured"
     ]
+  },
+  "host_lead_20261223_app_check_3_release": {
+    "recorded_at_utc": "2026-12-23T15:02:13.578176+00:00",
+    "release": "one run of app check 3 by a668e1b86ce6575e9 on r52/app-clone, after probe 25 has ended, whatever its result; a type check, no test runs",
+    "head": "d81cc9cb052c636effbe8a29a13c3c58f18cce01",
+    "tree": "4bef4802010a187d31a38cac8b894d330575bfc8",
+    "command": "cargo check --locked --manifest-path app/src-tauri/Cargo.toml --lib --bins --tests -j 1 --keep-going",
+    "scripts": {
+      "app-check.py": "8f2a8ff7f6f17642cb7bbbdbe98c1db0551c2ad4977e8e439d7082d3f63bd3ee",
+      "start.sh": "6bf1f15c059e4e4c4eda549194a6a1f62d1f0b6896f85fd13c551c35dea713d4"
+    },
+    "condition_met": "core check 7 compiled without an error",
+    "checked_by_the_host_lead": "script hashes and input 9be36ff5",
+    "not_at_the_same_time": "no probe and no test while it runs",
+    "user": "told before the start"
   }
 }
