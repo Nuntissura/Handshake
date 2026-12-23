@@ -64389,5 +64389,72 @@
     "takes_the_place_of": "9e36021a, never to be run",
     "waits_for": "GO of a6addd25ecae27ab8 for exactly this file",
     "state": "NOT released"
+  },
+  "host_lead_20261223_probe_22_judged": {
+    "recorded_at_utc": "2026-12-23T13:52:00.330937+00:00",
+    "by": "ac958711ea80ac78b, by reading the engine source and the log",
+    "write_conflict": "very probably the engine's own clean-up of the vector index, which runs every 5 seconds; the log does not name the key. The product repeats exactly this error up to 8 times within one statement limit and nothing is done twice; the probe tried once. No repair, no second run",
+    "for_the_round": "a line HSK_WORKSPACE_DELETE_TRANSACTION_FAILED is one lost attempt, not a failure; mt172_owner_deletes_a_searched_workspace has to show that no stored hit is left, probe 22 did not show it for form D",
+    "form_D_first_and_again_seconds": {
+      "1": [
+        0.66,
+        0.08
+      ],
+      "10": [
+        1.22,
+        0.14
+      ],
+      "20": [
+        2.09,
+        0.19
+      ],
+      "50": [
+        4.78,
+        0.56
+      ]
+    },
+    "form_A_first_and_again_seconds": {
+      "1": [
+        1.26,
+        0.13
+      ],
+      "10": [
+        17.7,
+        1.9
+      ],
+      "20": [
+        59.3,
+        7.0
+      ]
+    },
+    "measured_with": "an unoptimised engine in memory, only the storing of a search",
+    "estimate_for_200_hits": "about 18 s and 2.4 s, not measured",
+    "decision_of_the_host_lead": "form D (243c-c1) stays as the repair of the slow search: the time grows in a straight line and no longer with the square. No further probe and no further patch; the time of a search with many hits is measured once with the optimised trial copy of the app and named to the final validator as it is"
+  },
+  "host_lead_20261223_reviews_259b_265_native_run": {
+    "recorded_at_utc": "2026-12-23T13:52:00.330937+00:00",
+    "259b": "accepted by ac958711ea80ac78b and af19d44964f4edc04; 258-v2-c1 and 259-v3 accepted again, only together with it",
+    "265": "accepted by ac958711ea80ac78b (code) and af19d44964f4edc04 (rights)",
+    "native_run": "no open finding of ad1ca30f2ac10807d, by reading: run.py 02d7179186056fdaeb9ebea7bf676d88cbb4e846f62bc5802aee0f27bd89ee3e, run.sh e5ad64c4582b21755b900da6bbd25b09818fa6a96d9406dfd121065d1e021430, helpers.py 91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616; input.json is a draft; NOT released",
+    "nonce": "a7712e22ec5e7484e confirms at the final plan edit that the producer gets it"
+  },
+  "host_lead_20261223_schema_findings_before_the_pins": {
+    "recorded_at_utc": "2026-12-23T13:52:00.330937+00:00",
+    "by": "a6addd25ecae27ab8: 101-b-v2, 101-e-schema and 101-e2 are right except",
+    "repair_in_101_e3": "string::len($row.model_artifact_sha256) in fn::wp012_model_registry_process_read fails for a watcher row instead of leaving it out; abdb3223ddf00424f",
+    "not_repaired": "the list for stores of revision 165 lacks eight functions: the named limit on 165 stands, no such store can come from a committed version",
+    "to_judge": "model_lane_schema.surql defines record_json, search_terms and idempotency_key of model_lane_authority twice (already so in 7671c340); would schema_delta_upgrade_statements_re_emit_every_mt154_delta be red; a3a61f433a76b1283 judges and repairs if so",
+    "pins": "wait for both"
+  },
+  "host_lead_20261223_more_patches_on_the_chain": {
+    "recorded_at_utc": "2026-12-23T13:52:00.330937+00:00",
+    "234j_c2": "f4c553fe9886e0a67e0c9862fcbbaf591eda2aa8a06c28e74658f70d3cd854af on 421b6c84 gives 172ae5b03bfb3f1a4b52b9d5aea70044b98c4b3d; takes the place of 234j and 234j-c1; changes schema text; counts 471 and 198",
+    "234k2": "1f400fad46bdcdb521825902fcf79203c0367e20ba6bde8137e88cb609745b58 behind it gives a0e8a0e704e7a3498ec07ac50ead4cdc8a3a9c3f",
+    "B1b": "e2f8a97b2c4e199ee1bbdaa849a3d1079222edf38fb0ac14e3ca0c29e9ac719a by aae5c5a0251ecda21, the crash report line of the list of cut-off runs; does not apply behind A3 (model_lane.rs 23981), its author combines it",
+    "reviews_open": [
+      "234j and 234k2",
+      "B1b"
+    ],
+    "probe_25": "file made again when 101-e3 and the answer on the double fields are in"
   }
 }
