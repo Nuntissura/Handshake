@@ -51004,5 +51004,24 @@
   "host_lead_20261223_harness_does_not_know_ended": {
     "recorded_at_utc": "2026-12-23T05:38:46.342412+00:00",
     "limit": "test_harness/cross_adapter.rs and test_harness/escape_attempts.rs wait only for Exited or Killed; with the answer Ended they wait for their limit and report Skipped. Both files are outside the paths of MT-172. abdb3223ddf00424f checks whether a planned test loses a real result by it."
+  },
+  "host_lead_20261223_reviews_twenty_first_round": {
+    "recorded_at_utc": "2026-12-23T05:39:02.095957+00:00",
+    "reviewer": "af19d44964f4edc04",
+    "basis": "source reading, nothing compiled or run",
+    "patch_124": "GO, complete with a6b0cac3c7533c6be",
+    "patch_124b": "GO, complete, only in the same head as 124, 124c and 126",
+    "limits": [
+      "the child processes of runsc do not carry the id; the installed version was not checked, the WSL run is needed",
+      "after a change of the configured WSL distro or user a sandbox in the old one looks ended, because the row stores neither"
+    ]
+  },
+  "host_lead_20261223_kill_without_an_end": {
+    "recorded_at_utc": "2026-12-23T05:39:02.095957+00:00",
+    "found_by": "af19d44964f4edc04, after a668e1b86ce6575e9 for gVisor",
+    "severity": "high",
+    "what": "kill of a Cloud Hypervisor handle with one VM for each exec only marks the handle, the VM runs on until the guest ends or the time limit passes, and the reclaim then writes the STOP. By the reviewer this is the product path of local llama.cpp sessions that ask for Tier 3.",
+    "decision": "BLOCKS under F5 and slice S5, although 98efa4d0 did the same. It goes into patch_124c with gVisor, author ac958711ea80ac78b. The author also follows whether an ordinary end of a session waits for the running generation before the STOP.",
+    "windows_jail": "suspected: kill answers after job.terminate without waiting for the end; ad1ca30f2ac10807d checks it with 112b"
   }
 }
