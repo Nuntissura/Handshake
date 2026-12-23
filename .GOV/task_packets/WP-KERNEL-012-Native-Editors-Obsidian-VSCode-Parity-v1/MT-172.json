@@ -50810,5 +50810,20 @@
   "host_lead_20261223_limit_of_113_withdrawn": {
     "recorded_at_utc": "2026-12-23T05:32:13.993836+00:00",
     "corrected": "host_lead_20261223_decisions_113_121_124 accepted as a limit that a call stays not cancelled when the revocation could never write its receipt. That is withdrawn; 113-v2 repairs it."
+  },
+  "host_lead_20261223_patch_124b_received": {
+    "recorded_at_utc": "2026-12-23T05:32:41.805799+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/124b-proven-end-of-detached-sandboxes.patch",
+    "sha256": "a1a4b14f6757512e93d1c6bc5946ce800a91331392b578c83f51185d9915040e",
+    "author": "ac958711ea80ac78b",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "tree_of_the_whole_stack": "28d0afa7d78b1c2865c123c92389334fec8ef792",
+    "order": "after 124, before 120; same head as 126",
+    "content": "new status Ended, proven end with unknown exit code; Orphaned means unknown",
+    "corrected": "gVisor did not answer Orphaned after a restart, it failed with stale handle, so such rows stayed open",
+    "limit": "a gVisor sandbox that still runs after a restart is ended only by the clean-up at restart, not by the reclaim; by the author this was so before. Not extended here."
   }
 }
