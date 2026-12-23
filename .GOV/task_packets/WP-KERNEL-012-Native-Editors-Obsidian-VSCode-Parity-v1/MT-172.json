@@ -49423,5 +49423,21 @@
     "diagnosis": "A fault of the probe, not of patch 86. Its setup deletes and inserts the same row inside one transaction. The engine in memory (surrealmx 0.22.0, tx.rs 1352) counts any entry in the write set as an existing key, also a deletion. That the store of the product does not refuse this is by reading only (kvs/rocksdb/mod.rs 2168).",
     "decision": "One confirming run is allowed as probe 11b with a changed source: delete and insert as two separate statements. New hash, a second reading of the difference and a new release first. Expected values stay as they are.",
     "patch_86": "stays uncommitted until a full result is there"
+  },
+  "host_lead_20261223_patch_90_v2_complete": {
+    "recorded_at_utc": "2026-12-23T04:48:18.351376+00:00",
+    "refines": "host_lead_20261223_patch_90_v2_first_go",
+    "af19d44964f4edc04": "GO by reading, all eleven points in",
+    "complete": "both reviewers GO; commit after 86, 86b-v2, 95, 88-v6 and 61c part 2",
+    "for_90b": [
+      "live_vm_roots gives an error on a poisoned lock again; without it the clean-up after a restart could end a live machine of its own after a panic",
+      "cleanup_after_restart goes on with the other roots after one that it cannot reclaim, and reports the error at the end",
+      "the creation time of the own process is read once"
+    ],
+    "limits": [
+      "a staging folder without a marker stays on disk for good; it is almost empty and no machine runs in it",
+      "two clean-ups of the same dead root at once can give one of them an error; a repeat succeeds",
+      "signals and deletion are proven only by a run in a real WSL"
+    ]
   }
 }
