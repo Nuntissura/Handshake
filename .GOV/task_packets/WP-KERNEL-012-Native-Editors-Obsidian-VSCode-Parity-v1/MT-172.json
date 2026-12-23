@@ -44209,5 +44209,29 @@
       "behaviour": "a7712e22ec5e7484e"
     },
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_patches_48_46b_received": {
+    "recorded_at_utc": "2026-12-23T01:23:45.635189+00:00",
+    "refines": "host_lead_20261223_failed_byok_launch_checked",
+    "author": "a672583dc5aa3fd19",
+    "48": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/48-byok-failed-launch-planned-identity.patch",
+      "sha256": "2443180fc6a26eaf6139fc0a2ceb3e6dc1ee3ce92ef88c52ca02e05218e16e3c",
+      "tree_after_47": "5ef3412ef49418d0bdc9e72a9defbc5cca73a251",
+      "size": "Rust only, no schema change, no softer consent check"
+    },
+    "46b": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/46b-closeout-assertion-followup.patch",
+      "sha256": "bc14c44ba1de6da5cc3fc519b91f697d2368206ccac4091e0f202abe502c8729",
+      "tree_after_48": "f52efa7d62e8b4a9bd0e79b7c2e87fd5a0d97daa"
+    },
+    "combined": "47, 43, 43b, 48, 46b and 49 apply one after another; tree dfc8917227fd9c730c2b0d6e51474ab11dda8a17",
+    "verified": "hashes, trees and the product part of 48 read by the host; not compiled, not run",
+    "limit": "The approval receipt stays approved until it expires or is revoked; the stored failed lane blocks a second launch. The test calls routing_launch_generation with the stored lane, not a full routing dispatch.",
+    "reviewers": {
+      "48": "af19d44964f4edc04 for authority, a6b0cac3c7533c6be for behaviour",
+      "46b": "a7712e22ec5e7484e"
+    },
+    "state": "In review; not committed."
   }
 }
