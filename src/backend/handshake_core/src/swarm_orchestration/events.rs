@@ -807,13 +807,10 @@ impl DurableSwarmFrBridge {
                     "terminal swarm Flight Recorder spool capacity exhausted; producer fenced: {error}"
                 ));
             }
-            let acknowledgement = if tokio::runtime::Handle::try_current().is_ok_and(|handle| {
-                handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
-            }) {
-                tokio::task::block_in_place(|| ack_rx.recv_timeout(Duration::from_secs(5)))
-            } else {
+            // The shutdown of the backend emits here from inside the LocalSet of `main`.
+            let acknowledgement = crate::storage::block_briefly(|| {
                 ack_rx.recv_timeout(Duration::from_secs(5))
-            };
+            });
             match acknowledgement {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(error)) => {

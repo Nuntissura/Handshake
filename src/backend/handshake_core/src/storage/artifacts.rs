@@ -26,9 +26,6 @@ const ARTIFACT_STORE_LOCK: &str = "artifact-store.lock";
 const ARTIFACT_STORE_WAIT: Duration = Duration::from_secs(5);
 #[cfg(windows)]
 const ARTIFACT_STORE_POLL: Duration = Duration::from_millis(10);
-/// The documented default of tokio. No product runtime sets another name.
-#[cfg(windows)]
-const RUNTIME_THREAD_NAME: &str = "tokio-rt-worker";
 
 #[derive(Debug, Error)]
 pub enum ArtifactError {
@@ -416,22 +413,8 @@ mod native_artifact_custody {
         if Instant::now() >= deadline { return false; }
         // A cancelled upload may have left handles behind.
         let _ = recover_retained_legacy_physical_inventories();
-        pause();
+        crate::storage::block_briefly(|| std::thread::sleep(ARTIFACT_STORE_POLL));
         true
-    }
-
-    /// Sleeps for one step. Many callers write from async code. There a worker thread of the
-    /// runtime first passes its other tasks to another thread, so that only the waiting task waits.
-    fn pause() {
-        let sleep = || std::thread::sleep(ARTIFACT_STORE_POLL);
-        // `block_in_place` panics inside a LocalSet, as `main` uses one. That runs on a thread that
-        // the runtime did not start, so the thread name tells them apart. Such a thread just sleeps.
-        // Threads of the blocking pool carry the same name: a LocalSet driven by `block_on` on one of
-        // them would still panic here. Nothing in this crate does that today.
-        let worker = std::thread::current().name() == Some(RUNTIME_THREAD_NAME)
-            && tokio::runtime::Handle::try_current().is_ok_and(|runtime|
-                runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
-        if worker { tokio::task::block_in_place(sleep) } else { sleep() }
     }
 
     fn open_folder(path: &Path, access: u32) -> Result<HANDLE, u32> {
@@ -2641,7 +2624,7 @@ mod artifact_store_tests {
         write(&root, b"third").expect("the next write succeeds");
     }
 
-    /// Red without `pause`: the only worker thread sleeps, and the second task waits with it.
+    /// Red without `block_briefly`: the only worker thread sleeps, and the second task waits with it.
     #[test]
     fn a_write_that_waits_does_not_stop_the_other_tasks_of_the_runtime() {
         let base = tempfile::tempdir().expect("tempdir");

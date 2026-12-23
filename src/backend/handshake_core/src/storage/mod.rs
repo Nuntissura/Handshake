@@ -47,6 +47,27 @@ pub use stage_artifacts::*;
 // The helper function `run_storage_conformance` uses Result-based error handling.
 pub mod tests;
 
+/// The documented default of tokio. No product runtime sets another name.
+const RUNTIME_THREAD_NAME: &str = "tokio-rt-worker";
+
+/// Runs `wait`, which blocks this thread for a short time. A worker thread of a multi-thread runtime
+/// first passes its other tasks to another thread, so that only the waiting task waits.
+pub(crate) fn block_briefly<T>(wait: impl FnOnce() -> T) -> T {
+    // `block_in_place` panics inside a LocalSet, as `main` uses one. That runs on a thread that
+    // the runtime did not start, so the thread name tells them apart. Such a thread just waits.
+    // Threads of the blocking pool carry the same name: a LocalSet driven by `block_on` on one of
+    // them would still panic here. Nothing in this crate does that today.
+    let worker = std::thread::current().name() == Some(RUNTIME_THREAD_NAME)
+        && tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
+            runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        });
+    if worker {
+        tokio::task::block_in_place(wait)
+    } else {
+        wait()
+    }
+}
+
 pub type StorageResult<T> = Result<T, StorageError>;
 
 pub const WORKBENCH_LAYOUT_SCHEMA_ID: &str = "hsk.workbench_layout_state@1";

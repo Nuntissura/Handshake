@@ -4012,7 +4012,11 @@ async fn a_generation_end_refused_by_a_full_outbox_is_settled_by_the_drain() {
     assert!(error.to_string().contains("bounded capacity"), "{error}");
     assert_eq!(coordinator.live_session_count(), 0);
 
-    coordinator.drain_all().await.expect("the drain sends the end again");
+    // As in `main`, which shuts the backend down inside a LocalSet.
+    tokio::task::LocalSet::new()
+        .run_until(coordinator.drain_all())
+        .await
+        .expect("the drain sends the end again");
     assert!(
         drain.drain_and_join(Duration::from_secs(30)).await,
         "the stored end settles its refusal"
