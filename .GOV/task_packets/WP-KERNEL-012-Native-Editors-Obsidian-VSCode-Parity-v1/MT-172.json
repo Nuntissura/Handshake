@@ -53779,5 +53779,51 @@
     ],
     "what": "separate shutdown limit of 240 s in two tests; the limits of the cases stay",
     "run_note": "row 3: the outer limit must be longer than 1320 s"
+  },
+  "host_lead_20261223_differences_without_a_judgement": {
+    "recorded_at_utc": "2026-12-23T07:14:36.481302+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/differences-without-a-judgement.tsv",
+    "sha256": "ce25a4a1a1edbd97a5c09c26276a45db56c327e62d217b84314cb1f4aab0c7be",
+    "author": "a3a61f433a76b1283",
+    "basis": "source reading only, 301 files of MT-172 by the source map",
+    "finding": "402 differences had no judgement; the earlier claim that every difference was judged is withdrawn",
+    "rows": {
+      "NO_LOSS": 369,
+      "KNOWN": 24,
+      "PROTECTION": 5,
+      "LOSS": 2,
+      "UNDECIDED": 2
+    },
+    "losses": {
+      "session_runtime": "public without the state filter; 161",
+      "manual search": "only the first 500 pages and tools; 161"
+    },
+    "candidate": "record_operator_subagent_manager_output, checks of the coordinator's lane receipt lost against 98efa4d0; read as 162",
+    "exceptions_for_the_final_validator": {
+      "WP-1 MT-018 AC-5": "push_yjs_update writes event and update in two transactions, as at 98efa4d0",
+      "WP-1 MT-020 AC-5": "140e delivers undelivered events of an earlier login of the same person; the clause refuses a session mismatch. At 98efa4d0 the session id survived a restart, today a logout ends it, so the literal clause would leave these events undelivered for good",
+      "WP-1 MT-007": "recover_restartable_runs_at_boot has no caller at start, owner MT-174"
+    },
+    "open": "131 items changed after their judgement, being read again; test files of MT-171 and MT-175 are not covered"
+  },
+  "host_lead_20261223_140i_2_method_count": {
+    "recorded_at_utc": "2026-12-23T07:14:36.481302+00:00",
+    "found_by": "a7712e22ec5e7484e",
+    "finding": "sandbox_adapter_trait_source_has_exact_public_method_shape demands 22 methods, 140i-2 makes 27; a planned test would be red",
+    "ordered": "140i-2-v4, test file only"
+  },
+  "host_lead_20261223_early_diagnosis_input_2": {
+    "recorded_at_utc": "2026-12-23T07:14:36.481302+00:00",
+    "by": "a668e1b86ce6575e9",
+    "input": "bfdb12f0",
+    "build": "91757e23",
+    "run": "586954a5",
+    "cases": 59,
+    "hours": 13.93,
+    "programs": 12,
+    "growth_allowed_gb": 25,
+    "caution": "22.4 plus 2.1 GB without intermediate files; build.py reports an overrun but does not stop",
+    "review": "a7712e22ec5e7484e",
+    "state": "NOT RELEASED"
   }
 }
