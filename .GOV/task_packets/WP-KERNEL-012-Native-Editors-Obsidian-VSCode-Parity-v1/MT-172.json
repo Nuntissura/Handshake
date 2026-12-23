@@ -46867,5 +46867,29 @@
     "tests_only": true,
     "reviewer": "a7712e22ec5e7484e",
     "stage_f_mount": "accepted: the mount stands where its program is built anyway, as a668e1b86ce6575e9 advised"
+  },
+  "host_lead_20261223_patch_75_interim_review": {
+    "recorded_at_utc": "2026-12-23T03:19:11.491257+00:00",
+    "refines": [
+      "host_lead_20261223_promotion_path_second_reading",
+      "host_lead_20261223_ended_lanes_unreadable"
+    ],
+    "reviewer": "af19d44964f4edc04, source reading and own schema port only",
+    "interim_sha256_prefix": "9f08d36e",
+    "verdict": "GO for the lease rule and the two comparisons; the patch is not complete and returns for review before release",
+    "split": "75 = lease rule, two comparisons and the ledger rule. Every ended-lane change, also for final_promotion_read, moves to 78, because the lines are the same.",
+    "conditions_75": [
+      "the new ledger branch requires aggregate_type role_evidence_consumption and purpose final_promotion_record and stands before the general role branch",
+      "role_evidence and validator_designation keep the old rule, also under this purpose",
+      "it calls fn::wp012_promotion_receipt with write = true, no shorter check",
+      "one more case: the same lease call with another document_id returns false"
+    ],
+    "conditions_78": [
+      "final_promotion_read of an ended lane also requires fn::wp012_promotion_frame, kernel_task_run_id = frame.run_id and the five scope fields; read only, capability fs.read",
+      "canonical_record_identity changes only through a separate branch per purpose",
+      "every other added purpose is bound to its own run in the same way, where that purpose has one",
+      "tests: the receipt of an ended lane of another run stays hidden, and a changed body of the ended lane stays hidden"
+    ],
+    "branch_guard": "the line number of the branch guard comes with patch 67, which is committed last"
   }
 }
