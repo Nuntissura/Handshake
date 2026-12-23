@@ -48609,5 +48609,24 @@
       "boot call in main.rs": "MT-174",
       "cleanup call of the desktop app": "entry 87 EXCLUDED_REFERENCE_ONLY without owner; needs a native equivalent or a decision of the Operator; joins the final question"
     }
+  },
+  "host_lead_20261223_open_conditions_review": {
+    "recorded_at_utc": "2026-12-23T04:19:39.534100+00:00",
+    "refines": "host_lead_20261223_boundary_applied_strictly",
+    "reviewer": "a6b0cac3c7533c6be, source and git reading",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/open-conditions-review.tsv",
+      "sha256": "54ea60fde4da7985ecfb3fe65a56056d4d6597b33c88f36e03991da0eab61c79",
+      "rows": 22,
+      "wrong": 3,
+      "not_proven": 13,
+      "right": 6
+    },
+    "accepted": [
+      "the three wrong decisions are corrected: Cloud Hypervisor (patch 90), validator lane (design by a672583dc5aa3fd19, review af19d44964f4edc04), checkpoint after a refused cloud launch (the state at 98efa4d0 is checked first)",
+      "the thirteen rows that are not proven are judged again one by one under the strict rule; until then none of them counts as settled"
+    ],
+    "further_search": "a668e1b86ce6575e9 compares the trait implementations of 98efa4d0 with the head, because the comparison of called functions cannot see a lost implementation",
+    "limit": "mostly the clearly right decisions are left out of the table"
   }
 }
