@@ -60714,5 +60714,11 @@
     "native_consumes_backend_generated_schema_v3_projection_artifact": "planned",
     "other_16_native_checks": "plan those that read a file or an answer changed by MT-172, name the rest one by one with owner MT-175",
     "desktop_app_tests": "the three of 178 and the two of 205 get a small run of their own after the early diagnosis, own release"
+  },
+  "host_lead_20261223_native_check_release_suspended": {
+    "recorded_at_utc": "2026-12-23T11:28:24.922690+00:00",
+    "suspends": "host_lead_20261223_native_check_release",
+    "reason": "host lead error: the released input.json 6f471c06 names head cb87541c, the release names a90c7185; the script would refuse",
+    "next": "new input for a90c7185, its hash recorded in a new release"
   }
 }
