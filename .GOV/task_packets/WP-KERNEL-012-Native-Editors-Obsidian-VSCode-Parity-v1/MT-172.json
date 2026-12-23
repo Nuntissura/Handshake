@@ -57901,5 +57901,59 @@
     "decision": "these three are not repaired in MT-172, they existed before it; they go to the final validator and the Operator list by name, owner UNASSIGNED",
     "routing": "covered by 213 if it goes through the same launch, otherwise recover after the lease of 30 s stays the way back",
     "unread": "row 34 lists the writing routes without a judgement; those in files of MT-172 are read next"
+  },
+  "host_lead_20261223_reviews_hundred_fourth_round": {
+    "recorded_at_utc": "2026-12-23T08:55:18.752601+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": "GO for 210-v2",
+    "both_reviewers_have_accepted": [
+      "210-v2"
+    ],
+    "early_run": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/early-run-cases-read-part-2-v2.tsv",
+      "sha256": "724cd91dc71430eb3ab979b927df5e4c7421820db7186f9144e4137e90d87f66",
+      "unverified": [
+        "routing-restart: whether another limit ends the held operation",
+        "CLI start: the checkout lock covers the test folder only if no parent of the temp folder has a .git"
+      ]
+    }
+  },
+  "host_lead_20261223_patch_217": {
+    "recorded_at_utc": "2026-12-23T08:55:18.752601+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "0ef2deef14ee439591d5d4c4810da5eeb657602fd60e33d3e447e91a2a257708",
+    "reach": "no product path creates the approval, the decision or the answer that the two functions need, so it does not block by itself",
+    "decision": "taken for release 12 if both reviewers accept, no schema change",
+    "reviewers": [
+      "aae5c5a0251ecda21",
+      "af19d44964f4edc04"
+    ],
+    "limit": "an artifact stored earlier with such a character and the older hash still cannot be acknowledged"
+  },
+  "host_lead_20261223_routing_cannot_be_started_from_product": {
+    "recorded_at_utc": "2026-12-23T08:55:18.752601+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "extends": "host_lead_20261223_promotion_not_reachable_from_product",
+    "finding": "a routing execution needs a stored approved promotion decision and no product path records one; the same at 98efa4d0",
+    "judgement": "no loss; open condition of the whole WP, MT-225 proposed; green routing tests prove the rules after the decision, not a way for a user",
+    "manual": "one sentence with 81"
+  },
+  "host_lead_20261223_system_work_under_a_login": {
+    "recorded_at_utc": "2026-12-23T08:55:18.752601+00:00",
+    "by": "a6addd25ecae27ab8, source reading only, tree 445f4ec4278324267979e31b1f31c87b1c5ee1fa",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/system-work-under-a-login.tsv",
+    "sha256": "8bd1deeb50dd705e2bc4307762ca76e40a4c8bb8019dbd1f76eded496d85cc35",
+    "checked_by_host_lead": [
+      "graph search reads user_manual_pages and user_manual_sections, both without any permission, inside the operation of the signed-in user; at 98efa4d0 the route had no user scope",
+      "replace_source_spans deletes knowledge_ingestion_spans in the same operation; that the table denies the delete is taken from the report"
+    ],
+    "judgement": "both BLOCK under rule 1: they worked at 98efa4d0 and were lost before 34fb6f34",
+    "decision": "220, author a6addd25ecae27ab8, reviewers a37e1919321a7c901 and abdb3223ddf00424f: manual hits return in the graph search and in visual-debug; after a repeated import only the spans of the newest run are current and the old text is gone; no wider right for a user, no schema change without asking the host lead",
+    "path_exception_if_not_in_both_lists": [
+      "src/storage/surreal/loom_store.rs: the manual part of search_loom_graph",
+      "src/knowledge_ingestion/store.rs: replace_source_spans"
+    ],
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator",
+    "open_whole_wp_condition": "kick_model_run_dispatcher runs the job of a user with the rights of the store owner, also after logout; no loss against 98efa4d0, MT-174 proposed"
   }
 }
