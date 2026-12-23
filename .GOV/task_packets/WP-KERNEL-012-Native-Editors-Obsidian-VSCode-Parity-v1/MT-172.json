@@ -57658,5 +57658,16 @@
     "outside_the_lists": "37 tests, named to the Operator list with their owners; not a repair of MT-172",
     "unread": "846 tests with a changed body and the same assertions: a script picks those in the path lists whose old text wrote or damaged rows directly, these are read; the rest is named as unread",
     "gap": "lost-database-rules-v2.tsv has no rows for the atelier tables, outside the files of MT-172"
+  },
+  "host_lead_20261223_reviews_ninety_eighth_round": {
+    "recorded_at_utc": "2026-12-23T08:43:33.821529+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": "GO for 212; GO for the code of 211b, one sentence of its header is wrong",
+    "open": {
+      "212": "af19d44964f4edc04",
+      "211b": "a37e1919321a7c901"
+    },
+    "211b": "new header as 211b-v2, code unchanged",
+    "corrects_host_lead_20261223_patch_211b": "the damaging step fails earlier: without a routing binding the row is not readable, expected text 'routing test corruption target is incomplete or already corrupt'; a right to change it would not be enough, the damage has to be done as the store owner"
   }
 }
