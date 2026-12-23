@@ -4454,7 +4454,7 @@ DEFINE TABLE OVERWRITE knowledge_ingestion_repair_queue SCHEMAFULL PERMISSIONS F
 DEFINE FIELD OVERWRITE repair_id ON TABLE knowledge_ingestion_repair_queue TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_ingestion_repair_queue TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE source_id ON TABLE knowledge_ingestion_repair_queue TYPE record<knowledge_sources> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue TYPE option<record<knowledge_ingestion_receipts>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE UNSET;
+DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue TYPE option<record<knowledge_ingestion_receipts>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE reason_class ON TABLE knowledge_ingestion_repair_queue TYPE 'UNSUPPORTED_FORMAT' | 'NO_TEXT_LAYER' | 'OCR_NEEDED' | 'ENCRYPTED' | 'MALFORMED_CUE' | 'PARSE_ERROR' | 'OVERSIZE' | 'SECRET_BLOCKED' | 'IO_ERROR' | 'INTERNAL' | 'MISSING_ASSET' | 'DENIED_PATH' | 'STALE_HASH';
 DEFINE FIELD OVERWRITE reason_detail ON TABLE knowledge_ingestion_repair_queue TYPE object FLEXIBLE DEFAULT {};
 DEFINE FIELD OVERWRITE reason_detail.* ON TABLE knowledge_ingestion_repair_queue TYPE any;
@@ -4462,7 +4462,7 @@ DEFINE FIELD OVERWRITE state ON TABLE knowledge_ingestion_repair_queue TYPE 'que
 DEFINE FIELD OVERWRITE attempts ON TABLE knowledge_ingestion_repair_queue TYPE int DEFAULT 0 ASSERT $value >= 0;
 DEFINE FIELD OVERWRITE max_attempts ON TABLE knowledge_ingestion_repair_queue TYPE int DEFAULT 3 ASSERT $value >= 1;
 DEFINE FIELD OVERWRITE last_attempt_at ON TABLE knowledge_ingestion_repair_queue TYPE option<datetime>;
-DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue TYPE option<record<knowledge_ingestion_receipts>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE UNSET;
+DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue TYPE option<record<knowledge_ingestion_receipts>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE enqueue_event_id ON TABLE knowledge_ingestion_repair_queue TYPE option<record<kernel_event_ledger>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE REJECT;
 DEFINE FIELD OVERWRITE created_at ON TABLE knowledge_ingestion_repair_queue TYPE datetime DEFAULT time::now();
 DEFINE FIELD OVERWRITE updated_at ON TABLE knowledge_ingestion_repair_queue TYPE datetime DEFAULT time::now();
@@ -9766,6 +9766,8 @@ IF array::len(SELECT id FROM knowledge_ingestion_spans WHERE source_id IN (SELEC
 IF array::len(SELECT id FROM knowledge_ingestion_spans WHERE receipt_id IN (SELECT VALUE id FROM knowledge_ingestion_receipts WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE receipt_id IN (SELECT VALUE id FROM knowledge_ingestion_receipts WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_receipt_id IN (SELECT VALUE id FROM knowledge_ingestion_receipts WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_code_files WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_code_files WHERE source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_code_scip_imports WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };

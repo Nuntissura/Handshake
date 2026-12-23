@@ -15450,7 +15450,8 @@ mod tests {
         // MT-172 round 52: +1 shared declaration (fn::mt120_workspace_delete).
         // MT-172 round 52: +1 shared declaration (fn::mt120_document_delete).
         // MT-172 round 52: +5 shared declarations (fn::mt109_session_lineage_live and four artifact read functions).
-        assert_eq!(changed.len(), if production { 377 } else { 170 });
+        // MT-172 round 52: +2 shared declarations (receipt_id and resolved_receipt_id of knowledge_ingestion_repair_queue).
+        assert_eq!(changed.len(), if production { 379 } else { 172 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

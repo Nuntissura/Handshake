@@ -121,6 +121,9 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     // MT-172: the workspace delete and the document delete, neither in the pre-Argus nor in the pre-member cohort.
     "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
     "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",
+    // MT-172: the two receipt links of a repair entry, in neither of the two cohorts.
+    "DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue ",
+    "DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue ",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -336,6 +339,16 @@ const DIAGNOSTICS_ACCESS_GUARD: &str = r#"    IF $capability = 'diagnostics.read
 "#;
 
 const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
+    // MT-172: a repair entry goes with its receipt. UNSET updated the entry inside the cascade of a workspace, whose row was
+    // already gone, and the whole delete failed. A receipt goes only with its source or workspace, and the entry with it.
+    (
+        "DEFINE FIELD OVERWRITE receipt_id ON TABLE knowledge_ingestion_repair_queue ",
+        Inverse::Fragments(&[("ON DELETE CASCADE", "ON DELETE UNSET")]),
+    ),
+    (
+        "DEFINE FIELD OVERWRITE resolved_receipt_id ON TABLE knowledge_ingestion_repair_queue ",
+        Inverse::Fragments(&[("ON DELETE CASCADE", "ON DELETE UNSET")]),
+    ),
     (
         "DEFINE TABLE OVERWRITE resource_grants ",
         Inverse::Fragments(&[(
@@ -1021,7 +1034,9 @@ FOR $owned IN $resources {
     -- A trace of any other writer, account or access space still refuses. The receipts in the ledger stay.
 IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true) > 0 { RETURN false; };
 "#, r#"IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace) > 0 { RETURN false; };
-"#)]),
+"#), (r#"IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE receipt_id IN (SELECT VALUE id FROM knowledge_ingestion_receipts WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_ingestion_repair_queue WHERE resolved_receipt_id IN (SELECT VALUE id FROM knowledge_ingestion_receipts WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+"#, "")]),
     ),
     (
         "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",

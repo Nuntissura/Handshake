@@ -9,6 +9,9 @@ use crate::storage::{NewWorkspace, StorageError, StorageResult, Workspace, Write
 
 const WORKSPACES_TABLE: &str = "workspaces";
 
+// MT-172: the tiers go before the workspace. Two pictures with the same thumbnail share one derived asset. In the cascade
+// that asset can go before the second picture. The engine then updates the tier, which checks that the workspace exists;
+// its row is already gone, and the whole delete fails.
 macro_rules! workspace_delete_body { () => { r#"UPSERT type::record('fems_workspace_write_anchors', $anchor.key) SET anchor_key = $anchor.key, workspace_key = $anchor.key, claim_nonce = $anchor.nonce, updated_at = time::now() RETURN NONE;
 DELETE type::record('fems_workspace_write_anchors', $anchor.key) RETURN NONE;
 DELETE kernel_crdt_updates WHERE workspace_id = record::id($workspace);
@@ -20,6 +23,7 @@ DELETE loom_edges WHERE workspace_id = $workspace;
 DELETE loom_block_search_index WHERE workspace_id = $workspace;
 DELETE loom_block_view_fr_outbox WHERE workspace_id = $workspace;
 DELETE loom_blocks WHERE workspace_id = $workspace;
+DELETE media_asset_tiers WHERE workspace_id = $workspace;
 DELETE $workspace RETURN BEFORE;"# }; }
 const WORKSPACE_DELETE_BODY: &str = workspace_delete_body!();
 const WORKSPACE_DELETE_TRANSACTION: &str = concat!(

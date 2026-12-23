@@ -496,3 +496,245 @@ async fn mt172_a_second_run_of_the_owner_removes_the_old_text_and_a_stranger_cha
     assert_eq!(after, stored, "the stranger changed nothing");
     server.abort();
 }
+
+/// Sends DELETE /workspaces/:id as the signed-in owner.
+async fn delete_workspace(http: &reqwest::Client, state: &AppState, workspace_id: &str) -> reqwest::StatusCode {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback listener");
+    let addr = listener.local_addr().expect("local addr");
+    let app = handshake_core::api::workspaces::routes(state.clone());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("workspace api server");
+    });
+    let status = http
+        .delete(format!("http://{addr}/workspaces/{workspace_id}"))
+        .send()
+        .await
+        .expect("delete workspace")
+        .status();
+    server.abort();
+    status
+}
+
+/// The owner runs over two files that cannot be parsed and repairs one of them. Both repair entries name a receipt. The
+/// owner deletes the workspace; the entries of another workspace stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt172_owner_deletes_a_workspace_with_repair_entries() {
+    let env = open_embedded_ingestion_fixture()
+        .await
+        .expect("embedded store");
+    let account = AccountFixture::install(&env.store.storage).await;
+    let state = app_state_for(&env.store).await;
+    let deleted = account.create_workspace(&state).await;
+    let kept = account.create_workspace(&state).await;
+    let (base_url, server) = start_server(state.clone()).await;
+    let http = account.client();
+
+    for workspace_id in [&deleted, &kept] {
+        let temp = tempfile::tempdir().expect("temp dir");
+        write(temp.path(), "media/first.srt", b"garbage\nno cues\n");
+        write(temp.path(), "media/second.srt", b"other garbage\nno cues\n");
+        let fs_anchor = temp.path().to_string_lossy().to_string();
+        let response = mutation_headers(
+            http.post(format!("{base_url}/knowledge/ingestion/roots")),
+            "delete-register",
+        )
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "display_name": "repair root",
+            "root_kind": "project_repo",
+            "repo_relative_path": "",
+            "operator_approved": false,
+        }))
+        .send()
+        .await
+        .expect("register root");
+        assert_eq!(response.status(), reqwest::StatusCode::CREATED);
+        let created: Value = response.json().await.expect("json");
+        let response = mutation_headers(
+            http.post(format!("{base_url}/knowledge/ingestion/runs")),
+            "delete-run",
+        )
+        .json(&json!({
+            "workspace_id": workspace_id,
+            "root_id": created["root"]["root_id"],
+            "fs_anchor": fs_anchor,
+        }))
+        .send()
+        .await
+        .expect("trigger run");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let summary: Value = response.json().await.expect("json");
+        let first = summary["outcomes"]
+            .as_array()
+            .expect("outcomes")
+            .iter()
+            .find(|outcome| outcome["relative_path"] == "media/first.srt")
+            .expect("first outcome");
+        let repair_id = first["repair_id"].as_str().expect("repair id");
+        write(
+            temp.path(),
+            "media/first.srt",
+            b"1\n00:00:01,000 --> 00:00:02,000\nFixed cue\n",
+        );
+        let response = mutation_headers(
+            http.post(format!(
+                "{base_url}/knowledge/ingestion/repairs/{repair_id}/retry"
+            )),
+            "delete-retry",
+        )
+        .json(&json!({"workspace_id": workspace_id, "fs_anchor": fs_anchor}))
+        .send()
+        .await
+        .expect("retry repair");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let entries = env
+            .engine
+            .store()
+            .list_repair_entries(workspace_id, None, 10)
+            .await
+            .expect("read the entries as the store owner");
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(|entry| entry.receipt_id.is_some()));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.resolved_receipt_id.is_some())
+                .count(),
+            1
+        );
+    }
+
+    assert_eq!(
+        delete_workspace(&http, &state, &deleted).await,
+        reqwest::StatusCode::NO_CONTENT
+    );
+    for (workspace_id, expected) in [(&deleted, 0), (&kept, 2)] {
+        let entries = env
+            .engine
+            .store()
+            .list_repair_entries(workspace_id, None, 10)
+            .await
+            .expect("read the entries after the delete");
+        assert_eq!(entries.len(), expected);
+    }
+    server.abort();
+}
+
+/// The same picture in two different files.
+fn same_picture_twice() -> [Vec<u8>; 2] {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let picture = image::RgbaImage::from_fn(320, 240, |x, y| {
+        image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255])
+    });
+    [FilterType::NoFilter, FilterType::Paeth].map(|filter| {
+        let mut file = Vec::new();
+        picture
+            .write_with_encoder(PngEncoder::new_with_quality(&mut file, CompressionType::Best, filter))
+            .expect("encode png");
+        file
+    })
+}
+
+/// The owner imports the same picture in two different files. The preview job gives both the same derived pictures, which
+/// are older than the second file. The owner deletes the workspace; the pictures of another workspace stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mt172_owner_deletes_a_workspace_with_a_shared_thumbnail() {
+    use base64::Engine as _;
+    use handshake_core::storage::MediaTier;
+
+    let env = open_embedded_ingestion_fixture()
+        .await
+        .expect("embedded store");
+    let account = AccountFixture::install(&env.store.storage).await;
+    let state = app_state_for(&env.store).await;
+    let deleted = account.create_workspace(&state).await;
+    let kept = account.create_workspace(&state).await;
+    let http = account.client();
+    let temp = tempfile::tempdir().expect("temp dir");
+    // The account fixture holds the lock of this binary, so no other test with an account reads the variable now.
+    std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", temp.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback listener");
+    let base_url = format!("http://{}", listener.local_addr().expect("local addr"));
+    let app = handshake_core::api::loom::routes(state.clone());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("loom api server");
+    });
+
+    let files = same_picture_twice();
+    assert_ne!(files[0], files[1], "two different files");
+    let mut pictures = Vec::new();
+    for workspace_id in [&deleted, &kept] {
+        let mut thumbnails = Vec::new();
+        for file in &files {
+            let response = http
+                .post(format!("{base_url}/workspaces/{workspace_id}/loom/import"))
+                .json(&json!({
+                    "bytes_b64": base64::engine::general_purpose::STANDARD.encode(file),
+                    "original_filename": "picture.png",
+                    "mime": "image/png",
+                }))
+                .send()
+                .await
+                .expect("import picture");
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+            let imported: Value = response.json().await.expect("json");
+            let asset_id = imported["asset_id"].as_str().expect("asset id").to_owned();
+            let block_id = imported["block_id"].as_str().expect("block id");
+            // The job links the thumbnail to the block after it has written the three tiers.
+            let mut thumbnail = None;
+            for _ in 0..200 {
+                let block = state
+                    .storage
+                    .get_loom_block(workspace_id, block_id)
+                    .await
+                    .expect("read block");
+                thumbnail = block.derived.thumbnail_asset_id;
+                if thumbnail.is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let thumbnail = thumbnail.expect("the preview job finished");
+            let tiers = state
+                .storage
+                .list_media_tiers(workspace_id, &asset_id)
+                .await
+                .expect("read tiers");
+            assert_eq!(tiers.len(), 3);
+            assert!(tiers.iter().any(|tier| tier.tier == MediaTier::Thumb
+                && tier.tier_asset_id.as_deref() == Some(thumbnail.as_str())));
+            thumbnails.push((thumbnail, asset_id));
+        }
+        assert_eq!(thumbnails[0].0, thumbnails[1].0, "both share one thumbnail");
+        assert!(
+            thumbnails[1].0 < thumbnails[1].1,
+            "the thumbnail is older than the second picture"
+        );
+        pictures.push(thumbnails[1].1.clone());
+    }
+
+    assert_eq!(
+        delete_workspace(&http, &state, &deleted).await,
+        reqwest::StatusCode::NO_CONTENT
+    );
+    for (workspace_id, asset_id, expected) in
+        [(&deleted, &pictures[0], 0), (&kept, &pictures[1], 3)]
+    {
+        let tiers = state
+            .storage
+            .list_media_tiers(workspace_id, asset_id)
+            .await
+            .expect("read tiers after the delete");
+        assert_eq!(tiers.len(), expected);
+        assert_eq!(
+            state.storage.get_asset(workspace_id, asset_id).await.is_ok(),
+            expected > 0
+        );
+    }
+    server.abort();
+    std::env::remove_var("HANDSHAKE_WORKSPACE_ROOT");
+}
