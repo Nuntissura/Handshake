@@ -1491,6 +1491,32 @@ impl SurrealStorage {
         Ok(rows.len())
     }
 
+    /// The number of rows that `statement` returns or changes for a record user under a workspace read with the purpose
+    /// "earlier_chat_read". `$run_id` is bound.
+    pub async fn test_earlier_chat_read_effect(&self, session_token: &str, channel_binding_hash: &str,
+        workspace_id: &str, run_id: &str, statement: &'static str,
+    ) -> Result<usize, SurrealStorageError> {
+        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
+        let granted = self.authorize_protected_resource(resource_authority::AuthorizationRequest {
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            capability_id: "fs.read".to_owned(), resource_kind: subject.kind,
+            external_resource_id: workspace_id.to_owned(), action: resource_authority::ResourceAction::Read,
+        }).await.map_err(SurrealStorageError::from)?;
+        let scope = resource_authority::RecordUserScope {
+            grant_id: Some(granted.grant_id), workspace_id: Some(workspace_id.to_owned()),
+            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
+            resource_id: granted.resource_id, session_id: granted.session_id,
+            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
+        };
+        let bindings = serde_json::json!({"run_id": run_id});
+        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(
+            model_lane::ContextCoordinationPurpose::EarlierChatRead,
+            self.with_data_operation(move |database| Box::pin(async move {
+                database.query_values::<serde_json::Value, _>(statement, bindings).await
+            }))))).await?;
+        Ok(rows.len())
+    }
+
     /// DX-172-NAV-PAYLOAD-HASH-01 negatives: the payload_hash, payload and one payload.* field of the
     /// kernel_event_ledger row `event_id` as a record user selects them under a workspace read with
     /// `purpose` (a hidden field reads as null; an invisible row yields no element).

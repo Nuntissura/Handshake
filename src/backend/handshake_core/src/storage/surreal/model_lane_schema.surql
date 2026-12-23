@@ -3723,8 +3723,34 @@ DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_summary($row: object, $operatio
         AND array::len(array::filter($chat_models, |$lane| $lane.state NOT IN ['ended', 'closed_by_clean_up'])) = 0;
 };
 
+DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_message($row: object, $operation: object) {
+    -- A prompt or an answer of a chat that the same person had under another login, for reading only. While that login still lives,
+    -- a chat that is not over stays hidden. The lane of the person has no process and never ends, so it does not count there.
+    IF $row.record_kind != 'message'
+        OR !fn::wp012_own_earlier_row($row, $row.authenticated_session_id, $operation, 'earlier_chat_read', 'fs.read') { RETURN false; };
+    LET $record = encoding::json::decode($row.record_json);
+    LET $said = $record.inner.diagnostic_payload;
+    IF $said.surface != 'wp1_operator_chat_launch' OR $said.turn_role NOT IN ['operator', 'model']
+        OR ($record.crdt_authority_binding != NONE AND $record.crdt_authority_binding != NULL) { RETURN false; };
+    LET $earlier_login = $row.authenticated_session_id;
+    IF !fn::mt109_session_live(type::record('authenticated_sessions', $earlier_login)) { RETURN true; };
+    LET $chat_run = $row.run_id;
+    LET $chat_account = $row.owner_account_id;
+    LET $chat_principal = $row.actor_principal_id;
+    LET $chat_space = $row.access_space_id;
+    LET $chat_workspace = $row.workspace_id;
+    LET $chat_records = SELECT VALUE record_json FROM model_lane_authority WHERE record_kind = 'lane' AND run_id = $chat_run
+        AND owner_account_id = $chat_account AND actor_principal_id = $chat_principal AND authenticated_session_id = $earlier_login
+        AND access_space_id = $chat_space AND workspace_id = $chat_workspace;
+    LET $chat_lanes = array::filter(array::map($chat_records, |$text| encoding::json::decode($text)), |$lane| $lane.kind != 'human_operator');
+    RETURN array::len($chat_lanes) > 0
+        AND array::len(array::filter($chat_lanes, |$lane| $lane.status NOT IN ['failed', 'completed', 'cancelled'])) = 0;
+};
+
 DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
-    PERMISSIONS FOR select WHERE IF $wp012_original_purpose = 'lane_cleanup' {
+    PERMISSIONS FOR select WHERE IF $wp012_original_purpose = 'earlier_chat_read' {
+        fn::wp012_earlier_chat_message($this, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant })
+    } ELSE IF $wp012_original_purpose = 'lane_cleanup' {
         fn::wp012_cleanup_row($this, 'read', { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant }, { record_id: $record_id, event_id: $event_id, record_json: $record_json, expected: $expected_event_stream_version, lane: $cleanup_lane })
     } ELSE IF $wp012_recovery_discovery_only = true AND $wp012_original_purpose IN ['routing_diagnostics_read', 'source_read'] {
         IF record_kind NOT IN (IF $wp012_original_purpose = 'source_read' { ['lane', 'message'] } ELSE { ['run', 'lane', 'message', 'lease', 'diagnostic_tier', 'mt_runtime_status'] })

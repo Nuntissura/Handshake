@@ -1870,6 +1870,7 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
     ("DEFINE FUNCTION OVERWRITE fn::wp012_run_cut_off(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_lane_cut_off(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_summary(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_earlier_chat_message(", Inverse::Added),
     (
         "DEFINE TABLE OVERWRITE model_lane_authority ",
         Inverse::Previous(r#"DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL

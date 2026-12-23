@@ -7969,6 +7969,8 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_lane_cut_off",
     "function:fn::wp012_earlier_chat_summary",
     "event:model_lane_authority:wp012_run_summary_follow",
+    // MT-172 round 52: the text of an own chat of another login.
+    "function:fn::wp012_earlier_chat_message",
 ];
 
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
@@ -15514,7 +15516,8 @@ mod tests {
         // declarations (fn::wp012_search_hits_stored, the event of loom_search_result_sets and that table).
         // MT-172 part B0: +23 production declarations (the list of earlier runs: a table, 13 fields, two indexes, six functions
         // and an event).
-        assert_eq!(changed.len(), if production { 437 } else { 179 });
+        // MT-172 round 52: +1 production declaration (fn::wp012_earlier_chat_message).
+        assert_eq!(changed.len(), if production { 438 } else { 179 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

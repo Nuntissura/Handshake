@@ -1681,7 +1681,8 @@ async fn revoke_single_run_cloud_consent(
 /// GET the captured transcript (ModelLaneMessage rows) for a launched run so the
 /// pane can render the conversation/thought/tool-call turns (F8). Reuses the
 /// launch service's `ModelLaneStore` (EventLedger authority); reports `503` when
-/// the launch service (and therefore the store) is not wired.
+/// the launch service (and therefore the store) is not wired. A chat of the same person
+/// from another login is found too; every run that the caller may not read gives the same `404`.
 async fn fetch_transcript(
     State(state): State<OperatorChatState>,
     Path(run_id): Path<String>,
@@ -1698,7 +1699,12 @@ async fn fetch_transcript(
     let rows = service
         .fetch_transcript(&run_id)
         .await
-        .map_err(launch_api_error)?;
+        .map_err(|error| match error {
+            OperatorChatError::ModelLane(
+                crate::swarm_orchestration::model_lane::ModelLaneError::NotFound(_),
+            ) => (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"}))),
+            error => launch_api_error(error),
+        })?;
     Ok(Json(json!({
         "run_id": run_id,
         "rows": serde_json::to_value(rows).unwrap_or_else(|_| json!([])),

@@ -7895,6 +7895,39 @@ impl ModelLaneStore {
         }
     }
 
+    /// The messages of a chat that the same person had in this workspace under another login, for reading only. An unknown
+    /// run, a run of another person or workspace, a run that is no chat and a chat that still runs under a live login are
+    /// all [`ModelLaneError::NotFound`].
+    /// In each lane the prompt has the number 0 and the answers count on from 1, so a gap between the answers is refused.
+    /// Not noticed: a missing prompt, a missing last message, and a stored text that differs from its receipt, which this
+    /// login may not read.
+    pub(crate) async fn earlier_chat_messages(&self, run_id: &str) -> ModelLaneResult<Vec<ModelLaneMessageRecord>> {
+        require_token("run_id", run_id)?;
+        let scope = self.surreal_read_scope("earlier chat read")?;
+        let provider = self.provider().await?;
+        let messages = crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::EarlierChatRead,
+            provider.list_earlier_chat_messages(run_id, &scope),
+        ).await?.into_iter().map(surreal_message_record).collect::<ModelLaneResult<Vec<_>>>()?;
+        if messages.is_empty() {
+            return Err(ModelLaneError::NotFound(format!("run_id {run_id}")));
+        }
+        let mut answers = std::collections::HashMap::<&str, u64>::new();
+        for message in &messages {
+            let number = if message.diagnostic_payload["turn_role"] == "operator" {
+                0
+            } else {
+                let count = answers.entry(message.from_lane_id.as_str()).or_default();
+                *count += 1;
+                *count
+            };
+            if message.diagnostic_payload["ordered_index"].as_u64() != Some(number) {
+                return Err(ModelLaneError::IntegrityViolation("a recorded message of this chat is missing".into()));
+            }
+        }
+        Ok(messages)
+    }
+
     /// The table permission hides a message or lane that differs from its receipt. Refuse the replay instead of
     /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
     /// lanes, which is intended: a run with damaged evidence is not used.

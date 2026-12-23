@@ -5783,6 +5783,7 @@ impl OperatorChatLaunchService {
     /// Project the captured ModelLaneMessage rows for a run into pane-friendly
     /// transcript rows (F8 transcript render). Reads EventLedger authority through
     /// the coordinator's `ModelLaneStore`; fails closed when no store is wired.
+    /// A run that this login does not have may be an earlier chat of the same person.
     pub async fn fetch_transcript(
         &self,
         run_id: &str,
@@ -5790,15 +5791,12 @@ impl OperatorChatLaunchService {
         let store = self.coordinator.model_lane_store().ok_or_else(|| {
             OperatorChatError::Invalid("operator-chat transcript requires a ModelLaneStore".into())
         })?;
-        let replay = store
-            .replay_run(run_id)
-            .await
-            .map_err(OperatorChatError::from)?;
-        Ok(replay
-            .messages
-            .into_iter()
-            .map(transcript_row_from_message)
-            .collect())
+        let messages = match store.replay_run(run_id).await {
+            Ok(replay) => replay.messages,
+            Err(ModelLaneError::NotFound(_)) => store.earlier_chat_messages(run_id).await?,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(messages.into_iter().map(transcript_row_from_message).collect())
     }
 }
 

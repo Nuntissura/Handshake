@@ -2055,7 +2055,7 @@ impl ContextGuardObservation {
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum ContextCoordinationPurpose {
-    Consume, SourceRead, NavigationRead, FinalPromotionRead, FinalPromotionRecord, PromotionDecisionRead, RoutingDiagnosticsRead, RoutingCreate, RoutingTransition, RunAttachment, RecoveryExecute, DiagnosticRecord, RecoveryCheckpointRecord, LaneLeaseRecord, MtRuntimeStatusRecord, ArtifactBinding, Handoff, GuardedMessage, RunCreate, LaneCreate, ProfileSessionWrite, ProfileAdmissionCreate, ProfileAdmissionTransition, ProfileAdmissionFinalization, CrdtUpdate, CrdtSnapshot,
+    Consume, SourceRead, NavigationRead, EarlierChatRead, FinalPromotionRead, FinalPromotionRecord, PromotionDecisionRead, RoutingDiagnosticsRead, RoutingCreate, RoutingTransition, RunAttachment, RecoveryExecute, DiagnosticRecord, RecoveryCheckpointRecord, LaneLeaseRecord, MtRuntimeStatusRecord, ArtifactBinding, Handoff, GuardedMessage, RunCreate, LaneCreate, ProfileSessionWrite, ProfileAdmissionCreate, ProfileAdmissionTransition, ProfileAdmissionFinalization, CrdtUpdate, CrdtSnapshot,
     DocumentClaim, WorkspaceClaim, SourceRootClaim, IndexRunClaim, LeaseRenew, LeaseRelease, LeaseExpiry,
     ProposalRecord, ProposalDecide, ProposalApply,
     CloudProjectionPlan, CloudConsentReceipt, CloudRun, CloudLane, CloudConsentDenial, CloudConsentRevocation,
@@ -2067,6 +2067,7 @@ impl ContextCoordinationPurpose {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Consume => "consume", Self::SourceRead => "source_read", Self::NavigationRead => "navigation_read", Self::ArtifactBinding => "artifact_binding",
+            Self::EarlierChatRead => "earlier_chat_read",
             Self::FinalPromotionRead => "final_promotion_read",
             Self::PromotionDecisionRead => "promotion_decision_read",
             Self::FinalPromotionRecord => "final_promotion_record",
@@ -2098,7 +2099,7 @@ impl ContextCoordinationPurpose {
         use super::resource_authority::{ResourceAction, ResourceKind};
         match self {
             Self::ProfileSessionWrite => kind == ResourceKind::Workspace && matches!(action, ResourceAction::Create | ResourceAction::Update),
-            Self::Consume | Self::SourceRead | Self::NavigationRead | Self::FinalPromotionRead | Self::PromotionDecisionRead | Self::RoutingDiagnosticsRead => kind == ResourceKind::Workspace && action == ResourceAction::Read,
+            Self::Consume | Self::SourceRead | Self::NavigationRead | Self::EarlierChatRead | Self::FinalPromotionRead | Self::PromotionDecisionRead | Self::RoutingDiagnosticsRead => kind == ResourceKind::Workspace && action == ResourceAction::Read,
             Self::DocumentClaim | Self::CrdtUpdate | Self::CrdtSnapshot
                 | Self::ProposalRecord | Self::ProposalDecide | Self::ProposalApply =>
                 kind == ResourceKind::RichDocument && action == ResourceAction::Update,
@@ -10113,6 +10114,20 @@ COMMIT TRANSACTION;
         self.query_rows(
             "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_seq ASC;",
             scoped_bindings(kind, "", run_id, "", scope),
+        ).await
+    }
+
+    /// The messages of a chat that the person of `scope` had under another login. The table permission shows them only to an
+    /// operation with the purpose [`ContextCoordinationPurpose::EarlierChatRead`].
+    pub(crate) async fn list_earlier_chat_messages(
+        &self,
+        run_id: &str,
+        scope: &ModelLaneScope,
+    ) -> Result<Vec<SurrealModelLaneRecord>, SurrealStorageError> {
+        validate_scope(scope)?;
+        self.query_rows(
+            "SELECT aggregate_id, run_id, idempotency_key, record_json, event_id, event_seq, event_stream_version, transaction_seq FROM model_lane_authority WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id != $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id ORDER BY event_seq ASC;",
+            scoped_bindings(ModelLaneRecordKind::Message, "", run_id, "", scope),
         ).await
     }
 

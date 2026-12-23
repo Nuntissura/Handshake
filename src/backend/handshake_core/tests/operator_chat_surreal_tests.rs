@@ -6951,6 +6951,254 @@ async fn operator_chat_launch_route_performs_real_launch_when_wired() {
     cleanup_scope(isolated, storage).await;
 }
 
+/// What the transcript route answers the login `reader`, mounted for that login as after a start of the product.
+async fn transcript_for(
+    storage: &SurrealStorage,
+    process_store: &Arc<SurrealProcessLedgerStore>,
+    reader: &AuthenticatedModelLaneFixture,
+    channel: &str,
+    run_id: &str,
+) -> (axum::http::StatusCode, Value) {
+    let mut harness = build_service_durable(
+        reader.store(),
+        process_scope(&reader.identity.scope),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    let router = mounted_chat(
+        storage,
+        reader,
+        ModelCatalog::empty(),
+        Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+        harness.service.clone(),
+    );
+    let path = format!("/operator-chat/transcript/{run_id}");
+    let answer = send_as_owner(&router, reader, channel, "GET", &path, Value::Null).await;
+    flush_durable(&mut harness, "transcript reader").await;
+    answer
+}
+
+/// A new login of the same person reads the chats of the earlier one in the same workspace: a finished chat at once, a
+/// chat that was cut off when the earlier login is over. Everybody and everything else gets one and the same answer, and
+/// the purpose of this read opens nothing but what was said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() {
+    use axum::http::StatusCode;
+
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, earlier) =
+        open_authenticated_scope_bound("earlier-chat", Some(&channel_binding_hash)).await;
+    let workspace_id = earlier.identity.workspace_id.clone();
+    let create = earlier
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let chat = |mode| {
+        build_service_durable(
+            earlier.store(),
+            process_scope.clone(),
+            mode,
+            ModelCatalog::empty(),
+            process_store.clone(),
+        )
+    };
+    let read = async |reader: &AuthenticatedModelLaneFixture, run_id: &str| {
+        transcript_for(&storage, &process_store, reader, binding.token(), run_id).await
+    };
+    let not_found = (StatusCode::NOT_FOUND, json!({"error": "not_found"}));
+
+    let mut finished = chat(RuntimeMode::Complete);
+    launch_authenticated(
+        &earlier,
+        &create,
+        &finished.service,
+        &selection(OperatorChatLaneKind::Cli, "gpt-5-codex", "owner-finished"),
+    )
+    .await
+    .expect("a chat that finishes");
+    let finished_run = finished.probe.run_id().expect("run id of the finished chat");
+    let mut running = chat(RuntimeMode::WaitForCancellation);
+    running.probe.late_block.store(true, Ordering::SeqCst);
+    let launch = spawn_launch(&earlier, &create, &running.service, "owner-running");
+    wait_for!("the running chat has a run", running.probe.run_id().is_some());
+    let running_run = running.probe.run_id().expect("run id of the running chat");
+    wait_for!(
+        "the running chat stores its first answer",
+        read(&earlier, &running_run).await.1["rows"].as_array().is_some_and(|rows| rows.len() == 2)
+    );
+    let (_, cut_off) = read(&earlier, &running_run).await;
+    let (status, whole) = read(&earlier, &finished_run).await;
+    assert_eq!(status, StatusCode::OK, "{whole}");
+    assert_eq!(whole["rows"].as_array().map(Vec::len), Some(2), "{whole}");
+
+    let later = sign_in_again(&earlier).await;
+    assert_eq!(read(&later, &finished_run).await, (StatusCode::OK, whole.clone()));
+    assert_eq!(
+        read(&later, &running_run).await,
+        not_found,
+        "a chat that still runs under another live login"
+    );
+
+    // The same purpose as a raw statement of the new login.
+    let effect = async |statement: &'static str| {
+        storage
+            .test_earlier_chat_read_effect(
+                &later.identity.session_token,
+                &channel_binding_hash,
+                &workspace_id,
+                &finished_run,
+                statement,
+            )
+            .await
+            .expect("a refused row is left out, without an error")
+    };
+    assert_eq!(
+        effect("SELECT VALUE id FROM model_lane_authority WHERE run_id = $run_id;").await,
+        2,
+        "the prompt and the answer, but no run, lane or other record"
+    );
+    for refused in [
+        "SELECT VALUE id FROM kernel_event_ledger WHERE kernel_task_run_id = $run_id AND source_component = 'model_lane';",
+        "UPDATE model_lane_authority SET event_seq = event_seq WHERE run_id = $run_id RETURN VALUE id;",
+        "DELETE model_lane_authority WHERE run_id = $run_id RETURN VALUE id;",
+    ] {
+        assert_eq!(effect(refused).await, 0, "{refused}");
+    }
+
+    storage
+        .revoke_session(&earlier.identity.session_id)
+        .await
+        .expect("log out");
+    tokio::time::timeout(Duration::from_secs(60), launch)
+        .await
+        .expect("the launch ends with its login")
+        .expect("the launch task joins")
+        .expect_err("a launch whose login has ended does not succeed");
+    assert_eq!(
+        read(&later, &running_run).await,
+        (StatusCode::OK, cut_off),
+        "what the logout left of the chat"
+    );
+
+    let colleague = later.colleague("reader").await.expect("another person");
+    later
+        .grant_to(&colleague, ResourceKind::Workspace, &workspace_id, &[ResourceAction::Read])
+        .await
+        .expect("the other person may read the workspace");
+    let other_workspace = AuthenticatedModelLaneTestOperation::create_workspace(
+        &storage,
+        &later.identity.session_token,
+        &channel_binding_hash,
+        handshake_core::storage::NewWorkspace {
+            name: "another workspace of the same person".to_owned(),
+        },
+    )
+    .await
+    .expect("create another workspace")
+    .id;
+    let scope = later.identity.scope.clone().with_workspace(
+        WorkspaceScopeRef::new(other_workspace.clone()).expect("workspace reference"),
+    );
+    AuthenticatedModelLaneFixture::register_active(&storage, &scope).expect("register the scope");
+    let elsewhere = AuthenticatedModelLaneFixture {
+        storage: storage.clone(),
+        lifecycle: later.lifecycle.clone(),
+        capabilities: later.capabilities.clone(),
+        identity: AuthenticatedModelLaneIdentity {
+            exact: ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact scope"),
+            scope,
+            workspace_id: other_workspace,
+            ..later.identity.clone()
+        },
+    };
+    for (case, reader, run_id) in [
+        ("another person", &colleague, finished_run.as_str()),
+        ("another workspace", &elsewhere, finished_run.as_str()),
+        ("an unknown run", &later, "dexterity-run-unknown"),
+    ] {
+        assert_eq!(read(reader, run_id).await, not_found, "{case}");
+    }
+
+    // A request to a validator is no part of the chat, and a missing answer is not left out in silence.
+    let message = |index: usize| whole["rows"][index]["message_id"].as_str().expect("message id");
+    storage
+        .test_rewrite_model_lane_record("message", message(0), |record| {
+            record["inner"]["diagnostic_payload"]["turn_role"] = json!("validator-review-1")
+        })
+        .await
+        .expect("store the prompt as a request to a validator");
+    let (status, answer_only) = read(&later, &finished_run).await;
+    assert_eq!(status, StatusCode::OK, "{answer_only}");
+    assert_eq!(answer_only["rows"], json!([whole["rows"][1]]));
+    storage
+        .test_rewrite_model_lane_record("message", message(1), |record| {
+            record["inner"]["diagnostic_payload"]["ordered_index"] = json!(2)
+        })
+        .await
+        .expect("store the only answer as the second one");
+    assert_eq!(
+        read(&later, &finished_run).await.0,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the first answer is missing"
+    );
+
+    while later.give_up(ResourceKind::Workspace, &workspace_id).await.is_ok() {}
+    assert_eq!(
+        read(&later, &running_run).await,
+        (StatusCode::FORBIDDEN, json!({"error": "HSK-403-PROTECTED-RESOURCE"})),
+        "without the right to read the workspace"
+    );
+
+    flush_durable(&mut finished, "finished chat process lifecycle").await;
+    flush_durable(&mut running, "cut-off chat process lifecycle").await;
+    drop((finished, running));
+    drop(process_store);
+    drop(create);
+    drop((earlier, later, colleague, elsewhere));
+    cleanup_scope(isolated, storage).await;
+}
+
+/// Red when a rule for writing, or the list of the operations that write, names the purpose of this read.
+#[test]
+fn the_purpose_of_an_earlier_chat_read_stands_only_in_rules_for_reading() {
+    let schema = include_str!("../src/storage/surreal/model_lane_schema.surql");
+    let places = schema
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.contains("'earlier_chat_read'"))
+        .collect::<Vec<_>>();
+    let [summary, message, table] = places.as_slice() else {
+        panic!("three places expected: {places:#?}");
+    };
+    assert!(summary.starts_with("IF !fn::wp012_own_earlier_row($row, "), "{summary}");
+    assert!(message.starts_with("OR !fn::wp012_own_earlier_row($row, "), "{message}");
+    assert!(
+        table.starts_with("PERMISSIONS FOR select WHERE IF $wp012_original_purpose = 'earlier_chat_read' {"),
+        "{table}"
+    );
+    let calls = schema
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.contains("fn::wp012_earlier_chat_summary($this"))
+        .collect::<Vec<_>>();
+    let [summary_rule] = calls.as_slice() else {
+        panic!("one rule for the list expected: {calls:#?}");
+    };
+    assert!(
+        summary_rule.starts_with("PERMISSIONS FOR select WHERE ")
+            && summary_rule.ends_with("FOR create, update, delete NONE;"),
+        "{summary_rule}"
+    );
+}
+
 fn registry_session(
     session_id: &str,
     parent_session_id: Option<&str>,
