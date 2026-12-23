@@ -55544,5 +55544,13 @@
       "redaction_summary stays a text of the caller",
       "the screen a person would see is unproven"
     ]
+  },
+  "host_lead_20261223_decision_186_second": {
+    "recorded_at_utc": "2026-12-23T07:51:15.744335+00:00",
+    "supersedes": "host_lead_20261223_decision_186",
+    "decision": "the server computes the hash over the contents of all lanes in the order sent and stores content and hash; the value of the caller is ignored, as its bindings already are",
+    "why": "content and hash come in the same request, so a comparison proves nothing more; the stored hash always describes what was launched and no caller breaks",
+    "wire_contract": "unchanged for requests, the answer also returns the hash",
+    "limit": "the native app shows no consent screen: a person does not see the content before the launch, neither for one lane nor for several; found by a672583dc5aa3fd19 by source reading"
   }
 }
