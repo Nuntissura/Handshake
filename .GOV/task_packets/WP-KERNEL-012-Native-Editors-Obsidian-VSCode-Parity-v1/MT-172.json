@@ -62650,5 +62650,22 @@
     "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
     "released": false,
     "note": "neither patch is accepted yet; a compile check may cover patches before their review"
+  },
+  "host_lead_20261223_252d_written": {
+    "recorded_at_utc": "2026-12-23T12:48:22.930443+00:00",
+    "sha256": "3b477df4518b38b6974499226787428e1461784aa0b3b1a635944ad3dccef0dc",
+    "author": "abdb3223ddf00424f",
+    "tree_on_ddfd4dca": "32e9d3d77e3c016cd5685bbc7de4147454bfbf9c",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6addd25ecae27ab8"
+    ],
+    "compile_check": "not in core-check-6, whose list is closed; goes into core-check-7"
+  },
+  "host_lead_20261223_probe_21a_new_hash": {
+    "recorded_at_utc": "2026-12-23T12:48:22.930443+00:00",
+    "changes": "host_lead_20261223_probe_21_split: main-21a.rs is now 2edf8cd7bddd2ea97835c866b092fd2ffa175d141c02d1168697408338f5da73, 23 compared lines, only the three questions on A2a",
+    "reviewer": "af19d44964f4edc04",
+    "released": false
   }
 }
