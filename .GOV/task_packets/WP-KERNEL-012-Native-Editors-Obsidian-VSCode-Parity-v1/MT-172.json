@@ -68073,5 +68073,12 @@
     "repair": "fix-6: full name std::collections::HashMap at that line, with a reviewer GO. A new head follows.",
     "release": "Compile checks of the merged tree with the production features: handshake_core --features app-runtime --bin handshake_core, and the handshake-native program with the arguments of the production build. May repeat after repairs of errors of this kind, each with a reviewer GO. Slot on D:. Must be clean before the next head is made.",
     "test_programs": "The test build of 43c51d6a on C: finishes and its tests may start. fix-6 names the same type, so with test features the compiled behaviour is unchanged. Whether these results carry to the next head is for the validator to accept; tests that read the changed source run again."
+  },
+  "host_lead_20261224_backend_test_build_75a65228_release": {
+    "recorded_by": "host lead",
+    "previous": "The test build of 43c51d6a (host_lead_20261224_backend_test_build_43c51d6a_release) ended at 00:44: rustc stopped with 0xc0000005 while building the unit test program of handshake_core. No compile error in our code, no test program, no test run. Cause unknown; Windows has no hardware error event of the last 14 days and no record of this crash. Logs kept in r52/el3/build-lib-crash-1.*",
+    "release": "One repeat of the test build by the same owner on C:, same target, same three parts, but from the merged tree 75a65228a349c3e8ca02c78f762f858b11e67e0d (commit 627e5f47dc063ff1df6a79a48fd2ba8aa7955f30, 43c51d6a plus fix-6). It is the tree of the next head if the production-features check is clean, so its results need no carry-over then.",
+    "if_it_crashes_again": "No third unchanged attempt. Report whether it stopped at the same place.",
+    "tests": "The selection released for 43c51d6a applies to this tree without change, the nine first steps first."
   }
 }
