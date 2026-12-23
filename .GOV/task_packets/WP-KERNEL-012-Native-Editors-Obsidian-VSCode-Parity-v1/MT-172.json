@@ -62335,5 +62335,18 @@
     "decision": "full check on release 19 with the patches of release 20 that exist: 252-v2, 252b, 250, 250n, n5, 253, 234i1-v2, 234i2, 234k1, mounts-7, mounts-8 in this order give tree 05ff89cf8069b918568a9e78782060139026a495, replayed by the host lead, restore EQUAL, 0 wrong calls; 249-v2 and 250b behind them if they are there in time",
     "reason": "one check instead of two; it may cover patches that are still in review, in app-clone only",
     "released": false
+  },
+  "host_lead_20261223_review_a7712_of_N5": {
+    "recorded_at_utc": "2026-12-23T12:34:56.363612+00:00",
+    "sha256": "549ce9547bd2ea63f61ee2c941695136d1055e90e7e915247ddb1fe8b14f574a",
+    "verdict": "binding and rights sound, not yet GO for the patch",
+    "order_N5_v2": [
+      "a double click ends in 409 and not in 500",
+      "unknown fields are refused, so that a misspelled message_id is not taken as absent",
+      "a revision that the heartbeat raised during the capture does not lose an honest approval, or ends in 409 with advice",
+      "tests for both"
+    ],
+    "answer_left_behind": "cannot let another approval pass: decision reference, attempt and login session are bound",
+    "author": "a672583dc5aa3fd19, before N4"
   }
 }
