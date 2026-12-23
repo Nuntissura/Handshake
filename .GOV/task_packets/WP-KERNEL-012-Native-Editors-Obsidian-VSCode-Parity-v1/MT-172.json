@@ -55016,5 +55016,33 @@
       "166-v2": "a7712e22ec5e7484e"
     },
     "limit": "166-v2: an undecodable run row of another run still breaks the latest-run read"
+  },
+  "host_lead_20261223_path_exception_169": {
+    "recorded_at_utc": "2026-12-23T07:38:50.664267+00:00",
+    "file": "src/backend/handshake_core/src/storage/artifacts.rs",
+    "only": "the wait of a write uses the shared helper block_briefly instead of its own copy",
+    "extends": "the exception of 146 and 146b",
+    "authority": "delegation of 2026-12-21 as for the others, needs the explicit yes of the Operator; the file is already on the list"
+  },
+  "host_lead_20261223_operator_list_draft_10": {
+    "recorded_at_utc": "2026-12-23T07:38:50.664267+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-10.txt",
+    "sha256": "972e8fc5756ba6d0b4d8c3d68478c66f4d2e71163bb07cad8b6ea7f035dffd80",
+    "path_check_of_the_33_commits": "70 files, 18 outside the first path list, all 18 already named",
+    "outdated": "kernel_crdt_store.rs, 172 to 179 and registry.rs follow in draft-11"
+  },
+  "host_lead_20261223_compile_check_4_coverage": {
+    "recorded_at_utc": "2026-12-23T07:38:50.664267+00:00",
+    "by": "a668e1b86ce6575e9",
+    "planned_targets": 511,
+    "finished": 510,
+    "failed": [
+      "model_lane_schema_surreal_tests"
+    ],
+    "not_in_the_check": [
+      "handshake-foreground-inject-probe",
+      "mt046_token_probe"
+    ],
+    "limit": "an error hidden behind another one in the same target is not shown"
   }
 }
