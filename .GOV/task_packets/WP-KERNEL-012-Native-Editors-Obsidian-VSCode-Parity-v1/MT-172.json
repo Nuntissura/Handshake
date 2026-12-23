@@ -65049,5 +65049,18 @@
     "101_h2_c1": "code review open",
     "named_limit": "if the backend answered 503 for one certain report every time, the newer ones would wait behind it",
     "by": "reading only"
+  },
+  "host_lead_20261223_101_e_rust_c3": {
+    "recorded_at_utc": "2026-12-23T14:10:12.395623+00:00",
+    "patch": "r52/patches/101-e-rust-c3-an-unreadable-report-does-not-hold-back-newer-ones.patch 574363e6bed91c6a78722374e0158bac6bd7873e248a4067523b85797532130b",
+    "by": "a2539380c15b9591e",
+    "decision": "taken: 500 without a reason instead of 503 for a report file that cannot be read",
+    "replayed_by_the_host_lead": "behind 6fcd22f34287c84ae26cc6fc7a71341fa4bf20f3 (list of 54 patches, 7591efafa1db11d97e383f8233828c381f2496b89d5a87faf3b1cb1d6d2b11c8) gives e3d4a9b4f295954dced51d0be274c738b1674632",
+    "native_check_list": "open again for this one patch, 55 lines",
+    "reviews_open": [
+      "a7712e22ec5e7484e: c2, c3, 101-h2-c1",
+      "af19d44964f4edc04: c3"
+    ],
+    "state": "not compiled, not run"
   }
 }
