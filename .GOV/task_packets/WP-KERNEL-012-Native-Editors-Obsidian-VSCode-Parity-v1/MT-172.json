@@ -42685,5 +42685,23 @@
     "finding": "SurrealWorkspaceSettingsStore::save has no retry on a transaction conflict. Two truly overlapping saves can give the loser a storage error (HTTP 500 by the author's reading) instead of the stale answer (409). No lost or doubled data is claimed.",
     "origin": "Not from MT-172 commit ecde19da: its diff adds the authority check and the receipt fields only. src/storage/surreal/workspace_settings.rs is not an allowed path of MT-172.",
     "disposition": "Not repaired here. The concurrent test is planned with its assertion unweakened. A red result with exactly this storage error is then assessed under the scope boundary and shown to the final validator; any other red result is an MT-172 finding. On the Operator list with owner MT-173 proposed."
+  },
+  "host_lead_20261223_next_plan_draft_6": {
+    "recorded_at_utc": "2026-12-23T00:11:06.784645+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_5",
+    "draft": {
+      "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/proposed/next-plan/draft-6",
+      "plan_sha256_12": "466f8864ed9f",
+      "extras_sha256_12": "72865e309006",
+      "left_out_sha256_12": "a0fa268e3228"
+    },
+    "state": "Not final, by the validator: 201 steps, 544 tests, 30 targets; its new completeness check still finds 106 tests in 13 targets without plan or reason. Classification by a7712e22 is running.",
+    "correction_count": "host_lead_20261223_unlisted_tests_decision says 14 required tests; the table it rests on holds 13 (5 registry, 5 settings, 2 restart, 1 stale head). The refusal test new in patch 29 comes on top.",
+    "decision_stage_h": "swarm_outbox_surreal_tests is mounted in a planned target of stage f and stage h is dropped (patch 32), because by the validator's figures h does not fit under 218.5 GB even in the low case. No removal of files. The cap of g is lowered only on the total measured after f.",
+    "decision_library_tests": "The rule for unplanned tests covers unit tests of the library only in source files whose behaviour an MT-172 commit changed. The others are not examined; this is a stated limit for the final validator.",
+    "reasons": {
+      "cloud_official_cli_bridge_tests": "not affected: by a672583d the four MT-172 commits change test code and two fixture programs only; no run was found",
+      "kernel_crdt_snapshot_surreal_tests, two other tests": "reuse: by a672583d green in M/r07/batch-11/runs/crdts"
+    }
   }
 }
