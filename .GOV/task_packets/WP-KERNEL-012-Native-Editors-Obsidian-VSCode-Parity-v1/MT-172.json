@@ -45130,5 +45130,42 @@
     },
     "decision": "The 31 are read one by one by a7712e22ec5e7484e: what changed, the reason the commit gives, and whether a protection was weakened. No reason is invented afterwards; an unknown reason is stated as unknown.",
     "limit": "Being named or inside a range does not show that a record explains the commit."
+  },
+  "host_lead_20261223_cleanup_repeat_judged": {
+    "recorded_at_utc": "2026-12-23T02:04:42.121233+00:00",
+    "refines": "host_lead_20261223_cleanup_repeats_refused_stop",
+    "judge": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "BLOCKS on ground 1; no AC1 protection broken, no failing test known",
+    "record": "implementation_record/connected_coordinator_remedy_20261010/reviewed_completion_boundary/accepted_reclaim_result: remains pending unless actual authoritative durable-closed query proves already closed. The query exists as cleanup_process_is_durably_closed, and the terminate path never uses it.",
+    "corrections": [
+      "Not every 5 seconds: the reaper takes a session only after its lease has expired, and the backend's production coordinator starts no reaper.",
+      "A restart frees the slot and the memory; the stored lane and cleanup receipt are not settled, because reconcile_durable_cleanup_receipts_after_boot has no caller."
+    ],
+    "reach": "No production path to the fault was found today: it needs a session with a sandbox adapter and a coordinator with the reclaimer.",
+    "wp_level": "The desktop app lost two connections 98efa4d0 had, the reclaimer and the reconcile after boot; app/src-tauri is outside MT-172; owner UNASSIGNED."
+  },
+  "host_lead_20261223_patch_56_order": {
+    "recorded_at_utc": "2026-12-23T02:04:42.121233+00:00",
+    "author": "af7b957f013b5deab",
+    "base_head": "52986587bd71346463c5d63c15a4773f78c62d62",
+    "limits": [
+      "only after the STOP attempt returned an error and teardown has succeeded, ask cleanup_process_is_durably_closed for exactly this process, with a time limit",
+      "only true lets the cleanup go on; false, read error, timeout or missing store stay pending and return the original error",
+      "the refusal itself is never success",
+      "waiting time, retained STOP, identity checks and stored row unchanged",
+      "cloud revocation sessions left out",
+      "coordinator.rs and tests only; no SQL, schema, permission, writer or reclaimer"
+    ],
+    "tests": [
+      "row durably closed by the reclaimer: session ends, slot is free, second launch admitted; red without the repair",
+      "row claimed but open: pending",
+      "closed row in another scope: pending",
+      "closure read fails: pending with the original error",
+      "teardown not run again, each end event stored once"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
   }
 }
