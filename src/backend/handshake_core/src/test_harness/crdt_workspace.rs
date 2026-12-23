@@ -397,6 +397,16 @@ impl AuthenticatedModelLaneFixture {
         })
     }
 
+    /// Runs `operation` with the configured registry in scope, as the product router does for a
+    /// request, and with no signed-in user: a mounted route brings in its own caller.
+    pub async fn with_configured_registry<T>(
+        &self,
+        operation: impl std::future::Future<Output = T>,
+    ) -> T {
+        crate::storage::surreal::with_configured_capability_registry(
+            self.capabilities.clone(), operation).await
+    }
+
     /// The fixture's exact-scope ModelLane store on the active lifecycle registry.
     pub fn store(&self) -> crate::swarm_orchestration::model_lane::ModelLaneStore {
         crate::swarm_orchestration::model_lane::ModelLaneStore::new_scoped_with_lifecycle(

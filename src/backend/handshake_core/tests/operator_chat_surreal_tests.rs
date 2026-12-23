@@ -5016,6 +5016,29 @@ fn proof_engine_profile() -> EngineProfileSnapshotV1 {
     .expect("valid engine profile")
 }
 
+fn profile_app_state(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+) -> handshake_core::AppState {
+    let recorder = Arc::new(
+        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
+            .expect("in-memory recorder"),
+    );
+    handshake_core::AppState {
+        storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
+            storage.clone(),
+        )),
+        surreal: storage.clone(),
+        flight_recorder: recorder.clone(),
+        diagnostics: recorder,
+        llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new(
+            "operator-chat-profile-route".into(),
+        )),
+        capability_registry: fixture.capabilities.clone(),
+        session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
+    }
+}
+
 /// Saves `snapshot` as the current profile through the mounted route: the admission may be consumed
 /// only while the profile is the current one of this workspace.
 async fn register_engine_profile(
@@ -5025,24 +5048,8 @@ async fn register_engine_profile(
     snapshot: &EngineProfileSnapshotV1,
 ) {
     use handshake_core::test_harness::crdt_workspace::diagnostics_owner::owner_request;
-    let recorder = Arc::new(
-        handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_in_memory(7)
-            .expect("in-memory recorder"),
-    );
     let router = handshake_core::api::model_runtime_registry::engine_profile_routes(
-        handshake_core::AppState {
-            storage: Arc::new(handshake_core::storage::surreal::SurrealDatabase::new(
-                storage.clone(),
-            )),
-            surreal: storage.clone(),
-            flight_recorder: recorder.clone(),
-            diagnostics: recorder,
-            llm_client: Arc::new(handshake_core::llm::InMemoryLlmClient::new(
-                "operator-chat-profile-route".into(),
-            )),
-            capability_registry: fixture.capabilities.clone(),
-            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
-        },
+        profile_app_state(storage, fixture),
     );
     let request = EngineProfileMutationRequestV1 {
         request_id: Uuid::now_v7(),
@@ -5452,13 +5459,14 @@ async fn operator_chat_surreal_profile_launch_closes_the_admission_of_a_failed_f
     cleanup_scope(isolated, storage).await;
 }
 
-/// Save the parent model session of a profile launch: a session bound to a job of the fixture's
-/// workspace, which is what lets the signed-in user read it.
-async fn create_readable_parent_session(
+/// Save an active model session bound to a job of the fixture's workspace. The job is what lets the
+/// fixture's user, and nobody else, read the session.
+async fn create_job_session(
     storage: &SurrealStorage,
     fixture: &AuthenticatedModelLaneFixture,
     session_id: &str,
-) {
+    parent_session_id: Option<&str>,
+) -> ModelSession {
     let database = SurrealDatabase::new(storage.clone());
     let job = database
         .create_ai_job(NewAiJob {
@@ -5479,13 +5487,13 @@ async fn create_readable_parent_session(
             job_inputs: None,
         })
         .await
-        .expect("create the parent session's job");
+        .expect("create the session's job");
     database
         .upsert_model_session(NewModelSession {
             engine_profile_binding: None,
             session_id: session_id.to_owned(),
-            parent_session_id: None,
-            spawn_depth: 0,
+            parent_session_id: parent_session_id.map(str::to_owned),
+            spawn_depth: i32::from(parent_session_id.is_some()),
             state: ModelSessionState::Active,
             model_id: "operator-chat-test-model".to_owned(),
             backend: "embedded".to_owned(),
@@ -5507,7 +5515,7 @@ async fn create_readable_parent_session(
             purpose: None,
         })
         .await
-        .expect("create the parent model session");
+        .expect("create the model session")
 }
 
 /// One profile turn whose parent model session exists. `mode` decides how its generation ends:
@@ -5539,7 +5547,7 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
             "owner-profile",
         )
     };
-    create_readable_parent_session(&storage, &fixture, &profile_selection.parent_session_id).await;
+    create_job_session(&storage, &fixture, &profile_selection.parent_session_id, None).await;
 
     let store = fixture.store();
     let create = fixture
@@ -5708,6 +5716,234 @@ async fn operator_chat_surreal_profile_turn_with_parent_completes_and_closes_mod
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_turn_with_parent_failure_closes_model_session() {
     profile_turn_with_parent_session("profile-turn-failure", RuntimeMode::FailAfterPrefix).await;
+}
+
+/// Sends `body` to a mounted route as the fixture's signed-in user.
+async fn send_as_owner(
+    router: &axum::Router,
+    fixture: &AuthenticatedModelLaneFixture,
+    channel: &str,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (axum::http::StatusCode, Value) {
+    use tower::ServiceExt;
+
+    let request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header(
+            account_session_support::SESSION_TOKEN_HEADER,
+            &fixture.identity.session_token,
+        )
+        .header(
+            account_session_support::CHANNEL_BINDING_TOKEN_HEADER,
+            channel,
+        )
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .expect("route request");
+    let response = fixture
+        .with_configured_registry(router.clone().oneshot(request))
+        .await
+        .expect("route response");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .expect("route body");
+    (status, serde_json::from_slice(&bytes).expect("route JSON"))
+}
+
+/// Saves the work profile that a launch of a local engine reads, through the mounted route.
+async fn register_work_profile(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+    channel: &str,
+    snapshot: &EngineProfileSnapshotV1,
+) {
+    let router = handshake_core::api::preferences::routes(profile_app_state(storage, fixture));
+    let registry = json!({
+        "schema_id": "hsk.work_profiles@1",
+        "registry_id": "operator-chat-profiles",
+        "folded_stub_ids": ["WP-1-Work-Profiles-v1"],
+        "profile_storage_ref": "work-profiles.registry",
+        "selected_profile_id": "local",
+        "profiles": [{
+            "profile_id": "local",
+            "profile_version": 1,
+            "profile_id_is_immutable": true,
+            "display_name": "Local",
+            "created_at_utc": "2026-10-23T00:00:00Z",
+            "role_routes": [{
+                "role_id": "coder",
+                "model_ref": &snapshot.profile.id,
+                "provider_ref": "local_runtime",
+                "capability_profile_ref": "Operator",
+            }],
+            "autonomy": {
+                "max_auto_actions": 1,
+                "requires_operator_approval_for_promotion": true,
+                "allow_parallel_agents": false,
+                "allow_network": false,
+            },
+        }],
+        "profile_receipts": [],
+        "action_requests": [],
+        "product_authority_refs": [
+            "kernel.action_catalog",
+            "kernel.role_turn_isolation",
+            "flight_recorder.profile_events",
+            "kernel.workflow_transition_registry",
+        ],
+        "folded_source_refs": ["WP-1-Work-Profiles-v1"],
+    });
+    let selection = json!({
+        "profile_id": "local",
+        "profile_version": 1,
+        "role_id": "coder",
+        "registry_revision": 1,
+    });
+    for (preference, value) in [
+        ("work-profiles.registry", registry),
+        ("work-profiles.selection", selection),
+    ] {
+        let (status, saved) = send_as_owner(
+            &router,
+            fixture,
+            channel,
+            "PUT",
+            &format!(
+                "/workspaces/{}/preferences/{preference}",
+                fixture.identity.workspace_id
+            ),
+            json!({"value": value, "expected_revision": 0}),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{preference}: {saved}");
+        assert_eq!(saved["record"]["revision"], json!(1), "{preference}");
+    }
+}
+
+/// The parent of a chat can be active while the signed-in user may not read its row. The launch
+/// route then refuses a chat with an engine profile before it stores or loads anything. With a
+/// parent of the user's own workspace the same request completes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before_loading() {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound("profile-route-parent", Some(&channel_binding_hash)).await;
+    let foreign = AuthenticatedModelLaneFixture::create(&storage, "profile-route-foreign", &[])
+        .await
+        .expect("another authenticated account");
+    let snapshot = proof_engine_profile();
+    register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
+    register_work_profile(&storage, &fixture, binding.token(), &snapshot).await;
+
+    let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
+    for (account, parent, child) in [
+        (&foreign, "foreign-parent", "foreign-child"),
+        (&fixture, "own-parent", "own-child"),
+    ] {
+        registry
+            .upsert_session(create_job_session(&storage, account, parent, None).await)
+            .await;
+        registry
+            .upsert_session(create_job_session(&storage, account, child, Some(parent)).await)
+            .await;
+    }
+
+    let store = fixture.store();
+    let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        catalog.clone(),
+        process_store.clone(),
+    );
+    let router = handshake_core::api::operator_chat::scoped_routes(
+        handshake_core::api::operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(handshake_core::AccountBootstrapState::from(
+                &profile_app_state(&storage, &fixture),
+            ))
+            .with_catalog(catalog)
+            .with_session_registry(registry)
+            .with_launch_service(harness.service.clone()),
+    )
+    .layer(axum::Extension(
+        handshake_core::api::account_scope::ProductLocalResourceScope::from_exact(
+            fixture.identity.exact.clone(),
+        )
+        .expect("mount the owner's scope"),
+    ))
+    .layer(axum::Extension(fixture.lifecycle.clone()));
+    let launch = |owner: &'static str| {
+        send_as_owner(
+            &router,
+            &fixture,
+            binding.token(),
+            "POST",
+            "/operator-chat/launch",
+            json!({
+                "lane_kind": "local",
+                "model_id": &snapshot.profile.model.id,
+                "engine_profile": &snapshot,
+                "working_dir": env!("CARGO_MANIFEST_DIR"),
+                "prompt": format!("prompt of {owner}"),
+                "owner_session_id": owner,
+                "work_packet_id": WP_ID,
+                "micro_task_id": MT_ID,
+            }),
+        )
+    };
+    let tables = [
+        "model_lane_authority",
+        "model_sessions",
+        "kernel_process_lifecycle",
+    ];
+    let mut before = Vec::new();
+    for table in tables {
+        before.push(table_count(&storage, table).await);
+    }
+
+    let (status, refused) = launch("foreign-child").await;
+    assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        refused,
+        json!({"error": "invalid_owner_session", "code": "parent_session_not_registered"})
+    );
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 0);
+    for (table, before) in tables.into_iter().zip(before) {
+        assert_eq!(table_count(&storage, table).await, before, "{table}");
+    }
+
+    let (status, launched) = launch("own-child").await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{launched}");
+    assert_eq!(launched["captured_message_count"], json!(1));
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 1);
+    let instance_id = harness.probe.instance_id().expect("profile instance id");
+    let session = SurrealDatabase::new(storage.clone())
+        .get_model_session(&format!("swarm-session:{instance_id}"))
+        .await
+        .expect("the profile turn created its model session");
+    assert_eq!(session.parent_session_id.as_deref(), Some("own-parent"));
+    assert_eq!(session.state, ModelSessionState::Completed);
+
+    flush_durable(&mut harness, "profile route process lifecycle").await;
+    drop(router);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(foreign);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
 }
 
 fn registry_session(

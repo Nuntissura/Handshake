@@ -21,7 +21,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post, put},
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -470,6 +470,7 @@ async fn scoped_record_selection(
 async fn scoped_launch_session(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
     headers: HeaderMap,
     request: Json<ScopedOperatorChatLaunchRequest>,
 ) -> Result<Json<Value>, ApiError> {
@@ -489,12 +490,13 @@ async fn scoped_launch_session(
             session.session_token, session.channel_binding_hash,
         );
         launch_session_for_scope(
-            state, request, Some(scope.exact()), Some((bootstrap, authentication)),
+            state, request, Some(scope.exact()),
+            Some((bootstrap, authentication, caller.record_user_scope)),
         ).await
     }
     #[cfg(not(feature = "runtime-full"))]
     {
-        let _ = (headers, request);
+        let _ = (caller, headers, request);
         Err((
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"error": "role_authority_authentication_unavailable"})),
@@ -1158,6 +1160,34 @@ async fn launch_session(
     ).await
 }
 
+/// Whether `caller` may read the stored model session. The database checks the parent of a new
+/// profile session with the same rights, but only after the model has been loaded.
+#[cfg(feature = "runtime-full")]
+async fn model_session_is_readable(
+    surreal: &crate::storage::surreal::SurrealStorage,
+    caller: crate::storage::surreal::resource_authority::RecordUserScope,
+    session_id: &str,
+) -> Result<bool, ApiError> {
+    use crate::storage::{surreal::SurrealDatabase, Database, StorageError};
+
+    let database = SurrealDatabase::new(surreal.clone());
+    match surreal
+        .with_record_user_scope(caller, database.get_model_session(session_id))
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(StorageError::NotFound(_)) => Ok(false),
+        Err(error) => {
+            tracing::warn!(target: "handshake_core::operator_chat", session_id, %error,
+                "could not read the parent session of a chat");
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": "model_lane_error"})),
+            ))
+        }
+    }
+}
+
 async fn launch_session_for_scope(
     State(state): State<OperatorChatState>,
     Json(input): Json<ScopedOperatorChatLaunchRequest>,
@@ -1166,6 +1196,7 @@ async fn launch_session_for_scope(
     authentication: Option<(
         crate::AccountBootstrapState,
         crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        crate::storage::surreal::resource_authority::RecordUserScope,
     )>,
 ) -> Result<Json<Value>, ApiError> {
     let request = input.request;
@@ -1230,14 +1261,23 @@ async fn launch_session_for_scope(
                 })),
             )
         })?;
+    let invalid_owner = |code: &'static str| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_owner_session", "code": code})),
+        )
+    };
     let lineage = resolve_operator_chat_lineage(&state.session_registry, &request.owner_session_id)
         .await
-        .map_err(|code| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"error": "invalid_owner_session", "code": code})),
-            )
-        })?;
+        .map_err(invalid_owner)?;
+    #[cfg(feature = "runtime-full")]
+    if let (Some(_), Some((bootstrap, _, caller))) = (&request.engine_profile, &authentication) {
+        if !model_session_is_readable(&bootstrap.surreal, caller.clone(), &lineage.parent_session_id)
+            .await?
+        {
+            return Err(invalid_owner("parent_session_not_registered"));
+        }
+    }
     let declaration = if request.engine_profile.is_some() {
         Some(crate::storage::EngineProfileSessionDeclarationV1::from_owner_depth(lineage.owner_spawn_depth)
             .map_err(|_| (StatusCode::CONFLICT, Json(json!({"error": "engine_profile_session_policy_invalid"}))))?)
@@ -1247,7 +1287,7 @@ async fn launch_session_for_scope(
     selection.engine_profile_session = declaration;
     #[cfg(feature = "runtime-full")]
     let launched = match (request_scope, authentication) {
-        (Some(scope), Some((bootstrap, authentication))) => service
+        (Some(scope), Some((bootstrap, authentication, _))) => service
             .launch_authenticated_scoped(&selection, scope, &bootstrap, authentication, local_execution_revisions)
             .await,
         (Some(scope), None) => service.launch_scoped(&selection, scope).await,
