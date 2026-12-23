@@ -3914,7 +3914,7 @@ async fn a_lane_that_differs_from_its_receipt_refuses_recovery_and_replay_and_a_
 }
 
 /// The comparison sees that a receipt exists, also a replaced or changed one, but never its body. The same statement
-/// without the flags shows the body of an intact current receipt and nothing of the others.
+/// without the flags shows the body, also of a replaced or changed receipt, so it is the flags that hide it.
 #[tokio::test]
 async fn the_lane_comparison_reads_every_lane_receipt_without_its_body() {
     let harness = Harness::create("lane-receipt-bodies").await;
@@ -3933,18 +3933,19 @@ async fn the_lane_comparison_reads_every_lane_receipt_without_its_body() {
         }
     };
     let assert_body = async |event_id: &str| {
-        let row = read(false, event_id).await.expect("an intact current receipt is readable");
+        let row = read(false, event_id).await.expect("the receipt is readable without the flags");
         assert_eq!(row["payload_hash"].as_str().map(str::len), Some(64));
         assert!(row["payload"].is_object());
         assert!(row["event_payload_json"].as_str().is_some_and(|body| body.contains("lane-bodies")));
     };
 
     assert_body(&ended.event_ledger_event_id).await;
-    assert!(read(false, &first.event_ledger_event_id).await.is_none(), "a replaced receipt stays hidden");
+    assert_body(&first.event_ledger_event_id).await;
     assert_masked(&ended.event_ledger_event_id, "the ending").await;
     assert_masked(&first.event_ledger_event_id, "the replaced receipt").await;
     let hash = harness.set_payload_hash(&ended.event_ledger_event_id, &"0".repeat(64)).await;
-    assert!(read(false, &ended.event_ledger_event_id).await.is_none(), "a changed receipt stays unreadable");
+    let changed = read(false, &ended.event_ledger_event_id).await.expect("the changed receipt is readable without the flags");
+    assert_eq!(changed["payload_hash"], "0".repeat(64), "the reader sees the changed hash");
     assert_masked(&ended.event_ledger_event_id, "the changed ending").await;
     harness.set_payload_hash(&ended.event_ledger_event_id, &hash).await;
     assert_body(&ended.event_ledger_event_id).await;
