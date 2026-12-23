@@ -45930,5 +45930,48 @@
     "reasons": "By reading, the original tests could not compile at 98efa4d0, and recovery there returned an empty denial list. The present refusal came with 3fca9514. It fails closed, and record_recovery_checkpoint has no caller in the crate source or the native frontend.",
     "strongest_against": "After one refusal the whole run can store no newer checkpoint, and 8decc695 repaired only half of the cause. Must be repaired before any product path writes checkpoints.",
     "manual": "seed.rs 6281, 7101, 8851 and 9198 promise the denial after recovery; corrected in patch 64."
+  },
+  "host_lead_20261223_patches_62_63_received": {
+    "recorded_at_utc": "2026-12-23T02:37:01.043472+00:00",
+    "author": "af7b957f013b5deab",
+    "base_head": "bab9b9536c1e1721c843c3143b07a4393b355661",
+    "order": [
+      {
+        "patch": "62a",
+        "sha256": "3e9c1b8330d6cb331c643edf2f183d67095ef88442d20ab2b5b74bd6d4286029",
+        "tree": "45da45189597cbe5c2c7ed1b427f2ffe0ac050f9",
+        "scope": "microVM and GenieX sessions hand over the START the ledger recorded"
+      },
+      {
+        "patch": "62b",
+        "sha256": "f064369a0ba4b19e105d61870802599fd42df9032aff3decba0717695010a7a3",
+        "tree": "e62bcc83941a6b44addbb6e6cfca0c92cd0e611f",
+        "scope": "the STOP of a handed over GenieX session is written by its coordinator"
+      },
+      {
+        "patch": "63",
+        "sha256": "fc931ad7b4f6d7e5984a08c1fc01d95541925077b522015f560a553c9fe946fb",
+        "tree": "9d109a1a5c15a8518c16a9897b1c22728d056632",
+        "scope": "test only: password verifier and credential revision"
+      },
+      {
+        "patch": "62c",
+        "sha256": "7f288e10b926a8aa64f7ae6cf05722dd900d867010e6f275c215c9ab6ddfe186",
+        "tree": "a4529ced5760911a54a7ecc0f504cd8fa35f1079",
+        "scope": "comment only"
+      }
+    ],
+    "patch_63_decision": "By reading, a signed-in user's forged verifier or revision is put back silently by the field permissions; the event refuses only the store's own connection. Accepted: the values stay unchanged, which is the protection, and the test asserts exactly that. No product change.",
+    "reviewers": {
+      "62a, 62b": [
+        "a6b0cac3c7533c6be",
+        "af19d44964f4edc04"
+      ],
+      "63, 62c": [
+        "af19d44964f4edc04"
+      ]
+    },
+    "open": "No test for the race between cancelling a GenieX creation and handing it over; ordered as 62d.",
+    "state": "In review; not committed, compiled or run."
   }
 }
