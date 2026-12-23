@@ -65619,5 +65619,24 @@
       "whether a registered watcher that was never adopted keeps a backend from ending: the header of d2-c2 says yes, an earlier answer said there is no such row"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_watcher_server_side_accepted": {
+    "recorded_at_utc": "2026-12-23T14:41:31.844912+00:00",
+    "code": "a6addd25ecae27ab8 accepts 101-c-c1-v2, 101-d2, 101-d2-c1 and 101-d2-c2, which belong together",
+    "rights": "af19d44964f4edc04 accepts the same four",
+    "contradiction_settled": "there is no process row before the adoption, so a registered watcher that was never adopted does not keep a backend from ending; the opposite sentence in the headers of d2-c1 and d2-c2 is wrong",
+    "two_more_header_sentences_wrong_without_effect": [
+      "the authority lock is shared, not one at a time; the slot table gives both requests the same secret",
+      "after a BEGIN with a finished id REATTACH stays refused until the next activation, also when that BEGIN succeeds; a37e1919321a7c901 checks that the app never does this"
+    ],
+    "state": "by reading; not compiled, not run"
+  },
+  "host_lead_20261223_call_depth_b_count": {
+    "recorded_at_utc": "2026-12-23T14:41:31.844912+00:00",
+    "by": "ac958711ea80ac78b",
+    "verdict": "ACCEPT for count and code; the two ledger writes of the final decision fall from 112 and 110 to 99 and 97, worst case 106",
+    "rights": "open, af19d44964f4edc04",
+    "measured_by": "probe 25 does not make these writes and gets no extra case; model_lane_promotion_appends_eventledger_and_replays_decision and promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts make them in the test round",
+    "order_of_the_round": "both stand among the first steps, so that a fault here shows before the long steps"
   }
 }
