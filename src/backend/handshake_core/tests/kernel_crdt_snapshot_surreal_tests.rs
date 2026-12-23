@@ -423,6 +423,9 @@ async fn public_account_workspace_survives_same_durable_store_reopen() {
 async fn authenticated_document_admits_real_yjs_canonical_producers_and_revoked_operation_is_denied() {
     let mut fixture = PublicFixture::create().await;
     let result = std::panic::AssertUnwindSafe(async {
+        // The store of this fixture has only the base schema; the ModelLane tables are module schemas.
+        handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture::compose_module_schemas(
+            fixture.isolated.storage()).await.expect("module schemas as the product installs them");
         let workspace = fixture.workspace().await;
         let recorder = Arc::new(handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder::new_on_path(
             &fixture.isolated.scope_path().join("crdt-document-flight-recorder.duckdb"), 7,
