@@ -65113,5 +65113,19 @@
     ],
     "final_3": "ade0f516, not to be run",
     "state": "NOT released"
+  },
+  "host_lead_20261223_pin_scripts_r6_go": {
+    "recorded_at_utc": "2026-12-23T14:12:17.582080+00:00",
+    "by": "ad1ca30f2ac10807d, by reading",
+    "verdict": "GO for the four files named in host_lead_20261223_pin_scripts_r6_written; inside the scripts no definition gets a new pin without a rule for exactly its change",
+    "duty_of_the_host_lead_at_the_pins": [
+      "run check_expected on the same projection file until it says EXPECTED, before its hash is named for apply_pins.py",
+      "have the texts of its review file read",
+      "compare the five committed values with the five printed pin lines after apply_pins.py"
+    ],
+    "three_unproved_points": "read in the engine source and right: brackets of VALUE, search_terms.*, the last definition of a field counts",
+    "16_functions_in_the_marked_block_without_an_entry": "13 new, 3 already there at 3b166b85",
+    "native_check_2_list": "confirmed, fae80f66, 55 patches, end tree e3d4a9b4f295954dced51d0be274c738b1674632; scripts GO stands",
+    "core_check_on_the_final_tree": "needed in any case, it is point 4 of the fixed finish line"
   }
 }
