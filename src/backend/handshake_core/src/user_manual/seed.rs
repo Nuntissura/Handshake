@@ -615,7 +615,13 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  `RESOURCE_SCOPE_MISMATCH`; a badly formed one 403 `RESOURCE_SCOPE_MALFORMED`; a \
                  blank owner account 403 `RESOURCE_SCOPE_REQUIRED`.\n\
                  - No installed scope answers 503 `RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE`: activate \
-                 a workspace, then retry. Adding headers cannot repair it.\n\n\
+                 a workspace, then retry. Adding headers cannot repair it.\n\
+                 - Exception: while a workspace is mounted, the console stream and the operator-chat \
+                 model list, selection, launch, transcript and concurrency routes answer every refused \
+                 scope or caller with the constant 403 `HSK-403-PROTECTED-RESOURCE`. While none is \
+                 mounted they answer 503 with code `workspace_activation_required`: before the first \
+                 activation, while a change to another workspace or session is being prepared, and after \
+                 such a change failed.\n\n\
                  This scope is a local product boundary. It does not implement `WP-KERNEL-006` or \
                  `WP-KERNEL-007`.",
                 json!({
@@ -626,6 +632,19 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                         "RESOURCE_SCOPE_MALFORMED": 403,
                         "RESOURCE_SCOPE_MISMATCH": 403,
                         "RESOURCE_SCOPE_AUTHORITY_UNAVAILABLE": 503
+                    },
+                    "errors_exception": {
+                        "workspace_mounted": {"status": 403, "error": "HSK-403-PROTECTED-RESOURCE"},
+                        "no_workspace_mounted": {"status": 503, "code": "workspace_activation_required"},
+                        "routes": [
+                            "GET /wp1/diagnostics/console/stream",
+                            "GET /operator-chat/models",
+                            "POST /operator-chat/selection",
+                            "POST /operator-chat/launch",
+                            "GET /operator-chat/transcript/:run_id",
+                            "GET /operator-chat/swarm/max-concurrent",
+                            "PUT /operator-chat/swarm/max-concurrent"
+                        ]
                     },
                     "authority_source": "src/api/account_scope.rs"
                 }),
@@ -3751,7 +3770,15 @@ fn page_wp1_orchestration_console() -> NewUserManualPage {
                  is `menu.models.wp1-orchestration-console`; it navigates to the same native pane that \
                  consumes the stream below.\n\n\
                  No-context probe (curl):\n\n\
-                 `curl -N http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
+                 `curl -N -H \"x-hsk-session-token: <session token>\" -H \"x-hsk-channel-binding-token: \
+                 <channel token>\" http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
+                 Only the signed-in session that the workspace is mounted for may open the stream; the \
+                 native shell sends its own. The tokens travel in headers and never in the URL. While a \
+                 workspace is mounted, every other caller gets the constant 403 \
+                 `HSK-403-PROTECTED-RESOURCE`; while none is, every caller gets 503 with code \
+                 `workspace_activation_required`. The stream ends within \
+                 about 1 second after logout, a revocation or an unmount, and about 6, at most about 11 \
+                 seconds after the session expires; nothing published after that is delivered.\n\n\
                  `-N` disables buffering so events print as they arrive. Trigger any WP-1 lane launch \
                  (e.g. `POST /operator-chat/launch`) and watch `model_lane_launch` / `model_lane_status` \
                  / `model_invocation` entries stream in. The native shell tails the SAME endpoint into \
@@ -4030,7 +4057,8 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  Live, NON-AUTHORITATIVE view: `ConsoleSwarmSink::shared` tees the same events \
                  into the WP-1 orchestration console, readable headlessly with no pop-out \
                  window:\n\n\
-                 `curl -N http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
+                 `curl -N -H \"x-hsk-session-token: <session token>\" -H \"x-hsk-channel-binding-token: \
+                 <channel token>\" http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
                  A rejected spawn arrives as a `warn` entry in category \
                  `ConsoleCategory::SpawnRejected` (wire label `spawn_rejected`), `subject` = the \
                  instance id, `detail` = `spawn rejected: <reason>` with provider-originated \
@@ -4781,7 +4809,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  calls are captured as typed ModelLaneMessage records under a live ModelLaneRun \
                  and mirrored to the Flight Recorder. `GET /operator-chat/models` is the canonical \
                  picker inventory: it returns local, BYOK, official-CLI, subagent, excluded, and \
-                 governed session rows without exposing secret key material.",
+                 governed session rows without exposing secret key material.\n\n\
+                 The model list, the selection, the launch, the transcript and both concurrency routes \
+                 answer only the signed-in session that the workspace is mounted for \
+                 (`x-hsk-session-token` with `x-hsk-channel-binding-token`). While a workspace is mounted, \
+                 every other caller gets the same 403 `HSK-403-PROTECTED-RESOURCE`, whatever run, owner \
+                 session or body it names; while none is, every caller gets 503 with code \
+                 `workspace_activation_required`.",
             ),
             section(
                 "workflows",
@@ -5022,6 +5056,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                     "raise_semantics": "immediate: permits are added to the live semaphore",
                     "lower_semantics": "cooperative: only free permits are reclaimed; the rest retire as running sessions finish; running sessions are never killed",
                     "partial_application_signal": "fully_applied == false with max_concurrent above requested",
+                    "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
+                    "refused_caller": "403 HSK-403-PROTECTED-RESOURCE, before the limit is read or changed",
                     "unavailable": "503 routing_not_wired"
                 }),
             ),
@@ -7721,6 +7757,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
             "If launch_not_wired appears, wire a live OperatorChatLaunchService before retrying POST /operator-chat/launch.".into(),
             "If transcript_not_wired appears, use ModelLane navigation/EventLedger refs until the ModelLaneStore-backed transcript route is wired.".into(),
             "If selection audit fails, inspect the ModelCatalog recorder path before trusting the picker state.".into(),
+            "On 403 HSK-403-PROTECTED-RESOURCE, sign in and use the session the workspace is mounted for; the refusal never tells whether a run or owner session exists.".into(),
         ],
         SurfaceGroup::ModelLaneCloudConsent => vec![
             "Reload the canonical ProjectionPlan and ConsentReceipt before retrying a failed grant-launch.".into(),
@@ -7733,6 +7770,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         ],
         SurfaceGroup::Wp1OrchestrationConsole => vec![
             "Reconnect to GET /wp1/diagnostics/console/stream; the bounded recent history replays on connect".into(),
+            "If the stream ended and a new connection gets 403 HSK-403-PROTECTED-RESOURCE, the session or its grant has ended, or the workspace is now mounted for another session; sign in and activate the workspace first. 503 workspace_activation_required means that no workspace is mounted; activate one, or retry while a change is in progress".into(),
             "For durable/complete history use the Flight Recorder + EventLedger authority (this console is a best-effort display tee, never the authority)".into(),
             "If the reader falls behind, reconnect for bounded scoped replay; use Flight Recorder/EventLedger for durable completeness because no global lag count is exposed".into(),
         ],

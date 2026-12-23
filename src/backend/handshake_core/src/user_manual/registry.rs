@@ -1427,7 +1427,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/operator-chat/models",
         "List the backend-owned operator-chat picker inventory and governed owner-session choices.",
-        "None.",
+        "Requires the signed-in session that the workspace is mounted for.",
         "JSON inventory_source, sessions, local, active_engine_profile, cloud_byok, cloud_cli_bridge, subagents, and excluded rows; local profile rows retain engine_profile snapshot/fingerprint and backend readiness; active labels a candidate, not acceptance."
     ),
     surface!(
@@ -1436,7 +1436,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/selection",
         "Record an operator chat model selection decision as a durable, Locus-bound selection audit on the scoped product router; the unscoped legacy router denies with 403 resource_scope_unavailable.",
-        "JSON selection decision with run_id, selected_model_id and optional lane/model/provider context.",
+        "JSON selection decision with run_id, selected_model_id and optional lane/model/provider context. Requires the signed-in session that the workspace is mounted for.",
         "JSON {status: recorded, selected_model_id, event_ledger_event_id}; 409 selection_locus_incomplete; 500 selection_audit_failed."
     ),
     surface!(
@@ -1445,7 +1445,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/launch",
         "Launch an operator chat lane through the sanctioned OperatorChatLaunchService.",
-        "JSON ordinary launch inputs with owner_session_id, working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint.",
+        "JSON ordinary launch inputs with owner_session_id, working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint. Requires the signed-in session that the workspace is mounted for.",
         "JSON launched run/lane payload echoing engine_profile for profile launches; genuine same-run admission/audit precede factory effects. 503 launch_not_wired or fail-closed launch error envelope."
     ),
     surface!(
@@ -1454,7 +1454,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/operator-chat/transcript/:run_id",
         "Fetch captured ModelLane transcript rows for an operator chat run.",
-        "run_id path param.",
+        "run_id path param. Requires the signed-in session that the workspace is mounted for.",
         "JSON {run_id, rows}; 503 transcript_not_wired when the ModelLaneStore is unavailable."
     ),
     surface!(
@@ -1500,7 +1500,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/operator-chat/swarm/max-concurrent",
         "Read the model-session concurrency cap currently IN FORCE plus the live session count.",
-        "None.",
+        "Requires the signed-in session that the workspace is mounted for.",
         "JSON {max_concurrent, live_sessions}; max_concurrent is the live admission-semaphore cap, never the value the coordinator was constructed with."
     ),
     surface!(
@@ -1509,7 +1509,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/operator-chat/swarm/max-concurrent",
         "Change the live model-session concurrency cap without rebuilding the coordinator or killing running sessions.",
-        "JSON {max_concurrent: <usize>}; values below 1 are clamped to 1.",
+        "JSON {max_concurrent: <usize>}; values below 1 are clamped to 1. Requires the signed-in session that the workspace is mounted for.",
         "JSON {requested, max_concurrent, fully_applied, live_sessions}; lowering is cooperative, so max_concurrent may stay above requested and fully_applied is then false."
     ),
     // -- Run-scoped cloud consent control (api/operator_chat.rs) -----------
@@ -1863,8 +1863,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/wp1/diagnostics/console/stream",
         "Live WP-1 orchestration debug console over Server-Sent Events: model-lane launch/status changes, model invocations, resource/breaker/lease events, and (via the publish API) cloud-access/CLI-bridge login. NON-AUTHORITATIVE observability tee, never the durable store.",
-        "None (anonymous read). Responds text/event-stream; connect replays the bounded recent history then follows the live tail.",
-        "SSE stream of hsk.wp1_console_entry@1 events (seq, ts_unix_ms, severity, category, subject, detail, trace_id); periodic keep-alive comments; console_lagged notice on subscriber lag."
+        "Requires the signed-in session that the workspace is mounted for (x-hsk-session-token and x-hsk-channel-binding-token headers). Responds text/event-stream; connect replays the bounded recent history then follows the live tail.",
+        "SSE stream of hsk.wp1_console_entry@1 events (seq, ts_unix_ms, severity, category, subject, detail, trace_id); periodic keep-alive comments; no lag notice. The stream ends with the session, its grant or the mount."
     ),
 ];
 
