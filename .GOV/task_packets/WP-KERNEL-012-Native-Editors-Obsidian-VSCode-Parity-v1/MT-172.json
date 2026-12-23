@@ -68025,5 +68025,32 @@
     "check_4_result": "r52/early-compile-4/result.json sha256 0eda23b8e1941dc299d603189da150f25e3da1bfb19d9c15d9094354e54dc2e6, tree 895b6655: handshake_core library and unit tests 0 errors; handshake_native library, program and 202 of 203 test programs clean; one error E0599 in tests/test_pane_header.rs:440 (trait Queryable not imported).",
     "new_head": "Tree 895b6655 plus two changed lines, each with a reviewer GO: fix-4 (model_lane.rs:16451 guard line number) and fix-5 (test_pane_header.rs:19 import).",
     "release": "One compile check of handshake_native --test test_pane_header on the merged tree. No test run. Slot on D:, no other compile or store test on D: meanwhile."
+  },
+  "host_lead_20261224_final_compile_43c51d6a_release": {
+    "recorded_by": "host lead",
+    "head": "43c51d6aa834d573a63901c09805676091f73641",
+    "tree": "451818b8cde117b59abacb78d01ea7d6475d427c",
+    "commands": [
+      "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 8",
+      "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 2"
+    ],
+    "release": "One final contract compile (AC1+AC2 command) of this head from clone r52/c3-43c51d6a by r52/final-head-3, folder r51/b7-43c51d6a; -j 8 with 60 GB or more commit memory free just before the start, else -j 2.",
+    "head_origin": "One commit on 5979c3aa. Tree equals the joint copy after the look, routes, speed, editor, menu and fix patches, each with a reviewer GO. Early checks: 895b6655 r52/early-compile-4 and test_pane_header r52/early-compile-5; the fix-4 number in model_lane.rs not compiled before this run."
+  },
+  "host_lead_20261224_production_build_43c51d6a_release": {
+    "recorded_by": "host lead",
+    "build": {
+      "head": "43c51d6aa834d573a63901c09805676091f73641",
+      "tree": "451818b8cde117b59abacb78d01ea7d6475d427c",
+      "input_sha256": "d85cc9f17f63279bc2801cd16f17bbdc431be01808e3c120c012a960994bba95",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "01c52a01e1372c05cb3a558b5de772c67b4b27578a6e32133cebbc08b6ae9aec",
+        "run.sh": "fa147e91317f2e1cd37a8c156db6a4f0420d6a483fe656c866ab3eb911b7f4b7",
+        "fresh.py": "4971ae09a7f6768d1bec25ec1965cb615707a5d575f075157d67589d9ff2795c",
+        "jobs.py": "4466ab879500224df009232353d5db6a267987e127c43791fe21e40033c2d5fc"
+      }
+    },
+    "release": "One production (release profile) build of this head after the final compile has ended clean, from its own fresh clone, by r52/final-head-3."
   }
 }
