@@ -42849,5 +42849,16 @@
       "the crash test says nothing on reclaim of an owned orphan, see host_lead_20261223_patch_31_received"
     ],
     "open_question": "UNVERIFIED: can a rolled-back transaction use up an event sequence value, so that restart recovery reads the gap as a missing event? To be examined from source."
+  },
+  "host_lead_20261223_startup_reclaim_order_finding": {
+    "recorded_at_utc": "2026-12-23T00:20:27.053445+00:00",
+    "refines": "host_lead_20261223_patch_31_received",
+    "examined_by": "a672583dc5aa3fd19, source reading only, nothing run",
+    "finding": "The startup runner claims only process rows without any owner, but the ledger writer refuses rows without the five scope fields. An orphan of this build is therefore not reclaimed before its session goes to RETRY_SCHEDULED. The later runtime step withholds at boot too, because a dead owner must be seen twice 30 s apart.",
+    "origin": "By the examiner 34fb6f34 (import checkpoint) narrowed the claim; not the later MT-172 commits.",
+    "recorded_rule": "WP-KERNEL-004 MT-193: reclaim hooks invoked before resume (no double-process); MT-195: reclaim hook, then resume. WP-1 MT-019 limits a repair: boot continues when a kill fails, and a dead owner needs two looks.",
+    "reach": "The examiner found no product path that enqueues or claims kernel_session_queue outside KernelProofRunner, which only tests use, and no reachable double start.",
+    "examiner_verdict": "MT-172 MUST FIX",
+    "state": "NOT DECIDED. Independent judgement by a6b0cac3 on whether it blocks under host_lead_20261222_r52_scope_boundary; design by a672583d in parallel, no product change before the decision."
   }
 }
