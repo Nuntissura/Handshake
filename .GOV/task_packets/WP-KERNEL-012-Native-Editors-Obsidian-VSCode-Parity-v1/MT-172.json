@@ -44137,5 +44137,46 @@
     "list_hash": "7e4944874def3f4cd892734b50632b1d74404f172c41ebc779246a7948cfd555, the reviewer's own method, not the project_pins hash",
     "note": "memory_runs is safe only while navigation_source_input keeps its own select permission.",
     "open": "Comparison on the final head and the measured counts; this is not the pin review."
+  },
+  "host_lead_20261223_draft_8_after_review": {
+    "recorded_at_utc": "2026-12-23T01:21:34.455350+00:00",
+    "refines": [
+      "host_lead_20261223_draft_8_working",
+      "host_lead_20261223_draft_7_review"
+    ],
+    "author": "a668e1b86ce6575e9",
+    "state": "Working draft; script changes and mount patch 49 in review; the whole draft goes to review after 41, 43, 46b and 48. Not applied, full simulation not run.",
+    "size": "281 steps, 1555 tests, 26 targets, by the author's count",
+    "sha256": {
+      "plan.json": "eb47a86f4047be62946d5b58634b06f1e478177017a5aa0657209afdc8409938",
+      "extras.json": "7b2d256d635b8851c75e3410785c0fb803beb2b4fcd690cbf1ce11d3f9f9a556",
+      "scripts-draft-7-to-8.diff": "8166bf6149509bf6bf097db015da15e917dbbe1f62e83131416232ec6846d87d",
+      "batch-release-2/batch-runtime.py": "f82981eb19f646865bc142bb9f64027686267612f79ebbfa92336b543cf27f76"
+    },
+    "patch_49": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/49-mount-console-reclaim-crud-tests.patch",
+      "sha256": "a66eded83069648360fab4058314191f13093f7f32833f1052c1b2170d0083f5",
+      "reviewer": "a6b0cac3c7533c6be"
+    },
+    "time_hours": {
+      "tests_likely": 21.0,
+      "tests_high": 35.7,
+      "with_waiting_likely": 25.7,
+      "with_waiting_high": 63.8,
+      "basis_of_waiting": "small: 3 of 300 earlier disk samples were above the limit",
+      "without": "host releases and the time between stages"
+    },
+    "space_gb": {
+      "end_likely": 215.65,
+      "end_high": 217.4,
+      "limit": 218.5,
+      "tight": "stage g has 0.09 GB at its cap in the high case"
+    },
+    "host_decisions": [
+      "model_lane_navigation_api_surreal_tests is run: navigation is MT-172's own area and no run is recorded",
+      "mt152_fems_stage_guard_tests is run as an own single step, because patch 35 changed the workspace delete; its left-over store must lie on D: at a known path, is listed and not deleted without the Operator's approval",
+      "the known red producer order test keeps owner UNASSIGNED and goes to the Operator list"
+    ],
+    "discipline": "The order of the late low-risk library steps is a plan rule that no script enforces; the host keeps to it when releasing."
   }
 }
