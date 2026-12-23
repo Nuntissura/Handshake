@@ -36369,12 +36369,17 @@ impl HandshakeApp {
     fn workspace_choice_text(&self) -> (String, Option<String>) {
         let activation = &self.workspace_activation;
         let technical = activation.error().map(str::to_owned);
-        let Some(account) = self.local_account.context.as_ref().filter(|account| account.is_active()) else {
-            return ("Log in at the top of the window first.".to_owned(), technical);
-        };
         if self.backend_down {
             return ("Handshake cannot reach its backend at the moment. It keeps trying.".to_owned(), technical);
         }
+        let Some(account) = self.local_account.context.as_ref().filter(|account| account.is_active()) else {
+            let text = if self.local_account.needs_first_account() {
+                "Create the first account at the top of the window."
+            } else {
+                "Log in at the top of the window first."
+            };
+            return (text.to_owned(), technical);
+        };
         let projects = self.project_tabs.projects();
         if let Some(request) = activation.requests().iter().find(|request| Arc::ptr_eq(&request.account, account)) {
             let name = projects.iter()
@@ -36383,8 +36388,10 @@ impl HandshakeApp {
             let text = match activation.error() {
                 None => format!("Opening {name}, please wait."),
                 Some(WORKSPACE_ACTIVATION_NOT_READY) =>
-                    format!("The backend opened {name}, but this window is not ready yet. Handshake keeps trying."),
-                Some(_) => format!("It is not clear yet whether {name} was opened. Handshake keeps asking."),
+                    format!("The backend opened {name}, but this window is not ready yet. Handshake keeps trying. \
+                        If this stays, close Handshake and open it again."),
+                Some(_) => format!("It is not clear yet whether {name} was opened. Handshake keeps asking. \
+                    If this stays, close Handshake and open it again."),
             };
             return (text, technical);
         }
@@ -38537,6 +38544,13 @@ impl HandshakeApp {
             &self.rich_doc_base_url,
         );
         fresh.local_account = std::mem::take(&mut self.local_account);
+        // Every request belongs to an account that has just ended. None can finish under another one, and a kept
+        // request would refuse every later choice of a workspace. Only the generation goes on.
+        while !self.workspace_activation.requests().is_empty() {
+            if let Some(handle) = self.workspace_activation.take_request(0).handle {
+                handle.abort();
+            }
+        }
         self.workspace_activation.transfer_pending_to(&mut fresh.workspace_activation);
         fresh.account_has_private_state = fresh.local_account.context.is_some();
         fresh.mcp_server = self.mcp_server.take();
@@ -44101,6 +44115,24 @@ mod local_account_workspace_tests {
             "session_id": format!("session-{name}"), "access_space_id": format!("space-{name}"),
             "session_token": "a".repeat(64)
         })).unwrap().bind("http://127.0.0.1:1", "b".repeat(64)).unwrap())
+    }
+
+    #[test]
+    fn a_login_after_a_log_out_can_open_a_workspace() {
+        let ctx = egui::Context::default();
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Loading);
+        app.rich_doc_base_url = "http://127.0.0.1:1".into();
+        let first = account("first");
+        app.bind_initial_account(first.clone()).unwrap();
+        assert!(app.request_workspace_activation("workspace-a"));
+        first.invalidate();
+        app.local_account.context = None;
+        app.reset_account_workspace(&ctx);
+        let second = account("second");
+        app.local_account.context = Some(second.clone());
+        app.reset_account_workspace(&ctx);
+        assert!(app.request_workspace_activation("workspace-a"), "the choice after the new login starts a request");
+        assert!(Arc::ptr_eq(&app.workspace_activation.requests()[0].account, &second));
     }
 
     #[test]

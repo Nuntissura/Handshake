@@ -577,6 +577,11 @@ impl AccountUi {
     pub fn take_workspace_created(&mut self) -> bool {
         std::mem::take(&mut self.workspace_created)
     }
+    /// The backend said that this installation has no account yet.
+    pub fn needs_first_account(&self) -> bool {
+        self.setup_required == Some(true)
+    }
+
     pub fn take_reset_requested(&mut self) -> bool {
         std::mem::take(&mut self.reset_requested)
     }
