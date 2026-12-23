@@ -59431,5 +59431,33 @@
     "new_against_7488bbb3": [
       "fn::wp012_first_owner_workspace_receipt"
     ]
+  },
+  "host_lead_20261223_reviews_hundred_twenty_seventh_round": {
+    "recorded_at_utc": "2026-12-23T09:40:23.867268+00:00",
+    "basis": "source reading only",
+    "222e-v2": {
+      "sha256": "75a073c0c479d2794b5a1132ccca2472fc58a7ee86c914dcdd2f27eb0d643212",
+      "a672583dc5aa3fd19": "GO",
+      "abdb3223ddf00424f": "ACCEPT"
+    },
+    "222f": {
+      "sha256": "97a8883d7b6d8549915c08a13be6710b263515b385c8d170825cc961aa78c52a",
+      "a672583dc5aa3fd19": "GO",
+      "abdb3223ddf00424f": "ACCEPT"
+    },
+    "both_reviewers_have_accepted": [
+      "222e-v2",
+      "222f"
+    ],
+    "open": "whether the row permission raises the decode error of a run in the normal read (D401); only the test run decides"
+  },
+  "host_lead_20261223_ledger_reads_without_index": {
+    "recorded_at_utc": "2026-12-23T09:40:23.867268+00:00",
+    "found_by": "a2539380c15b9591e",
+    "basis": "reading of the engine source and run 15; UNVERIFIED",
+    "finding": "a read of kernel_event_ledger with idempotency_key = $event.idempotency_key probably does not use the unique index and applies the read rule to every ledger row, so the cost of a write grows with the ledger",
+    "proof_ordered": "probe 15b part E (proposed, reader aae5c5a0251ecda21), not released",
+    "ordered": "table of all places with their age against 98efa4d0 and 34fb6f34~1, draft repair",
+    "consequence": "the next core compile check waits for this answer, so that a repair is in it"
   }
 }
