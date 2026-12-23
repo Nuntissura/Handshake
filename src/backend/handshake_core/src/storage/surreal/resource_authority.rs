@@ -5333,6 +5333,21 @@ pub enum ResourceAuthorityError {
     Entropy(String),
 }
 
+/// For the drains of the shutdown: a read after a proven commit was refused or did not finish, so there is no answer
+/// to compare. The SDK reports a value that it cannot decode as an internal error; that is an answer, and it does not
+/// match.
+pub(super) fn read_got_no_answer(error: &SurrealStorageError) -> bool {
+    match error {
+        SurrealStorageError::Closed
+        | SurrealStorageError::StatementTimeout { .. }
+        | SurrealStorageError::StatementBudgetExhausted { .. } => true,
+        SurrealStorageError::Database(error) => {
+            error.query_details().is_some() || error.is_not_allowed() || error.is_connection()
+        }
+        _ => false,
+    }
+}
+
 impl From<ResourceAuthorityError> for SurrealStorageError {
     fn from(error: ResourceAuthorityError) -> Self {
         match error {

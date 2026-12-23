@@ -1819,10 +1819,15 @@ impl FirstOwnerWorkspaceCreationOperation {
             }.into()),
         }
     }
-    /// Settled for the shutdown: a success, or a failure whose rollback is proven. The transaction worker hands out
-    /// an error of its callback, a panic in it, a cancellation and a spent budget only after the engine confirmed the
-    /// rollback; a failed one arrives as `TransactionCancel`. Everything else stays unsettled: a failed commit, a lost
-    /// worker, a failure around the transaction, and a read that failed after the commit.
+    /// Settled for the shutdown: a success, or a failure that proves one of three things.
+    /// * The rollback succeeded. The transaction worker hands out an error of its callback, a panic in it, a
+    ///   cancellation and a spent budget only after the engine confirmed the rollback; a failed one arrives as
+    ///   `TransactionCancel`.
+    /// * Nothing was written. A plain `Database` error of the worker comes from the namespace, the sign-in or the
+    ///   begin, before the first statement: a failed commit or cancel has its own type.
+    /// * The commit succeeded, and a later read got no answer.
+    ///
+    /// Everything else stays unsettled, also a read after the commit whose answer does not match.
     pub(super) async fn drain(&self) -> Result<(), ResourceAuthorityError> {
         let settled = match self.wait().await {
             FirstOwnerWorkspaceObservation::Complete(result) => match result.as_ref() {
@@ -1839,8 +1844,11 @@ impl FirstOwnerWorkspaceCreationOperation {
                     ("transaction_worker", ResourceAuthorityError::Storage(
                         SurrealStorageError::TransactionCancelled
                         | SurrealStorageError::StatementTimeout { .. }
-                        | SurrealStorageError::TransactionCallbackPanicked,
+                        | SurrealStorageError::TransactionCallbackPanicked
+                        | SurrealStorageError::Database(_),
                     )) => true,
+                    ("post_commit_canonical_read" | "post_commit_receipt" | "diagnostics_receipt",
+                        ResourceAuthorityError::Storage(error)) => super::resource_authority::read_got_no_answer(error),
                     _ => false,
                 },
             },
@@ -2874,13 +2882,20 @@ mod further_workspace_creation_tests {
         let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
         let storage = backend.storage.clone();
         let owner = set_up_owner(&storage).await;
-        owner.create(&storage, "first").await.expect("the first workspace");
+        let first = owner.create(&storage, "first").await.expect("the first workspace");
+        // While the first workspace exists, the database does not look at the stored original.
+        owner.delete(&storage, &first.id).await;
         let other = linked_account_login(&storage, "Member").await;
         root(&storage, "UPDATE first_owner_administration_origins:primary \
             SET first_workspace_original.name = 'another name' RETURN NONE;").await;
 
-        // One refusal by the product inside the transaction, one by the database after rows were written in it.
-        for (login, phase) in [(&other, "origin"), (&owner, "claim_write")] {
+        // Refused by the product inside the transaction, by the database at the rows of the creation, and by the
+        // database at the sign-in before the transaction.
+        for (login, phase) in [(&other, "origin"), (&owner, "claim_write"), (&owner, "transaction_worker")] {
+            if phase == "transaction_worker" {
+                assert!(owner.names(&storage).await.is_empty(), "the refused creations left nothing");
+                storage.logout_local_account(&owner.context).await.expect("the owner logs out");
+            }
             let operation = storage.begin_account_workspace_creation(
                 &login.context, &login.creation_scope(), NewWorkspace { name: "refused".to_owned() },
             ).await.expect("the operation starts");
@@ -2890,7 +2905,6 @@ mod further_workspace_creation_tests {
             assert_eq!(result.as_ref().as_ref().err().map(|failure| failure.phase), Some(phase));
             assert!(is_pending(operation.workspace().await, &operation), "the caller's answer is unchanged");
         }
-        assert_eq!(owner.names(&storage).await, ["first"], "the refused creations left nothing");
 
         storage.drain_member_password_login_operations().await.expect("refused creations are settled");
         storage.drain_member_session_exchange_operations().await.expect("no exchange is open");
@@ -2900,7 +2914,7 @@ mod further_workspace_creation_tests {
     }
 
     /// The outcome of one retained creation is replaced by each kind of failure. The settled ones are red at the state
-    /// before this change. The others held before, and go red if the drain accepts a failure without a proven rollback.
+    /// before this change. The others held before, and go red if the drain accepts a failure that proves nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_creation_with_an_unknown_outcome_fails_the_shutdown() {
         type Storage = SurrealStorageError;
@@ -2921,16 +2935,22 @@ mod further_workspace_creation_tests {
             (true, worker(Storage::TransactionCancelled)),
             (true, worker(Storage::StatementTimeout { waited_ms: 1 })),
             (true, worker(Storage::TransactionCallbackPanicked)),
+            (true, worker(Storage::Database(engine()))),
             (true, at("claim_write", Storage::Database(engine()))),
+            (true, at("post_commit_canonical_read", Storage::StatementTimeout { waited_ms: 1 })),
+            (true, at("post_commit_receipt", Storage::Database(surrealdb::Error::query(
+                "injected".to_owned(), surrealdb::types::QueryError::Cancelled,
+            )))),
             (false, worker(Storage::TransactionCommit(engine()))),
             (false, worker(Storage::TransactionCancel(engine()))),
             (false, worker(Storage::TransactionSettlementPending { operation_id: id })),
             (false, worker(Storage::TransactionWorker("injected".to_owned()))),
-            (false, worker(Storage::Database(engine()))),
             (false, worker(Storage::Closed)),
             (false, at("claim_write", Storage::TransactionCancel(engine()))),
             (false, at("diagnostics_reservation", Storage::Database(engine()))),
-            (false, at("post_commit_canonical_read", Storage::StatementTimeout { waited_ms: 1 })),
+            // The SDK reports a row that it cannot decode as an internal error: that is an answer that does not match.
+            (false, at("post_commit_canonical_read", Storage::Database(engine()))),
+            (false, at("post_commit_canonical_read", Storage::InvalidWorkspaceRecord { reason: "injected" })),
             (false, FirstOwnerWorkspaceFailure::invalid_input("post_commit_receipt")),
             (false, FirstOwnerWorkspaceFailure::invalid_input("diagnostics_receipt")),
         ];
