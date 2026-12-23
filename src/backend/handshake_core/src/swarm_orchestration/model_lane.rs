@@ -20660,7 +20660,7 @@ pub(super) mod revocation_purpose_tests {
     }
 
     /// Whole-table rows read through the test inspector (root), never through the guarded store.
-    async fn table_rows(storage: &SurrealStorage, table: &str) -> Vec<ProjectedRow> {
+    pub(super) async fn table_rows(storage: &SurrealStorage, table: &str) -> Vec<ProjectedRow> {
         let inspector = storage.test_inspector();
         let selector = inspector
             .table_selector(table)
@@ -21169,5 +21169,729 @@ mod run_input_tests {
             Err(ModelLaneError::InvalidInput(message))
                 if message == "candidate_model_ids must contain at least one model id"
         ));
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod profile_admission_tests {
+    //! The launch admission of a profile run, driven through the store that the coordinator uses. Every write
+    //! runs as the signed-in user, so the deployed table permissions and events decide. Rows are read back by
+    //! the store owner, so a refused write cannot hide behind a permission.
+    use super::revocation_purpose_tests::table_rows;
+    use super::*;
+    use crate::model_runtime::{
+        registry::RuntimeBinding as Adapter, CancellationToken, EngineProfileMutationRequestV1,
+        EngineProfileMutationV1, ModelId,
+    };
+    use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use crate::storage::surreal::{
+        with_model_lane_operation, with_profile_admission_window, ContextCoordinationPurpose, ProjectedRow,
+        SurrealModelRegistryStore,
+    };
+    use crate::swarm_orchestration::ids::ModelInstanceId;
+    use crate::swarm_orchestration::operator_chat::{OperatorChatLaneKind, OperatorChatSelection};
+    use crate::test_harness::crdt_workspace::{AuthenticatedModelLaneFixture, AuthenticatedModelLaneTestOperation};
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use std::time::{Duration, Instant};
+
+    const TRANSITION: &str = "launch_admission_transition";
+    const TRANSITION_SCHEMA: &str = "hsk.operator_chat_launch_admission_transition@1";
+    /// How long one prepare, consume or attach may take.
+    const STEP_LIMIT: Duration = Duration::from_secs(60);
+
+    /// Where the database refuses a transition.
+    #[derive(Clone, Copy, Debug)]
+    enum Refusal {
+        /// The stored state is not the one that the caller expects.
+        State,
+        /// The table permission hides the receipt. The CREATE of it raises no error, so the event on the state
+        /// row is the first to notice: it reads the receipt and finds none.
+        Receipt,
+        /// The receipt and the state are accepted, the authority row is not.
+        Row,
+    }
+
+    #[track_caller]
+    fn assert_refused(outcome: ModelLaneResult<()>, refusal: Refusal, case: &str) {
+        let Err(ModelLaneError::Surreal(SurrealStorageError::Database(error))) = &outcome else {
+            panic!("{case}: the database refuses the transition: {outcome:?}");
+        };
+        let expected: &[&str] = match refusal {
+            Refusal::State => &["PROFILE_ADMISSION_CAS_CONFLICT"],
+            Refusal::Receipt => &["profile_admission_state_preimage_guard", "encoding::json::decode()"],
+            Refusal::Row => &["PROFILE_ADMISSION_TRANSITION_ROW_REFUSED"],
+        };
+        assert!(
+            expected.iter().all(|part| error.message().contains(part)),
+            "{case}: refused as {refusal:?}: {}",
+            error.message()
+        );
+    }
+
+    fn finalizes(next: &str) -> bool {
+        matches!(next, "failed" | "cancelled" | "expired")
+    }
+
+    fn far_expiry() -> DateTime<Utc> {
+        Utc::now() + chrono::Duration::hours(1)
+    }
+
+    /// One admission with everything that its owner keeps for the next transition.
+    struct Admission {
+        request: SpawnRequest,
+        selection: OperatorChatSelection,
+        operation_id: Uuid,
+        owner: Arc<dyn std::any::Any + Send + Sync>,
+        prepared: PreparedOperatorChatProfileV1,
+    }
+
+    impl Admission {
+        fn run_id(&self) -> &str {
+            &self.prepared.run().run_id
+        }
+
+        /// The planned lane as a started runtime records it.
+        fn started_lane(&self) -> NewModelLane {
+            let (_, mut lane) =
+                build_failed_launch_records(&self.request, &SwarmError::FactoryFailed("no runtime".into()))
+                    .expect("local launch records");
+            let process = format!("process-ledger://{}", Uuid::now_v7());
+            lane.model_id = Some(self.selection.model_id.clone());
+            lane.status = ModelLaneStatus::Ready;
+            lane.recovery_state = ModelLaneRecoveryState::Restartable;
+            lane.last_runtime_status_ref = Some(process.clone());
+            lane.process_ownership_ref = Some(process);
+            lane.no_os_process_reason_ref = None;
+            lane.failstate_code = None;
+            lane.startup_failure_ref = None;
+            lane.reason_ref = None;
+            lane
+        }
+    }
+
+    /// The stored state row of one admission, its transition rows and their receipts.
+    #[derive(Debug, PartialEq)]
+    struct Stored {
+        state: ProjectedRow,
+        rows: Vec<ProjectedRow>,
+        receipts: Vec<ProjectedRow>,
+    }
+
+    fn text<'a>(row: &'a ProjectedRow, field: &str) -> &'a str {
+        row.values[field].as_str().unwrap_or_else(|| panic!("{field} is text"))
+    }
+
+    fn record(row: &ProjectedRow) -> Value {
+        serde_json::from_str(text(row, "record_json")).expect("stored record JSON")
+    }
+
+    struct Admissions {
+        isolated: IsolatedSurrealTestStore,
+        fixture: AuthenticatedModelLaneFixture,
+        store: ModelLaneStore,
+        create: AuthenticatedModelLaneTestOperation,
+    }
+
+    impl Admissions {
+        /// A signed-in owner whose workspace has the test profile as its current one.
+        async fn open(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated admission database");
+            let fixture = AuthenticatedModelLaneFixture::create(
+                isolated.storage(),
+                label,
+                &["model_lane.navigation.read", "model_lane.recovery.execute"],
+            )
+            .await
+            .expect("canonical authenticated ModelLane fixture");
+            let registry = SurrealModelRegistryStore::new(fixture.storage.clone());
+            let mutation = EngineProfileMutationRequestV1 {
+                request_id: Uuid::now_v7(),
+                reason: "profile of the admission tests".into(),
+                expected_registry_generation: 0,
+                expected_active_generation: 0,
+                mutation: EngineProfileMutationV1::Create {
+                    snapshot: lane_restart_model_tests::engine_profile(),
+                },
+            };
+            let exact = fixture.identity.exact.clone();
+            Self::operation(&fixture, ResourceAction::Update, "fs.write")
+                .await
+                .run_with_configured_registry(
+                    fixture.capabilities.clone(),
+                    crate::storage::surreal::event_ledger::with_loom_session_receipt(
+                        KernelActor::Operator(fixture.identity.actor_id.clone()),
+                        fixture.identity.workspace_id.clone(),
+                        async {
+                            registry
+                                .mutate_engine_profile(&exact, mutation)
+                                .await
+                                .map_err(|error| ModelLaneError::InvalidInput(error.to_string()))
+                        },
+                    ),
+                )
+                .await
+                .expect("save the profile as the current one");
+            let store = fixture.store();
+            let create = fixture.workspace_create().await.expect("authorize the Workspace Create");
+            Self { isolated, fixture, store, create }
+        }
+
+        async fn operation(
+            fixture: &AuthenticatedModelLaneFixture,
+            action: ResourceAction,
+            capability: &str,
+        ) -> AuthenticatedModelLaneTestOperation {
+            fixture
+                .operation(ResourceKind::Workspace, &fixture.identity.workspace_id, action, capability)
+                .await
+                .unwrap_or_else(|error| panic!("authorize {capability}: {error}"))
+        }
+
+        async fn close(self) {
+            let Self { mut isolated, fixture, store, create } = self;
+            drop(create);
+            drop(store);
+            drop(fixture);
+            isolated.cleanup().await.expect("remove the admission database");
+        }
+
+        async fn created<T>(
+            &self,
+            operation: impl std::future::Future<Output = ModelLaneResult<T>>,
+        ) -> ModelLaneResult<T> {
+            self.create.run_with_configured_registry(self.fixture.capabilities.clone(), operation).await
+        }
+
+        async fn stage(&self, expires_at_utc: DateTime<Utc>) -> Admission {
+            let profile = lane_restart_model_tests::engine_profile();
+            let session = crate::storage::EngineProfileSessionDeclarationV1 {
+                spawn_depth: 0,
+                parameter_class: "PUnknown".into(),
+                execution_mode: "SINGLE_MODEL_MULTI_ROLE".into(),
+                memory_policy: "EPHEMERAL".into(),
+            };
+            let selection = OperatorChatSelection {
+                engine_profile_session: Some(session.clone()),
+                engine_profile: Some(profile.clone()),
+                lane_kind: OperatorChatLaneKind::Local,
+                model_id: profile.profile.model.id.clone(),
+                cloud_provider: None,
+                cli_provider: None,
+                working_dir: "admission-working-dir".into(),
+                worktree_id: Some("wt-admission".into()),
+                prompt: "admission prompt".into(),
+                owner_session: "admission-owner".into(),
+                parent_session_id: "admission-parent".into(),
+                work_packet_id: Some("WP-KERNEL-012".into()),
+                micro_task_id: Some("MT-172".into()),
+            };
+            let request = SpawnRequest::new(
+                ModelInstanceId::new(ModelId::new_v7(), 1),
+                Adapter::GenieX,
+                selection.owner_session.clone(),
+                selection.parent_session_id.clone(),
+            )
+            .with_working_dir(selection.working_dir.clone())
+            .with_worktree("wt-admission")
+            .with_local_artifact("profile-model.gguf", profile.profile.model.content_sha256.clone());
+            let mut request = DexterityLaunchContract::attach_to_spawn_request(request, "WP-KERNEL-012", "MT-172")
+                .expect("local launch contract");
+            let contract = request.dexterity_launch.as_mut().expect("the contract just attached");
+            contract.engine_profile_session = Some(session);
+            contract.engine_profile = Some(profile);
+            let operation_id = Uuid::now_v7();
+            let owner: Arc<dyn std::any::Any + Send + Sync> = Arc::new(operation_id);
+            let prepared = self
+                .created(with_profile_admission_window(
+                    Instant::now() + STEP_LIMIT,
+                    CancellationToken::default(),
+                    self.store.prepare_operator_chat_profile(
+                        &request,
+                        &selection,
+                        &self.fixture.identity.exact,
+                        expires_at_utc,
+                        operation_id,
+                        owner.clone(),
+                    ),
+                ))
+                .await
+                .expect("stage the admission");
+            Admission { request, selection, operation_id, owner, prepared }
+        }
+
+        /// One transition by the owner of the admission, inside the time window that the coordinator gives it.
+        async fn step(
+            &self,
+            admission: &mut Admission,
+            next: &'static str,
+            attached_lane_event_id: Option<&str>,
+        ) -> ModelLaneResult<()> {
+            let operation = self.store.transition_operator_chat_profile(
+                &mut admission.prepared,
+                &admission.request,
+                &admission.selection,
+                &self.fixture.identity.exact,
+                next,
+                attached_lane_event_id,
+                admission.operation_id,
+                admission.owner.clone(),
+            );
+            if finalizes(next) {
+                self.created(self.fixture.storage.with_profile_admission_finalization(operation)).await
+            } else {
+                self.created(with_profile_admission_window(
+                    Instant::now() + STEP_LIMIT,
+                    CancellationToken::default(),
+                    operation,
+                ))
+                .await
+            }
+        }
+
+        async fn consumed(&self, expires_at_utc: DateTime<Utc>) -> Admission {
+            let mut admission = self.stage(expires_at_utc).await;
+            self.step(&mut admission, "consumed", None).await.expect("consume the admission");
+            admission
+        }
+
+        /// The storage call below the owner's own checks, with a record and a write of the caller's choice.
+        async fn write_transition(
+            &self,
+            admission: &Admission,
+            expected: (i64, &'static str),
+            next: &'static str,
+            record: &Value,
+            alter: impl FnOnce(&mut SurrealModelLaneWrite),
+        ) -> ModelLaneResult<()> {
+            let purpose = if finalizes(next) {
+                ContextCoordinationPurpose::ProfileAdmissionFinalization
+            } else {
+                ContextCoordinationPurpose::ProfileAdmissionTransition
+            };
+            let operation = with_model_lane_operation(purpose, async {
+                let scope = self.store.surreal_write_scope("profile admission transition of a test")?;
+                let transition_id = record["transition_id"].as_str().expect("transition id");
+                let mut write = profile_admission_write(
+                    SurrealRecordKind::LaunchAdmissionTransition,
+                    transition_id,
+                    admission.run_id(),
+                    transition_id,
+                    TRANSITION_SCHEMA,
+                    record,
+                    &scope,
+                )?;
+                alter(&mut write);
+                self.store
+                    .provider()
+                    .await?
+                    .transition_profile_admission_atomic(
+                        &scope,
+                        admission.run_id(),
+                        serde_json::to_string(&admission.prepared.admission)?,
+                        expected.0,
+                        expected.1,
+                        next,
+                        write,
+                        admission.operation_id,
+                        admission.owner.clone(),
+                    )
+                    .await?;
+                Ok::<_, ModelLaneError>(())
+            });
+            self.created(self.fixture.storage.with_profile_admission_finalization(operation)).await
+        }
+
+        async fn save_lane(&self, admission: &Admission) -> ModelLaneRecord {
+            let run = admission.prepared.run();
+            let records = (run.inner.clone(), admission.started_lane());
+            self.created(self.store.record_existing_run_launch(run, records, None))
+                .await
+                .expect("save the started lane")
+                .1
+        }
+
+        /// The rows of the run in the ModelLane authority table.
+        async fn authority(&self, run_id: &str) -> Vec<ProjectedRow> {
+            let mut rows = table_rows(&self.fixture.storage, "model_lane_authority").await;
+            rows.retain(|row| text(row, "run_id") == run_id);
+            rows
+        }
+
+        async fn stored(&self, admission: &Admission) -> Stored {
+            let run_id = admission.run_id();
+            let authority = self.authority(run_id).await;
+            let origin = authority
+                .iter()
+                .find(|row| text(row, "record_kind") == "launch_admission")
+                .expect("the admission is stored");
+            let mut states = table_rows(&self.fixture.storage, "model_lane_profile_admission_state").await;
+            states.retain(|row| row.record_id.key_string() == origin.record_id.key_string());
+            let [state] = <[ProjectedRow; 1]>::try_from(states).expect("one state row per admission");
+            let mut rows = authority;
+            rows.retain(|row| text(row, "record_kind") == TRANSITION);
+            rows.sort_by_key(|row| text(row, "aggregate_id").to_owned());
+            let mut receipts = table_rows(&self.fixture.storage, "kernel_event_ledger").await;
+            receipts.retain(|row| {
+                row.values["aggregate_type"] == json!(TRANSITION) && row.values["kernel_task_run_id"] == json!(run_id)
+            });
+            receipts.sort_by_key(|row| text(row, "aggregate_id").to_owned());
+            Stored { state, rows, receipts }
+        }
+
+        /// The admission went through exactly `statuses` since it was staged. Each step has one authority row
+        /// and one receipt, bound to each other, to the login and to the generation that it reached.
+        async fn assert_history(&self, admission: &Admission, statuses: &[&str]) -> Stored {
+            let stored = self.stored(admission).await;
+            let case = format!("history {statuses:?}");
+            assert_eq!(stored.rows.len(), statuses.len(), "{case}: authority rows");
+            assert_eq!(stored.receipts.len(), statuses.len(), "{case}: receipts");
+            let identity = &self.fixture.identity;
+            let origin = &admission.prepared.admission;
+            let mut before = json!({"generation": 1, "status": "staged"});
+            for (index, status) in statuses.iter().enumerate() {
+                let (row, receipt) = (&stored.rows[index], &stored.receipts[index]);
+                let generation = index + 2;
+                let transition_id = format!("{}:{generation}", admission.run_id());
+                let after = json!({"generation": generation, "status": status});
+                assert_eq!(text(row, "aggregate_id"), transition_id, "{case}");
+                assert_eq!(text(row, "idempotency_key"), transition_id, "{case}");
+                assert_eq!(row.values["search_terms"], json!([]), "{case}");
+                assert_eq!(row.values["event_stream_version"], json!(1), "{case}");
+                let transition = record(row);
+                for (field, expected) in [
+                    ("transition_id", json!(transition_id)),
+                    ("operation_id", json!(admission.operation_id)),
+                    ("admission_id", json!(admission.run_id())),
+                    ("run_id", json!(admission.run_id())),
+                    ("event_ledger_stream_id", json!(origin.event_ledger_stream_id)),
+                    ("original_request_sha256", json!(origin.original_request_sha256)),
+                    ("original_selection_sha256", json!(origin.original_selection_sha256)),
+                    ("before", before),
+                    ("after", after.clone()),
+                ] {
+                    assert_eq!(transition[field], expected, "{case}: {field}");
+                }
+                assert_eq!(text(receipt, "aggregate_id"), transition_id, "{case}");
+                let event_id = receipt.record_id.key_string().expect("receipt key");
+                assert_eq!(text(row, "event_id"), event_id, "{case}");
+                assert!(text(row, "event_ledger_event_id").contains(event_id), "{case}");
+                assert_eq!(row.values["event_seq"], receipt.values["event_sequence"], "{case}");
+                assert_eq!(row.values["transaction_seq"], receipt.values["event_sequence"], "{case}");
+                let payload: Value = serde_json::from_str(
+                    receipt.values["payload"]["event_payload_json"].as_str().expect("receipt payload"),
+                )
+                .expect("receipt payload JSON");
+                assert_eq!(payload["record"], transition, "{case}: the receipt carries the same record");
+                for (field, expected) in [
+                    ("owner_account_id", &identity.account_id),
+                    ("actor_principal_id", &identity.principal_id),
+                    ("authenticated_session_id", &identity.session_id),
+                    ("access_space_id", &identity.access_space_id),
+                    ("workspace_id", &identity.workspace_id),
+                ] {
+                    assert_eq!(text(row, field), expected.as_str(), "{case}: {field}");
+                    assert_eq!(text(receipt, field), expected.as_str(), "{case}: receipt {field}");
+                }
+                before = after;
+            }
+            assert_eq!(stored.state.values["generation"], before["generation"], "{case}");
+            assert_eq!(stored.state.values["status"], before["status"], "{case}");
+            if let Some(last) = stored.receipts.last() {
+                let event_id = last.record_id.key_string().expect("receipt key");
+                assert!(text(&stored.state, "receipt_id").contains(event_id), "{case}: the state names its receipt");
+            }
+            stored
+        }
+
+        async fn replay(&self, run_id: &str) -> ModelLaneReplay {
+            Self::operation(&self.fixture, ResourceAction::Read, "fs.read")
+                .await
+                .run_with_configured_registry(self.fixture.capabilities.clone(), self.store.replay_run(run_id))
+                .await
+                .expect("replay the profile run")
+        }
+
+        async fn navigation(&self, run_id: &str) -> ModelLaneNavigationProjection {
+            Self::operation(&self.fixture, ResourceAction::Read, "model_lane.navigation.read")
+                .await
+                .run_with_configured_registry(self.fixture.capabilities.clone(), self.store.navigation_by_run(run_id))
+                .await
+                .expect("navigate the profile run")
+        }
+
+        async fn recover(&self, run_id: &str) -> ModelLaneRecoveredRun {
+            Self::operation(&self.fixture, ResourceAction::Update, "model_lane.recovery.execute")
+                .await
+                .run_with_configured_registry(
+                    self.fixture.capabilities.clone(),
+                    self.store.recover_run_after_restart(run_id),
+                )
+                .await
+                .expect("recover the profile run")
+        }
+
+        async fn head(&self, run_id: &str) -> ModelLaneResult<i64> {
+            self.created(self.store.test_recovery_run_high_watermark(run_id)).await
+        }
+    }
+
+    /// Red when the database refuses a closing step that it must accept, when a closing step stores no row or
+    /// more than one, or when "expired" is accepted before the deadline of the admission has passed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_cancelled_or_expired_admission_is_closed_from_staged_and_consumed() {
+        let admissions = Admissions::open("admission-closed").await;
+        let mut slowest = Duration::ZERO;
+        for status in ["failed", "cancelled"] {
+            for consume in [false, true] {
+                let started = Instant::now();
+                let mut admission = if consume {
+                    admissions.consumed(far_expiry()).await
+                } else {
+                    admissions.stage(far_expiry()).await
+                };
+                admissions
+                    .step(&mut admission, status, None)
+                    .await
+                    .unwrap_or_else(|error| panic!("close as {status}, consumed {consume}: {error}"));
+                slowest = slowest.max(started.elapsed());
+                let mut history = vec![status];
+                if consume {
+                    history.insert(0, "consumed");
+                }
+                let closed = admissions.assert_history(&admission, &history).await;
+                assert_eq!(record(closed.rows.last().expect("closing row"))["attached_lane_event_id"], Value::Null);
+                let next = if consume { "runtime_attached" } else { "consumed" };
+                let reopened = admissions.step(&mut admission, next, None).await;
+                assert!(
+                    matches!(&reopened, Err(ModelLaneError::AuthorityDenied(reason))
+                        if reason == "profile admission is already consumed or closed"),
+                    "a closed admission takes no further step: {reopened:?}"
+                );
+                assert_eq!(admissions.stored(&admission).await, closed);
+            }
+        }
+
+        let mut early = admissions.stage(far_expiry()).await;
+        let before = admissions.assert_history(&early, &[]).await;
+        assert_refused(admissions.step(&mut early, "expired", None).await, Refusal::Receipt, "expired too early");
+        assert_eq!(admissions.stored(&early).await, before, "the refused step stored nothing");
+
+        // Both must be staged, and one consumed, before their deadline: twice the work measured above, with room.
+        let margin = (slowest * 4).max(Duration::from_secs(20));
+        assert!(margin <= Duration::from_secs(120), "one admission took {slowest:?}, too slow for this test");
+        let expiry = Utc::now() + chrono::Duration::from_std(margin).expect("bounded margin");
+        let mut staged = admissions.stage(expiry).await;
+        let mut consumed = admissions.consumed(expiry).await;
+        let rest = (expiry - Utc::now()).to_std().unwrap_or_default();
+        tokio::time::sleep(rest + Duration::from_secs(1)).await;
+        admissions.step(&mut staged, "expired", None).await.expect("close the staged admission after its deadline");
+        admissions.assert_history(&staged, &["expired"]).await;
+        admissions.step(&mut consumed, "expired", None).await.expect("close the consumed admission after its deadline");
+        admissions.assert_history(&consumed, &["consumed", "expired"]).await;
+        admissions.close().await;
+    }
+
+    /// Red when `fn::wp012_profile_admission_transition_record` no longer requires that the lane names its
+    /// process, or when its test for that misses a stored `null`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_lane_whose_process_is_null_is_not_attached() {
+        let admissions = Admissions::open("admission-null-process").await;
+        let mut admission = admissions.consumed(far_expiry()).await;
+        // `validate_lane` refuses such a lane, so it is written below that check.
+        let lane = admission.started_lane();
+        let stored_lane = SurrealStoredModelLane { inner: lane.clone(), model_stable_anchor: None };
+        let mut lane_record = serde_json::to_value(&stored_lane).expect("encode the lane");
+        lane_record["process_ownership_ref"] = Value::Null;
+        lane_record["no_os_process_reason_ref"] = Value::Null;
+        let row = admissions
+            .created(with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async {
+                let scope = admissions.store.surreal_write_scope("lane without a process")?;
+                let payload = scoped_surreal_event_payload("hsk.model_lane@1", &lane_record, &scope)?;
+                let row = admissions
+                    .store
+                    .provider()
+                    .await?
+                    .put_immutable(
+                        SurrealRecordKind::Lane,
+                        &lane.lane_id,
+                        &lane.run_id,
+                        &lane_event_idempotency_key(&lane),
+                        serde_json::to_string(&lane_record)?,
+                        lane_search_terms(&lane),
+                        payload,
+                        &scope,
+                    )
+                    .await?;
+                Ok::<_, ModelLaneError>(row)
+            }))
+            .await
+            .expect("store the lane without a process");
+        let before = admissions.assert_history(&admission, &["consumed"]).await;
+        assert_refused(
+            admissions.step(&mut admission, "runtime_attached", Some(&row.event_id)).await,
+            Refusal::Receipt,
+            "a lane without a process",
+        );
+        assert_eq!(admissions.stored(&admission).await, before, "the refused step stored nothing");
+        admissions.step(&mut admission, "failed", None).await.expect("the owner can still close the admission");
+        admissions.assert_history(&admission, &["consumed", "failed"]).await;
+
+        // The same steps with the process named attach the lane.
+        let mut admission = admissions.consumed(far_expiry()).await;
+        let lane = admissions.save_lane(&admission).await;
+        admissions
+            .step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+            .await
+            .expect("attach the lane that names its process");
+        let attached = admissions.assert_history(&admission, &["consumed", "runtime_attached"]).await;
+        assert_eq!(record(&attached.rows[1])["attached_lane_event_id"], json!(lane.event_ledger_event_id));
+        admissions.close().await;
+    }
+
+    /// Red when a transition stores no authority row, a second one, or one that is not bound to its receipt,
+    /// login and generation, and when the database accepts one of the repeated or forged writes below.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn each_transition_stores_one_bound_row_and_repeated_or_forged_ones_are_refused() {
+        let admissions = Admissions::open("admission-one-row").await;
+        let mut admission = admissions.stage(far_expiry()).await;
+        admissions.assert_history(&admission, &[]).await;
+        admissions.step(&mut admission, "consumed", None).await.expect("consume the admission");
+        let before = admissions.assert_history(&admission, &["consumed"]).await;
+        let consumed = record(&before.rows[0]);
+
+        let repeated = admissions.write_transition(&admission, (1, "staged"), "consumed", &consumed, |_| {}).await;
+        assert_refused(repeated, Refusal::State, "the same step again");
+        assert_eq!(admissions.stored(&admission).await, before, "the same step again");
+        let replayed = admissions.write_transition(&admission, (2, "consumed"), "consumed", &consumed, |_| {}).await;
+        assert_refused(replayed, Refusal::Receipt, "the old record at the current generation");
+        assert_eq!(admissions.stored(&admission).await, before, "the old record at the current generation");
+
+        let mut failed = consumed;
+        failed["transition_id"] = json!(format!("{}:3", admission.run_id()));
+        failed["before"] = json!({"generation": 2, "status": "consumed"});
+        failed["after"] = json!({"generation": 3, "status": "failed"});
+        for (field, value) in [
+            ("operation_id", json!(Uuid::now_v7())),
+            ("admission_id", json!("another-admission")),
+            ("original_request_sha256", json!("0".repeat(64))),
+            ("original_selection_sha256", json!("0".repeat(64))),
+        ] {
+            let mut forged = failed.clone();
+            forged[field] = value;
+            let outcome = admissions.write_transition(&admission, (2, "consumed"), "failed", &forged, |_| {}).await;
+            assert_refused(outcome, Refusal::Receipt, field);
+            assert_eq!(admissions.stored(&admission).await, before, "forged {field}");
+        }
+        let alterations: [(&str, fn(&mut SurrealModelLaneWrite)); 2] = [
+            ("another idempotency key", |write| write.idempotency_key.push_str(":again")),
+            ("a search term", |write| write.search_terms.push("run_id=another-run".into())),
+        ];
+        for (case, alter) in alterations {
+            let outcome = admissions.write_transition(&admission, (2, "consumed"), "failed", &failed, alter).await;
+            assert_refused(outcome, Refusal::Row, case);
+            assert_eq!(admissions.stored(&admission).await, before, "{case}");
+        }
+
+        // Unaltered, the same record is accepted: each refusal above came from its one change.
+        admissions
+            .write_transition(&admission, (2, "consumed"), "failed", &failed, |_| {})
+            .await
+            .expect("the unaltered record closes the admission");
+        let closed = admissions.assert_history(&admission, &["consumed", "failed"]).await;
+        // The owner still believes that the admission is consumed.
+        assert_refused(admissions.step(&mut admission, "cancelled", None).await, Refusal::State, "a second closing");
+        assert_eq!(admissions.stored(&admission).await, closed, "a second closing");
+        admissions.close().await;
+    }
+
+    /// Red when the row of a transition shows up in the replay or the navigation of its run, when attaching
+    /// changes another stored row of the run, or when the watermark is not the receipt of the last transition.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn transition_rows_leave_replay_navigation_and_watermark_of_the_run_alone() {
+        let admissions = Admissions::open("admission-readers").await;
+        let mut admission = admissions.consumed(far_expiry()).await;
+        let lane = admissions.save_lane(&admission).await;
+        let run_id = admission.run_id().to_owned();
+        let others = |mut rows: Vec<ProjectedRow>| {
+            rows.retain(|row| text(row, "record_kind") != TRANSITION);
+            rows
+        };
+        let replay = admissions.replay(&run_id).await;
+        assert_eq!(replay.lanes, vec![lane.clone()]);
+        let navigation = admissions.navigation(&run_id).await;
+        assert!(navigation.run.is_some());
+        assert_eq!(navigation.lanes.len(), 1);
+        let rows = others(admissions.authority(&run_id).await);
+        let unattached = admissions.head(&run_id).await.expect_err("a run without an attached lane has no watermark");
+        assert!(
+            unattached.to_string().contains("model-lane recovery head authority or profile is not current"),
+            "{unattached}"
+        );
+
+        admissions
+            .step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+            .await
+            .expect("attach the lane");
+        let attached = admissions.assert_history(&admission, &["consumed", "runtime_attached"]).await;
+        assert_eq!(others(admissions.authority(&run_id).await), rows);
+        assert_eq!(admissions.replay(&run_id).await, replay);
+        assert_eq!(admissions.navigation(&run_id).await, navigation);
+        let head = admissions.head(&run_id).await.expect("watermark of the attached run");
+        assert_eq!(json!(head), attached.receipts[1].values["event_sequence"]);
+        admissions.close().await;
+    }
+
+    /// Red when the checkpoint or the recovery of a profile run with its live lane is refused, or when the
+    /// recovery returns or changes more than the run itself.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_attached_profile_run_is_checkpointed_and_recovered() {
+        let admissions = Admissions::open("admission-recovery").await;
+        let mut admission = admissions.consumed(far_expiry()).await;
+        let lane = admissions.save_lane(&admission).await;
+        admissions
+            .step(&mut admission, "runtime_attached", Some(&lane.event_ledger_event_id))
+            .await
+            .expect("attach the lane");
+        let run_id = admission.run_id().to_owned();
+        let transitions = admissions.assert_history(&admission, &["consumed", "runtime_attached"]).await;
+        let head = admissions.head(&run_id).await.expect("watermark of the attached run");
+        let input = NewModelLaneRecoveryCheckpoint {
+            checkpoint_id: "checkpoint-profile-run".into(),
+            run_id: run_id.clone(),
+            lane_id: Some(lane.lane_id.clone()),
+            session_id: lane.session_id.clone(),
+            model_session_id: lane.model_session_id.clone(),
+            lane_status: ModelLaneStatus::Ready,
+            checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+            last_event_ledger_seq: head,
+            last_message_id: None,
+            open_payload_refs: Vec::new(),
+            lease_id: None,
+            idempotency_scope: format!("recovery:{run_id}"),
+            recovery_state: ModelLaneRecoveryState::Restartable,
+            recovery_event_ref: None,
+            event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+            work_packet_id: "WP-KERNEL-012".into(),
+            micro_task_id: "MT-172".into(),
+            task_board_id: lane.task_board_id.clone().expect("the lane names its task board"),
+            owner_session: lane.owner_session.clone(),
+            idempotency_key: "idem-checkpoint-profile-run".into(),
+            created_at_utc: Utc::now().to_rfc3339(),
+            recovery_hint_ref: None,
+            diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
+        };
+        let checkpoint = admissions
+            .created(admissions.store.record_recovery_checkpoint(input))
+            .await
+            .expect("checkpoint the profile run");
+        let recovered = admissions.recover(&run_id).await;
+        assert_eq!(recovered.checkpoint, checkpoint);
+        assert_eq!(recovered.replay, admissions.replay(&run_id).await);
+        assert_eq!(recovered.replay.lanes, vec![lane]);
+        assert!(recovered.recovery_events.is_empty(), "{:?}", recovered.recovery_events);
+        assert!(recovered.active_leases.is_empty() && recovered.reclaimable_lease_ids.is_empty());
+        assert_eq!(admissions.recover(&run_id).await, recovered, "a second recovery finds the same");
+        assert_eq!(admissions.stored(&admission).await, transitions, "recovery leaves the admission alone");
+        admissions.close().await;
     }
 }

@@ -544,6 +544,46 @@ async fn recovery_lease_expiry_is_deterministic_and_does_not_widen_scope() {
     harness.cleanup().await;
 }
 
+/// A lease on the whole run names no lane. Red when the recovery refuses the orphan event of such a lease,
+/// because it carries no lane, or when a second recovery stores that event again.
+#[tokio::test]
+async fn recovery_reclaims_an_expired_run_lease_that_names_no_lane() {
+    let harness = Harness::create("run-lease").await;
+    let posture = harness.posture("run-lease").await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("record source message");
+    harness.create_record(harness.store.record_recovery_checkpoint(checkpoint(&posture, &message, "checkpoint-run-lease")))
+        .await.expect("record checkpoint");
+    let mut run_lease = lease(&posture, "lease-whole-run", "2026-09-02T00:00:00Z");
+    run_lease.lane_id = None;
+    run_lease.scope = ModelLaneLeaseScope::Run;
+    run_lease.scope_ref = format!("model-lane://{}", posture.run_id);
+    let stored = harness.create_record(harness.store.record_lane_lease(run_lease)).await.expect("lease on the run");
+    assert_eq!(stored.lane_id, None);
+    assert_eq!(stored_counts(&harness.storage, "recovery_event").await, (0, 0));
+
+    let now = DateTime::parse_from_rfc3339("2026-09-02T01:00:00Z").expect("timestamp").with_timezone(&Utc);
+    let recovered = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, now))
+        .await.expect("recover the run with the expired run lease");
+    assert!(recovered.active_leases.is_empty());
+    assert_eq!(recovered.reclaimable_lease_ids, vec![stored.lease_id.clone()]);
+    let [orphan] = recovered.recovery_events.as_slice() else {
+        panic!("one orphan event: {:?}", recovered.recovery_events);
+    };
+    assert_eq!(orphan.event_kind, ModelLaneRecoveryEventKind::OrphanDetected);
+    assert_eq!(orphan.lane_id, None);
+    assert_eq!(orphan.lease_id.as_deref(), Some(stored.lease_id.as_str()));
+    assert_eq!(orphan.artifact_refs, vec![stored.scope_ref.clone()]);
+    let state = harness.recovery_state(&posture.run_id).await;
+    assert_eq!(state.1[0], (1, 1), "one row and one receipt");
+
+    let repeated = harness.recover(harness.store.test_recover_run_after_restart_at(&posture.run_id, now))
+        .await.expect("repeat the recovery");
+    assert_eq!(repeated.reclaimable_lease_ids, vec![stored.lease_id.clone()]);
+    assert_eq!(harness.recovery_state(&posture.run_id).await, state, "the repeat stores nothing");
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read() {
     for (index, corruption) in [

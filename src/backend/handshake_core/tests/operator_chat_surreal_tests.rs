@@ -5315,6 +5315,143 @@ async fn operator_chat_surreal_profile_launch_admits_and_attaches_saved_lane() {
     cleanup_scope(isolated, storage).await;
 }
 
+/// Red when a profile launch whose factory fails leaves its admission consumed, or closes it with another
+/// status than "failed".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_profile_launch_closes_the_admission_of_a_failed_factory() {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound("profile-factory-fails", Some(&channel_binding_hash)).await;
+    let snapshot = proof_engine_profile();
+    register_engine_profile(&storage, &fixture, binding.token(), &snapshot).await;
+
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let read = fixture
+        .workspace_read()
+        .await
+        .expect("authorize canonical workspace Read");
+    let (catalog, _) = registered_local_catalog_for(RuntimeAdapterBinding::GenieX);
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        catalog,
+        process_store.clone(),
+    );
+    harness.probe.create_fails.store(true, Ordering::SeqCst);
+    let profile_selection = OperatorChatSelection {
+        engine_profile: Some(snapshot.clone()),
+        engine_profile_session: Some(EngineProfileSessionDeclarationV1 {
+            spawn_depth: 0,
+            parameter_class: "PUnknown".into(),
+            execution_mode: "SINGLE_MODEL_MULTI_ROLE".into(),
+            memory_policy: "EPHEMERAL".into(),
+        }),
+        ..selection(
+            OperatorChatLaneKind::Local,
+            snapshot.profile.model.id.clone(),
+            "owner-profile-factory",
+        )
+    };
+    let failure = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness
+                .service
+                .launch_scoped(&profile_selection, &fixture.identity.exact)
+                .await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("the factory of the launch fails")
+        .to_string();
+    assert!(failure.contains(FACTORY_FAILURE), "{failure}");
+    assert!(
+        !failure.contains("was not recorded"),
+        "the failed lane is recorded: {failure}"
+    );
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+
+    let origins = authority_rows(&storage, "launch_admission").await;
+    assert_eq!(origins.len(), 1, "one admission: {failure}");
+    let run_id = text(&origins[0], "aggregate_id").to_owned();
+    let mut transitions = authority_rows(&storage, "launch_admission_transition").await;
+    transitions.sort_by_key(|row| text(row, "aggregate_id").to_owned());
+    let recorded = transitions
+        .iter()
+        .map(|row| {
+            let record = stored_record(row);
+            (
+                text(row, "aggregate_id").to_owned(),
+                record["before"].clone(),
+                record["after"].clone(),
+                record["attached_lane_event_id"].clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        recorded,
+        vec![
+            (
+                format!("{run_id}:2"),
+                json!({"generation": 1, "status": "staged"}),
+                json!({"generation": 2, "status": "consumed"}),
+                Value::Null,
+            ),
+            (
+                format!("{run_id}:3"),
+                json!({"generation": 2, "status": "consumed"}),
+                json!({"generation": 3, "status": "failed"}),
+                Value::Null,
+            ),
+        ],
+        "admission transitions: {failure}"
+    );
+
+    let inspector = storage.test_inspector();
+    let state_table = inspector
+        .table_selector("model_lane_profile_admission_state")
+        .await
+        .expect("select admission state");
+    let state_fields = ["generation", "status", "receipt_id"]
+        .map(|field| state_table.field(field).expect("admission state field"));
+    let states = inspector
+        .project(&state_table, &state_fields, RowFilter::All)
+        .await
+        .expect("project admission state");
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].values["generation"], json!(3));
+    assert_eq!(states[0].values["status"], json!("failed"));
+    assert!(text(&states[0], "receipt_id").contains(text(&transitions[1], "event_id")));
+
+    let replay = read
+        .run(store.replay_run(&run_id))
+        .await
+        .expect("replay the failed profile run");
+    assert_eq!(replay.lanes.len(), 1);
+    assert_eq!(replay.lanes[0].status, ModelLaneStatus::Failed);
+
+    flush_durable(&mut harness, "profile-factory-fails process lifecycle").await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
 /// Save the parent model session of a profile launch: a session bound to a job of the fixture's
 /// workspace, which is what lets the signed-in user read it.
 async fn create_readable_parent_session(
