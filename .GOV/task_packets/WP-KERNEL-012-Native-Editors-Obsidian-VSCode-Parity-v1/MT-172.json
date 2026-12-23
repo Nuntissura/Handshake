@@ -49671,5 +49671,23 @@
     "recorded_at_utc": "2026-12-23T04:56:15.922067+00:00",
     "reason": "host_lead_20261223_test_of_88_v6_is_wrong",
     "decision": "Before the early diagnosis build someone who did not write them reads the expected values of the new tests against the code that writes them: 69b-v4, 82b and 86b-v2 by aae5c5a0251ecda21. A test that cannot pass costs a build."
+  },
+  "host_lead_20261223_same_lane_name_refused_twice": {
+    "recorded_at_utc": "2026-12-23T04:56:39.422040+00:00",
+    "refines": "host_lead_20261223_patches_91_94_105_probe_12_received",
+    "found_by": "a672583dc5aa3fd19, source reading",
+    "finding": "Two routed runs of one login may use the same lane name. When the second one is refused for its cloud consent, the unique index model_lane_cloud_authority_kind_aggregate_scope refuses the row of the refusal. No provider is called. But the answer is a storage error, the stage stays in flight until its lease ends, and HTTP gives 500. At 98efa4d0 the row failed too, but the stage was stored as Failed at once. A direct launch makes a new name each time and is not affected.",
+    "decision": "BLOCKING under rule 1 for the stage and the answer. Patch 107, author a672583dc5aa3fd19: deny_cloud_launch in swarm_orchestration/model_lane.rs also takes exactly this index error as an earlier refusal and gives its normal answer CX-MM-007. No exception needed, no index change.",
+    "limit": "the second run has no refusal row of its own, the same at 98efa4d0; open condition, owner UNASSIGNED",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_patch_92_announced": {
+    "recorded_at_utc": "2026-12-23T04:56:39.422040+00:00",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/92-restarted-lane-writes.patch",
+    "state": "written, last reading by the author open; no review before the final hash; 102 comes first"
   }
 }
