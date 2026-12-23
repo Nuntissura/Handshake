@@ -58845,5 +58845,19 @@
     "row_4": "OPEN QUESTION, may block: a context bundle written by the retrieval repair stops the delete of the workspace; every guard of fn::mt120_workspace_delete is to be compared with what an ordinary route writes and with 98efa4d0; if something was lost, patch 228 in the present schema round, author abdb3223ddf00424f, reviewers a2539380c15b9591e and a7712e22ec5e7484e",
     "row_5": "the semantic catalogue is always empty, no product writer found; whether one existed at 98efa4d0 is to be settled by the same author",
     "rows_6_to_8": "no product caller, named limits"
+  },
+  "host_lead_20261223_silent_writes": {
+    "recorded_at_utc": "2026-12-23T09:22:43.188191+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/silent-writes.tsv",
+    "sha256": "7c80e413dbdaaf8ff40bfa473984f812debce1e4090afb9e7e358db91fe8734b",
+    "rows": 23,
+    "result": "no further write found that worked at 98efa4d0 and is skipped silently today",
+    "named_limits": [
+      "row 3: with memory.propose alone the anchor of a workspace is skipped from the second proposal on; table absent at 98efa4d0",
+      "row 4: markdown import does not check the counters of a linked block that the person may only read",
+      "row 17: an edge with evidence of another person can be returned as saved"
+    ],
+    "not_covered": "276 of 627 write places had no resolved table name and were read in part; a refused CREATE was searched only where the table forbids all; the files of MT-172 among them are ordered as silent-writes-v2.tsv"
   }
 }
