@@ -2578,13 +2578,18 @@ async fn chat_generate_inner(
 ) -> Result<SwarmChatResponseIpc, String> {
     let trimmed = validate_chat_prompt(prompt)?;
     let (iid, runtime, model_id, provider) = resolve_chat_target(instance_id, state)?;
+    require_local_direct_chat(provider)?;
+    chat_generate_resolved_inner(iid, runtime, model_id, trimmed, state).await
+}
+
+fn require_local_direct_chat(provider: ProviderKind) -> Result<(), String> {
     if provider != ProviderKind::Local {
         return Err(
             "direct chat is local-only; cloud output requires receipt-gated cloud escalation"
                 .to_string(),
         );
     }
-    chat_generate_resolved_inner(iid, runtime, model_id, trimmed, state).await
+    Ok(())
 }
 
 fn validate_chat_prompt(prompt: &str) -> Result<&str, String> {
@@ -5704,6 +5709,25 @@ mod tests {
             "cloud assistance receipt recorder is not configured",
         );
         assert_eq!(builder.build_count(), 0);
+    }
+
+    #[test]
+    fn direct_chat_accepts_only_a_local_provider() {
+        assert_eq!(require_local_direct_chat(ProviderKind::Local), Ok(()));
+        for other in [
+            ProviderKind::ExternalCompat,
+            ProviderKind::ByokCloud,
+            ProviderKind::OfficialCli,
+        ] {
+            assert_eq!(
+                require_local_direct_chat(other),
+                Err(
+                    "direct chat is local-only; cloud output requires receipt-gated cloud escalation"
+                        .to_string()
+                ),
+                "{other:?}"
+            );
+        }
     }
 
     #[tokio::test]
