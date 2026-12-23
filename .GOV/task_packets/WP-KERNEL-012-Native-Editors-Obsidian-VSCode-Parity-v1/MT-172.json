@@ -54293,5 +54293,30 @@
       "the promise of a reconciler in llm/boot.rs 1045, llm/mod.rs 603, llm/local_router.rs 697, backend_runtime/mod.rs 825 and 860",
       "operator_chat.rs 3593 and seed.rs 5201 name session_runtime instead of generate_session_managed, older"
     ]
+  },
+  "host_lead_20261223_work_plan_grants_no_path": {
+    "recorded_at_utc": "2026-12-23T07:25:54.982112+00:00",
+    "found_by": "af7b957f013b5deab",
+    "checked_by": "host lead",
+    "correction": "picotask_plan/additional_allocated_paths is tracking only and grants no permission (its own authority_effect). Every earlier statement of the host lead that a file is allowed because of that list alone is withdrawn, above all for storage/surreal/resource_authority.rs",
+    "files_that_only_this_list_names": [
+      "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+      "src/backend/handshake_core/src/storage/surreal/swarm_outbox.rs",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+      "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs",
+      "src/backend/handshake_core/tests/swarm_lane_diagnostics_surreal_tests.rs"
+    ],
+    "effect": "they need the Operator's yes like the 24 exceptions: 29 files, plus 6 of the old desktop app that follow"
+  },
+  "host_lead_20261223_operator_list_draft_8": {
+    "recorded_at_utc": "2026-12-23T07:25:54.982112+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-8.txt",
+    "sha256": "86ab3c8c998b81436115c97eed26cf5a7e73058e3407699b08a1878fd39d94da",
+    "state": "DRAFT, the questions at its top read by the host lead"
+  },
+  "host_lead_20261223_patch_162_collides": {
+    "recorded_at_utc": "2026-12-23T07:25:54.982112+00:00",
+    "finding": "162 does not apply after 144-v3 (tests/mixed_model_lane_integration_surreal_tests.rs near 1243)",
+    "ordered": "162-v2 on tree d8629149f88a023b72757963be5311445ad118b5"
   }
 }
