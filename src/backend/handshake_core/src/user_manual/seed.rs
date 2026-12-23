@@ -754,9 +754,12 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  - Windows native jail (`WindowsNativeJailAdapter`, MT-172): the jail token is \
                  write-restricted, so a ReadWrite bind directory receives, beside the AppContainer \
                  package grant, a write grant for the current logon SID with the bind's own access \
-                 mask. The grant is recorded in the AppContainer ACL journal before it is applied, is \
-                 skipped when the logon SID already has an entry on that directory, and is revoked at \
-                 teardown or, after a crash, by journal recovery at the next start. Read-only binds \
+                 mask. All jails that use one directory share this entry. Each records its use in its \
+                 AppContainer ACL journal before the entry is applied, and the entry is revoked only when the \
+                 last of them ends: at teardown or, after a crash, by journal recovery at the next start. An \
+                 entry of the logon SID that was set on the directory itself and that no journal records was \
+                 there before Handshake and stays untouched. When a journal cannot be read and no other one \
+                 names a user, the entry is kept and nothing is revoked. Read-only binds \
                  and files never receive it, and Everyone/Authenticated Users are never granted.",
             ),
             section_with_json(
@@ -4875,7 +4878,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `validator_lane` therefore cannot succeed; it waits for authority until it is \
                  cancelled or fails. Use `operator_lane` when a decision is needed. \
                  `POST /operator-chat/routing/lifecycle` executes the graph; \
-                 `/routing/recover` reloads and resumes the durable execution; `/routing/authority` \
+                 `/routing/recover` reloads and resumes the durable execution, one wave of ready stages for each \
+                 call. Posting the same lifecycle request again also resumes it, and runs wave after wave until \
+                 the execution waits for authority or has ended, or until no stage can be claimed. `/routing/authority` \
                  supplies the Operator approval for the exact execution, stage and message and resumes; and \
                  `/routing/cancel` cancels with a durable reason. Each stage request binds \
                  `stage_id`, optional `lane_id` plus model `selection`, and optional \
@@ -4888,8 +4893,15 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  authority refs, and EventLedger identity. Recovery reuses the original canonical \
                  context and launch plan; context, graph, execution-id, or authority mismatch fails \
                  closed rather than dispatching a changed graph. A routing plan fixes the lane, the \
-                 provider and the model identity, not the model name; what actually ran is found in the \
-                 process ledger.",
+                 provider and the model identity. It fixes the model itself only when the `diagnostic_payload` of \
+                 its selecting decision holds `routing_stage_models`: an object with exactly one entry for each \
+                 model stage, under its `stage_id`, and no other entry. The entry of a local stage is \
+                 `{artifact_sha256}`, the lowercase SHA-256 of the model artifact, because a local model gets a new \
+                 id at every start. The entry of a cloud stage is `{official_cli_provider, model}` or \
+                 `{byok_provider, model}`. A decision with an incomplete or unreadable object is not stored. A \
+                 request that would launch another model for any of its stages is refused before a stage is \
+                 claimed. Without the key nothing is compared, and the launch detail of the stage says `the plan \
+                 names no model`. What actually ran is found in the process ledger.",
                 json!({
                     "graph_schema": "hsk.model_lane_routing_graph@1",
                     "execution_schema": "hsk.model_lane_routing_execution@5",
@@ -6586,7 +6598,8 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  JSON record to `handshake/palmistry/survivors` in the local application data folder of the user \
                  (on Windows under `%LOCALAPPDATA%`), or to the folder named in \
                  `HANDSHAKE_PALMISTRY_SURVIVOR_DIR`. A record holds numbers, typed codes, times and local paths, no \
-                 project content. For each app session it keeps the latest freeze and the latest crash.\n\n\
+                 project content. For each app session it keeps the latest freeze and the latest crash, and for each \
+                 watched child process its latest stall.\n\n\
                  These records are NOT yet imported into Handshake: nothing sends them to the backend or to Flight \
                  Recorder, and a restart does not change that. To read them, open Settings -> Diagnostics \
                  (`settings.section.diagnostics`) and look at the group `diagnostics_palmistry`. It lists the \
@@ -7407,6 +7420,16 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  but cannot resume the lost in-memory token transport. Call \
                  `WorktreeVmRegistry::teardown_worktree_vm`, verify the binding becomes terminal, \
                  then relaunch or restore rather than treating a embedded SurrealDB row as a live channel.\n\
+                 - A virtual machine that an older Handshake build started may still run without an owner marker. \
+                 When Handshake cleans up leftovers it does not end a running machine that it cannot identify; \
+                 the log names its folder with `running VM without a known owner left alone`. A machine whose \
+                 process entry names that folder still ends when that entry is reclaimed. A restored machine of \
+                 such a build does not, because its entry names another folder: the reclaim fails with exit 45 \
+                 and names a `restore-*` folder that holds `.hsk-owner-token` but no `.hsk-owner-pid`. Make sure \
+                 that no other running Handshake uses that folder, end by hand inside WSL the Cloud Hypervisor \
+                 process whose command line names it, remove the folder, and reclaim the entry again. When the \
+                 folder holds neither file, only the log line above points to the machine. A machine in an `exec-*` folder without a marker must be ended by \
+                 hand as well; until then the clean-up reports `left orphan VM roots`.\n\
                  - The async production registry omits `cloud_hypervisor`: its real availability \
                  probe failed, so startup skipped an unavailable Tier-3 adapter. Check the \
                  configured binary, kernel, initramfs, work root, `/dev/kvm`, and probe timeout; \

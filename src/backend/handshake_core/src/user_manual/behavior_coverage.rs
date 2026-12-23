@@ -775,11 +775,12 @@ fn compute_behavior_consistency(
     }
     checked_authorities.insert("diagnostic_posture_contract");
     // MT-011 anti-gaming (run-level HBR-INT-009 encoding): the 24 wp1.model_lane.*
-    // behaviors do NOT each fabricate a per-behavior diagnostic observation. The
-    // native internal_diagnostics producer and the authenticated Palmistry watcher
-    // emit ONE correlated run-level HBR-INT-009 envelope per ModelLaneRun, so each
-    // per-behavior row declares `RunLevelWired` ("covered by the run-level
-    // envelope"). This is a STRUCTURAL declaration check only; it does not prove
+    // behaviors do NOT each fabricate a per-behavior diagnostic observation. ONE
+    // correlated run-level HBR-INT-009 envelope per ModelLaneRun is the place for
+    // the observations of the native internal_diagnostics producer and of the
+    // Palmistry watcher, so each per-behavior row declares `RunLevelWired`
+    // ("covered by the run-level envelope"). The connection that would add these
+    // two observations is not active yet. This is a STRUCTURAL declaration check only; it does not prove
     // liveness. Liveness is proven separately and against real durable records by
     // `verify_model_lane_behavior_evidence` (a run-level MT-011 proof target that
     // fails closed when the run's HBR-INT-009 records are absent/incomplete). A
@@ -4086,15 +4087,15 @@ pub fn model_lane_behavior_coverage_matrix(
     for row in &mut templates {
         // MT-011 run-level HBR-INT-009 encoding: the postures above are
         // `RunLevelWired`, meaning Tier-2 internal_diagnostics and Tier-3
-        // Palmistry coverage for these rows is carried by the SINGLE correlated
-        // HBR-INT-009 envelope emitted once per ModelLaneRun, not by a fabricated
+        // Palmistry coverage for these rows belongs in the SINGLE correlated
+        // HBR-INT-009 envelope of a ModelLaneRun, not in a fabricated
         // per-behavior observation. Its liveness is proven by
         // `verify_model_lane_behavior_evidence` against a real run. Each row still
         // names those wired observers in its reason and carries a family-scoped
         // `palmistry://wp1/model-lane/...` correlation ref alongside its
         // EventLedger/Flight Recorder authority.
         row.deferred_reason = Some(
-            "Tier-2 internal_diagnostics is produced by the native panic/heartbeat/frame/resource/open-event ring and Problems projection. Tier-3 Palmistry is the authenticated separate watcher with durable survivor recovery. Both are wired observers correlated at the run level: they emit one HBR-INT-009 envelope per ModelLaneRun (validated by verify_model_lane_behavior_evidence), not a per-behavior observation, and the lane pane consumes that run-level observation evidence without replacing either producer's EventLedger/Flight Recorder authority.",
+            "Tier-2 internal_diagnostics is produced by the native panic/heartbeat/frame/resource/open-event ring and Problems projection. Tier-3 Palmistry is a separate local watcher: the app starts it and it keeps freeze and crash records on this computer, but they are not yet imported into Handshake. Both are wired observers whose observations belong in the one HBR-INT-009 envelope of a ModelLaneRun (validated by verify_model_lane_behavior_evidence), not in a per-behavior observation. The connection that would add them is not active yet: a run started in Operator Chat records both tiers as DEFERRED-with-reason. Neither tier replaces the EventLedger/Flight Recorder authority of this row.",
         );
         row.follow_up_ref = Some(match row.behavior_id {
             "wp1.model_lane.run" => "palmistry://wp1/model-lane/run",
