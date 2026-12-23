@@ -4239,6 +4239,8 @@ impl MountedProduct {
             service,
             events,
         );
+        // Served at both prefixes, as `backend_runtime` does.
+        let router = axum::Router::new().merge(router.clone()).nest("/api", router);
         Self { router, runtime, coordinator, probe }
     }
 
@@ -4407,6 +4409,8 @@ async fn mounted_product_refuses_every_other_caller_alike_and_without_side_effec
         entry_point("transcript", "GET", &format!("{transcript}{run_id}"), ""),
         entry_point("transcript, unknown run", "GET", &format!("{transcript}run-unknown"), ""),
         entry_point("console", "GET", "/wp1/diagnostics/console/stream", ""),
+        entry_point("console under /api", "GET", "/api/wp1/diagnostics/console/stream", ""),
+        entry_point("limit under /api", "GET", &format!("/api{limit}"), ""),
         cli_launch("launch, registered owner session", REGISTERED_OWNER_SESSION),
         cli_launch("launch, unknown owner session", "owner-session-unknown"),
         entry_point("launch, invalid body", "POST", "/operator-chat/launch", "{"),
@@ -4476,6 +4480,17 @@ async fn mounted_product_refuses_every_other_caller_alike_and_without_side_effec
         .await
         .expect("read the stored selections");
     assert!(rows.is_empty(), "no selection is stored");
+    let inspector = harness.inspector();
+    let lanes = inspector.table_selector("model_lane_authority").await.expect("lane authority table");
+    for kind in ["run", "lane"] {
+        let of_kind = RowFilter::FieldEquals {
+            field: lanes.field("record_kind").expect("record_kind"),
+            value: kind.to_owned().into(),
+        };
+        let stored = inspector.row_count(&lanes, of_kind).await.expect("count the stored rows");
+        assert_eq!(stored, 1, "a refused launch stores no {kind}; the owner's own is the only one");
+    }
+    drop(inspector);
 
     product.retire().await;
     drop(auth);
