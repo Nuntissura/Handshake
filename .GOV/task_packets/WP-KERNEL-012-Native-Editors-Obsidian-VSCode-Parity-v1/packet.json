@@ -18233,5 +18233,25 @@
     ],
     "project_manager": "The full design goes beyond this WP. Stub WP-KERNEL-017 (MT-361 to MT-372) plans the managed-project part. This WP makes small tasks startable and their keys right; the board itself comes there, unless the Operator decides otherwise.",
     "operator_corrections_open": "Sources differ from the Operator's words: Stage is a governed browser with capture, web design belongs to Studio; no Kubernetes engine is planned, only micro-VMs; no plan exists for aligning CKC with CUI Studio."
+  },
+  "operator_menu_bar_20261223": {
+    "recorded_at": "2026-12-23T23:18 local",
+    "recorded_by": "host lead",
+    "operator_words": "i think to declutter the gui i fel like we have to use the top menu bar a lot better throughout the app dev. / lets add a window menu, so swithing modules in app does not require buttons like the old app does. add in agenda and mail as its own menu items so it can quickly be accessed and easy to expand on later",
+    "rule_for_all_gui_work": "A new function gets its place in the top menu bar first. A permanent button on the screen only for what a person uses constantly in that place. Holds for the present app and the Vulkan app.",
+    "requirements": [
+      "A WINDOW menu lists the modules MAIN, CKC, INGEST, STAGE, LAB and STUDIO, marks the active one and switches on click.",
+      "The row of module buttons at the top right goes away.",
+      "AGENDA and MAIL are top-level menus of their own, built so that later items are added in one place."
+    ],
+    "host_lead_choices": [
+      "Each module keeps its present stable id and command, also reachable from the command palette and by a model.",
+      "The Agenda and Mail icons in the left bar go once the menus work, because they do the same.",
+      "A menu item whose screen does not exist yet is shown disabled with a short reason. No empty pane opens.",
+      "Free shortcut keys are chosen by the implementer; every menu keeps its own Alt key."
+    ],
+    "state_now": "By reading: eight menus exist (FILE, EDIT, VIEW, GO, RUN, HELP, EDITORS, OPERATOR); the six modules are buttons (module_switcher.rs); Agenda and Mail in left_rail.rs open a placeholder; the drawer card Agenda opens the daily journal; Mail has no screen.",
+    "placing": "Present app: small patch by itself, joins the MT-172 build only if approved before the new head is fixed, otherwise the first build after it; no new condition for the MT-172 verdict. Vulkan app: MT-213, from the start.",
+    "open": "What Agenda and Mail themselves must do (sources, accounts, sending) is not specified here."
   }
 }
