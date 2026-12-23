@@ -7928,6 +7928,29 @@ impl ModelLaneStore {
         Ok(messages)
     }
 
+    /// False until the list of earlier runs is complete. Until then an empty answer would be wrong.
+    pub(crate) fn earlier_runs_are_listed(&self) -> bool {
+        self.storage.run_summary_is_filled()
+    }
+
+    /// The chats that the same person had in this workspace under other logins, the newest first: at most `limit`, and only
+    /// those before the place `before`. A chat that still runs under a live login is not in the list.
+    pub async fn earlier_chats(&self, before: Option<i64>, limit: usize) -> ModelLaneResult<EarlierChats> {
+        let scope = self.surreal_read_scope("earlier chat list")?;
+        let provider = self.provider().await?;
+        // One more than asked for shows whether there is a next page.
+        let row_limit = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
+        let (mut keys, rows) = crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::EarlierChatRead,
+            provider.list_earlier_chats(before.unwrap_or(i64::MAX), row_limit, &scope),
+        ).await?;
+        let more = keys.len() > limit;
+        keys.truncate(limit);
+        let next = keys.last().filter(|_| more).map(|key| key.event_seq);
+        let chats = keys.iter().filter_map(|key| earlier_chat(&key.run_key, &rows)).collect();
+        Ok(EarlierChats { chats, next })
+    }
+
     /// The table permission hides a message or lane that differs from its receipt. Refuse the replay instead of
     /// returning a transcript with a silent gap. This also refuses callers that mainly need the run and its
     /// lanes, which is intended: a run with damaged evidence is not used.
@@ -15361,6 +15384,48 @@ impl Deref for ModelLaneRunRecord {
     }
 }
 
+/// One chat of the list, from the rows that the summary holds of its run. Without the row of the run itself there is no run id to
+/// show; that one chat is left out, and the others stay.
+fn earlier_chat(run_key: &str, rows: &[crate::storage::surreal::EarlierChatSummaryRow]) -> Option<EarlierChat> {
+    let (runs, lanes): (Vec<_>, Vec<_>) = rows.iter().filter(|row| row.run_key == run_key)
+        .partition(|row| row.record_kind == "run");
+    let Some(run) = runs.first() else {
+        tracing::error!("an earlier chat is not in the list: the summary has no row of its run");
+        return None;
+    };
+    let any = |state: &str| lanes.iter().any(|lane| lane.state == state);
+    let with_status = |status: &str| lanes.iter().any(|lane| lane.status.as_deref() == Some(status));
+    let ended = if run.state == "damaged" || any("damaged") { "damaged" }
+        else if lanes.is_empty() || any("open") { "no_end_recorded" }
+        else if any("closed_by_clean_up") { "cut_off" }
+        else if with_status("failed") { "failed" }
+        else if with_status("cancelled") { "cancelled" }
+        else if with_status("completed") { "completed" }
+        else { "damaged" };
+    Some(EarlierChat {
+        run_id: run.aggregate_id.clone(), started_at: run.created_at,
+        model: lanes.iter().find_map(|lane| lane.model.clone()), ended,
+    })
+}
+
+/// One page of the chats that a person had under other logins. `next` is the `before` of the next page.
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierChats {
+    pub chats: Vec<EarlierChat>,
+    pub next: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierChat {
+    pub run_id: String,
+    pub started_at: DateTime<Utc>,
+    /// The model that the lane names.
+    pub model: Option<String>,
+    /// `completed`, `failed` or `cancelled` as stored; `cut_off` when the clean-up closed the lane; `no_end_recorded` for a
+    /// lane without an end; `damaged` when a record cannot be read.
+    pub ended: &'static str,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewModelLane {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21926,6 +21991,25 @@ mod artifact_hash_tests {
         let plain = json!({ "artifact_version": "1", "body": "line one\n\tline \"two\" \\ \u{e9}\r" });
         assert_eq!(crate::storage::surreal::database_json_sha256(&plain),
             dexterity_sha256_hex(canonical_json_bytes(&plain)), "an ordinary text keeps its hash");
+    }
+}
+
+#[cfg(test)]
+mod earlier_chat_tests {
+    use super::*;
+
+    /// Red when one chat without the row of its run takes the whole list away.
+    #[test]
+    fn an_earlier_chat_without_the_row_of_its_run_is_left_out_alone() {
+        let row = |run_key: &str, record_kind: &str| crate::storage::surreal::EarlierChatSummaryRow {
+            run_key: run_key.into(), record_kind: record_kind.into(), aggregate_id: format!("{record_kind}-of-{run_key}"),
+            state: if record_kind == "run" { "run" } else { "ended" }.into(), created_at: DateTime::<Utc>::MIN_UTC,
+            model: None, status: Some("completed".into()),
+        };
+        let rows = [row("whole", "run"), row("whole", "lane"), row("damaged", "lane")];
+        let listed = |run_key| earlier_chat(run_key, &rows).map(|chat| (chat.run_id, chat.ended));
+        assert_eq!(listed("whole"), Some(("run-of-whole".to_owned(), "completed")));
+        assert_eq!(listed("damaged"), None);
     }
 }
 

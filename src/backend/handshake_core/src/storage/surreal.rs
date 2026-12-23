@@ -120,7 +120,7 @@ pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::fill_run_summary as fill_run_summary_for_test;
 pub(crate) use model_lane::{
     bootstrap_model_lane_schema, database_json_sha256, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
-    RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
+    EarlierChatSummaryRow, RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
     NavigationReadSelector, NavigationMessageInput, NavigationLaneInput,
     SurrealModelLaneNavigationRow, SurrealModelLaneNavigationReceipt, SurrealCrdtLeaseClaimOutcome,
     SurrealCrdtUpdateAppendOutcome, SurrealModelLaneCrdtEventWrite, SurrealModelLaneCrdtGuard,
@@ -6059,6 +6059,11 @@ impl SurrealStorage {
             Box::pin(async move { admin.query_bound(statement, bindings).await })
         })
         .await
+    }
+
+    /// Whether the start of this process completed the list of earlier runs.
+    pub(crate) fn run_summary_is_filled(&self) -> bool {
+        self.inner.run_summary_filled.load(Ordering::Acquire)
     }
 
     async fn with_admin_operation<T, F>(&self, operation: F) -> Result<T, SurrealStorageError>

@@ -6978,13 +6978,13 @@ async fn operator_chat_launch_route_performs_real_launch_when_wired() {
     cleanup_scope(isolated, storage).await;
 }
 
-/// What the transcript route answers the login `reader`, mounted for that login as after a start of the product.
-async fn transcript_for(
+/// What a chat route answers the login `reader`, mounted for that login as after a start of the product.
+async fn chat_route_answer(
     storage: &SurrealStorage,
     process_store: &Arc<SurrealProcessLedgerStore>,
     reader: &AuthenticatedModelLaneFixture,
     channel: &str,
-    run_id: &str,
+    path: &str,
 ) -> (axum::http::StatusCode, Value) {
     let mut harness = build_service_durable(
         reader.store(),
@@ -7000,9 +7000,8 @@ async fn transcript_for(
         Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
         harness.service.clone(),
     );
-    let path = format!("/operator-chat/transcript/{run_id}");
-    let answer = send_as_owner(&router, reader, channel, "GET", &path, Value::Null).await;
-    flush_durable(&mut harness, "transcript reader").await;
+    let answer = send_as_owner(&router, reader, channel, "GET", path, Value::Null).await;
+    flush_durable(&mut harness, "chat reader").await;
     answer
 }
 
@@ -7038,7 +7037,20 @@ async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() 
         )
     };
     let read = async |reader: &AuthenticatedModelLaneFixture, run_id: &str| {
-        transcript_for(&storage, &process_store, reader, binding.token(), run_id).await
+        let path = format!("/operator-chat/transcript/{run_id}");
+        chat_route_answer(&storage, &process_store, reader, binding.token(), &path).await
+    };
+    let list = async |reader: &AuthenticatedModelLaneFixture, page: &str| {
+        let path = format!("/operator-chat/earlier-chats{page}");
+        chat_route_answer(&storage, &process_store, reader, binding.token(), &path).await
+    };
+    let ends = |answer: &Value| {
+        answer["chats"]
+            .as_array()
+            .expect("chats")
+            .iter()
+            .map(|chat| json!([chat["run_id"], chat["ended"]]))
+            .collect::<Vec<_>>()
     };
     let not_found = (StatusCode::NOT_FOUND, json!({"error": "not_found"}));
 
@@ -7073,6 +7085,18 @@ async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() 
         not_found,
         "a chat that still runs under another live login"
     );
+    let (status, finished_only) = list(&later, "").await;
+    assert_eq!(status, StatusCode::OK, "{finished_only}");
+    assert_eq!(ends(&finished_only), [json!([finished_run, "completed"])]);
+    let finished_lane = finished.probe.lane_id().expect("lane id of the finished chat");
+    let stored_lane = authority_rows(&storage, "lane")
+        .await
+        .iter()
+        .find(|row| text(row, "aggregate_id") == finished_lane)
+        .map(|row| serde_json::from_str::<Value>(text(row, "record_json")).expect("lane JSON"))
+        .expect("the stored lane of the finished chat");
+    assert_eq!(finished_only["chats"][0]["model"], stored_lane["model_id"]);
+    assert_eq!(finished_only["next"], Value::Null);
 
     // The same purpose as a raw statement of the new login.
     let effect = async |statement: &'static str| {
@@ -7114,6 +7138,12 @@ async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() 
         (StatusCode::OK, cut_off),
         "what the logout left of the chat"
     );
+    let (_, newest) = list(&later, "?limit=1").await;
+    assert_eq!(ends(&newest), [json!([running_run, "no_end_recorded"])]);
+    let next = newest["next"].as_i64().expect("a next page");
+    let (_, oldest) = list(&later, &format!("?limit=1&before={next}")).await;
+    assert_eq!(ends(&oldest), [json!([finished_run, "completed"])]);
+    assert_eq!(oldest["next"], Value::Null);
 
     let colleague = later.colleague("reader").await.expect("another person");
     later
@@ -7153,6 +7183,10 @@ async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() 
     ] {
         assert_eq!(read(reader, run_id).await, not_found, "{case}");
     }
+    let nothing = (StatusCode::OK, json!({"chats": [], "next": null}));
+    for (case, reader) in [("another person", &colleague), ("another workspace", &elsewhere)] {
+        assert_eq!(list(reader, "").await, nothing, "{case}");
+    }
 
     // A request to a validator is no part of the chat, and a missing answer is not left out in silence.
     let message = |index: usize| whole["rows"][index]["message_id"].as_str().expect("message id");
@@ -7178,11 +7212,9 @@ async fn operator_chat_surreal_an_earlier_chat_is_read_by_its_own_person_only() 
     );
 
     while later.give_up(ResourceKind::Workspace, &workspace_id).await.is_ok() {}
-    assert_eq!(
-        read(&later, &running_run).await,
-        (StatusCode::FORBIDDEN, json!({"error": "HSK-403-PROTECTED-RESOURCE"})),
-        "without the right to read the workspace"
-    );
+    let refused = (StatusCode::FORBIDDEN, json!({"error": "HSK-403-PROTECTED-RESOURCE"}));
+    assert_eq!(read(&later, &running_run).await, refused, "the text without the right to read");
+    assert_eq!(list(&later, "").await, refused, "the list without the right to read");
 
     flush_durable(&mut finished, "finished chat process lifecycle").await;
     flush_durable(&mut running, "cut-off chat process lifecycle").await;

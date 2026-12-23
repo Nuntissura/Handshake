@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post, put},
     Extension, Json, Router,
@@ -340,6 +340,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
         .route(
             "/operator-chat/transcript/:run_id",
             guard("fs.read", ResourceAction::Read, get(scoped_fetch_transcript)),
+        )
+        .route(
+            "/operator-chat/earlier-chats",
+            guard("fs.read", ResourceAction::Read, get(scoped_list_earlier_chats)),
         )
         .route(
             "/operator-chat/routing/lifecycle",
@@ -743,6 +747,34 @@ async fn scoped_fetch_transcript(
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
     fetch_transcript(state, run_id).await
+}
+
+#[derive(Deserialize)]
+struct EarlierChatsPage {
+    before: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// The chats that the same person had in this workspace under other logins, the newest first. The text of each comes from
+/// `GET /operator-chat/transcript/:run_id`.
+async fn scoped_list_earlier_chats(
+    state: State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Query(page): Query<EarlierChatsPage>,
+) -> Result<Json<crate::swarm_orchestration::model_lane::EarlierChats>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let store = operator_chat_store(&state)?;
+    if !store.earlier_runs_are_listed() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "earlier_runs_not_listed_yet"})),
+        ));
+    }
+    store
+        .earlier_chats(page.before, page.limit.unwrap_or(20).clamp(1, 50))
+        .await
+        .map(Json)
+        .map_err(|error| launch_api_error(error.into()))
 }
 
 fn require_operator_chat_exact_scope(

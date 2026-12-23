@@ -10131,6 +10131,49 @@ COMMIT TRANSACTION;
         ).await
     }
 
+    /// The runs of the chats that the person of `scope` had under other logins, the newest first, and what the summary holds of
+    /// them. The table permission shows both only to an operation with the purpose
+    /// [`ContextCoordinationPurpose::EarlierChatRead`].
+    pub(crate) async fn list_earlier_chats(
+        &self,
+        before: i64,
+        row_limit: i64,
+        scope: &ModelLaneScope,
+    ) -> Result<(Vec<EarlierChatKey>, Vec<EarlierChatSummaryRow>), SurrealStorageError> {
+        validate_scope(scope)?;
+        let bindings = EarlierChatBindings {
+            owner_account_id: scope.owner_account_id.clone(),
+            actor_principal_id: scope.actor_principal_id.clone(),
+            access_space_id: scope.access_space_id.clone(),
+            workspace_id: scope.workspace_id.clone(),
+            before,
+            row_limit,
+        };
+        let keys = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<EarlierChatKey, _>(
+                "SELECT run_key, event_seq FROM model_lane_run_summary
+                 WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND state = 'person'
+                   AND event_seq < $before AND string::starts_with(aggregate_id, 'dexterity-lane-human-operator-')
+                 ORDER BY event_seq DESC LIMIT $row_limit;", bindings,
+            ).await
+        })).await?;
+        if keys.is_empty() {
+            return Ok((keys, Vec::new()));
+        }
+        let run_keys = EarlierChatRunKeys { run_keys: keys.iter().map(|key| key.run_key.clone()).collect() };
+        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<EarlierChatSummaryRow, _>(
+                "SELECT run_key, record_kind, aggregate_id, state, created_at,
+                    (IF type::is_string(shown.model_id) { shown.model_id } ELSE { NONE }) AS model,
+                    (IF type::is_string(shown.status) { shown.status } ELSE { NONE }) AS status
+                 FROM model_lane_run_summary WHERE run_key IN $run_keys AND record_kind IN ['run', 'lane'] AND state != 'person';",
+                run_keys,
+            ).await
+        })).await?;
+        Ok((keys, rows))
+    }
+
     /// EventLedger receipts of one record kind in a run. The table permission hides a row that differs
     /// from its receipt. The receipt stays readable unless it lost its own scope or identity, so a caller can
     /// notice the missing row. [`Self::replay_rows`] shows the row of a receipt that is hidden too.
@@ -12176,6 +12219,40 @@ fn validate_stored_event_link(
 pub(crate) struct ModelLaneRunReceipt {
     pub(crate) event_id: String,
     pub(crate) event_payload_json: String,
+}
+
+/// The run of one earlier chat, and its place in the list.
+#[derive(Clone, Debug, SurrealValue)]
+pub(crate) struct EarlierChatKey {
+    pub(crate) run_key: String,
+    pub(crate) event_seq: i64,
+}
+
+/// What `model_lane_run_summary` holds of the run or of one model lane of an earlier chat.
+#[derive(Clone, Debug, SurrealValue)]
+pub(crate) struct EarlierChatSummaryRow {
+    pub(crate) run_key: String,
+    pub(crate) record_kind: String,
+    pub(crate) aggregate_id: String,
+    pub(crate) state: String,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) model: Option<String>,
+    pub(crate) status: Option<String>,
+}
+
+#[derive(SurrealValue)]
+struct EarlierChatBindings {
+    owner_account_id: String,
+    actor_principal_id: String,
+    access_space_id: String,
+    workspace_id: String,
+    before: i64,
+    row_limit: i64,
+}
+
+#[derive(SurrealValue)]
+struct EarlierChatRunKeys {
+    run_keys: Vec<String>,
 }
 
 fn scoped_bindings(
