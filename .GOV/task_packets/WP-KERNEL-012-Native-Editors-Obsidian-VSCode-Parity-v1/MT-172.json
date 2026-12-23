@@ -54107,5 +54107,48 @@
       "end_tree": "81a884aed264f77ea5d158b294bc8634f0ce9bb7",
       "state": "NOT RELEASED"
     }
+  },
+  "host_lead_20261223_kvm_search_result": {
+    "recorded_at_utc": "2026-12-23T07:21:54.387603+00:00",
+    "by": "ac958711ea80ac78b",
+    "cause": "NOT PROVEN: Windows gives the Linux VM of WSL no SVM",
+    "ruled_out": [
+      "VM older than the setting",
+      "guest kernel without the module"
+    ],
+    "since_last_seen": [
+      "Windows 26H2 2026-10-24",
+      "hypervisor failed to start twice on 2026-10-26",
+      "BIOS 5601"
+    ],
+    "first_try": "wsl --shutdown, helped once on 2026-08-07; UNVERIFIED for now",
+    "seen_by_host_lead": "only Ubuntu runs; in it WSL's own processes and catatonit; docker-desktop is stopped",
+    "needs": "the Operator's yes; asked in chat",
+    "if_it_does_not_help": "11 of 19 needed live rows cannot be proven here"
+  },
+  "host_lead_20261223_live_sandbox_runs": {
+    "recorded_at_utc": "2026-12-23T07:21:54.387603+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/live-sandbox-runs.tsv",
+    "sha256": "40840849d45ea71f4bd082507a15e95e6ce8da7ab342f439ad1a4eb23c2789fb",
+    "rows": 32,
+    "without_an_existing_test": 15,
+    "decided": {
+      "113-v2": "needed: a withdrawn permission ends a really running CLI program"
+    },
+    "pass_or_limit_column": "proposal of the author, not yet decided row by row",
+    "reading_rule": "a gVisor test that prints SKIP is NOT_RUN"
+  },
+  "host_lead_20261223_patch_140i_3_received": {
+    "recorded_at_utc": "2026-12-23T07:21:54.387603+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "9e1ff316e0f5c0ab92ac7fa274fd3aa673f7d840456766253de53dd86c402e57",
+    "what": "a gVisor process that exists but cannot be read is unknown, not ended",
+    "tree_after_144_v3": "47f4585e1e655546057cecbf58e5101d7f41b223",
+    "state": "not reviewed",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6addd25ecae27ab8"
+    ],
+    "limit": "processes hidden completely by the mount of /proc are not noticed"
   }
 }
