@@ -46794,5 +46794,15 @@
       "CRDT message of an ended lane promoted"
     ],
     "trial_run": "a668e1b86ce6575e9 proposes one early diagnostic build of the affected test programs with 75, 77 and 69 before the final head; its results are diagnosis and never count as proof for the final head"
+  },
+  "host_lead_20261223_manual_gate_word": {
+    "recorded_at_utc": "2026-12-23T03:15:39.523910+00:00",
+    "found_by": "af19d44964f4edc04, own port of the text gates",
+    "patch_61b_committed": "c7c986849180c37c2290e205406eaebe3efd5652, tree 09a4d013d2d05c498167c1b288e4d5a62639b8a0",
+    "finding": "user_manual_literal_claims_resolve_against_real_product_source and user_manual_named_surface_gate_fails_on_drift would be red: the manual names update_id_content_mismatch correctly, but no source file writes that word, because serde derives it",
+    "decision": "Patch 64 adds the derived value to user_manual_derived_wire_values_match_the_types_that_produce_them; tests only, the manual text stays",
+    "author": "aae5c5a0251ecda21",
+    "reviewer": "a7712e22ec5e7484e",
+    "open_condition": "the manual page editor-preferences-surface (seed.rs, page_editor_preferences) is not called by seed_corpus, so nobody can read it; owner UNASSIGNED, not repaired here"
   }
 }
