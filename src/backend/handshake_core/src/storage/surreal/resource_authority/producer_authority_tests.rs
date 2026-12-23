@@ -12,7 +12,7 @@ use crate::process_ledger::{
 use crate::storage::tests::{embedded_test_backend, EmbeddedTestBackend};
 use crate::AccountBootstrapState;
 use crate::model_runtime::cloud::secrets_vault::{OsKeychainSecretsVault, SecretsVault, SecretsVaultError};
-use crate::swarm_orchestration::resource_scope::{AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, ResourceScope, WorkspaceScopeRef};
+use crate::swarm_orchestration::resource_scope::{AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId, ResourceScope, WorkspaceScopeRef};
 use crate::swarm_orchestration::model_lane::{ModelLaneLocusBinding, ModelLaneRecoveryState, ModelLaneRunCanonicalSet, ModelLaneRunRecord, ModelLaneStore, NewModelLaneRun};
 use futures::FutureExt;
 use serde_json::{json, Value};
@@ -639,19 +639,170 @@ impl Fixture {
         assert_eq!(count, 0, "original runtime still owns open exact-scope lifecycle rows");
         Ok(())
     }
-    fn producer_store(&self, capture: &ProducerSourceFactsCapture, source_index: usize) -> TestResult<ModelLaneStore> {
+    fn producer_scope(capture: &ProducerSourceFactsCapture, source_index: usize) -> TestResult<ResourceScope> {
         let source = capture.sources.get(source_index).ok_or("missing original producer source")?;
         let decision = &source.decision;
-        let scope = ResourceScope::new(
+        Ok(ResourceScope::new(
             OwnerAccountId::from_uuid(Uuid::parse_str(&decision.account_id)?),
             ActorPrincipalId::from_uuid(Uuid::parse_str(&decision.principal_id)?),
         )
         .with_session(AuthenticatedSessionRef::from_uuid(Uuid::parse_str(&decision.session_id)?))
         .with_access_space(AccessSpaceRef::from_uuid(Uuid::parse_str(&decision.access_space_id)?))
-        .with_workspace(WorkspaceScopeRef::new(source.request.external_resource_id.clone())?);
+        .with_workspace(WorkspaceScopeRef::new(source.request.external_resource_id.clone())?))
+    }
+
+    fn producer_store(&self, capture: &ProducerSourceFactsCapture, source_index: usize) -> TestResult<ModelLaneStore> {
         Ok(ModelLaneStore::new_scoped_with_lifecycle(
-            self.bootstrap.surreal.clone(), scope, capture.lifecycle.clone(),
+            self.bootstrap.surreal.clone(), Self::producer_scope(capture, source_index)?, capture.lifecycle.clone(),
         ))
+    }
+
+    // Two grants of one capture stay in request order; an invalid request is refused.
+    async fn check_producer_captures(&self, second: &str) -> TestResult {
+        let requests = vec![
+            self.request(self.workspace.as_ref().unwrap(), "fs.read", ResourceAction::Read),
+            self.request(second, "fs.write", ResourceAction::Create),
+        ];
+        let operation = Uuid::now_v7();
+        let captured = self.bootstrap.surreal.capture_producer_source_facts(
+            operation, &self.bootstrap.capability_registry, self.credentials(), requests.clone(),
+        ).await?;
+        assert_eq!(captured.operation_id, operation);
+        assert_eq!(captured.sources.len(), 2);
+        assert_ne!(captured.sources[0].authority.resource_id, captured.sources[1].authority.resource_id);
+        for (source, request) in captured.sources.iter().zip(&requests) {
+            assert_eq!(&source.request, request);
+            assert_eq!(source.authority.session_id, RecordId::new("authenticated_sessions", captured.session.session_id.clone()));
+            assert_eq!(source.authority.account_id, RecordId::new("local_accounts", captured.session.identity.account_id.clone()));
+            assert_eq!(source.authority.delegation_chain, captured.session.delegation_chain);
+            assert!(!source.decision.grant_id.is_empty());
+            assert_eq!(source.authority.grant_id, RecordId::new("resource_grants", source.decision.grant_id.clone()));
+        }
+        self.bootstrap.surreal.revalidate_producer_source_facts(&captured).await?;
+        drop(captured);
+        assert!(self.bootstrap.surreal.capture_producer_source_facts(
+            Uuid::now_v7(), &self.bootstrap.capability_registry, self.credentials(), vec![],
+        ).await.is_err());
+        for mut request in requests {
+            request.capability_id = "ungranted.producer.capability".into();
+            assert!(self.bootstrap.surreal.capture_producer_source_facts(
+                Uuid::now_v7(), &self.bootstrap.capability_registry, self.credentials(), vec![request],
+            ).await.is_err());
+        }
+        let mut mixed = self.request(second, "fs.read", ResourceAction::Read);
+        mixed.session_token = Uuid::now_v7().to_string();
+        assert!(self.bootstrap.surreal.capture_producer_source_facts(
+            Uuid::now_v7(), &self.bootstrap.capability_registry, self.credentials(), vec![mixed],
+        ).await.is_err());
+        let foreign = self.request(&Uuid::now_v7().to_string(), "fs.read", ResourceAction::Read);
+        assert!(self.bootstrap.surreal.capture_producer_source_facts(
+            Uuid::now_v7(), &self.bootstrap.capability_registry, self.credentials(), vec![foreign],
+        ).await.is_err());
+        Ok(())
+    }
+
+    async fn capture_producer_pair(&self, operation: Uuid, workspace: &str) -> TestResult<Arc<ProducerSourceFactsCapture>> {
+        Ok(Arc::new(self.bootstrap.surreal.capture_producer_source_facts(
+            operation, &self.bootstrap.capability_registry, self.credentials(),
+            vec![
+                self.request(workspace, "fs.write", ResourceAction::Create),
+                self.request(workspace, "fs.read", ResourceAction::Read),
+            ],
+        ).await?))
+    }
+
+    fn producer_run_input(capture: &ProducerSourceFactsCapture, second: &str) -> NewModelLaneRun {
+        let session_id = capture.session.session_id.clone();
+        let run_id = capture.operation_id.to_string();
+        NewModelLaneRun {
+            engine_profile: None,
+            run_id: run_id.clone(), trace_id: run_id.clone(), run_span_id: run_id.clone(),
+            coordinator_session_id: session_id.clone(), routing_policy: "RoundRobin".into(),
+            context_bundle_id: second.to_owned(), lane_ids: vec![format!("{run_id}-lane")],
+            event_ledger_stream_id: run_id.clone(), artifact_namespace: run_id.clone(),
+            projection_plan_ref: None, consent_receipt_ref: None,
+            work_packet_id: Some("producer-authority-fixture".into()),
+            micro_task_id: Some("existing-create-consumer".into()),
+            task_board_id: Some("producer-authority-fixture".into()),
+            owner_session: session_id.clone(), idempotency_key: run_id.clone(),
+            replay_order_key: run_id.clone(), replay_after_event_ledger_seq: None,
+            recovery_state: ModelLaneRecoveryState::Restartable, failstate_code: None,
+            reason_ref: None, recovery_hint_ref: None,
+            locus_binding: Some(ModelLaneLocusBinding {
+                work_packet_id: "producer-authority-fixture".into(),
+                micro_task_id: "existing-create-consumer".into(),
+                task_board_id: Some("producer-authority-fixture".into()),
+                coordinator_session_id: session_id.clone(), session_id: session_id.clone(),
+                model_session_id: session_id.clone(), owner_session: session_id,
+                locus_binding_ref: run_id.clone(),
+            }),
+            memory_pack_ref: run_id.clone(), memory_pack_hash: sha256_hex(run_id.as_bytes()),
+            determinism_mode: "deterministic".into(), budget_summary_ref: run_id.clone(),
+            selected_model_id: None, candidate_model_ids: vec!["producer-authority-fixture-model".into()],
+            procedural_review_status: "pending".into(), truncation_warning_ref: None,
+            rejection_reason_refs: Vec::new(),
+        }
+    }
+
+    // The guards are in place before the callback is built and at its first poll, and gone afterwards.
+    async fn check_producer_callback_guards(
+        &self, current: &Arc<ProducerSourceFactsCapture>, expected: &NewModelLaneRun, second: &str,
+    ) -> TestResult {
+        let storage = self.bootstrap.surreal.clone();
+        // A store has authority only over a scope that is registered as active; creating a workspace does not do that.
+        current.lifecycle.register_active(
+            ExactResourceScopeAttribution::try_from_resource_scope(&Self::producer_scope(current, 0)?)?,
+        )?;
+        let store = self.producer_store(current, 0)?;
+        let (authority, subject) = storage.producer_source_run_authority(
+            current, 0, &store, ResourceAction::Create,
+        ).await?;
+        let decision = &current.sources[0].decision;
+        let scope = crate::storage::surreal::ModelLaneScope {
+            owner_account_id: decision.account_id.clone(),
+            actor_principal_id: decision.principal_id.clone(),
+            authenticated_session_id: decision.session_id.clone(),
+            access_space_id: decision.access_space_id.clone(),
+            workspace_id: second.to_owned(),
+        };
+        let provider = crate::storage::surreal::model_lane::SurrealModelLaneStore::initialize(
+            storage.clone(),
+        ).await?;
+        assert!(provider.observe_current_context_guards().is_none());
+        let callback_provider = provider.clone();
+        crate::storage::surreal::with_model_lane_subject(subject, storage.with_record_user_scope(
+            authority,
+            provider.with_context_bundle_transaction(
+                crate::storage::surreal::ContextCoordinationPurpose::RunCreate,
+                expected.run_id.clone(), expected.lane_ids.clone(), scope,
+                move || {
+                    let constructed = callback_provider.observe_current_context_guards()
+                        .expect("production guards must precede callback future construction");
+                    assert!(constructed.belongs_to(&callback_provider));
+                    async move {
+                        let polled = callback_provider.observe_current_context_guards()
+                            .expect("production guards must remain installed at first poll");
+                        assert!(polled.belongs_to(&callback_provider));
+                        assert!(constructed.same_guards_and_owner(&polled));
+                        drop(polled);
+                        drop(constructed);
+                        Ok::<(), SurrealStorageError>(())
+                    }
+                },
+            ),
+        )).await?;
+        assert!(provider.observe_current_context_guards().is_none());
+        Ok(())
+    }
+
+    async fn producer_run_baseline(
+        &self, capture: &Arc<ProducerSourceFactsCapture>, store: &ModelLaneStore, expected: &NewModelLaneRun,
+    ) -> TestResult<ModelLaneRunCanonicalSet> {
+        let baseline = self.bootstrap.surreal.replay_producer_source_run(capture, 1, store, expected).await?;
+        if baseline.run.is_some() {
+            return Err("original producer run already exists before its Create invocation".into());
+        }
+        Ok(baseline)
     }
 
     async fn start_producer_run(
@@ -664,10 +815,7 @@ impl Fixture {
         }
         let store = self.producer_store(&capture, 0)?;
         let storage = self.bootstrap.surreal.clone();
-        let baseline = storage.replay_producer_source_run(&capture, 1, &store, &expected).await?;
-        if baseline.run.is_some() {
-            return Err("original producer run already exists before its Create invocation".into());
-        }
+        let baseline = self.producer_run_baseline(&capture, &store, &expected).await?;
         let worker_capture = Arc::clone(&capture);
         let input = expected.clone();
         let invocation = Box::pin(async move {
@@ -1000,126 +1148,27 @@ async fn http(router: &Router, channel: &str, method: &str, path: &str,
 }
 
 #[test]
+fn producer_source_capture_orders_grants_and_guards_cover_the_callback() -> TestResult {
+    run_case(|fixture| Box::pin(async move {
+        let second = fixture.create_workspace().await?;
+        fixture.check_producer_captures(&second).await?;
+        let current = fixture.capture_producer_pair(Uuid::now_v7(), &second).await?;
+        let expected = Fixture::producer_run_input(&current, &second);
+        fixture.check_producer_callback_guards(&current, &expected, &second).await?;
+        let store = fixture.producer_store(&current, 0)?;
+        fixture.producer_run_baseline(&current, &store, &expected).await?;
+        Ok(())
+    }))
+}
+
+#[test]
 fn producer_source_capture_keeps_ordered_real_grants_and_rejects_invalid_pairs() -> TestResult {
     run_case(|fixture| Box::pin(async move {
         let second = fixture.create_workspace().await?;
-        let requests = vec![
-            fixture.request(fixture.workspace.as_ref().unwrap(), "fs.read", ResourceAction::Read),
-            fixture.request(&second, "fs.write", ResourceAction::Create),
-        ];
-        let operation = Uuid::now_v7();
-        let captured = fixture.bootstrap.surreal.capture_producer_source_facts(
-            operation, &fixture.bootstrap.capability_registry, fixture.credentials(), requests.clone(),
-        ).await?;
-        assert_eq!(captured.operation_id, operation);
-        assert_eq!(captured.sources.len(), 2);
-        assert_ne!(captured.sources[0].authority.resource_id, captured.sources[1].authority.resource_id);
-        for (source, request) in captured.sources.iter().zip(&requests) {
-            assert_eq!(&source.request, request);
-            assert_eq!(source.authority.session_id, RecordId::new("authenticated_sessions", captured.session.session_id.clone()));
-            assert_eq!(source.authority.account_id, RecordId::new("local_accounts", captured.session.identity.account_id.clone()));
-            assert_eq!(source.authority.delegation_chain, captured.session.delegation_chain);
-            assert!(!source.decision.grant_id.is_empty());
-            assert_eq!(source.authority.grant_id, RecordId::new("resource_grants", source.decision.grant_id.clone()));
-        }
-        fixture.bootstrap.surreal.revalidate_producer_source_facts(&captured).await?;
-        drop(captured);
-        assert!(fixture.bootstrap.surreal.capture_producer_source_facts(
-            Uuid::now_v7(), &fixture.bootstrap.capability_registry, fixture.credentials(), vec![],
-        ).await.is_err());
-        for mut request in requests {
-            request.capability_id = "ungranted.producer.capability".into();
-            assert!(fixture.bootstrap.surreal.capture_producer_source_facts(
-                Uuid::now_v7(), &fixture.bootstrap.capability_registry, fixture.credentials(), vec![request],
-            ).await.is_err());
-        }
-        let mut mixed = fixture.request(&second, "fs.read", ResourceAction::Read);
-        mixed.session_token = Uuid::now_v7().to_string();
-        assert!(fixture.bootstrap.surreal.capture_producer_source_facts(
-            Uuid::now_v7(), &fixture.bootstrap.capability_registry, fixture.credentials(), vec![mixed],
-        ).await.is_err());
-        let foreign = fixture.request(&Uuid::now_v7().to_string(), "fs.read", ResourceAction::Read);
-        assert!(fixture.bootstrap.surreal.capture_producer_source_facts(
-            Uuid::now_v7(), &fixture.bootstrap.capability_registry, fixture.credentials(), vec![foreign],
-        ).await.is_err());
-        let run_operation = Uuid::now_v7();
-        let current = Arc::new(fixture.bootstrap.surreal.capture_producer_source_facts(
-            run_operation, &fixture.bootstrap.capability_registry, fixture.credentials(),
-            vec![
-                fixture.request(&second, "fs.write", ResourceAction::Create),
-                fixture.request(&second, "fs.read", ResourceAction::Read),
-            ],
-        ).await?);
-        let session_id = current.session.session_id.clone();
-        let run_id = run_operation.to_string();
-        let expected = NewModelLaneRun {
-            engine_profile: None,
-            run_id: run_id.clone(), trace_id: run_id.clone(), run_span_id: run_id.clone(),
-            coordinator_session_id: session_id.clone(), routing_policy: "RoundRobin".into(),
-            context_bundle_id: second.clone(), lane_ids: vec![format!("{run_id}-lane")],
-            event_ledger_stream_id: run_id.clone(), artifact_namespace: run_id.clone(),
-            projection_plan_ref: None, consent_receipt_ref: None,
-            work_packet_id: Some("producer-authority-fixture".into()),
-            micro_task_id: Some("existing-create-consumer".into()),
-            task_board_id: Some("producer-authority-fixture".into()),
-            owner_session: session_id.clone(), idempotency_key: run_id.clone(),
-            replay_order_key: run_id.clone(), replay_after_event_ledger_seq: None,
-            recovery_state: ModelLaneRecoveryState::Restartable, failstate_code: None,
-            reason_ref: None, recovery_hint_ref: None,
-            locus_binding: Some(ModelLaneLocusBinding {
-                work_packet_id: "producer-authority-fixture".into(),
-                micro_task_id: "existing-create-consumer".into(),
-                task_board_id: Some("producer-authority-fixture".into()),
-                coordinator_session_id: session_id.clone(), session_id: session_id.clone(),
-                model_session_id: session_id.clone(), owner_session: session_id,
-                locus_binding_ref: run_id.clone(),
-            }),
-            memory_pack_ref: run_id.clone(), memory_pack_hash: sha256_hex(run_id.as_bytes()),
-            determinism_mode: "deterministic".into(), budget_summary_ref: run_id.clone(),
-            selected_model_id: None, candidate_model_ids: vec!["producer-authority-fixture-model".into()],
-            procedural_review_status: "pending".into(), truncation_warning_ref: None,
-            rejection_reason_refs: Vec::new(),
-        };
-        let storage = fixture.bootstrap.surreal.clone();
-        let store = fixture.producer_store(&current, 0)?;
-        let (authority, subject) = storage.producer_source_run_authority(
-            &current, 0, &store, ResourceAction::Create,
-        ).await?;
-        let decision = &current.sources[0].decision;
-        let scope = crate::storage::surreal::ModelLaneScope {
-            owner_account_id: decision.account_id.clone(),
-            actor_principal_id: decision.principal_id.clone(),
-            authenticated_session_id: decision.session_id.clone(),
-            access_space_id: decision.access_space_id.clone(),
-            workspace_id: second.clone(),
-        };
-        let provider = crate::storage::surreal::model_lane::SurrealModelLaneStore::initialize(
-            storage.clone(),
-        ).await?;
-        assert!(provider.observe_current_context_guards().is_none());
-        let callback_provider = provider.clone();
-        crate::storage::surreal::with_model_lane_subject(subject, storage.with_record_user_scope(
-            authority,
-            provider.with_context_bundle_transaction(
-                crate::storage::surreal::ContextCoordinationPurpose::RunCreate,
-                expected.run_id.clone(), expected.lane_ids.clone(), scope,
-                move || {
-                    let constructed = callback_provider.observe_current_context_guards()
-                        .expect("production guards must precede callback future construction");
-                    assert!(constructed.belongs_to(&callback_provider));
-                    async move {
-                        let polled = callback_provider.observe_current_context_guards()
-                            .expect("production guards must remain installed at first poll");
-                        assert!(polled.belongs_to(&callback_provider));
-                        assert!(constructed.same_guards_and_owner(&polled));
-                        drop(polled);
-                        drop(constructed);
-                        Ok::<(), SurrealStorageError>(())
-                    }
-                },
-            ),
-        )).await?;
-        assert!(provider.observe_current_context_guards().is_none());
+        fixture.check_producer_captures(&second).await?;
+        let current = fixture.capture_producer_pair(Uuid::now_v7(), &second).await?;
+        let expected = Fixture::producer_run_input(&current, &second);
+        fixture.check_producer_callback_guards(&current, &expected, &second).await?;
         fixture.start_producer_run(Arc::clone(&current), expected.clone()).await?;
         drop(current);
         fixture.await_producer_run().await?;
@@ -1138,13 +1187,7 @@ fn producer_source_capture_keeps_ordered_real_grants_and_rejects_invalid_pairs()
         fixture.reconcile_producer_run().await?;
 
         let failed_operation = Uuid::now_v7();
-        let failed_capture = Arc::new(fixture.bootstrap.surreal.capture_producer_source_facts(
-            failed_operation, &fixture.bootstrap.capability_registry, fixture.credentials(),
-            vec![
-                fixture.request(&second, "fs.write", ResourceAction::Create),
-                fixture.request(&second, "fs.read", ResourceAction::Read),
-            ],
-        ).await?);
+        let failed_capture = fixture.capture_producer_pair(failed_operation, &second).await?;
         let mut invalid = expected;
         invalid.run_id = failed_operation.to_string();
         invalid.idempotency_key = failed_operation.to_string();
