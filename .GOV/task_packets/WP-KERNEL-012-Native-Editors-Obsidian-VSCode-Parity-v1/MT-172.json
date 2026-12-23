@@ -44997,5 +44997,29 @@
       "authority": "af19d44964f4edc04"
     },
     "state": "In review; not committed, comes last."
+  },
+  "host_lead_20261223_patches_51_52_53_44_committed": {
+    "recorded_at_utc": "2026-12-23T01:57:44.476853+00:00",
+    "by": "af7b957f013b5deab",
+    "commits": {
+      "51": "00a1634ae346d67b53e4508abcb1be6e053875c0",
+      "52": "303892c2423ca2a43059e08a019d0eecd4e7f076",
+      "53": "4f535b2e8bd948bd980fdb1cbdde2279b04b1dc5",
+      "44": "dd48be2466eed3af34ebc049c61c09b33de05f63"
+    },
+    "tree": "c925f5f87464b4b4c12704391199dbb4d3b24604",
+    "verified": "head, end tree and clean state read by the host",
+    "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_54_authority_review": {
+    "recorded_at_utc": "2026-12-23T01:57:44.476853+00:00",
+    "refines": "host_lead_20261223_patch_54_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "GO",
+    "low": [
+      "Rows are matched by equal content; two fully identical STARTs in one batch would both go. No path found that queues the same START twice.",
+      "ReclaimConflict still tells every waiting owner, unchanged; the current store was not seen to return it."
+    ],
+    "state": "Behaviour review by a6b0cac3c7533c6be still open; not released."
   }
 }
