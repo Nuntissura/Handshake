@@ -45527,5 +45527,41 @@
     "operator_words": "done with gaming",
     "effect": "The hold on builds, tests, probes, simulation and heavy load has ended. Every build and test still needs its own release by the host lead; one build per disk; six fresh queue samples before each step.",
     "next": "Full compile check on c2 head ad048915b027f4a0a0e8248ab94d8fb2df6862b4, before patches 56, 58 to 61, because nothing after 9fdfdb62 has been compiled. It is no B7 and no proof for the final head."
+  },
+  "host_lead_20261223_mapping_part_1_checked": {
+    "recorded_at_utc": "2026-12-23T02:21:57.278690+00:00",
+    "refines": "host_lead_20261223_mapping_part_1_received",
+    "reviewer": "a7712e22ec5e7484e, source reading only at ad048915",
+    "result": "Nothing further BLOCKS.",
+    "read": "All 28 COVERED rows with an AC1 protection and all AC1 OBSOLETE rows; 3 of the 34 COVERED or LOST rows without AC1, 31 unchecked.",
+    "corrected": "exact_environment_adds_only_required_windows_bootstrap is LOST (auth): the present test would let a leaked credential of the parent pass. The old test goes back unchanged, in patch 59. The product function is unchanged.",
+    "open_conditions": [
+      {
+        "id": "stored-vm-new-adapter",
+        "text": "Cloud Hypervisor: a new adapter instance refuses to stop a stored VM; the row stays open and the VM can keep running. The source had this; MT-172's own line had it until the revert d46b90cd; the line before 34fb6f34 did not. Fails closed.",
+        "owner": "UNASSIGNED"
+      },
+      {
+        "id": "two-backends-one-wsl-folder",
+        "text": "One backend's recovery can stop the live VMs of another backend that uses the same WSL work folder. Present since 4ed7b60a, not from MT-172.",
+        "owner": "UNASSIGNED"
+      },
+      {
+        "id": "redaction-marker-schema",
+        "text": "No database guard for a redacted span without marker; no product writer can store one; whether a user reaches raw access is UNVERIFIED. No MT-172 share found.",
+        "owner": "UNASSIGNED"
+      },
+      {
+        "id": "recorder-read-scope",
+        "text": "The Flight Recorder read filters owner and workspace, the source compared five fields. 34fb6f34 made the earlier rule stricter; nothing was removed.",
+        "owner": "UNASSIGNED"
+      }
+    ],
+    "limits": [
+      "a vanished PID is settled without a host check; both sweeps require the own host",
+      "withdrawn repairs of 2026-11-25: rows O2, O3, O6",
+      "no planned end-to-end test that a parent's secret is absent in the child"
+    ],
+    "not_planned": "Rows C2, C7, C16, C20, C25 and part of C19 rest on tests outside the plan; a668e1b86ce6575e9 plans or lists each with a reason."
   }
 }
