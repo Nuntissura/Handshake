@@ -55891,5 +55891,32 @@
     "author": "a3a61f433a76b1283",
     "content": "queue writers store their scope; recovery still finishes only sessions of the same login, but counts and names what it leaves",
     "waits_for_operator": "finishing sessions of an earlier login"
+  },
+  "host_lead_20261223_patches_186_and_187": {
+    "recorded_at_utc": "2026-12-23T07:58:26.727565+00:00",
+    "author": "a672583dc5aa3fd19",
+    "186": "a8d759521c44b91866f66bf8e84ac32a46d420a7e222f892a172e3bde42b812a",
+    "187": "df2a20b6071f9df33af839c284e3a188ddd4f08b067f06cf4a5bc31eef6a3498",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "wire_change": "the launch answer has a new field payload_sha256; content, hash and summary sent by the caller are replaced",
+    "changed_expectation_to_name": "a_withdrawal_with_colour_codes_in_its_reason_ends_the_lanes: the coloured text moved from the plan's redaction_summary to its diagnostic_payload.note, same equality check",
+    "limits": [
+      "no person sees the content before a launch from the native app",
+      "grant_single_run_cloud_consent still stores the hash of a direct caller",
+      "187 trusts the stored kind of the lane"
+    ]
+  },
+  "host_lead_20261223_dropped_restart_tests": {
+    "recorded_at_utc": "2026-12-23T07:58:26.727565+00:00",
+    "tests": [
+      "coordinator_restart_adopts_cleanup_pending_after_exact_durable_stop",
+      "coordinator_restart_keeps_cleanup_pending_without_exact_durable_stop"
+    ],
+    "dropped_by": "217fa833",
+    "ordered": "reading, then 196 if a test alone is enough, author a672583dc5aa3fd19"
   }
 }
