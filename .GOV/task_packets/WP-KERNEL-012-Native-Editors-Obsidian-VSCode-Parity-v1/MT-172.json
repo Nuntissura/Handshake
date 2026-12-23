@@ -64474,5 +64474,35 @@
       "storage/surreal/knowledge.rs, storage/surreal/resource_authority.rs for 234i1-v2"
     ],
     "on_the_final_head": "files-outside-list.py --final; the list then goes to the Operator by name"
+  },
+  "host_lead_20261223_table_of_reads_c8eb": {
+    "recorded_at_utc": "2026-12-23T13:53:16.827437+00:00",
+    "file": "r52/projection/texts-read-c8eb3898.tsv e1a1c99b48a21c55da126e6ee234a631caa9375d8107fc58ac846f22bf244204, 185 rows",
+    "by": "a7712e22ec5e7484e: 98 changed definitions read, 62 new, 36 changed, none removed; every changed line belongs to a named patch; no fault",
+    "stop_text": "schema and program hold the same ten reasons; a STOP of a crash watcher never proves the end of a lane",
+    "still_to_add": [
+      "101-e2",
+      "101-e3",
+      "234j-c2",
+      "a repair of the double fields, if any"
+    ],
+    "260b": "GO by the same reader"
+  },
+  "host_lead_20261223_core_check_7_prepared": {
+    "recorded_at_utc": "2026-12-23T13:53:16.827437+00:00",
+    "by": "a668e1b86ce6575e9",
+    "files": [
+      "r52/core-check-7/core-check.py 7a689d24a3d38c061639bb2898895d887f66efd68010796579520fda5e4666a6",
+      "start.sh 52a8886691f83f7e527f1d7c2397d095016b764898d887551898d28b68b3f61a",
+      "renew-clone.sh bf5744a9b6ceadea476da482b35e8e96a93fe52ba170a1973ee62c5d510cc61e"
+    ],
+    "rule": "COMPILED counts only when the log names the library's unit tests",
+    "waits_for": [
+      "the list of a672583dc5aa3fd19",
+      "probes 20b, 23, 21d",
+      "a release with head and tree"
+    ],
+    "native_check": "one check of the native app, its tests and the crates of the crash watcher, once, when h1 and h2 are in the chain and before the final head; prepared by the same agent",
+    "state": "NOT released"
   }
 }
