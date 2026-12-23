@@ -44853,5 +44853,57 @@
     },
     "reviewer": "a7712e22ec5e7484e",
     "state": "In review; not committed, goes last."
+  },
+  "host_lead_20261223_patch_50_release": {
+    "recorded_at_utc": "2026-12-23T01:49:23.611878+00:00",
+    "refines": "host_lead_20261223_patch_50_authority_review",
+    "behaviour_reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": {
+      "50": "GO",
+      "50b": "GO"
+    },
+    "on_head": "b3f2433be98b4a58979c23f17bf8ff744cdccc5a",
+    "trees": {
+      "50": "8f50b357b471d96bb4e25fd0ada8d9b86b251956",
+      "50b": "6329fb1e828c8510e665274eb9d9d1d2e004be13"
+    },
+    "by": "af7b957f013b5deab in M/r52/c2",
+    "correction": "error_change in the received record is wrong for a repeated START and STOP: before 50 each such batch was already an identity conflict, so its class stays the same. A lone STOP with another stored event stays a store error."
+  },
+  "host_lead_20261223_true_conflict_blocks": {
+    "recorded_at_utc": "2026-12-23T01:49:23.611878+00:00",
+    "judge": "a6b0cac3c7533c6be",
+    "verdict": "BLOCKS MT-172, grounds 1 and 2",
+    "verified_by_host": "flush_batch read at four states: 98efa4d0 removes only the refused START with its tied STOPs or only the refused STOP; the older WP012 writer keeps the batch; 34fb6f34 and today clear the whole batch. MT-172 describes it in three_affected_findings_repair, findings_and_repairs 2: drops the rejected atomic batch.",
+    "sources_of_a_conflict": [
+      "a CLI STOP confirmed after more than 5 seconds while the reclaimer claims the row",
+      "a START cleared by an earlier conflict, whose STOP then conflicts again and again",
+      "a session teardown that times out"
+    ],
+    "against": "No run has shown it; it needs a slow store or an earlier fault; lost rows are logged and counted."
+  },
+  "host_lead_20261223_patch_54_order": {
+    "recorded_at_utc": "2026-12-23T01:49:23.611878+00:00",
+    "author": "a672583dc5aa3fd19",
+    "base_tree": "6329fb1e828c8510e665274eb9d9d1d2e004be13",
+    "limits": [
+      "remove only the refused START with the STOPs tied to it, or only the refused STOP, as in 98efa4d0",
+      "other rows keep order, waiting confirmation and right to stop",
+      "each pass removes at least one row; no endless loop if the refused row is not found",
+      "store errors and ReclaimConflict keep today's behaviour",
+      "only refused rows are counted and logged as failed",
+      "the conflict is still reported at shutdown, after the other rows are stored"
+    ],
+    "test_change": "permanent_identity_conflicts_reject_ack_while_transient_store_retains_it first appears in 34fb6f34 and fixes the behaviour under repair; its expectation on the unrelated row may change with this reason, its part on transient errors may not.",
+    "tests": [
+      "refused STOP between rows of two other sessions",
+      "refused START with its tied STOP",
+      "START and a wrong STOP of the same process: the START is stored",
+      "refused row waiting while the writer closes: the others are stored"
+    ],
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
   }
 }
