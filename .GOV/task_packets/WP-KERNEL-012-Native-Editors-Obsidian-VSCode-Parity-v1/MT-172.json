@@ -60134,5 +60134,52 @@
       ]
     },
     "own_workspace_of_a_member": "by reading it needs three changes: the role rule, the flight recorder grant, and a right to see the own workspace row; for the Operator and MT-187, nothing is changed in MT-172"
+  },
+  "host_lead_20261223_reviews_234_234b_237_v2": {
+    "recorded_at_utc": "2026-12-23T10:24:37.896637+00:00",
+    "aae5c5a0251ecda21": {
+      "234": "GO",
+      "234b": "GO",
+      "237-v2": "GO; on the present 234b the result is 3a633ae1f98f68964c64e3fb8aee854b959add4b, the header names an older base",
+      "pin_scripts": "count_declarations.py really counts; check_expected_r5.py refused all 27 altered copies; compare_lists.py always ends with 0 and can hide a doubled row or an empty hash: it must be corrected before the final use",
+      "texts_to_read": [
+        "fn::mt120_workspace_delete",
+        "fn::wp012_context_coordination_candidate",
+        "fn::wp012_model_lane_original_grant",
+        "fn::wp012_model_lane_original_operation",
+        "fn::wp012_routing_record_access"
+      ]
+    },
+    "both_reviews_done": [
+      "234",
+      "234b",
+      "237-v2"
+    ],
+    "wait_for": [
+      "probe 15b and 18 for 234 and 234b",
+      "part U of probe 17 for 237-v2"
+    ],
+    "cascade_test": "red without any patch: 31e5d799 moved six loops, 584858e6 removed the refusal of loom_block_knowledge_bridge on purpose; 240 follows the schema, the refusal does not come back",
+    "chain_checked_by_me": {
+      "order": [
+        "232-v2",
+        "234",
+        "234b",
+        "237-v2",
+        "235",
+        "239",
+        "236",
+        "238"
+      ],
+      "tree": "b0fdb2ddaee0595f79a1d42a4b3c18168e62708d"
+    }
+  },
+  "host_lead_20261223_stray_file_x_corrected": {
+    "recorded_at_utc": "2026-12-23T10:24:37.896637+00:00",
+    "corrects": "host_lead_20261223_stray_file_x_destroyed",
+    "course": "a6b0cac3c7533c6be made Handshake Worktrees/x at 04:30 as a copy of operator_chat.rs; aae5c5a0251ecda21 overwrote it at 11:15 with model_lane.rs of tree ec76f34a (1059679 bytes); a7712e22ec5e7484e overwrote and deleted it at 11:22",
+    "content": "both contents were copies of files in git by the reports of the agents",
+    "second_file": "the empty wt-gov-kernel/x was made and removed by aae5c5a0251ecda21 at 11:07",
+    "approval": "none was given for the deletion; told to the Operator"
   }
 }
