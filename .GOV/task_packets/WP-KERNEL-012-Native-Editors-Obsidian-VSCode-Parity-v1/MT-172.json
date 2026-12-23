@@ -51172,5 +51172,14 @@
     "by": "a7712e22ec5e7484e, independently of the first finder",
     "effect": "by reading, recovery of a surviving watcher and joining it again after a restart are always refused for a normal launch; proof needs a run",
     "belongs_to": "design 101, which waits for the Operator"
+  },
+  "host_lead_20261223_patch_118_v3_received": {
+    "recorded_at_utc": "2026-12-23T05:47:05.316636+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "c595d8e7cb43dae1969b116bbb03d43ffc5df1481b9a01dc89a8b94cfaa80b08",
+    "supersedes": "118-v2",
+    "checked_by_host_lead": "hash, files; applies on the whole stack, tree 08bdf677bf46369bb4be70c2cdc5e04d3f357536",
+    "open": "a2539380c15b9591e for the difference, af19d44964f4edc04 whole",
+    "limit": "a lasting database error of one row looks like a passing fault, so it is tried every 30 seconds, at most 240 audit rows an hour; its text is logged once"
   }
 }
