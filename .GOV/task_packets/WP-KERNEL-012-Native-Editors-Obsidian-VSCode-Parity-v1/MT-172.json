@@ -52457,5 +52457,21 @@
     "108b-v2": "GO with one sentence to correct (an unreadable journal stops every new jail, not only a ReadWrite bind of one folder); the correction comes with 138b. 127-v2, 108b-v2, 138 and 138b are committed directly behind each other, because two reclaim sentences are untrue in between.",
     "145": "GO; a6b0cac3c7533c6be open; run it on the final stack",
     "106b_ordered": "unreadable_journal_keeps_the_logon_entry_and_its_record (committed with patch 106) expects a refusal that the code does not give while another readable journal names the entry. Read by the host lead: the code is right, the test is wrong; a6addd25ecae27ab8 changes the test only, reviewers a37e1919321a7c901 and a6b0cac3c7533c6be"
+  },
+  "host_lead_20261223_patch_124h_received": {
+    "recorded_at_utc": "2026-12-23T06:34:07.652394+00:00",
+    "sha256": "87f3d08c86272b5a7a5399cd543b6b2a0d0cabb6e55bc2721ef7314137db5c3d",
+    "author": "a6addd25ecae27ab8",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "needs": "124g",
+    "open_until_af19_answers": [
+      "warm_vm_runtime.rs near 482: code and message of a guest Error frame reach the error; file in no allowed scope",
+      "sandbox/guest_channel.rs parse_guest_channel_exec_result: decoded agent text reaches the error; file in no path list",
+      "persistent_boot_failure_diagnostic: up to 16 KiB of the guest console in the error"
+    ],
+    "question": "did 98efa4d0 do the same, and how serious is it"
   }
 }
