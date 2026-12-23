@@ -56442,5 +56442,26 @@
     "recorded_at_utc": "2026-12-23T08:13:33.649970+00:00",
     "a2539380c15b9591e": "ACCEPTED, difference to 186, source reading only",
     "open": "af19d44964f4edc04"
+  },
+  "host_lead_20261223_tests_gone_list": {
+    "recorded_at_utc": "2026-12-23T08:14:19.268466+00:00",
+    "by": "a7712e22ec5e7484e, by script, nothing judged",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-without-judgement.tsv",
+    "sha256": "74e7d4a61f58b74e666850d44ba9d71ff49671501866fd3c57c2faf135fd4b88",
+    "rows": 372,
+    "removed_on_this_branch": 236,
+    "never_on_this_branch": "136, they came on the line of 98efa4d0 after the common base 97a22310",
+    "best_candidate": {
+      "strong": 110,
+      "possible": 63,
+      "weak": 199
+    },
+    "asset_crates": "346 tests have the same assertion texts, shared helpers not compared",
+    "order": "first the 136 and the rows in files MT-172 owns; every row in a file of another owner gets that owner from the source map and still a judgement whether behaviour is missing",
+    "judges": {
+      "part_1": "abdb3223ddf00424f",
+      "part_2": "a672583dc5aa3fd19"
+    },
+    "second_look": "a7712e22ec5e7484e, 40 rows"
   }
 }
