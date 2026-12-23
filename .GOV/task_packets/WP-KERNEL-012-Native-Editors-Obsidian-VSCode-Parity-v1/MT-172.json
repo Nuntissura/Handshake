@@ -66089,5 +66089,36 @@
       "af19d44964f4edc04 (its condition)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_screen_reviews_two": {
+    "recorded_at_utc": "2026-12-23T15:08:51.972695+00:00",
+    "by": "a7712e22ec5e7484e (code), af19d44964f4edc04 (rights of ui-2-c1: ACCEPT, its condition is met)",
+    "go": [
+      "ui-4b 9c36d40c33e5728b81ec39642e9ea85d9e9fa572ed65410f8758cb1e23169ab3 with ui-4b-c2 8816068521bd384bdafa0b844e5147a123df8e4ce5a69feef38af5e6dfa115ed",
+      "ui-4b-c3 c25f7128c993c5e2f5d51443c692f7b0bc023372b12ea0ce9f3e2ff5dd328bcc, only with ui-2-c1",
+      "ui-2-c1 1f261ee67fe7c0e7ee769a784e90b58089dc4bdf27b60067f00f8231d7226708 with one condition: Approve ignores a double click"
+    ],
+    "open": [
+      "ui-4b-c1 88e48b3bbd76a816171bcc2b79c5f55e108bc9f28b36f049cb2bec0511aa5af0 until ui-3-c1 is there"
+    ],
+    "not_yet": "ui-3 v2: F1 the line at the top cannot grow, F2 double clicks start a second job, F3 the command is not shown, F4 a late answer is called not started",
+    "orders": [
+      "ui-2-c2 by a37e1919321a7c901: one guard for every button that sends or ends something",
+      "ui-3-c1 by a2539380c15b9591e with all findings",
+      "ui-4b-c4 by aae5c5a0251ecda21: two wordings"
+    ],
+    "limit": "a review whose answer was lost is also lost when the workspace is changed"
+  },
+  "host_lead_20261223_ui_decisions_a5_a6": {
+    "recorded_at_utc": "2026-12-23T15:08:51.972695+00:00",
+    "corrects": "closeout-drafts/ui-decisions.md 2ad8dee4",
+    "what": "the consent cards and Approve and continue (a5, a6) are not built in MT-172, because no code of the product can create a micro task job; they stand in MT-224 as OI224-13"
+  },
+  "host_lead_20261223_table_of_reads_a58ac09c": {
+    "recorded_at_utc": "2026-12-23T15:08:51.972695+00:00",
+    "file": "projection/texts-read-a58ac09c.tsv 32c42e16dba8c9c0932234e4018dc7ad70d66fdc5308f646b747c148c6ad5ac2, 198 rows",
+    "by": "a7712e22ec5e7484e",
+    "changed": "the row of fn::wp012_promotion_current_body (call-depth-b) and the name of the hash column",
+    "valid_for": "every later tree without a change of schema text"
   }
 }
