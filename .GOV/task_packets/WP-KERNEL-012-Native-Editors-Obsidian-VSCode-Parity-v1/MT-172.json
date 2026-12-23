@@ -44905,5 +44905,17 @@
       "a6b0cac3c7533c6be",
       "af19d44964f4edc04"
     ]
+  },
+  "host_lead_20261223_patch_53_received": {
+    "recorded_at_utc": "2026-12-23T01:49:39.709495+00:00",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/53-console-test-gate-time-limit.patch",
+    "sha256": "58821773d14eb7dbaedf27847f9c38d4697f6aa4b3ea11a1c12e5ae5fe41a49a",
+    "tree_on_a096c29e": "aa77e8e325420753e462483fde719d70d0260cf3",
+    "scope": "Test-only gate in console_stream/mod.rs, in both path lists; no assertion or order changed.",
+    "content": "The wait for the gate ends after 120 seconds; it releases the gate and then panics, so that a late request does not block a runtime thread.",
+    "limit": "Covers only this gate; the hang procedure of the plan stays for hangs before or after it.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
   }
 }
