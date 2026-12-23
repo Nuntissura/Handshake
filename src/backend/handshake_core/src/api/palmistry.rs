@@ -5851,6 +5851,7 @@ mod adoption_lock_tests {
     use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
     use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
     use ed25519_dalek::Signer;
+    use surrealdb::types::SurrealValue;
 
     /// Far below the 300 s that a change of rights waits by default, far above what a free lock needs.
     const LIMIT: Duration = Duration::from_secs(20);
