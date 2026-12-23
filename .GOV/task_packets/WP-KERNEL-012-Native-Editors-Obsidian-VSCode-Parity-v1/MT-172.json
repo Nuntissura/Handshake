@@ -65558,5 +65558,12 @@
       "af19d44964f4edc04 (login of the task)"
     ],
     "ui_3": "its other nine findings are accepted; the Jobs pane becomes the place that says nothing waits"
+  },
+  "host_lead_20261223_path_exception_workflows": {
+    "recorded_at_utc": "2026-12-23T14:38:04.124358+00:00",
+    "file": "src/backend/handshake_core/src/workflows.rs",
+    "for": "host_lead_20261223_resume_of_a_job only: the time a job waits for a person is not counted against its limit, and what the own task of a run needs",
+    "reason": "without it a consent of the Operator after more than an hour is stored but useless; the consent repair is an item of the fixed finish line",
+    "authority": "operator delegation; the file is named to the Operator with the final list"
   }
 }
