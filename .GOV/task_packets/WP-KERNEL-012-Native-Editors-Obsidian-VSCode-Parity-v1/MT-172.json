@@ -62092,5 +62092,19 @@
     },
     "order_252c": "own patch after 252b: a new operation that another one blocks is answered as refused with reason and end time, not as uncertain; older than 252b, a wrong text and no lost protection; first read what the native app does with the answers (internal_diagnostics.rs 357, 408, 433, 451)",
     "line_1339": "not now; together with the schema change that removes the slow read, second schema round"
+  },
+  "host_lead_20261223_review_af19_of_cleanup_design_4": {
+    "recorded_at_utc": "2026-12-23T12:24:51.572265+00:00",
+    "sha256": "0b1ceb4d1b06dd4fdccf979fb1fc6b3f87dcefd2645abc072ce5dd2d5f9d777b",
+    "verdict": "four parts accepted with conditions, by reading",
+    "decision_list_table": "normal table filled by an event, with two indexes, a hidden field for the earlier session id and a separate repeatable filling step; the engine-filled table is refused because its index goes stale, one damaged record stops an upgrade and its access rule would scan the whole table for each row",
+    "conditions": [
+      "the sentence on closed rules corrected and the five branches listed by a test",
+      "the log line of a close names the acting runtime instance and the event id",
+      "a lane with a damaged record is named by another way than the login's read",
+      "the same condition on the parent field navigation_source_input",
+      "the table as in points a to g of the review"
+    ],
+    "version_5": "by a3a61f433a76b1283 after a6b0cac3c7533c6be and a6addd25ecae27ab8"
   }
 }
