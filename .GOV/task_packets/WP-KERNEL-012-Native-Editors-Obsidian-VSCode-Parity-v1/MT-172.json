@@ -47562,5 +47562,36 @@
     ],
     "benefit": "If no schema patch follows, the same pins hold for the final head.",
     "guard": "build.py refuses when the hash or the pins do not fit; short review by a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_patch_69a_review_af19": {
+    "recorded_at_utc": "2026-12-23T03:43:53.951755+00:00",
+    "refines": "host_lead_20261223_patch_69a_received",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "GO, source reading only; six lease conditions and six bindings met",
+    "limits": [
+      "after a revocation that reaches only the database, the shared checkout stays held until the last share is released; repeating the revocation in the app finishes it",
+      "run row, run attachment and lane row are three commits; if the last one fails, the run names a lane without a row"
+    ],
+    "tests_expected_in_69b": [
+      "two lanes share a checkout and an outside launch is refused until the last release",
+      "a partial overlap is refused",
+      "each of the six bindings changed on its own, in Rust and in the database",
+      "an old consent without bindings does not launch and can be revoked",
+      "revocation and expiry between lane 1 and 2, caller disconnects",
+      "a second launch with the same consent ids is refused and the first consent stays valid",
+      "a routing stage with a SingleRun consent is refused",
+      "recovery and replay of a run with a lane without a row"
+    ]
+  },
+  "host_lead_20261223_commit_release_69a": {
+    "recorded_at_utc": "2026-12-23T03:43:53.951755+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "813036d586ae9a1584c640a5d6dcfaf4cb966103",
+    "patch": "69a caa724e2b47af9850774727a03b3db338e3a2cfe808549b01f7103f097887e96",
+    "expected_tree": "33c2f959fab46ba81cccf549630316af9e36fbd4",
+    "changes": "69a is committed before 69b after all, because 64-v2, 78a, 80 and 69b need one common base. No program is built before 69b is in.",
+    "reviews": "af19d44964f4edc04 and a6b0cac3c7533c6be GO",
+    "known_red_until_69b": "cloud_http_launch_enforces_cross_account_and_delegated_audience_scope",
+    "proof": "source reading and probe 7b; not compiled"
   }
 }
