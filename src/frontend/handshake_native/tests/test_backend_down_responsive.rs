@@ -1856,7 +1856,7 @@ fn frame_path_has_no_ui_thread_block_on() {
     let production_app_src = &app_src[..production_end];
     assert_eq!(
         production_app_src.matches(".block_on(").count(),
-        5,
+        6,
         "every production app.rs block_on call must remain in the explicit named MT-088 frame-safety inventory"
     );
     let workspace_poll = extract_fn_body(&app_src, "fn poll_workspaces(&mut self)")
@@ -1904,6 +1904,28 @@ fn frame_path_has_no_ui_thread_block_on() {
         abort_drain.matches(".block_on(").count(),
         1,
         "abort_and_drain_runtime_task owns exactly one inventoried cancellation drain"
+    );
+
+    let unsaved_text = extract_fn_body(&app_src, "fn store_unsaved_text_before_exit(&mut self)")
+        .expect("app.rs declares store_unsaved_text_before_exit");
+    assert!(
+        unsaved_text.matches(".block_on(").count() == 1
+            && unsaved_text.contains("tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(sent)).await")
+            && production_app_src
+                .contains("const UNSAVED_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);"),
+        "store_unsaved_text_before_exit: one wait for the answers of the last saves, bounded by five seconds"
+    );
+    let on_exit = extract_fn_body(&app_src, "fn on_exit(&mut self)").expect("app.rs declares on_exit");
+    let store_position = on_exit
+        .find("self.store_unsaved_text_before_exit()")
+        .expect("on_exit stores the last text");
+    let runtime_end = on_exit
+        .find("self.shutdown_runtime_once()")
+        .expect("on_exit ends the runtime");
+    assert!(
+        store_position < runtime_end
+            && app_src.matches(".store_unsaved_text_before_exit()").count() == 1,
+        "store_unsaved_text_before_exit: shutdown-only, called by on_exit alone and before the runtime ends"
     );
 
     let loss_sensitive_drain = extract_fn_body(&app_src, "fn drain_runtime_task<T>(")
@@ -3900,7 +3922,7 @@ fn confirmed_reset_retires_a_late_same_workspace_layout_load_and_marks_defaults_
     let old_generation = harness.state().paused_layout_load_generation_for_test().unwrap();
     assert_eq!(original_ownership.0, old_generation);
     assert!(original_ownership.2);
-    let defaults = SplitWeights::default();
+    let defaults = SplitWeights::WORK_SURFACE_START;
     assert_eq!(harness.state().split_weights(), defaults);
     assert!(!harness.state().layout_manager().lock().unwrap().is_dirty());
 

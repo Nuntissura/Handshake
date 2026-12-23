@@ -126,6 +126,7 @@ fn backlink(src: &str) -> RichDocBacklink {
         workspace_id: "ws".into(),
         relationship_id: "REL".into(),
         source_document_id: src.into(),
+        source_title: None,
         link_kind: "note".into(),
         target: "DOC-1".into(),
         block_id: "BLK".into(),

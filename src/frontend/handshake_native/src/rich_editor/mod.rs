@@ -48,6 +48,11 @@ pub mod properties;
 pub mod reading_mode;
 pub mod renderer;
 pub mod save;
+// Caret, selection and range edits as plain functions, without a GUI toolkit, and the questions the editor
+// asks of a painted page (`selection` and `layout_requests` of the MT-217 rich-editor state split). The
+// egui renderer is one caller; another shell can be the next.
+pub mod layout_requests;
+pub mod selection;
 pub mod slash_commands;
 pub mod wikilinks;
 
@@ -171,7 +176,7 @@ pub mod interop_adapter {
     /// materialized as the existing persisted `hsLink` atom, with the narrower MT-046
     /// `[[code:path#symbol]]` producer contract enforced for code references. Every other payload
     /// retains ordinary lossless text-paste semantics.
-    fn paste_into_rich_state(
+    pub(crate) fn paste_into_rich_state(
         state: &mut crate::rich_editor::renderer::rich_editor_widget::RichEditorState,
         text: &str,
     ) -> bool {
@@ -200,10 +205,14 @@ pub mod interop_adapter {
                                 }))
                     })
                 {
-                    return crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::insert_atelier_embed_at_caret(
+                    let inserted = crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::insert_atelier_embed_at_caret(
                         state,
                         parsed.to_hs_link(),
                     );
+                    if inserted {
+                        state.keep_pending_undo_separate();
+                    }
+                    return inserted;
                 }
             }
         }
@@ -296,7 +305,14 @@ pub mod interop_adapter {
             }
         }
 
-        if consume(CMD_COPY) {
+        // The keys an operator presses never arrive as Key events: egui-winit turns Ctrl+C/X/V into
+        // Copy/Cut/Paste events. The Key forms below stay for model-driven input.
+        let system = ui.input_mut(crate::interop::adapters::take_clipboard_event);
+        let asked = |command: ClipboardCommand, command_id: &str| {
+            system.as_ref().is_some_and(|(asked, _)| *asked == command) || consume(command_id)
+        };
+
+        if asked(ClipboardCommand::Copy, CMD_COPY) {
             let text = {
                 let Ok(state) = state.lock() else {
                     return false;
@@ -314,7 +330,7 @@ pub mod interop_adapter {
             .unwrap_or(false);
         }
 
-        if consume(CMD_CUT) {
+        if asked(ClipboardCommand::Cut, CMD_CUT) {
             let text = {
                 let Ok(state) = state.lock() else {
                     return false;
@@ -339,14 +355,13 @@ pub mod interop_adapter {
             return state.delete_selection_for_host();
         }
 
-        if consume(CMD_PASTE) {
-            let text = InteractionBus::with_try_lock(bus, |b| {
+        if asked(ClipboardCommand::Paste, CMD_PASTE) {
+            InteractionBus::with_try_lock(bus, |b| {
                 register(b);
                 b.set_focus_owner(pane_id.clone());
-                paste_text_from_bus(b)
-            })
-            .flatten();
-            let Some(text) = text else {
+            });
+            let system_text = system.as_ref().and_then(|(_, text)| text.as_deref());
+            let Some(text) = InteractionBus::text_to_paste(bus, system_text) else {
                 return false;
             };
             let Ok(mut state) = state.lock() else {

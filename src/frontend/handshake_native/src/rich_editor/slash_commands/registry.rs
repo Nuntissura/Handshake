@@ -459,7 +459,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         id: "embed-image",
         label: "Image embed",
-        description: "Embed a CKC image asset (prompts for asset id)",
+        description: "Embed a CastKit image asset (prompts for asset id)",
         keywords: &["picture", "photo", "img", "media"],
         category: SlashCategory::Embeds,
         action: SlashAction::OpenEmbedPrompt(EmbedKind::Image),
@@ -468,7 +468,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         id: "embed-slideshow",
         label: "Slideshow embed",
-        description: "Embed a CKC slideshow (prompts for asset ids)",
+        description: "Embed a CastKit slideshow (prompts for asset ids)",
         keywords: &["slides", "carousel", "media"],
         category: SlashCategory::Embeds,
         action: SlashAction::OpenEmbedPrompt(EmbedKind::Slideshow),
@@ -477,7 +477,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         id: "embed-album",
         label: "Album embed",
-        description: "Embed a CKC album grid (prompts for asset ids)",
+        description: "Embed a CastKit album grid (prompts for asset ids)",
         keywords: &["gallery", "grid", "media"],
         category: SlashCategory::Embeds,
         action: SlashAction::OpenEmbedPrompt(EmbedKind::Album),
@@ -486,7 +486,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         id: "embed-video",
         label: "Video embed",
-        description: "Embed a CKC video asset (prompts for asset id)",
+        description: "Embed a CastKit video asset (prompts for asset id)",
         keywords: &["movie", "clip", "media"],
         category: SlashCategory::Embeds,
         action: SlashAction::OpenEmbedPrompt(EmbedKind::Video),

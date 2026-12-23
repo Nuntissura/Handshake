@@ -297,7 +297,15 @@ pub fn routes(state: AppState) -> Router {
     let stage_routes = stage::routes(state.clone());
     let debug_adapter_routes = debug_adapter::routes(state.clone());
     let log_routes = Router::new()
-        .route("/logs/tail", get(logs::tail_logs))
+        .route(
+            "/logs/tail",
+            authority::mounted_caller_only(
+                Some(crate::AccountBootstrapState::from(&state)),
+                "fs.read",
+                crate::storage::surreal::resource_authority::ResourceAction::Read,
+                get(logs::tail_logs),
+            ),
+        )
         .with_state(state.clone());
 
     authority_routes

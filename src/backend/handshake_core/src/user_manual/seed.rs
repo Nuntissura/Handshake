@@ -2708,10 +2708,10 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          `storage_graph_anchors` version CAS for the Loom folder tree (`THROW 'HSK-LOOM-FOLDER-TREE-STALE'`, \
          `loom_store.rs`) and for work-packet dependencies (`THROW 'HSK-LOCUS-DEPENDENCY-GRAPH-STALE'`, \
          `locus_store.rs`). MT-152 added two more: `fems_workspace_write_anchors` (one UPSERTed write anchor per \
-         workspace, so the D-146-1 workspace-delete ordering that `FEMS_MUTATION_LOCK` alone used to hold is \
+         workspace, so the D-146-1 workspace-delete ordering that FEMS_MUTATION_LOCK alone used to hold is \
          decided at commit, `schema.surql`) and `loom_folders.sibling_key` with \
          `uq_loom_folders_sibling_key` UNIQUE (sibling-name uniqueness including ROOT folders, \
-         `schema.surql`). `STAGE_INSERT_LOCK` was covered already by \
+         `schema.surql`). STAGE_INSERT_LOCK was covered already by \
          `uq_stage_capture_artifacts_idempotency`.\n\
          2. The registry shapes in-process callers only. HTTP handlers build a fresh \
          `SurrealDatabase::new(state.surreal.clone())` per request (`api/knowledge_documents.rs`, \

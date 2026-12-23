@@ -89,17 +89,23 @@ pub fn tag_to_hs_link(tag: &Tag) -> HsLinkNode {
 ///   1. trim surrounding whitespace, drop a leading `#` if present,
 ///   2. lower-case (so `#Rust` and `#rust` are ONE tag — the one-tag-one-hub invariant),
 ///   3. keep only the Obsidian tag charset `[A-Za-z0-9_/-]` (collapsing any other char to nothing),
-///      preserving `/` so nested tags (`#area/sub` -> `area/sub`) keep their hierarchy.
+///      preserving `/` so nested tags (`#area/sub` -> `area/sub`) keep their hierarchy,
+///   4. as in Obsidian a tag has at least one char that is not a digit: `#1` is a number, not a tag.
 ///
 /// Pure + total: any input yields a (possibly empty) canonical string, never a panic. An empty result
 /// means the input had no valid tag chars (the caller treats an empty canonical as "not a tag").
 pub fn normalize_tag(raw: &str) -> String {
     let trimmed = raw.trim();
     let body = trimmed.strip_prefix('#').unwrap_or(trimmed);
-    body.chars()
+    let canonical: String = body
+        .chars()
         .filter(|c| is_tag_body_char(*c))
         .flat_map(|c| c.to_lowercase())
-        .collect()
+        .collect();
+    if canonical.chars().all(|c| c.is_ascii_digit()) {
+        return String::new();
+    }
+    canonical
 }
 
 /// True when `c` is a valid char in an Obsidian inline-tag BODY (the charset after the `#`): ASCII
@@ -174,8 +180,7 @@ pub fn parse_inline_tags(text: &str) -> Vec<TagToken> {
         }
         let body = &text[body_start..body_end];
         let tag = Tag::new(body);
-        // Defensive: a body that normalizes to empty (only invalid chars survived the charset, which
-        // cannot happen here since body_start..body_end already passed is_tag_body_char) is skipped.
+        // A body of digits only (`#1`) is a number, not a tag.
         if tag.canonical().is_empty() {
             continue;
         }
@@ -197,7 +202,8 @@ pub fn parse_inline_tags(text: &str) -> Vec<TagToken> {
 ///   - a `#` appears in the trailing run, AND it is at a word boundary (offset 0 or preceded by
 ///     whitespace/punctuation — so `C#` never opens the menu), AND
 ///   - every char between that `#` and the caret is a valid tag-body char (so typing a space / comma
-///     after the body closes the trigger — the body ended).
+///     after the body closes the trigger — the body ended), AND
+///   - the body is not digits only: `#1` is a number, and Enter after it stays a line break.
 ///
 /// This is the LIVE input-trigger detector the input handler calls each keystroke (mirrors
 /// [`crate::rich_editor::wikilinks::parser::open_wikilink_query`] for `[[`). An EMPTY query (`#` just
@@ -213,6 +219,9 @@ pub fn open_tag_query(text_before_caret: &str) -> Option<(usize, String)> {
     // (a space / comma / newline closed the token) and there is no OPEN trigger.
     let after = &text_before_caret[hash_byte + 1..];
     if !after.chars().all(is_tag_body_char) {
+        return None;
+    }
+    if !after.is_empty() && normalize_tag(after).is_empty() {
         return None;
     }
     // Convert the byte offset of the `#` to a CHAR offset (the doc addresses text by char).
@@ -237,6 +246,15 @@ mod tests {
         assert_eq!(normalize_tag("#wip!!!"), "wip");
         assert_eq!(normalize_tag("#"), "", "a bare # normalizes to empty");
         assert_eq!(normalize_tag("###"), "", "only-# normalizes to empty");
+    }
+
+    #[test]
+    fn a_number_is_not_a_tag() {
+        assert_eq!(normalize_tag("#2024"), "");
+        assert_eq!(normalize_tag("#1st"), "1st");
+        assert!(parse_inline_tags("issue #1").is_empty());
+        assert_eq!(open_tag_query("issue #1"), None);
+        assert_eq!(open_tag_query("#1s"), Some((0, "1s".to_owned())));
     }
 
     #[test]

@@ -10367,10 +10367,10 @@ COMMIT TRANSACTION;
                      FROM model_lane_run_summary WHERE run_key IN $run_keys AND record_kind = 'run';
                  LET $watchers = SELECT VALUE watcher.process_uuid FROM $runs WHERE watcher != NONE;
                  LET $watcher_names = SELECT VALUE watcher.name FROM $runs WHERE watcher != NONE;
-                 LET $ended = IF array::len($watchers) = 0 { [] } ELSE { (SELECT process_uuid, os_pid,
+                 LET $ended = IF array::len($watchers) = 0 { [] } ELSE { LET $found = (SELECT process_uuid, os_pid,
                          metadata.os_creation_time_100ns AS born, metadata.palmistry_original_start_hash AS start_hash
                      FROM kernel_process_lifecycle
-                     WHERE process_uuid IN $watchers AND fn::wp012_process_end_proven($this)) };
+                     WHERE process_uuid IN $watchers AND fn::wp012_process_end_proven($this)); $found };
                  LET $imported = SELECT event_id, aggregate_id, payload.summary.observed_at_unix_ms AS observed
                      FROM kernel_event_ledger
                      WHERE aggregate_type = 'palmistry_watcher_recovery' AND aggregate_id IN $watcher_names;
@@ -15601,19 +15601,16 @@ mod receipt_writer_schema_tests {
         assert_eq!(receipt.authority_action, None);
     }
 
-    fn lane_json(failstate_code: Option<&str>) -> String {
-        let mut lane = json!({
+    fn lane_json() -> String {
+        json!({
             "lane_id": LANE, "run_id": RUN, "session_id": SESSION, "model_session_id": MODEL_SESSION,
             "trace_id": "sc3-trace", "kind": "worker", "event_ledger_stream_id": STREAM
-        });
-        if let Some(code) = failstate_code {
-            lane["failstate_code"] = json!(code);
-        }
-        lane.to_string()
+        })
+        .to_string()
     }
 
     async fn put_lane(store: &SurrealModelLaneStore, scope: &ModelLaneScope) -> SurrealModelLaneRecord {
-        let record_json = lane_json(None);
+        let record_json = lane_json();
         store
             .put_immutable(
                 ModelLaneRecordKind::Lane, LANE, RUN, "sc3-lane-idempotency", record_json.clone(),
@@ -15660,7 +15657,7 @@ mod receipt_writer_schema_tests {
 
     fn message_guard() -> SurrealModelLaneMessageGuard {
         SurrealModelLaneMessageGuard {
-            source_lane_id: LANE.into(), source_lane_record_json: lane_json(None), source_session_id: SESSION.into(),
+            source_lane_id: LANE.into(), source_lane_record_json: lane_json(), source_session_id: SESSION.into(),
             source_model_session_id: MODEL_SESSION.into(), promotion_decision_id: None, promotion_record_json: None, crdt: None,
         }
     }
@@ -15774,17 +15771,21 @@ mod receipt_writer_schema_tests {
             .expect("the profile admission origin receipt is accepted by the production schema")
     }
 
+    async fn put_cleanup_receipt(store: &SurrealModelLaneStore, scope: &ModelLaneScope) -> SurrealModelLaneRecord {
+        let recorded = json!({ "instance_id": "sc3-cleanup", "state": "recorded" }).to_string();
+        store
+            .put_immutable(ModelLaneRecordKind::SessionCleanupReceipt, "sc3-cleanup", RUN, "sc3-cleanup-idempotency",
+                recorded.clone(), Vec::new(), recorded, scope)
+            .await
+            .expect("the production create path writes the row that replace updates")
+    }
+
     /// `replace` (live: swarm `record_session_cleanup_receipt`, `record_lane_authorized`) wrote its
     /// MODEL_LANE_AUTHORITY_REPLACED receipt without wsids.
     async fn replace_body(storage: SurrealStorage) {
         let scope = scope();
         let store = open_store(&storage).await;
-        let recorded = json!({ "instance_id": "sc3-cleanup", "state": "recorded" }).to_string();
-        let created = store
-            .put_immutable(ModelLaneRecordKind::SessionCleanupReceipt, "sc3-cleanup", RUN, "sc3-cleanup-idempotency",
-                recorded.clone(), Vec::new(), recorded, &scope)
-            .await
-            .expect("the production create path writes the row that replace updates");
+        let created = put_cleanup_receipt(&store, &scope).await;
         let cleaned = json!({ "instance_id": "sc3-cleanup", "state": "cleaned" }).to_string();
         let replaced = store
             .replace(ModelLaneRecordKind::SessionCleanupReceipt, "sc3-cleanup", cleaned.clone(), Vec::new(), cleaned.clone(), &scope)
@@ -15802,21 +15803,23 @@ mod receipt_writer_schema_tests {
     }
 
     /// `replace_if_version_with_event_id` (live: swarm `record_lane_terminal_status`) had the same omission.
+    /// Its statement is the same for every kind. Root may not replace a lane (`wp012_run_attachment_update`), so
+    /// this replaces a clean-up receipt; `swarm_orchestration::tests` ends lanes signed in.
     async fn replace_if_version_body(storage: SurrealStorage) {
         let scope = scope();
         let store = open_store(&storage).await;
-        let lane = put_lane(&store, &scope).await;
-        let terminal = lane_json(Some("sc3-terminal"));
+        let created = put_cleanup_receipt(&store, &scope).await;
+        let cleaned = json!({ "instance_id": "sc3-cleanup", "state": "cleaned" }).to_string();
         let replaced = store
-            .replace_if_version_with_event_id(ModelLaneRecordKind::Lane, LANE, lane.event_stream_version, terminal.clone(),
-                vec![format!("session_id={SESSION}")], terminal.clone(), "evt-model-lane-sc3-terminal".into(), &scope)
+            .replace_if_version_with_event_id(ModelLaneRecordKind::SessionCleanupReceipt, "sc3-cleanup", created.event_stream_version,
+                cleaned.clone(), Vec::new(), cleaned, "evt-model-lane-sc3-terminal".into(), &scope)
             .await
             .expect("the compare-and-swap receipt is accepted by the production schema")
-            .expect("the lane is at the expected version");
+            .expect("the receipt is at the expected version");
         assert_eq!(replaced.event_id, "evt-model-lane-sc3-terminal");
-        assert_eq!(replaced.event_stream_version, lane.event_stream_version + 1);
+        assert_eq!(replaced.event_stream_version, created.event_stream_version + 1);
         let receipt = receipt(&storage, "evt-model-lane-sc3-terminal").await;
-        assert_scoped(&receipt, "lane", &scope);
+        assert_scoped(&receipt, "session_cleanup_receipt", &scope);
         assert_no_record_user(&receipt);
         assert_eq!((receipt.authority_resource_id, receipt.authority_grant_id), (None, None),
             "without a record-user scope the receipt names no resource or grant");
@@ -16334,7 +16337,8 @@ mod if_branch_subquery_guard_tests {
     //! "Expected `array` but found `NONE`". The writers use the inner-LET form.
     //!
     //! The guard reads every `.rs` and `.surql` file under this crate's `src` and flags each `{` whose
-    //! first token is a SELECT, so a new site anywhere is caught. It reads whitespace, an optional `(`, the
+    //! first token is a SELECT, so a new site anywhere is caught. A SELECT that reads `FROM ONLY` gives one row or
+    //! NONE and never an array, so the block does not change it (probes E1 and E3). It reads whitespace, an optional `(`, the
     //! Rust string continuation `\<newline>` and the escapes `\n \r \t` between the brace and the keyword,
     //! and the keyword in any case. Sites outside the owning MTs are listed in `OUT_OF_SCOPE`, one exact
     //! `(file, line)` entry each (no wildcards); an entry that no longer matches fails too, so the list
@@ -16375,11 +16379,32 @@ mod if_branch_subquery_guard_tests {
             }
             let keyword = bytes.get(at..at + KEYWORD.len()).is_some_and(|word| word.eq_ignore_ascii_case(KEYWORD));
             let boundary = matches!(bytes.get(at + KEYWORD.len()), Some(next) if next.is_ascii_whitespace() || *next == b'*' || *next == b'\\');
-            if keyword && boundary {
+            if keyword && boundary && !reads_from_only(&bytes[at..]) {
                 hits.push(LoneSelect { line, parenthesized });
             }
         }
         hits
+    }
+
+    /// Whether the FROM of this SELECT itself, not of a SELECT inside it, is followed by ONLY.
+    fn reads_from_only(select: &[u8]) -> bool {
+        let word = |rest: &[u8], name: &[u8]| {
+            rest.get(..name.len()).is_some_and(|word| word.eq_ignore_ascii_case(name))
+                && rest.get(name.len()).is_some_and(u8::is_ascii_whitespace)
+        };
+        let mut depth = 0_usize;
+        for (at, byte) in select.iter().enumerate() {
+            match byte {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' | b';' if depth == 0 => return false,
+                b')' | b']' | b'}' => depth -= 1,
+                byte if depth == 0 && byte.is_ascii_whitespace() && word(&select[at + 1..], b"from") => {
+                    return word(select[at + 1 + b"from".len()..].trim_ascii_start(), b"only");
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// A site the guard reports but this picotask does not own.
@@ -16393,20 +16418,6 @@ mod if_branch_subquery_guard_tests {
     }
 
     const OUT_OF_SCOPE: &[OutOfScope] = &[
-        OutOfScope {
-            file: "atelier/pose.rs",
-            line: 2967,
-            owner_mt: "MT-171, MT-141",
-            probe: "not live: ELSE-branch (SELECT cols FROM ONLY $existing) returns the row object (probe E1, 3.2.0)",
-            reason: "FROM ONLY yields the row object by design; the value is read as a record, never as an array",
-        },
-        OutOfScope {
-            file: "atelier/pose.rs",
-            line: 2971,
-            owner_mt: "MT-171, MT-141",
-            probe: "not live: RETURN IF NONE-branch (SELECT cols FROM ONLY $id) returns the row object (probe E3, 3.2.0)",
-            reason: "FROM ONLY yields the row object by design; the value is returned as a record",
-        },
         OutOfScope {
             file: "atelier/pose.rs",
             line: 3017,
@@ -16437,7 +16448,7 @@ mod if_branch_subquery_guard_tests {
         },
         OutOfScope {
             file: "storage/surreal.rs",
-            line: 7556,
+            line: 7570,
             owner_mt: "MT-172, MT-173",
             probe: "not live: a top-level IF whose first branch is a bare SELECT statement returns the row, which the Vec decode takes as one element (probe E9 through query_values_at, 3.2.0)",
             reason: "a statement result, not a LET bound value measured by array::len",
@@ -16501,7 +16512,7 @@ mod if_branch_subquery_guard_tests {
     #[test]
     fn matcher_flags_every_known_bad_form_and_passes_the_inner_let_form() {
         // Positive controls, each built from parts so this file's own text is not a match.
-        let bad_forms: [(&str, String, bool); 9] = [
+        let bad_forms: [(&str, String, bool); 10] = [
             ("parenthesized", ["LET $x = IF c { (", "SELECT a FROM t LIMIT 2) } ELSE { [] };"].concat(), true),
             ("parenthesized, no space", ["LET $x = IF c {(", "SELECT a FROM t) } ELSE { [] };"].concat(), true),
             ("parenthesized, spaced paren", ["LET $x = IF c { ( ", "SELECT a FROM t ) } ELSE { [] };"].concat(), true),
@@ -16511,6 +16522,7 @@ mod if_branch_subquery_guard_tests {
             ("string continuation", ["LET $x = IF c { \\\n       (", "SELECT a FROM t) \\\n } ELSE { [] };"].concat(), true),
             ("string escape", ["LET $x = IF c {\\n  (", "SELECT a FROM t) } ELSE { [] };"].concat(), true),
             ("else branch", ["LET $x = IF c { [] } ELSE { (", "SELECT VALUE a FROM $y)[0] };"].concat(), true),
+            ("only in an inner select", ["LET $x = IF c { (", "SELECT (SELECT a FROM ONLY $y) FROM t) } ELSE { [] };"].concat(), true),
         ];
         for (name, source, parenthesized) in bad_forms {
             let hits = lone_select_blocks(&source);
@@ -16520,6 +16532,8 @@ mod if_branch_subquery_guard_tests {
         // Negative controls: the inner-LET form, a format placeholder and an import list are not flagged.
         let good_let = ["LET $x = IF c { LET $r = (", "SELECT a FROM t LIMIT 2); $r } ELSE { [] };"].concat();
         assert!(lone_select_blocks(&good_let).is_empty());
+        let one_row = ["LET $x = IF c { (", "SELECT * FROM ONLY $y.z) } ELSE { NONE };"].concat();
+        assert!(lone_select_blocks(&one_row).is_empty());
         let placeholder = ["format!(\"{", "select};\")"].concat();
         assert!(lone_select_blocks(&placeholder).is_empty());
         let import = ["use crate::sandbox::{", "select, TrustClass};"].concat();

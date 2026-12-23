@@ -219,6 +219,31 @@ pub fn copy_selection_to_clipboard(
     }
 }
 
+/// Take the first clipboard event of this frame out of the input, so only one surface acts on it.
+/// This is how a pressed Ctrl+C / Ctrl+X / Ctrl+V reaches an egui app: egui-winit sends `Copy`, `Cut`
+/// or `Paste(text of the system clipboard)` and no Key event. A caller checks its focus FIRST. When the
+/// frame holds several pastes, their texts come together.
+pub fn take_clipboard_event(input: &mut egui::InputState) -> Option<(ClipboardCommand, Option<String>)> {
+    let index = input.events.iter().position(|event| {
+        matches!(event, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_))
+    })?;
+    Some(match input.events.remove(index) {
+        egui::Event::Copy => (ClipboardCommand::Copy, None),
+        egui::Event::Cut => (ClipboardCommand::Cut, None),
+        egui::Event::Paste(mut text) => {
+            input.events.retain(|event| match event {
+                egui::Event::Paste(next) => {
+                    text.push_str(next);
+                    false
+                }
+                _ => true,
+            });
+            (ClipboardCommand::Paste, Some(text))
+        }
+        _ => unreachable!("the position above only matches the three clipboard events"),
+    })
+}
+
 /// The cross-pane command-surface AccessKit emitter (AC-5). It owns the contract-named nodes the
 /// existing static command palette does not cover:
 /// - `command-palette-trigger` (Role::Button) — the affordance a swarm agent presses to open the shared

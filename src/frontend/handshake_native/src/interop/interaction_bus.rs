@@ -956,6 +956,27 @@ impl InteractionBus {
         self.clipboard_cache.as_ref().map(|p| p.as_plain_text())
     }
 
+    /// The text a paste inserts. `system` is what the system clipboard holds, when that is known. When it
+    /// is the text of the clip copied inside Handshake, that clip stays and keeps its richer form; any
+    /// other text was copied later in another program and replaces it. While another thread holds the bus
+    /// the system text is used as it is: a paste the operator asked for is never dropped.
+    pub fn text_to_paste(bus: &Arc<Mutex<InteractionBus>>, system: Option<&str>) -> Option<String> {
+        let unix = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+        let system = system.map(unix);
+        Self::with_try_lock(bus, |b| {
+            let own = b.clipboard_read_text();
+            if let Some(text) = &system {
+                if own.as_deref().map(unix).as_ref() != Some(text) {
+                    b.clipboard_cache = Some(ClipboardPayload::PlainText(text.clone()));
+                    return Some(text.clone());
+                }
+            }
+            own
+        })
+        .unwrap_or(system)
+        .filter(|text| !text.is_empty())
+    }
+
     /// Stage a one-shot clipboard command for the current focus owner. Returns `false` when no pane owns
     /// focus, so a generic command can request repaint without fabricating a target.
     pub fn request_clipboard_command(&mut self, command: ClipboardCommand) -> bool {

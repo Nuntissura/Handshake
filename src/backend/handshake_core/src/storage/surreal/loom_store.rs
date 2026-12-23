@@ -2745,16 +2745,22 @@ fn loom_fuzzy_score<'a>(query: &str, fields: impl IntoIterator<Item = &'a str>) 
         .max_by(|left, right| left.total_cmp(right))
 }
 
+/// Added to the fuzzy score of a text that holds the searched word itself. More than any fuzzy score with every
+/// retrieval bias on it, so a text that only has the letters in order never stands before it.
+const LOOM_WORD_MATCH_SCORE: f64 = 100.0;
+
 fn loom_graph_match_score<'a>(
     matcher: &(dyn Fn(&str) -> bool + Send + Sync),
     fuzzy_query: Option<&str>,
     fields: impl IntoIterator<Item = &'a str>,
 ) -> Option<f64> {
     let fields: Vec<&str> = fields.into_iter().collect();
+    let has_word = matcher(&fields.join("\n"));
     if let Some(query) = fuzzy_query {
         loom_fuzzy_score(query, fields)
+            .map(|score| if has_word { score + LOOM_WORD_MATCH_SCORE } else { score })
     } else {
-        matcher(&fields.join("\n")).then_some(0.0)
+        has_word.then_some(0.0)
     }
 }
 
@@ -2769,6 +2775,16 @@ const LOOM_GRAPH_SOURCE_ORDER: [LoomSearchSourceKind; 9] = [
     LoomSearchSourceKind::UserManualPage,
     LoomSearchSourceKind::WikiPage,
 ];
+
+/// Texts with the searched word first, then the others; one result of every kind in turn within both.
+fn order_loom_graph_results(results: Vec<LoomGraphSearchResult>) -> Vec<LoomGraphSearchResult> {
+    let (word, letters): (Vec<_>, Vec<_>) = results
+        .into_iter()
+        .partition(|result| result.score >= LOOM_WORD_MATCH_SCORE);
+    let mut ordered = order_loom_graph_results_for_breadth(word);
+    ordered.extend(order_loom_graph_results_for_breadth(letters));
+    ordered
+}
 
 fn order_loom_graph_results_for_breadth(
     results: Vec<LoomGraphSearchResult>,
@@ -2913,8 +2929,9 @@ pub(crate) async fn search_loom_blocks(
         }
         let searchable = loom_search_text(&block);
         let fuzzy_score = fuzzy_query.as_deref().and_then(|needle| {
-            loom_fuzzy_score(
-                needle,
+            loom_graph_match_score(
+                matcher.as_ref(),
+                Some(needle),
                 [
                     block.block_id.as_str(),
                     block.title.as_deref().unwrap_or_default(),
@@ -3269,27 +3286,16 @@ pub(crate) async fn search_loom_graph(
             for row in manual.pages {
                 let sections = sections_by_page.remove(&row.page_id).unwrap_or_default();
                 let body = row.body.to_string();
-                if loom_search_path_matches(&filters, &[&row.slug, &row.title]) {
-                    if let Some(score) = loom_graph_match_score(
-                        matcher.as_ref(),
-                        fuzzy_query.as_deref(),
-                        [row.slug.as_str(), row.title.as_str(), body.as_str()],
-                    ) {
-                        results.push(LoomGraphSearchResult {
-                            result_kind: LoomSearchResultKind::UserManualPage,
-                            source_kind: LoomSearchSourceKind::UserManualPage,
-                            ref_id: row.slug.clone(),
-                            title: row.title.clone(),
-                            excerpt: loom_search_excerpt(&body),
-                            block: None,
-                            score,
-                            metadata: json!({
-                                "authority_table": "user_manual_pages",
-                                "page_slug": row.slug.clone(),
-                            }),
-                        });
-                    }
-                }
+                let page_score = loom_search_path_matches(&filters, &[&row.slug, &row.title])
+                    .then(|| {
+                        loom_graph_match_score(
+                            matcher.as_ref(),
+                            fuzzy_query.as_deref(),
+                            [row.slug.as_str(), row.title.as_str(), body.as_str()],
+                        )
+                    })
+                    .flatten();
+                let mut best_section: Option<(f64, String)> = None;
                 for (section_title, section_body) in sections {
                     if !loom_search_path_matches(&filters, &[&row.slug, &row.title, &section_title])
                     {
@@ -3307,20 +3313,31 @@ pub(crate) async fn search_loom_graph(
                     ) else {
                         continue;
                     };
-                    results.push(LoomGraphSearchResult {
-                        result_kind: LoomSearchResultKind::UserManualPage,
-                        source_kind: LoomSearchSourceKind::UserManualPage,
-                        ref_id: row.slug.clone(),
-                        title: section_title,
-                        excerpt: loom_search_excerpt(&section_body),
-                        block: None,
-                        score,
-                        metadata: json!({
-                            "authority_table": "user_manual_sections",
-                            "page_slug": row.slug.clone(),
-                        }),
-                    });
+                    if best_section.as_ref().is_none_or(|(best, _)| score > *best) {
+                        best_section = Some((score, format!("{section_title}: {section_body}")));
+                    }
                 }
+                // One result for a page, with the text of its best section.
+                let (score, text, authority_table) = match (page_score, best_section) {
+                    (page, Some((section, text))) => {
+                        (page.map_or(section, |page| page.max(section)), text, "user_manual_sections")
+                    }
+                    (Some(page), None) => (page, body, "user_manual_pages"),
+                    (None, None) => continue,
+                };
+                results.push(LoomGraphSearchResult {
+                    result_kind: LoomSearchResultKind::UserManualPage,
+                    source_kind: LoomSearchSourceKind::UserManualPage,
+                    ref_id: row.slug.clone(),
+                    title: row.title,
+                    excerpt: loom_search_excerpt(&text),
+                    block: None,
+                    score,
+                    metadata: json!({
+                        "authority_table": authority_table,
+                        "page_slug": row.slug,
+                    }),
+                });
             }
         }
 
@@ -3368,7 +3385,7 @@ pub(crate) async fn search_loom_graph(
         }
     }
 
-    Ok(order_loom_graph_results_for_breadth(results)
+    Ok(order_loom_graph_results(results)
         .into_iter()
         .skip(offset as usize)
         .take(source_limit as usize)
@@ -3677,7 +3694,10 @@ pub(crate) async fn global_graph(
 ) -> StorageResult<LoomGraph> {
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
     let mut degree = HashMap::<String, u32>::new();
+    let mut connected = HashSet::new();
     for edge in workspace_edges(db, workspace_id).await? {
+        connected.insert(edge.source_block_id.clone());
+        connected.insert(edge.target_block_id.clone());
         if allowed.is_empty() || allowed.contains(edge.edge_type.as_str()) {
             *degree.entry(edge.source_block_id).or_default() += 1;
             *degree.entry(edge.target_block_id).or_default() += 1;
@@ -3691,6 +3711,7 @@ pub(crate) async fn global_graph(
     suppressed_hub_ids.sort();
     let suppressed: HashSet<&str> = suppressed_hub_ids.iter().map(String::as_str).collect();
     let mut blocks = workspace_blocks(db, workspace_id).await?;
+    blocks.retain(|block| !is_unused_content_hub(block, &connected));
     blocks.sort_by(|left, right| {
         right
             .updated_at
@@ -3721,6 +3742,50 @@ pub(crate) async fn global_graph(
     .await
 }
 
+/// The id of a tag hub that was made for a tag in the content of a block begins with this. A hub made by hand never
+/// has it.
+pub(crate) const CONTENT_TAG_HUB_PREFIX: &str = "KTAGHUB-";
+
+/// True for a hub that was made for a tag that nothing uses any more, for example a tag that was saved half typed.
+/// The lists leave it out; it is there again as soon as something is connected with it.
+fn is_unused_content_hub(block: &LoomBlock, connected: &HashSet<String>) -> bool {
+    block.block_id.starts_with(CONTENT_TAG_HUB_PREFIX)
+        && !block.pinned
+        && !block.favorite
+        && !connected.contains(&block.block_id)
+}
+
+/// Id, title and number of incoming connections of every tag hub of the workspace, without reading the other blocks.
+pub(crate) async fn tag_hub_titles(
+    db: &SurrealDataContext<'_>,
+    workspace_id: &str,
+) -> StorageResult<Vec<(String, String, i64)>> {
+    #[derive(SurrealValue)]
+    struct TagHubTitle {
+        block_id: String,
+        title: Option<String>,
+        backlink_count: i64,
+    }
+    Ok(db
+        .query_values::<TagHubTitle, _>(
+            "SELECT block_id, title, backlink_count FROM loom_blocks WHERE workspace_id = $workspace AND content_type = 'tag_hub';",
+            WorkspaceBinding {
+                workspace: thing("workspaces", workspace_id),
+            },
+        )
+        .await
+        .map_err(map_err)?
+        .into_iter()
+        .map(|hub| {
+            (
+                hub.block_id,
+                hub.title.unwrap_or_default(),
+                hub.backlink_count,
+            )
+        })
+        .collect())
+}
+
 pub(crate) async fn list_tag_hubs(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
@@ -3732,6 +3797,17 @@ pub(crate) async fn list_tag_hubs(
         .into_iter()
         .filter(|block| block.content_type == LoomBlockContentType::TagHub)
         .collect();
+    // The connections are read only when a hub has no tagged block and could be unused.
+    if blocks.iter().any(|block| {
+        block.derived.backlink_count == 0 && is_unused_content_hub(block, &HashSet::new())
+    }) {
+        let connected: HashSet<String> = workspace_edges(db, workspace_id)
+            .await?
+            .into_iter()
+            .flat_map(|edge| [edge.source_block_id, edge.target_block_id])
+            .collect();
+        blocks.retain(|block| !is_unused_content_hub(block, &connected));
+    }
     blocks.sort_by(|left, right| {
         right
             .updated_at

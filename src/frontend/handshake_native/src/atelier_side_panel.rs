@@ -365,7 +365,7 @@ impl AtelierSidePanel {
         // ── Header strip: title + refresh ───────────────────────────────────────────────────────────
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Atelier / CKC")
+                egui::RichText::new("Atelier / CastKit")
                     .strong()
                     .color(palette.text),
             );
@@ -384,7 +384,12 @@ impl AtelierSidePanel {
                 self.show_body(ui, palette);
             })
             .response;
-        emit_list_container_node(ui, panel_resp.id, PANEL_AUTHOR_ID, "Atelier / CKC items");
+        emit_list_container_node(
+            ui,
+            panel_resp.id,
+            PANEL_AUTHOR_ID,
+            "Atelier / CastKit items",
+        );
     }
 
     /// The panel body (inside the List container scope): spinner / error / the two sections.

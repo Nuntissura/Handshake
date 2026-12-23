@@ -397,8 +397,14 @@ impl ModelSessionFactory for ControllableFactory {
                 // Record a real process-ledger start row, mirroring production.
                 let record_id = ProcessOwnershipRecordId::new_v7();
                 let os_pid = 40000 + request.instance_id.instance;
+                // The START and the session name the same engine kind, as in the factory of the app.
+                let engine_kind = match request.provider {
+                    Some(ProviderKind::ByokCloud) => ProcessEngineKind::ExternalCompat,
+                    Some(ProviderKind::OfficialCli) => ProcessEngineKind::OfficialCliBridge,
+                    _ => ProcessEngineKind::LlamaCpp,
+                };
                 let start = ProcessStart::new(
-                    ProcessEngineKind::LlamaCpp,
+                    engine_kind,
                     request.owner_role.clone(),
                     request.owner_wp.clone(),
                 )
@@ -471,7 +477,8 @@ impl ModelSessionFactory for ControllableFactory {
                     })
                 });
 
-                let live = LiveSession::new(shared, model_id, cancel, teardown, record_id, os_pid);
+                let mut live = LiveSession::new(shared, model_id, cancel, teardown, record_id, os_pid);
+                live.ledger_engine_kind_override = Some(engine_kind);
                 let inner_client: Arc<dyn LlmClient> = match (
                     self.provider_terminal_gate.as_ref(),
                     self.provider_stream_error.as_ref(),

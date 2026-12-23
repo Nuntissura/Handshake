@@ -421,15 +421,17 @@ use std::sync::{mpsc, Arc, Weak};
                 Ok(Some((surface_incarnation, pane_rects, expected_hits))) => {
                     let actual_hits = output.platform_output.accesskit_update.as_ref().and_then(|update| {
                         let tree = crate::accessibility::collect_ui_tree_snapshot_with_viewport(update, Some(viewport));
-                        hit_bounds(&tree)
+                        Some(hit_bounds(&tree))
                     });
-                    match actual_hits {
-                        Some(hits) if hits.iter().zip(expected_hits).all(|(hit, rect)| {
-                            hit.w > 0.0 && hit.h > 0.0
+                    match (actual_hits, expected_hits[witness.axis.index()]) {
+                        (Some(hits), Some(paint_rect)) if hits.iter().zip(expected_hits).all(|pair| match pair {
+                            (Some(hit), Some(rect)) => hit.w > 0.0 && hit.h > 0.0
                                 && (hit.x - rect.left()).abs() <= 0.01
                                 && (hit.y - rect.top()).abs() <= 0.01
                                 && (hit.w - rect.width()).abs() <= 0.01
-                                && (hit.h - rect.height()).abs() <= 0.01
+                                && (hit.h - rect.height()).abs() <= 0.01,
+                            (None, None) => true,
+                            _ => false,
                         }) => {
                             let (send, receive) = mpsc::sync_channel(1);
                             let geometry = FrameGeometry {
@@ -439,7 +441,7 @@ use std::sync::{mpsc, Arc, Weak};
                                 hits,
                                 pane_rects,
                             };
-                            attach(output, expected_hits[witness.axis.index()], pass.handle, witness.privacy.clone(),
+                            attach(output, paint_rect, pass.handle, witness.privacy.clone(),
                                 witness.deadline, geometry, send);
                             witness.stage = Stage::AwaitPaint(receive);
                             return;
@@ -460,7 +462,7 @@ use std::sync::{mpsc, Arc, Weak};
             ctx: &egui::Context,
             geometry: LiveGeometry,
             discarded: bool,
-        ) -> Result<Option<(u64, PaneRects, [egui::Rect; 2])>, String> {
+        ) -> Result<Option<(u64, PaneRects, [Option<egui::Rect>; 2])>, String> {
             let (primary_down, first_press, duplicate_press, released, input_time) = ctx.input(|input| {
                 let mut first_press = None;
                 let mut duplicate_press = false;
@@ -486,7 +488,7 @@ use std::sync::{mpsc, Arc, Weak};
             if matches!(self.stage, Stage::AwaitIdle) {
                 if !primary_down && first_press.is_none() && !released && !cancelled
                     && geometry.resize_press.is_none() && geometry.paint_complete
-                    && geometry.hits.iter().all(Option::is_some) && !discarded
+                    && geometry.hits[self.axis.index()].is_some() && !discarded
                     && geometry.pane_rects.len() >= 2 && geometry.pane_rects.len() <= MAX_PANES
                 {
                     self.stage = Stage::Armed { ready_frame: ctx.cumulative_frame_nr() };
@@ -530,31 +532,30 @@ use std::sync::{mpsc, Arc, Weak};
                 return Err("The admitted gesture produced incomplete pane paint".to_owned());
             }
             if !geometry.computed[self.axis.index()] { return Ok(None); }
-            let [Some(horizontal), Some(vertical)] = geometry.hits else {
-                return Err("The qualifying divider frame lost its fixed controls".to_owned());
-            };
+            // Panes that stand side by side have no horizontal divider; only the requested one must be there.
+            if geometry.hits[self.axis.index()].is_none() {
+                return Err("The qualifying divider frame lost its requested control".to_owned());
+            }
             if geometry.pane_rects.len() < 2 || geometry.pane_rects.len() > MAX_PANES
                 || geometry.pane_rects.iter().any(|(_, rect)| !rect.is_finite() || !rect.is_positive())
             {
                 return Err("The qualifying divider frame has invalid pane bounds".to_owned());
             }
-            Ok(Some((geometry.surface_incarnation, geometry.pane_rects, [horizontal, vertical])))
+            Ok(Some((geometry.surface_incarnation, geometry.pane_rects, geometry.hits)))
         }
     }
 
-    /// Take both hit rectangles from the live AccessKit output that will be painted.
-    pub(crate) fn hit_bounds(tree: &UiTreeSnapshot) -> Option<[UiNodeBounds; 2]> {
-        Some([
-            tree.find_unique_by_author_id(DIVIDER_H_AUTHOR_ID)?.bounds?,
-            tree.find_unique_by_author_id(DIVIDER_V_AUTHOR_ID)?.bounds?,
-        ])
+    /// Take the hit rectangles from the live AccessKit output that will be painted; `None` for an absent divider.
+    pub(crate) fn hit_bounds(tree: &UiTreeSnapshot) -> [Option<UiNodeBounds>; 2] {
+        [DIVIDER_H_AUTHOR_ID, DIVIDER_V_AUTHOR_ID]
+            .map(|id| tree.find_unique_by_author_id(id).and_then(|node| node.bounds))
     }
 
     pub(crate) struct FrameGeometry {
         pub window_epoch: u64,
         pub surface_incarnation: u64,
         pub egui_frame: u64,
-        pub hits: [UiNodeBounds; 2],
+        pub hits: [Option<UiNodeBounds>; 2],
         pub pane_rects: Vec<(crate::pane_registry::PaneId, egui::Rect)>,
     }
 

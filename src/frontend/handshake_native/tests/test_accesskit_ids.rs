@@ -624,11 +624,11 @@ fn live_frame_snapshot_contains_chrome_panes_and_toggle_in_stable_order() {
         );
     }
     // MT-013 header title roles + binding: each is a Role::Label bound to its pane's ACTIVE tab label.
-    // Seed: pane-a=Code Symbol, pane-b=Wiki Page (the SHORT tab labels from PaneType::default_label,
-    // NOT the longer pane labels).
+    // Seed: pane-a=Code Symbol (the SHORT tab label from PaneType::default_label, NOT the longer pane
+    // label), pane-b=a note without a title.
     let expected_title_text = [
         ("pane-pane-a-title", "Code Symbol"),
-        ("pane-pane-b-title", "Wiki Page"),
+        ("pane-pane-b-title", "Untitled note"),
     ];
     for (title_id, text) in expected_title_text {
         let node = snapshot.by_author_id(title_id).unwrap();

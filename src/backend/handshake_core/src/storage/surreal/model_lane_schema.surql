@@ -345,7 +345,7 @@ DEFINE FIELD OVERWRITE authority_grant_id ON model_lane_context_coordination TYP
 DEFINE FIELD OVERWRITE authority_session_id ON model_lane_context_coordination TYPE record<authenticated_sessions>;
 DEFINE FIELD OVERWRITE authority_capability_id ON model_lane_context_coordination TYPE string;
 DEFINE FIELD OVERWRITE authority_action ON model_lane_context_coordination TYPE 'read' | 'create' | 'update';
-DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'lane_create' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'cloud_consent_revocation' | 'recovery_checkpoint_record' | 'lane_lease_record' | 'mt_runtime_status_record';
+DEFINE FIELD OVERWRITE authority_purpose ON model_lane_context_coordination TYPE 'consume' | 'recovery_execute' | 'artifact_binding' | 'handoff' | 'guarded_message' | 'lane_create' | 'routing_create' | 'routing_transition' | 'run_attachment' | 'document_claim' | 'workspace_claim' | 'index_run_claim' | 'lease_renew' | 'lease_release' | 'lease_expiry' | 'crdt_update' | 'crdt_snapshot' | 'proposal_record' | 'proposal_decide' | 'proposal_apply' | 'cloud_projection_plan' | 'cloud_consent_receipt' | 'cloud_run' | 'cloud_lane' | 'cloud_consent_denial' | 'cloud_consent_revocation' | 'recovery_checkpoint_record' | 'lane_lease_record' | 'mt_runtime_status_record';
 DEFINE FIELD OVERWRITE state ON model_lane_context_coordination TYPE 'held' | 'released';
 DEFINE FIELD OVERWRITE holder_operation_id ON model_lane_context_coordination TYPE uuid;
 DEFINE FIELD OVERWRITE generation ON model_lane_context_coordination TYPE int ASSERT $value > 0;
@@ -3716,11 +3716,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_lane_cut_off($lane: object) {
         RETURN $event != NONE AND fn::wp012_model_lane_cleanup_end($event) != NONE;
     };
     IF $lane.state != 'open' { RETURN false; };
-    LET $rows = IF $lane.process_uuid = NONE { [] } ELSE { (SELECT * FROM kernel_process_lifecycle
+    LET $rows = IF $lane.process_uuid = NONE { [] } ELSE { LET $found = (SELECT * FROM kernel_process_lifecycle
         WHERE process_uuid = type::uuid($lane.process_uuid)
         AND owner_account_id = $lane.owner_account_id AND actor_principal_id = $lane.actor_principal_id
         AND authenticated_session_id = $lane.earlier_session_id
-        AND access_space_id = $lane.access_space_id AND workspace_id = $lane.workspace_id LIMIT 1) };
+        AND access_space_id = $lane.access_space_id AND workspace_id = $lane.workspace_id LIMIT 1); $found };
     IF array::len($rows) = 1 AND $rows[0].owner_runtime_instance_id != NONE AND $rows[0].owner_host_scope_id != NONE {
         LET $dead = (SELECT * FROM ONLY type::record('wp012_runtime_instance_seen_dead', <string>$rows[0].owner_runtime_instance_id));
         RETURN $dead != NONE AND $dead.host_scope_sha256 = crypto::sha256($rows[0].owner_host_scope_id);
@@ -4537,7 +4537,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_origin_piece($row: object,
 DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_current_head($origin: object) {
     LET $registries = SELECT data FROM engine_profile_registry
         WHERE owner_account_id = $origin.scope.owner_account_id AND actor_principal_id = $origin.scope.actor_principal_id
-        AND access_space_id = $origin.scope.access_space_id AND workspace_id = $origin.scope.workspace_id;
+        AND access_space_id = $origin.scope.access_space_id AND workspace_id = type::record('workspaces', $origin.scope.workspace_id);
     IF array::len($registries) != 1 { RETURN false; };
     LET $definitions = array::filter($registries[0].data.profiles, |$profile| $profile.profile_id = $origin.engine_profile.profile.id);
     RETURN array::len($definitions) = 1 AND !$definitions[0].tombstoned

@@ -1216,7 +1216,9 @@ fn ac6_atelier_side_panel_mounted_in_live_shell() {
         menu_ids.contains("menu.view.toggle-atelier"),
         "AC-6 live: canonical model-addressable VIEW leaf is present ({menu_ids:?})"
     );
-    harness.get_by_label("Toggle Atelier / CKC Panel").click();
+    harness
+        .get_by_label("Toggle Atelier / CastKit Panel")
+        .click();
     harness.step();
     harness.run();
 
@@ -1228,7 +1230,9 @@ fn ac6_atelier_side_panel_mounted_in_live_shell() {
     // The same command is a real toggle, not a one-way test seam.
     harness.get_by_label("VIEW").click();
     harness.run();
-    harness.get_by_label("Toggle Atelier / CKC Panel").click();
+    harness
+        .get_by_label("Toggle Atelier / CastKit Panel")
+        .click();
     harness.run();
     assert!(
         !author_ids(&harness).contains(PANEL_AUTHOR_ID),
@@ -2515,7 +2519,9 @@ fn ac5_atelier_side_panel_loads_from_live_backend() {
     harness.run();
     harness.get_by_label("VIEW").click();
     harness.run();
-    harness.get_by_label("Toggle Atelier / CKC Panel").click();
+    harness
+        .get_by_label("Toggle Atelier / CastKit Panel")
+        .click();
     // Opening the live panel intentionally keeps repainting while the HTTP load is in flight. Drive the
     // first mounted frame explicitly; the bounded loop below owns the async completion deadline.
     harness.step();

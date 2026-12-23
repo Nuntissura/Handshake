@@ -21,6 +21,7 @@
 //! (through this module or a file-local binding fixture) MUST hold [`NATIVE_BINDING_ENV_LOCK`].
 #![allow(dead_code)]
 
+use handshake_core::api::account_scope::ProductLocalResourceScope;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::AppState;
 use reqwest::header::{HeaderMap, HeaderValue};
@@ -191,6 +192,25 @@ impl OwnerSession {
             .default_headers(self.headers())
             .build()
             .expect("build account-session reqwest client")
+    }
+
+    /// What the backend holds once this session has opened `workspace_id`. Layer it on the router as
+    /// an `axum::Extension`, as the production mount does.
+    pub fn mounted_scope(&self, workspace_id: &str) -> ProductLocalResourceScope {
+        ProductLocalResourceScope::from_json(
+            &json!({
+                "schema_version": 1,
+                "scope": {
+                    "owner_account_id": self.account_id,
+                    "actor_principal_id": self.principal_id,
+                    "authenticated_session_id": self.session_id,
+                    "access_space_id": self.access_space_id,
+                    "workspace_id": workspace_id,
+                },
+            })
+            .to_string(),
+        )
+        .expect("scope of the opened workspace")
     }
 
     /// Create a workspace through the real `POST /workspaces` route as this Owner.

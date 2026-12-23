@@ -4303,6 +4303,13 @@ THEN {
 };"#),
     ),
     (
+        "DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_current_head(",
+        Inverse::Fragments(&[(
+            "workspace_id = type::record('workspaces', $origin.scope.workspace_id);",
+            "workspace_id = $origin.scope.workspace_id;",
+        )]),
+    ),
+    (
         "DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record(",
         Inverse::Previous(r#"DEFINE FUNCTION OVERWRITE fn::wp012_profile_admission_transition_record($row: object, $write: bool) {
     LET $record = encoding::json::decode($row.record_json);

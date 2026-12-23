@@ -70,7 +70,15 @@ pub fn routes(state: AppState) -> Router {
             get(get_workspace_search_bookmarks).put(save_workspace_search_bookmarks),
         )
         .route("/workspaces/:workspace_id", delete(delete_workspace))
-        .route("/dcc/control-plane", get(dcc_control_plane_snapshot))
+        .route(
+            "/dcc/control-plane",
+            crate::api::authority::mounted_caller_only(
+                Some(crate::AccountBootstrapState::from(&state)),
+                "fs.read",
+                crate::storage::surreal::resource_authority::ResourceAction::Read,
+                get(dcc_control_plane_snapshot),
+            ),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             workspace_authority,
@@ -1734,9 +1742,11 @@ fn not_found(code: &'static str) -> (StatusCode, Json<ErrorResponse>) {
     (StatusCode::NOT_FOUND, Json(ErrorResponse { error: code }))
 }
 
-/// GET /dcc/control-plane — thin read-only projection endpoint.
+/// GET /dcc/control-plane — thin read-only projection endpoint. The session registry holds the model
+/// sessions of the whole program; only those of the open workspace that the caller may read are shown.
 async fn dcc_control_plane_snapshot(
     State(state): State<AppState>,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
 ) -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
     let runtime_paths = RuntimeGovernancePaths::resolve().map_err(|_| {
         (
@@ -1746,12 +1756,29 @@ async fn dcc_control_plane_snapshot(
             }),
         )
     })?;
-    let snapshot = build_dcc_control_plane_snapshot(
-        &state.session_registry,
-        &runtime_paths,
-        &state.capability_registry,
-        state.storage.as_ref(),
-    )
+    let scope = caller.record_user_scope;
+    let workspace = scope.workspace_id.clone().unwrap_or_default();
+    let database = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone());
+    let snapshot = state.surreal.with_record_user_scope(scope, async {
+        let mut snapshot = build_dcc_control_plane_snapshot(
+            &state.session_registry,
+            &runtime_paths,
+            &state.capability_registry,
+            state.storage.as_ref(),
+        )
+        .await?;
+        let bindings = &mut snapshot.session_state.bindings;
+        let listed = bindings.iter().map(|binding| binding.session_id.clone()).collect();
+        let kept = database.model_sessions_of_workspace(&workspace, listed).await?;
+        bindings.retain(|binding| kept.contains(&binding.session_id));
+        for summary in &mut snapshot.work_state.active_workflow_summaries {
+            if summary.model_session_id.as_ref().is_some_and(|session| !kept.contains(session)) {
+                summary.model_session_id = None;
+                summary.workflow_run_id = None;
+            }
+        }
+        Ok::<_, crate::workflows::WorkflowError>(snapshot)
+    })
     .await
     .map_err(|_| {
         (

@@ -57,7 +57,9 @@ pub use knowledge_action_registry::{
     KnowledgeSurface, CANVAS_CONTROL_CATALOG, COLLECTION_CONTROL_CATALOG, GRAPH_CONTROL_CATALOG,
     VIEWPORT_LOOKAHEAD,
 };
-pub use layout_projection::{capture_raw_input, project_live_layout_memory};
+pub use layout_projection::{
+    capture_raw_input, is_capture_context, mark_capture_context, project_live_layout_memory,
+};
 pub use live::{
     emit_chrome_node, emit_interactive_node, emit_pane_node, is_repeated_click, ChromeWidget,
     STATUS_BAR_NODE_ID, TITLE_BAR_NODE_ID,

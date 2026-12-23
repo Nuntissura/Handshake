@@ -178,16 +178,49 @@ pub fn module_label_for_tab(tab: &PaneType, active_module: ModuleId) -> &'static
     // 1. Prefer the active pane module if it owns this tab (disambiguation for multi-module tabs).
     let active_def = active_module.definition();
     if active_def.tabs.iter().any(|t| t == tab) {
-        return active_def.label;
+        return active_module.menu_label();
     }
     // 2. Else the first module whose tab list contains it (its home/primary module).
     for def in MODULE_DEFINITIONS.iter() {
         if def.tabs.iter().any(|t| t == tab) {
-            return def.label;
+            return def.id.menu_label();
         }
     }
     // 3. In no module: no badge.
     ""
+}
+
+/// How far the text of the note in a pane is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteSaveState {
+    Saved,
+    Saving,
+    NotSaved,
+    Failed,
+}
+
+impl NoteSaveState {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Saved => "Saved",
+            Self::Saving => "Saving…",
+            Self::NotSaved => "Not saved",
+            Self::Failed => "Save failed",
+        }
+    }
+}
+
+/// What a header shows beside the title of its pane.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PaneStatus {
+    pub undo_count: usize,
+    /// `None` for a pane without a loaded note.
+    pub note_save: Option<NoteSaveState>,
+}
+
+/// Stable author_id of the save state in a pane header.
+pub fn pane_save_state_author_id(pane_id: &str) -> String {
+    format!("pane-{pane_id}-save-state")
 }
 
 /// The interactions a single frame of a pane header produced, surfaced to the caller so the app /
@@ -237,8 +270,8 @@ impl PaneHeader {
     /// - `is_last_pane`: whether this is the only pane (drives the header context menu's `Close Pane`
     ///   disable reason; red-team: never offer to close the only pane).
     /// - `colors`: the MT-003 theme-token colors the header paints with.
-    /// - `undo_count`: the pane's current MT-035 local undo depth, rendered as a stable model-readable
-    ///   `undo-count-{pane_id}` label.
+    /// - `status`: the pane's current MT-035 local undo depth, rendered as a stable model-readable
+    ///   `undo-count-{pane_id}` label, and the save state of its note.
     /// - `pop_out_enabled`: whether the context-menu "Pop Out Pane" action is actionable. Detached
     ///   pop-out headers pass `false` so the menu discloses that the pane is already popped out.
     ///
@@ -259,7 +292,7 @@ impl PaneHeader {
         locked: bool,
         is_last_pane: bool,
         colors: PaneHeaderColors,
-        undo_count: usize,
+        status: PaneStatus,
         palette: &crate::theme::HsPalette,
         pop_out_enabled: bool,
     ) -> PaneHeaderResponse {
@@ -392,10 +425,20 @@ impl PaneHeader {
                 active_tab_label
             };
             let trailing_reserved =
-                Self::trailing_controls_reserved_width(ui, locked, undo_count, colors, palette);
+                Self::trailing_controls_reserved_width(ui, locked, status, colors, palette);
             Self::title_label(ui, pane_id, title, colors, trailing_reserved);
             ui.add_space(8.0);
-            crate::interop::render_undo_count_indicator(ui, pane_id, undo_count, palette);
+            if let Some(save) = status.note_save {
+                let color = if save == NoteSaveState::Failed { palette.error_text } else { palette.text_subtle };
+                let label = ui.colored_label(color, save.text());
+                ui.ctx().accesskit_node_builder(label.id, |node| {
+                    node.set_role(accesskit::Role::Label);
+                    node.set_author_id(pane_save_state_author_id(pane_id));
+                    node.set_label(save.text().to_owned());
+                });
+                ui.add_space(8.0);
+            }
+            crate::interop::render_undo_count_indicator(ui, pane_id, status.undo_count, palette);
 
             // ── Lock button (right-aligned) ─────────────────────────────────────────────────────────
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -452,15 +495,18 @@ impl PaneHeader {
     fn trailing_controls_reserved_width(
         ui: &egui::Ui,
         locked: bool,
-        undo_count: usize,
+        status: PaneStatus,
         colors: PaneHeaderColors,
         palette: &crate::theme::HsPalette,
     ) -> f32 {
-        let undo_galley = ui.painter().layout_no_wrap(
-            format!("Undo ({undo_count})"),
-            egui::TextStyle::Body.resolve(ui.style()),
-            palette.text_subtle,
-        );
+        let body_width = |text: String| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            ui.painter().layout_no_wrap(text, font, palette.text_subtle).size().x
+        };
+        let undo_width = body_width(format!("Undo ({})", status.undo_count));
+        let save_width = status.note_save.map_or(0.0, |save| {
+            body_width(save.text().to_owned()) + 8.0 + 2.0 * ui.spacing().item_spacing.x
+        });
         let lock_label = if locked { "Unlock" } else { "Lock" };
         let lock_galley = ui.painter().layout_no_wrap(
             lock_label.to_owned(),
@@ -472,7 +518,8 @@ impl PaneHeader {
         let count_to_lock_gap = 8.0;
         let lock_button_pad_x = 16.0;
         title_to_count_gap
-            + undo_galley.size().x
+            + save_width
+            + undo_width
             + count_to_lock_gap
             + lock_galley.size().x
             + lock_button_pad_x
@@ -589,10 +636,10 @@ mod tests {
             "MAIN",
             "tab not in active module falls back to its home module label"
         );
-        // AtelierEditor's home module is CKC (it is the CKC default tab, not in MAIN).
+        // AtelierEditor's home module is CastKit (it is its default tab, not in MAIN).
         assert_eq!(
             module_label_for_tab(&PaneType::AtelierEditor, ModuleId::Main),
-            "CKC",
+            "CastKit",
         );
     }
 

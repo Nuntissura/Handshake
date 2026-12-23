@@ -1206,7 +1206,7 @@ async fn create_document(
         owner_actor_kind: Some(ctx.actor_kind.as_str().to_string()),
         owner_actor_id: Some(actor_id_of(&ctx.actor)),
     };
-    handshake_document::operations::create_document(
+    let created = handshake_document::operations::create_document(
         &db,
         &OperationHost {
             state: &state,
@@ -1216,8 +1216,26 @@ async fn create_document(
         body.create_if_title_absent,
     )
     .await
-    .map(Json)
-    .map_err(storage_error)
+    .map_err(storage_error)?;
+    connect_document_tags(&state, &headers, &created["document"]).await;
+    Ok(Json(created))
+}
+
+/// Connects a stored document with the tag hubs of its tags. This never fails the write that is already committed.
+async fn connect_document_tags(state: &AppState, headers: &HeaderMap, document: &Value) {
+    if let (Some(workspace_id), Some(block_id)) = (
+        document["workspace_id"].as_str(),
+        document["block_id"].as_str(),
+    ) {
+        Box::pin(crate::api::loom::connect_content_tags(
+            state,
+            headers,
+            workspace_id,
+            block_id,
+            &document["content_json"],
+        ))
+        .await;
+    }
 }
 
 /// GET /knowledge/documents/:document_id — load a RichDocument + block tree
@@ -1538,7 +1556,7 @@ async fn save_document(
         |_| false,
     )
     .await;
-    handshake_document::operations::save_document(
+    let saved = handshake_document::operations::save_document(
         &db,
         &OperationHost {
             state: &state,
@@ -1552,8 +1570,9 @@ async fn save_document(
         receipt_reference_targets,
     )
     .await
-    .map(Json)
-    .map_err(storage_error)
+    .map_err(storage_error)?;
+    connect_document_tags(&state, &headers, &saved["document"]).await;
+    Ok(Json(saved))
 }
 
 /// GET /knowledge/documents/:document_id/blocks — the typed block tree only
@@ -1732,12 +1751,14 @@ async fn import_document(
     )
     .await;
 
-    Ok(Json(json!({
+    let imported = json!({
         "document": created,
         "warnings": outcome.warnings,
         "save_receipt_event_id": receipt,
         "receipt_error": receipt_error,
-    })))
+    });
+    connect_document_tags(&state, &headers, &imported["document"]).await;
+    Ok(Json(imported))
 }
 
 /// GET /knowledge/documents/:document_id/embeds — typed embed refs (MT-152).
@@ -1844,13 +1865,14 @@ async fn list_backlinks(
     // Wikilinks authored as `[[Title]]` store their human title as the
     // target, while structured hsLink nodes store the stable document id.
     // Both forms are inbound references to this document.
-    let same_title_count = db
+    let titles: HashMap<String, String> = db
         .list_knowledge_rich_documents(&document.workspace_id, None, None)
         .await
         .map_err(storage_error)?
         .into_iter()
-        .filter(|candidate| candidate.title == document.title)
-        .count();
+        .map(|candidate| (candidate.rich_document_id, candidate.title))
+        .collect();
+    let same_title_count = titles.values().filter(|title| **title == document.title).count();
     if same_title_count == 1 && document.title != document.rich_document_id {
         let title_backlinks = db
             .list_knowledge_document_backlinks_to(
@@ -1869,6 +1891,15 @@ async fn list_backlinks(
             }
         }
     }
+    // Each row names the linking note by its title, so that nobody has to read an id.
+    let backlinks: Vec<Value> = backlinks
+        .into_iter()
+        .map(|backlink| {
+            let mut row = json!(backlink);
+            row["source_title"] = json!(titles.get(&backlink.source_document_id));
+            row
+        })
+        .collect();
     Ok(Json(json!({
         "source_document_id": document_id,
         "backlinks": backlinks,
@@ -1924,6 +1955,7 @@ async fn rebuild_backlinks(
     )
     .await
     .map_err(storage_error)?;
+    connect_document_tags(&state, &headers, &json!(document)).await;
 
     Ok(Json(json!({
         "source_document_id": document.rich_document_id,

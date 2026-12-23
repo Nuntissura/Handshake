@@ -1093,6 +1093,11 @@ impl ActionChannel {
         self.queue.len() + self.in_flight.len()
     }
 
+    /// Actions that wait to be checked against the current tree and sent.
+    pub(crate) fn queued(&self) -> usize {
+        self.queue.len()
+    }
+
     /// Read-only attribution seam for app-owned completion observers. Returns an author id only when
     /// exactly one currently in-flight plain Click has reached Dispatched. Operator input has no
     /// channel row and concurrent model clicks are deliberately ambiguous, so both return `None`.

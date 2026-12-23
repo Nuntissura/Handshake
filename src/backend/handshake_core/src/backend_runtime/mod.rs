@@ -34,8 +34,16 @@ use std::{
     time::Duration,
 };
 use tokio::net::TcpListener;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
+/// The only web pages that may read an answer of this backend: the window of the desktop app in `app`
+/// (tauri.conf.json), installed and from its development server. Programs send no origin.
+const OWN_WEB_ORIGINS: [&str; 4] = [
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://localhost:1420",
+];
 const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longer than the 60 seconds that the engine allows one write.
 #[cfg(feature = "os-keychain")]
@@ -252,7 +260,7 @@ async fn run(
     std::env::remove_var(api::account_scope::PRODUCT_LOCAL_RESOURCE_SCOPE_ENV);
 
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        .allow_origin(AllowOrigin::list(OWN_WEB_ORIGINS.map(axum::http::HeaderValue::from_static)))
         .allow_methods(Any)
         .allow_headers(Any);
 

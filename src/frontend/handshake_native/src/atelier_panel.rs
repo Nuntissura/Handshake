@@ -1034,7 +1034,7 @@ impl AtelierPanelTab {
 
     fn label(self) -> &'static str {
         match self {
-            Self::CastkitCodex => "CKC",
+            Self::CastkitCodex => "CastKit",
             Self::Posekit => "Posekit",
             Self::Ingest => "Ingest",
         }
@@ -1582,7 +1582,7 @@ impl CkcMoodboardCanvasProjection {
         board.set_section_labels(self.section_labels);
         board.set_board(self.placements, self.visual_edges, self.pan, self.zoom);
         board.status = format!(
-            "CKC moodboard snapshot loaded: {snapshot_ref}; add/place/connect/group/remove controls hidden because this canvas persists existing CKC moodboard positions and image/shape sizes only."
+            "CastKit moodboard snapshot loaded: {snapshot_ref}; add/place/connect/group/remove controls hidden because this canvas persists existing CastKit moodboard positions and image/shape sizes only."
         );
     }
 }
@@ -1595,7 +1595,7 @@ fn apply_ckc_moodboard_snapshot_to_board(
     let projection = ckc_moodboard_snapshot_to_canvas_projection(raw_json_text)?;
     let mut board = canvas_board
         .lock()
-        .map_err(|err| format!("CKC moodboard canvas lock failed: {err}"))?;
+        .map_err(|err| format!("CastKit moodboard canvas lock failed: {err}"))?;
     projection.apply_to_board(&mut board, snapshot_ref);
     Ok(())
 }
@@ -3176,7 +3176,7 @@ fn seeded_local_tag_notes(album: &CkcMediaAlbumRecord) -> Vec<CkcTagNoteRecord> 
             tag_ref: format!("atelier://tag/local-{tag}"),
             tag_text: tag.clone(),
             scope_ref: Some(album.collection_ref.clone()),
-            note: format!("{tag} applies to reusable CKC media for this album."),
+            note: format!("{tag} applies to reusable CastKit media for this album."),
         })
         .collect()
 }
@@ -3191,7 +3191,7 @@ fn local_import_ckc_sheet(state: &mut AtelierPanelState, selected_index: usize) 
     };
     let next_seq = {
         let Some(character) = state.ckc_characters.get_mut(selected_index) else {
-            state.ckc_export_status = "No CKC character selected for import.".to_owned();
+            state.ckc_export_status = "No CastKit character selected for import.".to_owned();
             return;
         };
         if let Err(err) = local_validate_ckc_sheet_owner(character, &import_text) {
@@ -3211,7 +3211,7 @@ fn local_import_ckc_sheet(state: &mut AtelierPanelState, selected_index: usize) 
     };
     state.ckc_last_export = None;
     state.ckc_export_status = format!(
-        "Imported CKC sheet locally as append-only version v{}",
+        "Imported CastKit sheet locally as append-only version v{}",
         next_seq
     );
 }
@@ -3219,15 +3219,15 @@ fn local_import_ckc_sheet(state: &mut AtelierPanelState, selected_index: usize) 
 fn local_import_raw_text(import_text: &str) -> Result<String, String> {
     let trimmed = import_text.trim();
     if trimmed.is_empty() {
-        return Err("CKC import text is empty.".to_owned());
+        return Err("CastKit import text is empty.".to_owned());
     }
     if !trimmed.starts_with('{') {
         return Ok(import_text.to_owned());
     }
     let value: serde_json::Value = serde_json::from_str(trimmed)
-        .map_err(|err| format!("CKC sheet import JSON is invalid: {err}"))?;
+        .map_err(|err| format!("CastKit sheet import JSON is invalid: {err}"))?;
     local_raw_text_from_export_json(&value)
-        .ok_or_else(|| "CKC sheet import JSON must contain raw_text or content.".to_owned())
+        .ok_or_else(|| "CastKit sheet import JSON must contain raw_text or content.".to_owned())
 }
 
 fn local_raw_text_from_export_json(value: &serde_json::Value) -> Option<String> {
@@ -3252,23 +3252,23 @@ fn local_validate_ckc_sheet_owner(
     let character_ids = sheet_field_values(raw_text, "CHAR-ID-001");
     if character_ids.is_empty() {
         return Err(
-            "CKC sheet import must include CHAR-ID-001 for character ownership.".to_owned(),
+            "CastKit sheet import must include CHAR-ID-001 for character ownership.".to_owned(),
         );
     }
     if character_ids.len() > 1 {
         return Err(format!(
-            "CKC sheet import must include exactly one CHAR-ID-001 for character ownership; found {}",
+            "CastKit sheet import must include exactly one CHAR-ID-001 for character ownership; found {}",
             character_ids.len()
         ));
     }
     let Some(character_id) = character_ids.into_iter().next() else {
         return Err(
-            "CKC sheet import must include CHAR-ID-001 for character ownership.".to_owned(),
+            "CastKit sheet import must include CHAR-ID-001 for character ownership.".to_owned(),
         );
     };
     if character_id != character.public_id {
         return Err(format!(
-            "CKC sheet CHAR-ID-001={character_id} does not match character public_id={}",
+            "CastKit sheet CHAR-ID-001={character_id} does not match character public_id={}",
             character.public_id
         ));
     }
@@ -3530,7 +3530,7 @@ fn ckc_search_status_from_response(response: &AtelierCkcSearchResponse) -> Strin
         .filter(|value| !value.is_empty())
         .unwrap_or("no vector source");
     format!(
-        "CKC search returned {} result(s) for '{}' via {modes}; semantic_available={} ({vector})",
+        "CastKit search returned {} result(s) for '{}' via {modes}; semantic_available={} ({vector})",
         response.result_count, response.query, response.semantic_available
     )
 }
@@ -3602,7 +3602,7 @@ fn apply_ckc_character_document_row(
             } else {
                 target.story_documents.push(updated);
             }
-            Some(format!("Saved CKC story document {document_id}"))
+            Some(format!("Saved CastKit story document {document_id}"))
         }
         "moodboard" => {
             let mut updated = CkcMoodboardDocumentRecord::from_backend(row, None);
@@ -3627,7 +3627,7 @@ fn apply_ckc_character_document_row(
             } else {
                 target.moodboard_documents.push(updated);
             }
-            Some(format!("Saved CKC moodboard document {document_id}"))
+            Some(format!("Saved CastKit moodboard document {document_id}"))
         }
         _ => None,
     }
@@ -3651,7 +3651,7 @@ fn apply_ckc_story_card_row(
             } else {
                 story.cards.push(updated);
             }
-            return Some(format!("Added CKC story card {card_id}"));
+            return Some(format!("Added CastKit story card {card_id}"));
         }
     }
     None
@@ -3675,7 +3675,7 @@ fn apply_ckc_story_beat_row(
             } else {
                 story.beats.push(updated);
             }
-            return Some(format!("Added CKC story beat {beat_id}"));
+            return Some(format!("Added CastKit story beat {beat_id}"));
         }
     }
     None
@@ -3705,7 +3705,7 @@ fn apply_ckc_moodboard_snapshot_row(
             // stale and every subsequent re-save would re-conflict forever (only a full re-open recovered).
             moodboard.current_version_id = Some(row.document_version_id);
             return Ok((
-                Some(format!("Opened CKC moodboard snapshot {snapshot_id}")),
+                Some(format!("Opened CastKit moodboard snapshot {snapshot_id}")),
                 projection,
                 snapshot_ref,
             ));
@@ -4052,9 +4052,11 @@ impl AtelierPanelState {
                     self.ckc_characters.push(CkcCharacterRecord::from_created_character(character));
                 }
                 self.ckc_create_status = if follow_creation {
-                    format!("Created CKC character {public_id}.")
+                    format!("Created CastKit character {public_id}.")
                 } else {
-                    format!("Created CKC character {public_id}; current selection and inputs kept.")
+                    format!(
+                        "Created CastKit character {public_id}; current selection and inputs kept."
+                    )
                 };
                 if follow_creation {
                     self.ckc_selected_index = self.ckc_characters.iter()
@@ -4157,7 +4159,7 @@ impl AtelierPanelState {
 
         self.ckc_characters.clear();
         self.ckc_search_results.clear();
-        self.ckc_search_status = "No CKC data loaded for the current context.".to_owned();
+        self.ckc_search_status = "No CastKit data loaded for the current context.".to_owned();
         self.ckc_sheet_artifact_ref.clear();
         self.ckc_sheet_artifact_manifest_ref.clear();
         self.ckc_tag_note_scope_ref.clear();
@@ -4204,20 +4206,20 @@ impl Default for AtelierPanelState {
             ckc_create_status: "No character creation requested.".to_owned(),
             ckc_append_pending: false,
             ckc_append_request: None,
-            ckc_sheet_status: "CKC sheet-version controls ready.".to_owned(),
+            ckc_sheet_status: "CastKit sheet-version controls ready.".to_owned(),
             ckc_template_pending: false,
             ckc_safe_subset_pending: false,
             ckc_template_status:
-                "Built-in CKC template: not loaded; use Load template or Safe subset.".to_owned(),
+                "Built-in CastKit template: not loaded; use Load template or Safe subset.".to_owned(),
             ckc_import_text: String::new(),
             ckc_import_pending: false,
             ckc_import_request: None,
             ckc_export_pending: false,
-            ckc_export_status: "No CKC sheet export requested.".to_owned(),
+            ckc_export_status: "No CastKit sheet export requested.".to_owned(),
             ckc_last_export: None,
             ckc_field_suggestion_id: "CHAR-ID-006".to_owned(),
             ckc_field_suggestion_pending: false,
-            ckc_field_suggestion_status: "No CKC field suggestions loaded.".to_owned(),
+            ckc_field_suggestion_status: "No CastKit field suggestions loaded.".to_owned(),
             ckc_field_suggestions: Vec::new(),
             ckc_sheet_artifact_pending: false,
             ckc_sheet_artifact_status:
@@ -4256,15 +4258,15 @@ impl Default for AtelierPanelState {
             ckc_album_page_pending_collection_id: None,
             ckc_album_list_page_pending: false,
             ckc_album_list_page_pending_character_id: None,
-            ckc_album_status: "CKC album controls ready".to_owned(),
+            ckc_album_status: "CastKit album controls ready".to_owned(),
             ckc_story_card_title: "New story card".to_owned(),
             ckc_story_card_body: "Reusable scene, continuity, or production beat.".to_owned(),
             ckc_story_beat_text: "Reusable story beat for this character.".to_owned(),
             ckc_story_status:
-                "CKC story documents are separate from sheet notes, image notes, and tag notes."
+                "CastKit story documents are separate from sheet notes, image notes, and tag notes."
                     .to_owned(),
             ckc_moodboard_status:
-                "CKC moodboards use native Handshake moodboard snapshots, not Excalidraw."
+                "CastKit moodboards use native Handshake moodboard snapshots, not Excalidraw."
                     .to_owned(),
             ckc_active_story_document_id: None,
             ckc_active_moodboard_document_id: None,
@@ -4281,12 +4283,12 @@ impl Default for AtelierPanelState {
             ckc_search_use_selected_media_similarity: false,
             ckc_search_mode: CkcSearchMode::Fuzzy,
             ckc_search_pending: false,
-            ckc_search_status: "Local CKC search ready".to_owned(),
+            ckc_search_status: "Local CastKit search ready".to_owned(),
             ckc_search_results,
             ckc_tag_note_tag: "training".to_owned(),
             ckc_tag_note_scope_ref: "atelier://collection/018f7848-1111-7000-9000-00000000a001"
                 .to_owned(),
-            ckc_tag_note_editor: "Use this tag for reusable CKC training/reference media."
+            ckc_tag_note_editor: "Use this tag for reusable CastKit training/reference media."
                 .to_owned(),
             ckc_tag_note_pending: false,
             ckc_error: None,
@@ -4565,7 +4567,7 @@ fn settings_desired_value(state: &AtelierPanelState, key: &str) -> Result<String
         SETTINGS_KEY_CKC_BOOK_MODE => enum_value(
             &state.settings_ckc_book_mode,
             SETTINGS_CKC_BOOK_MODE_TOKENS,
-            "CKC book mode",
+            "CastKit book mode",
         ),
         // Framing preset is normalized to a canonical token (never invalid).
         SETTINGS_KEY_POSEKIT_FRAMING_PRESET => {
@@ -5934,7 +5936,7 @@ fn seeded_ckc_media_album(
         collection_id: collection_id.to_owned(),
         collection_ref: format!("atelier://collection/{collection_id}"),
         name: name.to_owned(),
-        description: "Seeded CKC linked-media album for Argus inspection and model workflows"
+        description: "Seeded CastKit linked-media album for Argus inspection and model workflows"
             .to_owned(),
         tags: vec!["reference".to_owned(), "training".to_owned()],
         member_count: 1,
@@ -7690,7 +7692,7 @@ impl AtelierPanelRuntime {
             state.ckc_media_actor_id = client.actor_id().to_owned();
             state.ckc_characters.clear();
             state.ckc_search_results.clear();
-            state.ckc_search_status = "Waiting for live CKC database load".to_owned();
+            state.ckc_search_status = "Waiting for live CastKit database load".to_owned();
             state.ckc_tag_note_scope_ref.clear();
         }
         let mut moodboard_board =
@@ -7794,7 +7796,7 @@ impl AtelierPanelRuntime {
             ui.horizontal(|ui| {
                 ui.heading(egui::RichText::new("Atelier").color(palette.text));
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new("CKC").color(palette.text_subtle));
+                ui.label(egui::RichText::new("CastKit").color(palette.text_subtle));
             });
             ui.add_space(4.0);
             self.show_settings_region(ui, palette);
@@ -8070,7 +8072,7 @@ impl AtelierPanelRuntime {
                 .show(ui, |ui| {
                     ui.label(
                         egui::RichText::new(
-                            "Operator defaults for Atelier / CKC / PoseKit / Ingest. Persisted to \
+                            "Operator defaults for Atelier / CastKit / PoseKit / Ingest. Persisted to \
                              PostgreSQL + EventLedger; applied to the live fields on load and save.",
                         )
                         .color(palette.text_subtle),
@@ -8088,14 +8090,14 @@ impl AtelierPanelRuntime {
                             &state.settings_landing_tab,
                         );
 
-                        ui.label(egui::RichText::new("CKC book mode").color(palette.text));
+                        ui.label(egui::RichText::new("CastKit book mode").color(palette.text));
                         let response = ui.text_edit_singleline(&mut state.settings_ckc_book_mode);
                         emit_value_node(
                             ui.ctx(),
                             response.id,
                             accesskit::Role::TextInput,
                             ATELIER_SETTINGS_CKC_BOOK_MODE_AUTHOR_ID,
-                            "CKC default book mode (sheet | story | notes | moodboard)",
+                            "CastKit default book mode (sheet | story | notes | moodboard)",
                             &state.settings_ckc_book_mode,
                         );
                     });
@@ -9222,7 +9224,7 @@ impl AtelierPanelRuntime {
                             .or(filters.character_ref.clone())
                             .unwrap_or_default();
                         state.ckc_search_status = format!(
-                            "CKC database refreshed ({incoming_count} listed, {retained} unlisted records retained); run search for live refs"
+                            "CastKit database refreshed ({incoming_count} listed, {retained} unlisted records retained); run search for live refs"
                         );
                     }
                     Err(err) => {
@@ -9356,7 +9358,7 @@ impl AtelierPanelRuntime {
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_export_status = format!("CKC sheet export failed: {err}");
+                        state.ckc_export_status = format!("CastKit sheet export failed: {err}");
                     }
                 }
             }
@@ -9382,7 +9384,7 @@ impl AtelierPanelRuntime {
                     Err(err) => {
                         state.ckc_field_suggestions.clear();
                         state.ckc_field_suggestion_status =
-                            format!("CKC field suggestions failed: {err}");
+                            format!("CastKit field suggestions failed: {err}");
                     }
                 }
             }
@@ -9409,10 +9411,10 @@ impl AtelierPanelRuntime {
                             state.ckc_error = None;
                         } else if !outcome.target_found {
                             state.ckc_sheet_artifact_status = format!(
-                                "Ignored CKC sheet artifact result for stale sheet {target_sheet_version_id}"
+                                "Ignored CastKit sheet artifact result for stale sheet {target_sheet_version_id}"
                             );
                             state.ckc_error = Some(format!(
-                                "No CKC character owns sheet_version_id={target_sheet_version_id}"
+                                "No CastKit character owns sheet_version_id={target_sheet_version_id}"
                             ));
                         }
                     }
@@ -9424,7 +9426,7 @@ impl AtelierPanelRuntime {
                             == Some(target_sheet_version_id.as_str());
                         if current_selection_owns_target {
                             state.ckc_sheet_artifact_status =
-                                format!("CKC sheet artifact link operation failed: {err}");
+                                format!("CastKit sheet artifact link operation failed: {err}");
                             state.ckc_error = Some(err);
                         }
                     }
@@ -9466,16 +9468,16 @@ impl AtelierPanelRuntime {
                         }
                         state.ckc_selected_album_collection_id = Some(collection_id.clone());
                         state.ckc_album_status = if applied {
-                            format!("Created CKC album {collection_id}")
+                            format!("Created CastKit album {collection_id}")
                         } else {
                             format!(
-                                "Created CKC album {collection_id}, but its character is not visible"
+                                "Created CastKit album {collection_id}, but its character is not visible"
                             )
                         };
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_album_status = format!("CKC album create failed: {err}");
+                        state.ckc_album_status = format!("CastKit album create failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9517,18 +9519,19 @@ impl AtelierPanelRuntime {
                         }
                         state.ckc_album_status = if applied {
                             format!(
-                                "Loaded {appended} more CKC album(s) from offset {offset}; next offset {}",
+                                "Loaded {appended} more CastKit album(s) from offset {offset}; next offset {}",
                                 next_offset
                                     .map(|value| value.to_string())
                                     .unwrap_or_else(|| "none".to_owned())
                             )
                         } else {
-                            "Loaded CKC album page, but its character is not visible".to_owned()
+                            "Loaded CastKit album page, but its character is not visible".to_owned()
                         };
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_album_status = format!("CKC album-list page load failed: {err}");
+                        state.ckc_album_status =
+                            format!("CastKit album-list page load failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9605,32 +9608,32 @@ impl AtelierPanelRuntime {
                                 target_asset_id.as_deref().unwrap_or("unknown")
                             ),
                             Some("unlink") => format!(
-                                "Unlinked media from CKC album {collection_id}, but it is not visible; removed={removed}; actor={actor_id}; removed_by={removed_by}; unlink_receipt_id={unlink_receipt}; unlinked_at_utc={unlinked_at}; policy={concurrency_policy}."
+                                "Unlinked media from CastKit album {collection_id}, but it is not visible; removed={removed}; actor={actor_id}; removed_by={removed_by}; unlink_receipt_id={unlink_receipt}; unlinked_at_utc={unlinked_at}; policy={concurrency_policy}."
                             ),
                             Some("link_ref_edit") if applied => format!(
                                 "Updated album link provenance for media {} in album {collection_id}; asset-level provenance unchanged; updated={updated}; actor={actor_id}; policy={concurrency_policy}.",
                                 target_asset_id.as_deref().unwrap_or("unknown")
                             ),
                             Some("link_ref_edit") => format!(
-                                "Updated album link provenance for CKC album {collection_id}, but it is not visible; updated={updated}; actor={actor_id}; policy={concurrency_policy}."
+                                "Updated album link provenance for CastKit album {collection_id}, but it is not visible; updated={updated}; actor={actor_id}; policy={concurrency_policy}."
                             ),
                             Some("reorder") if applied => format!(
-                                "Reordered {reordered} CKC media item(s) in album {collection_id}; reloaded member_count={member_count}; actor={actor_id}; policy={concurrency_policy}."
+                                "Reordered {reordered} CastKit media item(s) in album {collection_id}; reloaded member_count={member_count}; actor={actor_id}; policy={concurrency_policy}."
                             ),
                             Some("reorder") => format!(
-                                "Reordered CKC media album {collection_id}, but it is not visible; actor={actor_id}; policy={concurrency_policy}."
+                                "Reordered CastKit media album {collection_id}, but it is not visible; actor={actor_id}; policy={concurrency_policy}."
                             ),
                             _ if applied => format!(
-                                "Linked {inserted} of {requested} requested media asset(s) into CKC album {collection_id}"
+                                "Linked {inserted} of {requested} requested media asset(s) into CastKit album {collection_id}"
                             ),
                             _ => format!(
-                                "Linked media into CKC album {collection_id}, but it is not visible"
+                                "Linked media into CastKit album {collection_id}, but it is not visible"
                             ),
                         };
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_album_status = format!("CKC media link failed: {err}");
+                        state.ckc_album_status = format!("CastKit media link failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9673,17 +9676,17 @@ impl AtelierPanelRuntime {
                         state.ckc_selected_album_collection_id = Some(collection_id.clone());
                         state.ckc_album_status = if applied {
                             format!(
-                                "Loaded {appended} more CKC media item(s) for album {collection_id}"
+                                "Loaded {appended} more CastKit media item(s) for album {collection_id}"
                             )
                         } else {
                             format!(
-                                "Loaded CKC media page for album {collection_id}, but it is not visible"
+                                "Loaded CastKit media page for album {collection_id}, but it is not visible"
                             )
                         };
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_album_status = format!("CKC media page load failed: {err}");
+                        state.ckc_album_status = format!("CastKit media page load failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9714,18 +9717,19 @@ impl AtelierPanelRuntime {
                         }
                         state.ckc_error = if applied_count > 0 {
                             state.ckc_album_status = format!(
-                                "Saved CKC media notes/tags for {asset_id} through backend; applied to {applied_count} visible row(s)"
+                                "Saved CastKit media notes/tags for {asset_id} through backend; applied to {applied_count} visible row(s)"
                             );
                             None
                         } else {
                             state.ckc_album_status = format!(
-                                "Saved CKC media notes/tags for {asset_id} through backend, but the asset is no longer visible"
+                                "Saved CastKit media notes/tags for {asset_id} through backend, but the asset is no longer visible"
                             );
                             Some(format!("saved media asset {asset_id} is no longer visible"))
                         };
                     }
                     Err(err) => {
-                        state.ckc_album_status = format!("CKC media notes/tags save failed: {err}");
+                        state.ckc_album_status =
+                            format!("CastKit media notes/tags save failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9753,13 +9757,14 @@ impl AtelierPanelRuntime {
                             "story" => {
                                 state.ckc_active_story_document_id = Some(document_id);
                                 state.ckc_story_status = status.unwrap_or_else(|| {
-                                    "Saved CKC story document, but it is not visible".to_owned()
+                                    "Saved CastKit story document, but it is not visible".to_owned()
                                 });
                             }
                             "moodboard" => {
                                 state.ckc_active_moodboard_document_id = Some(document_id);
                                 state.ckc_moodboard_status = status.unwrap_or_else(|| {
-                                    "Saved CKC moodboard document, but it is not visible".to_owned()
+                                    "Saved CastKit moodboard document, but it is not visible"
+                                        .to_owned()
                                 });
                             }
                             _ => {}
@@ -9781,21 +9786,21 @@ impl AtelierPanelRuntime {
                             state.ckc_moodboard_status = if moodboard_conflict_refresh_doc_id
                                 .is_some()
                             {
-                                "CKC moodboard save conflict (stale document version): your canvas edits \
+                                "CastKit moodboard save conflict (stale document version): your canvas edits \
                                  are preserved; refreshing to the new head — click Save again to apply \
                                  them over it"
                                     .to_owned()
                             } else {
-                                "CKC moodboard save conflict (stale document version): your edits were \
+                                "CastKit moodboard save conflict (stale document version): your edits were \
                                  NOT overwritten; re-open the moodboard to refresh before saving"
                                     .to_owned()
                             };
                             state.ckc_error = Some(err);
                         } else {
                             state.ckc_story_status =
-                                format!("CKC story document save failed: {err}");
+                                format!("CastKit story document save failed: {err}");
                             state.ckc_moodboard_status =
-                                format!("CKC moodboard document save failed: {err}");
+                                format!("CastKit moodboard document save failed: {err}");
                             state.ckc_error = Some(err);
                         }
                     }
@@ -9823,12 +9828,13 @@ impl AtelierPanelRuntime {
                         state.ckc_story_status =
                             apply_ckc_story_card_row(&mut state.ckc_characters, row)
                                 .unwrap_or_else(|| {
-                                    "Added CKC story card, but its story is not visible".to_owned()
+                                    "Added CastKit story card, but its story is not visible"
+                                        .to_owned()
                                 });
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_story_status = format!("CKC story card save failed: {err}");
+                        state.ckc_story_status = format!("CastKit story card save failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9847,12 +9853,13 @@ impl AtelierPanelRuntime {
                         state.ckc_story_status =
                             apply_ckc_story_beat_row(&mut state.ckc_characters, row)
                                 .unwrap_or_else(|| {
-                                    "Added CKC story beat, but its story is not visible".to_owned()
+                                    "Added CastKit story beat, but its story is not visible"
+                                        .to_owned()
                                 });
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_story_status = format!("CKC story beat save failed: {err}");
+                        state.ckc_story_status = format!("CastKit story beat save failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9883,7 +9890,7 @@ impl AtelierPanelRuntime {
                                         // A re-save reverse-projects the preserved board over the new head.
                                         let _ = (projection, snapshot_ref);
                                         state.ckc_moodboard_status =
-                                            "CKC moodboard refreshed to the new head; your canvas edits \
+                                            "CastKit moodboard refreshed to the new head; your canvas edits \
                                              are preserved — click Save again to apply them over it"
                                                 .to_owned();
                                         state.ckc_error = None;
@@ -9893,25 +9900,26 @@ impl AtelierPanelRuntime {
                                         state.ckc_error = None;
                                     } else {
                                         state.ckc_moodboard_status =
-                                            "CKC moodboard canvas lock failed".to_owned();
+                                            "CastKit moodboard canvas lock failed".to_owned();
                                         state.ckc_error = Some(state.ckc_moodboard_status.clone());
                                     }
                                 } else {
                                     state.ckc_moodboard_status =
-                                        "Opened CKC moodboard snapshot, but its document is not visible"
+                                        "Opened CastKit moodboard snapshot, but its document is not visible"
                                             .to_owned();
                                     state.ckc_error = Some(state.ckc_moodboard_status.clone());
                                 }
                             }
                             Err(err) => {
                                 state.ckc_moodboard_status =
-                                    format!("CKC moodboard snapshot projection failed: {err}");
+                                    format!("CastKit moodboard snapshot projection failed: {err}");
                                 state.ckc_error = Some(state.ckc_moodboard_status.clone());
                             }
                         }
                     }
                     Err(err) => {
-                        state.ckc_moodboard_status = format!("CKC moodboard open failed: {err}");
+                        state.ckc_moodboard_status =
+                            format!("CastKit moodboard open failed: {err}");
                         state.ckc_error = Some(err);
                     }
                 }
@@ -9939,7 +9947,7 @@ impl AtelierPanelRuntime {
                     }
                     Err(err) => {
                         state.ckc_search_results.clear();
-                        state.ckc_search_status = format!("CKC search failed: {err}");
+                        state.ckc_search_status = format!("CastKit search failed: {err}");
                     }
                 }
             }
@@ -9956,7 +9964,7 @@ impl AtelierPanelRuntime {
                 match result {
                     Ok(row) => {
                         let tag_text = row.tag_text.clone();
-                        state.ckc_search_status = format!("Saved CKC tag note for {tag_text}");
+                        state.ckc_search_status = format!("Saved CastKit tag note for {tag_text}");
                         attach_tag_note_to_visible_results(
                             &mut state.ckc_search_results,
                             CkcTagNoteRecord::from_backend(row),
@@ -9964,7 +9972,7 @@ impl AtelierPanelRuntime {
                         state.ckc_error = None;
                     }
                     Err(err) => {
-                        state.ckc_search_status = format!("CKC tag note save failed: {err}");
+                        state.ckc_search_status = format!("CastKit tag note save failed: {err}");
                     }
                 }
             }
@@ -11124,7 +11132,7 @@ impl AtelierPanelRuntime {
                 egui::Button::new("Refresh saved sheets"),
             );
             emit_node(ui.ctx(), refresh.id, accesskit::Role::Button,
-                ATELIER_CKC_REFRESH_AUTHOR_ID, "Refresh saved CKC sheets without discarding drafts",
+                ATELIER_CKC_REFRESH_AUTHOR_ID, "Refresh saved CastKit sheets without discarding drafts",
                 state.ckc_loading || state.ckc_head_request.is_some());
             if refresh.clicked() {
                 state.ckc_create_request = None;
@@ -11200,14 +11208,14 @@ impl AtelierPanelRuntime {
                                                     .color(palette.text),
                                             );
                 if state.ckc_loading {
-                    ui.label(egui::RichText::new("Loading CKC database...").color(palette.text_subtle));
+                    ui.label(egui::RichText::new("Loading CastKit database...").color(palette.text_subtle));
                 }
                 if let Some(error) = &state.ckc_error {
                     // MT-037: surface the CKC backend-error / local-fallback status as an Argus-readable
                     // node. It was previously a human-only red label, so a parallel model could not read
                     // local-only, non-persistent create/save results. The character-create local branch
                     // below sets this to an explicit non-persistence status.
-                    let error_label = format!("CKC backend: {error}");
+                    let error_label = format!("CastKit backend: {error}");
                     let error_response =
                         ui.label(egui::RichText::new(&error_label).color(palette.error_text));
                     emit_node(
@@ -11270,7 +11278,7 @@ impl AtelierPanelRuntime {
                     list_response.id,
                     accesskit::Role::List,
                     ATELIER_CKC_CHARACTER_LIST_AUTHOR_ID,
-                    "CKC character database",
+                    "CastKit character database",
                     false,
                 );
                 ui.separator();
@@ -11291,7 +11299,7 @@ impl AtelierPanelRuntime {
                         create.id,
                         accesskit::Role::Button,
                         ATELIER_CKC_CHARACTER_CREATE_AUTHOR_ID,
-                        "Create CKC character",
+                        "Create CastKit character",
                         state.ckc_create_pending,
                     );
                     if create.clicked() {
@@ -11323,7 +11331,7 @@ impl AtelierPanelRuntime {
                                         }
                                         Err(err) => {
                                             state.ckc_error =
-                                                Some(format!("CKC create blocked: {err}"));
+                                                Some(format!("CastKit create blocked: {err}"));
                                         }
                                     }
                                 }
@@ -11363,7 +11371,7 @@ impl AtelierPanelRuntime {
                                 // Argus-readable ckc_error node so a model does not mistake a local-only
                                 // character for a persisted backend write.
                                 state.ckc_error = Some(format!(
-                                    "Created local CKC character {display_name}. Backend is unavailable; this is not persisted."
+                                    "Created local CastKit character {display_name}. Backend is unavailable; this is not persisted."
                                 ));
                                 state.ckc_create_status = state.ckc_error.clone().unwrap_or_default();
                             }
@@ -11505,7 +11513,7 @@ impl AtelierPanelRuntime {
                             Ok(model_ops) => {
                                 state.ckc_album_create_pending = true;
                                 state.ckc_album_status =
-                                    format!("Creating CKC album {}", request.name);
+                                    format!("Creating CastKit album {}", request.name);
                                 state.ckc_error = None;
                                 client.create_ckc_media_album(
                                     &request.character_internal_id,
@@ -11520,7 +11528,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_album_status =
-                                    format!("CKC album create blocked: {err}");
+                                    format!("CastKit album create blocked: {err}");
                                 state.ckc_error = Some(state.ckc_album_status.clone());
                             }
                         }
@@ -11538,7 +11546,7 @@ impl AtelierPanelRuntime {
                             Ok(model_ops) => {
                                 state.ckc_album_link_pending = true;
                                 state.ckc_album_status = format!(
-                                    "Linking {} media asset(s) into CKC album {}",
+                                    "Linking {} media asset(s) into CastKit album {}",
                                     request.asset_ids.len(),
                                     request.collection_id
                                 );
@@ -11554,7 +11562,7 @@ impl AtelierPanelRuntime {
                                 );
                             }
                             Err(err) => {
-                                state.ckc_album_status = format!("CKC album link blocked: {err}");
+                                state.ckc_album_status = format!("CastKit album link blocked: {err}");
                                 state.ckc_error = Some(state.ckc_album_status.clone());
                             }
                         }
@@ -11586,7 +11594,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_album_status =
-                                    format!("CKC album unlink blocked: {err}");
+                                    format!("CastKit album unlink blocked: {err}");
                                 state.ckc_error = Some(state.ckc_album_status.clone());
                             }
                         }
@@ -11622,7 +11630,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_album_status =
-                                    format!("CKC album link provenance edit blocked: {err}");
+                                    format!("CastKit album link provenance edit blocked: {err}");
                                 state.ckc_error = Some(state.ckc_album_status.clone());
                             }
                         }
@@ -11640,7 +11648,7 @@ impl AtelierPanelRuntime {
                             Ok(model_ops) => {
                                 state.ckc_album_link_pending = true;
                                 state.ckc_album_status = format!(
-                                    "Reordering {} media item(s) in CKC album {}; actor={}.",
+                                    "Reordering {} media item(s) in CastKit album {}; actor={}.",
                                     request.items.len(),
                                     request.collection_id,
                                     model_ops.actor_id
@@ -11656,7 +11664,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_album_status =
-                                    format!("CKC album reorder blocked: {err}");
+                                    format!("CastKit album reorder blocked: {err}");
                                 state.ckc_error = Some(state.ckc_album_status.clone());
                             }
                         }
@@ -11668,7 +11676,7 @@ impl AtelierPanelRuntime {
                         state.ckc_album_page_pending_collection_id =
                             Some(request.collection_id.clone());
                         state.ckc_album_status = format!(
-                            "Loading CKC media album {} from offset {}",
+                            "Loading CastKit media album {} from offset {}",
                             request.collection_id, request.offset
                         );
                         state.ckc_error = None;
@@ -11686,7 +11694,7 @@ impl AtelierPanelRuntime {
                         state.ckc_album_list_page_pending_character_id =
                             Some(request.character_internal_id.clone());
                         state.ckc_album_status = format!(
-                            "Loading CKC album list for character {} from offset {}",
+                            "Loading CastKit album list for character {} from offset {}",
                             request.character_internal_id, request.offset
                         );
                         state.ckc_error = None;
@@ -11721,7 +11729,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_media_image_status =
-                                    format!("CKC media notes blocked: {err}");
+                                    format!("CastKit media notes blocked: {err}");
                                 state.ckc_error = Some(state.ckc_media_image_status.clone());
                             }
                         }
@@ -11740,7 +11748,7 @@ impl AtelierPanelRuntime {
                             left_response.id,
                             accesskit::Role::Group,
                             ATELIER_CKC_BOOK_LEFT_MEDIA_AUTHOR_ID,
-                            "CKC left page: character images albums media notes and source refs",
+                            "CastKit left page: character images albums media notes and source refs",
                             false,
                         );
                         ui.separator();
@@ -11827,7 +11835,7 @@ impl AtelierPanelRuntime {
                             right_response.id,
                             accesskit::Role::Group,
                             ATELIER_CKC_BOOK_RIGHT_SHEET_AUTHOR_ID,
-                            "CKC right page: editable character sheet and sheet tools",
+                            "CastKit right page: editable character sheet and sheet tools",
                             false,
                         );
                     });
@@ -11840,11 +11848,11 @@ impl AtelierPanelRuntime {
             accesskit::Role::Group,
             ATELIER_CKC_BOOK_LAYOUT_AUTHOR_ID,
             if book_mode.has_middle_panel() && available_width < 700.0 {
-                "CKC book layout with stacked readable three-page pages left media middle work surface and right sheet"
+                "CastKit book layout with stacked readable three-page pages left media middle work surface and right sheet"
             } else if book_mode.has_middle_panel() {
-                "CKC book layout with left media middle work surface and right sheet"
+                "CastKit book layout with left media middle work surface and right sheet"
             } else {
-                "CKC book layout with left media and right sheet"
+                "CastKit book layout with left media and right sheet"
             },
             false,
         );
@@ -11857,7 +11865,7 @@ impl AtelierPanelRuntime {
         mode: &mut CkcBookMode,
     ) {
         ui.horizontal_wrapped(|ui| {
-            ui.label("CKC book mode:");
+            ui.label("CastKit book mode:");
             for next_mode in CkcBookMode::ALL {
                 let selected = *mode == next_mode;
                 let response = ui.add(egui::Button::selectable(selected, next_mode.label()));
@@ -11985,7 +11993,7 @@ impl AtelierPanelRuntime {
                 sheet_backend_mode_response.id,
                 accesskit::Role::Label,
                 ATELIER_CKC_SHEET_BACKEND_MODE_AUTHOR_ID,
-                "CKC sheet persistence mode",
+                "CastKit sheet persistence mode",
                 sheet_backend_mode,
             );
             ui.add_space(8.0);
@@ -12005,7 +12013,7 @@ impl AtelierPanelRuntime {
                 editor.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_SHEET_EDITOR_AUTHOR_ID,
-                "CKC character sheet editor",
+                "CastKit character sheet editor",
                 false,
             );
             let save = ui.button("Append sheet version");
@@ -12014,7 +12022,7 @@ impl AtelierPanelRuntime {
                 save.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_SHEET_SAVE_AUTHOR_ID,
-                "Append CKC sheet version",
+                "Append CastKit sheet version",
                 append_pending,
             );
             if save.clicked() {
@@ -12040,7 +12048,7 @@ impl AtelierPanelRuntime {
                     // MT-037 (F1): the local sheet-version save is NOT a backend write; surface it so the
                     // minted sheet_version_ref is not mistaken for a persisted backend version.
                     pending_sheet_status = Some(format!(
-                        "Saved local CKC sheet version seq {} ({}). Backend is unavailable; this is not persisted.",
+                        "Saved local CastKit sheet version seq {} ({}). Backend is unavailable; this is not persisted.",
                         character.sheet_seq,
                         character
                             .sheet_version_ref
@@ -12050,7 +12058,7 @@ impl AtelierPanelRuntime {
                 }
             }
         } else {
-            ui.label(egui::RichText::new("No CKC characters yet").color(palette.text_subtle));
+            ui.label(egui::RichText::new("No CastKit characters yet").color(palette.text_subtle));
         }
         state.note_ckc_sheet_interaction(ui.ctx(), sheet_interaction.0, sheet_interaction.1);
         if clear_last_export {
@@ -12098,7 +12106,7 @@ impl AtelierPanelRuntime {
                         );
                     }
                     Err(err) => {
-                        state.ckc_sheet_status = format!("CKC sheet append blocked: {err}");
+                        state.ckc_sheet_status = format!("CastKit sheet append blocked: {err}");
                         let status = state.ckc_sheet_status.clone();
                         if let Some(character) = state.ckc_characters.get_mut(selected_index) {
                             character.sheet_status = Some(status);
@@ -12146,7 +12154,7 @@ impl AtelierPanelRuntime {
             notes.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_CHARACTER_NOTES_EDITOR_AUTHOR_ID,
-            "CKC character sheet notes editor",
+            "CastKit character sheet notes editor",
             false,
         );
         let apply = ui.button("Apply notes to sheet");
@@ -12155,7 +12163,7 @@ impl AtelierPanelRuntime {
             apply.id,
             accesskit::Role::Button,
             ATELIER_CKC_CHARACTER_NOTES_APPLY_AUTHOR_ID,
-            "Apply CKC character notes to the selected sheet text",
+            "Apply CastKit character notes to the selected sheet text",
             false,
         );
         if apply.clicked() {
@@ -12199,7 +12207,7 @@ impl AtelierPanelRuntime {
             canvas_response.id,
             accesskit::Role::Group,
             ATELIER_CKC_MOODBOARD_CANVAS_AUTHOR_ID,
-            "Native CKC moodboard canvas surface",
+            "Native CastKit moodboard canvas surface",
             false,
         );
     }
@@ -12230,7 +12238,7 @@ impl AtelierPanelRuntime {
                     );
                 } else {
                     ui.label(
-                        egui::RichText::new("No CKC character selected for notes.")
+                        egui::RichText::new("No CastKit character selected for notes.")
                             .color(palette.text_subtle),
                     );
                 }
@@ -12271,7 +12279,7 @@ impl AtelierPanelRuntime {
                     }
                 } else {
                     ui.label(
-                        egui::RichText::new("No CKC character selected for this work surface.")
+                        egui::RichText::new("No CastKit character selected for this work surface.")
                             .color(palette.text_subtle),
                     );
                 }
@@ -12370,7 +12378,7 @@ impl AtelierPanelRuntime {
                 story_backend_mode_response.id,
                 accesskit::Role::Label,
                 ATELIER_CKC_STORY_BACKEND_MODE_AUTHOR_ID,
-                "CKC story persistence mode",
+                "CastKit story persistence mode",
                 story_backend_mode,
             );
 
@@ -12399,7 +12407,7 @@ impl AtelierPanelRuntime {
                     story_editor.id,
                     accesskit::Role::TextInput,
                     ATELIER_CKC_STORY_EDITOR_AUTHOR_ID,
-                    "CKC story document editor",
+                    "CastKit story document editor",
                     false,
                 );
                 let story_save = ui.button("Save story note");
@@ -12408,7 +12416,7 @@ impl AtelierPanelRuntime {
                     story_save.id,
                     accesskit::Role::Button,
                     ATELIER_CKC_STORY_SAVE_AUTHOR_ID,
-                    "Save CKC story document draft",
+                    "Save CastKit story document draft",
                     false,
                 );
                 if story_save.clicked() {
@@ -12421,8 +12429,9 @@ impl AtelierPanelRuntime {
                                 .mutation_context(client.actor_id(), &expected_thread_id)
                             {
                                 Ok(model_ops) => {
-                                    *story_status =
-                                        format!("Creating CKC story document for {display_name}");
+                                    *story_status = format!(
+                                        "Creating CastKit story document for {display_name}"
+                                    );
                                     client.create_ckc_character_document(
                                         &character_internal_id,
                                         "story",
@@ -12436,7 +12445,7 @@ impl AtelierPanelRuntime {
                                 }
                                 Err(err) => {
                                     *story_status =
-                                        format!("CKC story document create blocked: {err}");
+                                        format!("CastKit story document create blocked: {err}");
                                 }
                             }
                         } else {
@@ -12448,7 +12457,7 @@ impl AtelierPanelRuntime {
                             {
                                 Ok(model_ops) => {
                                     *story_status = format!(
-                                        "Appending CKC story document {}",
+                                        "Appending CastKit story document {}",
                                         story.document_ref
                                     );
                                     client.append_ckc_character_document_version(
@@ -12464,7 +12473,7 @@ impl AtelierPanelRuntime {
                                 }
                                 Err(err) => {
                                     *story_status =
-                                        format!("CKC story document append blocked: {err}");
+                                        format!("CastKit story document append blocked: {err}");
                                 }
                             }
                         }
@@ -12477,7 +12486,7 @@ impl AtelierPanelRuntime {
                             story.current_version_seq = 1;
                         }
                         *story_status = format!(
-                            "Saved local CKC story document draft {} separate from sheet/image/tag notes. Backend is unavailable; this is not persisted.",
+                            "Saved local CastKit story document draft {} separate from sheet/image/tag notes. Backend is unavailable; this is not persisted.",
                             story.document_ref
                         );
                     }
@@ -12498,7 +12507,7 @@ impl AtelierPanelRuntime {
                             active_story_idx = idx;
                             *active_story_document_id = Some(story.document_id.clone());
                             *story_status =
-                                format!("Selected CKC story document {}", story.document_ref);
+                                format!("Selected CastKit story document {}", story.document_ref);
                         }
                         let author_id = ckc_story_document_row_author_id(&story.document_id);
                         emit_node(
@@ -12596,7 +12605,7 @@ impl AtelierPanelRuntime {
                     story_card_list.id,
                     accesskit::Role::List,
                     ATELIER_CKC_STORY_CARD_LIST_AUTHOR_ID,
-                    "CKC reusable story cards and beats",
+                    "CastKit reusable story cards and beats",
                     false,
                 );
 
@@ -12607,7 +12616,7 @@ impl AtelierPanelRuntime {
                         title.id,
                         accesskit::Role::TextInput,
                         ATELIER_CKC_STORY_CARD_TITLE_AUTHOR_ID,
-                        "CKC story card title",
+                        "CastKit story card title",
                         false,
                     );
                     let save_card = ui.button("Add card");
@@ -12616,7 +12625,7 @@ impl AtelierPanelRuntime {
                         save_card.id,
                         accesskit::Role::Button,
                         ATELIER_CKC_STORY_CARD_SAVE_AUTHOR_ID,
-                        "Add CKC story card",
+                        "Add CastKit story card",
                         false,
                     );
                     if save_card.clicked() {
@@ -12627,7 +12636,7 @@ impl AtelierPanelRuntime {
                             if let Some(client) = self.ckc_client.as_ref() {
                                 if is_pending_ckc_document_id(&story.document_id) {
                                     *story_status =
-                                        "Save the CKC story document before adding cards."
+                                        "Save the CastKit story document before adding cards."
                                             .to_owned();
                                 } else {
                                     let expected_thread_id =
@@ -12637,7 +12646,7 @@ impl AtelierPanelRuntime {
                                     {
                                         Ok(model_ops) => {
                                             *story_status = format!(
-                                                "Adding CKC story card {title} under {}",
+                                                "Adding CastKit story card {title} under {}",
                                                 story.document_ref
                                             );
                                             client.add_ckc_story_card(
@@ -12652,7 +12661,7 @@ impl AtelierPanelRuntime {
                                         }
                                         Err(err) => {
                                             *story_status =
-                                                format!("CKC story card blocked: {err}");
+                                                format!("CastKit story card blocked: {err}");
                                         }
                                     }
                                 }
@@ -12674,7 +12683,7 @@ impl AtelierPanelRuntime {
                                     tags,
                                 });
                                 *story_status = format!(
-                                    "Added local CKC story card {title} under {}. Backend is unavailable; this is not persisted.",
+                                    "Added local CastKit story card {title} under {}. Backend is unavailable; this is not persisted.",
                                     story.document_ref
                                 );
                             }
@@ -12691,7 +12700,7 @@ impl AtelierPanelRuntime {
                     card_body.id,
                     accesskit::Role::TextInput,
                     ATELIER_CKC_STORY_CARD_BODY_AUTHOR_ID,
-                    "CKC story card body",
+                    "CastKit story card body",
                     false,
                 );
                 let beat_editor = ui.add(
@@ -12704,7 +12713,7 @@ impl AtelierPanelRuntime {
                     beat_editor.id,
                     accesskit::Role::TextInput,
                     ATELIER_CKC_STORY_BEAT_EDITOR_AUTHOR_ID,
-                    "CKC story beat editor",
+                    "CastKit story beat editor",
                     false,
                 );
                 let save_beat = ui.button("Add beat");
@@ -12713,7 +12722,7 @@ impl AtelierPanelRuntime {
                     save_beat.id,
                     accesskit::Role::Button,
                     ATELIER_CKC_STORY_BEAT_SAVE_AUTHOR_ID,
-                    "Add CKC story beat",
+                    "Add CastKit story beat",
                     false,
                 );
                 if save_beat.clicked() {
@@ -12723,7 +12732,8 @@ impl AtelierPanelRuntime {
                         if let Some(client) = self.ckc_client.as_ref() {
                             if is_pending_ckc_document_id(&story.document_id) {
                                 *story_status =
-                                    "Save the CKC story document before adding beats.".to_owned();
+                                    "Save the CastKit story document before adding beats."
+                                        .to_owned();
                             } else {
                                 let expected_thread_id =
                                     ckc_document_model_ops_thread_id(&story.document_id);
@@ -12732,7 +12742,7 @@ impl AtelierPanelRuntime {
                                 {
                                     Ok(model_ops) => {
                                         *story_status = format!(
-                                            "Adding CKC story beat under {}",
+                                            "Adding CastKit story beat under {}",
                                             story.document_ref
                                         );
                                         client.add_ckc_story_beat(
@@ -12745,7 +12755,8 @@ impl AtelierPanelRuntime {
                                         );
                                     }
                                     Err(err) => {
-                                        *story_status = format!("CKC story beat blocked: {err}");
+                                        *story_status =
+                                            format!("CastKit story beat blocked: {err}");
                                     }
                                 }
                             }
@@ -12766,7 +12777,7 @@ impl AtelierPanelRuntime {
                                 beat_text,
                             });
                             *story_status = format!(
-                                "Added local CKC story beat under {}. Backend is unavailable; this is not persisted.",
+                                "Added local CastKit story beat under {}. Backend is unavailable; this is not persisted.",
                                 story.document_ref
                             );
                         }
@@ -12805,7 +12816,7 @@ impl AtelierPanelRuntime {
                 moodboard_backend_mode_response.id,
                 accesskit::Role::Label,
                 ATELIER_CKC_MOODBOARD_BACKEND_MODE_AUTHOR_ID,
-                "CKC moodboard persistence mode",
+                "CastKit moodboard persistence mode",
                 moodboard_backend_mode,
             );
 
@@ -12823,7 +12834,7 @@ impl AtelierPanelRuntime {
                             active_moodboard_idx = idx;
                             *active_moodboard_document_id = Some(moodboard.document_id.clone());
                             *moodboard_status = format!(
-                                "Selected CKC moodboard document {}",
+                                "Selected CastKit moodboard document {}",
                                 moodboard.document_ref
                             );
                         }
@@ -12917,7 +12928,7 @@ impl AtelierPanelRuntime {
                     moodboard_editor.id,
                     accesskit::Role::TextInput,
                     ATELIER_CKC_MOODBOARD_EDITOR_AUTHOR_ID,
-                    "CKC moodboard native snapshot JSON editor",
+                    "CastKit moodboard native snapshot JSON editor",
                     false,
                 );
                 let save_moodboard = ui.button("Save moodboard");
@@ -12926,7 +12937,7 @@ impl AtelierPanelRuntime {
                     save_moodboard.id,
                     accesskit::Role::Button,
                     ATELIER_CKC_MOODBOARD_SAVE_AUTHOR_ID,
-                    "Save CKC native moodboard snapshot",
+                    "Save CastKit native moodboard snapshot",
                     false,
                 );
                 if save_moodboard.clicked() {
@@ -12935,7 +12946,7 @@ impl AtelierPanelRuntime {
                             &moodboard.document_id,
                             &moodboard.moodboard_name,
                             &format!(
-                                "Native CKC moodboard for {} linked to {}",
+                                "Native CastKit moodboard for {} linked to {}",
                                 display_name, moodboard.document_ref
                             ),
                         );
@@ -12957,7 +12968,7 @@ impl AtelierPanelRuntime {
                     if let Err(err) =
                         ckc_moodboard_snapshot_to_canvas_projection(&moodboard.body_raw_text)
                     {
-                        *moodboard_status = format!("CKC moodboard save blocked: {err}");
+                        *moodboard_status = format!("CastKit moodboard save blocked: {err}");
                     } else if let Some(client) = self.ckc_client.as_ref() {
                         if is_pending_ckc_document_id(&moodboard.document_id) {
                             let expected_thread_id =
@@ -12967,7 +12978,7 @@ impl AtelierPanelRuntime {
                             {
                                 Ok(model_ops) => {
                                     *moodboard_status = format!(
-                                        "Creating CKC moodboard document and snapshot for {display_name}"
+                                        "Creating CastKit moodboard document and snapshot for {display_name}"
                                     );
                                     client.create_ckc_moodboard_document_snapshot(
                                         &character_internal_id,
@@ -12982,7 +12993,7 @@ impl AtelierPanelRuntime {
                                 }
                                 Err(err) => {
                                     *moodboard_status =
-                                        format!("CKC moodboard create blocked: {err}");
+                                        format!("CastKit moodboard create blocked: {err}");
                                 }
                             }
                         } else {
@@ -12995,7 +13006,7 @@ impl AtelierPanelRuntime {
                             {
                                 Ok(model_ops) => {
                                     *moodboard_status = format!(
-                                        "Saving CKC moodboard document and snapshot for {}",
+                                        "Saving CastKit moodboard document and snapshot for {}",
                                         moodboard.document_ref
                                     );
                                     client.save_ckc_moodboard_document_snapshot(
@@ -13012,7 +13023,7 @@ impl AtelierPanelRuntime {
                                 }
                                 Err(err) => {
                                     *moodboard_status =
-                                        format!("CKC moodboard save blocked: {err}");
+                                        format!("CastKit moodboard save blocked: {err}");
                                 }
                             }
                         }
@@ -13040,12 +13051,13 @@ impl AtelierPanelRuntime {
                         ) {
                             Ok(()) => {
                                 *moodboard_status = format!(
-                                    "Saved local CKC moodboard {latest_ref}. Backend is unavailable; this is not persisted."
+                                    "Saved local CastKit moodboard {latest_ref}. Backend is unavailable; this is not persisted."
                                 );
                             }
                             Err(err) => {
-                                *moodboard_status =
-                                    format!("CKC local moodboard save projection failed: {err}");
+                                *moodboard_status = format!(
+                                    "CastKit local moodboard save projection failed: {err}"
+                                );
                             }
                         }
                     }
@@ -13056,7 +13068,7 @@ impl AtelierPanelRuntime {
                     open.id,
                     accesskit::Role::Button,
                     ATELIER_CKC_MOODBOARD_OPEN_AUTHOR_ID,
-                    "Open CKC native moodboard snapshot",
+                    "Open CastKit native moodboard snapshot",
                     false,
                 );
                 if open.clicked() {
@@ -13069,7 +13081,7 @@ impl AtelierPanelRuntime {
                             {
                                 Ok(model_ops) => {
                                     *moodboard_status = format!(
-                                        "Creating CKC moodboard document and snapshot for {display_name}"
+                                        "Creating CastKit moodboard document and snapshot for {display_name}"
                                     );
                                     client.create_ckc_moodboard_document_snapshot(
                                         &character_internal_id,
@@ -13084,12 +13096,12 @@ impl AtelierPanelRuntime {
                                 }
                                 Err(err) => {
                                     *moodboard_status =
-                                        format!("CKC moodboard open-create blocked: {err}");
+                                        format!("CastKit moodboard open-create blocked: {err}");
                                 }
                             }
                         } else {
                             *moodboard_status = format!(
-                                "Opening CKC moodboard snapshot for {}",
+                                "Opening CastKit moodboard snapshot for {}",
                                 moodboard.document_ref
                             );
                             client.fetch_ckc_latest_moodboard_snapshot(
@@ -13119,7 +13131,7 @@ impl AtelierPanelRuntime {
                                 &moodboard.document_id,
                                 &moodboard.moodboard_name,
                                 &format!(
-                                    "Native CKC moodboard for {} linked to {}",
+                                    "Native CastKit moodboard for {} linked to {}",
                                     display_name, moodboard.document_ref
                                 ),
                             );
@@ -13135,11 +13147,11 @@ impl AtelierPanelRuntime {
                         ) {
                             Ok(()) => {
                                 *moodboard_status =
-                                    format!("Opened local CKC moodboard {latest_ref}");
+                                    format!("Opened local CastKit moodboard {latest_ref}");
                             }
                             Err(err) => {
                                 *moodboard_status =
-                                    format!("CKC local moodboard projection failed: {err}");
+                                    format!("CastKit local moodboard projection failed: {err}");
                             }
                         }
                     }
@@ -13175,7 +13187,7 @@ impl AtelierPanelRuntime {
                 load_template.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_TEMPLATE_LOAD_AUTHOR_ID,
-                "Load bundled CKC CHARACTER_SHEET__v2.00.txt metadata",
+                "Load bundled CastKit CHARACTER_SHEET__v2.00.txt metadata",
                 state.ckc_template_pending,
             );
             if load_template.clicked() {
@@ -13200,7 +13212,7 @@ impl AtelierPanelRuntime {
                 load_safe.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_SAFE_SUBSET_LOAD_AUTHOR_ID,
-                "Load CKC LLM_SAFE_SUBSET__v2.00.json short/SFW-safe Field ID subset",
+                "Load CastKit LLM_SAFE_SUBSET__v2.00.json short/SFW-safe Field ID subset",
                 state.ckc_safe_subset_pending,
             );
             if load_safe.clicked() {
@@ -13233,7 +13245,7 @@ impl AtelierPanelRuntime {
             import_editor.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_IMPORT_EDITOR_AUTHOR_ID,
-            "CKC raw character sheet import text",
+            "CastKit raw character sheet import text",
             false,
         );
 
@@ -13253,7 +13265,7 @@ impl AtelierPanelRuntime {
                 import.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_IMPORT_AUTHOR_ID,
-                "Import CKC raw sheet text as a guarded append-only version",
+                "Import CastKit raw sheet text as a guarded append-only version",
                 state.ckc_import_pending || !import_enabled,
             );
             if import.clicked() {
@@ -13274,7 +13286,7 @@ impl AtelierPanelRuntime {
                                     .get(selected_index).map(CkcSheetRequest::capture);
                                 state.ckc_import_pending = true;
                                 state.ckc_export_status =
-                                    "Importing CKC sheet as append-only version".to_owned();
+                                    "Importing CastKit sheet as append-only version".to_owned();
                                 client.import_ckc_sheet_version(
                                     &character_internal_id,
                                     &state.ckc_import_text,
@@ -13290,7 +13302,7 @@ impl AtelierPanelRuntime {
                             }
                             Err(err) => {
                                 state.ckc_export_status =
-                                    format!("CKC sheet import blocked: {err}");
+                                    format!("CastKit sheet import blocked: {err}");
                                 state.ckc_error = Some(state.ckc_export_status.clone());
                             }
                         }
@@ -13310,7 +13322,7 @@ impl AtelierPanelRuntime {
                 export_txt.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_EXPORT_TXT_AUTHOR_ID,
-                "Export CKC sheet version as deterministic txt content",
+                "Export CastKit sheet version as deterministic txt content",
                 state.ckc_export_pending || !export_enabled,
             );
             if export_txt.clicked() {
@@ -13322,7 +13334,7 @@ impl AtelierPanelRuntime {
                 export_json.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_EXPORT_JSON_AUTHOR_ID,
-                "Export CKC sheet version as deterministic json content",
+                "Export CastKit sheet version as deterministic json content",
                 state.ckc_export_pending || !export_enabled,
             );
             if export_json.clicked() {
@@ -13335,7 +13347,7 @@ impl AtelierPanelRuntime {
                 export_safe_txt.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_EXPORT_SAFE_TXT_AUTHOR_ID,
-                "Export CKC sheet version as short/SFW-safe txt content",
+                "Export CastKit sheet version as short/SFW-safe txt content",
                 state.ckc_export_pending || !export_enabled,
             );
             if export_safe_txt.clicked() {
@@ -13348,7 +13360,7 @@ impl AtelierPanelRuntime {
                 export_safe_json.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_EXPORT_SAFE_JSON_AUTHOR_ID,
-                "Export CKC sheet version as short/SFW-safe json content",
+                "Export CastKit sheet version as short/SFW-safe json content",
                 state.ckc_export_pending || !export_enabled,
             );
             if export_safe_json.clicked() {
@@ -13393,7 +13405,7 @@ impl AtelierPanelRuntime {
                 preview_response.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_EXPORT_PREVIEW_AUTHOR_ID,
-                "CKC deterministic sheet export preview",
+                "CastKit deterministic sheet export preview",
                 &export.content,
             );
         }
@@ -13406,7 +13418,7 @@ impl AtelierPanelRuntime {
                 field.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_FIELD_SUGGESTION_FIELD_AUTHOR_ID,
-                "CKC Field ID for prior-value suggestions",
+                "CastKit Field ID for prior-value suggestions",
                 false,
             );
             let load = ui.add_enabled(
@@ -13419,7 +13431,7 @@ impl AtelierPanelRuntime {
                 load.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_FIELD_SUGGESTIONS_LOAD_AUTHOR_ID,
-                "Load CKC prior values for the exact Field ID",
+                "Load CastKit prior values for the exact Field ID",
                 state.ckc_field_suggestion_pending,
             );
             if load.clicked() {
@@ -13427,7 +13439,7 @@ impl AtelierPanelRuntime {
                 if let Some(client) = self.ckc_client.as_ref() {
                     state.ckc_field_suggestion_pending = true;
                     state.ckc_field_suggestion_status =
-                        format!("Loading prior CKC values for {field_id}");
+                        format!("Loading prior CastKit values for {field_id}");
                     client.fetch_ckc_field_suggestions(
                         &field_id,
                         8,
@@ -13482,18 +13494,18 @@ impl AtelierPanelRuntime {
         format: &'static str,
     ) {
         let Some(character) = state.ckc_characters.get(selected_index) else {
-            state.ckc_export_status = "No CKC character selected for export.".to_owned();
+            state.ckc_export_status = "No CastKit character selected for export.".to_owned();
             return;
         };
         let Some(version_id) = character.sheet_version_id.clone() else {
             state.ckc_export_status =
-                "Selected CKC character has no sheet version to export.".to_owned();
+                "Selected CastKit character has no sheet version to export.".to_owned();
             return;
         };
         state.ckc_create_request = None;
         if let Some(client) = self.ckc_client.as_ref() {
             state.ckc_export_pending = true;
-            state.ckc_export_status = format!("Exporting CKC sheet as {format}");
+            state.ckc_export_status = format!("Exporting CastKit sheet as {format}");
             client.export_ckc_sheet_version(&version_id, format, self.ckc_export_cell.clone());
         } else {
             let export = local_export_ckc_sheet(character, format);
@@ -13521,7 +13533,7 @@ impl AtelierPanelRuntime {
             query.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_SEARCH_QUERY_AUTHOR_ID,
-            "CKC fuzzy vector combined search query",
+            "CastKit fuzzy vector combined search query",
             false,
         );
         let tags = ui.text_edit_singleline(&mut state.ckc_search_tags);
@@ -13530,7 +13542,7 @@ impl AtelierPanelRuntime {
             tags.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_SEARCH_TAGS_AUTHOR_ID,
-            "CKC rich tag filter",
+            "CastKit rich tag filter",
             false,
         );
         ui.horizontal_wrapped(|ui| {
@@ -13541,7 +13553,7 @@ impl AtelierPanelRuntime {
                 character.id,
                 accesskit::Role::CheckBox,
                 ATELIER_CKC_SEARCH_FILTER_CHARACTER_AUTHOR_ID,
-                "Filter CKC search to the selected character",
+                "Filter CastKit search to the selected character",
                 state.ckc_search_filter_selected_character,
             );
             let collection = ui.checkbox(&mut state.ckc_search_filter_selected_collection, "Album");
@@ -13550,7 +13562,7 @@ impl AtelierPanelRuntime {
                 collection.id,
                 accesskit::Role::CheckBox,
                 ATELIER_CKC_SEARCH_FILTER_COLLECTION_AUTHOR_ID,
-                "Filter CKC search to the selected album",
+                "Filter CastKit search to the selected album",
                 state.ckc_search_filter_selected_collection,
             );
             let media = ui.checkbox(&mut state.ckc_search_filter_selected_media, "Media");
@@ -13559,7 +13571,7 @@ impl AtelierPanelRuntime {
                 media.id,
                 accesskit::Role::CheckBox,
                 ATELIER_CKC_SEARCH_FILTER_MEDIA_AUTHOR_ID,
-                "Filter CKC search to the selected media asset",
+                "Filter CastKit search to the selected media asset",
                 state.ckc_search_filter_selected_media,
             );
             let similarity = ui.checkbox(
@@ -13571,7 +13583,7 @@ impl AtelierPanelRuntime {
                 similarity.id,
                 accesskit::Role::CheckBox,
                 ATELIER_CKC_SEARCH_FILTER_SIMILARITY_AUTHOR_ID,
-                "Use selected media as CKC image-similarity source",
+                "Use selected media as CastKit image-similarity source",
                 state.ckc_search_use_selected_media_similarity,
             );
         });
@@ -13592,13 +13604,16 @@ impl AtelierPanelRuntime {
                 }
             }
         });
-        let run = ui.add_enabled(!state.ckc_search_pending, egui::Button::new("Search CKC"));
+        let run = ui.add_enabled(
+            !state.ckc_search_pending,
+            egui::Button::new("Search CastKit"),
+        );
         emit_node(
             ui.ctx(),
             run.id,
             accesskit::Role::Button,
             ATELIER_CKC_SEARCH_RUN_AUTHOR_ID,
-            "Run CKC search",
+            "Run CastKit search",
             state.ckc_search_pending,
         );
         if run.clicked() {
@@ -13627,7 +13642,7 @@ impl AtelierPanelRuntime {
             };
             if let Some(client) = self.ckc_client.as_ref() {
                 state.ckc_search_pending = true;
-                state.ckc_search_status = format!("Searching CKC with {} mode", mode.label());
+                state.ckc_search_status = format!("Searching CastKit with {} mode", mode.label());
                 let modes = vec![mode.backend_value().to_owned()];
                 client.search_ckc(
                     &state.ckc_search_query,
@@ -13656,7 +13671,7 @@ impl AtelierPanelRuntime {
                 });
                 state.ckc_search_results = results;
                 state.ckc_search_status = format!(
-                    "Local CKC {} search returned {} result(s)",
+                    "Local CastKit {} search returned {} result(s)",
                     mode.label(),
                     state.ckc_search_results.len()
                 );
@@ -13677,7 +13692,7 @@ impl AtelierPanelRuntime {
             .vertical(|ui| {
                 if state.ckc_search_results.is_empty() {
                     ui.label(
-                        egui::RichText::new("No CKC search results").color(palette.text_subtle),
+                        egui::RichText::new("No CastKit search results").color(palette.text_subtle),
                     );
                 }
                 for result in &state.ckc_search_results {
@@ -13738,7 +13753,7 @@ impl AtelierPanelRuntime {
             results_response.id,
             accesskit::Role::List,
             ATELIER_CKC_SEARCH_RESULTS_AUTHOR_ID,
-            "CKC search results",
+            "CastKit search results",
             false,
         );
 
@@ -13751,7 +13766,7 @@ impl AtelierPanelRuntime {
                 tag.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_TAG_NOTE_TAG_AUTHOR_ID,
-                "CKC tag note tag",
+                "CastKit tag note tag",
                 false,
             );
             let scope = ui.text_edit_singleline(&mut state.ckc_tag_note_scope_ref);
@@ -13760,7 +13775,7 @@ impl AtelierPanelRuntime {
                 scope.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_TAG_NOTE_SCOPE_AUTHOR_ID,
-                "CKC tag note scope ref",
+                "CastKit tag note scope ref",
                 false,
             );
         });
@@ -13774,7 +13789,7 @@ impl AtelierPanelRuntime {
             note.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_TAG_NOTE_EDITOR_AUTHOR_ID,
-            "CKC rich tag note editor",
+            "CastKit rich tag note editor",
             false,
         );
         let save = ui.add_enabled(
@@ -13786,7 +13801,7 @@ impl AtelierPanelRuntime {
             save.id,
             accesskit::Role::Button,
             ATELIER_CKC_TAG_NOTE_SAVE_AUTHOR_ID,
-            "Save CKC rich tag note",
+            "Save CastKit rich tag note",
             state.ckc_tag_note_pending,
         );
         if save.clicked() {
@@ -13822,7 +13837,7 @@ impl AtelierPanelRuntime {
                             );
                         }
                         Err(err) => {
-                            state.ckc_search_status = format!("CKC tag note blocked: {err}");
+                            state.ckc_search_status = format!("CastKit tag note blocked: {err}");
                         }
                     }
                 } else {
@@ -13834,7 +13849,7 @@ impl AtelierPanelRuntime {
                     };
                     attach_tag_note_to_visible_results(&mut state.ckc_search_results, note);
                     state.ckc_search_status = format!(
-                        "Saved local CKC tag note for {}. Backend is unavailable; this is not persisted.",
+                        "Saved local CastKit tag note for {}. Backend is unavailable; this is not persisted.",
                         request.tag_text
                     );
                 }
@@ -14128,7 +14143,7 @@ impl AtelierPanelRuntime {
             list_response.id,
             accesskit::Role::List,
             ATELIER_CKC_SHEET_ARTIFACT_LIST_AUTHOR_ID,
-            "CKC reusable sheet artifact links",
+            "CastKit reusable sheet artifact links",
             pending,
         );
 
@@ -14170,7 +14185,7 @@ impl AtelierPanelRuntime {
                 artifact.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_SHEET_ARTIFACT_REF_AUTHOR_ID,
-                "Reusable artifact_ref to attach to the current CKC sheet version",
+                "Reusable artifact_ref to attach to the current CastKit sheet version",
                 false,
             );
         });
@@ -14220,7 +14235,7 @@ impl AtelierPanelRuntime {
                 attach.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_SHEET_ARTIFACT_ATTACH_AUTHOR_ID,
-                "Attach reusable artifact ref to current CKC sheet version",
+                "Attach reusable artifact ref to current CastKit sheet version",
                 pending,
             );
             if attach.clicked() {
@@ -14273,7 +14288,7 @@ impl AtelierPanelRuntime {
                 attach_pose.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_SHEET_ARTIFACT_ATTACH_POSE_AUTHOR_ID,
-                "Attach latest Posekit OpenPose PNG export to current CKC sheet version",
+                "Attach latest Posekit OpenPose PNG export to current CastKit sheet version",
                 pending || latest_pose_export.is_none(),
             );
             if attach_pose.clicked() {
@@ -14459,7 +14474,7 @@ impl AtelierPanelRuntime {
                 mode.id,
                 accesskit::Role::Label,
                 ATELIER_CKC_MEDIA_BACKEND_MODE_AUTHOR_ID,
-                "CKC media persistence mode",
+                "CastKit media persistence mode",
                 backend_mode,
             );
             ui.label(egui::RichText::new("actor").color(palette.text_subtle));
@@ -14469,7 +14484,7 @@ impl AtelierPanelRuntime {
                 actor.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_MEDIA_ACTOR_AUTHOR_ID,
-                "Parallel agent actor_id for CKC album and media writes",
+                "Parallel agent actor_id for CastKit album and media writes",
                 false,
             );
         });
@@ -14481,7 +14496,7 @@ impl AtelierPanelRuntime {
                 name.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_ALBUM_CREATE_NAME_AUTHOR_ID,
-                "CKC album name",
+                "CastKit album name",
                 false,
             );
             ui.label(egui::RichText::new("album tags").color(palette.text_subtle));
@@ -14491,7 +14506,7 @@ impl AtelierPanelRuntime {
                 tags.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_ALBUM_CREATE_TAGS_AUTHOR_ID,
-                "CKC album tags",
+                "CastKit album tags",
                 false,
             );
             let create = ui.add_enabled(!album_create_pending, egui::Button::new("Create album"));
@@ -14500,7 +14515,7 @@ impl AtelierPanelRuntime {
                 create.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_ALBUM_CREATE_AUTHOR_ID,
-                "Create CKC media album for selected character",
+                "Create CastKit media album for selected character",
                 album_create_pending,
             );
             if create.clicked() {
@@ -14537,7 +14552,7 @@ impl AtelierPanelRuntime {
                             character.media_album_count.max(character.media_albums.len());
                         pending_album_selection = Some(collection_id);
                         pending_album_status = Some(format!(
-                            "Created local CKC album for actor {}. Backend is unavailable; this is not persisted.",
+                            "Created local CastKit album for actor {}. Backend is unavailable; this is not persisted.",
                             actor_id
                         ));
                     }
@@ -14555,7 +14570,7 @@ impl AtelierPanelRuntime {
             notes.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_ALBUM_CREATE_NOTES_AUTHOR_ID,
-            "CKC album notes",
+            "CastKit album notes",
             false,
         );
 
@@ -14589,7 +14604,7 @@ impl AtelierPanelRuntime {
             album_list_page_response.id,
             accesskit::Role::Label,
             ATELIER_CKC_ALBUM_LIST_PAGE_STATE_AUTHOR_ID,
-            "CKC album-list loaded/total/next-offset page state",
+            "CastKit album-list loaded/total/next-offset page state",
             &album_list_page_state,
         );
         if let Some(next_offset) = character.media_albums_next_offset {
@@ -14602,7 +14617,7 @@ impl AtelierPanelRuntime {
                 load_more_albums.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_ALBUM_LIST_LOAD_MORE_AUTHOR_ID,
-                "Load the next CKC character media-album page",
+                "Load the next CastKit character media-album page",
                 album_list_page_pending,
             );
             if load_more_albums.clicked() {
@@ -14640,7 +14655,7 @@ impl AtelierPanelRuntime {
             target.id,
             accesskit::Role::Label,
             ATELIER_CKC_ALBUM_LINK_TARGET_AUTHOR_ID,
-            "CKC album link target",
+            "CastKit album link target",
             &selected_album_target_label,
         );
 
@@ -14715,7 +14730,7 @@ impl AtelierPanelRuntime {
         // the viewer painted a real image (media_image=loaded dimensions=WxH), the empty state, or a
         // decode error — the viewer node alone previously carried no load state.
         let viewer_node_label = format!(
-            "CKC selected image preview and source refs media_image={media_state_token} {media_detail}"
+            "CastKit selected image preview and source refs media_image={media_state_token} {media_detail}"
         );
         emit_value_node(
             ui.ctx(),
@@ -14735,7 +14750,7 @@ impl AtelierPanelRuntime {
             media_status_response.id,
             accesskit::Role::Label,
             ATELIER_CKC_MEDIA_IMAGE_STATUS_AUTHOR_ID,
-            "CKC linked image byte-fetch status",
+            "CastKit linked image byte-fetch status",
             media_image_status,
         );
         let (
@@ -14975,7 +14990,7 @@ impl AtelierPanelRuntime {
                         page_state_response.id,
                         accesskit::Role::Label,
                         &page_state_author_id,
-                        "CKC album loaded/total/next-offset page state",
+                        "CastKit album loaded/total/next-offset page state",
                         &page_state,
                     );
                     if let Some(next_offset) = album.members_next_offset {
@@ -14998,7 +15013,7 @@ impl AtelierPanelRuntime {
                                 load_more.id,
                                 accesskit::Role::Button,
                                 &load_more_author_id,
-                                "Load the next CKC album media page",
+                                "Load the next CastKit album media page",
                                 album_page_pending,
                             );
                             if load_more.clicked() {
@@ -15195,7 +15210,7 @@ impl AtelierPanelRuntime {
             list_response.id,
             accesskit::Role::List,
             ATELIER_CKC_LINKED_MEDIA_LIST_AUTHOR_ID,
-            "CKC linked images folders and albums",
+            "CastKit linked images folders and albums",
             false,
         );
 
@@ -15207,7 +15222,7 @@ impl AtelierPanelRuntime {
                 asset_ids.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_ALBUM_LINK_ASSET_IDS_AUTHOR_ID,
-                "Existing media asset IDs to link into the selected CKC album",
+                "Existing media asset IDs to link into the selected CastKit album",
                 false,
             );
             ui.label(egui::RichText::new("source path").color(palette.text_subtle));
@@ -15217,7 +15232,7 @@ impl AtelierPanelRuntime {
                 source_path.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_ALBUM_LINK_SOURCE_PATH_AUTHOR_ID,
-                "Optional link-scoped CKC source path ref",
+                "Optional link-scoped CastKit source path ref",
                 false,
             );
             ui.label(egui::RichText::new("source URL").color(palette.text_subtle));
@@ -15227,7 +15242,7 @@ impl AtelierPanelRuntime {
                 source_url.id,
                 accesskit::Role::TextInput,
                 ATELIER_CKC_ALBUM_LINK_SOURCE_URL_AUTHOR_ID,
-                "Optional link-scoped CKC source URL ref",
+                "Optional link-scoped CastKit source URL ref",
                 false,
             );
             let link_enabled = !album_link_pending && selected_album_target.is_some();
@@ -15237,7 +15252,7 @@ impl AtelierPanelRuntime {
                 link.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_ALBUM_LINK_AUTHOR_ID,
-                "Link existing media asset IDs into selected CKC album",
+                "Link existing media asset IDs into selected CastKit album",
                 !link_enabled,
             );
             if link.clicked() {
@@ -15284,25 +15299,25 @@ impl AtelierPanelRuntime {
                                 album.updated_by = actor_id_or_default(media_actor_id);
                                 pending_album_selection = Some(album.collection_id.clone());
                                 pending_album_status = Some(format!(
-                                    "Linked local media into CKC album {} for actor {}. Backend is unavailable; this is not persisted.",
+                                    "Linked local media into CastKit album {} for actor {}. Backend is unavailable; this is not persisted.",
                                     album.collection_id,
                                     actor_id_or_default(media_actor_id)
                                 ));
                             }
                         } else if asset_ids.is_empty() {
                             pending_album_status = Some(
-                                "No CKC media IDs entered; paste existing atelier://media/{asset_id} refs before linking."
+                                "No CastKit media IDs entered; paste existing atelier://media/{asset_id} refs before linking."
                                     .to_owned(),
                             );
                         } else {
                             pending_album_status = Some(
-                                "No CKC album selected or available for media linking.".to_owned(),
+                                "No CastKit album selected or available for media linking.".to_owned(),
                             );
                         }
                     }
                     Err(message) => {
                         pending_album_status = Some(format!(
-                            "CKC album link source refs rejected: {message}"
+                            "CastKit album link source refs rejected: {message}"
                         ));
                     }
                 }
@@ -15390,7 +15405,7 @@ impl AtelierPanelRuntime {
                 save.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_ALBUM_LINK_EDIT_SAVE_AUTHOR_ID,
-                "Update selected CKC album link provenance without changing asset provenance",
+                "Update selected CastKit album link provenance without changing asset provenance",
                 !save_enabled,
             );
             if save.clicked() {
@@ -15412,7 +15427,7 @@ impl AtelierPanelRuntime {
                             && !*album_link_edit_clear_source_url
                         {
                             pending_album_status = Some(
-                                "No selected CKC album link provenance change requested."
+                                "No selected CastKit album link provenance change requested."
                                     .to_owned(),
                             );
                         } else if self.ckc_client.is_some() {
@@ -15456,7 +15471,7 @@ impl AtelierPanelRuntime {
                             member.member_updated_by = actor_id.clone();
                             character.media_albums[album_idx].updated_by = actor_id.clone();
                             pending_album_status = Some(format!(
-                                "Updated local CKC album link provenance for media {} in album {} for actor {}. Backend is unavailable; asset-level provenance is unchanged and this is not persisted.",
+                                "Updated local CastKit album link provenance for media {} in album {} for actor {}. Backend is unavailable; asset-level provenance is unchanged and this is not persisted.",
                                 selected_asset_id,
                                 selected_album_id,
                                 actor_id
@@ -15465,7 +15480,7 @@ impl AtelierPanelRuntime {
                     }
                     (Err(message), _) | (_, Err(message)) => {
                         pending_album_status = Some(format!(
-                            "CKC album link source refs rejected: {message}"
+                            "CastKit album link source refs rejected: {message}"
                         ));
                     }
                 }
@@ -15483,9 +15498,9 @@ impl AtelierPanelRuntime {
                 && character.media_albums[album_idx].members.len()
                     == character.media_albums[album_idx].member_count;
             let move_disabled_description = if reorder_has_full_member_set {
-                "Move selected CKC album media by sending a full dense album order"
+                "Move selected CastKit album media by sending a full dense album order"
             } else {
-                "Load all CKC album media before reordering; full dense album order requires the complete member set"
+                "Load all CastKit album media before reordering; full dense album order requires the complete member set"
             };
             let move_up =
                 ui.add_enabled(!album_link_pending && move_up_items.is_some(), egui::Button::new("Move up"));
@@ -15517,7 +15532,7 @@ impl AtelierPanelRuntime {
                             &selected_asset_id,
                         ));
                         pending_album_status = Some(format!(
-                            "Reordered local CKC album {selected_album_id}; backend is unavailable and this is not persisted."
+                            "Reordered local CastKit album {selected_album_id}; backend is unavailable and this is not persisted."
                         ));
                         selected_member_invalidated = true;
                     }
@@ -15555,7 +15570,7 @@ impl AtelierPanelRuntime {
                             &selected_asset_id,
                         ));
                         pending_album_status = Some(format!(
-                            "Reordered local CKC album {selected_album_id}; backend is unavailable and this is not persisted."
+                            "Reordered local CastKit album {selected_album_id}; backend is unavailable and this is not persisted."
                         ));
                         selected_member_invalidated = true;
                     }
@@ -15568,7 +15583,7 @@ impl AtelierPanelRuntime {
                 unlink.id,
                 accesskit::Role::Button,
                 ATELIER_CKC_ALBUM_UNLINK_AUTHOR_ID,
-                "Unlink selected media from this CKC album only; media asset, bytes, notes, and tags are preserved",
+                "Unlink selected media from this CastKit album only; media asset, bytes, notes, and tags are preserved",
                 album_link_pending,
             );
             if unlink.clicked() {
@@ -15621,7 +15636,7 @@ impl AtelierPanelRuntime {
             notes.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_MEDIA_NOTES_EDITOR_AUTHOR_ID,
-            "CKC image notes editor",
+            "CastKit image notes editor",
             false,
         );
         ui.label(egui::RichText::new("image tags").color(palette.text_subtle));
@@ -15631,7 +15646,7 @@ impl AtelierPanelRuntime {
             tags.id,
             accesskit::Role::TextInput,
             ATELIER_CKC_MEDIA_TAGS_EDITOR_AUTHOR_ID,
-            "CKC image tags editor",
+            "CastKit image tags editor",
             false,
         );
         let save = ui.add_enabled(!media_save_pending, egui::Button::new("Save media notes"));
@@ -15640,7 +15655,7 @@ impl AtelierPanelRuntime {
             save.id,
             accesskit::Role::Button,
             ATELIER_CKC_MEDIA_SAVE_AUTHOR_ID,
-            "Save CKC image notes and tags",
+            "Save CastKit image notes and tags",
             media_save_pending,
         );
         if save.clicked() {
@@ -15669,7 +15684,7 @@ impl AtelierPanelRuntime {
                 member.notes_updated_by = actor_id.clone();
                 member.notes_updated_at_utc = None;
                 pending_album_status = Some(format!(
-                    "Edited local CKC media notes/tags for actor {}. Backend is unavailable; this is not persisted.",
+                    "Edited local CastKit media notes/tags for actor {}. Backend is unavailable; this is not persisted.",
                     actor_id
                 ));
                 (
@@ -17139,7 +17154,7 @@ impl AtelierPanelRuntime {
                 character.id,
                 accesskit::Role::TextInput,
                 ATELIER_INGEST_CHARACTER_REF_AUTHOR_ID,
-                "CKC character ref for passed image links",
+                "CastKit character ref for passed image links",
                 &state.ingest_character_ref,
             );
         });
@@ -17202,13 +17217,13 @@ impl AtelierPanelRuntime {
                     };
                 }
             }
-            let link = ui.checkbox(&mut state.ingest_link_passed, "CKC link intent");
+            let link = ui.checkbox(&mut state.ingest_link_passed, "CastKit link intent");
             emit_node(
                 ui.ctx(),
                 link.id,
                 accesskit::Role::CheckBox,
                 ATELIER_INGEST_LINK_PASSED_AUTHOR_ID,
-                "Persist CKC link intent metadata for passed images",
+                "Persist CastKit link intent metadata for passed images",
                 state.ingest_link_passed,
             );
         });
@@ -17824,7 +17839,7 @@ impl AtelierPanelRuntime {
                 ui.strong("Apply state");
                 ui.strong("Set");
                 ui.strong("Tags");
-                ui.strong("CKC link");
+                ui.strong("CastKit link");
                 ui.end_row();
                 let Some((batch_id, items)) = expanded_items.as_ref() else {
                     ui.label("No loaded intake batch.");
@@ -18838,7 +18853,7 @@ fn draw_pose_source_view(
         } => {
             let image_rect = fit_rect_preserving_aspect(rect.shrink(8.0), *w as f32, *h as f32);
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(texture.id(), image_rect, uv, egui::Color32::WHITE);
+            painter.image(texture.id(), image_rect, uv, palette.image_untinted);
             ("loaded", format!("dimensions={w}x{h}"))
         }
         PoseSourceRender::DecodeError(err) => {
@@ -18917,7 +18932,7 @@ fn draw_ckc_media_image(
         } => {
             let image_rect = fit_rect_preserving_aspect(rect.shrink(8.0), *w as f32, *h as f32);
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(texture.id(), image_rect, uv, egui::Color32::WHITE);
+            painter.image(texture.id(), image_rect, uv, palette.image_untinted);
             ("loaded", format!("dimensions={w}x{h}"))
         }
         PoseSourceRender::DecodeError(err) => {
@@ -18981,7 +18996,7 @@ fn draw_pose_openpose_view(
     let width = ui.available_width().max(180.0);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, egui::Color32::BLACK);
+    painter.rect_filled(rect, 4.0, palette.pose_canvas);
 
     let artifact_ref = artifact_ref.unwrap_or("<none>");
     match artifact_render {
@@ -18993,7 +19008,7 @@ fn draw_pose_openpose_view(
         } => {
             let image_rect = fit_rect_preserving_aspect(rect.shrink(6.0), *w as f32, *h as f32);
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(texture.id(), image_rect, uv, egui::Color32::WHITE);
+            painter.image(texture.id(), image_rect, uv, palette.image_untinted);
             let node_label = format!(
                 "OpenPose preview openpose_png=loaded dimensions={}x{} bytes={} artifact_ref={} artifact_status={} keypoint_source=artifact_png_bytes source_ref={} rig_id={} yaw_deg={:.0} pitch_deg={:.0} zoom={:.2} markers={}",
                 w,
@@ -19063,33 +19078,32 @@ fn draw_pose_openpose_view(
     let origin = content.center() - egui::vec2(canvas_w * scale * 0.5, canvas_h * scale * 0.5);
     let map = |p: &(f32, f32, f32)| origin + egui::vec2(p.0 * scale, p.1 * scale);
 
-    let cyan = egui::Color32::from_rgb(70, 220, 255);
-    let amber = egui::Color32::from_rgb(255, 190, 80);
-    let green = egui::Color32::from_rgb(120, 255, 150);
-
     // Body bones (COCO-18 connectivity — identical pairs to the backend PNG renderer).
     if body_pts.len() >= POSEKIT_BODY_KEYPOINT_COUNT {
         for (a, b) in POSEKIT_VIEWPORT_BODY_BONES {
             let (from, to) = (body_pts[a], body_pts[b]);
             if posekit_point_visible(from) && posekit_point_visible(to) {
-                painter.line_segment([map(&from), map(&to)], egui::Stroke::new(2.0, cyan));
+                painter.line_segment(
+                    [map(&from), map(&to)],
+                    egui::Stroke::new(2.0, palette.pose_bone),
+                );
             }
         }
         for point in &body_pts {
             if posekit_point_visible(*point) {
-                painter.circle_filled(map(point), 3.5, amber);
+                painter.circle_filled(map(point), 3.5, palette.pose_joint);
             }
         }
     }
     // Face joints.
     for point in &face_pts {
         if posekit_point_visible(*point) {
-            painter.circle_filled(map(point), 2.4, amber);
+            painter.circle_filled(map(point), 2.4, palette.pose_joint);
         }
     }
     // Hands (finger bones + joints), mirroring the backend hand connectivity.
     for hand in [&left_hand, &right_hand] {
-        draw_pose_viewport_hand(&painter, hand, &map, green);
+        draw_pose_viewport_hand(&painter, hand, &map, palette.pose_hand);
     }
 
     let body_visible = body_pts
@@ -20436,7 +20450,11 @@ mod sheet_draft_tests {
                 assert_eq!(state.ckc_error.as_deref(), Some("B independent error"));
                 assert_eq!(state.ckc_refresh_seq, seq);
                 assert!(state.ckc_head_request.is_none());
-                assert!(state.ckc_create_status.contains(if failed { "Create failed" } else { "Created CKC character" }));
+                assert!(state.ckc_create_status.contains(if failed {
+                    "Create failed"
+                } else {
+                    "Created CastKit character"
+                }));
                 if !failed {
                     assert!(state.ckc_characters.iter().any(|row| row.character_internal_id == created.internal_id));
                 }

@@ -38,12 +38,13 @@ pub fn entry_author_id(source_document_id: &str) -> String {
     format!("backlink-{source_document_id}")
 }
 
-/// The label one backlink entry shows. The REAL backend `RichDocBacklink` carries NO `source_title`
-/// (the MT contract assumed one); the panel labels by the source document id + link kind (the real
-/// fields), which is the stable, accurate display until a title-join endpoint exists (a typed gap,
-/// not a fabricated title).
+/// The label one backlink entry shows: the title of the linking note, never its id.
 pub fn entry_label(backlink: &RichDocBacklink) -> String {
-    format!("{} ({})", backlink.source_document_id, backlink.link_kind)
+    backlink
+        .source_title
+        .clone()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| crate::tab_bar::UNTITLED_NOTE.to_owned())
 }
 
 /// Render the backlinks panel into `ui`, returning an optional [`EditorEvent::BacklinkActivated`] the
@@ -185,6 +186,7 @@ mod tests {
             workspace_id: "ws".into(),
             relationship_id: "REL".into(),
             source_document_id: src.into(),
+            source_title: None,
             link_kind: kind.into(),
             target: "DOC-1".into(),
             block_id: "BLK".into(),
@@ -199,12 +201,10 @@ mod tests {
     }
 
     #[test]
-    fn entry_label_uses_real_fields_not_a_fabricated_title() {
-        let bl = backlink("DOC-2", "note");
-        assert_eq!(
-            entry_label(&bl),
-            "DOC-2 (note)",
-            "the label uses the REAL source_document_id + link_kind (no fabricated source_title)"
-        );
+    fn entry_label_is_the_title_and_never_the_id() {
+        let mut bl = backlink("DOC-2", "note");
+        assert_eq!(entry_label(&bl), "Untitled note");
+        bl.source_title = Some("Shopping".into());
+        assert_eq!(entry_label(&bl), "Shopping");
     }
 }

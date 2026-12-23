@@ -17,7 +17,7 @@ fn frame(ctx: &egui::Context, state: &mut RichEditorState, time: f64) -> egui::F
     ctx.run(egui::RawInput { screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(360.0,180.0))),
         time:Some(time), ..Default::default() }, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            RichEditorWidget::render_blocks(ui,state,&HsTheme::Dark.palette(),false,true);
+            RichEditorWidget::render_blocks(ui,state,&HsTheme::Dark.palette(),false,true,Default::default());
         });
     })
 }

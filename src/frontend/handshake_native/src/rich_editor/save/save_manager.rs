@@ -838,6 +838,7 @@ impl SaveManager {
         let SaveState::Conflict { server, .. } = &self.state else { return None; };
         let content = server.content_json.clone()?;
         let document = crate::rich_editor::document_model::doc_json::from_json_value(&content).ok()?;
+        let document = crate::rich_editor::document_owner::editable_document(document);
         gate.accept_server_document(self.choice_context?, document, server.doc_version).ok()?;
         self.doc_version = server.doc_version;
         self.updated_at = server.updated_at.clone();

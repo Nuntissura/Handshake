@@ -68,6 +68,7 @@ impl std::fmt::Debug for CodeSymbolSearchState {
 
 impl CodeSymbolSearchState {
     /// Open a fresh dialog scoped to `workspace_id`, spawning lookups onto `runtime` (when present).
+    /// A lookup needs the signed-in account; see [`Self::with_client`].
     pub fn open(workspace_id: impl Into<String>, runtime: Option<tokio::runtime::Handle>) -> Self {
         Self {
             query: String::new(),
@@ -79,6 +80,12 @@ impl CodeSymbolSearchState {
             runtime,
             client: CodeNavClient::production(),
         }
+    }
+
+    /// Look symbols up with this client, which carries the backend address and the signed-in account.
+    pub fn with_client(mut self, client: CodeNavClient) -> Self {
+        self.client = client;
+        self
     }
 
     /// Drain the off-thread lookup delivery cell into `results` / `error`, clearing the loading flag.

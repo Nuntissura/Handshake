@@ -930,6 +930,437 @@ fn palette_edit_copy_then_paste_inserts_into_focused_editor_buffer() {
     );
 }
 
+/// Ctrl+C / X / V as an operator presses them: egui-winit sends `Copy`, `Cut` and `Paste(text)` and NO Key
+/// event (the tests above send Key events, which only model-driven input produces). Both editors must act
+/// on them, and EDIT > Paste must insert what the system clipboard holds, not an older internal clip.
+#[test]
+fn pressed_clipboard_keys_and_menu_paste_use_the_system_clipboard_in_both_editors() {
+    use handshake_native::code_editor::cursor::Cursor;
+    use handshake_native::interop::ClipboardPayload;
+    use handshake_native::quick_switcher::ShellNavigator;
+
+    let ctrl_z = || egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers { ctrl: true, command: true, ..Default::default() },
+    };
+    let (mut app, _rt) = editor_shell();
+    let _ = app.open_code_symbol("mt172-system-clipboard");
+    let code_panel = app.mounted_code_panel();
+    code_panel.set_text("ab");
+    let rich_state = app.mounted_rich_state();
+    let blocks = || {
+        let state = rich_state.lock().unwrap();
+        (0..).map_while(|index| state.block_plain_text(index)).collect::<Vec<_>>()
+    };
+    let before = blocks();
+    let mut harness = shell_harness(app);
+    harness.run_steps(3);
+    let bus = InteractionBus::get_or_init(&harness.ctx);
+    let clip = || bus.lock().unwrap().clipboard_read_text();
+    {
+        let mut held = bus.lock().unwrap();
+        held.cache_clipboard(ClipboardPayload::PlainText("older clip".to_owned()));
+        // A paste pressed while another thread holds the bus still gets its text.
+        assert_eq!(InteractionBus::text_to_paste(&bus, Some("kept")).as_deref(), Some("kept"));
+    }
+
+    // Note: a text of two lines copied in another program, then one undo.
+    assert!(dispatch_palette_live(&mut harness, CMD_VIEW_RICH_NOTE));
+    harness.run_steps(3);
+    click_author_id(&mut harness, "editor.rich.text");
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("!".to_owned()));
+    harness.event(egui::Event::Paste("one\ntwo".to_owned()));
+    harness.step();
+    // The running app draws the page once more after every frame; the undo step must survive that.
+    let _ = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    harness.run_steps(2);
+    let typed = format!("{}!", before[1]);
+    assert_eq!(blocks(), [before[0].clone(), format!("{typed}one"), "two".to_owned()]);
+    harness.event(ctrl_z());
+    harness.run_steps(2);
+    assert_eq!(blocks(), [before[0].clone(), typed.clone()], "the paste is one undo step of its own");
+
+    // Undo leaves the caret where the paste was. Go to the heading: select it, copy it and cut it.
+    harness.event(egui::Event::Key {
+        key: egui::Key::Home,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers { ctrl: true, command: true, ..Default::default() },
+    });
+    harness.event(egui::Event::Key {
+        key: egui::Key::End,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    });
+    harness.step();
+    harness.event(egui::Event::Copy);
+    harness.step();
+    assert!(
+        harness.output().platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if *text == before[0])
+        }),
+        "Ctrl+C hands the text to the system clipboard"
+    );
+    harness.event(egui::Event::Cut);
+    harness.step();
+    let _ = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    harness.run_steps(2);
+    assert_eq!(blocks(), [String::new(), typed.clone()]);
+    assert_eq!(clip().as_deref(), Some(before[0].as_str()));
+    harness.event(ctrl_z());
+    harness.run_steps(2);
+    assert_eq!(blocks(), [before[0].clone(), typed.clone()], "the cut is one undo step");
+
+    // EDIT > Paste: the window answers the request with a Paste event in the next frame. The caret stands
+    // behind the heading that the undo brought back.
+    harness.get_by_label("EDIT").click();
+    harness.run();
+    click_author_id(&mut harness, "menu.edit.paste");
+    harness.event(egui::Event::Paste("from elsewhere ".to_owned()));
+    harness.run_steps(2);
+    let pasted = [format!("{}from elsewhere ", before[0]), typed];
+    assert_eq!(blocks(), pasted);
+
+    // Reading mode: the keys change nothing, although the note still holds its caret.
+    harness.get_by_label("Reading").click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Cut);
+    harness.event(egui::Event::Paste("hidden".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(blocks(), pasted);
+
+    // Code page.
+    click_author_id(&mut harness, "editor.code.text");
+    harness.run_steps(2);
+    code_panel.set_cursors(vec![Cursor::selection(1, 2)]);
+    harness.event(egui::Event::Paste("X\nY".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(code_panel.buffer().to_string(), "aX\nY");
+    code_panel.set_cursors(vec![Cursor::selection(0, 2)]);
+    harness.event(egui::Event::Cut);
+    harness.run_steps(2);
+    assert_eq!(code_panel.buffer().to_string(), "\nY");
+    assert_eq!(clip().as_deref(), Some("aX"));
+}
+
+/// Arrow keys move the caret and never the keyboard focus: over lines, blocks, table cells and links,
+/// with Shift extending the selection. After every movement the next typed text lands at the caret. Tab
+/// still leaves the editor.
+#[test]
+fn pressed_arrow_keys_move_the_note_caret_and_keep_the_focus() {
+    use handshake_native::rich_editor::document_model::node::{BlockNode, Child, HsLinkNode, NodeKind};
+    use handshake_native::rich_editor::document_model::position::DocPosition;
+    use handshake_native::rich_editor::document_model::selection::Selection;
+
+    let nested = |kind, blocks: Vec<BlockNode>| {
+        BlockNode::with_children(kind, blocks.into_iter().map(Child::Block).collect())
+    };
+    let cell = |text: &str| nested(NodeKind::TableCell, vec![BlockNode::paragraph(text)]);
+    let row = |left: &str, right: &str| nested(NodeKind::TableRow, vec![cell(left), cell(right)]);
+    let mut linked = BlockNode::paragraph("last ");
+    linked.children.push(Child::HsLink(HsLinkNode::new("note", "other-note", "Other")));
+    let document = BlockNode::doc(vec![
+        BlockNode::paragraph("first #home"),
+        nested(NodeKind::Table, vec![row("a1", "b1"), row("a2", "b2")]),
+        linked,
+    ]);
+
+    let (app, _rt) = editor_shell();
+    let rich_state = app.mounted_rich_state();
+    let mut harness = shell_harness(app);
+    harness.run_steps(3);
+    assert!(dispatch_palette_live(&mut harness, CMD_VIEW_RICH_NOTE));
+    harness.run_steps(2);
+    // A note that starts with a list: the caret still has a place to type in.
+    let item = |text: &str| nested(NodeKind::ListItem, vec![BlockNode::paragraph(text)]);
+    rich_state.lock().unwrap().open_document_owner(BlockNode::doc(vec![
+        nested(NodeKind::BulletList, vec![item("item"), item("second")]),
+    ]));
+    harness.run_steps(2);
+    click_author_id(&mut harness, "editor.rich.text");
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("T".to_owned()));
+    harness.run_steps(2);
+    {
+        let state = rich_state.lock().unwrap();
+        let document = state.document_snapshot().unwrap();
+        let paragraph = document.children[0].as_block().unwrap().children[0].as_block().unwrap().children[0]
+            .as_block().unwrap();
+        assert_eq!(paragraph.children[0].as_text().unwrap().text.to_string(), "Titem");
+    }
+    harness.event(egui::Event::Key {
+        key: egui::Key::Num8, physical_key: None, pressed: true, repeat: false,
+        modifiers: egui::Modifiers { ctrl: true, command: true, shift: true, ..Default::default() },
+    });
+    harness.run_steps(2);
+    {
+        let state = rich_state.lock().unwrap();
+        assert_eq!([0, 1].map(|index| state.block_plain_text(index).unwrap()), ["Titem", "second"],
+            "switching the list off keeps every item");
+        let document = state.document_snapshot().unwrap();
+        assert_eq!(document.children[0].as_block().unwrap().kind, NodeKind::Paragraph, "the list is off");
+    }
+
+    rich_state.lock().unwrap().open_document_owner(document);
+    harness.run_steps(2);
+    let press = |harness: &mut Harness<'_, HandshakeApp>, key, modifiers| {
+        harness.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        harness.run_steps(2);
+    };
+    let write = |harness: &mut Harness<'_, HandshakeApp>, text: &str| {
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run_steps(2);
+    };
+    let caret_block = || match &rich_state.lock().unwrap().selection {
+        Selection::Text { head, .. } => head.path[..head.path.len() - 1].to_vec(),
+        other => panic!("no caret: {other:?}"),
+    };
+    let text = |index| rich_state.lock().unwrap().block_plain_text(index).unwrap();
+    let none = egui::Modifiers::NONE;
+
+    write(&mut harness, "X");
+    assert_eq!(text(0), "Xfirst #home", "precondition: the click gave the note the focus");
+    press(&mut harness, egui::Key::End, none);
+    assert!(rich_state.lock().unwrap().tag_autocomplete.is_none(), "a moved caret opens no menu");
+    press(&mut harness, egui::Key::Home, none);
+    press(&mut harness, egui::Key::ArrowDown, none);
+    assert_eq!(caret_block(), [1, 0, 0, 0], "down into the table");
+    press(&mut harness, egui::Key::ArrowDown, none);
+    assert_eq!(caret_block(), [1, 1, 0, 0], "down goes to the cell below, not to the cell beside");
+    press(&mut harness, egui::Key::ArrowDown, none);
+    assert_eq!(caret_block(), [2], "down leaves the table");
+    write(&mut harness, "Y");
+    assert!(text(2).contains('Y'), "typing goes on where the caret arrived: {}", text(2));
+    press(&mut harness, egui::Key::ArrowUp, egui::Modifiers::SHIFT);
+    let selected = rich_state.lock().unwrap().selected_text().expect("Shift+Up selects").3;
+    assert!(selected.contains('Y') && selected.contains('\n'), "{selected}");
+    press(&mut harness, egui::Key::ArrowRight, none);
+    assert_eq!(caret_block(), [2], "an arrow without Shift goes to the end of the selection");
+
+    // Over the link and back, then from block to block.
+    let end = Selection::caret(DocPosition::new(vec![2, 0], 6));
+    rich_state.lock().unwrap().selection = end;
+    press(&mut harness, egui::Key::ArrowRight, none);
+    write(&mut harness, "Z");
+    {
+        let state = rich_state.lock().unwrap();
+        let document = state.document_snapshot().unwrap();
+        let children = &document.children[2].as_block().unwrap().children;
+        assert!(children[1].as_hs_link().is_some(), "the link is untouched");
+        assert_eq!(children[2].as_text().unwrap().text.to_string(), "Z", "typed after the link");
+    }
+    for _ in 0.."last Y".len() + 3 {
+        press(&mut harness, egui::Key::ArrowLeft, none);
+    }
+    assert_eq!(caret_block(), [1, 1, 1, 0], "left from the start of a block goes to the block before");
+
+    let ctrl = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+    let selected = || rich_state.lock().unwrap().selected_text().expect("a selection").3;
+    press(&mut harness, egui::Key::A, ctrl);
+    assert_eq!(selected(), "b2", "Ctrl+A in a cell selects the cell first");
+    press(&mut harness, egui::Key::A, ctrl);
+    assert!(selected().starts_with("Xfirst #home\n") && selected().ends_with('Z'), "then the note");
+    press(&mut harness, egui::Key::Home, ctrl);
+    press(&mut harness, egui::Key::End, none);
+    press(&mut harness, egui::Key::ArrowLeft, ctrl);
+    write(&mut harness, "W");
+    assert_eq!(text(0), "Xfirst #Whome", "Ctrl+Home, End and Ctrl+Left");
+    press(&mut harness, egui::Key::Backspace, ctrl);
+    assert_eq!(text(0), "Xfirst #home", "Ctrl+Backspace removes the word before the caret");
+    press(&mut harness, egui::Key::Home, egui::Modifiers::SHIFT);
+    write(&mut harness, "N");
+    assert_eq!(text(0), "Nhome", "typing replaces the selection");
+    press(&mut harness, egui::Key::End, ctrl);
+    assert_eq!(caret_block(), [2]);
+    // Behind the link stands the typed "Z"; the next Backspace takes the link as a whole.
+    press(&mut harness, egui::Key::Backspace, none);
+    press(&mut harness, egui::Key::Backspace, none);
+    {
+        let state = rich_state.lock().unwrap();
+        let document = state.document_snapshot().unwrap();
+        let children = &document.children[2].as_block().unwrap().children;
+        assert!(children.iter().all(|child| child.as_hs_link().is_none()), "the link is gone");
+    }
+
+    press(&mut harness, egui::Key::Tab, none);
+    write(&mut harness, "Q");
+    let state = rich_state.lock().unwrap();
+    let all = handshake_native::rich_editor::selection::text_between(
+        &state.document_snapshot().unwrap(),
+        &handshake_native::rich_editor::selection::TextPoint::new(vec![0], 0),
+        &handshake_native::rich_editor::selection::TextPoint::new(vec![2], usize::MAX),
+    );
+    assert!(!all.contains('Q'), "Tab is the way out of the editor: {all}");
+}
+
+/// The screen position of the caret before character `index` of the note text that contains `text`.
+fn painted_place(harness: &Harness<'_, HandshakeApp>, text: &str, index: usize) -> egui::Pos2 {
+    fn find(shape: &egui::Shape, note: egui::Rect, text: &str, index: usize) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, note, text, index)),
+            egui::Shape::Text(painted) if note.contains(painted.pos) && painted.galley.text().contains(text) => {
+                let caret = painted.galley.pos_from_cursor(egui::epaint::text::cursor::CCursor::new(index));
+                Some(painted.pos + caret.center().to_vec2())
+            }
+            _ => None,
+        }
+    }
+    let note = harness.root().children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some("editor.rich.text"))
+        .expect("the note is mounted").rect();
+    harness.output().shapes.iter()
+        .find_map(|clipped| find(&clipped.shape, note, text, index))
+        .expect("the text is on the screen")
+}
+
+/// The mouse places the caret and selects in a heading, a list item, a table cell and beside a link.
+#[test]
+fn mouse_places_the_note_caret_and_selects() {
+    use handshake_native::rich_editor::document_model::node::{
+        BlockNode, Child, HeadingLevel, HsLinkNode, NodeKind,
+    };
+
+    let nested = |kind, blocks: Vec<BlockNode>| {
+        BlockNode::with_children(kind, blocks.into_iter().map(Child::Block).collect())
+    };
+    let cell = |text: &str| nested(NodeKind::TableCell, vec![BlockNode::paragraph(text)]);
+    let mut heading = BlockNode::paragraph("Mousetitle");
+    heading.kind = NodeKind::Heading(HeadingLevel::new(1));
+    let mut linked = BlockNode::paragraph("beside ");
+    linked.children.push(Child::HsLink(HsLinkNode::new("note", "other-note", "Otherlink")));
+    let document = BlockNode::doc(vec![
+        heading,
+        nested(NodeKind::BulletList, vec![nested(NodeKind::ListItem, vec![BlockNode::paragraph("pick this word")])]),
+        nested(NodeKind::Table, vec![nested(NodeKind::TableRow, vec![cell("cellone"), cell("celltwo")])]),
+        linked,
+    ]);
+
+    let (app, _rt) = editor_shell();
+    let rich_state = app.mounted_rich_state();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1600.0, 1200.0))
+        .build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), app);
+    harness.run_steps(3);
+    assert!(dispatch_palette_live(&mut harness, CMD_VIEW_RICH_NOTE));
+    harness.run_steps(2);
+    rich_state.lock().unwrap().open_document_owner(document);
+    harness.run_steps(3);
+
+    let button = |pos, pressed, modifiers| egui::Event::PointerButton {
+        pos, button: egui::PointerButton::Primary, pressed, modifiers,
+    };
+    let none = egui::Modifiers::NONE;
+    // Clicks of one double or triple click share a frame, because test frames are far apart in time.
+    let click = |harness: &mut Harness<'_, HandshakeApp>, pos, times: usize, modifiers| {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+        harness.input_mut().modifiers = modifiers;
+        for _ in 0..times {
+            harness.input_mut().events.extend([button(pos, true, modifiers), button(pos, false, modifiers)]);
+        }
+        harness.step();
+        harness.input_mut().modifiers = none;
+        harness.run_steps(5);
+    };
+    let write = |harness: &mut Harness<'_, HandshakeApp>, text: &str| {
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run_steps(2);
+    };
+    let selected = || rich_state.lock().unwrap().selected_text().map(|found| found.3);
+    let text = |index| rich_state.lock().unwrap().block_plain_text(index).unwrap();
+
+    let place = painted_place(&harness, "Mousetitle", 5);
+    click(&mut harness, place, 1, none);
+    write(&mut harness, "-");
+    assert_eq!(text(0), "Mouse-title", "one click places the caret and gives the focus");
+
+    let place = painted_place(&harness, "pick this word", 7);
+    click(&mut harness, place, 2, none);
+    assert_eq!(selected().as_deref(), Some("this"), "double click");
+    click(&mut harness, place, 3, none);
+    assert_eq!(selected().as_deref(), Some("pick this word"), "triple click");
+
+    let (from, to) = (painted_place(&harness, "Mouse-title", 6), painted_place(&harness, "pick this word", 4));
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(button(from, true, none));
+    harness.event(egui::Event::PointerMoved(from + (to - from) * 0.5));
+    harness.step();
+    // The app draws the page once more for the model snapshot after every frame.
+    let _ = harness.state_mut().capture_mcp_snapshot_for_navigation();
+    harness.event(egui::Event::PointerMoved(to));
+    harness.event(button(to, false, none));
+    harness.run_steps(6);
+    assert_eq!(selected().as_deref(), Some("title\npick"), "dragging");
+    let place = painted_place(&harness, "Mouse-title", 8);
+    click(&mut harness, place, 1, egui::Modifiers::SHIFT);
+    assert_eq!(selected().as_deref(), Some("ti"), "Shift+click moves the end of the selection");
+
+    let place = painted_place(&harness, "celltwo", 4);
+    click(&mut harness, place, 1, none);
+    write(&mut harness, "-");
+    painted_place(&harness, "cell-two", 0);
+
+    // Below the text: the end of the note, behind the link.
+    let below = painted_place(&harness, "beside ", 0) + egui::vec2(0.0, 40.0);
+    click(&mut harness, below, 1, none);
+    write(&mut harness, "end");
+    let state = rich_state.lock().unwrap();
+    let document = state.document_snapshot().unwrap();
+    let behind_link = document.children[3].as_block().unwrap().children[2].as_text().unwrap();
+    assert_eq!(behind_link.text.to_string(), "end");
+}
+
+/// Enter on a highlighted "/" command runs it, also after the app has drawn the page once more for the
+/// model snapshot, which it does after every frame.
+#[test]
+fn enter_runs_the_slash_command_of_the_note() {
+    use handshake_native::rich_editor::document_model::node::{BlockNode, NodeKind};
+
+    let (app, _rt) = editor_shell();
+    let rich_state = app.mounted_rich_state();
+    let mut harness = shell_harness(app);
+    harness.run_steps(3);
+    assert!(dispatch_palette_live(&mut harness, CMD_VIEW_RICH_NOTE));
+    harness.run_steps(2);
+    let mut run_command = |typed: &str| {
+        rich_state.lock().unwrap().open_document_owner(BlockNode::doc(vec![BlockNode::paragraph("")]));
+        rich_state.lock().unwrap().editor_focus_pending = true;
+        harness.run_steps(3);
+        for letter in typed.chars() {
+            harness.event(egui::Event::Text(letter.to_string()));
+            harness.step();
+            let _ = harness.state_mut().capture_mcp_snapshot_for_navigation();
+        }
+        for pressed in [true, false] {
+            harness.event(egui::Event::Key {
+                key: egui::Key::Enter, physical_key: None, pressed, repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        harness.run_steps(3);
+        rich_state.lock().unwrap().document_snapshot().unwrap()
+    };
+
+    let document = run_command("/tab");
+    assert_eq!(document.children.len(), 2, "Enter inserted a block after the line");
+    assert_eq!(document.children[1].as_block().unwrap().kind, NodeKind::Table);
+    let line = document.children[0].as_block().unwrap().children[0].as_text().unwrap();
+    assert_eq!(line.text.to_string(), "", "the typed command is gone");
+
+    let document = run_command("/h1");
+    assert!(matches!(document.children[0].as_block().unwrap().kind, NodeKind::Heading(_)));
+
+    run_command("/link");
+    assert!(rich_state.lock().unwrap().wikilink_autocomplete.is_some(), "the link search opened");
+}
+
 // ── AC-001 honesty: with NO editor pane, the editor menu items render DISABLED (not fake-enabled) ───────
 
 #[test]

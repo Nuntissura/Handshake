@@ -4,6 +4,7 @@ use crate::flight_recorder::{
 use crate::loom_fs::{
     materialize_loom_asset, read_loom_asset_bytes, resolve_handshake_root,
 };
+use crate::knowledge_document::backlink::{content_tags, normalize_tag_name, ContentTag};
 use crate::models::ErrorResponse;
 use crate::storage::block_view_outbox;
 use crate::storage::{
@@ -294,6 +295,10 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/workspaces/:workspace_id/loom/tags",
             get(list_loom_tag_hubs),
+        )
+        .route(
+            "/workspaces/:workspace_id/loom/tags/resolve-name",
+            get(resolve_loom_tag_name),
         )
         .route(
             "/workspaces/:workspace_id/loom/tags/:tag_block_id",
@@ -2486,6 +2491,242 @@ struct LoomTagListQuery {
     offset: Option<u32>,
 }
 
+#[derive(Debug, Deserialize)]
+struct LoomTagNameQuery {
+    canonical_name: String,
+}
+
+/// The tag hub that a tag name leads to. A click on a tag chip in a note asks this.
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum LoomTagNameResolution {
+    Missing,
+    Resolved { block_id: String },
+    Ambiguous { block_ids: Vec<String> },
+}
+
+async fn resolve_loom_tag_name(
+    State(state): State<AppState>,
+    Path(workspace_id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<LoomTagNameQuery>,
+) -> ApiResult<Json<LoomTagNameResolution>> {
+    let account = loom_workspace_account(
+        &state,
+        &headers,
+        &workspace_id,
+        crate::storage::surreal::resource_authority::ResourceAction::Read,
+    )
+    .await?;
+    account
+        .run(&state, &workspace_id, async {
+            ensure_workspace_exists(&state, &workspace_id).await?;
+            let name = normalize_tag_name(&query.canonical_name);
+            if name.is_empty() {
+                return Ok(Json(LoomTagNameResolution::Missing));
+            }
+            let mut hubs = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone())
+                .loom_tag_hubs_named(&workspace_id, &name)
+                .await
+                .map_err(map_storage_error)?;
+            Ok(Json(match hubs.len() {
+                0 => LoomTagNameResolution::Missing,
+                1 => LoomTagNameResolution::Resolved {
+                    block_id: hubs.remove(0),
+                },
+                _ => LoomTagNameResolution::Ambiguous { block_ids: hubs },
+            }))
+        })
+        .await
+}
+
+/// Edges with this prefix are made and removed by [`connect_content_tags`] alone. An edge set by hand never has it.
+const CONTENT_TAG_EDGE_PREFIX: &str = "KTAG-";
+
+/// How many ids a new tag hub may try. The id of a deleted hub, or of one that got another name, is not free.
+const CONTENT_TAG_HUB_IDS: u32 = 4;
+
+fn content_tag_id(prefix: &str, parts: &[&str]) -> String {
+    let mut key = String::new();
+    for part in parts {
+        key.push_str(&format!("|{}:{part}", part.len()));
+    }
+    format!("{prefix}{}", sha256_hex(key.as_bytes()))
+}
+
+/// Connects a Loom block of any kind with the tag hubs of the tags in its content, and makes a hub that is missing.
+/// Call it after the content is stored, inside the login of the request.
+///
+/// It never fails the caller: a problem is logged, and since every id follows from the workspace, the block and the
+/// tag, the next call completes what is missing. For the same reason the same tag from two sides at once gives one
+/// hub. Only its own edges are removed; hubs and edges set by hand stay. Without a change it is one indexed read.
+pub(crate) async fn connect_content_tags(
+    state: &AppState,
+    headers: &HeaderMap,
+    workspace_id: &str,
+    block_id: &str,
+    content_json: &serde_json::Value,
+) {
+    let tags = content_tags(content_json);
+    if let Err((status, Json(body))) =
+        connect_block_tags(state, headers, workspace_id, block_id, tags).await
+    {
+        tracing::warn!(
+            target: "handshake_core::loom_tags",
+            workspace_id,
+            block_id,
+            status = status.as_u16(),
+            error = body.error,
+            "loom_content_tags_not_connected"
+        );
+    }
+}
+
+async fn connect_block_tags(
+    state: &AppState,
+    headers: &HeaderMap,
+    workspace_id: &str,
+    block_id: &str,
+    tags: std::collections::BTreeSet<ContentTag>,
+) -> ApiResult<()> {
+    use crate::storage::surreal::resource_authority::ResourceAction;
+
+    let mut obsolete: std::collections::HashSet<String> = state
+        .storage
+        .get_outgoing_edges(workspace_id, block_id)
+        .await
+        .map_err(map_storage_error)?
+        .into_iter()
+        .filter(|edge| {
+            matches!(edge.edge_type, LoomEdgeType::Tag)
+                && edge.edge_id.starts_with(CONTENT_TAG_EDGE_PREFIX)
+        })
+        .map(|edge| edge.edge_id)
+        .collect();
+    let mut missing = Vec::new();
+    for tag in tags {
+        let (kind, value) = match &tag {
+            ContentTag::Name(name) => ("name", name),
+            ContentTag::Hub(hub) => ("hub", hub),
+        };
+        let edge_id = content_tag_id(CONTENT_TAG_EDGE_PREFIX, &[block_id, kind, value]);
+        if !obsolete.remove(&edge_id) {
+            missing.push((tag, edge_id));
+        }
+    }
+
+    let mut outcome = Ok(());
+    if !missing.is_empty() {
+        let account =
+            loom_workspace_account(state, headers, workspace_id, ResourceAction::Create).await?;
+        outcome = account
+            .run(state, workspace_id, async {
+                let mut outcome = Ok(());
+                for (tag, edge_id) in missing {
+                    let made = connect_block_tag(
+                        state,
+                        &account.ctx,
+                        workspace_id,
+                        block_id,
+                        &tag,
+                        &edge_id,
+                    )
+                    .await;
+                    outcome = outcome.and(made);
+                }
+                outcome
+            })
+            .await;
+    }
+    if !obsolete.is_empty() {
+        let account =
+            loom_workspace_account(state, headers, workspace_id, ResourceAction::Update).await?;
+        let removed = account
+            .run(state, workspace_id, async {
+                let mut outcome = Ok(());
+                for edge_id in obsolete {
+                    match delete_loom_edge_inner(state, &account.ctx, workspace_id, &edge_id).await
+                    {
+                        Err(error) if error.0 != StatusCode::NOT_FOUND => {
+                            outcome = outcome.and(Err(error));
+                        }
+                        _ => {}
+                    }
+                }
+                outcome
+            })
+            .await;
+        outcome = outcome.and(removed);
+    }
+    outcome
+}
+
+async fn connect_block_tag(
+    state: &AppState,
+    ctx: &WriteContext,
+    workspace_id: &str,
+    block_id: &str,
+    tag: &ContentTag,
+    edge_id: &str,
+) -> ApiResult<()> {
+    let edge_to = |hub: String, title: Option<String>| {
+        create_loom_edge_inner(
+            state.clone(),
+            workspace_id.to_owned(),
+            CreateLoomEdgeRequest {
+                edge_id: Some(edge_id.to_owned()),
+                source_block_id: block_id.to_owned(),
+                target_block_id: hub,
+                edge_type: LoomEdgeType::Tag,
+                created_by: LoomEdgeCreatedBy::User,
+                crdt_site_id: None,
+                source_anchor: None,
+                target_title: title,
+            },
+            ctx.clone(),
+        )
+    };
+    let settled = |made: ApiResult<Json<LoomEdge>>| match made {
+        Err((_, Json(body))) if body.error == "loom_edge_exists" => Ok(()),
+        made => made.map(|_| ()),
+    };
+    let name = match tag {
+        ContentTag::Hub(hub) => return settled(edge_to(hub.clone(), None).await),
+        ContentTag::Name(name) => name,
+    };
+    let database = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone());
+    let mut outcome = Err(not_found("loom_tag_hub"));
+    for turn in 0..CONTENT_TAG_HUB_IDS {
+        // Asked before every new id, so that a hub made meanwhile is used and not doubled.
+        let named = database
+            .loom_tag_hubs_named(workspace_id, name)
+            .await
+            .map_err(map_storage_error)?;
+        if let Some(hub) = named.into_iter().next() {
+            return settled(edge_to(hub, None).await);
+        }
+        let hub = content_tag_id(
+            crate::storage::surreal::loom_store::CONTENT_TAG_HUB_PREFIX,
+            &[workspace_id, name, &turn.to_string()],
+        );
+        // The second try finds the hub that another save made in the meantime.
+        for _ in 0..2 {
+            match state.storage.get_loom_block(workspace_id, &hub).await {
+                Ok(block) if normalize_tag_name(block.title.as_deref().unwrap_or("")) != *name => {
+                    break;
+                }
+                Ok(_) | Err(StorageError::NotFound(_)) => {}
+                Err(error) => return Err(map_storage_error(error)),
+            }
+            outcome = settled(edge_to(hub.clone(), Some(name.clone())).await);
+            if outcome.is_ok() {
+                return outcome;
+            }
+        }
+    }
+    outcome
+}
+
 /// MT-182: list all tag-hub blocks (tags as first-class blocks).
 async fn list_loom_tag_hubs(
     State(state): State<AppState>,
@@ -3421,32 +3662,41 @@ async fn delete_loom_edge(
     account
         .run(&state, &loom_workspace, async {
             ensure_workspace_exists(&state, &workspace_id).await?;
-
-            let ctx = account.ctx.clone();
-            let edge = state
-                .storage
-                .delete_loom_edge(&ctx, &workspace_id, &edge_id)
+            delete_loom_edge_inner(&state, &account.ctx, &workspace_id, &edge_id)
                 .await
-                .map_err(map_storage_error)?;
-
-            let edge_event = json!({
-                "type": "loom_edge_deleted",
-                "edge_id": edge.edge_id.clone(),
-                "edge_type": edge.edge_type.as_str(),
-                "deleted_by": "user",
-            });
-            let event = FlightRecorderEvent::new(
-                FlightRecorderEventType::LoomEdgeDeleted,
-                FlightRecorderActor::Human,
-                Uuid::now_v7(),
-                edge_event,
-            )
-            .with_wsids(vec![workspace_id]);
-            let _ = state.flight_recorder.record_event(event).await;
-
-            Ok(Json(edge))
+                .map(Json)
         })
         .await
+}
+
+async fn delete_loom_edge_inner(
+    state: &AppState,
+    ctx: &WriteContext,
+    workspace_id: &str,
+    edge_id: &str,
+) -> ApiResult<LoomEdge> {
+    let edge = state
+        .storage
+        .delete_loom_edge(ctx, workspace_id, edge_id)
+        .await
+        .map_err(map_storage_error)?;
+
+    let edge_event = json!({
+        "type": "loom_edge_deleted",
+        "edge_id": edge.edge_id.clone(),
+        "edge_type": edge.edge_type.as_str(),
+        "deleted_by": "user",
+    });
+    let event = FlightRecorderEvent::new(
+        FlightRecorderEventType::LoomEdgeDeleted,
+        FlightRecorderActor::Human,
+        Uuid::now_v7(),
+        edge_event,
+    )
+    .with_wsids(vec![workspace_id.to_owned()]);
+    let _ = state.flight_recorder.record_event(event).await;
+
+    Ok(edge)
 }
 
 #[derive(Debug, Deserialize, Clone)]

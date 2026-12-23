@@ -373,7 +373,7 @@ pub fn layout_block_atoms_with_base(
                 // interactive transclusion_view by the renderer (the embed-dispatch seam), exactly
                 // like a media embed; this inline fallback keeps a mixed-paragraph transclusion
                 // visible rather than dropping it.
-                let label = format!("⟢ {}", t.ref_value);
+                let label = transclusion_label(t);
                 let fmt = text_format_for_run(
                     &[Mark::Link {
                         href: String::new(),
@@ -404,6 +404,33 @@ pub fn layout_block_atoms_with_base(
         job,
         plain_text: plain,
     }
+}
+
+fn transclusion_label(node: &crate::rich_editor::document_model::node::TransclusionNode) -> String {
+    format!("⟢ {}", node.ref_value)
+}
+
+/// How many glyphs the layouts above give each inline child, next to the caret offsets it counts for in
+/// the document.
+pub(super) fn inline_spans(
+    block: &BlockNode,
+) -> Vec<crate::rich_editor::layout_requests::InlineSpan> {
+    use crate::rich_editor::layout_requests::InlineSpan;
+    block
+        .children
+        .iter()
+        .filter_map(|child| {
+            let glyphs = match child {
+                Child::Text(leaf) => leaf.text.len_chars(),
+                Child::HsLink(link) => {
+                    crate::rich_editor::wikilinks::inline_view::chip_label(link).chars().count()
+                }
+                Child::Transclusion(node) => transclusion_label(node).chars().count(),
+                Child::Block(_) => return None,
+            };
+            Some(InlineSpan { glyphs, offsets: child.char_len() })
+        })
+        .collect()
 }
 
 /// True when the bold Inter family (`FontFamily::Name("Inter-Bold")`) is actually bound in

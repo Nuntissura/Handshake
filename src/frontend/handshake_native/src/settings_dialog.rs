@@ -1236,7 +1236,7 @@ fn render_settings_tabs(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsSta
         }
         for module in &MODULE_DEFINITIONS {
             let selected = state.tab == EngineProfilesTab::Module(module.id);
-            let response = ui.selectable_label(selected, module.label);
+            let response = ui.selectable_label(selected, module.id.menu_label());
             let author = module_settings_author_id(module.id);
             set_author_id(ui, response.id, &author);
             if response.clicked() && !selected {
@@ -1349,7 +1349,7 @@ fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut Eng
         PaneType::RuntimeChat => "Chat is unavailable. No dedicated preference.",
         PaneType::OperatorChatLaunch => "Choose models, profiles and folders in Operator Chat / Launch. Provider access and concurrency use shared settings.",
         PaneType::Wp1OrchestrationConsole => "Opening from Settings is unavailable. Filters remain in the console.",
-        PaneType::AtelierEditor | PaneType::MediaDownloader => "Open Atelier and expand Settings / Defaults for Atelier, CKC, PoseKit and Ingest defaults.",
+        PaneType::AtelierEditor | PaneType::MediaDownloader => "Open Atelier and expand Settings / Defaults for Atelier, CastKit, PoseKit and Ingest defaults.",
         PaneType::ModelRuntime => "Model selection and lifecycle controls are in Model Runtime. Engine Profiles and Cloud Models are shared settings.",
         PaneType::Swarm => "Concurrency is in Swarm settings. This native board view is unavailable; the startup option is saved but not applied.",
         PaneType::SwarmLaneDiagnostics => "Run, lane and message filters are in Swarm Lane Diagnostics.",
@@ -2816,7 +2816,7 @@ mod tests {
             Some("settings.search.empty"),
         );
 
-        harness.get_by_label("CKC").click();
+        harness.get_by_label("CastKit").click();
         harness.run_steps(3);
         assert!(harness.query_by_label(empty).is_none());
         assert!(harness.query_by_label(

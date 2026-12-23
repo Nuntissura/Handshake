@@ -345,12 +345,55 @@ fn validate_capture_registration(state: &WindowRegistryState, window: &Registere
     window.validate_live_publication()
 }
 
+/// Drawing the UI once more for the model costs a whole frame, so it happens only for a client that
+/// asks or has just acted. One value per app, shared by the server and the frame loop.
+#[derive(Default)]
+struct SnapshotDemand {
+    /// Counts requests; `served` is the newest one that a pass started after its arrival has answered.
+    requested: std::sync::atomic::AtomicU64,
+    served: std::sync::atomic::AtomicU64,
+    /// Set by the running app. Without an app behind the server nobody would answer a wait.
+    live_root: Mutex<Option<egui::Context>>,
+    /// The passes of the last second.
+    passes: Mutex<std::collections::VecDeque<Instant>>,
+    /// The frame before the current one ended with a pass, so the tree shows what is on screen.
+    previous_frame_published: AtomicBool,
+    just_acted: AtomicBool,
+}
+
+const SNAPSHOT_PASSES_PER_SECOND: usize = 5;
+const SNAPSHOT_PASS_SPACING: Duration = Duration::from_millis(200);
+const SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
+
+impl SnapshotDemand {
+    /// How long the next pass has to wait, or `None` when nobody needs one.
+    fn wait_for_pass(&self, now: Instant, queued: bool, in_flight: bool) -> Option<Duration> {
+        let just_acted = self.just_acted.swap(false, Ordering::AcqRel);
+        if queued || just_acted {
+            return Some(Duration::ZERO);
+        }
+        let asked = self.requested.load(Ordering::Acquire) > self.served.load(Ordering::Acquire);
+        if !asked && !in_flight {
+            return None;
+        }
+        let mut passes = self.passes.lock().unwrap_or_else(|e| e.into_inner());
+        passes.retain(|pass| now.saturating_duration_since(*pass) < Duration::from_secs(1));
+        if asked && passes.len() < SNAPSHOT_PASSES_PER_SECOND {
+            return Some(Duration::ZERO);
+        }
+        Some(passes.back().map_or(Duration::ZERO, |last| {
+            SNAPSHOT_PASS_SPACING.saturating_sub(now.saturating_duration_since(*last))
+        }))
+    }
+}
+
 #[derive(Clone)]
 pub struct WindowSnapshotRegistry {
     inner: Arc<Mutex<WindowRegistryState>>,
     next_revision: Arc<std::sync::atomic::AtomicU64>,
     capture_context: Arc<Mutex<CaptureContext>>,
     pub(crate) divider_witness: Arc<super::screenshot::divider_frame::WitnessSlot>,
+    demand: Arc<SnapshotDemand>,
 }
 
 #[derive(Default)]
@@ -385,8 +428,58 @@ impl WindowSnapshotRegistry {
             epoch: 1, snapshot, channel, live: Arc::new(AtomicBool::new(true)),
             revision: Arc::new(std::sync::atomic::AtomicU64::new(0)), published: Arc::new(AtomicBool::new(false)), closing: Arc::new(AtomicBool::new(false)),
         };
-        Self { inner: Arc::new(Mutex::new(WindowRegistryState { windows: std::collections::HashMap::from([(MAIN_WINDOW_ID.to_owned(), root)]), next_epoch: 2 })), next_revision: Arc::new(std::sync::atomic::AtomicU64::new(1)), capture_context: Arc::new(Mutex::new(CaptureContext::default())), divider_witness: Arc::default() }
+        Self { inner: Arc::new(Mutex::new(WindowRegistryState { windows: std::collections::HashMap::from([(MAIN_WINDOW_ID.to_owned(), root)]), next_epoch: 2 })), next_revision: Arc::new(std::sync::atomic::AtomicU64::new(1)), capture_context: Arc::new(Mutex::new(CaptureContext::default())), divider_witness: Arc::default(), demand: Arc::default() }
     }
+
+    /// Wait for a tree of the main window that was drawn after this call. An error never comes with an
+    /// older tree. Returns at once when no app draws for this registry.
+    pub(crate) async fn fresh_root_snapshot(&self) -> Result<(), String> {
+        let live_root = self.demand.live_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(live_root) = live_root else { return Ok(()) };
+        let ticket = self.demand.requested.fetch_add(1, Ordering::AcqRel) + 1;
+        live_root.request_repaint_of(egui::ViewportId::ROOT);
+        let deadline = Instant::now() + SNAPSHOT_WAIT;
+        while self.demand.served.load(Ordering::Acquire) < ticket {
+            if Instant::now() >= deadline {
+                return Err("The app window did not draw a current state in time".to_owned());
+            }
+            tokio::time::sleep(Duration::from_millis(4)).await;
+        }
+        Ok(())
+    }
+
+    /// Called by the running app after each frame: how long the next pass for the model has to wait,
+    /// or `None` when no client needs one.
+    pub(crate) fn wait_for_snapshot_pass(&self, live_root: &egui::Context, queued: bool, in_flight: bool) -> Option<Duration> {
+        self.demand.live_root.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| live_root.clone());
+        self.demand.wait_for_pass(Instant::now(), queued, in_flight)
+    }
+
+    /// The newest request that a pass starting now answers.
+    pub(crate) fn begin_snapshot_pass(&self) -> u64 {
+        let mut passes = self.demand.passes.lock().unwrap_or_else(|e| e.into_inner());
+        passes.push_back(Instant::now());
+        if passes.len() > SNAPSHOT_PASSES_PER_SECOND { passes.pop_front(); }
+        self.demand.requested.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn finish_snapshot_pass(&self, answered: u64) {
+        self.demand.served.fetch_max(answered, Ordering::AcqRel);
+        self.demand.previous_frame_published.store(true, Ordering::Release);
+    }
+
+    /// The app stops drawing: nobody answers a wait any more. The context also holds this registry.
+    pub(crate) fn release_live_root(&self) {
+        self.demand.live_root.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    /// Whether the frame before this one ended with a pass. Only then may a queued action be checked
+    /// against the tree and sent.
+    pub(crate) fn take_previous_frame_published(&self) -> bool {
+        self.demand.previous_frame_published.swap(false, Ordering::AcqRel)
+    }
+
+    pub(crate) fn note_model_acted(&self) { self.demand.just_acted.store(true, Ordering::Release); }
 
     /// Called by the authenticated Argus owner after its existing transport authorization.
     /// Return readiness to that same owner before it sends the controlled pointer gesture.
@@ -544,6 +637,12 @@ impl WindowSnapshotRegistry {
         let key = egui::Id::new("argus.registered-window-output-installed");
         let install = ctx.data_mut(|d| { if d.get_temp::<bool>(key).unwrap_or(false) { false } else { d.insert_temp(key, true); true } });
         if install { ctx.add_plugin(ArgusOutputPlugin { windows: self.clone(), passes: Vec::new() }); }
+    }
+
+    /// The revision names one state of the window: publishing an unchanged tree keeps it.
+    pub(crate) fn note_root_snapshot_locked(&self, production_ctx: Option<&egui::Context>, changed: bool) {
+        let published = self.get(MAIN_WINDOW_ID).is_ok_and(|root| root.published.load(Ordering::Acquire));
+        if changed || !published { self.note_root_publication_locked(production_ctx); }
     }
 
     pub fn note_root_publication_locked(&self, production_ctx: Option<&egui::Context>) {
@@ -768,6 +867,23 @@ mod tests {
             assert_eq!(expected.canonical_name(), canonical);
         }
         assert_eq!(ArgusMethod::from_wire_name("argus.unknown"), None);
+    }
+
+    #[test]
+    fn snapshot_pass_runs_only_on_demand_and_at_most_five_times_a_second() {
+        let demand = SnapshotDemand::default();
+        let now = Instant::now();
+        assert_eq!(demand.wait_for_pass(now, false, false), None, "no client, no pass");
+
+        demand.requested.store(1, Ordering::Release);
+        assert_eq!(demand.wait_for_pass(now, false, false), Some(Duration::ZERO), "a first request does not wait");
+        demand.passes.lock().unwrap().extend([now; SNAPSHOT_PASSES_PER_SECOND]);
+        assert_eq!(demand.wait_for_pass(now, false, false), Some(SNAPSHOT_PASS_SPACING));
+        assert_eq!(demand.wait_for_pass(now, true, true), Some(Duration::ZERO), "a queued action needs a current tree");
+        assert_eq!(demand.wait_for_pass(now + SNAPSHOT_PASS_SPACING, false, true), Some(Duration::ZERO));
+
+        demand.served.store(1, Ordering::Release);
+        assert_eq!(demand.wait_for_pass(now, false, false), None, "an answered request asks for nothing more");
     }
 
     fn capture_registry() -> WindowSnapshotRegistry {

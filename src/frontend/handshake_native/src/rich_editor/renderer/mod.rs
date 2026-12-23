@@ -34,6 +34,7 @@ pub mod caret;
 pub mod ime_handler;
 pub mod input_handler;
 pub mod line_layout;
+mod painted_text;
 pub mod rich_editor_widget;
 
 use egui::accesskit;

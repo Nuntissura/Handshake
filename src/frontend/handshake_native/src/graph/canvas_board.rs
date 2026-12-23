@@ -107,6 +107,12 @@ pub const GROUP_AUTHOR_ID: &str = "canvas.group";
 pub const EDGE_MODE_AUTHOR_ID: &str = "canvas.edge-mode";
 pub const START_EDGE_AUTHOR_ID: &str = "canvas.start-edge";
 pub const STATUS_AUTHOR_ID: &str = "canvas.status";
+/// The board's id while no canvas is open. The backend gives every canvas an id of its own, so none has this.
+pub const NO_CANVAS_BLOCK_ID: &str = "default-canvas";
+/// What the status line says then.
+pub const NO_CANVAS_TEXT: &str = "No canvas is open.";
+/// Why, while the pointer rests on that line.
+pub const NO_CANVAS_HINT: &str = "The app cannot create or choose a canvas yet.";
 /// Stable AccessKit control for retrying a failed board load through the host's ordinary
 /// `getCanvasBoard` path. It is rendered only while [`LoomCanvasBoard::error`] is present.
 pub const RETRY_AUTHOR_ID: &str = "canvas.retry";
@@ -227,7 +233,8 @@ const PLACEMENT_MUTATION_COMPLETION_EFFECT: &str = "canvas-placement-mutation";
 
 /// Backstop for hosts that render the board without the app-level post-snapshot acknowledgement seam.
 /// The production shell settles terminal records immediately after publishing and acknowledging their
-/// exact snapshot; this bound only prevents a detached board from retaining a terminal forever.
+/// exact snapshot; this bound only prevents a detached board from retaining a terminal forever. Only
+/// drawings for a snapshot count: the screen may draw many times between two of them.
 const TERMINAL_SETTLE_FRAMES: u32 = 24;
 
 /// Tolerance (logical px / scale units) when proving a persisted viewport equals the dispatched one.
@@ -285,15 +292,15 @@ impl CanvasActionObserver {
 
     /// Per-frame housekeeping. A terminal record is DURABLE (capture/navigation passes may render the
     /// board arbitrarily many times before `ActionChannel` reads it), but it settles after a bounded
-    /// number of frames or immediately when the board's authoritative binding changes.
-    fn prepare_frame(&mut self, context: &str) {
+    /// number of snapshots or immediately when the board's authoritative binding changes.
+    fn prepare_frame(&mut self, context: &str, for_snapshot: bool) {
         let terminal = matches!(
             self.phase,
             CanvasObserverPhase::Applied | CanvasObserverPhase::Failed
         );
         if terminal && self.context != context {
             self.settle();
-        } else if terminal {
+        } else if terminal && for_snapshot {
             self.terminal_frames = self.terminal_frames.saturating_add(1);
             if self.terminal_frames >= TERMINAL_SETTLE_FRAMES {
                 self.settle();
@@ -1148,7 +1155,7 @@ impl LoomCanvasBoard {
         self.authoritative_event_ledger_event_id.clear();
         self.pending_knowledge_events.clear();
         self.viewport_gesture_origin = None;
-        self.loading = true;
+        self.loading = self.canvas_block_id != NO_CANVAS_BLOCK_ID;
         self.error = None;
     }
 
@@ -1194,7 +1201,7 @@ impl LoomCanvasBoard {
     /// (an AccessKit route a stale registry snapshot might still name).
     fn set_snapshot_projection_blocked_status(&mut self, action: &str) {
         self.status = format!(
-            "{action} unavailable: CKC moodboard canvas persists existing positions and image/shape sizes only; edit snapshot JSON or source media, then open the moodboard"
+            "{action} unavailable: CastKit moodboard canvas persists existing positions and image/shape sizes only; edit snapshot JSON or source media, then open the moodboard"
         );
     }
 
@@ -1202,7 +1209,7 @@ impl LoomCanvasBoard {
     /// model reads WHY the host-mutation controls are absent rather than seeing an unexplained gap.
     fn snapshot_projection_status_text(&self) -> String {
         format!(
-            "{} placements; add/place/connect/group/remove controls hidden because this canvas persists existing CKC moodboard positions and image/shape sizes only",
+            "{} placements; add/place/connect/group/remove controls hidden because this canvas persists existing CastKit moodboard positions and image/shape sizes only",
             self.placements.len()
         )
     }
@@ -2316,8 +2323,8 @@ impl LoomCanvasBoard {
     /// that vanishes for one frame would break the exact acknowledgement `crate::mcp::action` requires.
     pub fn show(&mut self, ui: &mut egui::Ui, palette: &HsPalette) -> Option<CanvasEvent> {
         let context = self.action_context();
-        self.viewport_observer.prepare_frame(&context);
-        self.placement_observer.prepare_frame(&context);
+        self.viewport_observer.prepare_frame(&context, self.snapshot_capture_mode);
+        self.placement_observer.prepare_frame(&context, self.snapshot_capture_mode);
         let event = self.show_body(ui, palette);
         self.emit_action_observers(ui);
         event
@@ -2544,8 +2551,13 @@ impl LoomCanvasBoard {
         });
 
         // ── Status bar (Role::Status) ─────────────────────────────────────────────────────────────
+        let no_canvas = self.error.is_none()
+            && self.canvas_block_id == NO_CANVAS_BLOCK_ID
+            && !self.projection_is_confirmed();
         let status_text = if let Some(err) = &self.error {
             format!("Canvas error: {err}")
+        } else if no_canvas {
+            NO_CANVAS_TEXT.to_owned()
         } else if self.status.is_empty() && !host_events {
             self.snapshot_projection_status_text()
         } else if self.status.is_empty() {
@@ -2555,6 +2567,9 @@ impl LoomCanvasBoard {
         };
         let status_resp = ui.label(&status_text);
         emit_status_node(ui, status_resp.id, STATUS_AUTHOR_ID, &status_text);
+        if no_canvas {
+            status_resp.on_hover_text(NO_CANVAS_HINT);
+        }
         if self.error.is_some() {
             let retry = ui.button("Retry");
             emit_button_node(ui, retry.id, RETRY_AUTHOR_ID, "Retry canvas load");

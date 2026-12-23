@@ -2993,6 +2993,20 @@ pub(crate) fn authority_mutation_error(error: surrealdb::Error) -> surrealdb::Er
     error
 }
 
+/// Checks the response to an authority mutation whose query is one `BEGIN` ... `COMMIT` block. After a lost
+/// write conflict the engine masks every statement and names the cause on the COMMIT row only, so `check()`,
+/// which returns the first error, would leave the mutation unsettled and every later one refused.
+pub(crate) fn check_authority_mutation(
+    response: surrealdb::IndexedResults,
+) -> Result<(), SurrealStorageError> {
+    check_query_response(&mut response.into()).map_err(|error| match error {
+        SurrealStorageError::Database(error) => {
+            SurrealStorageError::Database(authority_mutation_error(error))
+        }
+        other => other,
+    })
+}
+
 /// True for the COMMIT row of a transaction that lost a write conflict. The engine renders that row as
 /// `Cannot COMMIT: {error}` with the kind `NotExecuted` (`surrealdb-core-3.2.0/src/dbs/executor.rs:1485-1492`),
 /// so the type of the conflict is lost. The error must be the whole rendering of

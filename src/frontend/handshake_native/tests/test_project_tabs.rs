@@ -239,7 +239,7 @@ fn switching_to_unstored_project_uses_default_layout() {
     assert_eq!(harness.state().active_project_id(), "fresh");
     assert_eq!(
         harness.state().split_weights(),
-        SplitWeights::default(),
+        SplitWeights::WORK_SURFACE_START,
         "an unstored project falls back to the default layout, not the old project's layout"
     );
 }

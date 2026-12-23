@@ -7709,6 +7709,21 @@ pub async fn build_dcc_control_plane_snapshot(
     })
 }
 
+/// Reads the session behind `scope` again, so that a job does not outlive its login.
+async fn session_of_the_request(
+    state: &AppState,
+    scope: &crate::storage::surreal::resource_authority::RecordUserScope,
+) -> Result<crate::storage::surreal::local_accounts::LocalSessionContext, WorkflowError> {
+    let refused = || WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into());
+    let channel = scope.channel_binding_hash.as_deref().ok_or_else(refused)?;
+    let session = state.surreal.authenticate_local_session(&scope.session_token, channel)
+        .await.map_err(|_| refused())?;
+    if session.session_id != scope.session_id {
+        return Err(refused());
+    }
+    Ok(session)
+}
+
 fn build_dcc_workflow_summary_from_task_board_entry(
     entry: &locus::task_board::TaskBoardEntryRecordV1,
     workflow_run_id: Option<String>,
@@ -12619,6 +12634,15 @@ async fn run_job(
         }
 
         if job.protocol_id == GOVERNANCE_PACK_EXPORT_PROTOCOL_ID {
+            // The export writes to a folder that the request names, also when it comes from `/jobs`.
+            let scope = crate::storage::surreal::current_record_user_scope()
+                .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
+            let session = session_of_the_request(state, &scope).await?;
+            if !crate::api::authority::session_holds_capability(
+                &session, crate::api::governance_pack::EXPORT_CAPABILITY,
+            ) {
+                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
+            }
             let inputs = parse_inputs(job.job_inputs.as_ref());
             let request: GovernancePackExportRequest = serde_json::from_value(inputs)
                 .map_err(|e| WorkflowError::Terminal(e.to_string()))?;
@@ -12682,13 +12706,7 @@ async fn run_job(
                     | crate::storage::surreal::resource_authority::ResourceAction::Update) {
                 return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
             }
-            let channel = scope.channel_binding_hash.as_deref()
-                .ok_or_else(|| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
-            let session = state.surreal.authenticate_local_session(&scope.session_token, channel)
-                .await.map_err(|_| WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()))?;
-            if session.session_id != scope.session_id {
-                return Err(WorkflowError::Terminal("HSK-403-PROTECTED-RESOURCE".into()));
-            }
+            let session = session_of_the_request(state, &scope).await?;
             if inputs.get("stage").and_then(Value::as_str) == Some("extract") {
                 if inputs.get("approve").and_then(Value::as_bool) == Some(true) {
                     return Err(WorkflowError::Terminal("registry extraction cannot approve publication".into()));

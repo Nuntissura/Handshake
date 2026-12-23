@@ -138,7 +138,12 @@ impl Harness {
         let store = open_embedded_store()
             .await
             .expect("isolated embedded store is required for the MT-156 bundle proof");
-        let owner = OwnerSession::provision(&store.storage, binding.token()).await;
+        let owner = OwnerSession::provision_with_capabilities(
+            &store.storage,
+            binding.token(),
+            &["export.governance_pack"],
+        )
+        .await;
         let other = OwnerSession::provision(&store.storage, binding.token()).await;
         let state = app_state(&store);
         let owner_workspace = owner.create_workspace(&state).await;
@@ -147,7 +152,8 @@ impl Harness {
             .await
             .expect("bind MT-156 loopback listener");
         let addr = listener.local_addr().expect("MT-156 listener addr");
-        let app = handshake_core::api::routes(state.clone());
+        let app = handshake_core::api::routes(state.clone())
+            .layer(axum::Extension(owner.mounted_scope(&owner_workspace)));
         let server = tokio::spawn(async move {
             axum::serve(listener, app)
                 .await
@@ -300,6 +306,122 @@ async fn mt156_anonymous_bundle_routes_denied() {
         jobs_before,
         "anonymous requests create no job row"
     );
+}
+
+/// The workspace root of the process for one test body, so that an export leaves nothing behind.
+struct WorkspaceRootEnv(Option<std::ffi::OsString>);
+
+impl WorkspaceRootEnv {
+    fn set(root: &std::path::Path) -> Self {
+        let previous = std::env::var_os("HANDSHAKE_WORKSPACE_ROOT");
+        std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", root);
+        Self(previous)
+    }
+}
+
+impl Drop for WorkspaceRootEnv {
+    fn drop(&mut self) {
+        match self.0.take() {
+            Some(value) => std::env::set_var("HANDSHAKE_WORKSPACE_ROOT", value),
+            None => std::env::remove_var("HANDSHAKE_WORKSPACE_ROOT"),
+        }
+    }
+}
+
+/// The logs, the control plane, the role mailbox and the governance export answer only the session
+/// that opened the workspace, and only a session with the export capability names a folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_wide_routes_need_the_mounted_session() {
+    let h = Harness::start().await;
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let _root = WorkspaceRootEnv::set(dir.path());
+    let spec = dir.path().join("spec.md");
+    std::fs::write(
+        &spec,
+        "<!-- GOV_PACK_TEMPLATE_VOLUME_BEGIN -->\n\
+         ###### Template File: `README.md`\n\
+         ````md\n\
+         Project {{PROJECT_CODE}}\n\
+         ````\n\
+         <!-- GOV_PACK_TEMPLATE_VOLUME_END -->\n",
+    )
+    .expect("write the spec document");
+    let target = dir.path().join("export");
+    let export = json!({
+        "export_target": {"type": "local_file", "path": target},
+        "invariants": {
+            "project_code": "HSK",
+            "project_display_name": "Handshake",
+            "issue_prefix": "HSK",
+            "language_layout_profile_id": "rust",
+            "frontend_root_dir": "app",
+            "frontend_src_dir": "app/src",
+            "backend_root_dir": "src/backend",
+            "backend_crate_name": "handshake_core",
+            "master_spec_filename": spec,
+        },
+    });
+    let jobs_before = h.ai_job_rows().await;
+
+    for (who, client) in [("nobody", reqwest::Client::new()), ("another account", h.other.client())] {
+        for (method, path) in [
+            (reqwest::Method::GET, "/logs/tail"),
+            (reqwest::Method::GET, "/dcc/control-plane"),
+            (reqwest::Method::GET, "/role_mailbox/index"),
+            (reqwest::Method::POST, "/role_mailbox/messages"),
+            (reqwest::Method::POST, "/role_mailbox/transcriptions"),
+            (reqwest::Method::POST, "/api/governance_pack/export"),
+        ] {
+            let answer = client.request(method, h.url(path)).json(&export).send().await.expect(path);
+            let (status, body) = status_and_text(answer).await;
+            assert_denied(status, &body, &format!("{who}: {path}"));
+        }
+    }
+    assert_eq!(h.ai_job_rows().await, jobs_before, "a refused export creates no job row");
+
+    // The same export as a job of the other account, in a workspace that this account may write.
+    let job = json!({
+        "job_kind": "workflow_run",
+        "protocol_id": "hsk.governance_pack.export.v0",
+        "workspace_id": h.other_workspace,
+        "job_inputs": export,
+    });
+    let answer = h.other.client().post(h.url("/jobs")).json(&job).send().await.expect("job");
+    let (_, body) = status_and_text(answer).await;
+    assert_eq!(h.ai_job_rows().await, jobs_before + 1, "the job was admitted and ran: {body}");
+    assert!(!target.exists(), "a job without the export capability writes nothing: {body}");
+
+    let owner = h.owner.client();
+    for path in ["/logs/tail", "/dcc/control-plane"] {
+        let answer = owner.get(h.url(path)).send().await.expect(path);
+        let (status, body) = status_and_text(answer).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+    let answer = owner
+        .post(h.url("/api/governance_pack/export"))
+        .json(&export)
+        .send()
+        .await
+        .expect("owner export");
+    let (status, body) = status_and_text(answer).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "owner export: {body}");
+    let queued: Value = serde_json::from_str(&body).expect("export JSON");
+    let job = format!("/jobs/{}", queued["export_job_id"].as_str().expect("export_job_id"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let (status, body) =
+            status_and_text(owner.get(h.url(&job)).send().await.expect("job state")).await;
+        assert_eq!(status, StatusCode::OK, "the caller reads its export job: {body}");
+        let state = serde_json::from_str::<Value>(&body).expect("job JSON")["state"].clone();
+        if state == "completed" {
+            break;
+        }
+        assert!(state == "queued" || state == "running", "the export did not complete: {body}");
+        assert!(std::time::Instant::now() < deadline, "the export is not ready: {body}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let written = std::fs::read_to_string(target.join("README.md")).expect("exported file");
+    assert_eq!(written.trim(), "Project HSK");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

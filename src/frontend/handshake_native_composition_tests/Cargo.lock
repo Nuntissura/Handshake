@@ -4084,12 +4084,13 @@ dependencies = [
 
 [[package]]
 name = "handshake_rich_formatting"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=a4e8825d91eb07fab1db73adbf4bc36cd6adf934#a4e8825d91eb07fab1db73adbf4bc36cd6adf934"
+version = "0.1.1"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=7d7822096463297fded3f51c44adebdcddb6bbcf#7d7822096463297fded3f51c44adebdcddb6bbcf"
 dependencies = [
  "handshake_rich_document_model",
  "serde_json",
  "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -4187,15 +4188,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "handshake_wikilink_semantics"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=21279c68ba618fa4c387bf30344f96b6cefc96c7#21279c68ba618fa4c387bf30344f96b6cefc96c7"
-dependencies = [
- "handshake_rich_document_model",
- "regex",
-]
-
-[[package]]
 name = "handshake_validator_review"
 version = "0.1.0"
 dependencies = [
@@ -4205,6 +4197,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "handshake_wikilink_semantics"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=21279c68ba618fa4c387bf30344f96b6cefc96c7#21279c68ba618fa4c387bf30344f96b6cefc96c7"
+dependencies = [
+ "handshake_rich_document_model",
+ "regex",
 ]
 
 [[package]]

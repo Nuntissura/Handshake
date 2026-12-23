@@ -1541,8 +1541,15 @@ fn mt065_mounted_ckc_moodboard_argus_inspect_steer_reobserve() {
     let document_before_save = get(&format!("/atelier/character-documents/{mood_id}"));
     let occurrences_before_save = occurrence_count();
     argus.click_expect_applied_and_reinspect(&mut harness, ATELIER_CKC_MOODBOARD_SAVE_AUTHOR_ID);
-    mt065_wait_for_node(&mut harness, &mut argus, ATELIER_CKC_MOODBOARD_STATUS_AUTHOR_ID, "Saved CKC moodboard");
-    let persisted = get(&format!("/atelier/character-documents/{mood_id}/moodboard/latest"));
+    mt065_wait_for_node(
+        &mut harness,
+        &mut argus,
+        ATELIER_CKC_MOODBOARD_STATUS_AUTHOR_ID,
+        "Saved CastKit moodboard",
+    );
+    let persisted = get(&format!(
+        "/atelier/character-documents/{mood_id}/moodboard/latest"
+    ));
     assert_eq!(persisted["document_id"].as_str(), Some(mood_id));
     let saved_snapshot_id = persisted["snapshot_id"].as_str().expect("saved snapshot_id");
     assert_eq!(persisted["document_ref"], format!("atelier://document/{mood_id}"));

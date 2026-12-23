@@ -248,6 +248,7 @@ fn backlink(src: &str, kind: &str) -> RichDocBacklink {
         workspace_id: "ws-test".into(),
         relationship_id: format!("REL-{src}"),
         source_document_id: src.into(),
+        source_title: Some(format!("Note {src}")),
         link_kind: kind.into(),
         target: "DOC-B".into(),
         block_id: format!("BLK-{src}"),
@@ -732,14 +733,14 @@ fn backlink_click_fires_open_document() {
         "nothing pending before click"
     );
 
-    // Click the backlink entry by its Role::ListItem node carrying value "DOC-A (note)" — the panel
+    // Click the backlink entry by its Role::ListItem node carrying its title — the panel
     // renders the clickable entry as a ListItem (its child TextRun shares the value, so disambiguate
     // by role).
     harness
         .get(
             By::new()
                 .role(egui::accesskit::Role::ListItem)
-                .value("DOC-A (note)"),
+                .value("Note DOC-A"),
         )
         .click();
     harness.run();
@@ -1605,7 +1606,7 @@ fn live_surrealdb_self_seeded_loom_block_backlink_hash_and_ui_proof() {
             }
         }
         assert!(saw_list && saw_clickable_list_item);
-        let row_value = format!("{a_id} (wikilink)");
+        let row_value = format!("MT-032-{run_suffix}-A");
         panel
             .get(
                 By::new()

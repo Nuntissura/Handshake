@@ -2,10 +2,9 @@
 //!
 //! ## What this provides (no-context model navigation — HBR-MAN)
 //!
-//! A classic horizontal application menu bar — `FILE`, `EDIT`, `VIEW`, `GO`, `RUN`, `HELP` — rendered
-//! as the VERY FIRST top panel in the shell, above the title bar / module switcher (MT-012), the
-//! project-tab strip (MT-011), and the tiled work surface. It is DISTINCT from:
-//! - the module switcher ([`crate::module_switcher`], MT-012), which switches a pane's MODULE, and
+//! A classic horizontal application menu bar — `FILE`, `EDIT`, `VIEW`, `GO`, `RUN`, `HELP`, `EDITORS`,
+//! `OPERATOR`, `WINDOW`, `AGENDA`, `MAIL` — rendered as the VERY FIRST top panel in the shell, above the
+//! title bar, the project-tab strip (MT-011), and the tiled work surface. It is DISTINCT from:
 //! - the project (workspace) tabs ([`crate::project_tabs`], MT-011), which switch whole projects, and
 //! - the per-pane document tab bar ([`crate::tab_bar`], MT-007), which switches documents in a pane.
 //!
@@ -76,18 +75,22 @@
 //!   Open Settings…          ENABLED -> OpenSettings (sets settings_open; UI = MT-018)
 //!   ──────
 //!   About Handshake         ENABLED -> ShowAbout (sets about_open)
+//! WINDOW   the modules of [`MODULE_DEFINITIONS`], the active one marked; ATELIER opens a submenu with
+//!          the entries of [`ATELIER_SUB_MODULES`]  -> AppCommand(module-*)
+//! AGENDA   the entries of [`AGENDA_MENU_ITEMS`]    -> AppCommand
+//! MAIL     DISABLED (Handshake has no mail yet)
 //! ```
 //!
 //! ## Stable AccessKit ids (out-of-process steering — HBR-VIS)
 //!
-//! The menu count is FIXED at eight (`Editors` plus the operator control menu), so each
-//! TOP-LEVEL menu button gets a fixed `NodeId` in a dedicated fresh band ([`MENU_BAR_NODE_ID_BASE`] =
-//! 92..=99; ids 98=`Editors`, 99=`Operator`), strictly below the
-//! pane id base (100) and disjoint from every other declared identity (theme toggle 10, chrome 20/21,
-//! dividers 30/31, scrollbar rails 40..43, project-tab strip 50, module buttons 51..56, tab-bar
+//! The menu count is FIXED at eleven, so each TOP-LEVEL menu button gets a fixed `NodeId`
+//! ([`menu_node_id`]): the first eight in the band 92..=99 ([`MENU_BAR_NODE_ID_BASE`]; ids 98=`Editors`,
+//! 99=`Operator`), `Window`, `Agenda` and `Mail` in the band 57..=59
+//! ([`MENU_BAR_SECOND_NODE_ID_BASE`]), strictly below the pane id base (100) and disjoint from every other declared identity (theme toggle 10, chrome 20/21,
+//! dividers 30/31, scrollbar rails 40..43, project-tab strip 50, tab-bar
 //! containers 60..63, merge-back 64..67, pane locks 70..73, pane titles 74..77, left rail 80..88,
 //! project tree 89, quick links 90, bookmarks 91). The collision test in
-//! [`crate::accessibility::registry`] proves the disjointness across the whole declared set; the six
+//! [`crate::accessibility::registry`] proves the disjointness across the whole declared set; the
 //! menu ids are registered in `DECLARED_IDENTITIES` there.
 //!
 //! Each top-level menu button is a real `Role::MenuItem` node (egui derives `Action::Click`/
@@ -105,15 +108,50 @@
 //! (overlay-opening + navigation actions). This MT only declares the list; wiring it into the broader
 //! swarm action registry is a later MT's job.
 
+use crate::module_switcher::{ModuleId, ATELIER_SUB_MODULES, MODULE_DEFINITIONS};
+use crate::pane_registry::PaneId;
 use egui::accesskit;
 
-/// Fixed AccessKit/egui `NodeId` of the FIRST top-level menu button (`FILE`). The eight menu buttons
-/// occupy the FRESH band 92..=99: above the MT-014 FIX-A bookmarks container (91), strictly below the
+/// Fixed AccessKit/egui `NodeId` of the FIRST top-level menu button (`FILE`). The first eight menu
+/// buttons occupy the FRESH band 92..=99: above the MT-014 FIX-A bookmarks container (91), strictly below the
 /// pane id base (100) (id 98 = `Editors`; id 99 = `Operator`). Each button's id is
 /// `MENU_BAR_NODE_ID_BASE + index_in_MENU_DEFINITIONS`. A
 /// fixed-value `egui::Id` (`from_high_entropy_bits`) yields a fixed `NodeId` across frames + process
-/// restarts — the same convention the theme toggle, chrome, dividers, and module switcher use.
+/// restarts — the same convention the theme toggle, chrome and dividers use.
 pub const MENU_BAR_NODE_ID_BASE: u64 = 92;
+
+/// The band 92..=99 is full; the menus after `OPERATOR` start here (`WINDOW` = 57), below the per-pane
+/// tab-bar containers (60).
+pub const MENU_BAR_SECOND_NODE_ID_BASE: u64 = 57;
+
+/// The fixed `NodeId` of the menu button at `index` in [`MENU_DEFINITIONS`].
+pub const fn menu_node_id(index: usize) -> u64 {
+    if index < 8 {
+        MENU_BAR_NODE_ID_BASE + index as u64
+    } else {
+        MENU_BAR_SECOND_NODE_ID_BASE + (index - 8) as u64
+    }
+}
+
+/// Author id of the ATELIER entry of the WINDOW menu, which opens the list of its sub-modules.
+pub const ATELIER_MENU_AUTHOR_ID: &str = "module-atelier";
+
+/// The items of the AGENDA menu: (author id, label, command id). One entry adds one item.
+pub const AGENDA_MENU_ITEMS: &[(&str, &str, &str)] = &[
+    (
+        "menu.agenda.today",
+        "Today's Journal Note",
+        crate::command_registry::CMD_AGENDA_TODAY,
+    ),
+    (
+        "menu.agenda.calendar-views",
+        "Saved Views (Table, Board, Calendar)",
+        crate::command_registry::CMD_VIEW_BLOCK_COLLECTIONS,
+    ),
+];
+
+/// Why the MAIL menu has nothing to open.
+pub const MAIL_UNAVAILABLE_REASON: &str = "Handshake has no mail yet";
 
 /// WP-KERNEL-012 MT-052 GO-menu editor-navigation leaf author_ids (the exact ids the MT contract names
 /// in step 6 so a swarm agent invokes navigation deterministically). These are LEAF items (dynamic —
@@ -223,6 +261,12 @@ pub enum MenuId {
     /// Operator control and observability entrypoints. Appended after every existing menu so all
     /// established fixed ids remain unchanged; this menu receives the final free pre-pane id 99.
     Operator,
+    /// Switches between the modules (fixed id 57).
+    Window,
+    /// Everything about dates (fixed id 58).
+    Agenda,
+    /// Mail (fixed id 59).
+    Mail,
 }
 
 impl MenuId {
@@ -237,6 +281,9 @@ impl MenuId {
             MenuId::Help => "HELP",
             MenuId::Editors => "EDITORS",
             MenuId::Operator => "OPERATOR",
+            MenuId::Window => "WINDOW",
+            MenuId::Agenda => "AGENDA",
+            MenuId::Mail => "MAIL",
         }
     }
 
@@ -251,6 +298,9 @@ impl MenuId {
             MenuId::Help => "menu-help",
             MenuId::Editors => "menu-editors",
             MenuId::Operator => "menu-operator",
+            MenuId::Window => "menu-window",
+            MenuId::Agenda => "menu-agenda",
+            MenuId::Mail => "menu-mail",
         }
     }
 
@@ -271,6 +321,9 @@ impl MenuId {
             // `I` (Alt+I), keeping the per-menu mnemonic unique (the uniqueness test enforces it).
             MenuId::Editors => egui::Key::I,
             MenuId::Operator => egui::Key::O,
+            MenuId::Window => egui::Key::W,
+            MenuId::Agenda => egui::Key::A,
+            MenuId::Mail => egui::Key::M,
         }
     }
 }
@@ -282,9 +335,9 @@ impl MenuId {
 /// in this crate uses.
 fn menu_button_id(index: usize) -> egui::Id {
     // SAFETY: `from_high_entropy_bits` only requires the value to be high-entropy enough to avoid
-    // accidental collisions; these ids share the documented disjoint fixed band (92..=99) proven by the
+    // accidental collisions; these ids lie in the documented disjoint fixed bands proven by the
     // accessibility registry collision test, so they never collide with another declared identity.
-    unsafe { egui::Id::from_high_entropy_bits(MENU_BAR_NODE_ID_BASE + index as u64) }
+    unsafe { egui::Id::from_high_entropy_bits(menu_node_id(index)) }
 }
 
 /// The memory id of a top-level menu's POPUP, matching what [`egui::Popup::menu`] stores for that
@@ -334,6 +387,20 @@ pub fn open_menu(ctx: &egui::Context) -> Option<MenuId> {
         })
 }
 
+/// Whether the ATELIER list of the WINDOW menu is open in this context.
+pub fn atelier_menu_open(ctx: &egui::Context) -> bool {
+    MENU_DEFINITIONS
+        .iter()
+        .position(|menu| *menu == MenuId::Window)
+        .map(menu_popup_id)
+        .is_some_and(|popup| {
+            egui::Popup::is_id_open(ctx, popup)
+                && egui::containers::menu::MenuState::from_id(ctx, popup, |menu| {
+                    menu.open_item.is_some()
+                })
+        })
+}
+
 /// Handle the `Alt+<letter>` menu mnemonics (AC2). Call this ONCE per frame, BEFORE the menu bar panel
 /// is shown, with the same [`egui::Context`] the bar renders into. For each menu it consumes a pressed
 /// `Alt+<mnemonic>` chord and opens that menu's popup via egui memory ([`egui::Popup::open_id`]); the
@@ -357,10 +424,10 @@ pub fn handle_menu_mnemonics(ctx: &egui::Context) -> Option<MenuId> {
     opened
 }
 
-/// The eight top-level menus in display order. The fixed-count array drives both rendering and the
-/// fixed-band id assignment (`MENU_BAR_NODE_ID_BASE + index`). MT-035 appends `Editors` LAST (index 6 ->
+/// The top-level menus in display order. The fixed-count array drives both rendering and the
+/// fixed-band id assignment ([`menu_node_id`]). MT-035 appends `Editors` LAST (index 6 ->
 /// id 98) so the existing FILE..HELP ids (92..=97) are unchanged (no renumbering).
-pub const MENU_DEFINITIONS: [MenuId; 8] = [
+pub const MENU_DEFINITIONS: [MenuId; 11] = [
     MenuId::File,
     MenuId::Edit,
     MenuId::View,
@@ -369,6 +436,9 @@ pub const MENU_DEFINITIONS: [MenuId; 8] = [
     MenuId::Help,
     MenuId::Editors,
     MenuId::Operator,
+    MenuId::Window,
+    MenuId::Agenda,
+    MenuId::Mail,
 ];
 
 /// The typed action a leaf menu item dispatches. Returned by [`MenuBar::show`] when a leaf is clicked
@@ -412,6 +482,8 @@ pub enum MenuBarAction {
     /// Dispatch an operator-facing application command through the same command-palette path. This keeps
     /// menu, palette, context-menu, and agent callers on one production command implementation.
     AppCommand(&'static str),
+    /// Bring an open pane, or its own window, to the front.
+    FocusWindow(PaneId),
     // GO
     OpenQuickSwitcher,
     OpenCommandPalette,
@@ -479,6 +551,15 @@ pub const SWARM_ACCESSIBLE_ACTIONS: &[&str] = &[
     GO_PREV_DIAGNOSTIC_AUTHOR_ID,
     GO_BACK_AUTHOR_ID,
     GO_FORWARD_AUTHOR_ID,
+    MODULE_DEFINITIONS[0].data_id,
+    MODULE_DEFINITIONS[1].data_id,
+    MODULE_DEFINITIONS[2].data_id,
+    MODULE_DEFINITIONS[3].data_id,
+    MODULE_DEFINITIONS[4].data_id,
+    MODULE_DEFINITIONS[5].data_id,
+    ATELIER_MENU_AUTHOR_ID,
+    AGENDA_MENU_ITEMS[0].0,
+    AGENDA_MENU_ITEMS[1].0,
 ];
 
 /// Read-only view of the live shell state the menu bar needs to render checkmarks + enable/disable
@@ -486,6 +567,8 @@ pub const SWARM_ACCESSIBLE_ACTIONS: &[&str] = &[
 /// closures borrow `ui` (sidesteps the red-team R1 accumulator-in-closure borrow problem).
 #[derive(Debug, Clone, Copy)]
 pub struct MenuBarState {
+    /// The module the work surface shows (marked in the WINDOW menu).
+    pub active_module: ModuleId,
     /// True when the active base theme is Dark (drives the Theme submenu checkmark).
     pub theme_is_dark: bool,
     /// True when the active view mode is NSFW (drives the View Mode submenu checkmark).
@@ -531,12 +614,37 @@ pub struct MenuBarState {
 /// Stateless menu-bar widget. Construct per frame from a [`MenuBarState`] and call [`MenuBar::show`].
 pub struct MenuBar {
     state: MenuBarState,
+    windows: Vec<MenuWindow>,
+}
+
+/// One open pane, listed in WINDOW under the module it was opened with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuWindow {
+    pub pane_id: PaneId,
+    /// `None` when no module is known for the pane.
+    pub module: Option<ModuleId>,
+    pub title: String,
+    pub active: bool,
+}
+
+/// Stable author id of the WINDOW item that brings `pane_id` to the front.
+pub fn window_item_author_id(pane_id: &str) -> String {
+    format!("menu.window.open.{pane_id}")
 }
 
 impl MenuBar {
     /// Build the per-frame menu bar from the live shell state.
     pub fn new(state: MenuBarState) -> Self {
-        Self { state }
+        Self {
+            state,
+            windows: Vec::new(),
+        }
+    }
+
+    /// The open panes that WINDOW lists.
+    pub fn with_windows(mut self, windows: Vec<MenuWindow>) -> Self {
+        self.windows = windows;
+        self
     }
 
     /// Render the full menu bar and return the [`MenuBarAction`] the user triggered this frame
@@ -562,7 +670,7 @@ impl MenuBar {
         index: usize,
         action: &mut Option<MenuBarAction>,
     ) {
-        // Fixed-value Id -> fixed AccessKit NodeId in the 92..=99 band (disjoint by construction; the
+        // Fixed-value Id -> fixed AccessKit NodeId (`menu_node_id`, disjoint by construction; the
         // registry collision test proves it). We build the toggle button + popup ourselves (rather than
         // `ui.menu_button`, whose id is auto-allocated) so the button lands on this exact stable id.
         // Derived via the shared `menu_button_id` so the Alt+letter mnemonic opener computes the SAME
@@ -579,7 +687,7 @@ impl MenuBar {
         let desired = egui::vec2(galley.size().x + pad_x * 2.0, galley.size().y + pad_y * 2.0);
         let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
         // Interact at the FIXED button_id so the Response, its widget_info, the AccessKit bounding box,
-        // and the author_id all land on the SAME node (mirrors the module-switcher id discipline).
+        // and the author_id all land on the SAME node (one stable id per control).
         let response = ui.interact(rect, button_id, egui::Sense::click());
 
         // The menu button is custom-painted rather than an egui Button, so a raw AccessKit Click is not
@@ -1081,7 +1189,7 @@ impl MenuBar {
                 // switcher / daily journal / diff editor.
                 // Each entry dispatches a REAL open: the `Open*` surfaces route a `view.*` command through
                 // the shell's `dispatch_palette_action` (the SAME `open_content_on_active_pane` primitive
-                // the module switcher + palette use); Quick Switcher reuses the WP-011 overlay opener. No
+                // the palette uses); Quick Switcher reuses the WP-011 overlay opener. No
                 // dead/disabled/lying-enabled entries — every target has a live host-mounted factory.
                 ui.label(egui::RichText::new("Open Editor Surfaces").weak().small());
                 self.item(
@@ -1221,7 +1329,7 @@ impl MenuBar {
                 self.item(
                     ui,
                     "menu.view.toggle-atelier",
-                    "Toggle Atelier / CKC Panel",
+                    "Toggle Atelier / CastKit Panel",
                     None,
                     true,
                     MenuBarAction::OpenViewSurface(crate::command_registry::CMD_VIEW_ATELIER),
@@ -1660,7 +1768,90 @@ impl MenuBar {
                     action,
                 );
             }
+            MenuId::Window => self.window_items(ui, action),
+            MenuId::Agenda => {
+                for (author_id, label, command) in AGENDA_MENU_ITEMS {
+                    let emit = MenuBarAction::AppCommand(*command);
+                    self.item(ui, author_id, label, None, true, emit, action);
+                }
+            }
+            MenuId::Mail => {
+                self.disabled_item(
+                    ui,
+                    "menu.mail.inbox",
+                    "Inbox",
+                    None,
+                    MAIL_UNAVAILABLE_REASON,
+                );
+                ui.label(egui::RichText::new(MAIL_UNAVAILABLE_REASON).weak().small());
+            }
         }
+    }
+
+    /// The modules, the active one marked. The sub-modules of ATELIER stand in a submenu at the place
+    /// of the first of them.
+    fn window_items(&self, ui: &mut egui::Ui, action: &mut Option<MenuBarAction>) {
+        let is_sub_module =
+            |module: ModuleId| ATELIER_SUB_MODULES.iter().any(|(sub, _)| *sub == module);
+        let mut atelier_shown = false;
+        for def in &MODULE_DEFINITIONS {
+            if !is_sub_module(def.id) {
+                self.module_item(ui, def.id, action);
+            } else if !std::mem::replace(&mut atelier_shown, true) {
+                let active = is_sub_module(self.state.active_module);
+                let button = egui::Button::new("ATELIER")
+                    .selected(active)
+                    .right_text(egui::containers::menu::SubMenuButton::RIGHT_ARROW);
+                let (response, _) =
+                    egui::containers::menu::SubMenuButton::from_button(button).ui(ui, |ui| {
+                        ui.set_min_width(160.0);
+                        for (module, _) in ATELIER_SUB_MODULES {
+                            self.module_item(ui, *module, action);
+                        }
+                    });
+                Self::name_node(ui, response.id, ATELIER_MENU_AUTHOR_ID, "ATELIER", true);
+                Self::mark_selected(ui, response.id, active);
+            }
+        }
+        if self.windows.iter().any(|window| window.module.is_none()) {
+            ui.separator();
+            ui.label(egui::RichText::new("Other windows").weak());
+            self.open_window_items(ui, None, action);
+        }
+    }
+
+    /// The open panes of one module, or with `None` those without a known module.
+    fn open_window_items(
+        &self,
+        ui: &mut egui::Ui,
+        module: Option<ModuleId>,
+        action: &mut Option<MenuBarAction>,
+    ) {
+        for window in self.windows.iter().filter(|window| window.module == module) {
+            let response = ui.selectable_label(window.active, format!("    {}", window.title));
+            let author_id = window_item_author_id(&window.pane_id);
+            Self::name_node(ui, response.id, &author_id, &window.title, true);
+            Self::mark_selected(ui, response.id, window.active);
+            if response.clicked() {
+                *action = Some(MenuBarAction::FocusWindow(window.pane_id.clone()));
+                ui.close();
+            }
+        }
+    }
+
+    fn module_item(&self, ui: &mut egui::Ui, module: ModuleId, action: &mut Option<MenuBarAction>) {
+        let command = module.definition().data_id;
+        let active = self.state.active_module == module;
+        if self.check_item(ui, command, module.menu_label(), active) {
+            *action = Some(MenuBarAction::AppCommand(command));
+            ui.close();
+        }
+        self.open_window_items(ui, Some(module), action);
+    }
+
+    fn mark_selected(ui: &egui::Ui, widget_node_id: egui::Id, selected: bool) {
+        ui.ctx()
+            .accesskit_node_builder(widget_node_id, |node| node.set_selected(selected));
     }
 
     /// Render one enabled leaf item with an optional right-aligned shortcut hint. Sets the `action`
@@ -1732,6 +1923,7 @@ impl MenuBar {
     fn check_item(&self, ui: &mut egui::Ui, author_id: &str, label: &str, checked: bool) -> bool {
         let response = ui.selectable_label(checked, label);
         Self::name_node(ui, response.id, author_id, label, true);
+        Self::mark_selected(ui, response.id, checked);
         response.clicked()
     }
 
@@ -2304,6 +2496,7 @@ mod tests {
 
     fn full_state() -> MenuBarState {
         MenuBarState {
+            active_module: ModuleId::Main,
             theme_is_dark: true,
             view_mode_is_nsfw: true,
             project_drawer_open: true,
@@ -2360,6 +2553,7 @@ mod tests {
                 MenuBarAction::EditorCommand(_) => "editor-command",
                 MenuBarAction::OpenViewSurface(_) => "open-view-surface",
                 MenuBarAction::AppCommand(_) => "app-command",
+                MenuBarAction::FocusWindow(_) => "focus-window",
             }
         }
         // Spot-check a representative sample so the match is also exercised at runtime.
@@ -2374,14 +2568,15 @@ mod tests {
         );
     }
 
-    /// The eight fixed menu ids sit in the 92..=99 band, are sequential, and stay strictly below the pane
-    /// id base — the disjoint-fresh-band invariant the registry collision test relies on.
+    /// The fixed menu ids sit in the bands 92..=99 and 57..=59, are sequential, and stay strictly below
+    /// the pane id base — the disjoint-fresh-band invariant the registry collision test relies on.
     #[test]
     fn menu_ids_sit_in_a_disjoint_fresh_band() {
         assert_eq!(MENU_BAR_NODE_ID_BASE, 92);
+        let expected: Vec<u64> = (92..=99).chain(57..=59).collect();
         for (index, _menu) in MENU_DEFINITIONS.iter().enumerate() {
-            let id = MENU_BAR_NODE_ID_BASE + index as u64;
-            assert!((92..=99).contains(&id), "menu id {id} in band 92..=99");
+            let id = menu_node_id(index);
+            assert_eq!(id, expected[index], "menu {index} keeps its fixed id");
             assert!(
                 id < crate::accessibility::PANE_NODE_ID_BASE,
                 "menu id {id} below pane base {}",
@@ -2404,7 +2599,10 @@ mod tests {
                 "menu-run",
                 "menu-help",
                 "menu-editors",
-                "menu-operator"
+                "menu-operator",
+                "menu-window",
+                "menu-agenda",
+                "menu-mail"
             ]
         );
         // No duplicates.
@@ -2427,6 +2625,9 @@ mod tests {
             (MenuId::Help, egui::Key::H),
             (MenuId::Editors, egui::Key::I),
             (MenuId::Operator, egui::Key::O),
+            (MenuId::Window, egui::Key::W),
+            (MenuId::Agenda, egui::Key::A),
+            (MenuId::Mail, egui::Key::M),
         ];
         for (menu, key) in pairs {
             assert_eq!(menu.mnemonic_key(), key, "{:?} mnemonic", menu);
@@ -2463,10 +2664,10 @@ mod tests {
         assert!(SWARM_ACCESSIBLE_ACTIONS.contains(&MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID));
         assert!(SWARM_ACCESSIBLE_ACTIONS.contains(&"menu.models.operator-chat"));
         // 10 base overlay/navigation actions + 15 VIEW open-surface leaves (incl. MT-098 open-runtime-chat)
-        // + 4 GO editor-navigation leaves + 6 operator-control leaves.
+        // + 4 GO editor-navigation leaves + 6 operator-control leaves + 7 WINDOW and 2 AGENDA leaves.
         assert_eq!(
             SWARM_ACCESSIBLE_ACTIONS.len(),
-            35,
+            44,
             "all overlay/navigation actions listed"
         );
         // MT-098 operator menu-bar gap closeout: the Runtime Chat open route is swarm-discoverable.
@@ -2511,21 +2712,22 @@ mod tests {
         assert!(!SWARM_ACCESSIBLE_ACTIONS.contains(&"menu.view.reset-layout"));
     }
 
-    /// `MenuBar::show` paints the eight top-level menu buttons as live `Role::MenuItem` nodes with stable
+    /// `MenuBar::show` paints the eleven top-level menu buttons as live `Role::MenuItem` nodes with stable
     /// `menu-*` author_ids on an idle (no-click) frame. (The click->action path is proven end-to-end in
     /// tests/test_top_menu_bar.rs against the real shell.)
     #[test]
-    fn show_paints_eight_menu_buttons() {
+    fn show_paints_eleven_menu_buttons() {
         use egui_kittest::kittest::{NodeT, Queryable};
         let state = full_state();
         let mut harness = egui_kittest::Harness::builder().build_ui(move |ui| {
-            // The returned action is None on an idle frame; the widget still paints all eight menus.
+            // The returned action is None on an idle frame; the widget still paints all eleven menus.
             let _ = MenuBar::new(state).show(ui);
         });
         harness.run();
 
         for label in [
-            "FILE", "EDIT", "VIEW", "GO", "RUN", "HELP", "EDITORS", "OPERATOR",
+            "FILE", "EDIT", "VIEW", "GO", "RUN", "HELP", "EDITORS", "OPERATOR", "WINDOW", "AGENDA",
+            "MAIL",
         ] {
             let _ = harness.get_by_label(label);
         }
@@ -2540,8 +2742,8 @@ mod tests {
             })
             .count();
         assert_eq!(
-            menu_nodes, 8,
-            "eight top-level menu buttons in the live tree"
+            menu_nodes, 11,
+            "eleven top-level menu buttons in the live tree"
         );
     }
 

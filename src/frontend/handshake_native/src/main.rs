@@ -761,10 +761,23 @@ fn main() -> eframe::Result<()> {
         root_viewport = root_viewport.with_active(false);
     }
     let requested_backend = kumihimo_egui::native::NativeBackend::Vulkan;
+    let mut wgpu_options = requested_backend.configuration();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
+        // A window that changes to a screen with another scale can for a moment be larger than the
+        // default limit of 8192 pixels, which stops the app. Ask for what the graphics card offers.
+        let describe = std::sync::Arc::clone(&setup.device_descriptor);
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut device = describe(adapter);
+            let offered = adapter.limits().max_texture_dimension_2d.min(16_384);
+            let limit = &mut device.required_limits.max_texture_dimension_2d;
+            *limit = (*limit).max(offered);
+            device
+        });
+    }
     let native_options = eframe::NativeOptions {
         viewport: root_viewport,
         renderer: eframe::Renderer::Wgpu,
-        wgpu_options: requested_backend.configuration(),
+        wgpu_options,
         persistence_path: std::env::var_os("HANDSHAKE_NATIVE_PERSISTENCE_PATH")
             .filter(|path| !path.is_empty())
             .map(std::path::PathBuf::from),

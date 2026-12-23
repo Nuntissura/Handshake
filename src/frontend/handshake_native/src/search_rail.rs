@@ -530,7 +530,7 @@ fn show_with_composition(ui: &mut egui::Ui, view: RailView, owner_composing: boo
             // â”€â”€ The free-text input fills the remaining middle width at its FIXED id (NodeId 22). â”€â”€
             let edit = egui::TextEdit::singleline(&mut state.query)
                 .id(input_egui_id)
-                .hint_text("Search your workspaceâ€¦")
+                .hint_text("Search your workspace…")
                 .desired_width(f32::INFINITY);
             let edit_response = ui.add(edit);
             if edit_response.changed() {
@@ -1613,7 +1613,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                             source.on_disabled_hover_text(unavailable);
                             ui.label(unavailable);
                         }
-                        if host.task.is_some() || host.due.is_some() { ui.label("Searchingâ€¦"); }
+                        if host.task.is_some() || host.due.is_some() { ui.label("Searching…"); }
                         if let Some(error) = &host.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                             if host.task.is_none() {
@@ -1626,8 +1626,8 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                         if host.exhausted && host.rows.is_empty() && host.commands.is_empty() { ui.label("No matches"); }
                         for group in view.groups {
                             let label = category_label(group.category);
-                            let count = group.total.map_or_else(|| format!("{} loaded Â· total unknown", group.loaded), |total| total.to_string());
-                            let heading = ui.button(format!("{label} Â· {count}"));
+                            let count = group.total.map_or_else(|| format!("{} loaded · total unknown", group.loaded), |total| total.to_string());
+                            let heading = ui.button(format!("{label} · {count}"));
                             ctx.accesskit_node_builder(heading.id, |node| {
                                 node.set_author_id(format!("handpick.group.{label}"));
                                 node.set_expanded(!group.collapsed);
@@ -1870,7 +1870,7 @@ mod handpick_boundary_tests {
             frame = Some(egui::CentralPanel::default().show(ctx, |ui| {
                 show_with_composition(ui, RailView { has_workspace: true, colors: RailVisuals {
                     active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
-                    text: egui::Color32::WHITE, accent: egui::Color32::LIGHT_BLUE,
+                    text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
                 } }, owner_composing)
             }).inner);
         });
@@ -1978,7 +1978,7 @@ mod handpick_boundary_tests {
                 ..Default::default() }, |ctx| {
                 input = show_header(ctx, RailView { has_workspace: true, colors: RailVisuals {
                     active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
-                    text: egui::Color32::WHITE, accent: egui::Color32::LIGHT_BLUE,
+                    text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
                 } }, &mut host, "workspace", Some(account.clone()), None, base, false,
                     None, &store, &mount).0.anchor;
             });
@@ -2018,7 +2018,7 @@ mod handpick_boundary_tests {
                     ..Default::default() }, |ctx| {
                     output = Some(show_header(ctx, RailView { has_workspace: true, colors: RailVisuals {
                         active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
-                        text: egui::Color32::WHITE, accent: egui::Color32::LIGHT_BLUE,
+                        text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
                     } }, host, "workspace", Some(account.clone()), Some(runtime.handle()), base, false,
                         None, &store, &mount));
                 });

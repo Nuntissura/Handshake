@@ -1,7 +1,7 @@
 //! Durable embedded-SurrealDB persistence for kernel CRDT updates and snapshots.
 
 use sha2::{Digest, Sha256};
-use surrealdb::types::{Bytes, RecordId, RecordIdKey, SurrealValue};
+use surrealdb::types::{Bytes, RecordId, RecordIdKey, SurrealValue, Value};
 
 use super::{event_ledger, SurrealStorage};
 use crate::kernel::crdt::{
@@ -17,6 +17,35 @@ use crate::storage::{StorageError, StorageResult};
 const UPDATE_TABLE: &str = "kernel_crdt_updates";
 const SNAPSHOT_TABLE: &str = "kernel_crdt_snapshots";
 const EVENT_TABLE: &str = "kernel_event_ledger";
+
+/// The columns of [`UpdateRow`] without the bytes of the change.
+macro_rules! update_columns {
+    () => {
+        "schema_id, workspace_id, document_id, crdt_document_id, update_id, update_seq, update_sha256, update_bytes_ref, actor_id, actor_kind, session_id, trace_id, state_vector_before, state_vector_after, replay_metadata_json, event_ledger_stream_id, event_ledger_event_id, storage_authority"
+    };
+}
+
+/// The newest update of a draft, read backwards from `idx_kernel_crdt_updates_seq`.
+///
+/// The check of `update_sha256` is always true, the schema asserts it. It has to stay: for a
+/// record user SurrealDB 3.2.0 ignores a LIMIT that the index scan serves alone until it has read
+/// up to 1000 updates and has checked the right on each of them. With a condition that the index
+/// does not cover, the scan reads four updates at a time and stops after the first.
+const HEAD_UPDATE: &str = concat!(
+    "SELECT ",
+    update_columns!(),
+    " FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id AND string::len(update_sha256) = 64 ORDER BY update_seq DESC LIMIT 1;"
+);
+const UPDATE_BY_ID: &str = concat!(
+    "SELECT ",
+    update_columns!(),
+    " FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id AND update_id = $update_id LIMIT 1;"
+);
+const UPDATES_AFTER: &str = concat!(
+    "SELECT ",
+    update_columns!(),
+    ", update_bytes FROM kernel_crdt_updates WHERE workspace_id = $workspace_id AND document_id = $document_id AND crdt_document_id = $crdt_document_id AND update_seq > $since_update_seq ORDER BY update_seq ASC;"
+);
 
 #[derive(SurrealValue)]
 struct UpdateRow {
@@ -38,6 +67,13 @@ struct UpdateRow {
     event_ledger_stream_id: String,
     event_ledger_event_id: RecordId,
     storage_authority: String,
+}
+
+#[derive(SurrealValue)]
+struct UpdateBytesRow {
+    #[surreal(flatten)]
+    update: UpdateRow,
+    update_bytes: Bytes,
 }
 
 #[derive(SurrealValue)]
@@ -121,6 +157,22 @@ struct IdentityBindings {
     workspace_id: String,
     document_id: String,
     crdt_document_id: String,
+}
+
+#[derive(SurrealValue)]
+struct UpdateIdBindings {
+    workspace_id: String,
+    document_id: String,
+    crdt_document_id: String,
+    update_id: String,
+}
+
+#[derive(SurrealValue)]
+struct UpdatesAfterBindings {
+    workspace_id: String,
+    document_id: String,
+    crdt_document_id: String,
+    since_update_seq: i64,
 }
 
 #[derive(SurrealValue)]
@@ -327,6 +379,81 @@ pub(crate) async fn list_updates(
         .await
         .map_err(StorageError::from)?;
     rows.into_iter().map(map_update).collect()
+}
+
+/// The newest update of a draft, without its bytes.
+pub(crate) async fn head_update(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    document_id: &str,
+    crdt_document_id: &str,
+) -> StorageResult<Option<CrdtUpdateRecordV1>> {
+    let bindings = IdentityBindings {
+        workspace_id: workspace_id.to_owned(),
+        document_id: document_id.to_owned(),
+        crdt_document_id: crdt_document_id.to_owned(),
+    };
+    let row: Option<UpdateRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move { database.query_first(HEAD_UPDATE, bindings).await })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    row.map(map_update).transpose()
+}
+
+/// One update of a draft by its id, without its bytes.
+pub(crate) async fn find_update(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    document_id: &str,
+    crdt_document_id: &str,
+    update_id: &str,
+) -> StorageResult<Option<CrdtUpdateRecordV1>> {
+    let bindings = UpdateIdBindings {
+        workspace_id: workspace_id.to_owned(),
+        document_id: document_id.to_owned(),
+        crdt_document_id: crdt_document_id.to_owned(),
+        update_id: update_id.to_owned(),
+    };
+    let row: Option<UpdateRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move { database.query_first(UPDATE_BY_ID, bindings).await })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    row.map(map_update).transpose()
+}
+
+/// The updates of a draft after `since_update_seq` with their bytes, in order.
+pub(crate) async fn list_updates_after(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    document_id: &str,
+    crdt_document_id: &str,
+    since_update_seq: u64,
+) -> StorageResult<Vec<(CrdtUpdateRecordV1, Vec<u8>)>> {
+    let bindings = UpdatesAfterBindings {
+        workspace_id: workspace_id.to_owned(),
+        document_id: document_id.to_owned(),
+        crdt_document_id: crdt_document_id.to_owned(),
+        since_update_seq: i64::try_from(since_update_seq)
+            .map_err(|_| StorageError::Validation("kernel CRDT update sequence too large"))?,
+    };
+    let rows: Vec<UpdateBytesRow> = storage
+        .with_data_operation(move |database| {
+            Box::pin(async move { database.query_values(UPDATES_AFTER, bindings).await })
+        })
+        .await
+        .map_err(StorageError::from)?;
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                map_update(row.update)?,
+                row.update_bytes.into_inner().to_vec(),
+            ))
+        })
+        .collect()
 }
 
 pub(crate) async fn read_update_bytes(
@@ -601,5 +728,150 @@ fn map_update_with_event_error(error: super::SurrealStorageError) -> StorageErro
         StorageError::Conflict("the update sequence is taken (idx_kernel_crdt_updates_seq)")
     } else {
         map_write_error(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine;
+    use yrs::{Doc, ReadTxn, Text, Transact};
+
+    use super::*;
+    use crate::kernel::crdt::{
+        actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1, KnowledgeActorKind},
+        state_vector::KnowledgeStateVectorV1,
+        yjs_bridge::{
+            pull_yjs_updates, push_yjs_update, read_draft_head, YjsPushOutcomeV1,
+            YjsUpdateEnvelopeV1, YJS_UPDATE_ENCODING_V1, YJS_UPDATE_ENVELOPE_SCHEMA_ID,
+        },
+    };
+
+    const CHANGES: u64 = 120;
+    /// Four updates in one read, and the few reads that the query runs ahead.
+    const HEAD_READ_LIMIT: u64 = 60;
+
+    /// The rows that the index scan of `statement` read, and its line of the plan.
+    async fn rows_read<B>(storage: &SurrealStorage, statement: &str, bindings: B) -> (u64, String)
+    where
+        B: SurrealValue + Send + 'static,
+    {
+        let statement = format!("EXPLAIN ANALYZE {statement}");
+        let namespace = storage.config().namespace().to_owned();
+        let database = storage.config().database().to_owned();
+        let plan: Option<String> = storage
+            .with_lease(move |client| {
+                Box::pin(async move {
+                    let client = client.clone();
+                    client.use_ns(namespace).use_db(database).await?;
+                    let mut response = client.query(statement).bind(bindings).await?.check()?;
+                    Ok(response.take(0)?)
+                })
+            })
+            .await
+            .expect("explain the statement");
+        let plan = plan.expect("a plan");
+        let scan = plan
+            .lines()
+            .find(|line| line.contains("IndexScan"))
+            .unwrap_or_else(|| panic!("no index scan: {plan}"));
+        let rows = scan
+            .split("rows: ")
+            .nth(1)
+            .and_then(|text| text.split(',').next())
+            .and_then(|text| text.parse().ok())
+            .unwrap_or_else(|| panic!("no row count: {plan}"));
+        (rows, scan.to_owned())
+    }
+
+    /// A push reads the head and looks up its id. Neither read grows with the history, and the
+    /// answers are those of the whole history.
+    #[tokio::test]
+    async fn a_push_does_not_read_the_history_of_its_draft() {
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("isolated store");
+        let db = backend.database.as_ref();
+        let (ws, doc, crdt) = ("ws-long", "doc-long", "crdt-long");
+        let actor =
+            KnowledgeActorIdV1::new(KnowledgeActorKind::Operator, "op-long").expect("actor");
+        let site = derive_knowledge_site_id(ws, crdt, &actor);
+        let draft = Doc::with_client_id(u64::from(site.yjs_client_id));
+        let text = draft.get_or_insert_text("body");
+        let mut vector = KnowledgeStateVectorV1::new();
+        let mut pushed = Vec::new();
+        for step in 1..=CHANGES {
+            let known = draft.transact().state_vector();
+            text.push(&mut draft.transact_mut(), "x");
+            let update = draft.transact().encode_diff_v1(&known);
+            let before = vector.encode();
+            vector.increment(&site.site_id);
+            let envelope = YjsUpdateEnvelopeV1 {
+                schema_id: YJS_UPDATE_ENVELOPE_SCHEMA_ID.to_owned(),
+                workspace_id: ws.to_owned(),
+                document_id: doc.to_owned(),
+                crdt_document_id: crdt.to_owned(),
+                update_id: format!("u-{step}"),
+                actor_id: actor.canonical(),
+                site_id: site.site_id.clone(),
+                session_id: "sr-long".to_owned(),
+                trace_id: "trace-long".to_owned(),
+                document_schema_id: "hsk.doc.rich_document@1".to_owned(),
+                update_b64: base64::engine::general_purpose::STANDARD.encode(&update),
+                update_sha256: sha256_hex(&update),
+                state_vector_before: before,
+                state_vector_after: vector.encode(),
+                encoding: YJS_UPDATE_ENCODING_V1.to_owned(),
+            };
+            let outcome = push_yjs_update(db, &envelope).await.expect("push");
+            assert!(
+                matches!(outcome, YjsPushOutcomeV1::Stored { update_seq, .. } if update_seq == step),
+                "{outcome:?}"
+            );
+            pushed.push(envelope);
+        }
+
+        let head = read_draft_head(db, ws, doc, crdt).await.expect("head");
+        assert_eq!(head.head_update_seq, CHANGES);
+        assert_eq!(head.head_state_vector, vector.encode());
+        let repeat = push_yjs_update(db, &pushed[4]).await.expect("repeat");
+        assert!(
+            matches!(&repeat, YjsPushOutcomeV1::AlreadyStored { update_seq: 5, head_state_vector, .. }
+                if *head_state_vector == vector.encode()),
+            "{repeat:?}"
+        );
+        for since in [0, CHANGES - 2, CHANGES, CHANGES + 7] {
+            let pull = pull_yjs_updates(db, ws, doc, crdt, since, "hsk.doc.rich_document@1")
+                .await
+                .expect("pull");
+            assert_eq!(pull.head_update_seq, CHANGES);
+            assert_eq!(pull.head_state_vector, vector.encode());
+            assert_eq!(pull.updates, pushed[since.min(CHANGES) as usize..]);
+        }
+
+        let identity = || IdentityBindings {
+            workspace_id: ws.to_owned(),
+            document_id: doc.to_owned(),
+            crdt_document_id: crdt.to_owned(),
+        };
+        let (rows, scan) = rows_read(&backend.storage, HEAD_UPDATE, identity()).await;
+        // A limit that the scan serves alone does not bound the reads of a record user.
+        assert!(
+            rows <= HEAD_READ_LIMIT && !scan.contains("limit:"),
+            "{scan}"
+        );
+        let (rows, scan) = rows_read(
+            &backend.storage,
+            UPDATE_BY_ID,
+            UpdateIdBindings {
+                workspace_id: ws.to_owned(),
+                document_id: doc.to_owned(),
+                crdt_document_id: crdt.to_owned(),
+                update_id: "u-5".to_owned(),
+            },
+        )
+        .await;
+        assert_eq!(rows, 1, "{scan}");
+
+        backend.close_and_remove().await.expect("remove the store");
     }
 }

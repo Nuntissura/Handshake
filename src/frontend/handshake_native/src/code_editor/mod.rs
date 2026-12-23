@@ -507,7 +507,14 @@ pub mod interop_adapter {
             }
         }
 
-        if consume(CMD_COPY) {
+        // The keys an operator presses never arrive as Key events: egui-winit turns Ctrl+C/X/V into
+        // Copy/Cut/Paste events. The Key forms below stay for model-driven input.
+        let system = ui.input_mut(crate::interop::adapters::take_clipboard_event);
+        let asked = |command: ClipboardCommand, command_id: &str| {
+            system.as_ref().is_some_and(|(asked, _)| *asked == command) || consume(command_id)
+        };
+
+        if asked(ClipboardCommand::Copy, CMD_COPY) {
             return InteractionBus::with_try_lock(bus, |b| {
                 register(b);
                 copy_to_bus(b, panel, pane_id.clone(), &sink)
@@ -515,7 +522,7 @@ pub mod interop_adapter {
             .unwrap_or(false);
         }
 
-        if consume(CMD_CUT) {
+        if asked(ClipboardCommand::Cut, CMD_CUT) {
             let copied = InteractionBus::with_try_lock(bus, |b| {
                 register(b);
                 copy_to_bus(b, panel, pane_id.clone(), &sink)
@@ -535,13 +542,12 @@ pub mod interop_adapter {
             return true;
         }
 
-        if consume(CMD_PASTE) {
+        if asked(ClipboardCommand::Paste, CMD_PASTE) {
             let before = panel.buffer();
-            let applied = InteractionBus::with_try_lock(bus, |b| {
-                register(b);
-                paste_from_bus(b, panel)
-            })
-            .unwrap_or(0);
+            InteractionBus::with_try_lock(bus, register);
+            let system_text = system.as_ref().and_then(|(_, text)| text.as_deref());
+            let applied = InteractionBus::text_to_paste(bus, system_text)
+                .map_or(0, |text| panel.insert_text(&text));
             if applied == 0 {
                 return false;
             }

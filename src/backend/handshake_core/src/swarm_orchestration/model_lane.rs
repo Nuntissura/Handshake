@@ -22687,6 +22687,9 @@ mod lane_end_tests {
             .expect("launch contract");
         let (_, mut lane) = build_failed_launch_records(&request, &SwarmError::FactoryFailed("no runtime".into()))
             .expect("launch records");
+        // A started lane has the session of its instance, not the one of a failed launch.
+        lane.model_session_id = dexterity_spawn_model_session_id(&request);
+        lane.locus_binding.as_mut().expect("the locus of a launch").model_session_id = lane.model_session_id.clone();
         lane.status = ModelLaneStatus::Ready;
         lane.recovery_state = ModelLaneRecoveryState::Restartable;
         lane.process_ownership_ref = Some(format!("process-ledger://{process}"));

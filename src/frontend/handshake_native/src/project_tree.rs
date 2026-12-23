@@ -1405,10 +1405,10 @@ mod tests {
         let mut tree = ProjectTree::new();
         seed(&mut tree);
         let colors = ProjectTreeColors {
-            row_bg: egui::Color32::BLACK,
+            row_bg: crate::theme::HsPalette::dark().bg,
             row_hover_bg: egui::Color32::DARK_GRAY,
-            row_text: egui::Color32::WHITE,
-            group_text: egui::Color32::WHITE,
+            row_text: crate::theme::HsPalette::dark().text,
+            group_text: crate::theme::HsPalette::dark().text,
             muted_text: egui::Color32::GRAY,
             error: egui::Color32::RED,
         };
@@ -1891,7 +1891,7 @@ mod tests {
                     assert!(tree.show(ui, ProjectTreeColors {
                         row_bg: egui::Color32::from_gray(40),
                         row_hover_bg: egui::Color32::from_gray(60),
-                        row_text: egui::Color32::WHITE,
+                        row_text: crate::theme::HsPalette::dark().text,
                         group_text: egui::Color32::LIGHT_GRAY,
                         muted_text: egui::Color32::GRAY,
                         error: egui::Color32::RED,

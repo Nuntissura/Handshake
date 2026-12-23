@@ -1,18 +1,19 @@
-//! WP-KERNEL-011 MT-012 — top-right MODULE switcher, end-to-end through the REAL `HandshakeApp`.
+//! WP-KERNEL-011 MT-012 — the MODULE switch in the WINDOW menu, end-to-end through the REAL
+//! `HandshakeApp`.
 //!
 //! These tests drive the actual shell (not only the `module_switcher` module's own unit tests) to prove
 //! the C3 MODULE navigation behavior the MT-012 contract asks for:
 //!
-//! - the six module buttons (MAIN, CKC, INGEST, STAGE, LAB, STUDIO) render in the header as live
-//!   selectable `Role::Button` nodes, in MODULE_DEFINITIONS order (proof_target #3 / acceptance #1);
-//! - the active module button is `selected`, the others are not (proof_target #3 / acceptance #3);
-//! - clicking a non-active module button switches `active_module` AND rewrites the active pane's tab set
+//! - the six modules are live `Role::MenuItem` nodes of the open WINDOW menu, CKC as CastKit in the
+//!   ATELIER list (proof_target #3 / acceptance #1);
+//! - the active module is `selected`, the others are not (proof_target #3 / acceptance #3);
+//! - clicking a non-active module switches `active_module` AND rewrites the active pane's tab set
 //!   to the module's canonical list with the module's default tab active (proof_target #2 / acceptance
 //!   #2);
 //! - clicking the already-active module is a no-op — no state change, no layout save scheduled
 //!   (acceptance #5);
-//! - every module button carries a stable AccessKit `author_id` = its `data_id` (`module-main`, …),
-//!   role `Button`, click action, in the LIVE tree an out-of-process model reads (proof_target #4 /
+//! - every module item carries a stable AccessKit `author_id` = its `data_id` (`module-main`, …),
+//!   role `MenuItem`, click action, in the LIVE tree an out-of-process model reads (proof_target #4 /
 //!   acceptance #4);
 //! - the active module survives a project-tab switch + restore and serializes into the layout blob
 //!   (acceptance #6).
@@ -21,7 +22,7 @@
 //!
 //! Layout persistence uses an in-memory `LayoutTransport` injected via `set_layout_manager` (mirroring
 //! the MT-009 / MT-011 tests), so the full switch -> save -> restore path is provable with no running
-//! `handshake_core`. Module clicks are driven by real kittest pointer clicks on the labelled Button
+//! `handshake_core`. Module clicks are driven by real kittest pointer clicks on the labelled menu
 //! nodes (the same path an out-of-process agent uses), not synthetic state pokes.
 
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -31,7 +32,7 @@ use handshake_native::backend_client::HealthInfo;
 use handshake_native::layout_persistence::{
     LayoutError, LayoutPersistenceManager, LayoutTransport,
 };
-use handshake_native::module_switcher::{ModuleId, ModuleSwitcher, ModuleSwitcherColors};
+use handshake_native::module_switcher::ModuleId;
 use handshake_native::pane_registry::PaneType;
 use handshake_native::project_tabs::ProjectItem;
 use serde_json::Value;
@@ -73,16 +74,6 @@ fn shell_with_transport(transport: MemoryTransport) -> HandshakeApp {
     app
 }
 
-fn test_colors() -> ModuleSwitcherColors {
-    ModuleSwitcherColors {
-        active_bg: egui::Color32::from_rgb(0x7A, 0x7A, 0xFF),
-        inactive_bg: egui::Color32::from_gray(30),
-        hover_bg: egui::Color32::from_gray(40),
-        text: egui::Color32::from_gray(200),
-        active_text: egui::Color32::BLACK,
-    }
-}
-
 /// Collect every live AccessKit node carrying an author_id: (author_id, role, label, selected).
 fn live_author_nodes(
     harness: &Harness<'_, HandshakeApp>,
@@ -101,56 +92,6 @@ fn live_author_nodes(
         }
     }
     found
-}
-
-// ── proof_target #3 (widget-level): 6 nodes, MAIN selected, LAB not ────────────────────────────────
-
-/// The `ModuleSwitcher` widget paints exactly six selectable Button nodes; with `active = Main`, the
-/// `MAIN` node is `selected` and `LAB` is not. Driven through a real kittest render of the widget.
-#[test]
-fn switcher_paints_six_buttons_active_selected() {
-    let mut switcher = ModuleSwitcher::new(ModuleId::Main);
-    let mut harness = Harness::builder().build_ui(move |ui| {
-        switcher.show(ui, test_colors());
-    });
-    harness.run();
-
-    // Six module buttons by label.
-    for label in ["MAIN", "CKC", "INGEST", "STAGE", "LAB", "STUDIO"] {
-        let _ = harness.get_by_label(label);
-    }
-
-    let nodes: Vec<_> = harness
-        .root()
-        .children_recursive()
-        .map(|n| {
-            let ak = n.accesskit_node();
-            (
-                ak.author_id().map(|s| s.to_owned()),
-                format!("{:?}", ak.role()),
-                ak.is_selected().unwrap_or(false),
-            )
-        })
-        .filter(|(id, _, _)| {
-            id.as_deref()
-                .map(|s| s.starts_with("module-"))
-                .unwrap_or(false)
-        })
-        .collect();
-
-    assert_eq!(nodes.len(), 6, "six module buttons painted: {nodes:?}");
-    for (id, role, _) in &nodes {
-        assert_eq!(role, "Button", "{id:?} role is Button");
-    }
-    let selected = |id: &str| {
-        nodes
-            .iter()
-            .find(|(a, _, _)| a.as_deref() == Some(id))
-            .map(|(_, _, s)| *s)
-            .unwrap_or(false)
-    };
-    assert!(selected("module-main"), "MAIN selected when active=Main");
-    assert!(!selected("module-lab"), "LAB not selected when active=Main");
 }
 
 // ── proof_target #2 / acceptance #2: set_module updates the active pane ─────────────────────────────
@@ -233,14 +174,24 @@ fn switching_to_active_module_is_a_noop() {
 
 // ── proof_target #3 + #4 / acceptance #1,#3,#4: live tree through the real shell ────────────────────
 
-/// The real shell header renders the six module buttons as live `Role::Button` nodes with stable
-/// author_ids (`module-main`..`module-studio`), MAIN selected by default. Proves proof_target #3 (6
-/// selectable nodes, MAIN selected) + #4 (stable ids / role) in the LIVE tree an agent reads.
+/// Opens the WINDOW menu and in it the ATELIER list.
+fn open_window_menu(harness: &mut Harness<'_, HandshakeApp>) {
+    for label in ["WINDOW", "ATELIER"] {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.run();
+    }
+}
+
+/// The real shell lists the six modules as live `Role::MenuItem` nodes with stable author_ids
+/// (`module-main`..`module-studio`), MAIN selected by default. Proves proof_target #3 (6 selectable
+/// nodes, MAIN selected) + #4 (stable ids / role) in the LIVE tree an agent reads.
 #[test]
-fn live_shell_has_six_module_buttons_with_stable_ids() {
+fn live_shell_has_six_module_items_with_stable_ids() {
     let mut harness =
         Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
     harness.run();
+    open_window_menu(&mut harness);
 
     let nodes = live_author_nodes(&harness);
     let by_id = |id: &str| nodes.iter().find(|(a, _, _, _)| a == id).cloned();
@@ -255,7 +206,7 @@ fn live_shell_has_six_module_buttons_with_stable_ids() {
     ] {
         let btn =
             by_id(data_id).unwrap_or_else(|| panic!("{data_id} missing from live tree: {nodes:?}"));
-        assert_eq!(btn.1, "Button", "{data_id} role is Button");
+        assert_eq!(btn.1, "MenuItem", "{data_id} role is MenuItem");
     }
     // Default active module is MAIN.
     assert!(by_id("module-main").unwrap().3, "MAIN selected by default");
@@ -266,18 +217,15 @@ fn live_shell_has_six_module_buttons_with_stable_ids() {
 
     let module_count = nodes
         .iter()
-        .filter(|(a, _, _, _)| a.starts_with("module-"))
+        .filter(|(a, _, _, _)| a.starts_with("module-") && a != "module-atelier")
         .count();
-    assert_eq!(
-        module_count, 6,
-        "exactly six module buttons in the live tree"
-    );
+    assert_eq!(module_count, 6, "exactly six modules in the live tree");
 }
 
-/// Clicking the `LAB` module button in the REAL shell switches `active_module` to LAB and activates the
+/// Choosing `LAB` in the WINDOW menu of the REAL shell switches `active_module` to LAB and activates the
 /// LAB default tab on the active pane — the genuine out-of-process interaction path.
 #[test]
-fn clicking_lab_button_switches_module_in_live_shell() {
+fn clicking_lab_switches_module_in_live_shell() {
     let mut harness =
         Harness::builder().build_state(|ctx, a: &mut HandshakeApp| a.ui(ctx), ok_app());
     harness.run();
@@ -287,6 +235,8 @@ fn clicking_lab_button_switches_module_in_live_shell() {
         "starts on MAIN"
     );
 
+    harness.get_by_label("WINDOW").click();
+    harness.run();
     harness.get_by_label("LAB").click();
     harness.run();
 
@@ -310,7 +260,8 @@ fn clicking_lab_button_switches_module_in_live_shell() {
         "LAB default tab active after the click"
     );
 
-    // The LAB button is now selected, MAIN is not.
+    // LAB is now marked, MAIN is not.
+    open_window_menu(&mut harness);
     let nodes = live_author_nodes(&harness);
     let by_id = |id: &str| nodes.iter().find(|(a, _, _, _)| a == id).cloned();
     assert!(by_id("module-lab").unwrap().3, "LAB selected after click");
@@ -318,6 +269,36 @@ fn clicking_lab_button_switches_module_in_live_shell() {
         !by_id("module-main").unwrap().3,
         "MAIN deselected after click"
     );
+
+    // CastKit stands in the ATELIER list and switches to the module that is stored as CKC.
+    harness
+        .get_by(|node| node.author_id() == Some("module-ckc"))
+        .click();
+    harness.run();
+    assert_eq!(harness.state().active_module(), ModuleId::Ckc);
+
+    // A click on another open pane in the WINDOW menu makes that one active.
+    let other = harness
+        .state()
+        .tab_bar_states()
+        .keys()
+        .filter(|id| **id != pane)
+        .min()
+        .expect("a second open pane")
+        .clone();
+    harness.get_by_label("WINDOW").click();
+    harness.run();
+    let author_id = format!("menu.window.open.{other}");
+    harness
+        .get_by(|node| node.author_id() == Some(author_id.as_str()))
+        .click();
+    harness.run();
+    assert_eq!(harness.state().active_pane(), Some(&other));
+
+    // The first pane is listed under CastKit, with which it was opened.
+    open_window_menu(&mut harness);
+    let first = format!("menu.window.open.{pane}");
+    harness.get_by(|node| node.author_id() == Some(first.as_str()));
 }
 
 // ── acceptance #6: module survives a project switch + serializes into the layout blob ───────────────

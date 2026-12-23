@@ -151,6 +151,9 @@ pub fn tabbar_egui_id(pane_id: &str) -> egui::Id {
     }
 }
 
+/// The name of a note whose title is not known.
+pub const UNTITLED_NOTE: &str = "Untitled note";
+
 /// A single open tab within a pane region. Ported from the React `OpenDocumentTab`
 /// (`app/src/App.tsx`): `documentId` is generalized to `content_id` so a tab can address any pane
 /// content (document / block / canvas), and `pinned` / `dirty` carry over directly.
@@ -181,8 +184,16 @@ impl TabState {
         }
     }
 
-    /// The display label: the override if set, else the surface's default label.
+    /// The display label: the override if set, else the surface's default label. A note goes by its title; its id is
+    /// never shown.
     pub fn label(&self) -> String {
+        if self.pane_type == PaneType::LoomWikiPage {
+            return self
+                .label_override
+                .clone()
+                .filter(|title| !title.trim().is_empty() && self.content_id.as_ref() != Some(title))
+                .unwrap_or_else(|| UNTITLED_NOTE.to_owned());
+        }
         self.label_override
             .clone()
             .unwrap_or_else(|| self.pane_type.default_label().to_owned())

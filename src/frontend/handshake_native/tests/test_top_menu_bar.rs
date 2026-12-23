@@ -3,7 +3,7 @@
 //! These tests drive the actual shell (not only the `top_menu_bar` module's own unit tests) to prove
 //! the C4 menu-bar behavior the MT-015 contract asks for:
 //!
-//! - the eight top-level menus (FILE/EDIT/VIEW/GO/RUN/HELP/EDITORS/OPERATOR) render in a horizontal strip at the very top
+//! - the eleven top-level menus (FILE/EDIT/VIEW/GO/RUN/HELP/EDITORS/OPERATOR/WINDOW/AGENDA/MAIL) render in a horizontal strip at the very top
 //!   as live `Role::MenuItem` nodes with stable author_ids (`menu-file`..`menu-help`) — AC1, AC2, AC9;
 //! - opening the GO menu and clicking "Command Palette" sets `command_palette_open` (AC3, AC11);
 //! - opening the GO menu and clicking "Quick Switcher" sets `quick_switcher_open` (AC4);
@@ -89,10 +89,10 @@ fn open_operator_leaf(harness: &mut Harness<'static, HandshakeApp>, author_id: &
     harness.run_steps(3);
 }
 
-// ── AC1 / AC2 / AC9: eight top-level menu buttons in the live tree with stable ids + MenuItem role ───
+// ── AC1 / AC2 / AC9: eleven top-level menu buttons in the live tree with stable ids + MenuItem role ───
 
 #[test]
-fn live_shell_has_eight_top_level_menus_with_stable_ids() {
+fn live_shell_has_eleven_top_level_menus_with_stable_ids() {
     let mut harness = shell_harness();
     harness.run();
 
@@ -104,20 +104,21 @@ fn live_shell_has_eight_top_level_menus_with_stable_ids() {
             .unwrap_or_else(|| panic!("{} missing from live tree: {nodes:?}", menu.author_id()));
         assert_eq!(found.1, "MenuItem", "{} role is MenuItem", menu.author_id());
     }
-    // Exactly eight top-level menu buttons; leaf items are not rendered while all
+    // Exactly eleven top-level menu buttons; leaf items are not rendered while all
     // menus are closed). The `menu-` prefix matches only the top-level buttons, not the `menu.` leaves.
     let count = nodes
         .iter()
         .filter(|(a, _, _)| a.starts_with("menu-"))
         .count();
     assert_eq!(
-        count, 8,
-        "exactly eight top-level menu buttons in the live tree: {nodes:?}"
+        count, 11,
+        "exactly eleven top-level menu buttons in the live tree: {nodes:?}"
     );
-    // The eight menu titles are reachable by label (the mouse-click open path). The Alt+<letter> keyboard
+    // The eleven menu titles are reachable by label (the mouse-click open path). The Alt+<letter> keyboard
     // mnemonic open path is proven separately in `alt_letter_mnemonic_opens_each_menu` below (AC2).
     for label in [
-        "FILE", "EDIT", "VIEW", "GO", "RUN", "HELP", "EDITORS", "OPERATOR",
+        "FILE", "EDIT", "VIEW", "GO", "RUN", "HELP", "EDITORS", "OPERATOR", "WINDOW", "AGENDA",
+        "MAIL",
     ] {
         let _ = harness.get_by_label(label);
     }
@@ -144,6 +145,9 @@ fn alt_letter_mnemonic_opens_each_menu() {
         (MenuId::Help, Key::H, "menu.help.about"),
         (MenuId::Editors, Key::I, "menu.editors.outline"),
         (MenuId::Operator, Key::O, "menu.operator.settings"),
+        (MenuId::Window, Key::W, "module-main"),
+        (MenuId::Agenda, Key::A, "menu.agenda.today"),
+        (MenuId::Mail, Key::M, "menu.mail.inbox"),
     ];
 
     for (menu, key, open_only_leaf) in cases {
@@ -421,7 +425,7 @@ fn reset_layout_arms_then_confirms() {
         !harness.state().reset_layout_pending(),
         "confirm cleared the pending flag"
     );
-    let default_v = handshake_native::split_layout::SplitWeights::default().vertical;
+    let default_v = handshake_native::split_layout::SplitWeights::WORK_SURFACE_START.vertical;
     assert!(
         (harness.state().split_weights().vertical - default_v).abs() < 1e-6,
         "confirm reset the split weights to the seeded default"
@@ -661,6 +665,7 @@ fn view_mode_toggles_from_nsfw_to_sfw() {
 #[test]
 fn menubar_widget_returns_command_palette_action() {
     let state = MenuBarState {
+        active_module: handshake_native::module_switcher::ModuleId::Main,
         theme_is_dark: true,
         view_mode_is_nsfw: true,
         project_drawer_open: true,
@@ -702,6 +707,7 @@ fn menubar_widget_returns_command_palette_action() {
 #[test]
 fn editors_menu_route_selection_uses_shared_stage_command() {
     let state = MenuBarState {
+        active_module: handshake_native::module_switcher::ModuleId::Main,
         theme_is_dark: true,
         view_mode_is_nsfw: true,
         project_drawer_open: true,

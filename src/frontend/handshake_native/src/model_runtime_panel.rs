@@ -1047,25 +1047,28 @@ fn render_registry_row(
     let group = ui.group(|ui| {
         ui.horizontal_wrapped(|ui| {
             let display_label_color = ui.visuals().text_color();
+            let palette = if ui.visuals().dark_mode {
+                crate::theme::HsTheme::Dark.palette()
+            } else {
+                crate::theme::HsTheme::Light.palette()
+            };
             ui.label(
                 egui::RichText::new(&row.display_label)
                     .strong()
                     .color(display_label_color),
             );
             let (state_text, state_color) = match (projection_is_stale, row.runtime_state) {
-                (true, ModelRuntimeRegistryRowState::Live) => (
-                    "STALE / LAST SEEN READY",
-                    egui::Color32::from_rgb(214, 161, 66),
-                ),
-                (true, ModelRuntimeRegistryRowState::Dormant) => (
-                    "STALE / LAST SEEN DORMANT",
-                    egui::Color32::from_rgb(214, 161, 66),
-                ),
+                (true, ModelRuntimeRegistryRowState::Live) => {
+                    ("STALE / LAST SEEN READY", palette.runtime_attention)
+                }
+                (true, ModelRuntimeRegistryRowState::Dormant) => {
+                    ("STALE / LAST SEEN DORMANT", palette.runtime_attention)
+                }
                 (false, ModelRuntimeRegistryRowState::Live) => {
-                    ("LIVE / READY", egui::Color32::from_rgb(68, 184, 112))
+                    ("LIVE / READY", palette.runtime_ready)
                 }
                 (false, ModelRuntimeRegistryRowState::Dormant) => {
-                    ("DORMANT", egui::Color32::from_rgb(214, 161, 66))
+                    ("DORMANT", palette.runtime_attention)
                 }
             };
             let response = ui.colored_label(state_color, state_text);

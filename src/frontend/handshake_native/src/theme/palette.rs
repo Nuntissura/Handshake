@@ -122,6 +122,18 @@ pub struct HsPalette {
     /// Sourced HERE so the panel paint path holds NO color literal (CONTROL-4). A six-hue rotation
     /// covering the common nesting depths; per-theme so the hues read against the editor background.
     pub bracket_pair_palette: Vec<Color32>,
+    /// Status text of a live, ready model runtime. Light uses a darker green so it reads on white.
+    pub runtime_ready: Color32,
+    /// Status text of a dormant model runtime or one whose last reading is stale.
+    pub runtime_attention: Color32,
+    /// Tint that draws an image in its own colours. White in both themes: any other value recolours it.
+    pub image_untinted: Color32,
+    /// Background, bones, body and face joints, and hands of the OpenPose preview. The same in both
+    /// themes, because the preview shows the pose as the exported OpenPose image draws it.
+    pub pose_canvas: Color32,
+    pub pose_bone: Color32,
+    pub pose_joint: Color32,
+    pub pose_hand: Color32,
 }
 
 impl HsPalette {
@@ -177,6 +189,13 @@ impl HsPalette {
                 Color32::from_rgb(0x00, 0x88, 0x88), // teal
                 Color32::from_rgb(0xC2, 0x18, 0x5B), // magenta
             ],
+            runtime_ready: Color32::from_rgb(0x16, 0x65, 0x34),
+            runtime_attention: Color32::from_rgb(0x92, 0x40, 0x0e),
+            image_untinted: Color32::WHITE,
+            pose_canvas: Color32::BLACK,
+            pose_bone: Color32::from_rgb(70, 220, 255),
+            pose_joint: Color32::from_rgb(255, 190, 80),
+            pose_hand: Color32::from_rgb(120, 255, 150),
         }
     }
 
@@ -235,6 +254,13 @@ impl HsPalette {
                 Color32::from_rgb(0xFF, 0x8C, 0x42), // orange
                 Color32::from_rgb(0x4E, 0xC9, 0xB0), // teal
             ],
+            runtime_ready: Color32::from_rgb(68, 184, 112),
+            runtime_attention: Color32::from_rgb(214, 161, 66),
+            image_untinted: Color32::WHITE,
+            pose_canvas: Color32::BLACK,
+            pose_bone: Color32::from_rgb(70, 220, 255),
+            pose_joint: Color32::from_rgb(255, 190, 80),
+            pose_hand: Color32::from_rgb(120, 255, 150),
         }
     }
 
@@ -275,6 +301,12 @@ impl HsPalette {
                 "search_highlight_bg" => self.search_highlight_bg = color,
                 "indent_guide" => self.indent_guide = color,
                 "indent_guide_active" => self.indent_guide_active = color,
+                "runtime_ready" => self.runtime_ready = color,
+                "runtime_attention" => self.runtime_attention = color,
+                "pose_canvas" => self.pose_canvas = color,
+                "pose_bone" => self.pose_bone = color,
+                "pose_joint" => self.pose_joint = color,
+                "pose_hand" => self.pose_hand = color,
                 _ => {} // unknown key: silently ignored
             }
         }
@@ -431,4 +463,48 @@ pub const CANVAS_SECTION_PALETTE_LEN: usize = 8;
 /// are the opaque identity colors.
 pub fn canvas_section_palette() -> [Color32; CANVAS_SECTION_PALETTE_LEN] {
     graph_group_palette()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast ratio of two opaque colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |color: Color32| {
+            let [r, g, b, _] = egui::Rgba::from(color).to_array();
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn runtime_status_tokens_keep_the_dark_look_and_read_in_both_themes() {
+        let (dark, light) = (HsPalette::dark(), HsPalette::light());
+        assert_eq!(dark.runtime_ready, Color32::from_rgb(68, 184, 112));
+        assert_eq!(dark.runtime_attention, Color32::from_rgb(214, 161, 66));
+        assert_ne!(dark.runtime_ready, light.runtime_ready);
+        assert_ne!(dark.runtime_attention, light.runtime_attention);
+        for palette in [dark, light] {
+            for status in [palette.runtime_ready, palette.runtime_attention] {
+                assert!(
+                    contrast(status, palette.bg) >= 4.5,
+                    "{status:?} on {:?}",
+                    palette.bg
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pose_preview_tokens_match_the_export_in_both_themes() {
+        for palette in [HsPalette::dark(), HsPalette::light()] {
+            assert_eq!(palette.image_untinted, Color32::WHITE);
+            assert_eq!(palette.pose_canvas, Color32::BLACK);
+            assert_eq!(palette.pose_bone, Color32::from_rgb(70, 220, 255));
+            assert_eq!(palette.pose_joint, Color32::from_rgb(255, 190, 80));
+            assert_eq!(palette.pose_hand, Color32::from_rgb(120, 255, 150));
+        }
+    }
 }

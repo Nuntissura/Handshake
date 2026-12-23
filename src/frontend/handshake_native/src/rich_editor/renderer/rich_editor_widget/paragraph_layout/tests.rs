@@ -52,6 +52,7 @@ fn frame(
                     &HsTheme::Dark.palette(),
                     false,
                     reading,
+                    Default::default(),
                 );
             });
         },

@@ -29,6 +29,7 @@
 //! records a neutral non-animating state instead, so a headless harness using `step()`/`run_steps`
 //! never loops forever on an animating `Spinner`. The unit tests stage deliveries directly.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -64,13 +65,18 @@ pub struct JournalBlock {
     pub journal_date: Option<String>,
 }
 
+/// The title the note of `date` is made with and found again by.
+pub fn daily_note_title(date: &str) -> String {
+    format!("Daily Note {date}")
+}
+
 impl JournalBlock {
     /// The display title for this block on `date`, falling back to a "Daily Note {date}" default when
     /// the backend block has no (or a blank) title — mirrors the React `blockTitle` helper.
     pub fn display_title(&self, date: &str) -> String {
         match self.title.as_deref().map(str::trim) {
             Some(t) if !t.is_empty() => t.to_owned(),
-            _ => format!("Daily Note {date}"),
+            _ => daily_note_title(date),
         }
     }
 }
@@ -123,6 +129,9 @@ pub enum JournalError {
     /// the auto-save / MT-020 save dispatch failed.
     #[error("save failed: {0}")]
     SaveFailed(String),
+    /// the document was changed by someone else since the version this save is based on.
+    #[error("save refused, the note was changed elsewhere: {0}")]
+    SaveConflict(String),
     /// creating a new document for a blank journal block (`POST /knowledge/documents`) failed.
     #[error("create document failed: {0}")]
     CreateFailed(String),
@@ -136,6 +145,7 @@ impl JournalError {
             JournalError::OpenFailed(_) => "open_failed",
             JournalError::DocLoadFailed(_) => "doc_load_failed",
             JournalError::SaveFailed(_) => "save_failed",
+            JournalError::SaveConflict(_) => "save_conflict",
             JournalError::CreateFailed(_) => "create_failed",
         }
     }
@@ -169,6 +179,58 @@ pub trait JournalBackend: Send + Sync {
         workspace_id: &'a str,
         title: &'a str,
     ) -> JournalFuture<'a, JournalDocLoad>;
+
+    /// `GET /knowledge/documents?workspace_id=` → the documents of the workspace with their titles, the one
+    /// changed last first. A backend without such a list has no note to find.
+    fn list_documents<'a>(
+        &'a self,
+        _workspace_id: &'a str,
+    ) -> JournalFuture<'a, Vec<crate::backend::knowledge_documents::RichDocumentSummary>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// The note of a day, found by its title: of several with the same title the one changed last that holds
+/// something, else the newest. `None` when the workspace has no such note.
+async fn find_note_by_title(
+    backend: &dyn JournalBackend,
+    workspace_id: &str,
+    title: &str,
+) -> Result<Option<RichDocumentBody>, JournalError> {
+    // The backend compares titles the same way when it creates a note only if the title is absent.
+    let normalized =
+        |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let wanted = normalized(title);
+    let mut newest = None;
+    for summary in backend.list_documents(workspace_id).await? {
+        if normalized(&summary.title) != wanted {
+            continue;
+        }
+        let body = backend.load_document(&summary.rich_document_id).await?.body;
+        if holds_something(body.content_json.as_ref()) {
+            return Ok(Some(body));
+        }
+        newest = newest.or(Some(body));
+    }
+    Ok(newest)
+}
+
+/// False for a note without blocks or with nothing but empty paragraphs.
+fn holds_something(content: Option<&serde_json::Value>) -> bool {
+    let children = |node: &serde_json::Value| {
+        node.get("content")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    content.is_some_and(|doc| {
+        children(doc).iter().any(|block| {
+            block.get("type").and_then(serde_json::Value::as_str) != Some("paragraph")
+                || children(block).iter().any(|leaf| {
+                    leaf.get("text").and_then(serde_json::Value::as_str) != Some("")
+                })
+        })
+    })
 }
 
 /// The production [`JournalBackend`]: a thin wrapper over the verified Loom journal endpoint plus the
@@ -285,6 +347,12 @@ fn document_client_error_to_journal_error(
     operation: &str,
 ) -> JournalError {
     let msg = error.to_string();
+    if matches!(
+        error,
+        crate::backend::knowledge_documents::KnowledgeDocumentsError::SaveConflict { .. }
+    ) {
+        return JournalError::SaveConflict(msg);
+    }
     match operation {
         "load" => JournalError::DocLoadFailed(msg),
         "create" => JournalError::CreateFailed(msg),
@@ -366,7 +434,7 @@ impl JournalBackend for ReqwestJournalBackend {
             let body = crate::backend::knowledge_documents::CreateDocumentRequest {
                 workspace_id,
                 title,
-                create_if_title_absent: false,
+                create_if_title_absent: true,
                 content_json: Some(serde_json::Value::Null),
                 schema_version: None,
                 project_ref: None,
@@ -379,6 +447,21 @@ impl JournalBackend for ReqwestJournalBackend {
             Ok(JournalDocLoad {
                 body: parse_created_document(parsed.document)?,
             })
+        })
+    }
+
+    fn list_documents<'a>(
+        &'a self,
+        workspace_id: &'a str,
+    ) -> JournalFuture<'a, Vec<crate::backend::knowledge_documents::RichDocumentSummary>> {
+        let client = self.document_client.clone();
+        let headers = self.read_headers("journal-list");
+        let workspace_id = workspace_id.to_owned();
+        Box::pin(async move {
+            client
+                .list_documents(&headers, &workspace_id)
+                .await
+                .map_err(|e| document_client_error_to_journal_error(e, "load"))
         })
     }
 }
@@ -577,18 +660,6 @@ impl JournalReady {
     pub fn needs_document(&self) -> bool {
         self.doc.is_none()
     }
-
-    /// True when the editor has a document but the Loom journal block still has no matching durable
-    /// `document_id` link. The current backend can create a rich document, but its Loom-block PATCH
-    /// shape cannot set `document_id`; the UI must disclose that instead of pretending the block was
-    /// durably linked.
-    pub fn document_link_missing(&self) -> bool {
-        match (&self.block.document_id, &self.doc) {
-            (Some(block_doc), Some(doc)) => block_doc != &doc.rich_document_id,
-            (None, Some(_)) => true,
-            _ => false,
-        }
-    }
 }
 
 /// The result delivered into the load cell when an `openDailyJournal` (+ optional doc load) completes,
@@ -609,6 +680,48 @@ type CreateCell = Arc<Mutex<Option<CreateResult>>>;
 /// The result delivered when an auto-save completes: `(generation, result)` (new version or error).
 type SaveResult = (u64, Result<u64, JournalError>);
 type SaveCell = Arc<Mutex<Option<SaveResult>>>;
+
+/// What the backend has of one note. Every save of the note holds it while it runs, so a save is always
+/// based on the answer to the one before it.
+#[derive(Debug, Default)]
+struct StoredNote {
+    /// The version the text in the editor is based on.
+    version: u64,
+    /// The fingerprint of the stored text, `None` as long as it is not known.
+    fingerprint: Option<u64>,
+    /// The number of the last save that was stored. An older one that comes later is not sent.
+    turn: u64,
+}
+
+/// The text of a note that was left before the backend had it.
+#[derive(Debug)]
+struct KeptText {
+    date: String,
+    content: serde_json::Value,
+    fingerprint: u64,
+}
+
+/// What the editor shows when a note opens.
+#[derive(Debug)]
+pub struct OpeningText {
+    pub content: Option<serde_json::Value>,
+    /// The backend does not have this text.
+    pub unsaved: bool,
+    /// The backend has another text that is newer than the one this text is based on.
+    pub changed_elsewhere: bool,
+}
+
+/// A cheap, stable content fingerprint of an editor `content_json` value: hash its compact serialized
+/// bytes. Stable frame-to-frame for an unchanged document and changes on any text/structure edit.
+pub(super) fn content_fingerprint(content: &serde_json::Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    // `serde_json::Value`'s `to_string` is deterministic for a given value (object key order is the
+    // value's own insertion/parse order; our doc value is built the same way each frame from the same
+    // tree, so the bytes are stable for an unchanged doc).
+    content.to_string().hash(&mut hasher);
+    hasher.finish()
+}
 
 /// The per-panel journal runtime: the backend transport, the save seam, the tokio handle, the active
 /// workspace, the [`JournalState`], the MC-002 generation counter, and the three delivery cells.
@@ -635,6 +748,15 @@ pub struct JournalStore {
     load_cell: LoadCell,
     create_cell: CreateCell,
     save_cell: SaveCell,
+    /// What the backend has, by document id.
+    notes: HashMap<String, Arc<tokio::sync::Mutex<StoredNote>>>,
+    /// Texts of notes that were left, by document id.
+    kept: HashMap<String, KeptText>,
+    /// The saves on their way.
+    saves: Vec<tokio::task::JoinHandle<()>>,
+    save_turn: u64,
+    /// Workspace and document of the notes saved since the panel looked last.
+    saved_notes: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl JournalStore {
@@ -655,6 +777,11 @@ impl JournalStore {
             load_cell: Arc::new(Mutex::new(None)),
             create_cell: Arc::new(Mutex::new(None)),
             save_cell: Arc::new(Mutex::new(None)),
+            notes: HashMap::new(),
+            kept: HashMap::new(),
+            saves: Vec::new(),
+            save_turn: 0,
+            saved_notes: Arc::default(),
         }
     }
 
@@ -750,8 +877,15 @@ impl JournalStore {
                             Err(e) => Err(e),
                         }
                     }
-                    // No linked document → Ready with no doc (the "Start writing" state).
-                    _ => Ok((block, None)),
+                    // No linked document → the note with the title of this day, or Ready with no doc (the
+                    // "Start writing" state) when there is none.
+                    _ => find_note_by_title(
+                        backend.as_ref(),
+                        &workspace_id,
+                        &daily_note_title(&date),
+                    )
+                    .await
+                    .map(|doc| (block, doc)),
                 },
                 Err(e) => Err(e),
             };
@@ -782,10 +916,14 @@ impl JournalStore {
         let backend = Arc::clone(&self.backend);
         let cell = Arc::clone(&self.create_cell);
         runtime.spawn(async move {
-            let result = backend
-                .create_document(&workspace_id, &title)
-                .await
-                .map(|load| load.body);
+            let result = match backend.create_document(&workspace_id, &title).await {
+                Ok(load) => Ok(load.body),
+                // The note can exist by now (another window, or a lost answer): open that one.
+                Err(kind) => match find_note_by_title(backend.as_ref(), &workspace_id, &title).await {
+                    Ok(Some(body)) => Ok(body),
+                    _ => Err(kind),
+                },
+            };
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some((generation, result));
             }
@@ -803,24 +941,166 @@ impl JournalStore {
         if matches!(ready.save, SaveStatus::InFlight) {
             return;
         }
-        let Some(doc) = ready.doc.clone() else {
+        let Some(document_id) = ready.doc.as_ref().map(|doc| doc.rich_document_id.clone()) else {
             return; // no document yet → nothing to save (the "Start writing" state).
         };
+        self.queue_save(&document_id, content_json);
+    }
+
+    /// Save `content_json` for this note as soon as the saves before it have their answer.
+    pub fn queue_save(&mut self, document_id: &str, content_json: serde_json::Value) {
         let Some(runtime) = self.runtime.clone() else {
             return; // headless: tests stage the save result directly.
         };
-        ready.save = SaveStatus::InFlight;
+        let mut version = 0;
+        if let JournalState::Ready(ready) = &mut self.state {
+            if let Some(doc) = ready.doc.as_ref().filter(|doc| doc.rich_document_id == document_id) {
+                version = doc.doc_version;
+                ready.save = SaveStatus::InFlight;
+            }
+        }
+        let note = Arc::clone(self.notes.entry(document_id.to_owned()).or_insert_with(|| {
+            Arc::new(tokio::sync::Mutex::new(StoredNote { version, ..Default::default() }))
+        }));
+        self.save_turn += 1;
+        let turn = self.save_turn;
+        let fingerprint = content_fingerprint(&content_json);
+        let document_id = document_id.to_owned();
         let generation = self.generation;
         let seam = Arc::clone(&self.save_seam);
         let cell = Arc::clone(&self.save_cell);
-        runtime.spawn(async move {
-            let result = seam
-                .save(&doc.rich_document_id, doc.doc_version, content_json)
-                .await;
+        let current_generation = Arc::clone(&self.generation_guard);
+        let workspace_id = self.workspace_id.clone();
+        let saved_notes = Arc::clone(&self.saved_notes);
+        self.saves.retain(|save| !save.is_finished());
+        self.saves.push(runtime.spawn(async move {
+            let mut note = note.lock().await;
+            let result = if turn < note.turn || note.fingerprint == Some(fingerprint) {
+                Ok(note.version)
+            } else {
+                let saved = seam.save(&document_id, note.version, content_json).await;
+                if saved.is_ok() {
+                    saved_notes.lock().unwrap_or_else(|e| e.into_inner()).push((workspace_id, document_id));
+                }
+                saved
+            };
+            if let Ok(version) = &result {
+                if turn > note.turn {
+                    *note = StoredNote { version: *version, fingerprint: Some(fingerprint), turn };
+                }
+            }
+            // The answer for a day that was left must not take the place of one for the open day.
+            if current_generation.load(std::sync::atomic::Ordering::Acquire) != generation {
+                return;
+            }
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some((generation, result));
             }
-        });
+        }));
+    }
+
+    /// Workspace and document of the notes saved since the last call.
+    pub fn take_saved_notes(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.saved_notes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// The backend has this text of the note, and the newest save of the note is answered.
+    pub fn has_stored(&self, document_id: &str, content_json: &serde_json::Value) -> bool {
+        self.is_stored(document_id, content_fingerprint(content_json))
+    }
+
+    fn is_stored(&self, document_id: &str, fingerprint: u64) -> bool {
+        self.notes
+            .get(document_id)
+            .and_then(|note| note.try_lock().ok())
+            .is_some_and(|note| note.fingerprint == Some(fingerprint))
+    }
+
+    /// Keep the text of a note that is left before the backend has it.
+    pub fn keep_text(&mut self, document_id: &str, date: String, content: serde_json::Value) {
+        let fingerprint = content_fingerprint(&content);
+        self.kept.insert(document_id.to_owned(), KeptText { date, content, fingerprint });
+    }
+
+    /// The text the editor shows for the loaded `doc`: the text of the backend, or the one that was kept
+    /// when the note was left and that the backend does not have.
+    pub fn opening_text(&mut self, doc: &RichDocumentBody) -> OpeningText {
+        let document_id = doc.rich_document_id.as_str();
+        let kept = self.kept.remove(document_id);
+        if let Some(kept) = kept.filter(|kept| doc.content_json.as_ref() != Some(&kept.content)) {
+            let note = self.notes.get(document_id).map(|note| note.try_lock());
+            let (unsaved, version) = match &note {
+                Some(Ok(note)) => (note.fingerprint != Some(kept.fingerprint), note.version),
+                // Its save is still on the way.
+                _ => (true, doc.doc_version),
+            };
+            // A stored text can be newer than the answer that was loaded beside its save.
+            if unsaved || doc.doc_version < version {
+                return OpeningText {
+                    content: Some(kept.content),
+                    unsaved,
+                    changed_elsewhere: unsaved && doc.doc_version > version,
+                };
+            }
+        }
+        self.base_on(doc);
+        OpeningText { content: doc.content_json.clone(), unsaved: false, changed_elsewhere: false }
+    }
+
+    /// From now on a save of this note replaces the version that `doc` has.
+    pub fn base_on(&mut self, doc: &RichDocumentBody) {
+        self.notes.insert(
+            doc.rich_document_id.clone(),
+            Arc::new(tokio::sync::Mutex::new(StoredNote {
+                version: doc.doc_version,
+                ..Default::default()
+            })),
+        );
+    }
+
+    /// The editor shows the stored text of the note as `content_json`.
+    pub fn mark_stored(&mut self, document_id: &str, content_json: &serde_json::Value) {
+        if let Some(mut note) = self.notes.get(document_id).and_then(|note| note.try_lock().ok()) {
+            note.fingerprint = Some(content_fingerprint(content_json));
+        }
+    }
+
+    /// Whether a save is on its way.
+    pub fn is_saving(&self) -> bool {
+        self.saves.iter().any(|save| !save.is_finished())
+    }
+
+    /// The saves on their way, for a caller that waits for them.
+    pub fn take_saves(&mut self) -> Vec<tokio::task::JoinHandle<()>> {
+        std::mem::take(&mut self.saves)
+    }
+
+    /// The days that were left and whose text the backend does not have, once their saves are answered.
+    pub fn unsaved_days(&self) -> Vec<&str> {
+        if self.is_saving() {
+            return Vec::new();
+        }
+        let mut days: Vec<&str> = self
+            .kept
+            .iter()
+            .filter(|(document_id, kept)| !self.is_stored(document_id, kept.fingerprint))
+            .map(|(_, kept)| kept.date.as_str())
+            .collect();
+        days.sort_unstable();
+        days
+    }
+
+    /// Send the kept texts that the backend does not have once more.
+    pub fn save_kept_texts(&mut self) {
+        let waiting: Vec<(String, serde_json::Value)> = self
+            .kept
+            .iter()
+            .filter(|(document_id, kept)| !self.is_stored(document_id, kept.fingerprint))
+            .map(|(document_id, kept)| (document_id.clone(), kept.content.clone()))
+            .collect();
+        for (document_id, content) in waiting {
+            self.queue_save(&document_id, content);
+        }
     }
 
     /// Drain any off-thread load / create / save results since the last frame, applying the ones whose
@@ -859,11 +1139,8 @@ impl JournalStore {
                         ready.is_creating = false;
                         match result {
                             Ok(body) => {
-                                // Backend gap: `PATCH /loom/blocks/:id` cannot set `document_id`, so
-                                // a blank daily-journal block cannot be durably linked client-side.
-                                // Keep the created document usable in this editor session, but do not
-                                // falsify the Loom block's in-memory `document_id`; the UI surfaces
-                                // `document_link_missing()` as a typed visible gap.
+                                // `PATCH /loom/blocks/:id` cannot set `document_id`: the Loom block keeps
+                                // none, and the day finds its note again by the title.
                                 ready.doc = Some(body);
                             }
                             Err(kind) => {
@@ -1235,10 +1512,6 @@ mod tests {
             ready.block.document_id, None,
             "backend PATCH /loom/blocks cannot set document_id, so the Loom block must not be \
              falsified as durably linked"
-        );
-        assert!(
-            ready.document_link_missing(),
-            "the UI must surface the missing durable journal-block link"
         );
         assert!(!ready.is_creating);
     }

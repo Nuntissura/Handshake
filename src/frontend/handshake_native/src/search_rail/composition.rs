@@ -861,7 +861,7 @@ mod tests {
                         egui::vec2(width, 480.0))), ..Default::default() }, |ctx| {
                     field = show_header(ctx, RailView { has_workspace: true, colors: RailVisuals {
                         active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
-                        text: egui::Color32::WHITE, accent: egui::Color32::LIGHT_BLUE,
+                        text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
                     } }, &mut host, "workspace", Some(account.clone()), None, base, false,
                         None, &store, &mount).0.anchor;
                     remaining_top = ctx.available_rect().top();
@@ -959,7 +959,7 @@ mod tests {
                         egui::vec2(1280.0, 800.0))), ..Default::default() }, |ctx| {
                     frame = Some(show_header(ctx, RailView { has_workspace: true, colors: RailVisuals {
                         active_pill_bg: egui::Color32::BLUE, inactive_pill_bg: egui::Color32::GRAY,
-                        text: egui::Color32::WHITE, accent: egui::Color32::LIGHT_BLUE,
+                        text: crate::theme::HsPalette::dark().text, accent: egui::Color32::LIGHT_BLUE,
                     } }, host, "workspace", Some(account.clone()), None, base, false,
                         None, &store, &mount).0);
                 });
@@ -1194,7 +1194,7 @@ mod tests {
             notes.prepare_search_button(ctx, false);
             egui::TopBottomPanel::bottom("search-button-test").show(ctx, |ui| {
                 clicked = super::super::fixed_id_button(ui, egui::Id::new("handpick.search"),
-                    "handpick.search", "Search", "Search", egui::Color32::WHITE, egui::Color32::GRAY);
+                    "handpick.search", "Search", "Search", crate::theme::HsPalette::dark().text, egui::Color32::GRAY);
             });
             let response = egui::CentralPanel::default().show(ctx, |ui|
                 factory.render_for_view(ui, Arc::from("view"))).inner;

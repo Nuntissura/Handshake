@@ -117,8 +117,7 @@ pub struct LoomBlockTransclusion {
 }
 
 /// One backlink entry (the native mirror of the backend `RichDocBacklink`, verified shape from
-/// `app/src/lib/api.ts`). NOTE: the backend record carries NO `source_title` (the MT contract assumed
-/// one); the panel labels each entry by `source_document_id` + `link_kind` (the real fields).
+/// `app/src/lib/api.ts`), with the title of the linking note.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RichDocBacklink {
     /// Stable backlink id.
@@ -129,6 +128,9 @@ pub struct RichDocBacklink {
     pub relationship_id: String,
     /// The document that LINKS TO the current document (the navigation target on click).
     pub source_document_id: String,
+    /// The title of that document, `None` when the backend does not know it.
+    #[serde(default)]
+    pub source_title: Option<String>,
     /// The link kind (`note`, `wp`, …) — the backend ref kind that created the backlink.
     pub link_kind: String,
     /// The link target value.

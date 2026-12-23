@@ -1195,6 +1195,15 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "JSON tag hub rows."
     ),
     surface!(
+        "loom.tags.resolve_name",
+        SurfaceGroup::NotesLoom,
+        "GET",
+        "/workspaces/:workspace_id/loom/tags/resolve-name",
+        "Find the tag hub that a tag name leads to. #Home and #home are the same name.",
+        "workspace_id path param; canonical_name query param.",
+        "JSON status: missing, resolved with block_id, or ambiguous with block_ids."
+    ),
+    surface!(
         "loom.tags.get",
         SurfaceGroup::NotesLoom,
         "GET",

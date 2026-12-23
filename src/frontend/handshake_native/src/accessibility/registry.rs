@@ -44,7 +44,6 @@ use crate::graph::daily_journal_panel::{
     DAILY_JOURNAL_NORMALIZATION_BADGE_AUTHOR_ID, DAILY_JOURNAL_PANEL_AUTHOR_ID,
 };
 use crate::left_rail::LEFT_RAIL_BUTTONS;
-use crate::module_switcher::{MODULE_DEFINITIONS, MODULE_NODE_ID_BASE};
 use crate::pane_header::{PANE_LOCK_SLOTS, PANE_TITLE_SLOTS};
 use crate::popout_window::MERGE_BACK_SLOTS;
 use crate::project_tabs::{PROJECT_TABS_AUTHOR_ID, PROJECT_TABS_NODE_ID};
@@ -82,7 +81,7 @@ use crate::stash_shelf::{
     DRAWER_RESIZE_AUTHOR_ID, DRAWER_RESIZE_NODE_ID, DRAWER_SHELF_AUTHOR_ID, DRAWER_SHELF_NODE_ID,
 };
 use crate::tab_bar::TABBAR_SLOTS;
-use crate::top_menu_bar::{MENU_BAR_NODE_ID_BASE, MENU_DEFINITIONS};
+use crate::top_menu_bar::{menu_node_id, MENU_BAR_NODE_ID_BASE, MENU_DEFINITIONS};
 
 /// Fixed AccessKit/egui id for the theme-toggle button (mirrors the private `THEME_TOGGLE_NODE_ID`
 /// in `app.rs`). Re-declared here as the registry's copy so the collision test can see it without
@@ -284,38 +283,6 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
         author_id: PROJECT_TABS_AUTHOR_ID,
         node_id: PROJECT_TABS_NODE_ID,
     },
-    // MT-012 top-right module switcher buttons (Role::Button), fresh band 51..=56: above the
-    // project-tab strip container (50), below the per-pane tab-bar containers (60..63), strictly below
-    // the pane id base (100). The module count is FIXED at six, so — unlike the dynamic project tabs —
-    // each button gets a fixed id (MODULE_NODE_ID_BASE + index) and a fixed author_id (its data_id),
-    // both enumerated here so the collision test proves the six ids are disjoint from every other
-    // declared identity. (Const-context: the indices are spelled out because a const slice cannot
-    // iterate; the `module_node_ids_sit_in_a_disjoint_fresh_band` unit test in `module_switcher` plus
-    // this collision test together pin the band.)
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[0].data_id,
-        node_id: MODULE_NODE_ID_BASE,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[1].data_id,
-        node_id: MODULE_NODE_ID_BASE + 1,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[2].data_id,
-        node_id: MODULE_NODE_ID_BASE + 2,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[3].data_id,
-        node_id: MODULE_NODE_ID_BASE + 3,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[4].data_id,
-        node_id: MODULE_NODE_ID_BASE + 4,
-    },
-    DeclaredIdentity {
-        author_id: MODULE_DEFINITIONS[5].data_id,
-        node_id: MODULE_NODE_ID_BASE + 5,
-    },
     // MT-013 per-pane LOCK buttons (Role::Button), fresh 70..73 band: above the MT-008 merge-back band
     // (64..67), below the pane id base (100). The lock button is the pane header's one interactive
     // control; the four fixed grid panes each get a fixed id (PANE_LOCK_NODE_ID_BASE + slot) and a
@@ -365,10 +332,10 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     },
     // MT-014 left activity rail controls (Role::Button), fresh 80..=88 band: above the pane-title band
     // (74..77), below the project-tree container (89) / quick-links container (90), strictly below the
-    // pane id base (100). The nine controls are the four activity icons (files/agenda/mail/notes), the
-    // stash toggle, the three bottom affordances (agenda/mail/notes), and the rail collapse toggle.
+    // pane id base (100). The controls are the activity icons (files/notes), the stash toggle, the bottom
+    // notes affordance, and the rail collapse toggle.
     // Each has a fixed id (LEFT_RAIL_NODE_ID_BASE + slot) and a fixed author_id, both enumerated here
-    // (const slice cannot iterate) so the collision test proves the nine ids are disjoint from every
+    // (const slice cannot iterate) so the collision test proves the ids are disjoint from every
     // other declared identity. The `left_rail_band_is_disjoint_and_sequential` unit test in `left_rail`
     // pins the band shape; this declares them for the cross-module collision proof.
     DeclaredIdentity {
@@ -390,22 +357,6 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     DeclaredIdentity {
         author_id: LEFT_RAIL_BUTTONS[4].0,
         node_id: LEFT_RAIL_BUTTONS[4].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[5].0,
-        node_id: LEFT_RAIL_BUTTONS[5].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[6].0,
-        node_id: LEFT_RAIL_BUTTONS[6].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[7].0,
-        node_id: LEFT_RAIL_BUTTONS[7].1,
-    },
-    DeclaredIdentity {
-        author_id: LEFT_RAIL_BUTTONS[8].0,
-        node_id: LEFT_RAIL_BUTTONS[8].1,
     },
     // MT-014 project-tree CONTAINER (Role::Tree), fixed slot 89: above the left-rail band (80..88),
     // below the quick-links container (90) and the pane id base (100). Individual tree group headers and
@@ -435,7 +386,7 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     // container (91), strictly below the pane id base (100). Existing menus retain their ids; the
     // operator menu consumes the final free slot at index 7 -> id 99.
     // fixed id (MENU_BAR_NODE_ID_BASE + index) and a fixed author_id (its `menu-{name}` key), both
-    // enumerated here so the collision test proves the eight ids are disjoint from every other declared
+    // enumerated here so the collision test proves the ids are disjoint from every other declared
     // identity. (Const-context: the indices are spelled out because a const slice
     // cannot iterate; the `menu_ids_sit_in_a_disjoint_fresh_band` unit test in `top_menu_bar` pins the
     // band shape.) Individual LEAF menu items are DYNAMIC (they exist only while a menu is open) and are
@@ -475,6 +426,19 @@ pub const DECLARED_IDENTITIES: &[DeclaredIdentity] = &[
     DeclaredIdentity {
         author_id: MENU_DEFINITIONS[7].author_id(),
         node_id: MENU_BAR_NODE_ID_BASE + 7,
+    },
+    // The band 92..=99 is full: WINDOW, AGENDA and MAIL have the fixed ids 57..=59.
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[8].author_id(),
+        node_id: menu_node_id(8),
+    },
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[9].author_id(),
+        node_id: menu_node_id(9),
+    },
+    DeclaredIdentity {
+        author_id: MENU_DEFINITIONS[10].author_id(),
+        node_id: menu_node_id(10),
     },
     // MT-016 command-palette overlay container nodes, fresh band 11..=13: above the theme toggle (10),
     // below the chrome title bar (20) and the pane id base (100). The palette renders ONLY while

@@ -142,6 +142,82 @@ fn shell_harness_with_stub(stub: StubTransport) -> Harness<'static, HandshakeApp
     })
 }
 
+/// A backend for the switcher's three requests. Like the real one it refuses every request without the
+/// headers of the account session. Returns its base URL and the start lines of the answered requests.
+fn start_switcher_server(hit: Value) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the test backend");
+    let base_url = format!("http://{}", listener.local_addr().expect("address"));
+    let answered = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&answered);
+    std::thread::spawn(move || {
+        let session = format!("x-hsk-session-token: {}", "a".repeat(64));
+        let channel = format!("x-hsk-channel-binding-token: {}", "b".repeat(64));
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let head = loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break None,
+                    Ok(read) => request.extend_from_slice(&chunk[..read]),
+                }
+                let text = String::from_utf8_lossy(&request).into_owned();
+                let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                let head = head.to_ascii_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: ")?.parse::<usize>().ok())
+                    .unwrap_or(0);
+                if body.len() >= length {
+                    break Some(head);
+                }
+            };
+            let Some(head) = head else { continue };
+            let start_line = head.lines().next().unwrap_or_default().to_owned();
+            let key = format!(
+                "{}:{}",
+                hit["source_kind"].as_str().expect("source_kind"),
+                hit["ref_id"].as_str().expect("ref_id")
+            );
+            let (status, body) = if !head.contains(&session) || !head.contains(&channel) {
+                ("403 Forbidden", json!({"error": "account_session_required"}))
+            } else if start_line.contains("/loom/graph-search?") {
+                ("200 OK", json!([hit]))
+            } else if start_line.starts_with("post ") && start_line.contains("/quick-switcher/recents") {
+                ("200 OK", json!({"hit_key": key}))
+            } else if start_line.contains("/quick-switcher/recents") {
+                ("200 OK", json!([{"hit_key": "micro_task:MT-1"}]))
+            } else {
+                ("404 Not Found", json!({}))
+            };
+            if status == "200 OK" {
+                log.lock().unwrap().push(start_line);
+            }
+            let body = body.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (base_url, answered)
+}
+
+/// The account that the test backend accepts.
+fn test_account(base_url: &str) -> Arc<handshake_native::local_account::AuthenticatedContext> {
+    let context: handshake_native::local_account::AuthenticatedContext = serde_json::from_value(json!({
+        "account_id": "switcher-account",
+        "principal_id": "switcher-principal",
+        "session_id": "switcher-session",
+        "access_space_id": "switcher-space",
+        "session_token": "a".repeat(64),
+    }))
+    .expect("test account");
+    Arc::new(context.bind(base_url, "b".repeat(64)).expect("the account belongs to this backend"))
+}
+
 /// Step single frames in a loop (with short sleeps to cross the 150ms debounce and let spawned tasks
 /// deliver) until `pred` holds or a timeout elapses. Uses `step` (one frame) NOT `run` because the open
 /// switcher requests a continuous repaint while loading/debouncing, which would make `run` (loop-until-
@@ -396,27 +472,51 @@ fn mt070_mounted_quick_switcher_localhost_argus_navigates_with_fresh_post_state(
 
 // ── Enter on the selection OPENS the hit's typed target (a tab on the active pane) + closes ───────────
 
+/// Through the real client and a backend that asks for the account session: without a login the switcher
+/// says in plain words what to do, after it the search finds and Enter opens.
 #[test]
 fn enter_opens_hit_target_and_closes() {
-    let stub = StubTransport {
-        hits: vec![make_hit(
-            "work_packet",
-            "WP-KERNEL-011",
-            "WorkSurface Shell",
-            json!({ "work_packet_id": "WP-KERNEL-011" }),
-        )],
-        recents: vec![],
-    };
-    let mut harness = shell_harness_with_stub(stub);
-    harness.run();
+    let (base_url, answered) = start_switcher_server(json!({
+        "result_kind": "knowledge_entity",
+        "source_kind": "work_packet",
+        "ref_id": "WP-KERNEL-011",
+        "title": "WorkSurface Shell",
+        "metadata": { "work_packet_id": "WP-KERNEL-011" },
+    }));
+    let mut harness = shell_harness_with_stub(StubTransport { hits: vec![], recents: vec![] });
+    let rt = Box::leak(Box::new(tokio::runtime::Runtime::new().expect("runtime")));
+    harness.state_mut().set_backend_base_url_for_test(&base_url, rt.handle().clone());
+    harness.step();
     assert!(
         harness.state().active_pane().is_none(),
         "no active pane before"
     );
 
-    harness.state_mut().open_quick_switcher();
-    harness.run();
-    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    harness.step();
+    harness.step();
+    switcher_search(&harness).type_text("shell");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let sentence = "Search needs your account. Log in again, then repeat the search.";
+    while harness.query_by_label(sentence).is_none() {
+        assert!(Instant::now() < deadline, "the refused search says what to do");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    harness.key_press(egui::Key::Escape);
+    harness.step();
+    harness.step();
+    assert!(!harness.state().quick_switcher_open());
+
+    harness
+        .state_mut()
+        .bind_initial_account(test_account(&base_url))
+        .expect("the login is bound");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    let recents = step_until(&mut harness, |app| {
+        app.quick_switcher_recents().first().map(String::as_str) == Some("micro_task:MT-1")
+    });
+    assert!(recents, "the recently opened items arrive");
 
     switcher_search(&harness).type_text("shell");
     // Cross the debounce + let the delivery arrive so the single row is selectable (step, not run,
@@ -469,6 +569,11 @@ fn enter_opens_hit_target_and_closes() {
         Some("work_packet:WP-KERNEL-011"),
         "the open recorded the durable recent key"
     );
+    let stored = step_until(&mut harness, |_| {
+        answered.lock().unwrap().iter().any(|request| request.starts_with("post "))
+    });
+    assert!(stored, "the backend was asked to keep the opened item");
+    assert_eq!(harness.state().quick_switcher_recents_error(), None);
 }
 
 // ── Escape closes the switcher without navigating ────────────────────────────────────────────────────

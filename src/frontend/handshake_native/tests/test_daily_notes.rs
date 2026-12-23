@@ -35,6 +35,7 @@ use egui_kittest::kittest::Queryable;
 #[path = "native_gui_support/screenshot_harness.rs"]
 mod screenshot_harness;
 use screenshot_harness::ScreenshotHarness as Harness;
+mod backend_proof_support;
 
 use chrono::NaiveDate;
 
@@ -42,13 +43,15 @@ use handshake_native::rich_editor::daily_notes::date_nav::{
     DateNav, CALENDAR_TOGGLE_ID, DATE_DISPLAY_ID, NEXT_DAY_ID, PREV_DAY_ID, TODAY_ID,
 };
 use handshake_native::rich_editor::daily_notes::journal_panel::{
-    JournalPaneFactory, JournalPanelState, JournalPanelWidget, JOURNAL_ROOT_ID, LINK_GAP_ID,
-    RETRY_ID, START_WRITING_ID,
+    content_plain_text, JournalPaneFactory, JournalPanelState, JournalPanelWidget, AUTO_SAVE_IDLE,
+    JOURNAL_ROOT_ID, KEEP_MY_TEXT_ID, RETRY_ID, START_WRITING_ID,
 };
 use handshake_native::rich_editor::daily_notes::journal_store::{
     JournalBackend, JournalBlock, JournalDocLoad, JournalError, JournalFuture, JournalReady,
     JournalSaveSeam, JournalStore, ReqwestJournalBackend, ReqwestSaveSeam, RichDocumentBody,
+    SaveStatus,
 };
+use handshake_native::rich_editor::renderer::rich_editor_widget::RICH_EDITOR_TEXT_AUTHOR_ID;
 use handshake_native::theme::HsTheme;
 
 // ── Artifact-root helpers (CX-212E) ─────────────────────────────────────────────────────────────
@@ -316,7 +319,8 @@ impl JournalBackend for MockBackend {
                     rich_document_id: "KRD-NEW".into(),
                     title,
                     doc_version: 1,
-                    content_json: None,
+                    // What the backend stores and answers for a document created without content.
+                    content_json: Some(serde_json::json!({ "type": "doc", "content": [] })),
                 },
             })
         })
@@ -332,13 +336,18 @@ impl JournalSaveSeam for MockSeam {
 
 /// A save seam that COUNTS dispatches (for the auto-save-through-show-path proof). The count is bumped
 /// the instant the save future runs — `dispatch_save` spawns it on the live runtime.
+#[derive(Default)]
 struct CountingSeam {
     saves: Arc<Mutex<u32>>,
+    /// The document id and the content of the last save.
+    last: Arc<Mutex<Option<(String, serde_json::Value)>>>,
 }
 impl JournalSaveSeam for CountingSeam {
-    fn save<'a>(&'a self, _id: &'a str, v: u64, _c: serde_json::Value) -> JournalFuture<'a, u64> {
+    fn save<'a>(&'a self, id: &'a str, v: u64, c: serde_json::Value) -> JournalFuture<'a, u64> {
         let saves = Arc::clone(&self.saves);
+        let last = Arc::clone(&self.last);
         Box::pin(async move {
+            *last.lock().unwrap() = Some((id.to_owned(), c));
             *saves.lock().unwrap() += 1;
             Ok(v + 1)
         })
@@ -506,6 +515,17 @@ fn drain_until(p: &mut JournalPanelState, expected: &str) {
     panic!("journal did not reach Ready for {expected} (state did not resolve)");
 }
 
+/// Click the control with this author id with the mouse, in the middle, as a person does.
+fn click_author_id<State>(harness: &Harness<'_, State>, author_id: &str) {
+    use egui_kittest::kittest::NodeT;
+    let root = harness.root();
+    let node = root
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some(author_id))
+        .unwrap_or_else(|| panic!("'{author_id}' is on the screen"));
+    node.click();
+}
+
 // ── AC-8: Loading state shows a spinner (genuine fetch only) ──────────────────────────────────────
 
 #[test]
@@ -584,7 +604,16 @@ fn mt019_error_state_shows_typed_chip_and_retry() {
 
 #[test]
 fn mt019_start_writing_button_for_blank_block() {
-    let mut p = headless_panel(mock_today(), false, false);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let seam = CountingSeam::default();
+    let last_save = Arc::clone(&seam.last);
+    let store = JournalStore::new(
+        Arc::new(MockBackend::new(false, false)),
+        Arc::new(seam),
+        Some(rt.handle().clone()),
+    );
+    let mut p = JournalPanelState::new(store, DateNav::new(mock_today(), mock_today()));
+    p.theme = HsTheme::Dark;
     p.store.seed_ready(JournalReady::new(
         "2026-06-19",
         journal_block("2026-06-19", None),
@@ -594,11 +623,13 @@ fn mt019_start_writing_button_for_blank_block() {
 
     let state = Arc::new(Mutex::new(p));
     let state_for_ui = Arc::clone(&state);
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let clock_for_ui = std::rc::Rc::clone(&clock);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(560.0, 420.0))
         .build_ui(move |ui| {
             handshake_native::app::HandshakeApp::install_fonts(ui.ctx());
-            JournalPanelWidget::new(Arc::clone(&state_for_ui)).show(ui);
+            JournalPanelWidget::new(Arc::clone(&state_for_ui)).at(clock_for_ui.get()).show(ui);
         });
     harness.step();
     harness.step();
@@ -608,22 +639,66 @@ fn mt019_start_writing_button_for_blank_block() {
         found.contains(START_WRITING_ID),
         "a blank journal block shows the 'Start writing' button (journal-start-writing)"
     );
+
+    // Start writing, click into the new and empty note, type one letter: it stands in the note and is
+    // saved by itself after the idle time.
+    click_author_id(&harness, START_WRITING_ID);
+    for _ in 0..400 {
+        harness.step();
+        if !state.lock().unwrap().store.state.ready().unwrap().needs_document() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.step();
+    click_author_id(&harness, RICH_EDITOR_TEXT_AUTHOR_ID);
+    harness.step();
+    harness.event(egui::Event::Text("q".to_owned()));
+    harness.step();
+    assert_eq!(
+        state.lock().unwrap().current_content_json()["content"][0]["content"][0]["text"], "q",
+        "the typed letter stands in the new note"
+    );
+    harness.step();
+    clock.set(clock.get() + AUTO_SAVE_IDLE);
+    harness.step();
+    for _ in 0..200 {
+        if last_save.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (document_id, content) = last_save
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the new note is saved after the idle time");
+    assert_eq!(document_id, "KRD-NEW");
+    assert_eq!(content["content"][0]["content"][0]["text"], "q", "the saved note holds the letter");
 }
 
-#[test]
-fn mt019_created_blank_journal_discloses_missing_durable_link() {
-    let mut p = headless_panel(mock_today(), false, false);
-    p.store.seed_ready(JournalReady::new(
-        "2026-06-19",
-        journal_block("2026-06-19", None),
-        Some(doc_body_with_text("KRD-created", "session note")),
-    ));
-    assert!(
-        p.store.state.ready().unwrap().document_link_missing(),
-        "fixture represents a created rich doc that the backend cannot attach to the journal block"
+/// The journal of `day` in a window of its own, over the running backend.
+fn journal_window(
+    live: &backend_proof_support::LiveBackend,
+    runtime: &tokio::runtime::Handle,
+    day: NaiveDate,
+) -> (Arc<Mutex<JournalPanelState>>, Harness<'static>) {
+    let store = JournalStore::production_with_account(
+        live.workspace_id.clone(),
+        runtime.clone(),
+        &live.base,
+        live.account(),
     );
+    journal_window_over(store, day)
+}
 
-    let state = Arc::new(Mutex::new(p));
+fn journal_window_over(
+    store: JournalStore,
+    day: NaiveDate,
+) -> (Arc<Mutex<JournalPanelState>>, Harness<'static>) {
+    let mut panel = JournalPanelState::new(store, DateNav::new(day, day));
+    panel.open_current();
+    let state = Arc::new(Mutex::new(panel));
     let state_for_ui = Arc::clone(&state);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(640.0, 440.0))
@@ -631,20 +706,257 @@ fn mt019_created_blank_journal_discloses_missing_durable_link() {
             handshake_native::app::HandshakeApp::install_fonts(ui.ctx());
             JournalPanelWidget::new(Arc::clone(&state_for_ui)).show(ui);
         });
+    step_until(&mut harness, &state, "the day is open", |panel| panel.store.state.ready().is_some());
     harness.step();
+    (state, harness)
+}
+
+fn step_until(
+    harness: &mut Harness<'_>,
+    state: &Arc<Mutex<JournalPanelState>>,
+    what: &str,
+    done: impl Fn(&JournalPanelState) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done(&state.lock().unwrap()) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what}; state={:?}",
+            state.lock().unwrap().store.state
+        );
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Real backend: what was written in a day stands there when the day is opened in a new window, and the day
+/// has one note. Of several notes with the title of a day the one that holds text opens.
+#[test]
+fn mt019_written_day_opens_again_with_its_text() {
+    let mut live = backend_proof_support::require_live_backend();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let workspace_id = live.workspace_id.clone();
+    let first_text = |state: &Arc<Mutex<JournalPanelState>>| {
+        state.lock().unwrap().current_content_json()["content"][0]["content"][0]["text"].clone()
+    };
+
+    let (state, mut harness) = journal_window(&live, rt.handle(), mock_today());
+    click_author_id(&harness, START_WRITING_ID);
+    step_until(&mut harness, &state, "the note is made", |panel| {
+        panel.store.state.ready().is_some_and(|ready| !ready.needs_document())
+    });
+    harness.step();
+    click_author_id(&harness, RICH_EDITOR_TEXT_AUTHOR_ID);
+    harness.step();
+    harness.event(egui::Event::Text("q".to_owned()));
+    harness.step();
+    step_until(&mut harness, &state, "the note is saved by itself", |panel| {
+        panel.store.state.ready().is_some_and(|ready| ready.save == SaveStatus::Saved)
+    });
+    drop((state, harness));
+
+    let (state, harness) = journal_window(&live, rt.handle(), mock_today());
+    assert_eq!(first_text(&state), "q", "the text stands in the day when it is opened anew");
+    drop((state, harness));
+    let documents = live.get_json(&format!("/knowledge/documents?workspace_id={workspace_id}"));
+    let notes = documents.as_array().into_iter().flatten().filter(|note| note["title"] == "Daily Note 2026-06-19");
+    assert_eq!(notes.count(), 1, "one note was made: {documents}");
+
+    for content in [
+        serde_json::json!([{"type": "paragraph", "content": [{"type": "text", "text": "kept"}]}]),
+        serde_json::json!([]),
+        serde_json::json!([]),
+    ] {
+        live.post_json(
+            "/knowledge/documents",
+            &serde_json::json!({
+                "workspace_id": workspace_id,
+                "title": "Daily Note 2026-06-18",
+                "content_json": {"type": "doc", "content": content},
+            }),
+        );
+    }
+    let (state, harness) = journal_window(&live, rt.handle(), date(2026, 6, 18));
+    assert_eq!(first_text(&state), "kept", "the note that holds text opens, not an empty newer one");
+    drop((state, harness));
+    live.assert_cleanup();
+}
+
+/// Type into the opened note as a person does.
+fn type_into_note(harness: &mut Harness<'_>, text: &str) {
+    click_author_id(harness, RICH_EDITOR_TEXT_AUTHOR_ID);
+    harness.step();
+    harness.event(egui::Event::Text(text.to_owned()));
+    harness.step();
+}
+
+fn shown_text(panel: &JournalPanelState) -> String {
+    content_plain_text(Some(&panel.current_content_json()))
+}
+
+/// Real backend: a day that was changed elsewhere and is opened again shows the other text. With text of
+/// one's own that is not saved yet neither text is lost: the person chooses.
+#[test]
+fn mt019_day_changed_elsewhere_loses_no_text_when_opened_again() {
+    let mut live = backend_proof_support::require_live_backend();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let content = |text: &str| {
+        serde_json::json!({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+        ]})
+    };
+    live.post_json(
+        "/knowledge/documents",
+        &serde_json::json!({
+            "workspace_id": live.workspace_id,
+            "title": "Daily Note 2026-06-19",
+            "content_json": content("first"),
+        }),
+    );
+    let (state, mut harness) = journal_window(&live, rt.handle(), mock_today());
+    let (document_id, version) = {
+        let panel = state.lock().unwrap();
+        let doc = panel.store.state.ready().unwrap().doc.clone().unwrap();
+        (doc.rich_document_id, doc.doc_version)
+    };
+    let save_elsewhere = |version: u64, text: &str| {
+        live.put_json(
+            &format!("/knowledge/documents/{document_id}/save"),
+            &serde_json::json!({"expected_version": version, "content_json": content(text)}),
+        )
+    };
+
+    save_elsewhere(version, "second");
+    click_author_id(&harness, TODAY_ID);
+    step_until(&mut harness, &state, "the other text is shown", |panel| shown_text(panel) == "second");
     harness.step();
 
-    assert!(
-        harness
-            .query_by_label_contains("Journal link not persisted")
-            .is_some(),
-        "the editor renders a visible backend-gap banner for an unlinked created journal document"
+    type_into_note(&mut harness, "q");
+    let mine = shown_text(&state.lock().unwrap());
+    assert!(mine.contains('q'), "the letter stands in the note: {mine}");
+    save_elsewhere(version + 1, "third");
+    click_author_id(&harness, TODAY_ID);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while harness.query_by_label("Keep my text").is_none() {
+        assert!(std::time::Instant::now() < deadline, "the choice between the two texts is shown");
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(shown_text(&state.lock().unwrap()), mine, "the person's own text stands in the note");
+    let stored_text = || {
+        let stored = live.get_json(&format!("/knowledge/documents/{document_id}"));
+        content_plain_text(stored.get("document").unwrap_or(&stored).get("content_json"))
+    };
+    assert_eq!(stored_text(), "third", "the other text is not overwritten");
+
+    click_author_id(&harness, KEEP_MY_TEXT_ID);
+    harness.step();
+    step_until(&mut harness, &state, "the chosen text is saved", |panel| {
+        panel.store.state.ready().is_some_and(|ready| ready.save == SaveStatus::Saved)
+    });
+    assert_eq!(stored_text(), mine);
+    drop((state, harness));
+    live.assert_cleanup();
+}
+
+/// One note per day, with versions as the backend keeps them, and saves that can be refused.
+#[derive(Clone, Default)]
+struct DayNotes {
+    notes: Arc<Mutex<std::collections::HashMap<String, (u64, serde_json::Value)>>>,
+    refuse_saves: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl DayNotes {
+    fn text(&self, day: &str) -> String {
+        let notes = self.notes.lock().unwrap();
+        content_plain_text(notes.get(&format!("KRD-{day}")).map(|(_, content)| content))
+    }
+}
+
+impl JournalBackend for DayNotes {
+    fn open_daily_journal<'a>(&'a self, _ws: &'a str, date: &'a str) -> JournalFuture<'a, JournalBlock> {
+        Box::pin(async move { Ok(journal_block(date, Some(&format!("KRD-{date}")))) })
+    }
+    fn load_document<'a>(&'a self, id: &'a str) -> JournalFuture<'a, JournalDocLoad> {
+        let (doc_version, content) = self
+            .notes
+            .lock()
+            .unwrap()
+            .entry(id.to_owned())
+            .or_insert_with(|| (3, doc_body_with_text(id, "start").content_json.unwrap()))
+            .clone();
+        let body = RichDocumentBody { doc_version, content_json: Some(content), ..doc_body_with_text(id, "") };
+        Box::pin(async move { Ok(JournalDocLoad { body }) })
+    }
+    fn create_document<'a>(&'a self, _ws: &'a str, _title: &'a str) -> JournalFuture<'a, JournalDocLoad> {
+        Box::pin(async { Err(JournalError::CreateFailed("every day has a note".into())) })
+    }
+}
+
+impl JournalSaveSeam for DayNotes {
+    fn save<'a>(&'a self, id: &'a str, v: u64, c: serde_json::Value) -> JournalFuture<'a, u64> {
+        Box::pin(async move {
+            if self.refuse_saves.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(JournalError::SaveFailed("HTTP 500".into()));
+            }
+            let mut notes = self.notes.lock().unwrap();
+            let note = notes.get_mut(id).expect("a loaded note is saved");
+            if note.0 != v {
+                return Err(JournalError::SaveConflict(format!("version {}", note.0)));
+            }
+            *note = (v + 1, c);
+            Ok(note.0)
+        })
+    }
+}
+
+/// Text typed just before the day is changed is saved at once. When that save fails, the text stays, the
+/// panel says so, and the day shows it again and saves it.
+#[test]
+fn mt019_text_typed_just_before_leaving_the_day_is_not_lost() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let notes = DayNotes::default();
+    let mut store = JournalStore::new(
+        Arc::new(notes.clone()),
+        Arc::new(notes.clone()),
+        Some(rt.handle().clone()),
     );
-    let found = collect_author_ids(&harness);
-    assert!(
-        found.contains(LINK_GAP_ID),
-        "the backend-gap banner is model-addressable by '{LINK_GAP_ID}'"
-    );
+    store.workspace_id = "ws-1".into();
+    let (state, mut harness) = journal_window_over(store, mock_today());
+    let day_is_open = |day: &'static str| {
+        move |panel: &JournalPanelState| {
+            panel.store.state.ready().is_some_and(|ready| ready.date == day) && !panel.store.is_saving()
+        }
+    };
+
+    type_into_note(&mut harness, "q");
+    click_author_id(&harness, PREV_DAY_ID);
+    harness.step();
+    step_until(&mut harness, &state, "the day before is open", day_is_open("2026-06-18"));
+    harness.step();
+    assert!(notes.text("2026-06-19").contains('q'), "the text of the left day is saved");
+
+    notes.refuse_saves.store(true, std::sync::atomic::Ordering::SeqCst);
+    type_into_note(&mut harness, "w");
+    click_author_id(&harness, NEXT_DAY_ID);
+    harness.step();
+    step_until(&mut harness, &state, "the next day is open", day_is_open("2026-06-19"));
+    harness.step();
+    assert!(!notes.text("2026-06-18").contains('w'));
+    assert!(harness.query_by_label_contains("Not saved yet: 2026-06-18").is_some());
+
+    notes.refuse_saves.store(false, std::sync::atomic::Ordering::SeqCst);
+    click_author_id(&harness, PREV_DAY_ID);
+    harness.step();
+    step_until(&mut harness, &state, "the text is there again", |panel| {
+        day_is_open("2026-06-18")(panel) && shown_text(panel).contains('w')
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !notes.text("2026-06-18").contains('w') {
+        assert!(std::time::Instant::now() < deadline, "the text is saved now");
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 // ── PT-2: panel screenshot (header, date, content area, footer) ───────────────────────────────────
@@ -770,6 +1082,7 @@ fn mt019_auto_save_fires_from_edit_through_show_render_path() {
     let saves = Arc::new(Mutex::new(0u32));
     let seam = Arc::new(CountingSeam {
         saves: Arc::clone(&saves),
+        ..Default::default()
     });
     let store = JournalStore::new(
         Arc::new(MockBackend::new(true, false)) as Arc<dyn JournalBackend>,
@@ -788,11 +1101,13 @@ fn mt019_auto_save_fires_from_edit_through_show_render_path() {
 
     let state = Arc::new(Mutex::new(p));
     let state_for_ui = Arc::clone(&state);
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let clock_for_ui = std::rc::Rc::clone(&clock);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(640.0, 520.0))
         .build_ui(move |ui| {
             handshake_native::app::HandshakeApp::install_fonts(ui.ctx());
-            JournalPanelWidget::new(Arc::clone(&state_for_ui)).show(ui);
+            JournalPanelWidget::new(Arc::clone(&state_for_ui)).at(clock_for_ui.get()).show(ui);
         });
 
     // Frame 1-2: mount + sync the document into the editor, anchoring the edit-detection fingerprint.
@@ -811,11 +1126,11 @@ fn mt019_auto_save_fires_from_edit_through_show_render_path() {
         }).expect("edit the mounted canonical document");
     }
 
-    // Step enough frames to (a) detect the edit, then (b) accrue >180 idle frames so the debounce fires.
-    // Each show() call ticks the frame counter once via detect_edits_and_tick.
-    for _ in 0..190 {
-        harness.step();
-    }
+    // One frame detects the edit; the first frame after the idle time saves it.
+    harness.step();
+    assert_eq!(*saves.lock().unwrap(), 0, "no save while the person may still be typing");
+    clock.set(clock.get() + AUTO_SAVE_IDLE);
+    harness.step();
 
     // The save dispatch spawned on the runtime; poll briefly for the counting seam to record it.
     let mut fired = false;
@@ -844,6 +1159,7 @@ fn mt019_ctrl_s_dispatches_manual_save_through_show_path() {
     let saves = Arc::new(Mutex::new(0u32));
     let seam = Arc::new(CountingSeam {
         saves: Arc::clone(&saves),
+        ..Default::default()
     });
     let store = JournalStore::new(
         Arc::new(MockBackend::new(true, false)) as Arc<dyn JournalBackend>,

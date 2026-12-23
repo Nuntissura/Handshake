@@ -16,7 +16,7 @@
 //! Why this proves LIVE behavior: every assertion reads from the consumer-side AccessKit tree egui
 //! produced for the frame, or mutates `HandshakeApp` state through a real click event.
 
-use egui_kittest::kittest::NodeT;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use handshake_native::app::{HandshakeApp, HealthDisplayState};
 use handshake_native::backend_client::HealthInfo;
@@ -226,7 +226,7 @@ fn live_header_title_retitles_on_tab_click() {
 fn live_tab_chip_carries_module_badge_in_description() {
     // AC: each tab chip shows a module/type badge. The badge is mirrored into the tab node's AccessKit
     // description as `module: <LABEL>`. MT-098's editor-first seed puts CodeSymbol in pane-a; its
-    // primary module is CKC, so its description must contain "module: CKC".
+    // primary module is CastKit, so its description must contain "module: CastKit".
     let mut harness = Harness::builder().build_state(
         |ctx, app: &mut HandshakeApp| app.ui(ctx),
         app_with_explicit_fourth_pane(),
@@ -240,8 +240,8 @@ fn live_tab_chip_carries_module_badge_in_description() {
         .expect("pane-a tab 0 (Code) present");
     let desc = code_tab.4.as_deref().unwrap_or_default();
     assert!(
-        desc.contains("module: CKC"),
-        "Code tab description carries its CKC module badge; got {desc:?}"
+        desc.contains("module: CastKit"),
+        "Code tab description carries its CastKit module badge; got {desc:?}"
     );
     println!("PASS: tab chip carries the module badge in its description ({desc:?})");
 }
@@ -420,7 +420,7 @@ fn live_pane_a_user_manual_tab_carries_diagnostics_override_id() {
 #[test]
 fn live_module_switch_rebadges_active_pane_tabs() {
     // BINDING AC: switching the module re-tabs the active pane AND the badges reflect the new module.
-    // Click the LAB module button; the active pane's default tab becomes Inference Lab, badged LAB.
+    // Choose LAB in the WINDOW menu; the active pane's default tab becomes Inference Lab, badged LAB.
     let mut harness =
         Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app());
     harness.set_size(egui::Vec2::new(1400.0, 900.0));
@@ -436,12 +436,14 @@ fn live_module_switch_rebadges_active_pane_tabs() {
         .click();
     harness.run();
 
-    // Click the LAB module button (author_id module-lab).
+    // Choose LAB in the WINDOW menu (author_id module-lab).
+    harness.get_by_label("WINDOW").click();
+    harness.run();
     harness
         .root()
         .children_recursive()
         .find(|n| n.accesskit_node().author_id() == Some("module-lab"))
-        .expect("module-lab button present")
+        .expect("module-lab menu item present")
         .click();
     harness.run();
 
@@ -492,7 +494,7 @@ fn module_label_for_tab_unit_matches_contract() {
     );
     assert_eq!(
         module_label_for_tab(&PaneType::AtelierEditor, ModuleId::Main),
-        "CKC"
+        "CastKit"
     );
     println!("PASS: module_label_for_tab integration boundary checks");
 }

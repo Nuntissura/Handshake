@@ -997,27 +997,22 @@ async fn mt172_a_signed_in_owner_finds_the_manual_by_graph_search_proof(kpg: &Ma
         vec![("q", SLUG), ("limit", "500"), ("source_kinds", "user_manual_page")],
     ] {
         let hits = search(&query).await;
-        for table in ["user_manual_pages", "user_manual_sections"] {
-            assert!(
-                hits.iter().any(|hit| {
-                    hit["ref_id"] == SLUG && hit["metadata"]["authority_table"] == table
-                }),
-                "{query:?} finds a row of {table}: {hits:?}"
-            );
-        }
+        let page: Vec<&Value> = hits.iter().filter(|hit| hit["ref_id"] == SLUG).collect();
+        assert_eq!(page.len(), 1, "{query:?} finds the page once: {hits:?}");
+        assert_eq!(page[0]["metadata"]["authority_table"], "user_manual_sections", "with the text of a section");
         // The search names nothing that the public manual route does not show for the same page.
         for hit in &hits {
             assert_eq!(hit["source_kind"], "user_manual_page", "{hit}");
             let slug = hit["ref_id"].as_str().expect("slug");
             let shown = get(format!("{}/usermanual/pages/{slug}", fx.base), &[]).await;
             assert_eq!(shown["page"]["status"], "current");
-            let titles: Vec<&Value> = if hit["metadata"]["authority_table"] == "user_manual_pages" {
-                vec![&shown["page"]["title"]]
-            } else {
+            assert_eq!(hit["title"], shown["page"]["title"]);
+            if hit["metadata"]["authority_table"] == "user_manual_sections" {
+                let excerpt = hit["excerpt"].as_str().expect("excerpt");
                 let sections = shown["sections"].as_array().expect("sections");
-                sections.iter().map(|section| &section["title"]).collect()
-            };
-            assert!(titles.contains(&&hit["title"]), "{hit} is not in {titles:?}");
+                let titles: Vec<&str> = sections.iter().filter_map(|section| section["title"].as_str()).collect();
+                assert!(titles.iter().any(|title| excerpt.starts_with(title)), "{hit} is not in {titles:?}");
+            }
         }
     }
 

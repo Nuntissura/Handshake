@@ -13,20 +13,19 @@
 //!   for a blank journal block, OR a spinner (genuine fetch only), OR a typed error chip + Retry.
 //! - Footer: last-saved relative time + word count + character count.
 //!
-//! ## Auto-save (frame-based debounce — testable, no `std::time::Instant`)
+//! ## Auto-save (clock time, given from outside)
 //!
-//! Per the contract impl-note, the 3-second idle timer is FRAME-based, not wall-clock: the panel tracks
-//! `last_edit_frame` + `current_frame` and fires a save once `current_frame - last_edit_frame >`
-//! [`AUTO_SAVE_IDLE_FRAMES`] (180 frames ≈ 3 s at 60 fps). A mock clock advances frames in the test, so
-//! the debounce is deterministic. Each keystroke resets `last_edit_frame` (the debounce); MC-001 skips a
-//! new auto-save while one is in flight and re-arms afterward.
+//! A changed text is saved [`AUTO_SAVE_IDLE`] after the last edit, and at the latest
+//! [`AUTO_SAVE_AT_LATEST`] after the first unsaved one while the person goes on typing. The caller hands
+//! in the current time, so a test moves the clock instead of waiting. MC-001 skips a new auto-save while
+//! one is in flight and re-arms afterward.
 //!
 //! The wiring runs every frame inside [`JournalPanelWidget::show`] via
 //! [`JournalPanelState::detect_edits_and_tick`]: the embedded [`RichEditorWidget`] does not expose a
 //! dirty/edit signal (its `show` returns only an [`egui::Response`]), so the panel detects real typing
 //! by diffing a cheap content fingerprint of the editor doc frame-to-frame and calls
-//! [`AutoSaveTimer::on_edit`] when it changes. `show` also `request_repaint_after(1 s)` while dirty so
-//! the idle frames keep accruing after the user stops typing, and binds Ctrl+S / Cmd+S to an immediate
+//! [`AutoSaveTimer::on_edit`] when it changes. `show` also asks for a frame at the moment the save is
+//! due, so an idle app saves on time, and binds Ctrl+S / Cmd+S to an immediate
 //! [`JournalPanelState::save_now`] (the contract scope's manual-save path).
 //!
 //! ## No perpetual spinner (KERNEL_BUILDER gate / MT-015 lesson)
@@ -35,6 +34,7 @@
 //! live runtime spawned the fetch (see [`JournalStore::open`]). Headless renders a neutral state.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use egui::accesskit;
 
@@ -47,7 +47,9 @@ use crate::rich_editor::renderer::rich_editor_widget::{RichEditorState, RichEdit
 use crate::theme::{HsPalette, HsTheme};
 
 use super::date_nav::{DateNav, DateNavOutcome, DateNavWidget};
-use super::journal_store::{JournalState, JournalStore, SaveStatus};
+use super::journal_store::{
+    content_fingerprint, JournalError, JournalState, JournalStore, SaveStatus,
+};
 
 /// The AccessKit author_id for the journal panel root container (a swarm agent addresses the whole
 /// surface by this stable key).
@@ -56,57 +58,51 @@ pub const JOURNAL_ROOT_ID: &str = "journal-panel-root";
 pub const START_WRITING_ID: &str = "journal-start-writing";
 /// The author_id for the error-chip Retry button.
 pub const RETRY_ID: &str = "journal-retry";
+/// The author_ids for the choice between two texts of a note that was changed in two places.
+pub const KEEP_MY_TEXT_ID: &str = "journal-keep-my-text";
+pub const SHOW_OTHER_TEXT_ID: &str = "journal-show-other-text";
 /// The author_id for the block-id badge.
 pub const BLOCK_BADGE_ID: &str = "journal-block-badge";
-/// The author_id for the visible backend-gap banner shown when a blank journal gets a created rich doc
-/// but the Loom block cannot be durably linked because the backend patch shape lacks `document_id`.
-pub const LINK_GAP_ID: &str = "journal-document-link-gap";
 
-/// The frame-idle threshold before an auto-save fires (≈3 s at 60 fps — the contract impl-note).
-pub const AUTO_SAVE_IDLE_FRAMES: u64 = 180;
+/// How long after the last edit an auto-save fires.
+pub const AUTO_SAVE_IDLE: Duration = Duration::from_secs(3);
+/// How long an edit waits at most for its save while the person goes on typing.
+pub const AUTO_SAVE_AT_LATEST: Duration = Duration::from_secs(10);
+/// How long a failed save waits before it is repeated by itself.
+const SAVE_RETRY: Duration = Duration::from_secs(30);
 
 /// The AccessKit role for the panel root container.
 pub const JOURNAL_ROOT_ROLE: accesskit::Role = accesskit::Role::Group;
 
-/// The frame-based auto-save debounce timer (the contract impl-note: frame counting, NOT
-/// `std::time::Instant`, so it is deterministically testable with a mock clock that advances frames).
-///
-/// `last_edit_frame` is reset on every keystroke; `dirty` is set on an edit and cleared on a save. A
-/// save is DUE when the doc is dirty AND at least [`AUTO_SAVE_IDLE_FRAMES`] frames elapsed since the
-/// last edit. This struct is pure (no egui), so the debounce is fully unit-testable.
+/// The auto-save timer. It is pure (no egui, no own clock): the caller hands in the current time.
 #[derive(Debug, Clone, Default)]
 pub struct AutoSaveTimer {
-    /// The frame index of the last edit (the debounce anchor).
-    pub last_edit_frame: u64,
-    /// The current frame index (advanced each `update`, or by the mock clock in a test).
-    pub current_frame: u64,
     /// Whether the document has unsaved edits since the last save.
     pub dirty: bool,
+    /// When the save of these edits is due by the last edit, and by the first one.
+    idle_until: Option<Instant>,
+    latest: Option<Instant>,
 }
 
 impl AutoSaveTimer {
-    /// Record an edit at the current frame: mark dirty and reset the idle anchor (the debounce — each
-    /// keystroke pushes the fire time 3 more seconds out).
-    pub fn on_edit(&mut self) {
+    /// Record an edit: each one puts the save off again, but never beyond [`AUTO_SAVE_AT_LATEST`].
+    pub fn on_edit(&mut self, now: Instant) {
+        if !self.dirty {
+            self.latest = Some(now + AUTO_SAVE_AT_LATEST);
+        }
         self.dirty = true;
-        self.last_edit_frame = self.current_frame;
+        self.idle_until = Some(now + AUTO_SAVE_IDLE);
     }
 
-    /// Advance the frame counter by one (called each `update`; a test advances it via [`Self::advance`]).
-    pub fn tick(&mut self) {
-        self.current_frame = self.current_frame.wrapping_add(1);
+    /// When the unsaved edits are to be saved; `None` without any.
+    pub fn due_at(&self) -> Option<Instant> {
+        self.idle_until.min(self.latest).filter(|_| self.dirty)
     }
 
-    /// Advance the frame counter by `n` (mock-clock test helper).
-    pub fn advance(&mut self, n: u64) {
-        self.current_frame = self.current_frame.wrapping_add(n);
-    }
-
-    /// Whether an auto-save is due: dirty AND at least [`AUTO_SAVE_IDLE_FRAMES`] frames since the last
-    /// edit. Does NOT clear `dirty` (the caller clears it after dispatching the save).
-    pub fn save_due(&self) -> bool {
-        self.dirty
-            && self.current_frame.saturating_sub(self.last_edit_frame) > AUTO_SAVE_IDLE_FRAMES
+    /// Whether an auto-save is due. Does NOT clear `dirty` (the caller clears it after dispatching the
+    /// save).
+    pub fn save_due(&self, now: Instant) -> bool {
+        self.due_at().is_some_and(|due| now >= due)
     }
 
     /// Clear the dirty flag after a save has been dispatched (so the timer does not re-fire until the
@@ -179,7 +175,7 @@ pub struct JournalPanelState {
     pub store: JournalStore,
     /// The prev/next/today/calendar date navigation.
     pub nav: DateNav,
-    /// The frame-based auto-save debounce timer.
+    /// The auto-save timer.
     pub auto_save: AutoSaveTimer,
     /// The MT-012 editor the content area renders the journal document into. Reused (not forked) — the
     /// journal panel hosts a `RichEditorWidget` for the journal's RichDocument.
@@ -193,6 +189,16 @@ pub struct JournalPanelState {
     /// [`AutoSaveTimer::on_edit`] — the wiring the must-fix review required). `None` until the first
     /// frame computes it; a freshly synced document re-anchors it (a load is not an edit).
     last_content_fingerprint: Option<u64>,
+    /// The backend has a newer text of this note than the one the text in the editor is based on. Nothing
+    /// is saved until the person has chosen one of the two.
+    changed_elsewhere: bool,
+    /// The text whose refused save already made the panel load the note again.
+    compared_text: Option<u64>,
+    /// When a failed save is repeated.
+    retry_at: Option<Instant>,
+    /// The panel was drawn since the owner looked last, and before that.
+    drawn: bool,
+    was_drawn: bool,
 }
 
 impl JournalPanelState {
@@ -209,14 +215,127 @@ impl JournalPanelState {
             theme: HsTheme::Dark,
             loaded_doc_id: None,
             last_content_fingerprint: None,
+            changed_elsewhere: false,
+            compared_text: None,
+            retry_at: None,
+            drawn: false,
+            was_drawn: false,
         }
     }
 
-    /// Open the journal for the nav's current date (the mount + date-change entry). Resets the editor's
-    /// loaded-doc tracking so the next Ready load installs the document.
+    /// Open the journal for the nav's current date (the mount, date-change and Retry entry). The text of
+    /// the note that is left is saved first and stays here until the backend has it. The next Ready load
+    /// installs the document anew, also when it is the same one.
     pub fn open_current(&mut self) {
-        let date = self.nav.current_storage();
-        self.store.open(date);
+        self.save_waiting_text();
+        self.leave_note();
+        self.store.open(self.nav.current_storage());
+    }
+
+    /// The note in the editor and its text, when the backend does not have that text.
+    fn unsaved_text(&self) -> Option<(String, String, serde_json::Value)> {
+        let document_id = self.loaded_doc_id.clone()?;
+        let ready = self.store.state.ready()?;
+        if ready.doc.as_ref()?.rich_document_id != document_id {
+            return None;
+        }
+        let content = self.current_content_json();
+        (!self.store.has_stored(&document_id, &content))
+            .then(|| (document_id, ready.date.clone(), content))
+    }
+
+    /// Save the text in the editor now if the backend does not have it.
+    fn save_waiting_text(&mut self) {
+        if self.changed_elsewhere {
+            return;
+        }
+        if let Some((document_id, _, content)) = self.unsaved_text() {
+            self.store.queue_save(&document_id, content);
+            self.auto_save.mark_saved();
+        }
+    }
+
+    /// Take the note out of the editor and keep its text if the backend does not have it.
+    fn leave_note(&mut self) {
+        if let Some((document_id, date, content)) = self.unsaved_text() {
+            self.store.keep_text(&document_id, date, content);
+        }
+        self.loaded_doc_id = None;
+        self.changed_elsewhere = false;
+    }
+
+    /// Send every text of this panel that the backend does not have, and return the saves on their way.
+    pub fn send_unsaved_text(&mut self) -> Vec<tokio::task::JoinHandle<()>> {
+        self.save_waiting_text();
+        self.store.save_kept_texts();
+        self.store.take_saves()
+    }
+
+    /// The owner calls this once per frame: when the panel is no longer drawn (its tab is closed or behind
+    /// another one), the waiting text is saved, because the idle time runs only while it is drawn.
+    pub fn save_when_hidden(&mut self) {
+        let drawn = std::mem::take(&mut self.drawn);
+        if self.was_drawn && !drawn {
+            self.save_waiting_text();
+        }
+        self.was_drawn = drawn;
+    }
+
+    /// A save was refused because the note was changed elsewhere: load that text, so that the person can
+    /// choose.
+    fn load_other_text_after_conflict(&mut self) {
+        let refused = self.store.state.ready().is_some_and(|ready| {
+            matches!(ready.save, SaveStatus::Failed(JournalError::SaveConflict(_)))
+        });
+        if !refused || self.changed_elsewhere || self.loaded_doc_id.is_none() {
+            return;
+        }
+        let fingerprint = content_fingerprint(&self.current_content_json());
+        if self.compared_text == Some(fingerprint) {
+            return;
+        }
+        self.compared_text = Some(fingerprint);
+        if let Some(date) = self.store.current_date() {
+            self.leave_note();
+            self.store.open(date);
+        }
+    }
+
+    /// Repeat failed saves, of the open note and of the days that were left, once [`SAVE_RETRY`] is over.
+    /// Returns how long that still takes.
+    fn retry_failed_saves(&mut self, now: Instant) -> Option<Duration> {
+        let failed = self.store.state.ready().is_some_and(|ready| match &ready.save {
+            SaveStatus::Failed(kind) => !matches!(kind, JournalError::SaveConflict(_)),
+            _ => false,
+        });
+        if self.store.is_saving() || !(failed || !self.store.unsaved_days().is_empty()) {
+            self.retry_at = None;
+            return None;
+        }
+        let at = *self.retry_at.get_or_insert(now + SAVE_RETRY);
+        if now < at {
+            return Some(at - now);
+        }
+        self.retry_at = None;
+        self.save_waiting_text();
+        self.store.save_kept_texts();
+        None
+    }
+
+    /// Go on with the text in the editor: it replaces the newer text of the backend.
+    fn keep_my_text(&mut self) {
+        if let Some(doc) = self.store.state.ready().and_then(|ready| ready.doc.clone()) {
+            self.store.base_on(&doc);
+            self.changed_elsewhere = false;
+            self.compared_text = None;
+            self.save_waiting_text();
+        }
+    }
+
+    /// Go on with the newer text of the backend: it replaces the text in the editor.
+    fn show_other_text(&mut self) {
+        self.loaded_doc_id = None;
+        self.sync_editor_from_store();
     }
 
     /// The resolved palette for the active theme.
@@ -242,10 +361,12 @@ impl JournalPanelState {
         if self.loaded_doc_id.as_deref() == Some(doc.rich_document_id.as_str()) {
             return false; // already loaded this document.
         }
-        // Parse the backend content_json into the MT-012 block model. A null/invalid body falls back to
+        let doc = doc.clone();
+        let opening = self.store.opening_text(&doc);
+        // Parse the content_json into the MT-012 block model. A null/invalid body falls back to
         // a single empty paragraph (never a panic, never a blank-then-crash).
-        let block_doc = doc
-            .content_json
+        let block_doc = opening
+            .content
             .as_ref()
             .and_then(|v| crate::rich_editor::document_model::doc_json::from_json_value(v).ok())
             .unwrap_or_else(|| BlockNode::doc(vec![BlockNode::paragraph("")]));
@@ -253,8 +374,15 @@ impl JournalPanelState {
             editor.open_document_owner(block_doc);
             editor.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
         }
-        self.loaded_doc_id = Some(doc.rich_document_id.clone());
+        self.changed_elsewhere = opening.changed_elsewhere;
         self.auto_save.dirty = false; // a freshly loaded document is clean.
+        if opening.unsaved {
+            self.auto_save.on_edit(Instant::now()); // a kept text still waits for its save.
+        } else {
+            let content = self.current_content_json();
+            self.store.mark_stored(&doc.rich_document_id, &content);
+        }
+        self.loaded_doc_id = Some(doc.rich_document_id);
                                       // Re-anchor the edit-detection fingerprint to the freshly loaded content so the load itself is
                                       // NOT mistaken for an edit on the next frame (the next `detect_edits_and_tick` recomputes it).
         self.last_content_fingerprint = None;
@@ -269,16 +397,20 @@ impl JournalPanelState {
             .unwrap_or(serde_json::Value::Null)
     }
 
-    /// Advance the auto-save timer one frame and, if a save is due (dirty + 3 s idle) and a document is
-    /// loaded, dispatch the save through the store's seam (MC-001 skips when a save is already in
-    /// flight). Returns true when a save was dispatched. Separated from the egui render so a mock-clock
-    /// test drives it deterministically.
+    /// If a save is due at `now` and a document is loaded, dispatch the save through the store's seam
+    /// (MC-001 skips when a save is already in flight). Returns true when a save was dispatched.
+    /// Separated from the egui render so a test drives it with its own clock.
     ///
     /// `content` is the live editor content (computed ONCE per frame by [`Self::detect_edits_and_tick`]
     /// and threaded in, so a long document is not re-serialized here).
-    fn tick_auto_save_with(&mut self, content: serde_json::Value) -> bool {
-        self.auto_save.tick();
-        if self.auto_save.save_due() {
+    fn tick_auto_save_with(&mut self, content: serde_json::Value, now: Instant) -> bool {
+        // While a save is on its way, or a choice between two texts is open, the edit goes on waiting.
+        let waits = self.changed_elsewhere
+            || matches!(
+                self.store.state.ready().map(|r| &r.save),
+                Some(SaveStatus::InFlight)
+            );
+        if self.auto_save.save_due(now) && !waits {
             self.store.dispatch_save(content);
             self.auto_save.mark_saved();
             // If the store actually entered InFlight, the save was dispatched (a live runtime). Headless
@@ -292,11 +424,11 @@ impl JournalPanelState {
         false
     }
 
-    /// Advance the auto-save timer one frame, computing the live editor content ONCE. Kept for the
-    /// mock-clock unit tests that drive the debounce directly without rendering.
-    pub fn tick_auto_save(&mut self) -> bool {
+    /// Save if that is due at `now`, computing the live editor content ONCE. Kept for the unit tests
+    /// that drive the timer directly without rendering.
+    pub fn tick_auto_save(&mut self, now: Instant) -> bool {
         let content = self.current_content_json();
-        self.tick_auto_save_with(content)
+        self.tick_auto_save_with(content, now)
     }
 
     /// The single per-frame auto-save driver wired into [`JournalPanelWidget::show`] (the must-fix
@@ -308,11 +440,11 @@ impl JournalPanelState {
     ///    document is loaded (so a load/initial-anchor is not counted), calls [`AutoSaveTimer::on_edit`]
     ///    — this is the real-typing edit detection the embedded [`RichEditorWidget`] does not signal on
     ///    its own (its `show` returns only an [`egui::Response`]),
-    /// 3. ticks the frame counter and dispatches the save when the 3 s idle debounce is satisfied
+    /// 3. dispatches the save when it is due at `now`
     ///    (MC-001 skip-while-in-flight is enforced by the store).
     ///
     /// Returns `(plain_text, save_dispatched)`: the footer reuses `plain_text` for its word/char counts.
-    pub fn detect_edits_and_tick(&mut self) -> (String, bool) {
+    pub fn detect_edits_and_tick(&mut self, now: Instant) -> (String, bool) {
         // 1) Serialize the live editor content ONCE this frame.
         let content = self.current_content_json();
         let plain_text = content_plain_text(Some(&content));
@@ -332,14 +464,14 @@ impl JournalPanelState {
             Some(prev) if prev != fingerprint && doc_loaded => {
                 // Real content change while a document is loaded → a genuine edit. Mark dirty + reset the
                 // idle debounce (each keystroke pushes the auto-save 3 s further out).
-                self.auto_save.on_edit();
+                self.auto_save.on_edit(now);
             }
             Some(_) => {}
         }
         self.last_content_fingerprint = Some(fingerprint);
 
-        // 3) Advance the debounce and dispatch when due (reusing the content already serialized above).
-        let dispatched = self.tick_auto_save_with(content);
+        // 3) Dispatch when due (reusing the content already serialized above).
+        let dispatched = self.tick_auto_save_with(content, now);
         (plain_text, dispatched)
     }
 
@@ -347,15 +479,20 @@ impl JournalPanelState {
     /// bypassing the 3 s idle debounce, and clear the dirty flag. MC-001 (skip while a save is already
     /// in flight) and the no-document guard are enforced by the store's `dispatch_save`. Returns true
     /// when a save was dispatched (a live runtime with a loaded document). Idempotent + safe to call on
-    /// any state (a no-op when not Ready / no document / save in flight).
+    /// any state (a no-op when not Ready / no document / save in flight / a choice between two texts open).
     pub fn save_now(&mut self) -> bool {
+        if self.changed_elsewhere {
+            return false;
+        }
         let content = self.current_content_json();
         let before = matches!(
             self.store.state.ready().map(|r| &r.save),
             Some(SaveStatus::InFlight)
         );
         self.store.dispatch_save(content);
-        self.auto_save.mark_saved();
+        if !before {
+            self.auto_save.mark_saved();
+        }
         let now_in_flight = matches!(
             self.store.state.ready().map(|r| &r.save),
             Some(SaveStatus::InFlight)
@@ -365,55 +502,60 @@ impl JournalPanelState {
     }
 }
 
-/// A cheap, stable content fingerprint of an editor `content_json` value: hash its compact serialized
-/// bytes. Stable frame-to-frame for an unchanged document and changes on any text/structure edit, so a
-/// frame-to-frame diff detects real typing without the editor exposing a dirty signal. Computed at most
-/// once per frame (see [`JournalPanelState::detect_edits_and_tick`]).
-fn content_fingerprint(content: &serde_json::Value) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    // `serde_json::Value`'s `to_string` is deterministic for a given value (object key order is the
-    // value's own insertion/parse order; our doc value is built the same way each frame from the same
-    // tree, so the bytes are stable for an unchanged doc).
-    content.to_string().hash(&mut hasher);
-    hasher.finish()
-}
-
 /// The per-frame journal-panel view. Construct it with the shared state and call [`Self::show`].
 pub struct JournalPanelWidget {
     state: Arc<Mutex<JournalPanelState>>,
+    now: Instant,
 }
 
 impl JournalPanelWidget {
     /// Build a widget over shared panel state.
     pub fn new(state: Arc<Mutex<JournalPanelState>>) -> Self {
-        Self { state }
+        Self { state, now: Instant::now() }
+    }
+
+    /// Use this time for the auto-save instead of the clock of the machine.
+    pub fn at(mut self, now: Instant) -> Self {
+        self.now = now;
+        self
     }
 
     /// Render the journal panel into `ui`.
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.drawn = true;
 
         // Drain any completed off-thread load/create/save BEFORE rendering, so a just-resolved fetch
         // shows this frame. A delivery schedules a repaint.
         if state.store.drain() {
             ui.ctx().request_repaint();
         }
+        // Backlinks, Graph and Tags show the links of a saved entry.
+        for (workspace, document) in state.store.take_saved_notes() {
+            crate::rich_editor::wikilinks::runtime::publish_backlinks_invalidation(ui.ctx(), workspace, document, None);
+            ui.ctx().request_repaint();
+        }
+        state.load_other_text_after_conflict();
         // Sync the editor with the (possibly newly) Ready document.
         let _changed = state.sync_editor_from_store();
 
         // Auto-save wiring (must-fix): detect real edits to the embedded editor by a frame-to-frame
-        // content fingerprint, advance the frame-based debounce, and dispatch the save when 3 s idle.
+        // content fingerprint, and dispatch the save when it is due.
         // This is the runtime path that fires AC-10's auto-save during real rendering (the editor's
         // `show` returns only a Response, so the panel must detect edits itself). The returned plain
         // text is reused by the footer (so the document is serialized at most once per frame).
-        let (footer_text, _saved) = state.detect_edits_and_tick();
-        // Keep the idle frames accruing after the user stops typing so the debounce can actually elapse
-        // even when nothing else requests a repaint (the editor only repaints while focused). One frame
-        // per ~second is enough for the 180-frame (≈3 s) threshold; egui coalesces repaint requests.
-        if state.auto_save.dirty {
+        let (footer_text, _saved) = state.detect_edits_and_tick(self.now);
+        // Ask for a frame at the moment the save is due: nothing else may draw one after the last letter.
+        // A slow or failed save is only looked at now and then.
+        let retry_in = state.retry_failed_saves(Instant::now());
+        if state.store.is_saving() {
+            // The answer to a save changes the footer.
             ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs(1));
+                .request_repaint_after(Duration::from_millis(250));
+        } else if let Some(due) = state.auto_save.due_at().filter(|_| !state.changed_elsewhere) {
+            ui.ctx().request_repaint_after(due.saturating_duration_since(self.now));
+        } else if let Some(wait) = retry_in {
+            ui.ctx().request_repaint_after(wait);
         }
         // Manual save (the contract scope's Ctrl+S / Cmd+S path). `COMMAND` is Ctrl on Windows/Linux and
         // Cmd on macOS. `consume_key` removes the chord so the editor's own keymap does not also see it.
@@ -441,8 +583,7 @@ impl JournalPanelWidget {
                     if let DateNavOutcome::Navigated(_) = nav_outcome {
                         // A date change re-opens the journal (MC-002: the store bumps the generation, so
                         // any in-flight load for the prior date is cancelled on drain).
-                        let date = state.nav.current_storage();
-                        state.store.open(date);
+                        state.open_current();
                     }
 
                     // 2) Subtitle: "Daily Note" + the block_id badge (when Ready).
@@ -502,7 +643,7 @@ impl JournalPanelWidget {
             Loading,
             Error(String, String), // (kind_str, message)
             ReadyNoDoc { creating: bool },
-            ReadyDoc { link_missing: bool },
+            ReadyDoc,
         }
         let view = match &state.store.state {
             JournalState::Idle => View::Idle,
@@ -513,9 +654,7 @@ impl JournalPanelWidget {
             JournalState::Ready(r) if r.needs_document() => View::ReadyNoDoc {
                 creating: r.is_creating,
             },
-            JournalState::Ready(r) => View::ReadyDoc {
-                link_missing: r.document_link_missing(),
-            },
+            JournalState::Ready(_) => View::ReadyDoc,
         };
 
         match view {
@@ -542,8 +681,7 @@ impl JournalPanelWidget {
                         let retry = ui.button("Retry");
                         accessibility::emit_interactive_node(ui.ctx(), retry.id, RETRY_ID);
                         if retry.clicked() {
-                            let date = state.nav.current_storage();
-                            state.store.open(date);
+                            state.open_current();
                         }
                     });
             }
@@ -561,25 +699,28 @@ impl JournalPanelWidget {
                     accessibility::emit_interactive_node(ui.ctx(), start.id, START_WRITING_ID);
                     if start.clicked() {
                         let date = state.nav.current_storage();
-                        let title = format!("Daily Note {date}");
+                        let title = super::journal_store::daily_note_title(&date);
                         state.store.start_writing(title);
                     }
                 }
             }
-            View::ReadyDoc { link_missing } => {
-                if link_missing {
-                    egui::Frame::group(ui.style())
-                        .fill(palette.surface)
-                        .show(ui, |ui| {
-                            let warning = ui.colored_label(
-                                ui.visuals().warn_fg_color,
-                                "Journal link not persisted: backend cannot attach this document to \
-                                 the daily-journal block yet.",
-                            );
-                            ui.ctx().accesskit_node_builder(warning.id, |node| {
-                                node.set_author_id(LINK_GAP_ID.to_owned());
-                            });
-                        });
+            View::ReadyDoc => {
+                if state.changed_elsewhere {
+                    ui.colored_label(
+                        palette.text,
+                        "This note was also changed in another place. You see your own text, and it is not saved yet.",
+                    );
+                    ui.horizontal(|ui| {
+                        let mine = ui.button("Keep my text");
+                        accessibility::emit_interactive_node(ui.ctx(), mine.id, KEEP_MY_TEXT_ID);
+                        let other = ui.button("Show the other text");
+                        accessibility::emit_interactive_node(ui.ctx(), other.id, SHOW_OTHER_TEXT_ID);
+                        if mine.clicked() {
+                            state.keep_my_text();
+                        } else if other.clicked() {
+                            state.show_other_text();
+                        }
+                    });
                 }
                 // The MT-012 editor renders the journal document. Edit tracking for the auto-save timer
                 // is handled BEFORE this render in `detect_edits_and_tick` (called once per frame from
@@ -636,6 +777,13 @@ impl JournalPanelWidget {
             ui.separator();
             ui.colored_label(palette.text_subtle, format!("{chars} characters"));
         });
+        let unsaved_days = state.store.unsaved_days();
+        if !unsaved_days.is_empty() {
+            ui.colored_label(
+                palette.error_text,
+                format!("Not saved yet: {}. Open the day to try again.", unsaved_days.join(", ")),
+            );
+        }
     }
 }
 
@@ -682,42 +830,44 @@ mod tests {
         RichDocumentBody,
     };
 
-    // ── AutoSaveTimer (frame-based debounce, mock clock) ──────────────────────────────────────────
+    // ── AutoSaveTimer (the clock is given from outside) ───────────────────────────────────────────
 
     #[test]
-    fn auto_save_fires_only_after_idle_frames() {
-        // AC-10 / impl-note: the debounce fires after >180 frames (~3 s) of idle since the last edit.
+    fn auto_save_fires_only_after_the_idle_time() {
+        // AC-10: the save is due 3 s after the last edit.
+        let start = Instant::now();
         let mut t = AutoSaveTimer::default();
-        t.on_edit(); // dirty, anchored at frame 0.
-        assert!(!t.save_due(), "not due immediately after an edit");
-        t.advance(AUTO_SAVE_IDLE_FRAMES); // exactly 180 frames → strictly-greater means NOT yet.
-        assert!(!t.save_due(), "not due at exactly the threshold (strict >)");
-        t.advance(1); // 181 frames → due.
-        assert!(t.save_due(), "due after >180 idle frames (~3 s at 60 fps)");
+        t.on_edit(start);
+        assert!(!t.save_due(start), "not due immediately after an edit");
+        assert!(!t.save_due(start + AUTO_SAVE_IDLE - Duration::from_millis(1)), "not due before 3 s");
+        assert!(t.save_due(start + AUTO_SAVE_IDLE), "due after 3 s");
     }
 
     #[test]
     fn each_keystroke_resets_the_debounce() {
-        // The debounce: a new edit pushes the fire time out by another full idle window.
+        // A new edit puts the save off by another full idle time, but not without end.
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
         let mut t = AutoSaveTimer::default();
-        t.on_edit();
-        t.advance(170);
-        t.on_edit(); // a keystroke at frame 170 re-anchors.
-        t.advance(170); // 170 frames since the LAST edit → not yet due.
-        assert!(!t.save_due(), "the second keystroke reset the timer");
-        t.advance(20); // now 190 since the last edit → due.
-        assert!(t.save_due());
+        t.on_edit(start);
+        t.on_edit(at(2));
+        assert!(!t.save_due(at(4)), "the second keystroke reset the timer");
+        assert!(t.save_due(at(5)));
+        for second in 3..10 {
+            t.on_edit(at(second));
+            assert!(!t.save_due(at(second)));
+        }
+        assert!(t.save_due(at(10)), "someone who goes on typing is saved after 10 s");
     }
 
     #[test]
     fn mark_saved_clears_dirty_so_it_does_not_refire() {
+        let start = Instant::now();
         let mut t = AutoSaveTimer::default();
-        t.on_edit();
-        t.advance(200);
-        assert!(t.save_due());
+        t.on_edit(start);
+        assert!(t.save_due(start + AUTO_SAVE_IDLE));
         t.mark_saved();
-        t.advance(200);
-        assert!(!t.save_due(), "a clean document never auto-saves");
+        assert!(!t.save_due(start + AUTO_SAVE_AT_LATEST * 2), "a clean document never auto-saves");
     }
 
     // ── word / char count (the footer formula) ────────────────────────────────────────────────────
@@ -863,10 +1013,10 @@ mod tests {
         // timer must consume the dirty edit so it does not refire.
         let date = chrono::NaiveDate::from_ymd_opt(2026, 6, 19).unwrap();
         let mut p = panel(date);
-        p.auto_save.on_edit();
-        p.auto_save.advance(AUTO_SAVE_IDLE_FRAMES + 2);
-        assert!(p.auto_save.save_due());
-        let _ = p.tick_auto_save();
+        let start = Instant::now();
+        p.auto_save.on_edit(start);
+        assert!(p.auto_save.save_due(start + AUTO_SAVE_IDLE));
+        let _ = p.tick_auto_save(start + AUTO_SAVE_IDLE);
         assert!(
             !p.auto_save.dirty,
             "the auto-save consumed the dirty edit (debounce satisfied)"
@@ -914,10 +1064,10 @@ mod tests {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 6, 19).unwrap();
         let mut p = ready_panel_with_doc(date);
         // First frame: anchors the fingerprint, no edit.
-        let _ = p.detect_edits_and_tick();
+        let _ = p.detect_edits_and_tick(Instant::now());
         assert!(!p.auto_save.dirty, "the load itself is not an edit");
         // Second frame with no change: still clean.
-        let _ = p.detect_edits_and_tick();
+        let _ = p.detect_edits_and_tick(Instant::now());
         assert!(!p.auto_save.dirty, "no change → still clean");
     }
 
@@ -928,7 +1078,7 @@ mod tests {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 6, 19).unwrap();
         let mut p = ready_panel_with_doc(date);
         // Anchor on the first frame.
-        let _ = p.detect_edits_and_tick();
+        let _ = p.detect_edits_and_tick(Instant::now());
         assert!(!p.auto_save.dirty);
         // Simulate the editor's input handler having applied a keystroke: mutate the editor doc.
         {
@@ -936,7 +1086,7 @@ mod tests {
             { let owner = editor.document_owner(); owner.edit(owner.current_context().expect("live editor context"), |document, _history| { *document = BlockNode::doc(vec![BlockNode::paragraph("start typed more")]); Ok::<_, std::convert::Infallible>(()) }).expect("fixture edit commits"); }
         }
         // Next frame: the fingerprint changed → a genuine edit is detected.
-        let _ = p.detect_edits_and_tick();
+        let _ = p.detect_edits_and_tick(Instant::now());
         assert!(
             p.auto_save.dirty,
             "the editor content change was detected as an edit"
@@ -946,24 +1096,20 @@ mod tests {
     #[test]
     fn detect_edits_then_idle_dispatches_save_through_show_path_headless() {
         // End-to-end through the panel driver (NOT calling on_edit/tick directly): an edit is detected,
-        // then >180 idle frames satisfy the debounce and a save is dispatched. Headless dispatch is a
+        // then the idle time passes and a save is dispatched. Headless dispatch is a
         // no-op against the runtime, but the debounce must consume the dirty edit (so it does not refire)
         // — proving the auto-save fires from the detect_edits_and_tick path, not a standalone timer call.
         let date = chrono::NaiveDate::from_ymd_opt(2026, 6, 19).unwrap();
         let mut p = ready_panel_with_doc(date);
-        let _ = p.detect_edits_and_tick(); // anchor
+        let _ = p.detect_edits_and_tick(Instant::now()); // anchor
         {
             let editor = p.editor.lock().unwrap();
             { let owner = editor.document_owner(); owner.edit(owner.current_context().expect("live editor context"), |document, _history| { *document = BlockNode::doc(vec![BlockNode::paragraph("edited body")]); Ok::<_, std::convert::Infallible>(()) }).expect("fixture edit commits"); }
         }
-        let _ = p.detect_edits_and_tick(); // detects the edit → dirty
+        let _ = p.detect_edits_and_tick(Instant::now()); // detects the edit → dirty
         assert!(p.auto_save.dirty);
-        // Idle frames: no further content change, so each frame only ticks the counter.
-        let mut dispatched = false;
-        for _ in 0..(AUTO_SAVE_IDLE_FRAMES + 5) {
-            let (_t, d) = p.detect_edits_and_tick();
-            dispatched |= d;
-        }
+        // No further content change: the next frame after the idle time saves.
+        let (_t, dispatched) = p.detect_edits_and_tick(Instant::now() + AUTO_SAVE_IDLE);
         assert!(
             dispatched,
             "the auto-save fired after the idle debounce via the show driver"

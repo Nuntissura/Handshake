@@ -31,7 +31,7 @@
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use egui_kittest::kittest::NodeT;
+use egui_kittest::kittest::{NodeT, Queryable};
 #[path = "native_gui_support/screenshot_harness.rs"]
 mod screenshot_harness;
 use screenshot_harness::ScreenshotHarness as Harness;
@@ -2564,11 +2564,16 @@ fn canvas_mutation_events_map_to_host_dispatches_with_op_cells() {
     let canvas_events = app.mounted_canvas_events();
     let board = app.mounted_canvas_board();
     // Seed ONE board-local visual edge so the RemoveEdge visual-vs-semantic route split reads it from
-    // the SAME board state the host routing locks. (The parked runtime never delivers the initial
-    // board fetch, so the seed is never overwritten mid-test.)
+    // the SAME board state the host routing locks. (No canvas is open, so no board is asked for and the
+    // seed is never overwritten mid-test.)
     let mut harness =
         Harness::builder().build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
     harness.run_steps(2);
+    assert!(
+        harness.query_by_label(handshake_native::graph::canvas_board::NO_CANVAS_TEXT).is_some(),
+        "without a canvas the page says so in plain words"
+    );
+    assert_eq!(harness.state().canvas_expected_request_for_test(), None, "nothing is asked for");
     board.lock().unwrap().set_board(
         Vec::new(),
         vec![VisualEdge {

@@ -209,7 +209,6 @@ fn live_author_id_set() -> HashSet<String> {
     set.insert(
         handshake_native::rich_editor::daily_notes::journal_panel::START_WRITING_ID.to_owned(),
     );
-    set.insert(handshake_native::rich_editor::daily_notes::journal_panel::LINK_GAP_ID.to_owned());
     set.insert(
         handshake_native::rich_editor::slash_commands::CODE_SYMBOL_SEARCH_AUTHOR_ID.to_owned(),
     );

@@ -32,8 +32,8 @@ use crate::left_rail::{LeftRail, LeftRailColors, LeftRailEvent};
 use crate::mcp::startup::{
     empty_snapshot, McpStartupState, NativeMcpStartup, BACKGROUND_RUNTIME_SHUTDOWN_TIMEOUT,
 };
-use crate::module_switcher::{ModuleId, ModuleSwitcher, ModuleSwitcherColors};
-use crate::pane_header::{PaneHeader, PaneHeaderColors, PANE_HEADER_HEIGHT};
+use crate::module_switcher::{ModuleId, ModuleSwitcher};
+use crate::pane_header::{PaneHeader, PaneHeaderColors, PaneStatus, PANE_HEADER_HEIGHT};
 use crate::pane_registry::{
     DirtyState, LockState, PaneAuthority, PaneFactory, PaneId, PaneRecord, PaneRegistry,
     PaneRenderContext, PaneType, PlaceholderPaneFactory,
@@ -56,8 +56,13 @@ use crate::tab_bar::{TabBar, TabBarColors, TabBarState, TabState, TAB_BAR_HEIGHT
 use crate::theme::{self, HsTheme};
 use crate::top_menu_bar::{
     EditorMetaSegmentState, EditorSegmentAction, EditorStatusSegments, MenuBar, MenuBarAction,
-    MenuBarState,
+    MenuBarState, MenuWindow,
 };
+
+/// How long the visible Graph or Tags page, loaded again after a save at `last`, waits before the next time.
+fn links_refresh_wait(last: std::time::Instant) -> Option<std::time::Duration> {
+    std::time::Duration::from_secs(5).checked_sub(last.elapsed()).filter(|wait| !wait.is_zero())
+}
 
 /// MT-033 V4: one persistent, app-owned observer for the five transient CKC/Stage controls whose
 /// completion cannot remain on the clicked popup row after that row closes.
@@ -2837,7 +2842,8 @@ impl Mt046CkcModuleCompletion {
 
     fn declaration(&self) -> Option<String> {
         let default_semantic = Self::semantic();
-        crate::mcp::action::serialize_persistent_observer_click_target(
+        // The menu closes with the click, so the target is usually gone when the switch is done.
+        crate::mcp::action::serialize_flexible_observer_click_target(
             MT046_CKC_MODULE_EFFECT,
             MT046_CKC_MODULE_CONTEXT,
             self.generation,
@@ -2856,17 +2862,15 @@ impl Mt046CkcModuleCompletion {
         self.terminal_detail = None;
     }
 
-    fn complete_if_selected(&mut self, active_module: ModuleId, mounted_target_unique: bool) {
+    fn complete_if_selected(&mut self, active_module: ModuleId) {
         if self.state == crate::mcp::action::ClickCompletionState::Pending
             && active_module == ModuleId::Ckc
-            && mounted_target_unique
         {
             self.state = crate::mcp::action::ClickCompletionState::Applied;
             self.terminal_detail = Some(
                 serde_json::json!({
                     "active_module": active_module.as_str(),
                     "target": Self::TARGET,
-                    "mounted_target_unique": true,
                 })
                 .to_string(),
             );
@@ -4661,6 +4665,8 @@ pub const LAYOUT_SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_
 // bounded at five seconds, so 25 seconds covers the complete production retry budget with margin.
 const BACKGROUND_WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 const BACKGROUND_WORKER_SHUTDOWN_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+/// How long leaving a workspace or the app waits for the last text to be stored.
+const UNSAVED_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Process-wide count used only to prove that app teardown does not leave detached layout workers.
 static ACTIVE_LAYOUT_WORKERS: std::sync::atomic::AtomicUsize =
@@ -5916,6 +5922,13 @@ pub enum LspAttachState {
 /// Stable AccessKit target for the operator-visible code-language-server health segment.
 pub const CODE_EDITOR_LSP_STATUS_AUTHOR_ID: &str = "code-editor.lsp-status";
 
+/// The pane that asked for a menu Paste and the frame it asked in; see `request_system_paste`.
+type PastePending = (Option<PaneId>, u64);
+
+fn paste_pending_id() -> egui::Id {
+    egui::Id::new("handshake-editor-paste-pending")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveEditorTarget {
     Code,
@@ -5944,6 +5957,7 @@ struct PendingRichCodeBlockSave {
 
 type WorkspaceActivationHandle = tokio::task::JoinHandle<(
     crate::workspace_activation_observation::MountedReadinessCapture,
+    bool, // `WorkspaceActivationRequest::answered`
     Result<
         handshake_account_activation::WorkspaceActivationObservation<
             handshake_runtime_instance::EmbeddedRuntimeInstanceDescriptor,
@@ -6184,8 +6198,7 @@ pub struct HandshakeApp {
     export_save_sink:
         Option<Arc<dyn crate::rich_editor::save::conflict_ui::FileSaveSink + Send + Sync>>,
     /// Persisted split fractions for the 2x2 pane grid (MT-006). Serialized into the layout snapshot
-    /// by MT-009. Initialized to the React `DEFAULT_SPLIT_WEIGHTS` (`{ vertical: 0.5, horizontal:
-    /// 0.55 }`).
+    /// by MT-009. Initialized to [`SplitWeights::WORK_SURFACE_START`].
     split_weights: SplitWeights,
     /// One arrangement/controller owner shared by the root and actual native pane viewports.
     kumihimo_host: Option<Arc<Mutex<crate::kumihimo::NativeHost>>>,
@@ -6304,9 +6317,8 @@ pub struct HandshakeApp {
     /// In-flight `GET /workspaces` fetch (MT-011). Spawned non-blocking so a slow/absent backend never
     /// stalls the render loop; polled each frame and folded into `project_tabs` when it resolves.
     workspaces_handle: Option<tokio::task::JoinHandle<Result<Vec<ProjectItem>, AppError>>>,
-    /// The top-right MODULE switcher (MT-012): the six MAIN/CKC/INGEST/STAGE/LAB/STUDIO buttons. Owns
-    /// only the active module id (the highlight); switching a module mutates the ACTIVE pane's tab list
-    /// and active tab via [`HandshakeApp::set_module`]. Serialized into the layout snapshot as
+    /// The active MODULE (MT-012), which the WINDOW menu marks; switching a module mutates the ACTIVE
+    /// pane's tab list and active tab via [`HandshakeApp::set_module`]. Serialized into the layout snapshot as
     /// `active_module` by MT-009, so the module survives a project switch and an app restart.
     module_switcher: ModuleSwitcher,
     /// The LEFT activity rail (MT-014): activity icons + project tree + quick links + stash/agenda/
@@ -6782,6 +6794,8 @@ pub struct HandshakeApp {
     /// Enable/disable state captured from the live egui context while that dropdown was rendered. The
     /// fresh snapshot context cannot recompute focus-, clipboard-, or undo-dependent predicates.
     mcp_open_top_menu_state: Option<MenuBarState>,
+    /// Whether the ATELIER list of the WINDOW menu was open in the last live frame.
+    mcp_atelier_menu_open: bool,
     /// MT-033 V4: action-specific completion state projected only into the canonical MCP snapshot.
     /// It observes existing product transitions; it does not own or duplicate CKC/Stage behavior.
     mt033_argus_action_completion: Mt033ArgusActionCompletion,
@@ -6916,6 +6930,8 @@ pub struct HandshakeApp {
     /// switch drifts this from the active workspace and the journal store is re-bound (previously the
     /// bind was a one-shot `is_none()` latch — stale store after a workspace change).
     journal_bound_ws: Option<String>,
+    /// The journals of the workspaces that were left in this login, with any text that is not stored yet.
+    journals_left: HashMap<String, Arc<Mutex<crate::rich_editor::daily_notes::journal_panel::JournalPanelState>>>,
     /// WP-KERNEL-012 MT-067 REMEDIATION: the exact `(workspace, selected date)` whose calendar
     /// interop request is current. Keying only by workspace left prev/next/calendar navigation showing
     /// today's event and ActivitySpans forever.
@@ -6928,6 +6944,12 @@ pub struct HandshakeApp {
     /// fetch ran for (`None` until the graph pane first renders with a live runtime). Re-keyed on
     /// workspace drift so a workspace switch re-feeds the graph.
     graph_fetched_ws: Option<String>,
+    /// The [`backlinks_revision`](crate::rich_editor::wikilinks::runtime::backlinks_revision) the visible graph was
+    /// asked for; `None` while no Graph page is visible.
+    graph_links_revision: Option<u64>,
+    /// The request that only looks for changes after a note was saved.
+    graph_refresh_generation: Option<u64>,
+    graph_refreshed_at: Option<std::time::Instant>,
     /// Monotonic identity generation for graph requests. Every dispatch supersedes all earlier
     /// workspace/mode/focus/depth deliveries, including responses already queued off-thread.
     graph_request_generation: u64,
@@ -7289,6 +7311,9 @@ struct SecondaryMountHandles {
     tag_name_seq: std::sync::atomic::AtomicU64,
     tag_name_in_flight: std::sync::atomic::AtomicBool,
     tags_fetched: std::sync::atomic::AtomicBool,
+    /// The same revision for the Tags page; `u64::MAX` while no Tags page is visible.
+    tags_links_revision: std::sync::atomic::AtomicU64,
+    tags_refreshed_at: Mutex<Option<std::time::Instant>>,
     /// Monotonic workspace binding generation. Incremented on every workspace transition even while
     /// the Tags pane is hidden, so an A -> B -> A completion cannot be mistaken for current A work.
     tags_workspace_epoch: std::sync::atomic::AtomicU64,
@@ -7671,7 +7696,7 @@ fn install_secondary_mounts(
     // ── Canvas board (PaneType::AtelierEditor) ───────────────────────────────────────────────────────
     let mut canvas = crate::graph::canvas_board::LoomCanvasBoard::new(
         DEFAULT_PROJECT_ID,
-        SECONDARY_CANVAS_BLOCK_ID,
+        crate::graph::canvas_board::NO_CANVAS_BLOCK_ID,
     );
     // MT-042 REMEDIATION: install the shared knowledge registry on the mounted canvas (previously
     // kittest-only), so the `canvas.*` swarm action nodes exist in the LIVE app tree.
@@ -7968,6 +7993,8 @@ fn install_secondary_mounts(
         tag_name_seq: std::sync::atomic::AtomicU64::new(0),
         tag_name_in_flight: std::sync::atomic::AtomicBool::new(false),
         tags_fetched: std::sync::atomic::AtomicBool::new(false),
+        tags_links_revision: std::sync::atomic::AtomicU64::new(u64::MAX),
+        tags_refreshed_at: Mutex::new(None),
         tags_workspace_epoch: std::sync::atomic::AtomicU64::new(0),
         tags_backend_base_url: Arc::new(Mutex::new(None)),
         tag_list_cell: Arc::new(Mutex::new(VecDeque::new())),
@@ -8045,11 +8072,6 @@ fn install_secondary_mounts(
         _knowledge_registry: knowledge_registry,
     }
 }
-
-/// WP-KERNEL-012 MT-080: the canvas block id a freshly mounted canvas pane binds to before a specific
-/// canvas is opened (a stable per-workspace default board; opening a specific canvas updates it in a
-/// follow-on run). Disk-agnostic, no spaces.
-const SECONDARY_CANVAS_BLOCK_ID: &str = "default-canvas";
 
 /// WP-KERNEL-012 MT-079: the seed snippet a freshly mounted code pane shows before a file is opened.
 const CODE_EDITOR_SEED: &str = "\
@@ -8561,7 +8583,7 @@ impl HandshakeApp {
             code_ref_nav_pending: HashMap::new(),
             export_save_sink: None,
             kumihimo_host: None,
-            split_weights: SplitWeights::default(),
+            split_weights: SplitWeights::WORK_SURFACE_START,
             active_pane: None,
             tab_bar_states: default_tab_bar_states(),
             popout_manager: PopOutManager::new(),
@@ -8777,6 +8799,7 @@ impl HandshakeApp {
             mcp_windows: mcp.windows,
             mcp_open_top_menu: None,
             mcp_open_top_menu_state: None,
+            mcp_atelier_menu_open: false,
             mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
             mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
             mt034_last_resolved_code_ref: None,
@@ -8819,9 +8842,13 @@ impl HandshakeApp {
             native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
             undo_history_open: false,
             journal_bound_ws: None,
+            journals_left: HashMap::new(),
             calendar_fetch_key: None,
             calendar_request_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             graph_fetched_ws: None,
+            graph_links_revision: None,
+            graph_refresh_generation: None,
+            graph_refreshed_at: None,
             graph_request_generation: 0,
             graph_expected_request: None,
             graph_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
@@ -9121,6 +9148,7 @@ impl HandshakeApp {
         let Some(mut server) = self.mcp_server.take() else {
             return;
         };
+        self.mcp_window_registry().release_live_root();
         crate::mcp::startup::shutdown_server(&mut server);
     }
 
@@ -9187,7 +9215,16 @@ impl HandshakeApp {
         // `menu-go` joins the existing per-author_id menu-open completion map (MT-064 V5): the GO menu
         // is a canonical navigation step in the mounted FEMS proposal flow, and without its own
         // same-target token its receipt could only ever terminate `indeterminate`.
-        for author_id in ["menu-view", "menu-editors", "menu-operator", "menu-go"] {
+        for author_id in [
+            "menu-view",
+            "menu-editors",
+            "menu-operator",
+            "menu-go",
+            "menu-window",
+            "menu-agenda",
+            "menu-mail",
+            crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID,
+        ] {
             if let Some(value) = self.mt033_argus_action_completion.menu_token(author_id) {
                 mt033_set_snapshot_node_value(&mut snapshot.root, author_id, &value);
             }
@@ -9248,7 +9285,7 @@ impl HandshakeApp {
                     author_id: Some(MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned()),
                     node_id: egui::Id::new(MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID).value(),
                     role: "Status".to_owned(),
-                    label: Some("MT-033 CKC and Stage action completion".to_owned()),
+                    label: Some("MT-033 CastKit and Stage action completion".to_owned()),
                     value: Some(value),
                     disabled: false,
                     actions: Vec::new(),
@@ -13276,11 +13313,8 @@ impl HandshakeApp {
             }
         }
 
-        let mounted_target_unique = snapshot
-            .find_unique_by_author_id(Mt046CkcModuleCompletion::TARGET)
-            .is_some();
         self.mt046_ckc_module_completion
-            .complete_if_selected(self.module_switcher.active(), mounted_target_unique);
+            .complete_if_selected(self.module_switcher.active());
 
         if let Some(value) = self.mt046_ckc_module_completion.declaration() {
             mt033_set_snapshot_node_value(
@@ -13298,7 +13332,7 @@ impl HandshakeApp {
                     author_id: Some(MT046_CKC_MODULE_COMPLETION_AUTHOR_ID.to_owned()),
                     node_id: egui::Id::new(MT046_CKC_MODULE_COMPLETION_AUTHOR_ID).value(),
                     role: "Status".to_owned(),
-                    label: Some("MT-046 CKC module completion".to_owned()),
+                    label: Some("MT-046 CastKit module completion".to_owned()),
                     value: Some(value),
                     disabled: false,
                     actions: Vec::new(),
@@ -13374,6 +13408,7 @@ impl HandshakeApp {
     }
 
     fn refresh_mcp_snapshot_with_production_context(&mut self, production_ctx: Option<&egui::Context>) {
+        let answered = self.mcp_window_registry().begin_snapshot_pass();
         let (viewport_rect, declared_viewport) = self.snapshot_viewport();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -13434,6 +13469,7 @@ impl HandshakeApp {
         self.active_mounted_code_panel()
             .set_snapshot_capture_mode(true);
         self.capturing_snapshot = true;
+        crate::accessibility::mark_capture_context(&ctx);
         let output = ctx.run(raw_input, |ctx| self.ui(ctx));
         self.capturing_snapshot = false;
         if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
@@ -13487,23 +13523,35 @@ impl HandshakeApp {
                 .mcp_action_channel
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // The capture time alone is no change. An action that finishes is one, even without a trace
+            // in the tree: its receipt names the revision before and after it.
+            let changed = channel.pending() > 0
+                || slot.root != snapshot.root
+                || slot.viewport != snapshot.viewport;
             channel.acknowledge_after_live_render(&snapshot, production_ctx);
             *slot = snapshot;
-            windows.note_root_publication_locked(production_ctx);
+            windows.note_root_snapshot_locked(production_ctx, changed);
+            windows.finish_snapshot_pass(answered);
             drop(channel);
             drop(slot);
-            // A failed Retry uses a transient target. Keep it absent until this exact projected tree
-            // has terminalized the receipt and been published, then permit a later fresh snapshot to
-            // discover a new Retry declaration.
-            if let Ok(pane) = self.editor_mounts.secondary.fr_pane.lock() {
-                pane.acknowledge_action_terminal_snapshot();
-            }
-            // Canvas viewport/removal declarations include action-specific prior/requested state.
-            // Retain that semantic through the terminal snapshot above, then rearm so the next inspect
-            // of the same control cannot inherit stale action context.
-            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                board.acknowledge_action_terminal_snapshot();
-            }
+            self.release_finished_actions();
+        }
+    }
+
+    /// Runs after the snapshot that shows a finished action, and after a frame in which no model
+    /// client waits for one: the operator's own actions must be released as well.
+    fn release_finished_actions(&mut self) {
+        // A failed Retry uses a transient target. Keep it absent until the exact projected tree
+        // has terminalized the receipt and been published, then permit a later fresh snapshot to
+        // discover a new Retry declaration.
+        if let Ok(pane) = self.editor_mounts.secondary.fr_pane.lock() {
+            pane.acknowledge_action_terminal_snapshot();
+        }
+        // Canvas viewport/removal declarations include action-specific prior/requested state.
+        // Retain that semantic through the terminal snapshot above, then rearm so the next inspect
+        // of the same control cannot inherit stale action context.
+        if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
+            board.acknowledge_action_terminal_snapshot();
         }
     }
 
@@ -13625,7 +13673,7 @@ impl HandshakeApp {
             code_ref_nav_pending: HashMap::new(),
             export_save_sink: None,
             kumihimo_host: None,
-            split_weights: SplitWeights::default(),
+            split_weights: SplitWeights::WORK_SURFACE_START,
             active_pane: None,
             tab_bar_states: default_tab_bar_states(),
             popout_manager: PopOutManager::new(),
@@ -13843,6 +13891,7 @@ impl HandshakeApp {
             mcp_windows,
             mcp_open_top_menu: None,
             mcp_open_top_menu_state: None,
+            mcp_atelier_menu_open: false,
             mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
             mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
             mt034_last_resolved_code_ref: None,
@@ -13888,9 +13937,13 @@ impl HandshakeApp {
             native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
             undo_history_open: false,
             journal_bound_ws: None,
+            journals_left: HashMap::new(),
             calendar_fetch_key: None,
             calendar_request_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             graph_fetched_ws: None,
+            graph_links_revision: None,
+            graph_refresh_generation: None,
+            graph_refreshed_at: None,
             graph_request_generation: 0,
             graph_expected_request: None,
             graph_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
@@ -14881,14 +14934,9 @@ impl HandshakeApp {
         ))
     }
 
-    /// The active work-surface MODULE (MT-012) — the switcher's current highlight.
+    /// The active work-surface MODULE (MT-012).
     pub fn active_module(&self) -> ModuleId {
         self.module_switcher.active()
-    }
-
-    /// Read-only view of the module switcher (tests / future settings binding).
-    pub fn module_switcher(&self) -> &ModuleSwitcher {
-        &self.module_switcher
     }
 
     /// Whether the left activity rail is expanded (MT-014). Persisted as `drawers.project`.
@@ -15002,6 +15050,11 @@ impl HandshakeApp {
     /// editor surface is a future MT, they are currently always skipped with a logged warning rather
     /// than panicking. An unknown id is a safe no-op with a logged warning.
     fn dispatch_palette_action(&mut self, ctx: &egui::Context, command_id: &str) -> bool {
+        if let Some(module) = ModuleId::from_data_id(command_id) {
+            let changed = self.set_module(module);
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, command_id);
+            return changed;
+        }
         match command_id {
             "usermanual.open" => self.navigate_to_tab("user-manual"),
             "usermanual.search" => {
@@ -15348,6 +15401,24 @@ impl HandshakeApp {
             crate::command_registry::CMD_VIEW_JOURNAL => {
                 self.open_content_on_active_pane(PaneType::LoomDailyJournal, None)
             }
+            crate::command_registry::CMD_AGENDA_TODAY => {
+                self.sync_calendar_today_at(chrono::Utc::now());
+                let secondary = &self.editor_mounts.secondary;
+                let today = secondary
+                    .daily_journal
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .nav
+                    .today;
+                secondary
+                    .daily_journal_events
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push(
+                        crate::graph::daily_journal_panel::DailyJournalEvent::DateNavigated(today),
+                    );
+                true
+            }
             crate::command_registry::CMD_VIEW_DIFF_MERGE => {
                 // WP-KERNEL-012 MT-009 REMEDIATION: the palette route now CONSTRUCTS a real diff when
                 // the mounted rich document's SaveManager sits in a save CONFLICT (server vs local —
@@ -15461,6 +15532,10 @@ impl HandshakeApp {
 
         match command_id {
             // ── Undo / Redo -> MT-035 unified-undo scope via the shared bus (one stack, menu+keyboard) ──
+            cr::CMD_EDITOR_EDIT_UNDO | cr::CMD_EDITOR_EDIT_REDO
+                if self.undo_target_pane(ctx).is_some_and(|pane| {
+                    self.editor_target_for_pane(&pane) == Some(ActiveEditorTarget::Rich)
+                }) && !self.active_note_takes_edits() => false,
             cr::CMD_EDITOR_EDIT_UNDO => {
                 let mt035_target = "menu.edit.undo";
                 if let Some(semantic) = self.mt035_dispatched_semantic(mt035_target) {
@@ -15568,10 +15643,14 @@ impl HandshakeApp {
                         return self.dispatch_shared_find_command(ctx, target);
                     }
                     (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
-                        tracing::info!(
-                            "editor Select All for rich editor is not registered yet; no-op"
-                        );
-                        return false;
+                        let rich_state = self.active_rich_state();
+                        let selected = rich_state.lock().is_ok_and(|mut state| {
+                            // The menu took the focus; the note gets it back with its selection.
+                            state.editor_focus_pending = !state.shown_read_only;
+                            state.select_all()
+                        });
+                        ctx.request_repaint();
+                        return selected;
                     }
                     (Some(_), _) => {}
                     (None, _) => {
@@ -16914,6 +16993,16 @@ impl HandshakeApp {
     /// pane host renders. The tab bar remains the operator-visible navigation source; the registry remains
     /// the render source that `SplitLayoutWidget` passes into each pane factory.
     fn sync_active_tab_records(&mut self) {
+        for tab in self.tab_bar_states.values_mut().flat_map(|bar| &mut bar.tabs) {
+            let (PaneType::LoomWikiPage, Some(id)) = (&tab.pane_type, tab.content_id.as_deref()) else {
+                continue;
+            };
+            if let Some(title) = self.editor_mounts.rich_documents.document_title(id) {
+                if tab.label_override.as_ref() != Some(&title) {
+                    tab.label_override = Some(title);
+                }
+            }
+        }
         self.retain_lane_diagnostics_state(&|pane_id| {
             self.tab_bar_states.get(pane_id).and_then(TabBarState::active)
                 .is_some_and(|tab| tab.pane_type == PaneType::SwarmLaneDiagnostics)
@@ -17263,7 +17352,7 @@ impl HandshakeApp {
             .active_rich_document_binding()
             .is_some_and(|(_, active_document_id)| active_document_id == document_id);
 
-        let mut parsed = match crate::rich_editor::document_model::doc_json::from_json_value(&doc.content_json) {
+        let parsed = match crate::rich_editor::document_model::doc_json::from_json_value(&doc.content_json) {
             Ok(parsed) => parsed,
             Err(error) => {
                 let message = error.to_string();
@@ -17275,11 +17364,7 @@ impl HandshakeApp {
         };
         let reference_target = self.pending_note_references.get(&(pane_id.to_owned(), document_id.clone()))
             .map(|pending| pending.validate_loaded(&doc, &parsed));
-        if parsed.children.is_empty() {
-            parsed.children.push(crate::rich_editor::document_model::node::Child::Block(
-                crate::rich_editor::document_model::node::BlockNode::paragraph(""),
-            ));
-        }
+        let parsed = crate::rich_editor::document_owner::editable_document(parsed);
         let base_content =
             crate::rich_editor::document_model::doc_json::to_content_json_value(&parsed);
         let mut save = crate::rich_editor::save::save_manager::SaveManager::new(
@@ -20227,15 +20312,67 @@ impl HandshakeApp {
             (ActiveEditorTarget::Code, cr::CMD_EDITOR_EDIT_CUT) => {
                 self.copy_code_selection_to_bus(ctx, true)
             }
-            (ActiveEditorTarget::Code, cr::CMD_EDITOR_EDIT_PASTE) => self.paste_bus_into_code(ctx),
             (ActiveEditorTarget::Rich, cr::CMD_EDITOR_EDIT_COPY) => {
                 self.copy_rich_selection_to_bus(ctx, false)
             }
             (ActiveEditorTarget::Rich, cr::CMD_EDITOR_EDIT_CUT) => {
                 self.copy_rich_selection_to_bus(ctx, true)
             }
-            (ActiveEditorTarget::Rich, cr::CMD_EDITOR_EDIT_PASTE) => self.paste_bus_into_rich(ctx),
+            (target, cr::CMD_EDITOR_EDIT_PASTE) => self.request_system_paste(ctx, target),
             _ => false,
+        }
+    }
+
+    /// EDIT > Paste and the palette Paste. An app may only read the system clipboard through the window,
+    /// which answers with a `Paste` event in the next frame, so the pane that asked is remembered and
+    /// [`Self::apply_requested_system_paste`] completes the paste.
+    fn request_system_paste(&mut self, ctx: &egui::Context, target: ActiveEditorTarget) -> bool {
+        let asked: PastePending = (self.active_editor_pane_id(ctx, target), ctx.cumulative_frame_nr());
+        ctx.data_mut(|data| data.insert_temp(paste_pending_id(), asked));
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        ctx.request_repaint();
+        true
+    }
+
+    /// Complete a paste asked for in an earlier frame, unless the operator has gone to another editor
+    /// pane in between. Without a real window nobody answers the request (headless runs); the clip
+    /// copied inside Handshake is then the clipboard.
+    fn apply_requested_system_paste(&mut self, ctx: &egui::Context) {
+        let pending = ctx.data(|data| data.get_temp::<PastePending>(paste_pending_id()));
+        let Some((asked_by, _)) = pending.filter(|(_, frame)| *frame < ctx.cumulative_frame_nr())
+        else {
+            return;
+        };
+        ctx.data_mut(|data| data.remove::<PastePending>(paste_pending_id()));
+        let text = ctx.input_mut(|input| {
+            let index = input.events.iter().position(|event| matches!(event, egui::Event::Paste(_)))?;
+            match input.events.remove(index) {
+                egui::Event::Paste(text) => Some(text),
+                _ => None,
+            }
+        });
+        let has_window = ctx.input(|input| input.viewport().native_pixels_per_point.is_some());
+        if text.is_none() && has_window {
+            return; // the system clipboard is empty or holds no text
+        }
+        let still_there = self
+            .clipboard_editor_target(ctx)
+            .is_some_and(|target| self.active_editor_pane_id(ctx, target) == asked_by);
+        if still_there {
+            self.paste_into_clipboard_target(ctx, text.as_deref());
+        }
+    }
+
+    /// Paste into the editor that holds the caret; `system_text` is what the system clipboard holds, when
+    /// that is known.
+    fn paste_into_clipboard_target(&mut self, ctx: &egui::Context, system_text: Option<&str>) {
+        let pasted = match self.clipboard_editor_target(ctx) {
+            Some(ActiveEditorTarget::Code) => self.paste_bus_into_code(ctx, system_text),
+            Some(ActiveEditorTarget::Rich) => self.paste_bus_into_rich(ctx, system_text),
+            None => false,
+        };
+        if pasted {
+            ctx.request_repaint();
         }
     }
 
@@ -20274,18 +20411,17 @@ impl HandshakeApp {
         copied
     }
 
-    fn paste_bus_into_code(&mut self, ctx: &egui::Context) -> bool {
+    fn paste_bus_into_code(&mut self, ctx: &egui::Context, system_text: Option<&str>) -> bool {
         let Some(pane_id) = self.active_editor_pane_id(ctx, ActiveEditorTarget::Code) else {
             return false;
         };
         let panel = self.active_mounted_code_panel();
         let before = panel.buffer();
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let applied = crate::interop::InteractionBus::with_try_lock(&bus, |b| {
-            crate::code_editor::interop_adapter::register(b);
-            crate::code_editor::interop_adapter::paste_from_bus(b, &panel)
-        })
-        .unwrap_or(0);
+        crate::interop::InteractionBus::with_try_lock(
+            &bus, crate::code_editor::interop_adapter::register);
+        let applied = crate::interop::InteractionBus::text_to_paste(&bus, system_text)
+            .map_or(0, |text| panel.insert_text(&text));
         if applied == 0 {
             return false;
         }
@@ -20303,7 +20439,21 @@ impl HandshakeApp {
         true
     }
 
+    /// Whether the active note may be changed from outside its own input path: it is loaded and shown
+    /// in Edit mode. A change before the load has landed would also make the load refuse to install.
+    fn active_note_takes_edits(&self) -> bool {
+        let loaded = self.active_rich_document_binding().map_or(true, |(pane_id, document_id)| {
+            self.editor_mounts.rich_documents.is_view_ready(&document_id, &pane_id)
+        });
+        let rich_state = self.active_rich_state();
+        let shown_read_only = rich_state.lock().map_or(true, |state| state.shown_read_only);
+        loaded && !shown_read_only
+    }
+
     fn copy_rich_selection_to_bus(&mut self, ctx: &egui::Context, cut: bool) -> bool {
+        if cut && !self.active_note_takes_edits() {
+            return false;
+        }
         let text = {
             let rich_state = self.active_rich_state();
             let Ok(state) = rich_state.lock() else {
@@ -20330,21 +20480,21 @@ impl HandshakeApp {
         copied
     }
 
-    fn paste_bus_into_rich(&mut self, ctx: &egui::Context) -> bool {
+    fn paste_bus_into_rich(&mut self, ctx: &egui::Context, system_text: Option<&str>) -> bool {
+        if !self.active_note_takes_edits() {
+            return false;
+        }
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let text = crate::interop::InteractionBus::with_try_lock(&bus, |b| {
-            crate::rich_editor::interop_adapter::register(b);
-            crate::rich_editor::interop_adapter::paste_text_from_bus(b)
-        })
-        .flatten();
-        let Some(text) = text else {
+        crate::interop::InteractionBus::with_try_lock(
+            &bus, crate::rich_editor::interop_adapter::register);
+        let Some(text) = crate::interop::InteractionBus::text_to_paste(&bus, system_text) else {
             return false;
         };
         let rich_state = self.active_rich_state();
         let Ok(mut state) = rich_state.lock() else {
             return false;
         };
-        state.insert_plain_text_for_host(&text)
+        crate::rich_editor::interop_adapter::paste_into_rich_state(&mut state, &text)
     }
 
     fn editor_target_for_pane(&self, pane_id: &PaneId) -> Option<ActiveEditorTarget> {
@@ -20667,7 +20817,8 @@ impl HandshakeApp {
         );
         self.cloud_access_refresh_pending = self.settings_open;
         self.quick_switcher_transport = Some(Arc::new(
-            crate::quick_switcher::LoomGraphSearchClient::new(base_url, handle.clone()),
+            crate::quick_switcher::LoomGraphSearchClient::new(base_url, handle.clone())
+                .with_authenticated_context(self.local_account.context.clone()),
         ));
         self.quick_switcher_search = crate::quick_switcher::SearchManager::default();
         if let Ok(mut slot) = self.quick_switcher_results_cell.lock() {
@@ -24369,7 +24520,7 @@ impl HandshakeApp {
         let panes: Vec<PaneId> = default_panes().into_iter().map(|pane| pane.pane_id).collect();
         if let Some(owner) = &self.kumihimo_host {
             let result = owner.lock().unwrap_or_else(|error| error.into_inner())
-                .reset_root_layout(&panes, SplitWeights::default());
+                .reset_root_layout(&panes, SplitWeights::WORK_SURFACE_START);
             if let Err(error) = result {
                 let request = self.reset_layout_pending.as_mut().unwrap();
                 request.phase = ResetLayoutPhase::Confirm;
@@ -25568,7 +25719,18 @@ impl HandshakeApp {
                 }
                 self.dispatch_palette_action(ctx, command_id)
             }
-            MenuBarAction::AppCommand(command_id) => self.dispatch_palette_action(ctx, command_id),
+            MenuBarAction::FocusWindow(pane_id) => self.bring_pane_to_front(ctx, pane_id),
+            MenuBarAction::AppCommand(command_id) => {
+                let changed = self.dispatch_palette_action(ctx, command_id);
+                for (author_id, _, command) in crate::top_menu_bar::AGENDA_MENU_ITEMS {
+                    if *command == command_id {
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                            ctx, author_id,
+                        );
+                    }
+                }
+                changed
+            }
             // ── Disabled in MT-015 (target surface is a future MT) — leaves render disabled, so these
             //    are unreachable; handled as explicit no-ops to keep the match honest + exhaustive. ──
             MenuBarAction::NewDocument
@@ -25720,15 +25882,6 @@ impl HandshakeApp {
         .unwrap_or(false)
     }
 
-    /// WP-KERNEL-012 MT-069: whether the MT-031 shared clipboard holds a consumable payload — the live
-    /// ENABLE PREDICATE for EDIT > Paste (VS Code enables Paste only when the clipboard has content). Reads
-    /// the SAME cross-pane clipboard cache the Cut/Copy commands populate.
-    fn editor_can_paste(&self, ctx: &egui::Context) -> bool {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        crate::interop::InteractionBus::with_try_lock(&bus, |b| b.clipboard_read().is_some())
-            .unwrap_or(false)
-    }
-
     /// MT-035 operator-facing inspector: the last ten focused-pane and cross-pane undo entries from the
     /// one shared scope. This is opened by both the static command palette and Edit menu command.
     fn render_undo_history_inspector(&mut self, ctx: &egui::Context) {
@@ -25805,6 +25958,7 @@ impl HandshakeApp {
             .unwrap_or(false);
         let editor_enable = self.editor_menu_enable_context(ctx);
         MenuBarState {
+            active_module: self.active_module(),
             theme_is_dark: self.current_theme == HsTheme::Dark,
             view_mode_is_nsfw: self.view_mode == ViewMode::Nsfw,
             project_drawer_open: self.left_rail_open,
@@ -25825,6 +25979,83 @@ impl HandshakeApp {
         }
     }
 
+    /// The open panes for the WINDOW menu, in pane order. Equal titles are numbered.
+    fn menu_windows(&self) -> Vec<MenuWindow> {
+        let modules = self
+            .editor_mounts
+            .secondary
+            .atelier_modules
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut panes: Vec<_> = self.tab_bar_states.iter().collect();
+        panes.sort_by(|a, b| a.0.cmp(b.0));
+        let titles: Vec<String> = panes
+            .iter()
+            .map(|(_, bar)| {
+                bar.active()
+                    .map_or("Empty pane".to_owned(), |tab| tab.label())
+            })
+            .collect();
+        panes
+            .iter()
+            .enumerate()
+            .map(|(index, (pane_id, _))| {
+                let mut title = titles[index].clone();
+                if titles.iter().filter(|other| **other == title).count() > 1 {
+                    let number = titles[..=index]
+                        .iter()
+                        .filter(|other| **other == title)
+                        .count();
+                    title.push_str(&format!(" ({number})"));
+                }
+                if self.popout_manager.is_popped_out(pane_id) {
+                    title.push_str(" - own window");
+                }
+                MenuWindow {
+                    pane_id: (*pane_id).clone(),
+                    module: modules.get(*pane_id).copied(),
+                    title,
+                    active: self.active_pane.as_ref() == Some(*pane_id),
+                }
+            })
+            .collect()
+    }
+
+    /// Makes an open pane the active one and brings it, or its own window, to the front.
+    fn bring_pane_to_front(&mut self, ctx: &egui::Context, pane_id: PaneId) -> bool {
+        if !self.tab_bar_states.contains_key(&pane_id) {
+            return false;
+        }
+        let author_id = crate::top_menu_bar::window_item_author_id(&pane_id);
+        if let Some(popout) = self.popout_manager.get(&pane_id) {
+            // A model's click reaches this frame as an AccessKit request. It must not take the
+            // keyboard focus from the person at the computer.
+            let by_model = ctx.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(event, egui::Event::AccessKitActionRequest(request)
+                        if request.action == egui::accesskit::Action::Click)
+                })
+            });
+            if !by_model {
+                for command in [
+                    egui::ViewportCommand::Minimized(false),
+                    egui::ViewportCommand::Focus,
+                ] {
+                    ctx.send_viewport_cmd_to(popout.viewport_id, command);
+                }
+            }
+        } else if let Some(owner) = &self.kumihimo_host {
+            let mut owner = owner.lock().unwrap_or_else(|error| error.into_inner());
+            if let Err(error) = owner.bring_to_front(&pane_id) {
+                tracing::warn!(%error, "pane could not be brought to the front");
+                return false;
+            }
+        }
+        self.active_pane = Some(pane_id);
+        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, &author_id);
+        true
+    }
+
     fn editor_menu_enable_context(
         &self,
         ctx: &egui::Context,
@@ -25841,7 +26072,9 @@ impl HandshakeApp {
             editor_can_undo: self.editor_can_undo(ctx),
             editor_can_cross_pane_undo: self.editor_can_cross_pane_undo(ctx),
             editor_can_redo: self.editor_can_redo(ctx),
-            editor_can_paste: active_editor && self.editor_can_paste(ctx),
+            // The system clipboard can hold text of another program at any moment and is only read by a
+            // paste itself, so Paste is available whenever an editor can take it.
+            editor_can_paste: active_editor,
             editor_can_nav_back: active_code_editor
                 && self.active_mounted_code_panel().can_navigate_back(),
             editor_can_nav_forward: active_code_editor
@@ -26944,12 +27177,24 @@ impl HandshakeApp {
                 let mut dismissed = false;
                 let mut requested_review = None;
                 let mut retry_refresh = false;
+                // A notice raised during this frame has no strip yet; the next frame reserves it.
+                let strip = ctx.data_mut(|data| {
+                    data.remove_temp::<Option<egui::Rect>>(egui::Id::new(
+                        "fems-propose-status-strip",
+                    ))
+                });
+                let strip = strip.flatten();
+                if strip.is_none() {
+                    ctx.request_repaint();
+                }
+                let top = strip.map_or(ctx.available_rect().top(), |strip| strip.top());
                 egui::Window::new("Propose to Memory")
                     .id(egui::Id::new("fems-propose-status"))
-                    .constrain_to(ctx.content_rect().with_min_y(ctx.available_rect().top()))
+                    .constrain_to(ctx.content_rect().with_min_y(top))
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0))
+                    .pivot(egui::Align2::CENTER_TOP)
+                    .fixed_pos(egui::pos2(ctx.content_rect().center().x, top))
                     .show(ctx, |ui| {
                         ui.set_max_width(480.0);
                         let plain = memory_proposal_plain_text(&status_value, &note);
@@ -29468,6 +29713,13 @@ impl HandshakeApp {
             .any(|bar| bar.tabs.iter().any(|tab| &tab.pane_type == pane_type))
     }
 
+    /// Whether a pane shows this page now, not only holds it in a tab behind another.
+    fn is_shown(&self, pane_type: &PaneType) -> bool {
+        self.tab_bar_states
+            .values()
+            .any(|bar| bar.active().is_some_and(|tab| &tab.pane_type == pane_type))
+    }
+
     /// WP-KERNEL-012 E11 remediation wave (lane W1): the per-frame drive for the previously ORPHANED
     /// side panes — tags (MT-023), sidebar (MT-024), folders (MT-022), wiki page (MT-025/059), block
     /// collections (MT-027), flight recorder (MT-036), journal editing + calendar interop (MT-019/067).
@@ -29582,6 +29834,27 @@ impl HandshakeApp {
             panel.bind_navigation_workspace(workspace, workspace_epoch);
         }
 
+        // A visible page loads again when it comes into view and after a note was saved.
+        let mut quiet = false;
+        if self.is_shown(&tags_type) {
+            let revision = crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, workspace);
+            let shown_revision = sec.tags_links_revision.load(std::sync::atomic::Ordering::Relaxed);
+            if shown_revision != revision {
+                quiet = shown_revision != u64::MAX;
+                let mut refreshed_at = sec.tags_refreshed_at.lock().unwrap_or_else(|e| e.into_inner());
+                match refreshed_at.filter(|_| quiet).and_then(links_refresh_wait) {
+                    Some(wait) => ctx.request_repaint_after(wait),
+                    None => {
+                        *refreshed_at = Some(std::time::Instant::now());
+                        sec.tags_links_revision.store(revision, std::sync::atomic::Ordering::Relaxed);
+                        sec.tags_fetched.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
+        } else {
+            sec.tags_links_revision.store(u64::MAX, std::sync::atomic::Ordering::Relaxed);
+        }
+
         // Initial fetch (once per visible workspace) when the pane first becomes visible.
         if tags_visible
             && !sec
@@ -29591,8 +29864,10 @@ impl HandshakeApp {
             if let Some(rt) = self.runtime_handle.clone() {
                 if let Ok(mut p) = sec.tags_panel.lock() {
                     p.workspace_id = workspace.to_owned();
-                    p.loading = true;
-                    p.error = None;
+                    if !quiet {
+                        p.loading = p.tags.is_empty();
+                        p.error = None;
+                    }
                 }
                 let sequence = next_async_sequence(&sec.tag_list_seq);
                 tag_client(rt).fetch_tags_with_identity(
@@ -29624,12 +29899,18 @@ impl HandshakeApp {
             {
                 if let Ok(mut p) = sec.tags_panel.lock() {
                     match result {
-                        Ok(tags) => {
+                        Ok(mut tags) => {
                             let count_targets: Vec<String> = tags
                                 .iter()
                                 .filter(|tag| tag.member_count.is_none())
                                 .map(|tag| tag.block_id.clone())
                                 .collect();
+                            // The known count stays until the new one is there.
+                            for tag in tags.iter_mut().filter(|tag| tag.member_count.is_none()) {
+                                tag.member_count = p.tags.iter()
+                                    .find(|known| known.block_id == tag.block_id)
+                                    .and_then(|known| known.member_count);
+                            }
                             p.set_tags(tags);
                             if let Some(rt) = self.runtime_handle.clone() {
                                 let client = tag_client(rt);
@@ -32705,6 +32986,10 @@ impl HandshakeApp {
     /// data for the exact selected date. The request cache is `(workspace, date)` and every asynchronous
     /// delivery is generation/date checked before it can update the mounted state.
     fn drive_journal_and_calendar(&mut self, ctx: &egui::Context, workspace: &str) {
+        let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
+        if let Some(journal) = mounted {
+            journal.lock().unwrap_or_else(|e| e.into_inner()).save_when_hidden();
+        }
         let journal_visible = self.any_tab_of_type(&PaneType::LoomDailyJournal);
         if !journal_visible {
             return;
@@ -32765,22 +33050,32 @@ impl HandshakeApp {
             if let Ok(mut calendar) = daily_journal_state.lock() {
                 calendar.prepare_date(selected_date);
             }
-            let store =
-                crate::rich_editor::daily_notes::journal_store::JournalStore::production_with_account(
-                    workspace.to_owned(),
-                    rt.clone(),
-                    &self.rich_doc_base_url,
-                    self.local_account.context.clone(),
+            let journal = self.journals_left.remove(workspace).unwrap_or_else(|| {
+                let store =
+                    crate::rich_editor::daily_notes::journal_store::JournalStore::production_with_account(
+                        workspace.to_owned(),
+                        rt.clone(),
+                        &self.rich_doc_base_url,
+                        self.local_account.context.clone(),
+                    );
+                let nav = crate::rich_editor::daily_notes::date_nav::DateNav::new(
+                    selected_date,
+                    fallback_today,
                 );
-            let nav = crate::rich_editor::daily_notes::date_nav::DateNav::new(
-                selected_date,
-                fallback_today,
-            );
-            let mut state =
-                crate::rich_editor::daily_notes::journal_panel::JournalPanelState::new(store, nav);
-            state.open_current();
-            if let Ok(mut slot) = journal_slot.lock() {
-                *slot = Some(Arc::new(Mutex::new(state)));
+                Arc::new(Mutex::new(
+                    crate::rich_editor::daily_notes::journal_panel::JournalPanelState::new(store, nav),
+                ))
+            });
+            {
+                let mut state = journal.lock().unwrap_or_else(|e| e.into_inner());
+                state.nav.navigate_to(selected_date);
+                state.open_current();
+            }
+            let left = journal_slot.lock().ok().and_then(|mut slot| slot.replace(journal));
+            if let (Some(left), Some(left_workspace)) = (left, self.journal_bound_ws.take()) {
+                // Without a separate opening of the workspace nothing has sent its last text yet.
+                left.lock().unwrap_or_else(|e| e.into_inner()).send_unsaved_text();
+                self.journals_left.insert(left_workspace, left);
             }
             self.journal_bound_ws = Some(workspace.to_owned());
             ctx.request_repaint();
@@ -34626,6 +34921,38 @@ impl HandshakeApp {
                 .unwrap_or(crate::backend_client::DEFAULT_BACKLINK_DEPTH);
             if self.dispatch_graph_fetch(workspace.clone(), GraphMode::Global, depth, ctx) {
                 self.graph_fetched_ws = Some(workspace.clone());
+                self.graph_links_revision =
+                    Some(crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, &workspace));
+            }
+        }
+
+        // ── Graph: load a visible page again when it comes into view and after a note was saved ──────
+        if !self.is_shown(&graph_type) {
+            self.graph_links_revision = None;
+        } else if self.graph_fetched_ws.as_deref() == Some(workspace.as_str()) && self.graph_expected_request.is_none()
+        {
+            let revision = crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, &workspace);
+            // A page that comes into view does not wait.
+            let last = self.graph_refreshed_at.filter(|_| self.graph_links_revision.is_some());
+            let wait = last.and_then(links_refresh_wait);
+            if self.graph_links_revision == Some(revision) {
+                // Nothing was saved since.
+            } else if let Some(wait) = wait {
+                ctx.request_repaint_after(wait);
+            } else {
+                let (mode, depth) = {
+                    let view = self.editor_mounts.secondary.graph_view.lock().unwrap_or_else(|e| e.into_inner());
+                    (view.mode.clone(), view.controls.link_depth)
+                };
+                if self.dispatch_graph_fetch(workspace.clone(), mode, depth, ctx) {
+                    self.graph_links_revision = Some(revision);
+                    self.graph_refresh_generation = Some(self.graph_request_generation);
+                    self.graph_refreshed_at = Some(std::time::Instant::now());
+                    // The picture stays as it is until the answer is there.
+                    if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
+                        view.loading = view.nodes.is_empty();
+                    }
+                }
             }
         }
 
@@ -34645,9 +34972,28 @@ impl HandshakeApp {
                 continue;
             }
             self.graph_expected_request = None;
+            let is_refresh = self.graph_refresh_generation == Some(delivery.request.generation);
             let mut graph_set = false;
             if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
                 match delivery.result {
+                    Ok(data) if is_refresh && view.is_showing(&data.nodes, &data.edges) => {
+                        view.loading = false;
+                        view.refresh_failed = false;
+                    }
+                    Ok(data) if is_refresh => {
+                        view.refresh_graph_projection(
+                            data.nodes,
+                            data.edges,
+                            data.truncated,
+                            data.suppressed_hub_ids.len(),
+                        );
+                        graph_set = true;
+                    }
+                    Err(msg) if is_refresh && !view.nodes.is_empty() => {
+                        tracing::warn!("graph refresh failed: {msg}");
+                        view.loading = false;
+                        view.refresh_failed = true;
+                    }
                     Ok(data) => {
                         view.set_graph_projection(
                             data.nodes,
@@ -34814,7 +35160,8 @@ impl HandshakeApp {
                 }
             }
             let needs_fetch = canvas_block_id.as_ref().is_some_and(|canvas_block_id| {
-                self.canvas_expected_request.as_ref().is_none_or(|request| {
+                canvas_block_id != crate::graph::canvas_board::NO_CANVAS_BLOCK_ID
+                    && self.canvas_expected_request.as_ref().is_none_or(|request| {
                     request.workspace_id != workspace || request.canvas_block_id != *canvas_block_id
                 })
             });
@@ -36299,7 +36646,7 @@ impl HandshakeApp {
         self.stage_embed_target = None;
         self.stage_embed_target_epoch
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        self.split_weights = SplitWeights::default();
+        self.split_weights = SplitWeights::WORK_SURFACE_START;
         self.active_pane = None;
         self.popout_manager = PopOutManager::new();
         self.retain_lane_diagnostics_state(&|_| false);
@@ -36366,6 +36713,43 @@ impl HandshakeApp {
         })
     }
 
+    /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft. The tasks
+    /// end with the answers.
+    fn send_unsaved_text(&self) -> Vec<tokio::task::JoinHandle<()>> {
+        let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
+        let mut sent = Vec::new();
+        for journal in mounted.iter().chain(self.journals_left.values()) {
+            sent.extend(journal.lock().unwrap_or_else(|e| e.into_inner()).send_unsaved_text());
+        }
+        for state in self.editor_mounts.rich_documents.states() {
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            if !state.draft.as_ref().is_some_and(|draft| draft.has_waiting_edit()) {
+                continue;
+            }
+            if let Ok(document) = state.document_snapshot() {
+                let content = crate::rich_editor::document_model::doc_json::to_content_json_value(&document);
+                sent.extend(state.draft.as_mut().and_then(|draft| draft.send_upsert(content)));
+            }
+        }
+        sent
+    }
+
+    /// The last text is stored before the app ends, or the time for it is over.
+    fn store_unsaved_text_before_exit(&mut self) {
+        let sent = self.send_unsaved_text();
+        if sent.is_empty() {
+            return;
+        }
+        if let Some(rt) = &self.rt {
+            let stored = rt.block_on(async {
+                tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(sent)).await.is_ok()
+            });
+            if !stored {
+                tracing::warn!("the last text was not answered by the backend before the app ended");
+            }
+        }
+    }
+
     fn request_workspace_activation(&mut self, workspace_id: &str) -> bool {
         if workspace_id.is_empty() {
             return false;
@@ -36392,6 +36776,8 @@ impl HandshakeApp {
             self.workspace_activation.set_error(Some("Workspace activation runtime is unavailable.".to_owned()));
             return false;
         };
+        // The backend takes a text only while its workspace is open: store it before the next one opens.
+        let unsaved_text = self.send_unsaved_text();
         let generation = self.workspace_activation.start_request(workspace_id);
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
         self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
@@ -36413,18 +36799,21 @@ impl HandshakeApp {
         let captured_workspace = selected.clone();
         let wake = self.frame_ctx.clone();
         let handle = runtime.spawn(async move {
+            let _ = tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(unsaved_text)).await;
             let client = crate::backend_client::shared_http_client();
-            let _acknowledgement = crate::local_account::activate_workspace(
+            let acknowledgement = crate::local_account::activate_workspace(
                 &client, &backend, captured_account, &captured_workspace, operation_id,
             ).await;
+            let answered = !matches!(&acknowledgement, Err(error) if error.is_uncertain());
             let observation = capture.fetch(&client, &backend).await;
             if let Some(wake) = wake { wake.request_repaint(); }
-            (capture, observation)
+            (capture, answered, observation)
         });
         let index = self.workspace_activation.requests().len();
         self.workspace_activation.reinsert_request(index, WorkspaceActivationRequest {
             operation_id, generation,
             backend_readiness_lost: false,
+            answered: false,
             workspace_id: selected, account, handle: Some(handle),
         });
         true
@@ -36537,12 +36926,17 @@ impl HandshakeApp {
                         ) {
                             let backend = self.rich_doc_base_url.clone();
                             let wake = self.frame_ctx.clone();
+                            // After an answer that did not open the workspace, wait before the same question.
+                            let pause = self.workspace_activation.error().is_some();
                             request.handle = Some(runtime.spawn(async move {
+                                if pause {
+                                    tokio::time::sleep(HEALTH_REPROBE_INTERVAL).await;
+                                }
                                 let observation = capture.fetch(
                                     &crate::backend_client::shared_http_client(), &backend,
                                 ).await;
                                 if let Some(wake) = wake { wake.request_repaint(); }
-                                (capture, observation)
+                                (capture, false, observation)
                             }));
                         }
                     }
@@ -36558,11 +36952,12 @@ impl HandshakeApp {
             let mut request = self.workspace_activation.take_request(index);
             let Some(handle) = request.handle.take() else { continue; };
             let delivery = self.runtime().block_on(handle);
-            let Ok((capture, observation)) = delivery else {
+            let Ok((capture, answered, observation)) = delivery else {
                 self.workspace_activation.reinsert_request(index, request);
                 index += 1;
                 continue;
             };
+            request.answered |= answered;
             let current = !self.backend_down && self.local_account.context.as_ref().is_some_and(|account| {
                 capture.is_current(account, &request.workspace_id, request.operation_id,
                     self.workspace_activation.generation())
@@ -36587,7 +36982,19 @@ impl HandshakeApp {
                     }
                 },
                 Err(error) => {
+                    let unknown = matches!(&error,
+                        crate::workspace_activation_observation::WorkspaceActivationObservationError::Status(status)
+                            if *status == reqwest::StatusCode::NOT_FOUND);
                     self.workspace_activation.set_error(Some(error.to_string()));
+                    if unknown && request.answered {
+                        // The backend answered the activation and does not know this workspace: nothing is
+                        // unclear any more. Drop the request, so that it cannot refuse every later choice.
+                        let desired = self.workspace_activation.take_desired();
+                        if let Some(workspace) = desired.filter(|workspace| *workspace != request.workspace_id) {
+                            self.request_workspace_activation(&workspace);
+                        }
+                        continue;
+                    }
                     false
                 }
             };
@@ -36700,7 +37107,8 @@ impl HandshakeApp {
                             self.workspace_activation.admitted()
                                 .map(|(_, id)| id).unwrap_or(""),
                         );
-                        if !selected.is_empty() {
+                        // An empty list leaves the placeholder id here; only a workspace of the list can be opened.
+                        if self.project_tabs.projects().iter().any(|project| project.id == selected) {
                             self.request_workspace_activation(&selected);
                         }
                     } else {
@@ -38108,7 +38516,7 @@ impl HandshakeApp {
     /// last applied frame (CONTROL-1). Returns whether `apply_to_ctx` actually ran.
     fn apply_theme_if_changed(&mut self, ctx: &egui::Context) -> bool {
         motion_preference::apply_motion_preference(ctx, self.workspace_settings.reduce_motion);
-        if self.last_applied_theme == Some(self.current_theme) {
+        if self.capturing_snapshot || self.last_applied_theme == Some(self.current_theme) {
             return false;
         }
         // Overrides are empty in MT-003 (loaded from the backend settings API in a later MT).
@@ -38116,21 +38524,6 @@ impl HandshakeApp {
         theme::apply_to_ctx(&palette, ctx);
         self.last_applied_theme = Some(self.current_theme);
         true
-    }
-
-    /// Render the MT-012 module switcher in the header, returning the clicked module id (if a non-active
-    /// module button was clicked this frame). Splits the borrow so the switcher field is mutated while
-    /// the theme palette is read immutably (same pattern the project-tab colors use).
-    fn module_switcher_ui(&mut self, ui: &mut egui::Ui) -> Option<ModuleId> {
-        let palette = self.current_theme.palette();
-        let colors = ModuleSwitcherColors {
-            active_bg: palette.accent,
-            inactive_bg: palette.surface,
-            hover_bg: palette.surface_strong,
-            text: palette.text_subtle,
-            active_text: palette.bg,
-        };
-        self.module_switcher.show(ui, colors)
     }
 
     /// Render the top-bar "Handshake" identity as a real egui widget with the fixed
@@ -38963,8 +39356,11 @@ impl HandshakeApp {
         // Apply a pending theme flip (MT-018, red-team R4/MC4) at the very TOP of the frame, BEFORE any
         // panel renders, so a settings/menu theme change never leaves widgets on mixed visuals for a
         // frame. `apply_theme_if_changed` below then pushes the new palette to egui this same frame.
-        if let Some(theme) = self.pending_theme_change.take() {
-            self.current_theme = theme;
+        // The model snapshot pass leaves it for the window, which would otherwise keep the old style.
+        if !self.capturing_snapshot {
+            if let Some(theme) = self.pending_theme_change.take() {
+                self.current_theme = theme;
+            }
         }
         // Apply theme tokens at the top of the frame so all panels below render themed.
         self.apply_theme_if_changed(ctx);
@@ -39142,8 +39538,8 @@ impl HandshakeApp {
         );
 
         // ── Top application menu bar (MT-015) ───────────────────────────────────────────────────────
-        // Registered as the VERY FIRST panel in the frame, ABOVE the title bar / module switcher and the
-        // project-tab strip, so egui reserves the menu strip at the top edge before any other panel
+        // Registered as the VERY FIRST panel in the frame, ABOVE the title bar and the project-tab
+        // strip, so egui reserves the menu strip at the top edge before any other panel
         // carves the remaining area (red-team MC5/R5: must come before the central panel). The bar
         // returns the leaf action the user triggered this frame; we dispatch it into the existing
         // state-mutation paths AFTER the panel closes so the menu closures never hold a `&mut self`.
@@ -39211,14 +39607,33 @@ impl HandshakeApp {
         // widget currently owns focus, so it does not steal paste from text inputs, the command palette,
         // the quick switcher, or settings. It lets an out-of-process agent target the active editor pane
         // and send the standard clipboard chord without depending on fragile child-widget focus state.
+        self.apply_requested_system_paste(ctx);
+        // Text marked in a label (an error message, a notice) has no focus either; egui copies it itself.
+        let copies_a_label = ctx.input(|i| {
+            i.events.iter().any(|event| matches!(event, egui::Event::Copy | egui::Event::Cut))
+        }) && ctx
+            .with_plugin(|labels: &mut egui::text_selection::LabelSelectionState| labels.has_selection())
+            .unwrap_or(false);
         let editor_clipboard_fallback = !suppress_global_chords
+            && !copies_a_label
             && !self.command_palette_open
             && !self.quick_switcher_open
             && self.active_editor_target(ctx).is_some()
             && ctx.memory(|m| m.focused().is_none());
         if editor_clipboard_fallback {
+            use crate::interop::interaction_bus::ClipboardCommand;
+            let system = ctx.input_mut(crate::interop::adapters::take_clipboard_event);
             let clipboard_command =
-                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
+                if let Some((command, text)) = system {
+                    match command {
+                        ClipboardCommand::Copy => Some(crate::command_registry::CMD_EDITOR_EDIT_COPY),
+                        ClipboardCommand::Cut => Some(crate::command_registry::CMD_EDITOR_EDIT_CUT),
+                        ClipboardCommand::Paste => {
+                            self.paste_into_clipboard_target(ctx, text.as_deref());
+                            None
+                        }
+                    }
+                } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
                     Some(crate::command_registry::CMD_EDITOR_EDIT_COPY)
                 } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::X)) {
                     Some(crate::command_registry::CMD_EDITOR_EDIT_CUT)
@@ -39241,7 +39656,11 @@ impl HandshakeApp {
             self.menu_bar_state(ctx)
         };
         let menu_action = egui::TopBottomPanel::top("handshake_menu_bar")
-            .show(ctx, |ui| MenuBar::new(menu_state).show(ui))
+            .show(ctx, |ui| {
+                MenuBar::new(menu_state)
+                    .with_windows(self.menu_windows())
+                    .show(ui)
+            })
             .inner;
         if !self.capturing_snapshot {
             let previous_open_menu = self.mcp_open_top_menu;
@@ -39255,6 +39674,9 @@ impl HandshakeApp {
                     Some(crate::top_menu_bar::MenuId::Operator) => Some("menu-operator"),
                     // MT-064 V5: the GO menu is a canonical step in the mounted FEMS proposal flow.
                     Some(crate::top_menu_bar::MenuId::Go) => Some("menu-go"),
+                    Some(crate::top_menu_bar::MenuId::Window) => Some("menu-window"),
+                    Some(crate::top_menu_bar::MenuId::Agenda) => Some("menu-agenda"),
+                    Some(crate::top_menu_bar::MenuId::Mail) => Some("menu-mail"),
                     _ => None,
                 };
                 if let Some(target) = target {
@@ -39269,6 +39691,16 @@ impl HandshakeApp {
                     }
                 }
             }
+            let atelier_open = crate::top_menu_bar::atelier_menu_open(ctx);
+            let atelier_was_open = std::mem::replace(&mut self.mcp_atelier_menu_open, atelier_open);
+            let atelier = crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID;
+            if atelier_open
+                && !atelier_was_open
+                && self.mt033_dispatched_target().as_deref() == Some(atelier)
+            {
+                self.mt033_argus_action_completion
+                    .complete_menu_open(atelier);
+            }
         }
         if let Some(action) = menu_action {
             let changed = self.dispatch_menu_action(ctx, action);
@@ -39282,41 +39714,29 @@ impl HandshakeApp {
         }
         self.render_undo_history_inspector(ctx);
 
-        // The header row carries (left) the "Handshake" identity and (right, right-to-left) the theme
-        // toggle followed by the MODULE switcher (MT-012). The switcher is right-aligned in the header —
-        // DISTINCT from the project-tab strip below and the per-pane tab bars — per the WP design intent.
-        let module_switch_request = egui::TopBottomPanel::top("handshake_title_bar")
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    self.title_identity(ui);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = match self.current_theme {
-                            HsTheme::Dark => "Light",
-                            HsTheme::Light => "Dark",
-                        };
-                        let id = unsafe { egui::Id::from_high_entropy_bits(THEME_TOGGLE_NODE_ID) };
-                        let response = motion_preference::theme_toggle(ui, id, label);
-                        accessibility::emit_interactive_node(ui.ctx(), response.id, THEME_TOGGLE_AUTHOR_ID);
-                        if response.clicked() {
-                            self.current_theme = self.current_theme.toggled();
-                            ui.ctx().request_repaint();
-                        }
-                        ui.add_space(12.0);
-                        self.module_switcher_ui(ui)
-                    })
-                    .inner
-                })
-                .inner
-            })
-            .inner;
-        if let Some(module_id) = module_switch_request {
-            // A non-active module button was clicked: retab the active pane + move the highlight. The
-            // change is detected by the MT-006/MT-009 layout change-detector below, which schedules the
-            // debounced save (no synchronous save here — rapid clicks coalesce).
-            if self.set_module(module_id) {
-                ctx.request_repaint();
-            }
-        }
+        // The header row carries (left) the "Handshake" identity and (right) the theme toggle.
+        egui::TopBottomPanel::top("handshake_title_bar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                self.title_identity(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = match self.current_theme {
+                        HsTheme::Dark => "Light",
+                        HsTheme::Light => "Dark",
+                    };
+                    let id = unsafe { egui::Id::from_high_entropy_bits(THEME_TOGGLE_NODE_ID) };
+                    let response = motion_preference::theme_toggle(ui, id, label);
+                    accessibility::emit_interactive_node(
+                        ui.ctx(),
+                        response.id,
+                        THEME_TOGGLE_AUTHOR_ID,
+                    );
+                    if response.clicked() {
+                        self.current_theme = self.current_theme.toggled();
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+        });
 
         // ── Top project-tabs strip (MT-011) ─────────────────────────────────────────────────────────
         // Sits directly below the title bar and above the pane grid. Switching a project tab drives
@@ -39407,12 +39827,29 @@ impl HandshakeApp {
         // open the shelf shows the four typed cards (Agenda/Mail/Lists/Notes) fed by off-thread fetches.
         self.drive_drawer(ctx);
 
+        // The "Propose to Memory" notice gets its own strip above the panes, so it covers no pane control.
+        // `drive_propose_to_memory` draws the notice there later in this frame.
+        if self.pending_memory_proposal.is_none() && self.memory_proposal_status.is_some() {
+            let drawn = ctx.memory(|memory| memory.area_rect(egui::Id::new("fems-propose-status")));
+            let strip = egui::TopBottomPanel::top("fems-propose-status-strip")
+                .exact_height(drawn.map_or(84.0, |notice| notice.height()))
+                .frame(egui::Frame::new().fill(ctx.style().visuals.panel_fill))
+                .show_separator_line(false)
+                .show(ctx, |_| {})
+                .response
+                .rect;
+            ctx.data_mut(|data| {
+                data.insert_temp(egui::Id::new("fems-propose-status-strip"), Some(strip))
+            });
+        }
+
         // ── Apply a pending pop-out request (MT-008) ───────────────────────────────────────────────
         // A request set by `request_pop_out` (future MT-019 pane-header action / test / out-of-process
         // driver) is applied here, at the top of the frame, BEFORE the layout renders, so the detached
         // viewport is created cleanly and the split layout draws the placeholder this same frame. The
         // pane's record is NOT removed from the registry — only its render destination changes.
-        if let Some(pane_id) = self.pop_out_request.take() {
+        let pop_out_request = if self.capturing_snapshot { None } else { self.pop_out_request.take() };
+        if let Some(pane_id) = pop_out_request {
             // Only pop out a pane that actually exists in the registry and is not already popped out.
             let exists = self
                 .pane_registry
@@ -39575,7 +40012,7 @@ impl HandshakeApp {
             lock_hover_bg: palette.accent_soft,
             locked_accent: palette.accent,
         };
-        let undo_counts: HashMap<PaneId, usize> = {
+        let mut pane_status: HashMap<PaneId, PaneStatus> = {
             let pane_ids = registry
                 .lock()
                 .map(|guard| guard.pane_ids())
@@ -39585,13 +40022,19 @@ impl HandshakeApp {
                 pane_ids
                     .into_iter()
                     .map(|pane_id| {
-                        let count = b.local_undo_count(&pane_id);
-                        (pane_id, count)
+                        let undo_count = b.local_undo_count(&pane_id);
+                        (pane_id, PaneStatus { undo_count, note_save: None })
                     })
                     .collect()
             })
             .unwrap_or_default()
         };
+        for (pane_id, bar) in tab_bar_states.iter() {
+            if let Some(TabState { pane_type: PaneType::LoomWikiPage, content_id: Some(id), .. }) = bar.active() {
+                pane_status.entry(pane_id.clone()).or_default().note_save =
+                    self.editor_mounts.rich_documents.note_save_state(id);
+            }
+        }
         // The placeholder tile's label + Merge Back button paint with the active theme's text token.
         let placeholder_text = palette.text;
 
@@ -39612,7 +40055,7 @@ impl HandshakeApp {
                 active_module,
                 header_colors,
                 &palette,
-                &undo_counts,
+                &pane_status,
                 &mut lock_requests,
                 &mut pop_out_requests,
                 &mut tab_close_requests,
@@ -39865,7 +40308,7 @@ impl HandshakeApp {
                     active_module,
                     header_colors,
                     &palette,
-                    &undo_counts,
+                    &pane_status,
                     &mut popout_lock_requests,
                     &mut popout_tab_close_requests,
                 );
@@ -40092,7 +40535,7 @@ impl HandshakeApp {
         active_module: ModuleId,
         header_colors: PaneHeaderColors,
         header_palette: &crate::theme::HsPalette,
-        undo_counts: &HashMap<PaneId, usize>,
+        pane_status: &HashMap<PaneId, PaneStatus>,
         popout_lock_requests: &mut Vec<PaneId>,
         popout_tab_close_requests: &mut Vec<TabCloseRequest>,
     ) {
@@ -40188,7 +40631,7 @@ impl HandshakeApp {
                     locked,
                     false,
                     header_colors,
-                    undo_counts.get(pane_id).copied().unwrap_or(0),
+                    pane_status.get(pane_id).copied().unwrap_or_default(),
                     header_palette,
                     false,
                 );
@@ -42022,6 +42465,61 @@ mod mt035_popout_undo_tests {
     }
 
     #[test]
+    fn memory_notice_has_its_own_strip_and_covers_no_pane_or_menu() {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        for size in [egui::vec2(1100.0, 760.0), egui::vec2(1400.0, 900.0)] {
+            let app = HandshakeApp::with_health(HealthDisplayState::Error("offline".to_owned()));
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+            harness.run_steps(2);
+            // The first frame binds the workspace and clears any earlier notice.
+            harness.state_mut().memory_proposal_status =
+                Some("Pending memory reviews could not be refreshed: offline".to_owned());
+            harness.run_steps(4);
+            let panes = |harness: &Harness<'_, HandshakeApp>| {
+                ["pane-a", "pane-b", "pane-c"]
+                    .map(|id| harness.get_by(|node| node.author_id() == Some(id)).rect())
+            };
+            let notice = harness
+                .ctx
+                .memory(|memory| memory.area_rect(egui::Id::new("fems-propose-status")))
+                .expect("notice is drawn");
+            assert!(
+                harness.ctx.content_rect().contains_rect(notice),
+                "{notice:?}"
+            );
+            let with_notice = panes(&harness);
+            for pane in with_notice {
+                assert!(
+                    !notice.shrink(0.5).intersects(pane),
+                    "{notice:?} covers pane {pane:?}"
+                );
+            }
+            let menu = egui::containers::panel::PanelState::load(
+                &harness.ctx,
+                egui::Id::new("handshake_menu_bar"),
+            )
+            .expect("menu bar is drawn");
+            assert!(
+                menu.rect.bottom() <= notice.top() + 0.5,
+                "{notice:?} covers {:?}",
+                menu.rect
+            );
+
+            harness.get_by_label("OK").click();
+            harness.run_steps(3);
+            assert!(harness.state().memory_proposal_status.is_none());
+            for (with, without) in with_notice.iter().zip(panes(&harness)) {
+                assert!(
+                    without.height() > with.height(),
+                    "dismissing returns the space"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn fems_review_refresh_failure_renders_and_dispatches_retry_by_accesskit() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")
             .expect("bind counted FEMS review-list server");
@@ -42929,6 +43427,31 @@ fn raw_input_contains_operator_mutation(raw_input: &egui::RawInput) -> bool {
     })
 }
 
+/// After a move to a screen with another scale the window can be larger than that screen: Windows and
+/// the window library each enlarge it. Bring it back within the screen, once per change of scale.
+fn fit_window_after_scale_change(ctx: &egui::Context) {
+    let (scale, monitor, inner, fills_screen) = ctx.input(|input| {
+        let window = input.viewport();
+        (window.native_pixels_per_point, window.monitor_size, window.inner_rect,
+            window.maximized == Some(true) || window.fullscreen == Some(true))
+    });
+    let Some(scale) = scale else { return };
+    let id = egui::Id::new("hsk.window.last-scale");
+    let previous = ctx.data_mut(|data| {
+        let previous = data.get_temp::<f32>(id);
+        data.insert_temp(id, scale);
+        previous
+    });
+    let (Some(monitor), Some(inner)) = (monitor, inner) else { return };
+    if fills_screen || previous.is_none_or(|previous| previous == scale) {
+        return;
+    }
+    let size = inner.size();
+    if size.x > monitor.x || size.y > monitor.y {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.min(monitor * 0.9)));
+    }
+}
+
 impl eframe::App for HandshakeApp {
     /// MT-027 live steering: inject any model actions queued by the MCP server into THIS frame's input,
     /// BEFORE egui processes the frame, so a connected out-of-process client steers the running shell.
@@ -42940,6 +43463,11 @@ impl eframe::App for HandshakeApp {
             windows.install_output_plugin(ctx);
             if windows.divider_witness.is_active() { ctx.enable_accesskit(); }
         }
+        // A queued action is checked against the tree of the frame just before this one. If that frame
+        // published none, the action waits: this frame then ends with a pass.
+        let tree_is_current = raw_input.viewport_id != egui::ViewportId::ROOT
+            || self.mcp_server.is_none()
+            || self.mcp_window_registry().take_previous_frame_published();
         let operator_mutation_in_frame = raw_input_contains_operator_mutation(raw_input);
         let fresh_snapshot = match self.mcp_snapshot.lock() {
             Ok(snapshot) => snapshot.clone(),
@@ -42950,6 +43478,8 @@ impl eframe::App for HandshakeApp {
                 if operator_mutation_in_frame {
                     chan.reject_queued_for_operator_input();
                     Vec::new()
+                } else if !tree_is_current {
+                    Vec::new()
                 } else {
                     chan.drain_revalidated_into_live_events(&fresh_snapshot, ctx, raw_input.viewport_id)
                 }
@@ -42959,12 +43489,15 @@ impl eframe::App for HandshakeApp {
                 if operator_mutation_in_frame {
                     chan.reject_queued_for_operator_input();
                     Vec::new()
+                } else if !tree_is_current {
+                    Vec::new()
                 } else {
                     chan.drain_revalidated_into_live_events(&fresh_snapshot, ctx, raw_input.viewport_id)
                 }
             }
         };
         if !events.is_empty() {
+            self.mcp_window_registry().note_model_acted();
             raw_input.events.extend(events);
         }
     }
@@ -42977,6 +43510,7 @@ impl eframe::App for HandshakeApp {
     /// before their runtime is dropped, avoiding shutdown-time background panics in headless and GUI
     /// teardown paths.
     fn on_exit(&mut self) {
+        self.store_unsaved_text_before_exit();
         self.shutdown_kumihimo();
         self.shutdown_mcp_server();
         self.shutdown_runtime_once();
@@ -43010,6 +43544,7 @@ impl eframe::App for HandshakeApp {
         // MT-081 ring header (no record-buffer lock, no `format!`, no heap alloc — RISK-004-3). It is a
         // silent no-op when no ring writer is installed (headless/test shell — AC-004-5).
         self.bump_heartbeat();
+        fit_window_after_scale_change(ctx);
         if let (Some(owner),Some(capture))=(&self.kumihimo_host,_frame.native_capture_handle()) {
             let mut owner=owner.lock().unwrap_or_else(|error|error.into_inner());
             for viewport in owner.viewport_ids() {
@@ -43088,21 +43623,33 @@ impl eframe::App for HandshakeApp {
         // needs the interval between two refreshes to be meaningful, which the cadence provides.
         self.resource_sampler.maybe_sample_live();
 
-        // MT-027: publish the just-rendered UI tree into the shared MCP snapshot slot so the server's
-        // `list_widgets` returns the live tree and `click_widget`/`set_value` resolve against it. This
-        // runs a side-effect-free capture pass (guarded by `capturing_snapshot`) and requests a repaint
-        // so queued model actions are drained promptly even when the UI is otherwise idle.
+        // MT-027: publish the UI tree into the shared MCP snapshot slot so the server's `list_widgets`
+        // returns the live tree and `click_widget`/`set_value` resolve against it. That draws the whole
+        // UI a second time, so it runs only while a signed-in client asks or an action of it is open.
+        // An open action also requests a repaint, so it goes on when the UI is otherwise idle.
         if self.mcp_server.is_some() {
-            self.refresh_mcp_snapshot_with_production_context(Some(ctx));
-            let has_pending = self
-                .mcp_action_channel
-                .lock()
-                .map(|c| c.pending() > 0)
-                .unwrap_or(false);
-            if has_pending {
+            let counts = |app: &Self| {
+                let channel = app.mcp_action_channel.lock().unwrap_or_else(|p| p.into_inner());
+                (channel.queued(), channel.pending())
+            };
+            let (queued, pending) = counts(self);
+            match self.mcp_window_registry().wait_for_snapshot_pass(ctx, queued > 0, pending > 0) {
+                Some(wait) if wait.is_zero() =>
+                    self.refresh_mcp_snapshot_with_production_context(Some(ctx)),
+                Some(wait) => ctx.request_repaint_after(wait),
+                None => self.release_finished_actions(),
+            }
+            if counts(self).1 > 0 {
                 ctx.request_repaint();
             }
         }
+    }
+}
+
+/// Wait until every one of these tasks has ended.
+async fn wait_for_all(tasks: Vec<tokio::task::JoinHandle<()>>) {
+    for task in tasks {
+        let _ = task.await;
     }
 }
 

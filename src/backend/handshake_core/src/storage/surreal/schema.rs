@@ -84,8 +84,10 @@ pub const SCHEMA_REVISION: i64 = 172;
 // 5579cea1a2849e031e9fd75c471f9a16f8eab7ad0fa0956af5b45d82f48a75fd; counts unchanged.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eb59ac2223b862fb8a76d540cc439286e718b653cd0be77a43b684db6827645b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 13be7fca0b43f26916e7718d46c9e2cf5c080c187e86a1e86ec55bfd89857030.
+// MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: three purposes in authority_purpose of model_lane_context_coordination; previous 7f02c9b001d1d823dbc16eed2e811b5295bcc1f2b856774f2d64af543c583276.
+// MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: fn::wp012_profile_admission_current_head and fn::wp012_lane_cut_off; previous 6617bf8336d361d90af27f3daf816af8166a713f677a9646c3dbe9be00b42782.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "7f02c9b001d1d823dbc16eed2e811b5295bcc1f2b856774f2d64af543c583276",
+    "3b7c9fc3c97f70399c7fd0b4ada018cdee3039cc965bf60d313e88c2ca826637",
     4650,
     943,
 ));
@@ -6089,8 +6091,9 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-172 R51 re-pin, PROJECTED, NOT MEASURED: kernel_event_ledger recovery receipt branch (previous
     // 32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54).
     // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
+    // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
     const EXPECTED_CATALOG_SHA256: &str =
-        "4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c";
+        "d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -6164,8 +6167,33 @@ fn loom_receipt_test_tables() -> &'static [&'static str] {
     ]
 }
 
-/// Non-authority-core functions the Loom receipt-test tables call; part of that bounded catalog.
-const LOOM_RECEIPT_TEST_TABLE_FUNCTIONS: [&str; 1] = ["mt153_loom_identity_unchanged"];
+/// Non-authority-core functions that the fields and events of the Loom receipt-test tables call,
+/// directly or through another function; part of that bounded catalog.
+const LOOM_RECEIPT_TEST_TABLE_FUNCTIONS: [&str; 23] = [
+    "mt153_loom_identity_unchanged",
+    "mt120_document_delete",
+    "mt120_workspace_create",
+    "mt172_diagnostics_access",
+    "mt172_diagnostics_approved",
+    "mt172_diagnostics_bound",
+    "mt172_diagnostics_current",
+    "mt172_diagnostics_decision",
+    "mt172_diagnostics_evidence",
+    "mt172_diagnostics_exact_grant",
+    "mt172_diagnostics_original",
+    "mt172_diagnostics_receipt",
+    "mt172_diagnostics_settled",
+    "mt172_diagnostics_setup",
+    "wp012_first_owner_workspace_actor",
+    "wp012_member_recipient_actor",
+    "wp012_member_recipient_auth_row",
+    "wp012_member_recipient_bound_permit",
+    "wp012_member_recipient_issuer_current",
+    "wp012_member_recipient_source_current",
+    "wp012_member_recipient_without",
+    "wp012_member_redemption_identity_update",
+    "wp012_navigation_receipt_semantics",
+];
 
 /// The whole `DEFINE FUNCTION OVERWRITE fn::<name>(` statement from the compiled SCHEMA.
 #[cfg(test)]
@@ -6281,8 +6309,9 @@ fn loom_receipt_test_schema_ddl() -> String {
         }
     }
     ddl.extend(selected_update_guard_events);
-    // Functions outside the authority core that a selected table definition calls (MT-153:
-    // `loom_blocks.block_id` ASSERT -> fn::mt153_loom_identity_unchanged), copied whole from SCHEMA.
+    // Functions outside the authority core that a selected field or event calls, directly or through
+    // another function (MT-153: `loom_blocks.block_id` ASSERT -> fn::mt153_loom_identity_unchanged;
+    // MT-172: `kernel_event_ledger.navigation_semantic_input`), copied whole from SCHEMA.
     for name in LOOM_RECEIPT_TEST_TABLE_FUNCTIONS {
         ddl.push(schema_function_statement(name).to_owned());
     }
@@ -12830,8 +12859,9 @@ mod tests {
         // MT-172 R51 re-pin, PROJECTED, NOT MEASURED (previous 32042947a5e42707eb158253bd74115753a3afa479c114d4e24faeec7686dc54): kernel_event_ledger recovery receipt branch.
         assert_eq!(
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
+            // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c"
+            "d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42"
         );
     }
 
@@ -19078,6 +19108,7 @@ mod protected_parameter_guard_tests {
         rename: Regex,
         insert: Regex,
         session_param: Regex,
+        function: Regex,
     }
 
     impl Rules {
@@ -19094,6 +19125,9 @@ mod protected_parameter_guard_tests {
                 rename: compile(format!(r#"#\[surreal\([^\]]*rename\s*=\s*"({NAMES})""#)),
                 insert: compile(format!(r#"\.insert\(\s*"({NAMES})""#)),
                 session_param: compile(r"\$session\b".to_owned()),
+                function: compile(
+                    r"\bDEFINE\s+FUNCTION\s+(?:OVERWRITE\s+|IF\s+NOT\s+EXISTS\s+)?fn::[\w:]+\(([^()]*)\)[\s\\]*\{".to_owned(),
+                ),
             }
         }
     }
@@ -19270,11 +19304,21 @@ mod protected_parameter_guard_tests {
             }
             report(after, "SurrealValue struct with a protected top-level field", &format!("{name} {protected:?}"));
         }
-        // Schema sources declare `$session` as a function parameter, which SurrealDB permits.
+        // Schema sources declare `$session` as a function parameter, which SurrealDB permits. In other files only the
+        // text of a function that declares it is left out.
         if !relative.contains("/storage/surreal/schema") {
+            let functions = rules.function.captures_iter(text)
+                .filter(|found| rules.session_param.is_match(&found[1]))
+                .filter_map(|found| {
+                    let header = found.get(0).expect("match");
+                    Some(header.start()..header.end() + braced(text, header.end() - 1)?.len())
+                })
+                .collect::<Vec<_>>();
             let mut offset = 0;
             for line in text.split_inclusive('\n') {
-                if !line.trim_start().starts_with("//") && rules.session_param.is_match(line) {
+                if !line.trim_start().starts_with("//") && rules.session_param.find_iter(line)
+                    .any(|found| !functions.iter().any(|function| function.contains(&(offset + found.start()))))
+                {
                     report(offset, "query parameter named $session", line.trim());
                 }
                 offset += line.len();
@@ -19308,6 +19352,8 @@ mod protected_parameter_guard_tests {
             (concat!("#[derive(Clone, SurrealValue)]\nstruct Probe {\n    pub ", "auth: RecordId,\n    other: String,\n}"), "SurrealValue struct"),
             (concat!("#[derive(SurrealValue)]\nstruct Probe {\n    #[surreal(rename = \"", "session\")]\n    value: String,\n}"), "SurrealValue rename"),
             (concat!("const Q: &str = \"WHERE id = $", "session;\";"), "$session"),
+            (concat!("const Q: &str = \"DEFINE FUNCTION fn::f($id: any) { RETURN $", "session.id; };\";"), "$session"),
+            (concat!("const Q: &str = \"DEFINE FUNCTION fn::f($", "session: any) { RETURN 1; }; RETURN $", "session;\";"), "$session"),
         ] {
             let violations = scan(&rules, probe, text, &mut BTreeSet::new(), &mut BTreeMap::new());
             assert!(violations.iter().any(|violation| violation.contains(rule)), "{rule} not flagged: {violations:?}");
@@ -19317,6 +19363,7 @@ mod protected_parameter_guard_tests {
         assert_eq!(inserts.get(&(probe.to_owned(), "access".to_owned())), Some(&1));
         let clean = "#[derive(SurrealValue)]\nstruct Probe { session_record: RecordId, token_hash: String }\n\
             const Q: &str = \"WHERE id = $session_record AND token_hash = $token_hash AND $auth.id = id\";\n\
+            const F: &str = \"DEFINE FUNCTION OVERWRITE fn::f($session: option<any>) { RETURN $session.id; };\";\n\
             fn f() { client.query(Q).bind((\"session_record\", 1)); }";
         assert!(scan(&rules, probe, clean, &mut BTreeSet::new(), &mut BTreeMap::new()).is_empty());
     }
@@ -19398,10 +19445,8 @@ mod schema_writer_field_guard_tests {
         ("src/storage/surreal/schema.rs", "knowledge_schema_registry", "migration_file", 2),
     ];
     /// Literal writes to tables outside the composed catalog: DuckDB SQL (not SurrealDB) and
-    /// test-store probe or sentinel tables. (path, table, exact count)
+    /// test-store probe or sentinel tables that no test module defines itself. (path, table, exact count)
     const NON_CATALOG_TABLE_WRITES: &[(&str, &str, usize)] = &[
-        ("src/api/loom.rs", "c1_workspace_delete_probe", 1), // test DEFINEs the probe table in the same query
-        ("src/api/workspaces.rs", "c1_workspace_delete_probe", 1), // test DEFINEs the probe table in the same query
         ("src/flight_recorder/duckdb.rs", "events", 1), // DuckDB SQL
         ("src/role_mailbox.rs", "role_mailbox_messages", 1), // DuckDB SQL
         ("src/storage/surreal/schema.rs", "preexisting", 2), // upgrade-test sentinel on a test store
@@ -19871,6 +19916,21 @@ mod schema_writer_field_guard_tests {
         unchecked: Vec<String>,
     }
 
+    /// Whether the write at `offset` stands in a test module that also defines `table`: then the table is that test's own.
+    /// Code of the app is never inside such a module.
+    fn defined_by_its_test(text: &str, offset: usize, table: &str) -> bool {
+        let module = Regex::new(
+            r"(?m)^#\[cfg\((?:test|all\(test\b[^\n]*)\)\]\r?\n(?:#\[[^\n]*\]\r?\n)*(?:pub(?:\([^)\n]*\))?\s+)?mod\s+\w+\s*\{",
+        ).expect("guard pattern compiles");
+        let definition = Regex::new(&format!(r"\bDEFINE\s+TABLE\s+(?:OVERWRITE\s+|IF\s+NOT\s+EXISTS\s+)?{table}\b"))
+            .expect("guard pattern compiles");
+        let own = module.find_iter(text).any(|start| {
+            let end = text[start.end()..].find("\n}").map_or(text.len(), |length| start.end() + length);
+            (start.start()..end).contains(&offset) && definition.is_match(&text[start.start()..end])
+        });
+        own
+    }
+
     fn statement_rule() -> Regex {
         Regex::new(r"\b(CREATE|UPSERT|UPDATE|INSERT\s+(?:IGNORE\s+)?INTO|RELATE)\s+").expect("guard pattern compiles")
     }
@@ -19919,6 +19979,7 @@ mod schema_writer_field_guard_tests {
                 });
             };
             match catalog.modes.get(&table) {
+                None if defined_by_its_test(text, whole.start(), &table) => {}
                 None => report(UNDEFINED_TABLE),
                 Some(TableMode::View) => report(VIEW_WRITE),
                 Some(TableMode::Schemafull | TableMode::Other) => {
@@ -20003,6 +20064,13 @@ mod schema_writer_field_guard_tests {
 
         let undefined = probe(&rule, &catalog, concat!("CRE", "ATE sc5_probe_table SET value = 1;"));
         assert_eq!(pairs(&undefined), pair("sc5_probe_table", UNDEFINED_TABLE));
+
+        // A table that a test module defines is its own there, and stays undefined for the code outside it.
+        let own = probe(&rule, &catalog, concat!(
+            "const APP: &str = \"UPD", "ATE sc5_probe_table SET value = 1;\";\n#[cfg(test)]\nmod tests {\n",
+            "const OWN: &str = \"DEFINE TABLE sc5_probe_table; CRE", "ATE sc5_probe_table SET value = 1;\";\n}\n"
+        ));
+        assert_eq!(own.findings.iter().map(|finding| finding.line).collect::<Vec<_>>(), [1]);
 
         let view = probe(&rule, &catalog, concat!("CRE", "ATE replay_candidates SET value = 1;"));
         assert_eq!(pairs(&view), pair("replay_candidates", VIEW_WRITE));

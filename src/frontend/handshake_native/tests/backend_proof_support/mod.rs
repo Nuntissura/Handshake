@@ -73,7 +73,7 @@ const WORKSPACE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(180);
 // One normal workspace activation mounts the product API runtime for its scope (startup recovery,
 // schema/corpus readiness, UserManual seed) before it acknowledges. Bounded separately from ordinary
 // requests and still capped by the supervisor's command-wide deadline.
-const WORKSPACE_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(300);
+pub const WORKSPACE_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(300);
 // Product runtime configuration the owned backend inherits from the proof environment
 // (`handshake_runtime_instance::HANDSHAKE_HOST_SCOPE_ID_ENV`).
 const HOST_SCOPE_ID_ENV: &str = "HANDSHAKE_HOST_SCOPE_ID";

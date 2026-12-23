@@ -412,6 +412,43 @@ fn rich_pending_events_drain_while_document_is_loading() {
     );
 }
 
+/// A note goes by its title on its tab, in the pane header and in the Windows list, and by its new title after a rename.
+#[test]
+fn an_open_note_goes_by_its_title() {
+    use handshake_native::rich_editor::properties::metadata_client::DocMetadata;
+
+    let id = "KRD-title";
+    let (mut app, rt) = editor_shell();
+    assert!(app.open_document_in_pane_for_test("pane-b", id));
+    let state = app.mounted_rich_state_for_view_for_test("pane-b", id);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    harness.run_steps(2);
+    let shown = |harness: &Harness<'_, HandshakeApp>| {
+        let tab = harness.state().tab_bar_states()[&PaneId::from("pane-b")].active().unwrap().label();
+        let header = harness
+            .root()
+            .children_recursive()
+            .find(|node| node.accesskit_node().author_id() == Some("pane-pane-b-title"))
+            .and_then(|node| node.accesskit_node().label());
+        assert_eq!(header.as_deref(), Some(tab.as_str()));
+        tab
+    };
+    assert_eq!(shown(&harness), "Untitled note");
+
+    for (title, updated_at) in [("Shopping", "2026-01-01T00:00:00Z"), ("Groceries", "2026-01-02T00:00:00Z")] {
+        let metadata: DocMetadata = serde_json::from_value(serde_json::json!({
+            "rich_document_id": id, "workspace_id": "ws", "title": title, "doc_version": 1,
+            "authority_label": "promoted", "created_at": updated_at, "updated_at": updated_at,
+        }))
+        .unwrap();
+        state.lock().unwrap().set_properties_context(metadata, rt.handle().clone());
+        harness.run_steps(2);
+        assert_eq!(shown(&harness), title);
+    }
+}
+
 #[test]
 #[ignore = "requires a separately admitted attach-only Core and an already-issued Rust TagHub workspace"]
 fn mounted_tag_event_resolves_canonical_name_to_real_hub_id() {

@@ -102,7 +102,7 @@ pub const FLIGHT_RECORDER_SETTINGS_POSTURE_NOTE: &str = "Flight Recorder has no 
 /// commands, not durable preferences, so Settings exposes the operator path without inventing a toggle.
 pub const ATELIER_CKC_STAGE_SETTINGS_POSTURE_AUTHOR_ID: &str =
     "settings-editor-atelier-ckc-stage-posture";
-pub const ATELIER_CKC_STAGE_SETTINGS_POSTURE_NOTE: &str = "Atelier / CKC / Stage has no dedicated preference. Use VIEW > Atelier / CKC to show intake items and EDITORS > View: Stage or Route selection to Stage; these commands use the active workspace and session.";
+pub const ATELIER_CKC_STAGE_SETTINGS_POSTURE_NOTE: &str = "Atelier / CastKit / Stage has no dedicated preference. Use VIEW > Atelier / CastKit to show intake items and EDITORS > View: Stage or Route selection to Stage; these commands use the active workspace and session.";
 /// AccessKit author_id for the bounded-wrap-column `DragValue` (shown only when word_wrap = Bounded).
 pub const EDITOR_WRAP_COLUMN_AUTHOR_ID: &str = "settings-editor-wrap-column";
 /// AccessKit author_id for the syntax-palette mode `ComboBox`.

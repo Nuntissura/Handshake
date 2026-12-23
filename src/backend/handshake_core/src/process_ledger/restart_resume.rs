@@ -3753,12 +3753,17 @@ mod tests {
         ];
         // Reads without the exact scope, each deliberate: the ledger sequence is global, an open
         // process of any scope must hold its session, and a decision request has no scope fields.
+        // Neither has the thread of a decision request. The title of the one that is read holds the
+        // session run id of a candidate, which was read with the exact scope and is unique in the
+        // queue, and only this module opens such a thread; the subquery looks at that thread alone.
         // The last four look for what the exact scope leaves out: unfinished rows of another sign-in
         // of the same person, and queue rows, checkpoints and events without a complete scope.
-        const UNSCOPED: [(&str, usize); 7] = [
+        const UNSCOPED: [(&str, usize); 9] = [
             ("FROM kernel_event_ledger WHERE event_sequence > $after_seq", 1),
             ("FROM kernel_process_lifecycle WHERE parent_session_id = $session_run_id", 2),
             ("FROM role_mailbox_message WHERE message_type = 'decision_request'", 1),
+            ("FROM role_mailbox_thread WHERE linked_record_id = $linked_record_id AND title = $title", 1),
+            ("FROM role_mailbox_message WHERE thread_id = $parent.id", 1),
             ("FROM kernel_session_queue WHERE state IN $states AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND authenticated_session_id >= '' AND authenticated_session_id != $authenticated_session_id", 1),
             ("FROM kernel_session_queue WHERE state IN $states AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND owner_account_id IN [NONE, $owner_account_id] AND actor_principal_id IN [NONE, $actor_principal_id] AND access_space_id IN [NONE, $access_space_id] AND workspace_id IN [NONE, $workspace_id]", 1),
             ("FROM kernel_session_checkpoint WHERE session_id = $session_id AND state_kind != 'recovery_failed' AND (owner_account_id = NONE OR actor_principal_id = NONE OR authenticated_session_id = NONE OR access_space_id = NONE OR workspace_id = NONE) AND ($usable_since = NONE OR created_at_utc >= $usable_since)", 1),

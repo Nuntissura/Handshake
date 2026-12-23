@@ -2849,23 +2849,18 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         // registered to this exact handle before releasing adapter ownership.
         self.drain_pending_snapshot_dirs(handle.id).await?;
 
+        // `killed` can be set long before the end is proven, so it does not tell whether
+        // the memory was given back. Taking it out of the state gives it back once.
         let committed_memory_to_release = if let Ok(mut map) = self.handles.lock() {
-            if let Some(state) = map.get_mut(&handle.id) {
-                let release_mib = (!state.killed)
-                    .then_some(state.committed_memory_mib)
-                    .filter(|mib| *mib > 0);
+            map.get_mut(&handle.id).map_or(0, |state| {
                 state.killed = true;
                 state.status = ProcessStatus::Killed { by_signal: _signal };
-                release_mib
-            } else {
-                None
-            }
+                std::mem::take(&mut state.committed_memory_mib)
+            })
         } else {
-            None
+            0
         };
-        if let Some(memory_mib) = committed_memory_to_release {
-            self.release_committed_memory_mib(memory_mib);
-        }
+        self.release_committed_memory_mib(committed_memory_to_release);
         if let Ok(mut locks) = self.persistent_exec_locks.lock() {
             locks.remove(&handle.id);
         }
@@ -7459,9 +7454,14 @@ done
             .expect("kill releases reservation");
         assert_eq!(adapter.committed_memory_used_mib_for_test(), 0);
 
-        adapter
+        let _reused = adapter
             .reserve_committed_memory_mib(512)
             .expect("released budget is reusable");
+        adapter
+            .kill(&handle, Signal::Term)
+            .await
+            .expect("a repeated kill succeeds");
+        assert_eq!(adapter.committed_memory_used_mib_for_test(), 512, "and releases nothing");
     }
 
     #[test]

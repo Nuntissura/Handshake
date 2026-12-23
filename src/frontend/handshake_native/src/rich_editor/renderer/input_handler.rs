@@ -8,6 +8,7 @@
 //! - Backspace        -> `DeleteText` one char left
 //! - Delete           -> `DeleteText` one char right (forward)
 //! - ArrowLeft/Right  -> caret move by one char (selection collapse/extend with Shift)
+//! - Arrow keys in the mounted editor -> [`decode_caret_step`], which also goes over lines and blocks
 //! - Home/End         -> caret to line/leaf start/end
 //! - Ctrl+A           -> select-all over the caret's leaf (vertical-slice scope)
 //! - Ctrl+Z / Ctrl+Shift+Z -> undo / redo via the UndoManager
@@ -124,6 +125,35 @@ pub fn decode_events(events: &[egui::Event]) -> Vec<EditAction> {
         }
     }
     out
+}
+
+/// The caret step of an arrow key and whether Shift extends the selection with it. These steps cross
+/// runs, lines and blocks, which [`EditAction`] does not, so the widget takes them before
+/// [`decode_events`]. Ctrl/Alt with Up or Down is no caret step; Ctrl with the other keys goes by word or to
+/// the edge of the note.
+pub fn decode_caret_step(
+    event: &egui::Event,
+) -> Option<(crate::rich_editor::selection::CaretStep, bool)> {
+    use crate::rich_editor::selection::CaretStep;
+    let egui::Event::Key { key, pressed: true, modifiers, .. } = event else {
+        return None;
+    };
+    let plain = !modifiers.ctrl && !modifiers.command && !modifiers.alt;
+    let ctrl = (modifiers.ctrl || modifiers.command) && !modifiers.alt;
+    let step = match key {
+        egui::Key::ArrowLeft if ctrl => CaretStep::WordLeft,
+        egui::Key::ArrowRight if ctrl => CaretStep::WordRight,
+        egui::Key::Home if ctrl => CaretStep::NoteStart,
+        egui::Key::End if ctrl => CaretStep::NoteEnd,
+        egui::Key::Home => CaretStep::LineStart,
+        egui::Key::End => CaretStep::LineEnd,
+        egui::Key::ArrowLeft => CaretStep::Left,
+        egui::Key::ArrowRight => CaretStep::Right,
+        egui::Key::ArrowUp if plain => CaretStep::Up,
+        egui::Key::ArrowDown if plain => CaretStep::Down,
+        _ => return None,
+    };
+    Some((step, modifiers.shift))
 }
 
 /// Decode the plain text/nav events EXCLUDING any key event a formatting chord claims

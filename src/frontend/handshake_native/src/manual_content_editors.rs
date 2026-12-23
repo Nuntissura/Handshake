@@ -548,7 +548,7 @@ look under the platform-local application data directory."
 
 fn inputs_and_outputs_body() -> String {
     "Inputs: a file path (code editor), a loom:// block reference (everything-is-a-block addressing, \
-loom_address.rs), an atelier:// CKC ref dragged in from the atelier_side_panel, a graph node block id \
+loom_address.rs), an atelier:// CastKit ref dragged in from the atelier_side_panel, a graph node block id \
 (graph.open-node), or a locus:// WP/MT reference. Outputs: edited buffers PERSISTED through the existing \
 handshake_core APIs — the SurrealDB/EventLedger store embedded inside handshake_core is the only durable \
 authority, and the editors never write to a database directly; clipboard payloads on the shared clipboard; and command-bus / event-ledger \
@@ -676,8 +676,8 @@ pixels with their artifact ref and export metadata. There is no automatic per-fr
 }
 
 fn interop_edges_body() -> String {
-    "The native editors melt together with CKC/Loom and four named pillars. Open the operator-facing CKC \
-drag source from VIEW > Toggle Atelier / CKC Panel (menu.view.toggle-atelier). The mounted \
+    "The native editors melt together with CastKit/Loom and four named pillars. Open the operator-facing CastKit \
+drag source from VIEW > Toggle Atelier / CastKit Panel (menu.view.toggle-atelier). The mounted \
 atelier-side-panel loads real GET /atelier/intake/batches and GET /atelier/command-corpus data; expand an \
 atelier-batch-* row to load GET /atelier/intake/batches/{batch_id}/items, then drag an atelier-item-* row. \
 Dropping on editor.rich.text inserts the existing hsLink atom (refKind=media, refValue=item UUID), which \
@@ -697,7 +697,7 @@ fabricated rows. A failed items request shows Items unavailable plus atelier-ite
 reported as '(no items)'. Item, batch, and corpus AccessKit ids use injective UTF-8 hex suffixes, so copy the \
 live id from list_widgets instead of deriving a lossy slug. \
 \n\n\
-CKC sheets: open CKC (module-ckc), choose CKC (atelier-tab-ckc) > Sheet \
+CastKit sheets: open WINDOW > ATELIER > CastKit (module-ckc), choose CastKit (atelier-tab-ckc) > Sheet \
 (atelier-ckc-mode-sheet), then select a character. Edit atelier-ckc-sheet-editor; Append sheet version \
 (atelier-ckc-sheet-save-version) or Import sheet (atelier-ckc-import-sheet-version) submits against the \
 current parent. Saved confirms the returned version; check atelier-ckc-sheet-version-ref. Edits typed after \
@@ -711,7 +711,7 @@ when present, review the retained draft, then explicitly retry Append/Import aga
 Refresh is unavailable in local preview. \
 Backend Export txt/json reads the selected saved version for comparison. Local-preview export uses current \
 draft text, including unsaved edits, and is non-persistent.\n\n\
-CKC contact sheets: open CKC (module-ckc) > Ingest (atelier-tab-ingest) > Dataset intake and expand an intake batch. \
+CastKit contact sheets: open WINDOW > ATELIER > CastKit (module-ckc) > Ingest (atelier-tab-ingest) > Dataset intake and expand an intake batch. \
 Set rows, columns and DPI under Contact sheet. If Contact sheet will use ... appears beside Export contact sheet, \
 it shows the layout export will use. The fields keep your typed values. Edit them to use a different layout. \
 The preview (atelier-ingest-contact-preview) and receipt (atelier-ingest-contact-receipt) follow the expanded intake batch. \
@@ -758,10 +758,10 @@ identity from that binding and never trusts caller-supplied privilege headers. T
 EventLedger, manifest, correlation, and digest ids; stage-embed-back-status exposes the exact success or \
 typed failure, including busy and runtime-unavailable outcomes that dispatch no request. No Stage-specific \
 persisted setting exists or is required: Settings exposes the read-only \
-settings-editor-atelier-ckc-stage-posture row, while Atelier/CKC visibility and Stage routing remain live \
+settings-editor-atelier-ckc-stage-posture row, while Atelier/CastKit visibility and Stage routing remain live \
 VIEW/EDITORS commands that follow the active workspace, note/Canvas target, and authenticated native \
 session. With no active document, stage-route-status visibly reports the typed failure; a \
-failed CKC insertion similarly appears at rich-editor-interop-status. \
+failed CastKit insertion similarly appears at rich-editor-interop-status. \
 Verification and diagnostics: discover atelier-side-panel / atelier-batch-* / atelier-item-* / \
 atelier-item-insert-* / atelier-item-canvas-* / \
 atelier-corpus-* / editor.rich.text / stage-pane with argus.inspect. The canonical MT-033 sequence is \
@@ -803,7 +803,7 @@ native-editor receipt rows. Backend-down, \
 malformed response, projection failure, placement failure, and insertion failure remain visible with \
 Retry/reload guidance; never infer success from a spinner or old row. \
 HBR-INT-009 posture for MT-033: Tier 1 Flight Recorder/EventLedger is NOT_APPLICABLE-with-reason for \
-read-only Atelier batch/item/corpus GETs and WIRED for CKC embed/save, Canvas placement, route_to_stage, \
+read-only Atelier batch/item/corpus GETs and WIRED for CastKit embed/save, Canvas placement, route_to_stage, \
 and stage_embed_back mutations. Tier 2 internal_diagnostics is WIRED for Atelier HTTP work through the \
 shared bounded BackendCall watchdog and for shared heartbeat/frame/resource/backend-health state; the local \
 in-process Route-to-Stage bus hop is NOT_APPLICABLE-with-reason because it performs no blocking backend \
@@ -950,7 +950,7 @@ mounted editors immediately; they do not widen validation budgets. Open the oper
 use menu.view.open-code-editor, menu.view.open-rich-note, menu.view.open-knowledge-graph, \
 menu.view.open-canvas, menu.view.open-loom-search, or menu.view.open-find-in-files. EDIT > Quick Open \
 (menu.edit.quick-switcher) opens the same QuickSwitcher graph-search used for note and file hits. \
-The interconnection paths use shipped surfaces, not parallel copies: CKC/Atelier DragPayload becomes a rich \
+The interconnection paths use shipped surfaces, not parallel copies: CastKit/Atelier DragPayload becomes a rich \
 hsLink insertion transaction or a LoomCanvasBoard placement; a code hsLink dispatches open-code-symbol and \
 the code editor focuses the definition selected by the shipped code-nav resolver; one product Find bus \
 dispatch fans out to mounted native code FindState and rich \
@@ -991,7 +991,7 @@ manufacture a PASS receipt."
 fn notes_worksurface_and_chat_body() -> String {
     "The default WP-KERNEL-012 worksurface is editor-first and minimal: pane-a is the Code editor, \
 pane-b is the Notes rich editor (LoomWikiPage / loom.wikipage class), and pane-c is Runtime Chat. \
-Kumihimo places Code at full height on the left, Notes at the upper right, and Chat at the lower right \
+Kumihimo places Code, Notes and Chat side by side at full height, with Chat on the right, \
 in a fresh layout. Adjacent panes share resize dividers. Saved layouts keep their existing arrangement. The manual and diagnostics are not docked into this default worksurface. A model discovers \
 the current panes with list_widgets and addresses the seeded panes by pane-a / pane-b / pane-c, then uses \
 the stable widget ids inside them: editor.code.* for code actions, editor.rich.* for Notes actions, \
@@ -1773,7 +1773,7 @@ argus.* methods above."
 }
 
 fn canvas_body() -> String {
-    "The Canvas is the free-form spatial board (PaneType::AtelierEditor / the CKC atelier surface) for \
+    "The Canvas is the free-form spatial board (PaneType::AtelierEditor / the CastKit atelier surface) for \
 arranging Loom blocks and text cards. Add a text card with canvas.add-card, place an existing Loom block with \
 canvas.place-block, switch semantic/visual edge authoring with canvas.edge-mode, and connect items with \
 canvas.add-edge. Pan and zoom with canvas.pan-left, canvas.pan-right, canvas.zoom-in, and canvas.zoom-out; \
@@ -1819,7 +1819,7 @@ source block that did NOT survive the removal publishes a typed terminal failure
   The canvas DELETE route returns the exact workspace/board/placement/source identities plus the \
 EventLedger event id, sequence, and timestamp committed in the same SurrealDB transaction; the completion \
 observer correlates that exact receipt before the authoritative absence and source-retention checks. Open the canvas from \
-the CKC module or the Command Palette; the editor never bypasses handshake_core. A no-context model should \
+the CastKit module or the Command Palette; the editor never bypasses handshake_core. A no-context model should \
 discover canvas.placement.*, canvas.edge-mode, canvas.place-block, canvas.add-card, and canvas.retry with \
 list_widgets, verify exact resolved placement titles and section ids in AccessKit, use click_widget/set_value \
 for deterministic controls, and use screenshot when spatial placement itself must be judged."
@@ -2162,10 +2162,10 @@ and pushed journal-next-day, journal-calendar-toggle, and journal-today past the
 neighbouring pane painted over them. Their AccessKit nodes still reported enabled, visible, correctly-bounded \
 Buttons, so a click at a node centre was delivered to the neighbouring pane and the navigation silently never \
 happened. If a date-nav click appears to do nothing, verify the control's bounds lie inside its own pane before \
-assuming the navigation path is broken.If Start writing \
-creates a rich document but the backend cannot durably attach it to the Loom block, the editor keeps the session \
-document visible and surfaces journal-document-link-gap instead of pretending the block has a persisted \
- document_id. Timed events preserve UTC instants, IANA tzid, original local wall times, floating-time \
+assuming the navigation path is broken. A day without a linked \
+document_id opens the note of the workspace with the title Daily Note YYYY-MM-DD: of several with that title the one \
+changed last that holds text, else the newest. Start writing is offered only when there is no such note. A note that \
+was renamed is not found this way; open it from the document list. Timed events preserve UTC instants, IANA tzid, original local wall times, floating-time \
 provenance, and any explicit DST-overlap normalization note; all-day events preserve date-only \
 `[start_date, end_date_exclusive)` boundaries. Selected local dates are converted to UTC half-open windows \
 with the IANA timezone database, so Europe/Brussels 23-hour and 25-hour days, near-midnight events, timed \
@@ -2226,10 +2226,18 @@ Editor and the Rich Text Editor."
 }
 
 fn menu_bar_and_commands_body() -> String {
-    "The operator menu bar has eight top-level dropdowns, each a stable AccessKit MenuItem: FILE \
+    "The operator menu bar has eleven top-level dropdowns, each a stable AccessKit MenuItem: FILE \
 (menu-file, Alt+F), EDIT (menu-edit, Alt+E), VIEW (menu-view, Alt+V), GO (menu-go, Alt+G), RUN \
 (menu-run, Alt+R), HELP (menu-help, Alt+H), EDITORS (menu-editors, Alt+I; E remains Edit's mnemonic), \
-and OPERATOR (menu-operator, Alt+O). \
+OPERATOR (menu-operator, Alt+O), WINDOW (menu-window, Alt+W), AGENDA (menu-agenda, Alt+A), and MAIL \
+(menu-mail, Alt+M). WINDOW switches between the modules and marks the active one: MAIN (module-main), \
+ATELIER (module-atelier, a list with CastKit, module-ckc), INGEST (module-ingest), STAGE (module-stage), \
+LAB (module-lab), and STUDIO (module-studio). Under each module stand its open panes and pop-out \
+windows (menu.window.open.{pane_id}); panes without a known module stand under Other windows. A click \
+makes that pane active and brings it to the front. The Command Palette has the same module commands as \
+command-palette.option.module-main and so on, without an open menu. AGENDA has Today's Journal Note \
+(menu.agenda.today, command agenda.today) and Saved Views (menu.agenda.calendar-views; choose Calendar in \
+the pane). MAIL shows Inbox (menu.mail.inbox) disabled, because Handshake has no mail yet. \
 FILE opens/creates and persists documents: New Document (editor.file.new), Save \
 (menu.file.save, Ctrl+S), Save All, Save As, Export Document HTML/MD/TXT/JSON, Close Tab, Quit. EDIT drives the \
 focused editor: Undo/Redo (menu.edit.undo / menu.edit.redo — the ONE MT-035 unified stack shared with the \
@@ -2275,7 +2283,7 @@ save; a persistence failure stays visible and can be retried. Find it with Searc
 settings.appearance.reduce-motion through argus.inspect / argus.click. Root and detached windows use \
 the same preference. Turning it off restores each context's normal transition timing.\n\n\
 Settings keeps General and Engine Profiles as shared destinations and exposes the current MAIN, \
-CKC, INGEST, STAGE, LAB and STUDIO module tabs. Module routes use settings.module.{module-data-id}; feature \
+CastKit, INGEST, STAGE, LAB and STUDIO module tabs. Module routes use settings.module.{module-data-id}; feature \
 leaves use settings.feature.{module-data-id}.{pane-tab-id}. Select a feature to read its configuration \
 disposition. Shared section links use settings.feature.section.{section-key}; original section headers \
 and controls retain their IDs. Editing Search settings shows global results from shared setting terms \
@@ -2288,7 +2296,7 @@ named placeholder entries append their exact existing label after settings.featu
 The empty generic fallback is not a feature. Context-dependent/unassigned entries are view-only; console \
 opening is unavailable from Settings. Module/feature selection resets on reopen and writes no preference. \
 Open-feature controls use settings.feature.open.{pane-tab-id}, open the existing owning pane through the \
-shared host mount, and close Settings after the pane route applies. For Atelier / CKC / PoseKit / Ingest, \
+shared host mount, and close Settings after the pane route applies. For Atelier / CastKit / PoseKit / Ingest, \
 open the existing Atelier pane and expand Settings / Defaults (atelier-settings-region); its thirteen \
 defaults retain account authority, buffers and save/reset handlers. Facial review remains an inline Ingest \
 operation. Model Runtime registry actions remain inline and distinct from Engine Profiles; immutable \
@@ -2637,6 +2645,48 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             action_label: "Open the OPERATOR dropdown",
             mcp_tool: "click_widget",
             description: "click_widget{target:'menu-operator'} opens the consolidated OPERATOR dropdown.",
+        },
+        AgentToolRow {
+            author_id: crate::top_menu_bar::MenuId::Window.author_id(),
+            surface: ManualSurface::Knowledge,
+            action_label: "Open the WINDOW dropdown",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu-window'} lists the modules; module-atelier in it lists the parts of ATELIER.",
+        },
+        AgentToolRow {
+            author_id: crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID,
+            surface: ManualSurface::Knowledge,
+            action_label: "Open the ATELIER list in WINDOW",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'module-atelier'} shows the parts of ATELIER, first CastKit (module-ckc).",
+        },
+        AgentToolRow {
+            author_id: crate::top_menu_bar::MenuId::Agenda.author_id(),
+            surface: ManualSurface::Knowledge,
+            action_label: "Open the AGENDA dropdown",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu-agenda'} lists what Handshake has for dates.",
+        },
+        AgentToolRow {
+            author_id: crate::top_menu_bar::MenuId::Mail.author_id(),
+            surface: ManualSurface::Knowledge,
+            action_label: "Open the MAIL dropdown",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu-mail'} shows that Handshake has no mail yet.",
+        },
+        AgentToolRow {
+            author_id: "menu.agenda.today",
+            surface: ManualSurface::Knowledge,
+            action_label: "Open today's journal note",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu.agenda.today'} opens the journal on today's date.",
+        },
+        AgentToolRow {
+            author_id: "menu.agenda.calendar-views",
+            surface: ManualSurface::Knowledge,
+            action_label: "Open the saved views",
+            mcp_tool: "click_widget",
+            description: "click_widget{target:'menu.agenda.calendar-views'} opens the saved views; bcv.kind.calendar shows notes on a calendar.",
         },
         AgentToolRow {
             author_id: "menu.operator.command-palette",
@@ -3402,6 +3452,17 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         });
     }
 
+    // ── The modules of the WINDOW menu ──────────────────────────────────────────────────────────────
+    for def in &crate::module_switcher::MODULE_DEFINITIONS {
+        rows.push(AgentToolRow {
+            author_id: def.data_id,
+            surface: ManualSurface::Knowledge,
+            action_label: def.id.menu_label(),
+            mcp_tool: "click_widget",
+            description: "click_widget{target:<author_id>} in the open WINDOW menu switches the active pane to this module.",
+        });
+    }
+
     // ── Graph controls (mounted LoomGraphView toolbar + GRAPH_CONTROL_CATALOG) ──────────────────────
     for (author_id, action_label, description) in [
         (
@@ -3699,14 +3760,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         surface: ManualSurface::Knowledge,
         action_label: "Daily Journal start writing",
         mcp_tool: "argus.click",
-        description: "argus.click{target:'journal-start-writing'} creates the session RichDocument for a blank daily journal block.",
-    });
-    rows.push(AgentToolRow {
-        author_id: crate::rich_editor::daily_notes::journal_panel::LINK_GAP_ID,
-        surface: ManualSurface::Knowledge,
-        action_label: "Daily Journal missing durable link banner",
-        mcp_tool: "argus.inspect",
-        description: "argus.inspect surfaces journal-document-link-gap when a created session document cannot be durably linked to the Loom block.",
+        description: "argus.click{target:'journal-start-writing'} creates the note of a day that has none.",
     });
     rows.push(AgentToolRow {
         author_id: crate::graph::daily_journal_panel::DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID,

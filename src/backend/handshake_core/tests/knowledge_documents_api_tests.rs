@@ -912,7 +912,9 @@ async fn mt032_rich_documents_are_addressable_and_target_backlinks_are_inbound()
         .as_array()
         .expect("direct inbound backlinks")
         .iter()
-        .any(|row| row["source_document_id"] == a_id && row["target"] == b_id));
+        .any(|row| row["source_document_id"] == a_id
+            && row["source_title"] == "MT032 Source A"
+            && row["target"] == b_id));
 
     let rebuild = headers_with_kind(
         http.post(format!("{base}/knowledge/documents/{a_id}/backlinks")),
@@ -4634,4 +4636,99 @@ async fn mt170_wikilink_to_standalone_loom_block_projects_one_mention_edge() {
         .close_and_remove()
         .await
         .expect("cleanup embedded knowledge test store");
+}
+
+/// Tags typed in notes lead somewhere: the tag gets one hub, the hub lists the notes, a click on the tag finds the
+/// hub, and a tag that is taken out of a note takes the connection with it. A hub that nothing uses is not shown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_note_is_connected_with_the_hubs_of_its_tags() {
+    async fn get(http: &reqwest::Client, url: String) -> Value {
+        let response = http.get(&url).send().await.expect("loom read");
+        assert_eq!(response.status(), 200, "{url}");
+        response.json().await.expect("loom body")
+    }
+    async fn save(http: &reqwest::Client, base: &str, note: &Value, version: i64, text: &str) {
+        let id = note["document"]["rich_document_id"].as_str().expect("note id");
+        let response = headers_with_kind(
+            http.put(format!("{base}/knowledge/documents/{id}/save")),
+            "note-tags",
+            "operator",
+        )
+        .json(&mt120_save_body(version, text))
+        .send()
+        .await
+        .expect("save note");
+        assert_eq!(response.status(), 200, "save `{text}`");
+    }
+    fn ids(blocks: &Value) -> Vec<&str> {
+        let mut ids: Vec<&str> = blocks
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .map(|block| block["block_id"].as_str().expect("block id"))
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    let store = open_embedded_store()
+        .await
+        .expect("isolated embedded store");
+    let account = AccountFixture::install(&store.storage).await;
+    let workspace_id = owned_workspace(&store, &account).await;
+    let (base, http, server) = doc_server(&store, &account).await;
+    let (loom_base, loom_http, loom_server) = loom_server(&store, &account).await;
+    let tags = format!("{loom_base}/workspaces/{workspace_id}/loom/tags");
+
+    let first = create_doc(&base, &http, &workspace_id, "First tagged note").await;
+    let second = create_doc(&base, &http, &workspace_id, "Second tagged note").await;
+    let first_id = first["document"]["block_id"].as_str().expect("first id");
+    let second_id = second["document"]["block_id"].as_str().expect("second id");
+    // The same new tag from two notes at the same moment, written in two ways; `C#` and `#1` are no tags.
+    tokio::join!(
+        save(&http, &base, &first, 1, "issue #1, written in C# at #Home, twice: #home"),
+        save(&http, &base, &second, 1, "also at #home"),
+    );
+
+    let hubs = get(&loom_http, tags.clone()).await;
+    let hub = match ids(&hubs).as_slice() {
+        [hub] => (*hub).to_owned(),
+        other => panic!("one hub for one tag: {other:?}"),
+    };
+    assert_eq!(hubs[0]["title"], "home");
+    let mut both = vec![first_id, second_id];
+    both.sort_unstable();
+    let members = get(&loom_http, format!("{tags}/{hub}/blocks")).await;
+    assert_eq!(ids(&members), both, "the hub lists each note once");
+    let resolved = get(
+        &loom_http,
+        format!("{tags}/resolve-name?canonical_name=home"),
+    )
+    .await;
+    assert_eq!(resolved, json!({"status": "resolved", "block_id": hub}));
+
+    save(&http, &base, &first, 2, "the tag is gone").await;
+    let members = get(&loom_http, format!("{tags}/{hub}/blocks")).await;
+    assert_eq!(
+        ids(&members),
+        [second_id],
+        "only the note that kept the tag"
+    );
+
+    save(&http, &base, &second, 2, "gone here too").await;
+    let graph = format!("{loom_base}/workspaces/{workspace_id}/loom/graph/global");
+    assert_eq!(get(&loom_http, tags.clone()).await, json!([]));
+    let shown = get(&loom_http, graph.clone()).await.to_string();
+    assert!(shown.contains(second_id) && !shown.contains(&hub));
+    save(&http, &base, &second, 3, "back at #home").await;
+    assert_eq!(ids(&get(&loom_http, tags.clone()).await), [hub.as_str()]);
+    let shown = get(&loom_http, graph).await.to_string();
+    assert!(shown.contains(&hub), "used again, shown again");
+
+    server.shutdown().await;
+    loom_server.shutdown().await;
+    store
+        .close_and_remove()
+        .await
+        .expect("remove embedded store");
 }

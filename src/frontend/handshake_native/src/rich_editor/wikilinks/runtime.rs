@@ -76,6 +76,13 @@ pub fn publish_backlinks_invalidation(
     })
 }
 
+/// Changes with every saved note of the workspace, so that a page made of links and tags knows when to load again.
+pub fn backlinks_revision(ctx: &egui::Context, workspace_id: &str) -> u64 {
+    ctx.data(|data| data.get_temp::<BacklinksInvalidationLog>(egui::Id::new(BACKLINKS_INVALIDATION_ID)))
+        .and_then(|log| log.latest_revision_by_workspace.get(workspace_id).copied())
+        .unwrap_or(0)
+}
+
 /// The resolution state of one transclusion target, cached per `ref_value`. A terminal state
 /// (Resolved/Failed) is never re-fetched.
 #[derive(Debug, Clone)]
@@ -1175,6 +1182,7 @@ mod tests {
             workspace_id: "ws".into(),
             relationship_id: "REL".into(),
             source_document_id: src.into(),
+            source_title: None,
             link_kind: "note".into(),
             target: "DOC-1".into(),
             block_id: "BLK".into(),

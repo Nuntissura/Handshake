@@ -18554,7 +18554,7 @@ fn parse_atelier_selected_character(
     requested_id: &str,
     value: &serde_json::Value,
 ) -> Result<AtelierCharacterRow, AppError> {
-    let invalid = || AppError::Parse("Invalid selected CKC character identity".to_owned());
+    let invalid = || AppError::Parse("Invalid selected CastKit character identity".to_owned());
     let requested = uuid::Uuid::parse_str(requested_id).map_err(|_| invalid())?;
     if requested.is_nil() { return Err(invalid()); }
     let character = parse_atelier_character_row(value).ok_or_else(invalid)?;
@@ -18572,7 +18572,7 @@ fn parse_atelier_selected_sheet_head(
     character: AtelierCharacterRow,
     value: &serde_json::Value,
 ) -> Result<AtelierCkcSelectedHeadRow, AppError> {
-    let invalid = || AppError::Parse("Invalid selected CKC sheet history".to_owned());
+    let invalid = || AppError::Parse("Invalid selected CastKit sheet history".to_owned());
     let rows = value.as_array().ok_or_else(invalid)?;
     let target = uuid::Uuid::parse_str(&character.internal_id).map_err(|_| invalid())?;
     let mut versions = std::collections::HashSet::new();
@@ -18699,14 +18699,14 @@ fn parse_atelier_sheet_artifact_link_rows(
     value: &serde_json::Value,
 ) -> Result<Vec<AtelierCkcSheetArtifactLinkRow>, AppError> {
     let arr = value.as_array().ok_or_else(|| {
-        AppError::Parse("CKC sheet artifact links response was not an array".to_owned())
+        AppError::Parse("CastKit sheet artifact links response was not an array".to_owned())
     })?;
     arr.iter()
         .enumerate()
         .map(|(idx, row)| {
             parse_atelier_sheet_artifact_link_row(row).ok_or_else(|| {
                 AppError::Parse(format!(
-                    "malformed CKC sheet artifact link row at index {idx}"
+                    "malformed CastKit sheet artifact link row at index {idx}"
                 ))
             })
         })
@@ -18721,14 +18721,14 @@ async fn fetch_atelier_character_documents(
 ) -> Result<Vec<AtelierCkcCharacterDocumentRow>, AppError> {
     let value = get_json(client, account.clone(), url, query).await?;
     let arr = value.as_array().ok_or_else(|| {
-        AppError::Parse("CKC character documents response was not an array".to_owned())
+        AppError::Parse("CastKit character documents response was not an array".to_owned())
     })?;
     arr.iter()
         .enumerate()
         .map(|(idx, row)| {
             parse_atelier_ckc_document_row(row).ok_or_else(|| {
                 AppError::Parse(format!(
-                    "malformed CKC character document row at index {idx}"
+                    "malformed CastKit character document row at index {idx}"
                 ))
             })
         })
@@ -18741,14 +18741,14 @@ async fn fetch_atelier_story_cards(
     url: &str,
 ) -> Result<Vec<AtelierCkcStoryCardRow>, AppError> {
     let value = get_json(client, account.clone(), url, &[]).await?;
-    let arr = value
-        .as_array()
-        .ok_or_else(|| AppError::Parse("CKC story cards response was not an array".to_owned()))?;
+    let arr = value.as_array().ok_or_else(|| {
+        AppError::Parse("CastKit story cards response was not an array".to_owned())
+    })?;
     arr.iter()
         .enumerate()
         .map(|(idx, row)| {
             parse_atelier_ckc_story_card_row(row).ok_or_else(|| {
-                AppError::Parse(format!("malformed CKC story-card row at index {idx}"))
+                AppError::Parse(format!("malformed CastKit story-card row at index {idx}"))
             })
         })
         .collect()
@@ -18760,14 +18760,14 @@ async fn fetch_atelier_story_beats(
     url: &str,
 ) -> Result<Vec<AtelierCkcStoryBeatRow>, AppError> {
     let value = get_json(client, account.clone(), url, &[]).await?;
-    let arr = value
-        .as_array()
-        .ok_or_else(|| AppError::Parse("CKC story beats response was not an array".to_owned()))?;
+    let arr = value.as_array().ok_or_else(|| {
+        AppError::Parse("CastKit story beats response was not an array".to_owned())
+    })?;
     arr.iter()
         .enumerate()
         .map(|(idx, row)| {
             parse_atelier_ckc_story_beat_row(row).ok_or_else(|| {
-                AppError::Parse(format!("malformed CKC story-beat row at index {idx}"))
+                AppError::Parse(format!("malformed CastKit story-beat row at index {idx}"))
             })
         })
         .collect()
@@ -18800,12 +18800,12 @@ async fn fetch_atelier_moodboard_snapshot(
             return Ok(None);
         }
         return Err(AppError::Http(format!(
-            "GET latest CKC moodboard snapshot unexpected 404 body: {text}"
+            "GET latest CastKit moodboard snapshot unexpected 404 body: {text}"
         )));
     }
     if !status.is_success() {
         return Err(AppError::Http(format!(
-            "GET latest CKC moodboard snapshot non-success status {status}: {text}"
+            "GET latest CastKit moodboard snapshot non-success status {status}: {text}"
         )));
     }
     let value = serde_json::from_str::<serde_json::Value>(&text)
@@ -18813,7 +18813,9 @@ async fn fetch_atelier_moodboard_snapshot(
     parse_atelier_ckc_moodboard_snapshot_row(&value)
         .map(Some)
         .ok_or_else(|| {
-            AppError::Parse("malformed CKC moodboard snapshot row in latest response".to_owned())
+            AppError::Parse(
+                "malformed CastKit moodboard snapshot row in latest response".to_owned(),
+            )
         })
 }
 
@@ -19254,7 +19256,7 @@ fn parse_atelier_ckc_search_result(row: &serde_json::Value) -> Option<AtelierCkc
     Some(AtelierCkcSearchResultRow {
         target_kind: json_string(row, "target_kind").unwrap_or_else(|| "unknown".to_owned()),
         target_ref,
-        title: json_string(row, "title").unwrap_or_else(|| "(untitled CKC result)".to_owned()),
+        title: json_string(row, "title").unwrap_or_else(|| "(untitled CastKit result)".to_owned()),
         snippet: json_string(row, "snippet").unwrap_or_default(),
         character_ref: json_string(row, "character_ref"),
         sheet_version_ref: json_string(row, "sheet_version_ref"),
@@ -21400,7 +21402,9 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC document row in create response".to_owned())
+                        AppError::Parse(
+                            "missing CastKit document row in create response".to_owned(),
+                        )
                     })
                 })
                 .map_err(|e| e.to_string());
@@ -21444,7 +21448,7 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_ckc_document_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC moodboard document row in create response".to_owned(),
+                            "missing CastKit moodboard document row in create response".to_owned(),
                         )
                     })
                 });
@@ -21473,7 +21477,7 @@ impl AtelierClient {
                         .and_then(|value| {
                             parse_atelier_ckc_moodboard_snapshot_row(&value).ok_or_else(|| {
                                 AppError::Parse(
-                                    "missing CKC moodboard snapshot row in create response"
+                                    "missing CastKit moodboard snapshot row in create response"
                                         .to_owned(),
                                 )
                             })
@@ -21490,7 +21494,7 @@ impl AtelierClient {
                     }
                     if let Ok(mut slot) = snapshot_cell.lock() {
                         *slot = Some(Err(format!(
-                            "CKC moodboard snapshot create skipped because document create failed: {message}"
+                            "CastKit moodboard snapshot create skipped because document create failed: {message}"
                         )));
                     }
                 }
@@ -21527,7 +21531,9 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC document row in append response".to_owned())
+                        AppError::Parse(
+                            "missing CastKit document row in append response".to_owned(),
+                        )
                     })
                 })
                 .map_err(|e| e.to_string());
@@ -21558,7 +21564,7 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_story_card_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC story-card row in add response".to_owned())
+                        AppError::Parse("missing CastKit story-card row in add response".to_owned())
                     })
                 })
                 .map_err(|e| e.to_string());
@@ -21588,7 +21594,7 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_story_beat_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC story-beat row in add response".to_owned())
+                        AppError::Parse("missing CastKit story-beat row in add response".to_owned())
                     })
                 })
                 .map_err(|e| e.to_string());
@@ -21612,7 +21618,8 @@ impl AtelierClient {
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|snapshot| {
-                    snapshot.ok_or_else(|| "CKC moodboard has no native snapshot yet".to_owned())
+                    snapshot
+                        .ok_or_else(|| "CastKit moodboard has no native snapshot yet".to_owned())
                 });
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some(result);
@@ -21656,7 +21663,7 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC moodboard document row in save response".to_owned())
+                        AppError::Parse("missing CastKit moodboard document row in save response".to_owned())
                     })
                 });
 
@@ -21683,7 +21690,7 @@ impl AtelierClient {
                         .and_then(|value| {
                             parse_atelier_ckc_moodboard_snapshot_row(&value).ok_or_else(|| {
                                 AppError::Parse(
-                                    "missing CKC moodboard snapshot row in save response"
+                                    "missing CastKit moodboard snapshot row in save response"
                                         .to_owned(),
                                 )
                             })
@@ -21700,7 +21707,7 @@ impl AtelierClient {
                     }
                     if let Ok(mut slot) = snapshot_cell.lock() {
                         *slot = Some(Err(format!(
-                            "CKC moodboard snapshot save skipped because document append failed: {message}"
+                            "CastKit moodboard snapshot save skipped because document append failed: {message}"
                         )));
                     }
                 }
@@ -22020,7 +22027,9 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_media_album_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC media album row in create response".to_owned())
+                        AppError::Parse(
+                            "missing CastKit media album row in create response".to_owned(),
+                        )
                     })
                 })
                 .map_err(|e| e.to_string());
@@ -22047,7 +22056,7 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_media_album_items_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC media album items row in page response".to_owned(),
+                            "missing CastKit media album items row in page response".to_owned(),
                         )
                     })
                 })
@@ -22086,7 +22095,8 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_media_album_items_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC media album items row in add-items response".to_owned(),
+                            "missing CastKit media album items row in add-items response"
+                                .to_owned(),
                         )
                     })
                 })
@@ -22117,7 +22127,7 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_media_album_items_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC media album items row in unlink response".to_owned(),
+                            "missing CastKit media album items row in unlink response".to_owned(),
                         )
                     })
                 })
@@ -22160,7 +22170,8 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_media_album_items_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC media album items row in link-edit response".to_owned(),
+                            "missing CastKit media album items row in link-edit response"
+                                .to_owned(),
                         )
                     })
                 })
@@ -22191,7 +22202,7 @@ impl AtelierClient {
                 .and_then(|value| {
                     parse_atelier_media_album_items_row(&value).ok_or_else(|| {
                         AppError::Parse(
-                            "missing CKC media album items row in reorder response".to_owned(),
+                            "missing CastKit media album items row in reorder response".to_owned(),
                         )
                     })
                 })
@@ -22458,10 +22469,13 @@ impl AtelierClient {
         let account = self.authenticated_context.clone();
         self.runtime.spawn(async move {
             let result = async {
-                let requested = uuid::Uuid::parse_str(&target).map_err(|_|
-                    AppError::Parse("Invalid selected CKC character identity".to_owned()))?;
+                let requested = uuid::Uuid::parse_str(&target).map_err(|_| {
+                    AppError::Parse("Invalid selected CastKit character identity".to_owned())
+                })?;
                 if requested.is_nil() {
-                    return Err(AppError::Parse("Invalid selected CKC character identity".to_owned()));
+                    return Err(AppError::Parse(
+                        "Invalid selected CastKit character identity".to_owned(),
+                    ));
                 }
                 let identity = get_json(&client, account.clone(), &character_spec.url, &character_spec.query).await?;
                 let character = parse_atelier_selected_character(&target, &identity)?;
@@ -22733,8 +22747,9 @@ impl AtelierClient {
             let result = get_json(&client, account.clone(), &spec.url, &[])
                 .await
                 .and_then(|value| {
-                    parse_atelier_sheet_template_row(&value)
-                        .ok_or_else(|| AppError::Parse("missing CKC sheet template row".to_owned()))
+                    parse_atelier_sheet_template_row(&value).ok_or_else(|| {
+                        AppError::Parse("missing CastKit sheet template row".to_owned())
+                    })
                 })
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
@@ -22752,8 +22767,9 @@ impl AtelierClient {
             let result = get_json(&client, account.clone(), &spec.url, &[])
                 .await
                 .and_then(|value| {
-                    parse_atelier_safe_subset_row(&value)
-                        .ok_or_else(|| AppError::Parse("missing CKC safe subset row".to_owned()))
+                    parse_atelier_safe_subset_row(&value).ok_or_else(|| {
+                        AppError::Parse("missing CastKit safe subset row".to_owned())
+                    })
                 })
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
@@ -22850,8 +22866,9 @@ impl AtelierClient {
             let result = get_json(&client, account.clone(), &spec.url, &[])
                 .await
                 .and_then(|value| {
-                    parse_atelier_sheet_export_row(&value)
-                        .ok_or_else(|| AppError::Parse("missing CKC sheet export row".to_owned()))
+                    parse_atelier_sheet_export_row(&value).ok_or_else(|| {
+                        AppError::Parse("missing CastKit sheet export row".to_owned())
+                    })
                 })
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
@@ -23431,12 +23448,15 @@ impl AtelierClient {
         let account = self.authenticated_context.clone();
         self.runtime.spawn(async move {
             let result = match spec.body.as_ref() {
-                Some(body) => post_json(&client, account.clone(), &spec.url, body).await.and_then(|value| {
-                    parse_atelier_ckc_search_response(&value)
-                        .ok_or_else(|| AppError::Parse("missing CKC search response".to_owned()))
-                }),
+                Some(body) => post_json(&client, account.clone(), &spec.url, body)
+                    .await
+                    .and_then(|value| {
+                        parse_atelier_ckc_search_response(&value).ok_or_else(|| {
+                            AppError::Parse("missing CastKit search response".to_owned())
+                        })
+                    }),
                 None => Err(AppError::Parse(
-                    "CKC search request missing JSON body".to_owned(),
+                    "CastKit search request missing JSON body".to_owned(),
                 )),
             }
             .map_err(|e| e.to_string());
@@ -23466,7 +23486,7 @@ impl AtelierClient {
                 .await
                 .and_then(|value| {
                     parse_atelier_ckc_tag_note_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CKC tag note row in save response".to_owned())
+                        AppError::Parse("missing CastKit tag note row in save response".to_owned())
                     })
                 })
                 .map_err(|e| e.to_string());

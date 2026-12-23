@@ -766,6 +766,38 @@ impl SurrealDatabase {
         .await
     }
 
+    /// The tag hubs of the workspace with this name, in the order of their ids. Two titles are the same name when
+    /// [`normalize_tag_name`](crate::knowledge_document::backlink::normalize_tag_name) writes them alike. An unused hub
+    /// that was made for a tag in a note counts only when there is no other hub with the name.
+    pub(crate) async fn loom_tag_hubs_named(
+        &self,
+        workspace_id: &str,
+        name: &str,
+    ) -> StorageResult<Vec<String>> {
+        let workspace_id = workspace_id.to_owned();
+        let hubs = self
+            .storage
+            .with_storage_operation(move |database| {
+                Box::pin(async move {
+                    super::loom_store::tag_hub_titles(&database, &workspace_id).await
+                })
+            })
+            .await
+            .map_err(StorageError::from)??;
+        let (unused, used): (Vec<_>, Vec<_>) = hubs
+            .into_iter()
+            .filter(|(_, title, _)| {
+                crate::knowledge_document::backlink::normalize_tag_name(title) == name
+            })
+            .partition(|(block_id, _, incoming)| {
+                *incoming == 0 && block_id.starts_with(super::loom_store::CONTENT_TAG_HUB_PREFIX)
+            });
+        let named = if used.is_empty() { unused } else { used };
+        let mut named: Vec<String> = named.into_iter().map(|(block_id, ..)| block_id).collect();
+        named.sort();
+        Ok(named)
+    }
+
     /// Those of `session_ids` that the login in effect may read and that belong to `workspace_id`: by their job, or,
     /// for a session with an engine profile, which has no job, by the scope that it was started in. An unknown
     /// session is left out like any other.
@@ -3133,6 +3165,55 @@ impl Database for SurrealDatabase {
         .await
     }
 
+    async fn head_kernel_crdt_update(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>> {
+        super::kernel_crdt_store::head_update(
+            &self.storage,
+            workspace_id,
+            document_id,
+            crdt_document_id,
+        )
+        .await
+    }
+
+    async fn find_kernel_crdt_update(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        update_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>> {
+        super::kernel_crdt_store::find_update(
+            &self.storage,
+            workspace_id,
+            document_id,
+            crdt_document_id,
+            update_id,
+        )
+        .await
+    }
+
+    async fn list_kernel_crdt_updates_after(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        since_update_seq: u64,
+    ) -> StorageResult<Vec<(CrdtUpdateRecordV1, Vec<u8>)>> {
+        super::kernel_crdt_store::list_updates_after(
+            &self.storage,
+            workspace_id,
+            document_id,
+            crdt_document_id,
+            since_update_seq,
+        )
+        .await
+    }
+
     async fn read_kernel_crdt_update_bytes(
         &self,
         update_bytes_ref: &str,
@@ -3569,7 +3650,9 @@ mod not_implemented_surface {
             // Re-audited (MT-172 batch-02): +3 trait methods (local_execution_authority_snapshot,
             // preference_set_expected, preference_reset_expected), and +1
             // (append_kernel_crdt_update_with_event), all overridden below.
-            208,
+            // MT-172 speed-1: +3 (head_kernel_crdt_update, find_kernel_crdt_update,
+            // list_kernel_crdt_updates_after), all overridden below.
+            211,
             "Database method count changed; re-audit the exact Surreal override surface"
         );
 
@@ -3584,7 +3667,7 @@ mod not_implemented_surface {
         let implemented = method_names(&module_impl_source[impl_start..impl_end]);
         assert_eq!(
             implemented.len(),
-            206,
+            209,
             "the exact `impl Database for SurrealDatabase` override count changed"
         );
 

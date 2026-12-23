@@ -99,10 +99,13 @@ async fn setup_api_state(
 
 async fn start_role_mailbox_api_server(
     state: AppState,
+    account: &AccountFixture,
 ) -> Result<(String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let workspace = account.create_workspace(&state).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let app = role_mailbox_api::routes(state);
+    let app = role_mailbox_api::routes(state)
+        .layer(axum::Extension(account.mounted_scope(&workspace)));
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
             .await
@@ -811,7 +814,7 @@ async fn role_mailbox_index_api_returns_valid_structured_export(
 
     let (state, harness) = setup_api_state(recorder.clone()).await?;
     let account = AccountFixture::install(&harness.storage).await;
-    let (base_url, server) = start_role_mailbox_api_server(state).await?;
+    let (base_url, server) = start_role_mailbox_api_server(state, &account).await?;
     let response = account
         .client()
         .get(format!("{base_url}/role_mailbox/index"))
@@ -861,7 +864,7 @@ async fn role_mailbox_index_api_rejects_invalid_structured_export(
 
     let (state, harness) = setup_api_state(recorder.clone()).await?;
     let account = AccountFixture::install(&harness.storage).await;
-    let (base_url, server) = start_role_mailbox_api_server(state).await?;
+    let (base_url, server) = start_role_mailbox_api_server(state, &account).await?;
     let response = account
         .client()
         .get(format!("{base_url}/role_mailbox/index"))

@@ -131,6 +131,19 @@ pub fn all_commands() -> &'static [AppCommand] {
         .get_or_init(|| {
             let mut v = Vec::new();
             v.extend_from_slice(APP_COMMANDS);
+            v.extend(
+                crate::module_switcher::MODULE_DEFINITIONS
+                    .iter()
+                    .map(|def| AppCommand {
+                        id: def.data_id,
+                        kind: CommandKind::App,
+                        label: def.id.menu_label(),
+                        description: "Switch the active pane to this module.",
+                        keywords: &["window", "module", "switch", "atelier", "ckc"],
+                        stable_id: def.data_id,
+                        disabled: false,
+                    }),
+            );
             v.extend_from_slice(EDITOR_MENU_COMMANDS);
             v.extend_from_slice(EDITOR_COMMANDS);
             v
@@ -307,7 +320,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         id: "interop.route-to-stage",
         kind: CommandKind::App,
         label: "Route to Stage",
-        description: "Send the current selection, document, or CKC item to the Stage pane.",
+        description: "Send the current selection, document, or CastKit item to the Stage pane.",
         keywords: &["route", "stage", "send", "ckc", "selection", "interop"],
         stable_id: "hs-stage-palette-route",
         disabled: false,
@@ -407,8 +420,8 @@ const APP_COMMANDS: &[AppCommand] = &[
     AppCommand {
         id: CMD_VIEW_ATELIER,
         kind: CommandKind::App,
-        label: "View: Toggle Atelier / CKC Panel",
-        description: "Show or hide the mounted Atelier / CKC drag-source side panel.",
+        label: "View: Toggle Atelier / CastKit Panel",
+        description: "Show or hide the mounted Atelier / CastKit drag-source side panel.",
         keywords: &["view", "atelier", "ckc", "panel", "drag", "media", "toggle"],
         stable_id: "hs-view-palette-atelier",
         disabled: false,
@@ -483,6 +496,15 @@ const APP_COMMANDS: &[AppCommand] = &[
         description: "Open the daily journal pane (calendar chip + today's note editor with auto-save).",
         keywords: &["view", "journal", "daily", "note", "today", "pane"],
         stable_id: "hs-view-palette-journal",
+        disabled: false,
+    },
+    AppCommand {
+        id: CMD_AGENDA_TODAY,
+        kind: CommandKind::App,
+        label: "Agenda: Today's Journal Note",
+        description: "Open the journal on today's date.",
+        keywords: &["agenda", "today", "journal", "daily", "note", "date"],
+        stable_id: "hs-agenda-palette-today",
         disabled: false,
     },
     AppCommand {
@@ -581,6 +603,7 @@ pub const CMD_VIEW_GRAPH: &str = "view.graph";
 pub const CMD_VIEW_FOLDERS: &str = "view.folders";
 pub const CMD_VIEW_OUTGOING_LINKS: &str = "view.outgoing-links";
 pub const CMD_VIEW_JOURNAL: &str = "view.journal";
+pub const CMD_AGENDA_TODAY: &str = "agenda.today";
 pub const CMD_VIEW_DIFF_MERGE: &str = "view.diff-merge";
 // ── WP-KERNEL-012 wave-6 (S6 item 1): CORE native-editor surface open-command ids ────────────────────
 pub const CMD_VIEW_CODE_EDITOR: &str = "view.code-editor";

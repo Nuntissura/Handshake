@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use handshake_rich_document_model::edit_state::{DocumentEditState, EditCommit, EditError};
 use handshake_rich_document_model::history::UndoManager;
-use handshake_rich_document_model::node::BlockNode;
+use handshake_rich_document_model::node::{BlockNode, Child};
 use handshake_rich_editor_document_state::{DocumentSaveVersions, LoadEligibility, LoadRefusal};
 pub use handshake_rich_editor_document_state::{DocumentIdentity, EditorSaveContext};
 use serde_json::Value;
@@ -11,6 +11,15 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::local_account::AuthenticatedContext;
+
+/// A stored document may hold no block at all, and then the caret has no place and typed text is lost.
+/// Every document that is installed for editing goes through here and gets one empty paragraph.
+pub fn editable_document(mut document: BlockNode) -> BlockNode {
+    if document.children.is_empty() {
+        document.children.push(Child::Block(BlockNode::paragraph("")));
+    }
+    document
+}
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum DocumentOwnerError {

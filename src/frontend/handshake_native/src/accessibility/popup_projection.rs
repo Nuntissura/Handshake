@@ -145,7 +145,18 @@ pub fn project_open_popup(
 ) -> Option<OpenPopupProjection> {
     let projection = open_popup_projection(live_ctx)?;
     apply_open_popup_projection(capture_ctx, projection);
+    project_open_sub_menu(live_ctx, capture_ctx, projection.id);
     Some(projection)
+}
+
+/// egui keeps the open submenu of a menu in temporary data under the id of the menu's popup.
+fn project_open_sub_menu(live_ctx: &egui::Context, capture_ctx: &egui::Context, menu: egui::Id) {
+    use egui::containers::menu::MenuState;
+    if let Some(sub_menu) = MenuState::from_id(live_ctx, menu, |state| state.open_item) {
+        MenuState::mark_shown(capture_ctx, sub_menu);
+        MenuState::from_id(capture_ctx, menu, |state| state.open_item = Some(sub_menu));
+        project_open_sub_menu(live_ctx, capture_ctx, sub_menu);
+    }
 }
 
 #[cfg(test)]

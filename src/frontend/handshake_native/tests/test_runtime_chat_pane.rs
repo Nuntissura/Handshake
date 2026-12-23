@@ -1003,6 +1003,24 @@ fn live_default_tree_contains_runtime_chat_beside_editors_and_screenshot() {
         png_path.display(),
         provenance_path.display()
     );
+
+    // The start widths leave the input and Send whole at the default window width and in a narrow window.
+    for width in [1280.0, 800.0] {
+        harness.set_size(egui::vec2(width, 900.0));
+        harness.run_steps(4);
+        for id in ["pane-a", "pane-b", "pane-c"] {
+            let rect = rect_for(&harness, id);
+            assert!(rect.width() >= 80.0, "{id} keeps its minimum at {width}: {rect:?}");
+        }
+        let chat = rect_for(&harness, "pane-c");
+        for id in [RUNTIME_CHAT_INPUT_AUTHOR_ID, RUNTIME_CHAT_SEND_AUTHOR_ID] {
+            let control = rect_for(&harness, id);
+            assert!(
+                chat.contains_rect(control),
+                "{id} is cut off at {width}: {control:?} in {chat:?}"
+            );
+        }
+    }
 }
 
 // ── WP-KERNEL-012 MT-098 remediation (FAIL_V2): CANONICAL Argus inspect / safe-steer / re-observe over ──

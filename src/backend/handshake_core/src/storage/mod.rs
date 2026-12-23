@@ -2917,6 +2917,30 @@ pub trait Database: Send + Sync {
         document_id: &str,
         crdt_document_id: &str,
     ) -> StorageResult<Vec<CrdtUpdateRecordV1>>;
+    /// The newest update of a draft, without its bytes. Reads a few updates, however many the
+    /// draft has.
+    async fn head_kernel_crdt_update(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>>;
+    /// One update of a draft by its id, without its bytes.
+    async fn find_kernel_crdt_update(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        update_id: &str,
+    ) -> StorageResult<Option<CrdtUpdateRecordV1>>;
+    /// The updates of a draft after `since_update_seq` with their bytes, in order.
+    async fn list_kernel_crdt_updates_after(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+        crdt_document_id: &str,
+        since_update_seq: u64,
+    ) -> StorageResult<Vec<(CrdtUpdateRecordV1, Vec<u8>)>>;
     async fn read_kernel_crdt_update_bytes(&self, update_bytes_ref: &str)
         -> StorageResult<Vec<u8>>;
     async fn append_kernel_crdt_snapshot(

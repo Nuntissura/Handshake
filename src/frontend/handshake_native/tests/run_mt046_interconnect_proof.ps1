@@ -879,8 +879,8 @@ try {
             scenario_id = 'IC-04'; surface = 'CKC Module'; edge_state = 'initial-module-selected-terminal';
             test_binary = 'test_interconnect_ckc_to_note';
             test_name = 'supplemental_mt046_argus_ic04_ckc_module'; invocation = 'ignored-exact';
-            targets = @('module-ckc'); target_patterns = @(); statuses = @('applied');
-            target_count = 1; frame_count = 2
+            targets = @('menu-window', 'module-atelier', 'module-ckc', 'menu-window', 'module-atelier'); target_patterns = @();
+            statuses = @('applied', 'applied', 'applied', 'applied', 'applied'); target_count = 5; frame_count = 2
         },
         [ordered]@{
             scenario_id = 'IC-06'; surface = 'Note to Code'; edge_state = 'chip-open-terminal';

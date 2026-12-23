@@ -30,8 +30,10 @@ use handshake_native::backend_client::HealthInfo;
 use handshake_native::command_registry::{
     CMD_EDITOR_FILE_NEW, CMD_EDITOR_FILE_SAVE, CMD_VIEW_OUTLINE,
 };
+use handshake_native::editor_pane_factories::GRAPH_VIEW_PANE_LABEL;
 use handshake_native::pane_registry::{PaneId, PaneType};
 use handshake_native::quick_switcher::{NavDispatchOutcome, ShellNavigator};
+use handshake_native::tab_bar::TabState;
 
 const DOC_ID: &str = "KRD-mt099-note";
 const SECOND_DOC_ID: &str = "KRD-mt099-note-b";
@@ -712,6 +714,11 @@ fn open_edit_save_reopen_round_trips_through_knowledge_documents() {
         Some(SAVED_TEXT),
         "typing edits the mounted live Notes editor state"
     );
+    let save_state = |harness: &Harness<'_, HandshakeApp>| {
+        let author_id = format!("pane-{}-save-state", harness.state().active_pane().expect("active Notes pane"));
+        harness.get_by(|node| node.author_id() == Some(author_id.as_str())).accesskit_node().label()
+    };
+    assert_eq!(save_state(&harness).as_deref(), Some("Not saved"));
 
     assert!(
         harness
@@ -728,8 +735,12 @@ fn open_edit_save_reopen_round_trips_through_knowledge_documents() {
         },
         Duration::from_secs(5),
     );
-    harness.step();
-    harness.step();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while save_state(&harness).as_deref() != Some("Saved") {
+        assert!(Instant::now() < deadline, "the header shows {:?} after the save", save_state(&harness));
+        std::thread::sleep(Duration::from_millis(10));
+        harness.step();
+    }
 
     assert!(
         matches!(
@@ -809,6 +820,57 @@ fn open_edit_save_reopen_round_trips_through_knowledge_documents() {
         SAVED_TEXT,
         "save body carries the live edited document content"
     );
+}
+
+/// The Graph page beside a note asks for the graph again once the note is saved, so that a new link appears.
+#[test]
+fn a_saved_note_reloads_the_visible_graph() {
+    let server = NotesMockServer::spawn();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let mut app = ok_app();
+    app.bind_initial_account(mock_account_context(&server.base_url))
+        .expect("bind the isolated origin's mock account");
+    app.set_backend_base_url_for_test(&server.base_url, runtime.handle().clone());
+    app.set_active_project_id_for_test("WS-mt099");
+    assert!(matches!(app.open_document(DOC_ID), NavDispatchOutcome::Opened { .. }));
+    let bar = app.tab_bar_states_mut().get_mut(&PaneId::from("pane-a")).expect("seeded pane-a");
+    bar.tabs.push(TabState::new(PaneType::Placeholder(GRAPH_VIEW_PANE_LABEL.to_owned())));
+    bar.activate(bar.tabs.len() - 1);
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1180.0, 760.0))
+        .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
+    let wait_for_graph_requests = |harness: &mut Harness<'_, HandshakeApp>, expected: usize| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            harness.step();
+            let seen = server
+                .requests()
+                .iter()
+                .filter(|request| request.path.starts_with("/workspaces/WS-mt099/loom/graph/global"))
+                .count();
+            if seen == expected {
+                return;
+            }
+            assert!(seen < expected && Instant::now() < deadline, "{seen} graph requests, expected {expected}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_for_text(&mut harness, INITIAL_TEXT, Duration::from_secs(5));
+    wait_for_graph_requests(&mut harness, 1);
+
+    focus_rich_editor_surface(&mut harness);
+    harness.event(egui::Event::Text(EDIT_PREFIX.to_owned()));
+    harness.step();
+    harness.step();
+    wait_for_graph_requests(&mut harness, 1);
+    assert!(harness.state_mut().dispatch_palette_action_for_test(CMD_EDITOR_FILE_SAVE));
+    wait_for_graph_requests(&mut harness, 2);
+    let _ = server.shutdown();
 }
 
 #[cfg(feature = "integration")]

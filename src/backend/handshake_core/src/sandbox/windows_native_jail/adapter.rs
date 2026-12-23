@@ -2955,7 +2955,7 @@ mod tests {
         .map_err(spawn_failed)?;
         ownership.internal_id = Some(id);
         let transaction = ownership.acl_transaction.insert(transaction);
-        transaction.create_profile("Handshake attached start test", None).map_err(spawn_failed)?;
+        transaction.create_profile("Handshake attached start test", Some("Handshake attached start test")).map_err(spawn_failed)?;
         let mut builder = rappct::SecurityCapabilitiesBuilder::new(
             &transaction.profile().map_err(spawn_failed)?.sid,
         );
@@ -3207,7 +3207,10 @@ mod tests {
             let handle = fixture.spawn(&[&system_cmd(), "/D", "/C", &nested]).expect("start");
             tokio::time::sleep(Duration::from_millis(200)).await;
             let process = fixture.adapter.process_for_handle(&handle).expect("known process");
-            assert!(!process.tree_ended().expect("observe the running tree"));
+            if process.tree_ended().expect("observe the running tree") {
+                let code = fixture.wait_for_end(&handle).await;
+                panic!("the tree ended before the stop, exit code {code}");
+            }
             fixture.adapter.kill(&handle, Signal::Kill).await.expect("stop the tree");
             assert!(process.tree_ended().expect("observe the stopped tree"));
             fixture.wait_for_end(&handle).await;

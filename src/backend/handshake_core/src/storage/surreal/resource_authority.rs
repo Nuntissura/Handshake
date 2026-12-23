@@ -7530,17 +7530,16 @@ impl SurrealStorage {
                     }
                 };
                 super::authority_mutation_submitted();
-                authority
+                let response = authority
                     .query(
-                        "UPDATE $session_record SET access_space_id = $space, space_revocation_epoch = $space_epoch, policy_version = math::max([policy_version + 1, $space_policy_version]);",
+                        "BEGIN TRANSACTION; UPDATE $session_record SET access_space_id = $space, space_revocation_epoch = $space_epoch, policy_version = math::max([policy_version + 1, $space_policy_version]); COMMIT TRANSACTION;",
                     )
                     .bind(("session_record", session))
                     .bind(("space", space))
                     .bind(("space_epoch", space_row.revocation_epoch))
                     .bind(("space_policy_version", space_row.policy_version))
-                    .await?
-                    .check().map_err(super::authority_mutation_error)?;
-                Ok(())
+                    .await?;
+                super::check_authority_mutation(response)
             })
         })
         .await?;
@@ -7864,6 +7863,8 @@ impl SurrealStorage {
         }))
     }
 
+    /// `statement` runs in an explicit transaction, because only its COMMIT row says for certain that a
+    /// write conflict was lost and nothing was written.
     async fn update_authority_record(
         &self,
         table: &'static str,
@@ -7879,12 +7880,11 @@ impl SurrealStorage {
                 let authority = client.clone();
                 authority.use_ns(namespace).use_db(database.clone()).await?;
                 super::authority_mutation_submitted();
-                authority
-                    .query(statement)
+                let response = authority
+                    .query(format!("BEGIN TRANSACTION; {statement} COMMIT TRANSACTION;"))
                     .bind(("record", record))
-                    .await?
-                    .check().map_err(super::authority_mutation_error)?;
-                Ok(())
+                    .await?;
+                super::check_authority_mutation(response)
             })
         })
         .await?;

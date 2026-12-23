@@ -128,7 +128,7 @@ handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "
 handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
 handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
 handshake_wikilink_semantics = { git = "https://github.com/Nuntissura/assets.git", rev = "21279c68ba618fa4c387bf30344f96b6cefc96c7" }
-handshake_rich_formatting = { git = "https://github.com/Nuntissura/assets.git", rev = "a4e8825d91eb07fab1db73adbf4bc36cd6adf934" }
+handshake_rich_formatting = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "7d7822096463297fded3f51c44adebdcddb6bbcf" }
 handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28" }
 handshake_asset_resolver = { path = "../handshake_asset_resolver" }
 handshake_embed_views = { path = "../handshake_embed_views" }

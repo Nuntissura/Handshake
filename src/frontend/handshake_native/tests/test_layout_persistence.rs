@@ -322,7 +322,7 @@ fn first_run_keeps_default_layout() {
         .state_mut()
         .load_layout("brand-new-project", big_desktop());
     assert!(!applied, "no stored snapshot -> default layout used");
-    assert_eq!(h.state().split_weights(), SplitWeights::default());
+    assert_eq!(h.state().split_weights(), SplitWeights::WORK_SURFACE_START);
 }
 
 /// Structurally-corrupt-but-schema-valid blob through the app (MT-009 AC#3): a blob that passes the
@@ -370,7 +370,7 @@ fn load_blob_missing_pane_falls_back_to_default() {
     }
     assert_eq!(
         app2.split_weights(),
-        SplitWeights::default(),
+        SplitWeights::WORK_SURFACE_START,
         "fallback keeps the seeded default split weights"
     );
 }

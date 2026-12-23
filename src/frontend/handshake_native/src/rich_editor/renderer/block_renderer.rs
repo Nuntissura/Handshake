@@ -23,10 +23,12 @@ use std::sync::Arc;
 use egui::{Color32, FontId, Rect, Stroke, Vec2};
 
 use crate::rich_editor::document_model::node::{BlockNode, Child, HsLinkNode, NodeKind};
+use crate::rich_editor::layout_requests::Area;
 use handshake_asset_resolver::MediaEmbedKind;
 use crate::theme::HsPalette;
 
 use super::caret::{DocCaret, CARET_WIDTH_PTS};
+use super::painted_text::{fill_cell, nest, PaintedText};
 use super::line_layout::{
     self, BLOCKQUOTE_BAR_WIDTH_PTS, BLOCKQUOTE_INDENT_PTS, BLOCK_GAP_PTS, CODE_PADDING_PTS,
     LIST_INDENT_PTS,
@@ -89,6 +91,8 @@ pub fn paint_block_with_base(
 pub(super) struct TargetedBlockPaint {
     pub paint: BlockPaint,
     pub target_rect: Option<Rect>,
+    /// Every text block painted, with its path relative to this block.
+    pub texts: Vec<PaintedText>,
 }
 
 /// Paths are model child indices relative to this block, never flattened display indices.
@@ -143,10 +147,13 @@ pub(super) fn paint_block_with_embeds(
             let height=embeds.paint(painter,block,top_left,content_width,palette,base_font_size);
             let target_rect=(target_path==Some(&[][..])).then(||Rect::from_min_size(top_left,
                 Vec2::new(content_width,(height-BLOCK_GAP_PTS).max(1.0))));
-            return TargetedBlockPaint { paint:BlockPaint { height,caret_galley:None },target_rect };
+            return TargetedBlockPaint { paint:BlockPaint { height,caret_galley:None },target_rect,texts:Vec::new() };
         }
     }
-    let paint = match block.kind {
+    // The layout of every text is kept for the caret and the pointer, not only that of the caret's block.
+    let caret_asked = caret_offset.is_some();
+    let caret_offset = caret_offset.or(Some(0));
+    let mut paint = match block.kind {
         NodeKind::Paragraph | NodeKind::Heading(_) => paint_inline_block(
             painter,
             block,
@@ -187,7 +194,13 @@ pub(super) fn paint_block_with_embeds(
         | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::Table | NodeKind::HorizontalRule | NodeKind::HardBreak);
     let target_rect = (target_path == Some(&[][..]) && visible && paint.height > BLOCK_GAP_PTS).then(||
         Rect::from_min_size(top_left, Vec2::new(content_width, (paint.height - BLOCK_GAP_PTS).max(1.0))));
-    TargetedBlockPaint { paint, target_rect }
+    let texts = paint.caret_galley.clone().into_iter().map(|(galley, origin)| {
+        let area = Rect::from_min_size(top_left,
+            Vec2::new(content_width, (paint.height - BLOCK_GAP_PTS).max(1.0)));
+        PaintedText::new(galley, origin, area)
+    }).collect();
+    if !caret_asked { paint.caret_galley = None; }
+    TargetedBlockPaint { paint, target_rect, texts }
 }
 
 /// MT-014 embed dispatch seam: if `block` is a paragraph whose inline content is (only) a
@@ -408,6 +421,7 @@ fn paint_blockquote_with_target(
     let mut y = top_left.y;
     let mut caret_galley = None;
     let mut target_rect = None;
+    let mut texts = Vec::new();
     let mut first = true;
     for (index, child) in block.children.iter().enumerate() {
         let Some(child) = child.as_block() else { continue };
@@ -421,6 +435,8 @@ fn paint_blockquote_with_target(
             egui::pos2(top_left.x + BLOCKQUOTE_INDENT_PTS, y), wrap_width, palette,
             child_caret, bold_available, base_font_size, line_layout::AtomPaint::Visible, child_caret_path, child_target, embeds.as_deref_mut());
         y += painted.paint.height;
+        nest(&mut texts, painted.texts, Some(index),
+            egui::Rangef::new(top_left.x, top_left.x + content_width));
         if painted.paint.caret_galley.is_some() { caret_galley = painted.paint.caret_galley; }
         if painted.target_rect.is_some() { target_rect = painted.target_rect; }
     }
@@ -432,7 +448,7 @@ fn paint_blockquote_with_target(
         Rect::from_min_size(top_left, Vec2::new(BLOCKQUOTE_BAR_WIDTH_PTS, content_height)),
         0.0, palette.accent));
     if target_path == Some(&[][..]) { target_rect = Some(rect); }
-    TargetedBlockPaint { paint: BlockPaint { height, caret_galley }, target_rect }
+    TargetedBlockPaint { paint: BlockPaint { height, caret_galley }, target_rect, texts }
 }
 
 /// Paint a code block: a rounded tinted rect (theme `surface` over the editor `bg`) with
@@ -501,6 +517,13 @@ fn paint_horizontal_rule(
         height: base_font_size + BLOCK_GAP_PTS,
         caret_galley: None,
     }
+}
+
+/// Paint the caret bar at an area found by [`crate::rich_editor::layout_requests`].
+pub(super) fn paint_caret_at(painter: &egui::Painter, at: Area, palette: &HsPalette, base_font_size: f32) {
+    let height = (at.bottom - at.top).max(line_layout::resolved_base_font_size(base_font_size));
+    painter.rect_filled(Rect::from_min_size(egui::pos2(at.left, at.top),
+        Vec2::new(CARET_WIDTH_PTS, height)), 0.0, palette.text);
 }
 
 /// Resolve the caret's pixel rect from a block's galley + paint origin + char offset,

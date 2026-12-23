@@ -413,6 +413,8 @@ impl SwarmLaneDiagnosticsTransport for DeferredDiagnosticsTransport {
 
 fn open_refresh_diagnostics(harness: &mut Harness<'_, HandshakeApp>) {
     harness.run();
+    harness.get_by_label("WINDOW").click();
+    harness.run();
     harness.get_by_label("LAB").click();
     harness.run();
     harness

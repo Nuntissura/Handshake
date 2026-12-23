@@ -58,7 +58,7 @@ use screenshot_harness::ScreenshotHarness as Harness;
 // REUSE (AC-065-07): the MT-063 FEMS read client + Relevant Memory panel, the MT-064 propose dialog +
 // proposal model, and the MT-041 AccessKit-id conventions — all imported, never re-created here.
 use handshake_native::app::{
-    HandshakeApp, HealthDisplayState, MT064_SHARED_SELECTION_STATE_AUTHOR_ID,
+    HandshakeApp, HealthDisplayState, DEFAULT_PROJECT_ID, MT064_SHARED_SELECTION_STATE_AUTHOR_ID,
 };
 use handshake_native::backend_client::HealthInfo;
 use handshake_native::code_editor::cursor::Cursor;
@@ -405,6 +405,54 @@ impl LiveProofSession {
             .expect("live proof app may be mounted once")
     }
 
+    /// What a person does after the first login of a new account: the list of workspaces is empty, a name is
+    /// typed, "Create workspace" is clicked, and the shipped window opens the new workspace by itself.
+    fn create_first_workspace_in_window(&self, name: &str) -> String {
+        let existing = self.live.get_json("/workspaces");
+        assert_eq!(existing.as_array().map(Vec::len), Some(0), "a new account has no workspace: {existing}");
+        let app_data = &self._app_data;
+        let mut harness: Harness<HandshakeApp> = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .build_eframe(|cc| {
+                // The window publishes its own channel; the backend of this session keeps checking the first one.
+                std::env::set_var(app_data.variable, app_data.root.join("first-window"));
+                let mut app = HandshakeApp::new(cc);
+                std::env::set_var(app_data.variable, &app_data.root);
+                app.bind_initial_account(self.live._managed_backend.account_context.clone())
+                    .expect("bind the new account");
+                app.bind_managed_backend_for_test(&self.live.base);
+                app
+            });
+        wait_for_author_id(&mut harness, "account.first-workspace-name");
+        live_node(&harness, "account.first-workspace-name").focus();
+        harness.run_steps(1);
+        live_node(&harness, "account.first-workspace-name").type_text(name);
+        harness.run_steps(2);
+        live_node(&harness, "account.create-first-workspace").click();
+        let deadline = std::time::Instant::now() + backend_proof_support::WORKSPACE_ACTIVATION_TIMEOUT;
+        while harness.state().active_project_id() == DEFAULT_PROJECT_ID {
+            harness.run_steps(1);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the created workspace did not open; workspaces={}; tree={}",
+                self.live.get_json("/workspaces"),
+                accesskit_author_dump(&harness.root())
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        harness.run_steps(1);
+        let workspace_id = harness.state().active_project_id().to_owned();
+        let created = self.live.get_json("/workspaces");
+        assert_eq!(created.as_array().map(Vec::len), Some(1), "one workspace was created: {created}");
+        assert_eq!(created[0]["id"], workspace_id.as_str(), "the created workspace is the open one");
+        assert_eq!(created[0]["name"], name);
+        assert!(
+            find_node(&harness.root(), "workspace-choice.line").is_none(),
+            "the choice of a workspace is gone once it is open"
+        );
+        workspace_id
+    }
+
     fn take_argus(&self) -> CanonicalArgusDriver {
         self.argus
             .borrow_mut()
@@ -654,29 +702,11 @@ impl LiveBackend {
     }
 
     fn create_workspace(&self, name: &str) -> String {
-        let url = format!("{}/workspaces", self.base);
-        let workspace_id = self.rt.block_on(async {
-            let response = self
-                .workspace_ident(
-                    self.client
-                        .post(&url)
-                        .json(&serde_json::json!({"name": name})),
-                )
-                .timeout(std::time::Duration::from_secs(8))
-                .send()
-                .await
-                .unwrap_or_else(|error| panic!("POST {url} failed: {error}"));
-            let status = response.status();
-            let body: serde_json::Value = response
-                .json()
-                .await
-                .unwrap_or_else(|error| panic!("POST {url} returned invalid JSON: {error}"));
-            assert!(status.is_success(), "POST {url} -> {status}: {body}");
-            body["id"]
-                .as_str()
-                .expect("workspace create returns id")
-                .to_owned()
-        });
+        // The shared fixture also opens the first workspace: before that the backend refuses its routes.
+        let workspace_id = self._managed_backend.create_workspace(name)["id"]
+            .as_str()
+            .expect("workspace create returns id")
+            .to_owned();
         let workspaces = self.get_json("/workspaces");
         assert!(
             workspaces
@@ -1371,6 +1401,14 @@ fn find_node(root: &egui_kittest::Node<'_>, author_id: &str) -> Option<FoundNode
         }
     }
     None
+}
+
+fn live_node<'h>(harness: &'h Harness<'_, HandshakeApp>, author_id: &str) -> egui_kittest::Node<'h> {
+    harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().author_id() == Some(author_id))
+        .unwrap_or_else(|| panic!("missing AccessKit author_id {author_id}"))
 }
 
 fn selected_tab_label(root: &egui_kittest::Node<'_>) -> Option<String> {
@@ -3274,7 +3312,7 @@ fn proof_fems_review_approval_and_rejection_persist_end_to_end() {
 fn proof_fems_approved_proposal_recovers_commit_only_after_native_restart() {
     let _serial = live_proof_guard();
     let live = LiveProofSession::new();
-    let workspace_id = live.create_workspace(&unique_name("mt065-approved-recovery"));
+    let workspace_id = live.create_first_workspace_in_window(&unique_name("mt065-approved-recovery"));
     let mut cleanup = WorkspaceCleanup {
         live: &live,
         workspace_id: workspace_id.clone(),

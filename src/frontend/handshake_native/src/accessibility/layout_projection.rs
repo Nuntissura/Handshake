@@ -94,6 +94,21 @@ pub fn project_live_layout_memory(live_ctx: &egui::Context, capture_ctx: &egui::
     });
 }
 
+fn capture_mark() -> egui::Id {
+    egui::Id::new("handshake.accessibility.capture-context")
+}
+
+/// Mark a context as the throwaway one of the capture pass, so a widget can tell it from a real frame.
+pub fn mark_capture_context(capture_ctx: &egui::Context) {
+    capture_ctx.data_mut(|data| data.insert_temp(capture_mark(), true));
+}
+
+/// The UI is being drawn for the model snapshot. Nothing has the focus there and no key or pointer is
+/// down, which must not be taken for something the user did.
+pub fn is_capture_context(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(capture_mark())).unwrap_or(false)
+}
+
 /// Build the capture pass's `RawInput`: the declared viewport rect, plus - when a live context exists
 /// - the live viewport's `native_pixels_per_point` and input clock.
 ///

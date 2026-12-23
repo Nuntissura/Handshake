@@ -755,6 +755,7 @@ impl Fixture {
     }
 
     // The guards are in place before the callback is built and at its first poll, and gone afterwards.
+    // A guard needs a stored run, so this stores a second one; `expected` itself stays unstored.
     async fn check_producer_callback_guards(
         &self, current: &Arc<ProducerSourceFactsCapture>, expected: &NewModelLaneRun, second: &str,
     ) -> TestResult {
@@ -778,13 +779,21 @@ impl Fixture {
         let provider = crate::storage::surreal::model_lane::SurrealModelLaneStore::initialize(
             storage.clone(),
         ).await?;
+        let run_id = Uuid::now_v7().to_string();
+        let guarded = NewModelLaneRun {
+            run_id: run_id.clone(), event_ledger_stream_id: run_id.clone(), idempotency_key: run_id.clone(),
+            ..expected.clone()
+        };
+        crate::storage::surreal::with_model_lane_subject(subject.clone(), storage.with_record_user_scope(
+            authority.clone(), store.record_run(guarded),
+        )).await?;
         assert!(provider.observe_current_context_guards().is_none());
         let callback_provider = provider.clone();
         crate::storage::surreal::with_model_lane_subject(subject, storage.with_record_user_scope(
             authority,
             provider.with_context_bundle_transaction(
-                crate::storage::surreal::ContextCoordinationPurpose::RunCreate,
-                expected.run_id.clone(), expected.lane_ids.clone(), scope,
+                crate::storage::surreal::ContextCoordinationPurpose::ArtifactBinding,
+                run_id, Vec::new(), scope,
                 move || {
                     let constructed = callback_provider.observe_current_context_guards()
                         .expect("production guards must precede callback future construction");

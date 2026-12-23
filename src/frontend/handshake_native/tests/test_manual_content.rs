@@ -258,7 +258,7 @@ fn mt033_ckc_stage_manual_is_no_context_and_matches_runtime_ids() {
     let section = editors_manual_section();
     let interop = topic_body(&section, "Interop Edges");
     for required in [
-        "VIEW > Toggle Atelier / CKC Panel",
+        "VIEW > Toggle Atelier / CastKit Panel",
         "menu.view.toggle-atelier",
         "atelier-side-panel",
         "atelier-batch-*",
@@ -301,7 +301,7 @@ fn mt033_ckc_stage_manual_is_no_context_and_matches_runtime_ids() {
         "does not insert another hsLink",
         "No Stage-specific persisted setting exists",
         "settings-editor-atelier-ckc-stage-posture",
-        "Atelier/CKC visibility and Stage routing remain live",
+        "Atelier/CastKit visibility and Stage routing remain live",
         "rich-editor-interop-status",
         "The canonical MT-033 sequence",
         "argus.inspect -> argus.click menu-view",
@@ -362,7 +362,7 @@ fn ckc_ingest_contact_sheet_manual_matches_live_control_ids_and_export_behavior(
     let section = editors_manual_section();
     let interop = topic_body(&section, "Interop Edges");
     let workflow = interop
-        .split_once("CKC contact sheets:")
+        .split_once("CastKit contact sheets:")
         .and_then(|(_, rest)| rest.split_once("\n\n"))
         .map(|(workflow, _)| workflow)
         .expect("Interop Edges must document the CKC contact-sheet workflow");
@@ -542,7 +542,6 @@ fn mt074_other_pillar_manual_documents_canonical_argus_matrix_and_calendar_diagn
         ("daily-journal-panel", "argus.inspect"),
         ("journal-panel-root", "argus.inspect"),
         ("journal-start-writing", "argus.click"),
-        ("journal-document-link-gap", "argus.inspect"),
         ("daily-journal-date-header", "argus.click"),
         ("daily-journal-calendar-event-chip", "argus.click"),
         ("daily-journal-activity-strip", "argus.inspect"),
@@ -1671,7 +1670,7 @@ fn wave5_body_marker(heading: &str) -> &'static str {
         "Daily Journal" => "date-addressed note surface",
         "Diff and Merge" => "VS Code-style side-by-side and inline diffs",
         "Internationalization" => "SINGLE shared Unicode text-mechanics",
-        "Menu Bar and Commands" => "eight top-level dropdowns",
+        "Menu Bar and Commands" => "eleven top-level dropdowns",
         "Editor Settings" => "Editor preferences live in the Settings dialog",
         "Signature Help, Rename, and Quick Fix" => {
             "The code editor has VS Code-parity symbol-intelligence actions"
@@ -2007,7 +2006,7 @@ fn wave5_needles(heading: &str) -> &'static [&'static str] {
             "daily-journal-panel",
             "journal-panel-root",
             "journal-start-writing",
-            "journal-document-link-gap",
+            "opens the note of the workspace with the title Daily Note YYYY-MM-DD",
             "view.journal",
             "PUT /workspaces/:workspace_id/loom/journals/:date",
             "PUT /knowledge/documents/:id/save",
@@ -2055,6 +2054,9 @@ fn wave5_needles(heading: &str) -> &'static [&'static str] {
             "menu-file",
             "menu-editors, Alt+I",
             "menu-operator, Alt+O",
+            "menu-window, Alt+W",
+            "menu-agenda, Alt+A",
+            "menu-mail, Alt+M",
             "menu.operator.command-palette",
             "menu.operator.swarm-board",
             "menu.operator.flight-recorder",

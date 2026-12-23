@@ -51,7 +51,9 @@ use handshake_native::rich_editor::renderer::rich_editor_widget::{
 use handshake_native::stage_pane::{StageContent, STAGE_ROUTED_CONTENT_AUTHOR_ID};
 use handshake_native::tab_bar::TabState;
 
-use canonical_argus_driver::{json_has_author_id, json_node_by_author_id, CanonicalArgusDriver};
+use canonical_argus_driver::{
+    json_has_author_id, json_node_by_author_id, live_author_id_selected, CanonicalArgusDriver,
+};
 use interconnect_support::{
     assert_no_local_artifact_dir, author_node_value, require_live_backend,
     save_rich_document_via_production_manager, settle_incidental_fems_for_capture, ScenarioAttempt,
@@ -734,6 +736,21 @@ fn interconnect_ic04_ckc_character_wikilink_backlink() {
     println!("IC-04 LIVE-SURREALDB PARTIAL: note-seeded character backlink persisted and reloaded; typed CKC blocked on MT-395");
 }
 
+fn open_atelier_menu(
+    argus: &mut CanonicalArgusDriver,
+    harness: &mut egui_kittest::Harness<'_, HandshakeApp>,
+) {
+    for (menu, entry) in [
+        ("menu-window", "module-atelier"),
+        ("module-atelier", "module-ckc"),
+    ] {
+        argus.click_expect_applied_and_reinspect(harness, menu);
+        argus.assert_latest_terminal_predicate(harness, "menu-shows-its-entry", |tree| {
+            json_has_author_id(tree, entry)
+        });
+    }
+}
+
 /// Mounted CKC navigation producer for the MT-046 canonical Argus matrix. This stays outside the
 /// protected `interconnect_` namespace and does not emit a scenario attempt.
 #[test]
@@ -758,19 +775,16 @@ fn supplemental_mt046_argus_ic04_ckc_module() {
     settle_incidental_fems_for_capture(&mut harness, "IC-04");
     let initial_frame = harness.render_settled_proof_frame("IC-04 mounted CKC initial module tree");
     let mut argus = CanonicalArgusDriver::bind(harness.state(), "mt046-ic04-ckc-module");
-    let initial = argus.inspect(&mut harness);
-    assert!(json_has_author_id(&initial, "module-ckc"));
+    argus.inspect(&mut harness);
+    open_atelier_menu(&mut argus, &mut harness);
     let switched = argus.click_expect_applied_and_reinspect(&mut harness, "module-ckc");
     assert_eq!(switched.target_selected_before, Some(false));
-    let terminal_selected = argus.refresh_latest_live_target_selected(&mut harness);
-    assert_eq!(terminal_selected, Some(true));
     argus.assert_latest_terminal_predicate_with_evidence(
         &mut harness,
         "ckc-module-selected-terminal",
         serde_json::json!({
             "receipt_id": switched.receipt_id,
             "target_selected_before": switched.target_selected_before,
-            "target_selected_after": terminal_selected,
         }),
         |tree| {
             let receipt_applied = tree["action_receipts"].as_array().is_some_and(|receipts| {
@@ -795,10 +809,12 @@ fn supplemental_mt046_argus_ic04_ckc_module() {
                 && detail.as_ref().is_some_and(|value| {
                     value["active_module"].as_str() == Some("CKC")
                         && value["target"].as_str() == Some("module-ckc")
-                        && value["mounted_target_unique"].as_bool() == Some(true)
                 })
         },
     );
+    // The menu closed with the click; opened again it marks the module.
+    open_atelier_menu(&mut argus, &mut harness);
+    assert_eq!(live_author_id_selected(&harness, "module-ckc"), Some(true));
     let terminal_frame =
         harness.render_settled_proof_frame("IC-04 mounted CKC selected terminal tree");
     argus.finish_require_no_indeterminate();

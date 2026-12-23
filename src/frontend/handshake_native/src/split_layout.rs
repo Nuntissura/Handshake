@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 
 use crate::module_switcher::ModuleId;
-use crate::pane_header::{PaneHeader, PaneHeaderColors, PANE_HEADER_HEIGHT};
+use crate::pane_header::{PaneHeader, PaneHeaderColors, PaneStatus, PANE_HEADER_HEIGHT};
 use crate::pane_registry::{
     LockState, PaneFactory, PaneId, PaneRegistry, PaneRenderContext, PaneType,
 };
@@ -148,6 +148,15 @@ pub enum SplitAxis {
 pub struct SplitWeights {
     pub vertical: f32,
     pub horizontal: f32,
+}
+
+impl SplitWeights {
+    /// Where a fresh or reset work surface puts its divider: code 35 %, notes 35 %, chat 30 % of the width
+    /// (MT-098). [`SplitWeights::default`] stays the React value of the old 2x2 grid.
+    pub const WORK_SURFACE_START: Self = Self {
+        vertical: 0.7,
+        horizontal: 0.55,
+    };
 }
 
 impl Default for SplitWeights {
@@ -379,7 +388,7 @@ impl SplitLayoutWidget {
         active_module: ModuleId,
         header_colors: PaneHeaderColors,
         header_palette: &crate::theme::HsPalette,
-        undo_counts: &HashMap<PaneId, usize>,
+        pane_status: &HashMap<PaneId, PaneStatus>,
         lock_requests: &mut Vec<PaneId>,
         pop_out_requests: &mut Vec<PaneId>,
         tab_close_requests: &mut Vec<TabCloseRequest>,
@@ -503,7 +512,7 @@ impl SplitLayoutWidget {
                     locked,
                     is_last_pane,
                     header_colors,
-                    undo_counts.get(&pane_id).copied().unwrap_or(0),
+                    pane_status.get(&pane_id).copied().unwrap_or_default(),
                     header_palette,
                     true,
                 );

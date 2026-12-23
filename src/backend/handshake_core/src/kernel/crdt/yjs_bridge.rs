@@ -798,25 +798,24 @@ pub async fn read_draft_head(
     document_id: &str,
     crdt_document_id: &str,
 ) -> Result<KnowledgeDraftHeadV1, KnowledgeCrdtFlowError> {
-    let records = db
-        .list_kernel_crdt_updates(workspace_id, document_id, crdt_document_id)
+    let newest = db
+        .head_kernel_crdt_update(workspace_id, document_id, crdt_document_id)
         .await
         .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
-    Ok(head_of(&records))
-}
-
-fn head_of(records: &[CrdtUpdateRecordV1]) -> KnowledgeDraftHeadV1 {
-    records
-        .iter()
-        .max_by_key(|record| record.update_seq)
-        .map(|record| KnowledgeDraftHeadV1 {
-            head_update_seq: record.update_seq,
-            head_state_vector: record.state_vector_after.clone(),
-        })
-        .unwrap_or(KnowledgeDraftHeadV1 {
+    Ok(match newest {
+        Some(record) => head_at(&record),
+        None => KnowledgeDraftHeadV1 {
             head_update_seq: 0,
             head_state_vector: KnowledgeStateVectorV1::new().encode(),
-        })
+        },
+    })
+}
+
+fn head_at(record: &CrdtUpdateRecordV1) -> KnowledgeDraftHeadV1 {
+    KnowledgeDraftHeadV1 {
+        head_update_seq: record.update_seq,
+        head_state_vector: record.state_vector_after.clone(),
+    }
 }
 
 /// Server-side ingest of one Yjs update envelope.
@@ -847,29 +846,33 @@ pub async fn push_yjs_update(
     let document_push_lock = push_lock_for_document(envelope).await;
     let _document_push_guard = document_push_lock.lock().await;
 
-    let records = db
-        .list_kernel_crdt_updates(
+    let existing = db
+        .find_kernel_crdt_update(
             &envelope.workspace_id,
             &envelope.document_id,
             &envelope.crdt_document_id,
+            &envelope.update_id,
         )
         .await
         .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
+    let head = read_draft_head(
+        db,
+        &envelope.workspace_id,
+        &envelope.document_id,
+        &envelope.crdt_document_id,
+    )
+    .await?;
 
     // Idempotent replay of an already-stored update.
-    if let Some(existing) = records
-        .iter()
-        .find(|record| record.update_id == envelope.update_id)
-    {
+    if let Some(existing) = existing {
         if existing.update_sha256 == envelope.update_sha256
             && existing.state_vector_before == envelope.state_vector_before
             && existing.state_vector_after == envelope.state_vector_after
         {
-            let head = head_of(&records);
             return Ok(YjsPushOutcomeV1::AlreadyStored {
                 update_seq: existing.update_seq,
-                update_id: existing.update_id.clone(),
-                event_ledger_event_id: existing.event_ledger_event_id.clone(),
+                update_id: existing.update_id,
+                event_ledger_event_id: existing.event_ledger_event_id,
                 head_state_vector: head.head_state_vector,
             });
         }
@@ -883,7 +886,6 @@ pub async fn push_yjs_update(
         });
     }
 
-    let head = head_of(&records);
     let head_vector = KnowledgeStateVectorV1::parse(&head.head_state_vector)
         .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
     if validated.before != head_vector {
@@ -1010,27 +1012,27 @@ pub async fn pull_yjs_updates(
     since_update_seq: u64,
     document_schema_id: &str,
 ) -> Result<YjsUpdatePullResponseV1, KnowledgeCrdtFlowError> {
-    let mut records = db
-        .list_kernel_crdt_updates(workspace_id, document_id, crdt_document_id)
-        .await
-        .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
-    records.sort_by_key(|record| record.update_seq);
-    let head = head_of(&records);
-
+    let mut head = read_draft_head(db, workspace_id, document_id, crdt_document_id).await?;
     let mut updates = Vec::new();
-    for record in records
-        .iter()
-        .filter(|record| record.update_seq > since_update_seq)
-    {
-        let bytes = db
-            .read_kernel_crdt_update_bytes(&record.update_bytes_ref)
+    if head.head_update_seq > since_update_seq {
+        let stored = db
+            .list_kernel_crdt_updates_after(
+                workspace_id,
+                document_id,
+                crdt_document_id,
+                since_update_seq,
+            )
             .await
             .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
-        updates.push(update_record_to_envelope(
-            record,
-            &bytes,
-            document_schema_id,
-        ));
+        // An update stored after the read of the head is in the list: the last one is the head.
+        if let Some((newest, _)) = stored.last() {
+            head = head_at(newest);
+        }
+        updates.extend(
+            stored.iter().map(|(record, bytes)| {
+                update_record_to_envelope(record, bytes, document_schema_id)
+            }),
+        );
     }
 
     Ok(YjsUpdatePullResponseV1 {

@@ -800,6 +800,15 @@ async fn dispatch_with_session(
             return McpResponse::error(request.id.clone(), McpError::general(ERR_INVALID_PARAMS,
                 "Workspace activation readback requires the main window epoch and no action reconciliation selector"));
         }
+        // The app draws the tree only when it is asked for: ask, and wait for one newer than this request.
+        if request.params.get("action_id").is_none()
+            && request.params.get("window_id").is_none_or(|id| id.as_str() == Some(MAIN_WINDOW_ID))
+        {
+            let fresh = windows.fresh_root_snapshot().await;
+            if let (Err(error), false) = (fresh, ArgusMethod::from_wire_name(&request.method) == Some(ArgusMethod::ListWindows)) {
+                return McpResponse::error(request.id.clone(), McpError::general(super::tools::ERR_TOOL_FAILED, error));
+            }
+        }
         // Preserve selectorless screenshot requests on registered production servers without
         // bypassing main-window/account/workspace lifetime admission.
         let implicit_capture = if ArgusMethod::from_wire_name(&request.method) == Some(ArgusMethod::Screenshot)

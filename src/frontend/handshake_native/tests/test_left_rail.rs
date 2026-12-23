@@ -247,8 +247,8 @@ fn rail_renders_tree_quick_links_and_activity_icons() {
     for canvas in ["Sketch One", "Sketch Two"] {
         let _ = harness.get_by_label(canvas);
     }
-    // The four activity icons are present by their tooltip labels.
-    for icon in ["Files", "Agenda", "Mail", "Notes"] {
+    // The activity icons are present by their tooltip labels.
+    for icon in ["Files", "Notes"] {
         let _ = harness.get_by_label(icon);
     }
 
@@ -277,7 +277,7 @@ fn rail_renders_tree_quick_links_and_activity_icons() {
 
 /// The eight stable author_ids the MT-014 acceptance criteria enumerate are all present in the LIVE
 /// AccessKit tree with Role::Button: the four activity icons, the stash toggle, and the three
-/// agenda/mail/notes bottom affordances. This is the out-of-process steering contract.
+/// notes bottom affordance. This is the out-of-process steering contract.
 #[test]
 fn contract_author_ids_present_with_button_role() {
     let mut harness =
@@ -287,12 +287,8 @@ fn contract_author_ids_present_with_button_role() {
     let nodes = live_author_nodes(&harness);
     let expected = [
         "left-rail.activity.files",
-        "left-rail.activity.agenda",
-        "left-rail.activity.mail",
         "left-rail.activity.notes",
         "left-rail.stash-toggle",
-        "left-rail.agenda",
-        "left-rail.mail",
         "left-rail.notes",
     ];
     for id in expected {
@@ -583,7 +579,7 @@ fn live_author_ids(harness: &Harness<'_, HandshakeApp>) -> Vec<String> {
 #[test]
 fn default_state_and_toggle() {
     let mut state = LeftRailState::default();
-    assert!(state.files_open && !state.agenda_open && !state.mail_open && !state.notes_open);
+    assert!(state.files_open && !state.notes_open);
     state.toggle(handshake_native::left_rail::ActivitySection::Notes);
     assert!(state.notes_open);
 }

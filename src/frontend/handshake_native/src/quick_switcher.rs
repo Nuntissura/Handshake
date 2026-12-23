@@ -695,7 +695,8 @@ pub(crate) fn row_author_id(hit: &LoomGraphSearchHit) -> String {
 
 /// A transient transport failure (network down, non-success status, parse error). Carried into the
 /// switcher's `error` / `recents_error` status fields so the operator sees it without a crash
-/// (red-team MC3). Distinct from "no results".
+/// (red-team MC3). Distinct from "no results". The production client puts a plain sentence for the person
+/// here and writes the technical reason to the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchTransportError(pub String);
 
@@ -741,7 +742,24 @@ pub struct LoomGraphSearchClient {
     client: reqwest::Client,
     base_url: String,
     runtime: tokio::runtime::Handle,
+    authenticated_context: Option<Arc<crate::local_account::AuthenticatedContext>>,
 }
+
+/// What the person reads when one of the switcher's requests does not succeed.
+struct RequestFailureText {
+    refused: &'static str,
+    failed: &'static str,
+}
+
+const SEARCH_FAILURE: RequestFailureText = RequestFailureText {
+    refused: "Search needs your account. Log in again, then repeat the search.",
+    failed: "Search did not work. Repeat it in a moment.",
+};
+
+const RECENTS_FAILURE: RequestFailureText = RequestFailureText {
+    refused: "Recently opened items need your account. Log in again to see them.",
+    failed: "Recently opened items are not available right now.",
+};
 
 /// Per-request timeout. A slow/absent backend must surface as a transient error, never hang a worker.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -754,7 +772,60 @@ impl LoomGraphSearchClient {
             client: crate::backend_client::shared_http_client(),
             base_url: base_url.into(),
             runtime,
+            authenticated_context: None,
         }
+    }
+
+    pub fn with_authenticated_context(
+        mut self,
+        context: Option<Arc<crate::local_account::AuthenticatedContext>>,
+    ) -> Self {
+        self.authenticated_context = context;
+        self
+    }
+
+    /// Send `request` with the account session and read the JSON answer.
+    fn request_json<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &'static str,
+        request: reqwest::RequestBuilder,
+        text: &RequestFailureText,
+    ) -> Result<T, SearchTransportError> {
+        use crate::local_account::{AuthenticatedRequest, AuthenticatedRequestError};
+
+        let request = AuthenticatedRequest::new(
+            self.client.clone(),
+            self.authenticated_context.clone(),
+            request.timeout(REQUEST_TIMEOUT),
+        );
+        self.runtime.block_on(async move {
+            let resp = request.send_classified().await.map_err(|error| match error {
+                AuthenticatedRequestError::Rejected(reason) => {
+                    tracing::warn!(request = name, %reason, "quick switcher request not sent");
+                    SearchTransportError(text.refused.to_owned())
+                }
+                // The transport detail holds the URL with the words searched for: not for the log.
+                AuthenticatedRequestError::Transport(_) => {
+                    tracing::warn!(request = name, "quick switcher request got no answer");
+                    SearchTransportError(text.failed.to_owned())
+                }
+            })?;
+            let status = resp.status();
+            if !status.is_success() {
+                tracing::warn!(request = name, %status, "quick switcher request refused or failed");
+                let sentence = if matches!(status.as_u16(), 401 | 403) {
+                    text.refused
+                } else {
+                    text.failed
+                };
+                return Err(SearchTransportError(sentence.to_owned()));
+            }
+            resp.json::<T>().await.map_err(|error| {
+                let reason = error.without_url();
+                tracing::warn!(request = name, %reason, "quick switcher answer not readable");
+                SearchTransportError(text.failed.to_owned())
+            })
+        })
     }
 
     /// The production client: the hardcoded backend base URL, bridging onto the app's runtime handle.
@@ -798,60 +869,31 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
             urlencode(workspace_id)
         );
         let source_kinds = QUICK_SWITCHER_SOURCE_KINDS.join(",");
-        let q = query.to_owned();
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .get(&url)
-                .query(&[
-                    ("q", q.as_str()),
-                    ("source_kinds", source_kinds.as_str()),
-                    ("limit", "25"),
-                ])
-                .timeout(REQUEST_TIMEOUT)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "graph-search non-success status {}",
-                    resp.status()
-                )));
-            }
-            // The backend returns a bare JSON ARRAY of LoomGraphSearchResult.
-            resp.json::<Vec<LoomGraphSearchHit>>()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))
-        })
+        // The backend returns a bare JSON ARRAY of LoomGraphSearchResult.
+        self.request_json(
+            "graph-search",
+            self.client.get(url).query(&[
+                ("q", query),
+                ("source_kinds", source_kinds.as_str()),
+                ("limit", "25"),
+            ]),
+            &SEARCH_FAILURE,
+        )
     }
 
     fn list_recents(&self, workspace_id: &str) -> Result<Vec<String>, SearchTransportError> {
-        let url = self.recents_url(workspace_id);
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .get(&url)
-                .query(&[("limit", "20")])
-                .timeout(REQUEST_TIMEOUT)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "recents GET non-success status {}",
-                    resp.status()
-                )));
-            }
-            // The backend returns a bare JSON ARRAY of QuickSwitcherRecent; we only need the hit_key.
-            let recents: Vec<Value> = resp
-                .json()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            Ok(recents
-                .into_iter()
-                .filter_map(|r| r.get("hit_key").and_then(|k| k.as_str()).map(str::to_owned))
-                .collect())
-        })
+        // The backend returns a bare JSON ARRAY of QuickSwitcherRecent; we only need the hit_key.
+        let recents: Vec<Value> = self.request_json(
+            "recents list",
+            self.client
+                .get(self.recents_url(workspace_id))
+                .query(&[("limit", "20")]),
+            &RECENTS_FAILURE,
+        )?;
+        Ok(recents
+            .into_iter()
+            .filter_map(|r| r.get("hit_key").and_then(|k| k.as_str()).map(str::to_owned))
+            .collect())
     }
 
     fn record_recent(
@@ -859,7 +901,6 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
         workspace_id: &str,
         hit: &LoomGraphSearchHit,
     ) -> Result<String, SearchTransportError> {
-        let url = self.recents_url(workspace_id);
         // POST body = QuickSwitcherRecentInput { result_kind, source_kind, ref_id, title, excerpt,
         // metadata }. Mirror the React recordQuickSwitcherRecent payload exactly.
         let body = serde_json::json!({
@@ -870,31 +911,19 @@ impl LoomGraphSearchTransport for LoomGraphSearchClient {
             "excerpt": hit.excerpt,
             "metadata": if hit.metadata.is_null() { serde_json::json!({}) } else { hit.metadata.clone() },
         });
-        let client = self.client.clone();
-        self.runtime.block_on(async move {
-            let resp = client
-                .post(&url)
-                .timeout(REQUEST_TIMEOUT)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(SearchTransportError(format!(
-                    "recents POST non-success status {}",
-                    resp.status()
-                )));
-            }
-            let recorded: Value = resp
-                .json()
-                .await
-                .map_err(|e| SearchTransportError(e.to_string()))?;
-            recorded
-                .get("hit_key")
-                .and_then(|k| k.as_str())
-                .map(str::to_owned)
-                .ok_or_else(|| SearchTransportError("recents POST response missing hit_key".into()))
-        })
+        let recorded: Value = self.request_json(
+            "recents record",
+            self.client.post(self.recents_url(workspace_id)).json(&body),
+            &RECENTS_FAILURE,
+        )?;
+        recorded
+            .get("hit_key")
+            .and_then(|k| k.as_str())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                tracing::warn!("quick switcher recents answer has no hit_key");
+                SearchTransportError(RECENTS_FAILURE.failed.to_owned())
+            })
     }
 }
 
@@ -1355,7 +1384,7 @@ pub fn show(ctx: &egui::Context, view: SwitcherView<'_>) -> SwitcherFrame {
                 let n = rows.len();
                 let mut s = format!("{n} result{}", if n == 1 { "" } else { "s" });
                 if let Some(re) = view.recents_error {
-                    s.push_str(&format!("; durable recents unavailable: {re}"));
+                    s.push_str(&format!(". {re}"));
                 }
                 s
             };

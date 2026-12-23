@@ -4,11 +4,11 @@
 //!
 //! The narrow collapsible sidebar on the far left of the shell, rendered as an
 //! `egui::SidePanel::left("left-rail")`. It consolidates what the React UI split across the left-rail
-//! module buttons (moved to the top-right module switcher in MT-012), the project-tabs section (moved
+//! module buttons (now the WINDOW menu), the project-tabs section (moved
 //! to the top strip in MT-011), and the `WorkspaceSidebar` file drawer. The rail stacks five sections
 //! top-to-bottom (per the MT-014 contract + the paper-control-room design doc):
 //!
-//! 1. ACTIVITY ICONS — an always-visible 32px icon strip: Files / Agenda / Mail / Notes. Clicking an
+//! 1. ACTIVITY ICONS — an always-visible 32px icon strip: Files / Notes. Clicking an
 //!    icon toggles that section's expansion in the panel below (VS Code activity-bar model).
 //! 2. PROJECT TREE — the active project's documents + canvases as a paper-strip tree
 //!    ([`crate::project_tree::ProjectTree`]). Clicking a row opens it in the active pane.
@@ -16,9 +16,8 @@
 //!    ([`crate::quick_links::ActiveWindowQuickLinks`]). Clicking a row focuses that pane + tab.
 //! 4. STASH AFFORDANCE — a single toggle that opens/closes the bottom drawer stash (the full stash UI
 //!    is MT-022; this MT is the entry point only).
-//! 5. AGENDA / MAIL / NOTES AFFORDANCES — three bottom buttons that open the corresponding pane tab on
-//!    the active pane (Notes -> [`PaneType::LoomDailyJournal`], which exists; Agenda/Mail are future
-//!    surfaces and open a labeled placeholder tab for now).
+//! 5. NOTES AFFORDANCE — a bottom button that opens [`PaneType::LoomDailyJournal`] on the active pane.
+//!    Agenda and Mail are menus of the top menu bar ([`crate::top_menu_bar`]).
 //!
 //! ## Collapsing
 //!
@@ -33,18 +32,14 @@
 //! every other declared identity (see [`crate::accessibility::registry`]):
 //!
 //! - `left-rail.activity.files`   -> 80   (Role::Button)
-//! - `left-rail.activity.agenda`  -> 81   (Role::Button)
-//! - `left-rail.activity.mail`    -> 82   (Role::Button)
 //! - `left-rail.activity.notes`   -> 83   (Role::Button)
 //! - `left-rail.stash-toggle`     -> 84   (Role::Button)
-//! - `left-rail.agenda`           -> 85   (Role::Button)
-//! - `left-rail.mail`             -> 86   (Role::Button)
 //! - `left-rail.notes`            -> 87   (Role::Button)
 //! - `left-rail.collapse-toggle`  -> 88   (Role::Button)
 //!
 //! The project-tree container (89) and quick-links container (90) live in their own modules. A
 //! fixed-value `egui::Id` (`from_high_entropy_bits`) yields a fixed `NodeId` across frames + restarts —
-//! the same convention the theme toggle / chrome / module buttons use.
+//! the same convention the theme toggle / chrome use.
 
 use egui::accesskit;
 
@@ -55,40 +50,30 @@ use crate::quick_links::{ActiveWindowQuickLinks, QuickLinkColors, QuickLinkEntry
 /// Base `NodeId` for the left-rail fixed id band (80..=88). Each control's id is `BASE + its slot`.
 pub const LEFT_RAIL_NODE_ID_BASE: u64 = 80;
 
-/// The nine fixed left-rail controls, in (author_id, slot-offset) order. The collision test in
+/// The fixed left-rail controls, in (author_id, slot-offset) order. The collision test in
 /// `accessibility::registry` enumerates these via [`LEFT_RAIL_BUTTONS`] so a new control added here is
-/// automatically covered. Slots: activity files/agenda/mail/notes (0..3), stash toggle (4), bottom
-/// agenda/mail/notes affordances (5..7), collapse toggle (8).
-pub const LEFT_RAIL_BUTTONS: [(&str, u64); 9] = [
+/// automatically covered. Slots: activity files (0) and notes (3), stash toggle (4), bottom notes
+/// affordance (7), collapse toggle (8). Slots 1, 2, 5 and 6 belonged to Agenda and Mail.
+pub const LEFT_RAIL_BUTTONS: [(&str, u64); 5] = [
     ("left-rail.activity.files", LEFT_RAIL_NODE_ID_BASE), // 80
-    ("left-rail.activity.agenda", LEFT_RAIL_NODE_ID_BASE + 1), // 81
-    ("left-rail.activity.mail", LEFT_RAIL_NODE_ID_BASE + 2), // 82
     ("left-rail.activity.notes", LEFT_RAIL_NODE_ID_BASE + 3), // 83
     ("left-rail.stash-toggle", LEFT_RAIL_NODE_ID_BASE + 4), // 84
-    ("left-rail.agenda", LEFT_RAIL_NODE_ID_BASE + 5),     // 85
-    ("left-rail.mail", LEFT_RAIL_NODE_ID_BASE + 6),       // 86
     ("left-rail.notes", LEFT_RAIL_NODE_ID_BASE + 7),      // 87
     ("left-rail.collapse-toggle", LEFT_RAIL_NODE_ID_BASE + 8), // 88
 ];
 
 // Stable author_id constants (the canonical match keys an out-of-process model addresses).
 pub const ACTIVITY_FILES_AUTHOR_ID: &str = "left-rail.activity.files";
-pub const ACTIVITY_AGENDA_AUTHOR_ID: &str = "left-rail.activity.agenda";
-pub const ACTIVITY_MAIL_AUTHOR_ID: &str = "left-rail.activity.mail";
 pub const ACTIVITY_NOTES_AUTHOR_ID: &str = "left-rail.activity.notes";
 pub const STASH_TOGGLE_AUTHOR_ID: &str = "left-rail.stash-toggle";
-pub const AGENDA_AUTHOR_ID: &str = "left-rail.agenda";
-pub const MAIL_AUTHOR_ID: &str = "left-rail.mail";
 pub const NOTES_AUTHOR_ID: &str = "left-rail.notes";
 pub const COLLAPSE_TOGGLE_AUTHOR_ID: &str = "left-rail.collapse-toggle";
 
-/// The five activity sections an icon button toggles. Files drives the project-tree visibility; the
-/// other three are bottom affordances whose open state is reserved for future per-section panels.
+/// The activity sections an icon button toggles. Files drives the project-tree visibility; the open
+/// state of Notes is reserved for a future panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivitySection {
     Files,
-    Agenda,
-    Mail,
     Notes,
 }
 
@@ -97,8 +82,6 @@ pub enum ActivitySection {
 #[derive(Debug, Clone)]
 pub struct LeftRailState {
     pub files_open: bool,
-    pub agenda_open: bool,
-    pub mail_open: bool,
     pub notes_open: bool,
 }
 
@@ -106,8 +89,6 @@ impl Default for LeftRailState {
     fn default() -> Self {
         Self {
             files_open: true,
-            agenda_open: false,
-            mail_open: false,
             notes_open: false,
         }
     }
@@ -118,8 +99,6 @@ impl LeftRailState {
     pub fn toggle(&mut self, section: ActivitySection) {
         match section {
             ActivitySection::Files => self.files_open = !self.files_open,
-            ActivitySection::Agenda => self.agenda_open = !self.agenda_open,
-            ActivitySection::Mail => self.mail_open = !self.mail_open,
             ActivitySection::Notes => self.notes_open = !self.notes_open,
         }
     }
@@ -128,8 +107,6 @@ impl LeftRailState {
     pub fn is_open(&self, section: ActivitySection) -> bool {
         match section {
             ActivitySection::Files => self.files_open,
-            ActivitySection::Agenda => self.agenda_open,
-            ActivitySection::Mail => self.mail_open,
             ActivitySection::Notes => self.notes_open,
         }
     }
@@ -257,18 +234,6 @@ impl LeftRail {
                         "Files",
                     ),
                     (
-                        ActivitySection::Agenda,
-                        "\u{1F4C5}",
-                        ACTIVITY_AGENDA_AUTHOR_ID,
-                        "Agenda",
-                    ),
-                    (
-                        ActivitySection::Mail,
-                        "\u{2709}",
-                        ACTIVITY_MAIL_AUTHOR_ID,
-                        "Mail",
-                    ),
-                    (
                         ActivitySection::Notes,
                         "\u{1F4DD}",
                         ACTIVITY_NOTES_AUTHOR_ID,
@@ -376,26 +341,7 @@ impl LeftRail {
                         event = Some(LeftRailEvent::ToggleStash);
                     }
 
-                    // Section 5: AGENDA / MAIL / NOTES bottom affordances.
-                    // Notes -> LoomDailyJournal (a real tab). Agenda/Mail are future surfaces; they open
-                    // a labeled Placeholder tab so the affordance is wired end-to-end without inventing a
-                    // pane type that does not exist yet.
-                    // TODO(MT-future): replace the Agenda/Mail placeholders with PaneType::Agenda /
-                    // PaneType::Mail once those surfaces land.
-                    if Self::text_button(ui, "\u{1F4C5} Agenda", AGENDA_AUTHOR_ID, colors)
-                        && event.is_none()
-                    {
-                        event = Some(LeftRailEvent::OpenModuleTab(PaneType::Placeholder(
-                            "Agenda".to_owned(),
-                        )));
-                    }
-                    if Self::text_button(ui, "\u{2709} Mail", MAIL_AUTHOR_ID, colors)
-                        && event.is_none()
-                    {
-                        event = Some(LeftRailEvent::OpenModuleTab(PaneType::Placeholder(
-                            "Mail".to_owned(),
-                        )));
-                    }
+                    // Section 5: the NOTES bottom affordance.
                     if Self::text_button(ui, "\u{1F4DD} Notes", NOTES_AUTHOR_ID, colors)
                         && event.is_none()
                     {
@@ -567,14 +513,10 @@ mod tests {
 
     #[test]
     fn left_rail_band_is_disjoint_and_sequential() {
-        // The nine controls occupy 80..=88, strictly below the pane id base (100) and the project-tree
+        // The controls lie in 80..=88, each at its fixed slot, strictly below the pane id base (100) and the project-tree
         // (89) / quick-links (90) containers. The full collision proof is in accessibility::registry.
-        for (i, (_, id)) in LEFT_RAIL_BUTTONS.iter().enumerate() {
-            assert_eq!(
-                *id,
-                LEFT_RAIL_NODE_ID_BASE + i as u64,
-                "sequential band slot"
-            );
+        for ((_, id), slot) in LEFT_RAIL_BUTTONS.iter().zip([0, 3, 4, 7, 8]) {
+            assert_eq!(*id, LEFT_RAIL_NODE_ID_BASE + slot, "fixed band slot");
             assert!(*id < crate::accessibility::PANE_NODE_ID_BASE);
             assert!(
                 *id < crate::project_tree::PROJECT_TREE_NODE_ID,
@@ -595,9 +537,9 @@ mod tests {
         assert!(state.files_open, "files open by default");
         state.toggle(ActivitySection::Files);
         assert!(!state.files_open, "files toggled closed");
-        assert!(!state.agenda_open, "agenda closed by default");
-        state.toggle(ActivitySection::Agenda);
-        assert!(state.agenda_open, "agenda toggled open");
+        assert!(!state.notes_open, "notes closed by default");
+        state.toggle(ActivitySection::Notes);
+        assert!(state.notes_open, "notes toggled open");
     }
 
     #[test]

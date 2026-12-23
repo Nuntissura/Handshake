@@ -2400,13 +2400,14 @@ fn event_emitter_native_editor_round_trip() {
         );
     }
 
-    // Pane-b is intentionally narrow in the default layout. Select the existing wide pane-c before
+    // Give pane-c half of the width, because the default keeps it the narrowest, and select it before
     // operator navigation; the menu action still performs the actual Flight Recorder open and the
     // mounted open observer must bind it to this active pane.
+    app_harness.state_mut().split_weights_mut().vertical = 0.5;
     app_harness.state_mut().set_active_pane_for_test(Some(
         handshake_native::pane_registry::PaneId::from("pane-c"),
     ));
-    app_harness.run_steps(1);
+    app_harness.run_steps(2);
 
     // Canonical V4 matrix: real localhost Argus drives operator open, Refresh, bounded failure,
     // repeated-failure Retry, and recovery against this one mounted shell and fixture-owned backend.

@@ -802,6 +802,35 @@ impl RichEditorDocumentStore {
             .collect()
     }
 
+    /// How far a loaded note is saved.
+    pub fn note_save_state(&self, document_id: &str) -> Option<crate::pane_header::NoteSaveState> {
+        use crate::{pane_header::NoteSaveState, rich_editor::save::save_manager::SaveState};
+
+        let state = self.canonical_state_for_document(document_id)?;
+        let state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let save = state.save.as_ref()?;
+        Some(match save.state {
+            SaveState::Saving { .. } => NoteSaveState::Saving,
+            SaveState::Error(_) => NoteSaveState::Failed,
+            SaveState::Idle if !save.dirty => NoteSaveState::Saved,
+            SaveState::Idle | SaveState::Conflict { .. } | SaveState::ConfirmKeepYours { .. } => NoteSaveState::NotSaved,
+        })
+    }
+
+    /// The title of an open note, of the view that heard from the backend last. `None` while no view has loaded it.
+    pub fn document_title(&self, document_id: &str) -> Option<String> {
+        self.states_for_content_id(document_id)
+            .iter()
+            .filter_map(|state| {
+                let state = state.lock().unwrap_or_else(|e| e.into_inner());
+                let metadata = &state.properties.as_ref()?.doc_metadata;
+                (metadata.rich_document_id == document_id)
+                    .then(|| (metadata.updated_at.clone(), metadata.title.clone()))
+            })
+            .max()
+            .map(|(_, title)| title)
+    }
+
     pub fn view_keys_for_content_id(&self, content_id: &str) -> Vec<(String, String)> {
         self.states
             .lock()

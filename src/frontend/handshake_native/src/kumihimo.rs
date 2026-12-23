@@ -28,6 +28,8 @@ struct Window {
     chrome: kumihimo_egui::chrome::ChromeState,
     input: kumihimo_egui::input::InputState,
     epoch: u64,
+    /// A floating pane that is drawn on top in the next frame.
+    raise: Option<FrameId>,
 }
 
 #[derive(Debug)]
@@ -109,7 +111,7 @@ impl NativeHost {
                 chrome: Default::default(), input: Default::default(),
                 // Logical GUI incarnation before an actual SDK target is available; no native
                 // readback, window lease or renderer ownership is inferred from this local fence.
-                epoch: 1 });
+                epoch: 1, raise: None });
         }
         let root = self.windows[&viewport].root;
         let retained = self.windows[&viewport].retained;
@@ -395,7 +397,7 @@ impl NativeHost {
         };
         let windows=saved.windows.iter().map(|window|(viewport(&window.window),Window {identity:window.window.clone(),
             root:window.root,retained:window.retained,frames:window.frames.clone(),active:window.active.clone(),
-            imported:Some(weights),chrome:Default::default(),input:Default::default(),epoch:1})).collect();
+            imported:Some(weights),chrome:Default::default(),input:Default::default(),epoch:1,raise:None})).collect();
         let views=saved.views.iter().map(|view|((viewport(&view.window),view.pane_id.clone(),view.resource_key.clone()),view.view)).collect();
         Ok(Self {controller:Some(controller),windows,operation:0,scope:Some(scope),provider,resources,views,settings_surface:None})
     }
@@ -413,6 +415,22 @@ impl NativeHost {
             window.chrome=Default::default();
         }
         observe(HostEvent::WindowRetired);
+        Ok(())
+    }
+
+    /// Makes a pane visible in its window: ends the maximized state of another pane and puts a
+    /// floating pane on top.
+    pub fn bring_to_front(&mut self, pane: &PaneId) -> Result<()> {
+        let mut restore = Vec::new();
+        let snapshot = self.controller.as_ref().ok_or("Kumihimo owner has shut down")?.snapshot();
+        for window in self.windows.values_mut().filter(|window| window.active.contains(pane)) {
+            let Some(frame) = window.frames.get(pane).copied() else { continue; };
+            window.raise = Some(frame);
+            if snapshot.maximized.get(&window.root).is_some_and(|visible| *visible != frame) {
+                restore.push(window.root);
+            }
+        }
+        for workspace in restore { self.command(Command::RestoreLayout { workspace })?; }
         Ok(())
     }
 
@@ -448,10 +466,11 @@ impl NativeHost {
         let frame_panes: BTreeMap<_,_> = window.frames.iter().map(|(pane,frame)| (*frame,pane.clone())).collect();
         let mut chrome = std::mem::take(&mut window.chrome);
         let mut input = std::mem::take(&mut window.input);
+        let raise = if interactive { window.raise.take() } else { None };
         let mut controller = self.controller.take().ok_or("Kumihimo owner has shut down")?;
         let generation = controller.snapshot().generation;
         let legacy_dividers = shape
-            .zip(controller.snapshot().layouts[&surface.root].root)
+            .zip(divider_root(&controller.snapshot().layouts[&surface.root]))
             .map_or([None, None], |(shape, root)| legacy_divider_ids(surface.root, root, shape));
         let mut bridge = PaintBridge { operation: &mut self.operation, frames: frame_panes,
             legacy_dividers,
@@ -492,6 +511,9 @@ impl NativeHost {
                 );
                 committed
             };
+            if let Some(frame) = projected.frames.iter().find(|frame| frame.floating && Some(frame.frame) == raise) {
+                ui.ctx().move_to_top(frame.layer());
+            }
             kumihimo_egui::content::draw(ui.ctx(), &mut controller, &projected, surface, &mut bridge, &mut report);
             if observe_witness {
                 witness_panes.extend(report.slots.iter().filter_map(|slot| {
@@ -667,14 +689,25 @@ impl<F: FnMut(&mut egui::Ui,&PaneId,egui::Rect)> kumihimo_egui::DesktopHost for 
 
 #[derive(Clone,Copy)]
 enum LegacyShape { Split {axis:core::Axis,count:usize}, Grid, PrimaryAndStack {stack:core::NodeId} }
+/// Kumihimo keeps a split whose other children were docked away as a one-child split. It has no divider
+/// of its own, so the legacy dividers belong to the first node below it.
+fn below_unary_splits(plan:&core::LayoutPlan,mut node:core::NodeId)->core::NodeId {
+    while let Some(core::LayoutNode::Split {children,..})=plan.nodes.get(&node) {
+        let [only]=children.as_slice() else {break;};
+        node=only.node;
+    }
+    node
+}
+fn divider_root(plan:&core::LayoutPlan)->Option<core::NodeId> { plan.root.map(|root|below_unary_splits(plan,root)) }
 fn legacy_shape(plan:&core::LayoutPlan)->Option<LegacyShape> {
-    let root=plan.root?;
-    let leaf=|node:&core::NodeId|matches!(plan.nodes.get(node),Some(core::LayoutNode::Leaf(core::LayoutItem::Frame(_))));
+    let root=divider_root(plan)?;
+    let leaf=|node:&core::NodeId|matches!(plan.nodes.get(&below_unary_splits(plan,*node)),
+        Some(core::LayoutNode::Leaf(core::LayoutItem::Frame(_))));
     match plan.nodes.get(&root)? {
         core::LayoutNode::Split {axis,children} if (children.len()==2||children.len()==3)
             &&children.iter().all(|child|leaf(&child.node))=>Some(LegacyShape::Split {axis:*axis,count:children.len()}),
         core::LayoutNode::Split {axis:core::Axis::Horizontal,children} if children.len()==2&&leaf(&children[0].node)=>{
-            let stack=children[1].node;
+            let stack=below_unary_splits(plan,children[1].node);
             match plan.nodes.get(&stack)? {
                 core::LayoutNode::Split {axis:core::Axis::Vertical,children} if children.len()==2
                     &&children.iter().all(|child|leaf(&child.node))=>Some(LegacyShape::PrimaryAndStack {stack}),
@@ -688,8 +721,9 @@ fn legacy_shape(plan:&core::LayoutPlan)->Option<LegacyShape> {
 }
 fn update_legacy_weights(plan:&mut core::LayoutPlan,shape:LegacyShape,weights:SplitWeights)->Result<()> {
     let scalar=|value|core::Scalar::new(value).map_err(|error|error.to_string());
+    let root=divider_root(plan).ok_or("Canonical root is missing")?;
     if let LegacyShape::PrimaryAndStack {stack}=shape {
-        for (node,axis,fraction) in [(plan.root.ok_or("Canonical root is missing")?,core::Axis::Horizontal,weights.vertical),
+        for (node,axis,fraction) in [(root,core::Axis::Horizontal,weights.vertical),
             (stack,core::Axis::Vertical,weights.horizontal)] {
             match plan.nodes.get_mut(&node) {
                 Some(core::LayoutNode::Split {axis:actual,children}) if *actual==axis&&children.len()==2=>{
@@ -701,7 +735,7 @@ fn update_legacy_weights(plan:&mut core::LayoutPlan,shape:LegacyShape,weights:Sp
         }
         return Ok(());
     }
-    match (plan.nodes.get_mut(&plan.root.ok_or("Canonical root is missing")?).ok_or("Canonical root node is missing")?,shape) {
+    match (plan.nodes.get_mut(&root).ok_or("Canonical root node is missing")?,shape) {
         (core::LayoutNode::Split {children,..},LegacyShape::Split {axis,count})=>{
             let fraction=match axis {core::Axis::Horizontal=>weights.vertical,core::Axis::Vertical=>weights.horizontal} as f64;
             let total:f64=children[..count-1].iter().map(|child|child.weight.get()).sum();
@@ -717,7 +751,7 @@ fn update_legacy_weights(plan:&mut core::LayoutPlan,shape:LegacyShape,weights:Sp
     Ok(())
 }
 fn export_legacy_weights(plan:&core::LayoutPlan,shape:LegacyShape,weights:&mut SplitWeights) {
-    match (&plan.nodes[&plan.root.unwrap()],shape) {
+    match (&plan.nodes[&divider_root(plan).unwrap()],shape) {
         (core::LayoutNode::Split {children,..},LegacyShape::Split {axis,count})=>{
             let total:f64=children.iter().map(|child|child.weight.get()).sum();
             let first:f64=children[..count-1].iter().map(|child|child.weight.get()).sum();
@@ -760,7 +794,7 @@ fn rendered_divider_bounds(report: &kumihimo_egui::FrameReport, divider: Divider
 
 fn legacy_hits(plan:&core::LayoutPlan,geometry:&core::GeometryOutput,shape:LegacyShape)
     ->Result<(Option<egui::Rect>,Option<egui::Rect>)> {
-    let root=plan.root.ok_or("Canonical divider root is missing")?;
+    let root=divider_root(plan).ok_or("Canonical divider root is missing")?;
     let area=kumihimo_egui::to_egui(*geometry.nodes.get(&root).ok_or("Canonical divider bounds are missing")?);
     let half=DIVIDER_HIT_THICKNESS/2.0;
     let horizontal=|y|egui::Rect::from_min_max(egui::pos2(area.left(),y-half),egui::pos2(area.right(),y+half));
@@ -805,21 +839,13 @@ fn plan(frames: &[FrameId], weights: SplitWeights) -> Result<core::LayoutPlan> {
     let v = weights.vertical as f64;
     let h = weights.horizontal as f64;
     let scalar = |value| core::Scalar::new(value).map_err(|error| error.to_string());
-    let layout = if frames.len() == 3 {
-        let stack=core::NodeId(5);
-        nodes.insert(stack,core::LayoutNode::Split {axis:core::Axis::Vertical,children:vec![
-            core::WeightedNode {node:core::NodeId(2),weight:scalar(h)?},
-            core::WeightedNode {node:core::NodeId(3),weight:scalar(1.0-h)?},
-        ]});
-        core::LayoutNode::Split {axis:core::Axis::Horizontal,children:vec![
-            core::WeightedNode {node:core::NodeId(1),weight:scalar(v)?},
-            core::WeightedNode {node:stack,weight:scalar(1.0-v)?},
-        ]}
-    } else if frames.len() == 4 {
+    let layout = if frames.len() == 4 {
         core::LayoutNode::Grid { rows: vec![scalar(h)?,scalar(1.0-h)?], columns: vec![scalar(v)?,scalar(1.0-v)?],
             cells: (0..4).map(|index| core::Cell { row:index/2, column:index%2, node:core::NodeId(index as u64+1) }).collect() }
     } else {
-        let shares = if frames.len()==2 { vec![v,1.0-v] } else { vec![1.0;frames.len()] };
+        // Three panes stand side by side: the editors share the part left of the divider, chat has the rest.
+        let shares = if frames.len()==3 { vec![v/2.0,v/2.0,1.0-v] }
+            else if frames.len()==2 { vec![v,1.0-v] } else { vec![1.0;frames.len()] };
         core::LayoutNode::Split { axis:core::Axis::Horizontal, children: shares.into_iter().enumerate()
             .map(|(index,weight)| Ok(core::WeightedNode { node:core::NodeId(index as u64+1), weight:scalar(weight)? }))
             .collect::<Result<_>>()? }
@@ -878,23 +904,101 @@ mod tests {
         let first=owner.project(egui::ViewportId::ROOT,&panes,area(),SplitWeights::default()).unwrap();
         assert_eq!(first.panes.len(),3);
         assert_eq!(first.panes[0].1.right(),first.panes[1].1.left());
-        assert_eq!(first.panes[0].1.right(),first.panes[2].1.left());
-        assert_eq!(first.panes[1].1.bottom(),first.panes[2].1.top());
-        assert_eq!(first.panes[0].1.top(),area().top());
-        assert_eq!(first.panes[0].1.bottom(),area().bottom());
-        assert_eq!(first.panes[1].1.top(),area().top());
-        assert_eq!(first.panes[2].1.bottom(),area().bottom());
-        assert_eq!(first.panes[1].1.right(),area().right());
+        // MT-098 AC-098-2 (Operator, 2026-06-27): chat stands beside the editors, not under them.
+        assert_eq!(first.panes[1].1.right(),first.panes[2].1.left());
+        for (_,rect) in &first.panes {
+            assert_eq!(rect.top(),area().top());
+            assert_eq!(rect.bottom(),area().bottom());
+        }
         assert_eq!(first.panes[2].1.right(),area().right());
-        assert!(first.horizontal.unwrap().left()>=first.panes[1].1.left());
+        assert!(first.horizontal.is_none());
+        assert_eq!(first.panes[0].1.width(),first.panes[1].1.width());
+        assert!(first.panes[2].1.width()>first.panes[1].1.width());
+        assert_eq!(first.vertical.unwrap().center().x,first.panes[2].1.left(),"the divider sits between editors and chat");
         let frame=owner.windows[&egui::ViewportId::ROOT].frames[&panes[0]];
-        owner.resize(egui::ViewportId::ROOT,SplitWeights{vertical:0.7,horizontal:0.65}).unwrap();
-        let resized=owner.project(egui::ViewportId::ROOT,&panes,area(),SplitWeights{vertical:0.7,horizontal:0.65}).unwrap();
+        owner.resize(egui::ViewportId::ROOT,SplitWeights{vertical:0.7,horizontal:0.55}).unwrap();
+        let resized=owner.project(egui::ViewportId::ROOT,&panes,area(),SplitWeights{vertical:0.7,horizontal:0.55}).unwrap();
         assert!(resized.panes[2].1.width()<first.panes[2].1.width());
-        assert!(resized.panes[1].1.height()>first.panes[1].1.height());
-        assert_eq!(resized.panes[0].1.height(),area().height());
-        assert_eq!(resized.panes[1].1.bottom(),resized.panes[2].1.top());
+        assert!(resized.panes.iter().all(|(_,rect)|rect.height()==area().height()));
         assert_eq!(owner.windows[&egui::ViewportId::ROOT].frames[&panes[0]],frame);
+        let start=SplitWeights::WORK_SURFACE_START;
+        owner.reset_root_layout(&panes,start).unwrap();
+        let shown=owner.project(egui::ViewportId::ROOT,&panes,area(),start).unwrap();
+        // Kumihimo reserves the 80 px minimum of every pane first, then divides the rest 35 / 35 / 30.
+        for ((_,rect),share) in shown.panes.iter().zip([0.35,0.35,0.3]) {
+            assert!((rect.width()-(80.0+share*(area().width()-240.0))).abs()<1.0,"{rect:?}");
+        }
+    }
+    /// The default shape until MT-098 FAIL_V8, still held by layouts saved before then.
+    fn stacked_plan(frames:&[FrameId],weights:SplitWeights)->core::LayoutPlan {
+        let split=|axis,first,second,fraction:f32|core::LayoutNode::Split {axis,children:vec![
+            core::WeightedNode {node:core::NodeId(first),weight:core::Scalar::new(fraction as f64).unwrap()},
+            core::WeightedNode {node:core::NodeId(second),weight:core::Scalar::new(1.0-fraction as f64).unwrap()}]};
+        let mut nodes:BTreeMap<_,_>=frames.iter().enumerate().map(|(index,frame)|(core::NodeId(index as u64+1),
+            core::LayoutNode::Leaf(core::LayoutItem::Frame(*frame)))).collect();
+        nodes.insert(core::NodeId(4),split(core::Axis::Horizontal,1,5,weights.vertical));
+        nodes.insert(core::NodeId(5),split(core::Axis::Vertical,2,3,weights.horizontal));
+        core::LayoutPlan {root:Some(core::NodeId(4)),nodes}
+    }
+    #[test]
+    fn saved_stacked_layout_keeps_its_shape_weights_and_dividers() {
+        let weights=SplitWeights {vertical:0.6,horizontal:0.3};
+        let panes:Vec<PaneId>=vec![Arc::from("pane-a"),Arc::from("pane-b"),Arc::from("pane-c")];
+        let mut owner=NativeHost::new().unwrap();
+        owner.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap();
+        let window=&owner.windows[&egui::ViewportId::ROOT];let root=window.root;
+        let plan=stacked_plan(&panes.iter().map(|pane|window.frames[pane]).collect::<Vec<_>>(),weights);
+        owner.command(Command::SetLayout {workspace:root,plan:plan.clone()}).unwrap();
+        let saved=owner.capture().unwrap().unwrap();
+        let mut restored=NativeHost::from_saved(&saved,"account/workspace".into(),weights).unwrap();
+        let shown=restored.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap();
+        assert_eq!(restored.controller.as_ref().unwrap().snapshot().layouts[&root],plan);
+        assert_eq!(shown.panes[0].1.height(),area().height());
+        assert_eq!(shown.panes[1].1.bottom(),shown.panes[2].1.top());
+        let dividers=|shown:&PaneProjection|(shown.vertical.unwrap().center().x,shown.horizontal.unwrap().center().y);
+        let edges=|shown:&PaneProjection|(shown.panes[0].1.right(),shown.panes[1].1.bottom());
+        assert_eq!(dividers(&shown),edges(&shown));
+        let before=edges(&shown);
+        let divider=|node,axis|Some(DividerId {workspace:root,node:core::NodeId(node),axis,index:0});
+        assert_eq!(legacy_divider_ids(root,core::NodeId(4),restored.legacy_shape(egui::ViewportId::ROOT).unwrap()),
+            [divider(5,core::Axis::Vertical),divider(4,core::Axis::Horizontal)]);
+        let moved=SplitWeights {vertical:0.4,horizontal:0.7};
+        restored.resize(egui::ViewportId::ROOT,moved).unwrap();
+        let shown=restored.project(egui::ViewportId::ROOT,&panes,area(),moved).unwrap();
+        assert_eq!(dividers(&shown),edges(&shown));
+        assert!(edges(&shown).0<before.0&&edges(&shown).1>before.1,"both saved dividers still resize");
+        assert!(restored.controller.as_ref().unwrap().snapshot().layouts[&root].nodes.keys().eq(plan.nodes.keys()));
+        restored.reset_root_layout(&panes,SplitWeights::default()).unwrap();
+        let shown=restored.project(egui::ViewportId::ROOT,&panes,area(),SplitWeights::default()).unwrap();
+        assert!(shown.panes.iter().all(|(_,rect)|rect.height()==area().height()),"reset gives the side-by-side default");
+    }
+    #[test]
+    fn docked_panes_keep_a_host_divider() {
+        let weights=SplitWeights::default();let ctx=egui::Context::default();
+        // (panes, docked pane, pane above it, vertical divider expected)
+        for (names,docked,above,vertical) in [(&["pane-a","pane-b"][..],0,1,false),(&["pane-a","pane-b","pane-c"][..],2,1,true)] {
+            let panes:Vec<PaneId>=names.iter().map(|name|Arc::from(*name)).collect();
+            let mut owner=NativeHost::new().unwrap();
+            owner.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap();
+            owner.dock(egui::ViewportId::ROOT,&panes[docked],&panes[above],core::Edge::Bottom).unwrap();
+            let saved=owner.capture().unwrap().unwrap();
+            let restored=NativeHost::from_saved(&saved,"account/workspace".into(),weights).unwrap();
+            for mut owner in [owner,restored] {
+                let shown=owner.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap();
+                let boundary=shown.panes[above].1.bottom();
+                assert_eq!(boundary,shown.panes[docked].1.top());
+                assert!((shown.horizontal.expect("host divider").center().y-boundary).abs()<1.0);
+                assert_eq!(shown.vertical.is_some(),vertical);
+                let mut rendered=None;let mut live=weights;
+                let _=ctx.run(egui::RawInput {screen_rect:Some(area()),..Default::default()},|ctx| {
+                    egui::CentralPanel::default().show(ctx,|ui|rendered=Some(owner.render(ui,&panes,&mut live,
+                        &crate::theme::HsPalette::dark(),|_,_,_|{}).unwrap().0));
+                });
+                let rendered=rendered.unwrap();
+                assert!(rendered.horizontal.is_some(),"the drawn divider is found again after docking");
+                assert_eq!(rendered.vertical.is_some(),vertical);
+            }
+        }
     }
     #[test]
     fn accepted_tab_transfer_moves_the_existing_kumihimo_view() {
@@ -1021,6 +1125,13 @@ mod tests {
         assert_eq!(visible.len(),1);assert_eq!(owner.windows[&egui::ViewportId::ROOT].frames,frames);assert_eq!(owner.views,views);
         render_input(&mut owner,&ctx,&panes,&mut weights,Some(egui::Key::F10),|_,_,_|{});
         assert!(!owner.controller.as_ref().unwrap().snapshot().maximized.contains_key(&root));
+        assert_eq!(owner.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap().panes.len(),2);
+        // Choosing the visible pane keeps it maximized; choosing the hidden one shows both again.
+        render_input(&mut owner,&ctx,&panes,&mut weights,Some(egui::Key::F10),|_,_,_|{});
+        let hidden=panes.iter().find(|pane|**pane!=visible[0]).unwrap().clone();
+        owner.bring_to_front(&visible[0]).unwrap();
+        assert!(owner.controller.as_ref().unwrap().snapshot().maximized.contains_key(&root));
+        owner.bring_to_front(&hidden).unwrap();
         assert_eq!(owner.project(egui::ViewportId::ROOT,&panes,area(),weights).unwrap().panes.len(),2);
         assert!(!ctx.input_mut(|input|input.consume_key(egui::Modifiers::CTRL,egui::Key::F10)));
     }

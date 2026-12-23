@@ -634,6 +634,20 @@ impl DraftManager {
         if !self.upsert_due(now) {
             return false;
         }
+        self.send_upsert(content_json);
+        true
+    }
+
+    /// An edit still waits for the debounce.
+    pub fn has_waiting_edit(&self) -> bool {
+        self.dirty_since.is_some()
+    }
+
+    /// Send the draft now, without the debounce: the note, its workspace or the app is being left. The
+    /// returned task ends when the answer is there. A canonical save that is on its way may win: it deletes
+    /// a draft that came before it, and one that comes after it is stored but, with its old base version,
+    /// not offered again.
+    pub fn send_upsert(&mut self, content_json: JsonValue) -> Option<tokio::task::JoinHandle<()>> {
         let request = DraftUpsertRequest {
             base_doc_version: self.base_doc_version,
             base_content_sha256: self.base_content_sha256.clone(),
@@ -641,7 +655,8 @@ impl DraftManager {
         };
         self.last_upsert = Some(request.clone());
         let write = DraftWrite::admit(&self.writes, false);
-        if let Some(rt) = &self.runtime {
+        self.dirty_since = None; // reset the window; the next dirty change starts a fresh one.
+        self.runtime.as_ref().map(|rt| {
             let backend = Arc::clone(&self.backend);
             let document_id = self.document_id.clone();
             rt.spawn(async move {
@@ -654,10 +669,8 @@ impl DraftManager {
                     )
                     .await;
                 write.complete(result);
-            });
-        }
-        self.dirty_since = None; // reset the window; the next dirty change starts a fresh one.
-        true
+            })
+        })
     }
 
     /// Rebase after every confirmed same-binding save. Only an exact-current edit resets recovery

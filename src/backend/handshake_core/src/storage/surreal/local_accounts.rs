@@ -266,9 +266,9 @@ impl SurrealStorage {
             let broker = client.clone();
             broker.use_ns(namespace).use_db(database).await?;
             super::authority_mutation_submitted();
-            broker.query("BEGIN TRANSACTION; IF $account_session.revoked_at != NONE OR $account_session.expires_at <= time::now() { THROW 'HSK-403-PROTECTED-RESOURCE'; }; UPDATE $account_session SET revoked_at = time::now(); INSERT INTO kernel_event_ledger $event; COMMIT TRANSACTION;")
-                .bind(("account_session", account_session)).bind(("event", event)).await?.check().map_err(super::authority_mutation_error)?;
-            Ok(())
+            let response = broker.query("BEGIN TRANSACTION; IF $account_session.revoked_at != NONE OR $account_session.expires_at <= time::now() { THROW 'HSK-403-PROTECTED-RESOURCE'; }; UPDATE $account_session SET revoked_at = time::now(); INSERT INTO kernel_event_ledger $event; COMMIT TRANSACTION;")
+                .bind(("account_session", account_session)).bind(("event", event)).await?;
+            super::check_authority_mutation(response)
         })).await?;
         super::authority_mutation_submitted();
         self.resource_access_lifecycle().invalidate_session(&context.session_id)
@@ -966,6 +966,95 @@ mod tests {
             serde_json::json!({"owners":1,"setups":1,"logouts":1})
         );
         storage.shutdown().await.unwrap();
+    }
+
+    /// A protected write of the same login commits while the login is being ended, by a logout or by a
+    /// revocation. The end is refused, and nobody else has to wait for it: it can be repeated at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_end_of_a_login_that_loses_a_write_conflict_can_be_repeated() {
+        async fn next(storage: &SurrealStorage) -> i64 {
+            let mut row = storage
+                .test_admin_query("RETURN sequence::nextval('login_ends');".to_owned())
+                .await
+                .expect("sequence");
+            row.take::<Option<i64>>(0).expect("sequence value").expect("sequence value")
+        }
+        async fn end(storage: &SurrealStorage, context: &LocalSessionContext, logout: bool) -> bool {
+            if logout {
+                storage.logout_local_account(context).await.is_ok()
+            } else {
+                storage.revoke_session(&context.session_id).await.is_ok()
+            }
+        }
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let password = "correct horse battery staple";
+        storage
+            .setup_local_owner("Owner", password_verifier(password).unwrap(), vec!["fs.read".to_owned()])
+            .await
+            .expect("setup");
+        // Other connections see the number of the sequence while the ending transaction still sleeps.
+        storage
+            .test_admin_query(
+                "DEFINE SEQUENCE login_ends; \
+                 DEFINE EVENT slow_login_end ON TABLE authenticated_sessions \
+                 WHEN $event = 'UPDATE' AND $before.revoked_at = NONE AND $after.revoked_at != NONE \
+                 THEN { LET $seen = sequence::nextval('login_ends'); sleep(1500ms); };"
+                    .to_owned(),
+            )
+            .await
+            .expect("slow end of a login")
+            .check()
+            .expect("slow end of a login");
+        for logout in [true, false] {
+            let credential = storage.login_local_owner("Owner", password.into()).await.expect("login");
+            let channel = "a".repeat(64);
+            let session = storage
+                .exchange_session_credential(
+                    &credential.account_id, &credential.principal_id, &credential.access_space_id,
+                    &credential.token, &channel, Duration::from_secs(60),
+                )
+                .await
+                .expect("session");
+            let context =
+                storage.authenticate_local_session(&session.token, &channel).await.expect("context");
+            // Taken before the end of the login starts, so that its own number is always noticed.
+            let mut last = next(&storage).await;
+            let write = async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    let value = next(&storage).await;
+                    if value > last + 1 {
+                        break;
+                    }
+                    last = value;
+                }
+                // What every protected write does to the session row.
+                storage
+                    .test_admin_query(format!(
+                        "UPDATE authenticated_sessions:`{}` SET authorization_touch_nonce += 1;",
+                        context.session_id
+                    ))
+                    .await
+                    .expect("write")
+                    .check()
+                    .expect("write");
+            };
+            let (ended, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+                tokio::join!(end(&storage, &context, logout), write)
+            })
+            .await
+            .expect("the write meets the end of the login");
+            assert!(!ended, "logout {logout}: the end of the login lost the conflict");
+            assert!(
+                storage.authority_publication_read().await.is_ok(),
+                "logout {logout}: a refused end of a login blocks nobody"
+            );
+            assert!(end(&storage, &context, logout).await, "logout {logout}: repeated");
+            assert!(storage.authenticate_local_session(&session.token, &channel).await.is_err());
+        }
+        drop(storage);
+        backend.close_and_remove().await.expect("the store releases its files");
     }
 
     /// Red at the state before this change: the drain failed on the refused setup. Closing the store goes red if the

@@ -374,6 +374,8 @@ pub struct LoomGraphView {
     pub mode: GraphMode,
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    /// Looking for changes after a save failed; the picture from before stays.
+    pub refresh_failed: bool,
     /// Total nodes the backend reported (>= `nodes.len()` when truncated to [`NODE_CAP`]). Drives the
     /// "showing N of M" notice (MC-2).
     pub total_available: usize,
@@ -394,6 +396,8 @@ pub struct LoomGraphView {
     pub last_max_step: f32,
     /// True once the layout positions have been seeded (a circle) for the current node set.
     seeded: bool,
+    /// Nodes that stay where they are while new ones find their place.
+    pinned: std::collections::HashSet<String>,
     /// Monotonic epoch for force-layout resets. A user `graph.relayout` action advances this exactly
     /// once; a concurrent/background graph refresh also advances it, so Argus can fail closed rather
     /// than attributing an unrelated refresh to the requested action.
@@ -462,6 +466,7 @@ impl Default for LoomGraphView {
             mode: GraphMode::Global,
             nodes: Vec::new(),
             edges: Vec::new(),
+            refresh_failed: false,
             total_available: 0,
             backend_truncated: false,
             suppressed_hub_count: 0,
@@ -473,6 +478,7 @@ impl Default for LoomGraphView {
             iters_done: 0,
             last_max_step: f32::INFINITY,
             seeded: false,
+            pinned: Default::default(),
             layout_generation: 0,
             fit_to_view_pending: true,
             relayout_action_generation: None,
@@ -569,6 +575,7 @@ impl LoomGraphView {
         self.selected = None;
         self.loading = false;
         self.error = None;
+        self.refresh_failed = false;
         self.visibility.clear();
         self.group_colors.clear();
         self.node_degrees.clear();
@@ -580,6 +587,76 @@ impl LoomGraphView {
         self.ctx_menu_owner_pane_id = None;
         self.reset_layout();
         self.relayout_action_generation = None;
+    }
+
+    /// Whether these are the nodes and edges already on screen, so that loading them again need not move anything.
+    pub fn is_showing(&self, nodes: &[GraphNode], edges: &[GraphEdge]) -> bool {
+        use std::collections::BTreeSet;
+        fn node_keys(nodes: &[GraphNode]) -> BTreeSet<(&str, &str, &str)> {
+            nodes
+                .iter()
+                .map(|node| (node.block_id.as_str(), node.title.as_str(), node.content_type.as_str()))
+                .collect()
+        }
+        fn edge_keys(edges: &[GraphEdge]) -> BTreeSet<(Option<&str>, &str, &str, &str)> {
+            edges
+                .iter()
+                .map(|edge| {
+                    (edge.edge_id.as_deref(), edge.source.as_str(), edge.target.as_str(), edge.edge_type.as_str())
+                })
+                .collect()
+        }
+        node_keys(&self.nodes) == node_keys(nodes) && edge_keys(&self.edges) == edge_keys(edges)
+    }
+
+    /// Take over what changed since the graph was loaded: known nodes, zoom, pan and selection stay, and a new node
+    /// starts beside the one it is linked to.
+    pub fn refresh_graph_projection(
+        &mut self,
+        nodes: Vec<GraphNode>,
+        edges: Vec<GraphEdge>,
+        backend_truncated: bool,
+        suppressed_hub_count: usize,
+    ) {
+        let placed: HashMap<String, Pos2> = if self.seeded {
+            self.nodes.iter().map(|node| (node.block_id.clone(), node.pos())).collect()
+        } else {
+            HashMap::new()
+        };
+        // Nodes that are still moving are not held in a half-finished picture.
+        let pinned = if self.layout_stable() {
+            placed.keys().cloned().collect()
+        } else {
+            std::mem::take(&mut self.pinned)
+        };
+        let fit_to_view_pending = self.fit_to_view_pending;
+        self.set_graph_projection(nodes, edges, backend_truncated, suppressed_hub_count);
+        if placed.is_empty() {
+            return;
+        }
+        let lowest = placed.values().map(|pos| pos.y).fold(f32::NEG_INFINITY, f32::max);
+        for (index, node) in self.nodes.iter_mut().enumerate() {
+            let pos = placed.get(&node.block_id).copied().unwrap_or_else(|| {
+                let neighbour = self.edges.iter().find_map(|edge| {
+                    if edge.source == node.block_id {
+                        placed.get(&edge.target)
+                    } else if edge.target == node.block_id {
+                        placed.get(&edge.source)
+                    } else {
+                        None
+                    }
+                });
+                match neighbour {
+                    Some(pos) => *pos + 150.0 * Vec2::angled(index as f32),
+                    None => Pos2::new(60.0 * (index % 10) as f32, lowest + 80.0 + 60.0 * (index / 10) as f32),
+                }
+            });
+            node.x = pos.x;
+            node.y = pos.y;
+        }
+        self.seeded = true;
+        self.pinned = pinned;
+        self.fit_to_view_pending = fit_to_view_pending;
     }
 
     /// Replace the graph while preserving the backend's bounded-projection metadata. A capped response
@@ -641,6 +718,7 @@ impl LoomGraphView {
         self.relayout_action_generation = None;
         self.loading = false;
         self.error = None;
+        self.refresh_failed = false;
         // MT-060: discover groups from the freshly-loaded nodes (idempotent — user state survives a
         // depth-change reload, RISK-7 / MC-7) and recompute the visibility/colour overlay over the new
         // vecs. Discovery is keyed on the stable group key so it never duplicates or resets enabled/colour.
@@ -798,6 +876,7 @@ impl LoomGraphView {
             .expect("layout generation exhausted");
         self.fit_to_view_pending = true;
         self.seeded = false;
+        self.pinned.clear();
         self.iters_done = 0;
         self.last_max_step = f32::INFINITY;
     }
@@ -1047,6 +1126,9 @@ impl LoomGraphView {
             // infinity (numerical-stability guard; keeps positions finite for the screenshot/AC tests).
             max_step = 0.0;
             for (i, node) in self.nodes.iter_mut().enumerate() {
+                if self.pinned.contains(&node.block_id) {
+                    continue;
+                }
                 let mut step = disp[i];
                 let len = step.length();
                 let max_len = 50.0;
@@ -1250,7 +1332,10 @@ impl LoomGraphView {
                 self.layout_observation_value(),
             );
 
-            if self.error.is_some() {
+            if self.refresh_failed {
+                ui.colored_label(palette.text_subtle, "Not up to date");
+            }
+            if self.error.is_some() || self.refresh_failed {
                 let retry = ui.button("Retry");
                 emit_toolbar_node(ui, retry.id, RETRY_AUTHOR_ID, "Retry graph request");
                 if retry.clicked() {
@@ -2153,6 +2238,35 @@ mod tests {
             );
         }
         let _ = last;
+    }
+
+    /// A changed graph moves nothing the person already sees.
+    #[test]
+    fn refresh_keeps_the_picture() {
+        let mut v = ring_graph(3);
+        while !v.layout_stable() {
+            v.step_layout();
+        }
+        v.zoom = 1.5;
+        v.pan = Vec2::new(10.0, 20.0);
+        v.fit_to_view_pending = false;
+        v.selected = Some(v.nodes[0].block_id.clone());
+        let before = v.nodes.clone();
+        let mut nodes = v.nodes.clone();
+        nodes.push(GraphNode::new("new-node", "New", "note"));
+        let mut edges = v.edges.clone();
+        edges.push(GraphEdge::new("new-node", before[0].block_id.clone(), "mention"));
+        v.refresh_graph_projection(nodes, edges, false, 0);
+        while !v.layout_stable() {
+            v.step_layout();
+        }
+        for old in &before {
+            let now = v.nodes.iter().find(|node| node.block_id == old.block_id).expect("known node");
+            assert_eq!(now.pos(), old.pos());
+        }
+        assert_eq!((v.nodes.len(), v.zoom, v.pan), (4, 1.5, Vec2::new(10.0, 20.0)));
+        assert_eq!(v.selected.as_ref(), Some(&before[0].block_id));
+        assert!(!v.fit_to_view_pending && !v.loading);
     }
 
     /// Stable layout must NOT request more iterations (idle-repaint discipline at the data level): once

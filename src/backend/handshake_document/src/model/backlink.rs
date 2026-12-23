@@ -156,6 +156,107 @@ impl DocumentLinkReferences {
     }
 }
 
+/// One tag in the content of a block.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ContentTag {
+    /// A tag by its name, as [`normalize_tag_name`] writes it.
+    Name(String),
+    /// A tag chip that names its tag hub block by id.
+    Hub(String),
+}
+
+/// The name under which a tag is found, by the rule of the note editor (`inline_tags::normalize_tag`): without the
+/// leading `#`, lower case, only ASCII letters, digits, `_`, `-` and `/`. Empty when that is no tag: as in Obsidian a
+/// tag has at least one character that is not a digit, so `#1` is a number.
+pub fn normalize_tag_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let name: String = trimmed
+        .strip_prefix('#')
+        .unwrap_or(trimmed)
+        .chars()
+        .filter(|character| is_tag_character(*character))
+        .map(|character| character.to_ascii_lowercase())
+        .collect();
+    if name.chars().all(|character| character.is_ascii_digit()) {
+        return String::new();
+    }
+    name
+}
+
+fn is_tag_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '/')
+}
+
+/// Every tag in a content JSON tree, each one once: `#tag` in text, tag chips (`hsLink`) and `tagMention`. Code holds
+/// no tags.
+pub fn content_tags(content: &Value) -> std::collections::BTreeSet<ContentTag> {
+    let mut tags = std::collections::BTreeSet::new();
+    collect_content_tags(content, &mut tags);
+    tags
+}
+
+fn collect_content_tags(node: &Value, tags: &mut std::collections::BTreeSet<ContentTag>) {
+    let attr = |key: &str| {
+        node.pointer(&format!("/attrs/{key}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let mut add_name = |raw: &str| {
+        let name = normalize_tag_name(raw);
+        if !name.is_empty() {
+            tags.insert(ContentTag::Name(name));
+        }
+    };
+    match node.get("type").and_then(Value::as_str) {
+        Some("codeBlock" | "monacoCodeBlock") => return,
+        Some("text") => {
+            let is_code = node
+                .get("marks")
+                .and_then(Value::as_array)
+                .is_some_and(|marks| {
+                    marks
+                        .iter()
+                        .any(|mark| mark.get("type").and_then(Value::as_str) == Some("code"))
+                });
+            if !is_code {
+                let text = node.get("text").and_then(Value::as_str).unwrap_or("");
+                for (at, _) in text.match_indices('#') {
+                    // `C#` and `a#b` are words, not tags.
+                    if text[..at].chars().next_back().is_some_and(is_tag_character) {
+                        continue;
+                    }
+                    let rest = &text[at + 1..];
+                    let end = rest
+                        .find(|character: char| !is_tag_character(character))
+                        .unwrap_or(rest.len());
+                    add_name(&rest[..end]);
+                }
+            }
+        }
+        Some("hsLink") if attr("refKind") == Some("tag") => match attr("tag_ref_kind") {
+            Some("hub_id") => {
+                if let Some(hub) = attr("refValue") {
+                    tags.insert(ContentTag::Hub(hub.to_owned()));
+                }
+            }
+            Some(_) => add_name(attr("refValue").unwrap_or("")),
+            // An older chip does not say whether its value is a name or an id; its label is what people see.
+            None => add_name(attr("label").or_else(|| attr("refValue")).unwrap_or("")),
+        },
+        Some("tagMention") => add_name(attr("label").or_else(|| attr("id")).unwrap_or("")),
+        _ => {}
+    }
+    for child in node
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        collect_content_tags(child, tags);
+    }
+}
+
 /// Derive a stable, deterministic relationship id for a document link edge
 /// (MT-155). Length-prefixed injective preimage (same discipline as
 /// `derive_knowledge_relationship_id`) so no separator inside a target/handle

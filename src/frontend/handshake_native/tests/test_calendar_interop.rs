@@ -1036,6 +1036,9 @@ fn spawn_transient_mounted_calendar_server(
                         }),
                     )
                 }
+            } else if request_line.starts_with("GET /knowledge/documents?") {
+                // The day looks for its note by title: this workspace has none.
+                ("HTTP/1.1 200 OK", serde_json::json!([]))
             } else if request_line.starts_with("GET ") && request_line.contains("/calendar/events?")
             {
                 let read = server_event_reads.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
