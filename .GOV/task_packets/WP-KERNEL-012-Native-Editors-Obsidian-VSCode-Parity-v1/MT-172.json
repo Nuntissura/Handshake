@@ -61648,5 +61648,32 @@
     "cases": 61,
     "seconds": 52140,
     "state": "not released"
+  },
+  "host_lead_20261223_release_18_done": {
+    "recorded_at_utc": "2026-12-23T12:06:44.217026+00:00",
+    "head": "5a76fd06bf29943ab3b87fbbac7b9eb0f117ca01",
+    "tree": "42952b215570a1856c455fb7a13b6f249879807f",
+    "checked_by_host_lead": "head, tree, clean, 136 commits after a26f58ef",
+    "not": "not pushed, not compiled, not run"
+  },
+  "host_lead_20261223_patch_244_v3": {
+    "recorded_at_utc": "2026-12-23T12:06:44.217026+00:00",
+    "sha256": "3b6bcbc72b5598a55b50212973d9b6245ec193c3037fc06e255f58ce60e15fcb",
+    "difference": "244-v2-to-244-v3.diff 24e53beac6a177a97f5be952440a292453aba666119b8dbb73f40909c4023be0, texts only, read by host lead",
+    "accepted": [
+      "af19d44964f4edc04"
+    ],
+    "open": [
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_patches_234i": {
+    "recorded_at_utc": "2026-12-23T12:06:44.217026+00:00",
+    "author": "a2539380c15b9591e",
+    "234i1": "205fc1664321d6f133bb1a2f68542ebf7e675f66d594bf4f5e2f361250b956eb authorization reads and document delete, reviewer af19d44964f4edc04, second reviewer a6addd25ecae27ab8",
+    "234i2": "a2b0b2a210c332e372367d244888de063053263a430d61591a3604fead55f283 the other reads of a login, reviewers a7712e22ec5e7484e and aae5c5a0251ecda21",
+    "not_to_use": "234i-login-reads-by-index.patch",
+    "before_acceptance": "probe 20 measures the old and new texts",
+    "path_exceptions": "resource_authority.rs, knowledge.rs, wiki_store.rs, fems_memory.rs are outside both lists; decided per file after the reviews"
   }
 }
