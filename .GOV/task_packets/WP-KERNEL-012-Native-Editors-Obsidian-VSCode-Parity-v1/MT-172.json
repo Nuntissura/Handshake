@@ -54203,5 +54203,30 @@
     ],
     "known_red": "configured_cloud_lane_builds_a_live_cloud_session in the desktop app until the Operator has decided",
     "ordered": "check of block_in_place in events.rs 772-778 and everywhere else (169 if needed)"
+  },
+  "host_lead_20261223_reviews_sixtieth_round": {
+    "recorded_at_utc": "2026-12-23T07:23:29.447770+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "163": "GO"
+    },
+    "a7712e22ec5e7484e": {
+      "158b": "GO as repair of fault 4, one behaviour to decide"
+    },
+    "decision_158b": "as at 00caecea a recorder that keeps refusing keeps no session and no slot: bounded retries, then counted, logged and the session ends; 158b-v2",
+    "limits_163": [
+      "does not run check 32, which is a command on the desktop app; counting it instead needs acceptance by the final validator by name",
+      "the second equal refusal in map_spawn_provider is not tested",
+      "does not show that a consent exists"
+    ],
+    "open": {
+      "163": "a37e1919321a7c901",
+      "158b-v2": "both reviewers"
+    }
+  },
+  "host_lead_20261223_wsl_restart_asked": {
+    "recorded_at_utc": "2026-12-23T07:23:29.447770+00:00",
+    "question": "may the host lead restart WSL (wsl --shutdown), which ends everything running in Ubuntu",
+    "state": "ASKED IN CHAT, NOT ANSWERED; nobody restarts WSL before a yes of the Operator"
   }
 }
