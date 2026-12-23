@@ -65711,5 +65711,36 @@
     "review_open": "a7712e22ec5e7484e (code)",
     "native_list": "joins native-check-2",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_reviews_depth_b_and_h1_c3": {
+    "recorded_at_utc": "2026-12-23T14:44:39.807935+00:00",
+    "call_depth_b_7c3c0aeb": "rights ACCEPT by af19d44964f4edc04; with count and code by ac958711ea80ac78b complete",
+    "101_h1_c3_f9c73f0d": "GO by a7712e22ec5e7484e, no finding",
+    "chain_end": "11b9b9fcdc544645611866b32d7e31125d8b6ffa"
+  },
+  "host_lead_20261223_probe_25_release": {
+    "recorded_at_utc": "2026-12-23T14:44:39.807935+00:00",
+    "decision": "RELEASE, one compile and one run",
+    "source": "r52/engine-probe/proposed-25c-step-times/final-a58ac09c/main-25.rs",
+    "source_sha256": "60ce687e95bb4da15bebbe443ed2e134d60c4df16da94a322edca4f843488b21",
+    "placed_as": "r52/engine-probe/released/main-25c.rs; the older released/main-25.rs ade0f516 stays where it is and is never run",
+    "folder": "r52/engine-probe/run-25c",
+    "method": "as probe 23 and probe 21d, same script, same conditions",
+    "by": "a668e1b86ce6575e9",
+    "when": "after core check 7 has ended, whatever its result, and before app check 3; quiet samples as always; no compile beside it",
+    "reviews": [
+      "a6addd25ecae27ab8 GO for exactly this file",
+      "both depth repairs accepted for count, code and rights"
+    ],
+    "expected": "SAME 112 DIFFERENT 0 PROVES NOTHING 0 NOT MEASURED 0",
+    "own_limits": "240 s for each line, 25 min for each group",
+    "to_report": [
+      "every DIFFERENT, NOT MEASURED or PROVES NOTHING with its text",
+      "the error text of B4 'a text that is not JSON' and D '10: free text as answer'",
+      "seconds for each commit and each timed step",
+      "free call levels",
+      "highest memory"
+    ],
+    "second_run": "only after a written diagnosis"
   }
 }
