@@ -55739,5 +55739,29 @@
       "ac9_policy_surreal_tests.rs 559, combined denials"
     ],
     "counts_only_for": "first_promotion_refuses_foreign_and_unknown_role_evidence_without_new_rows: operator and validator evidence"
+  },
+  "host_lead_20261223_patches_181_and_182": {
+    "recorded_at_utc": "2026-12-23T07:53:48.617103+00:00",
+    "author": "abdb3223ddf00424f",
+    "181": {
+      "sha256": "00eda27df2683797e1ba445edb9821dfa6fce5dd279787cb889caecc24ad72a7",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a6addd25ecae27ab8"
+      ]
+    },
+    "182": {
+      "sha256": "671306545fab44312c87fcf25db94c0f72b516eded4f2120cf1177fe06155b31",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "af19d44964f4edc04"
+      ],
+      "change_to_name": "a cancelled call whose answer was already cut returns the error instead of a cancelled receipt"
+    },
+    "state": "not reviewed, not compiled, not run",
+    "finding": "181 alone does not bring the swap back: workflows.rs 21156-21168 checks memory budgets against a table (3021-3028) that knows only names of removed Ollama models",
+    "scope_decision": "the budget check of the swap and the default escalation chain in workflows.rs belong to the removal of Ollama, for which the file is in the paths; interpretation of the host lead, to be named to the final validator",
+    "next": "short design, then 181b",
+    "exception_workflow_model_swap": "stays until 181b"
   }
 }
