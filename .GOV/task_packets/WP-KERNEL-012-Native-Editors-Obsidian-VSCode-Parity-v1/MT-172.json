@@ -64882,5 +64882,31 @@
     "runs": "directly after core check 7, only when that finds no error in the library",
     "read_by": "ad1ca30f2ac10807d, open",
     "state": "NOT released"
+  },
+  "host_lead_20261223_clean_up_complete_by_reading": {
+    "recorded_at_utc": "2026-12-23T14:02:09.456265+00:00",
+    "A4_c1": "59df40d29d0b4c1801146a878e814d364291c8583fa2954e56ce1a762f699ba9 accepted by ac958711ea80ac78b (code, not independent for the one line it had proposed itself) and af19d44964f4edc04 (rights, the whole file)",
+    "all_parts_accepted_by_both": [
+      "A1-c1 with A1-c2",
+      "A2b-c1",
+      "A3",
+      "B0-c1",
+      "B1",
+      "B1b-c1",
+      "259b",
+      "A4-c1"
+    ],
+    "path_exceptions_on_the_delegation": [
+      "storage/surreal/session_clean_up.rs for A4-c1",
+      "swarm_orchestration/model_lane/session_clean_up.rs for A4-c1"
+    ],
+    "named_limit": "if the clean-up ends by a panic the list says waiting until a later clean-up in the same program ends; no data is affected",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_app_check_3_scripts_go": {
+    "recorded_at_utc": "2026-12-23T14:02:09.456265+00:00",
+    "by": "ad1ca30f2ac10807d, by reading: app-check.py 8f2a8ff7, start.sh 6bf1f15c",
+    "order": "after core check 7 and before the renewal of the clone for native-check-2",
+    "state": "NOT released"
   }
 }
