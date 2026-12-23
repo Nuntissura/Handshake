@@ -2757,6 +2757,19 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
         };
         IF $write AND $row.record_kind = 'recovery_checkpoint'
             AND !fn::wp012_profile_checkpoint_runtime($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) { RETURN false; };
+        IF !$write AND $row.record_kind = 'message' AND $wp012_original_purpose = 'recovery_checkpoint_record' {
+            -- A checkpoint names the last message and the open payloads of the run whose fence it holds. As in
+            -- recovery_execute, a message that belongs to a document needs the right to read that document.
+            IF $wp012_original_subject_kind != 'workspace' OR $wp012_original_action != 'create'
+                OR !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
+            LET $message_record = encoding::json::decode($row.record_json);
+            IF type::is_string($message_record.inner.document_id)
+                AND !fn::mt120_document_access($message_record.inner.document_id, $row.workspace_id, 'read', 'fs.read') { RETURN false; };
+            LET $message_binding = $message_record.crdt_authority_binding;
+            RETURN $message_binding = NONE OR $message_binding = NULL
+                OR ($message_binding.workspace_id = $row.workspace_id
+                    AND fn::mt120_document_access($message_binding.document_id, $row.workspace_id, 'read', 'fs.read'));
+        };
         RETURN fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
             AND $wp012_original_subject_kind = 'workspace' AND $wp012_original_action = 'create'
             AND (fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose)
@@ -2855,7 +2868,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_identity($row: object, $wp
             AND $record.event_stream_version = 1 AND $record.transaction_seq = $row.transaction_seq;
     };
     IF $wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] {
-        RETURN (fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose) OR $row.record_kind IN ['run', 'lane', 'launch_admission_transition'])
+        RETURN (fn::wp012_model_lane_recording_kind($row.record_kind, $wp012_original_purpose) OR $row.record_kind IN ['run', 'lane', 'launch_admission_transition']
+                OR ($row.record_kind = 'message' AND $wp012_original_purpose = 'recovery_checkpoint_record'))
             AND fn::wp012_model_lane_canonical_record_identity($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
     };
     IF !fn::wp012_model_lane_source_kind($row.record_kind)
