@@ -50881,5 +50881,31 @@
     "recorded_at_utc": "2026-12-23T05:35:46.127466+00:00",
     "status": "EXCEPTION REQUESTED for the final validator, by name",
     "what": "snapshots are append-only and are not compared with the stored updates when they are appended, so one wrong or one second snapshot stops every new application of a proposal at that base for good; at 98efa4d0 such an application was possible. No product caller found for snapshots or proposals."
+  },
+  "host_lead_20261223_decision_123_run_event": {
+    "recorded_at_utc": "2026-12-23T05:36:09.291075+00:00",
+    "author": "a672583dc5aa3fd19",
+    "decision": "the event wp012_run_attachment_update may let an update pass that changes only the derived navigation input of a run, to exactly the value that the database derives; otherwise an old run with a failure code disappears from navigation after the upgrade",
+    "conditions": [
+      "every other field equal",
+      "no gain for a signed-in user, tested",
+      "second upgrade changes nothing",
+      "step of the upgrade and its interruption described",
+      "forged value and a second changed field refused, tested",
+      "restore script EQUAL"
+    ],
+    "pin_facts": [
+      "fn::wp012_model_lane_navigation_source_input",
+      "EVENT wp012_run_attachment_update"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_exception_reclaimed_program_confirmed": {
+    "recorded_at_utc": "2026-12-23T05:36:09.291075+00:00",
+    "by": "a672583dc5aa3fd19, by reading",
+    "fact": "every STOP of the process reclaimer has the fixed reason reclaim and says nothing about the cause, so it can never prove an end by a revocation; the exception requested by name stands"
   }
 }
