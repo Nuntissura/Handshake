@@ -1667,6 +1667,102 @@ pub mod local_account_http_test_support {
     // End support module after the shared runner.
 }
 
+/// What the shared login and rights checks answer when the store fails.
+#[cfg(all(test, feature = "duckdb-flight-recorder"))]
+mod store_fault_tests {
+    use super::*;
+    use crate::api::workspaces::tests::{
+        break_rights_audit, break_stored_field, create_owned_test_workspace, forged_login,
+        owned_route_json, setup_state, workspace_test_principal, WorkspaceBindingFixture,
+    };
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn denial() -> (StatusCode, Value) {
+        (
+            StatusCode::FORBIDDEN,
+            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+        )
+    }
+
+    fn outage() -> (StatusCode, Value) {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"error": "store_unavailable"}),
+        )
+    }
+
+    /// The native app ends its login on a 401 or 403 of this one route.
+    #[tokio::test]
+    async fn the_session_route_tells_a_closed_store_from_an_ended_login() -> TestResult {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_live, headers) = workspace_test_principal(&state, &binding, "session-live").await?;
+        let (ended, ended_headers) =
+            workspace_test_principal(&state, &binding, "session-ended").await?;
+        let ask = |method: &'static str, uri: &'static str, headers: &HeaderMap| {
+            let (router, headers) = (routes(state.clone()), headers.clone());
+            async move { owned_route_json(router, method, uri, &headers, None).await }
+        };
+        let session = "/authority/session";
+        assert_eq!(ask("GET", session, &headers).await?.0, StatusCode::OK);
+        assert_eq!(ask("GET", session, &ended_headers).await?.0, StatusCode::OK);
+
+        state.surreal.revoke_session(&ended.session.session_id).await?;
+        assert_eq!(ask("GET", session, &ended_headers).await?, denial());
+        assert_eq!(ask("GET", session, &forged_login(&headers)).await?, denial());
+        assert_eq!(ask("GET", session, &HeaderMap::new()).await?, denial());
+        assert_eq!(ask("GET", session, &headers).await?.0, StatusCode::OK);
+
+        state.surreal.shutdown().await?;
+        assert_eq!(ask("GET", session, &headers).await?, outage());
+        assert_eq!(ask("POST", "/authority/logout", &headers).await?, outage());
+        // Without a token the store is not asked.
+        assert_eq!(ask("GET", session, &HeaderMap::new()).await?, denial());
+        Ok(())
+    }
+
+    /// A damaged row of one resource looks like an unknown resource. Only a store that fails for every
+    /// id is an outage, and a caller without a login never learns of it.
+    #[tokio::test]
+    async fn a_rights_check_reports_an_outage_that_does_not_depend_on_the_id() -> TestResult {
+        let binding = WorkspaceBindingFixture::new()?;
+        let (state, _store) = setup_state().await?;
+        let (_owner, headers) =
+            workspace_test_principal(&state, &binding, "rights-outage").await?;
+        let healthy = create_owned_test_workspace(&state, &headers).await?.id;
+        let damaged = create_owned_test_workspace(&state, &headers).await?.id;
+        let unknown = uuid::Uuid::now_v7().to_string();
+        let ask = |headers: &HeaderMap, workspace: &str| {
+            let (state, headers, workspace) = (state.clone(), headers.clone(), workspace.to_owned());
+            async move {
+                authorize_request(&state, &headers, "fs.read", ResourceKind::Workspace,
+                    &workspace, ResourceAction::Read).await
+                    .map(|_| ())
+                    .map_err(|(status, Json(body))| (status, body))
+            }
+        };
+        assert_eq!(ask(&headers, &healthy).await, Ok(()));
+        assert_eq!(ask(&headers, &damaged).await, Ok(()));
+
+        break_stored_field(&state, "protected_resources", "lifecycle_state",
+            "external_resource_id", &damaged).await?;
+        assert_eq!(ask(&headers, &damaged).await, Err(denial()));
+        assert_eq!(ask(&headers, &unknown).await, Err(denial()));
+        assert_eq!(ask(&headers, &healthy).await, Ok(()));
+
+        break_rights_audit(&state).await?;
+        assert_eq!(ask(&headers, &healthy).await, Err(outage()));
+        assert_eq!(ask(&headers, &unknown).await, Err(outage()));
+        assert_eq!(ask(&forged_login(&headers), &healthy).await, Err(denial()));
+
+        state.surreal.shutdown().await?;
+        assert_eq!(ask(&headers, &healthy).await, Err(outage()));
+        assert_eq!(ask(&headers, &unknown).await, Err(outage()));
+        Ok(())
+    }
+}
+
 #[cfg(all(test, feature = "duckdb-flight-recorder", feature = "os-keychain"))]
 mod local_account_http_tests {
     use super::*;
@@ -2632,9 +2728,13 @@ pub(crate) async fn authenticated_session_credentials_bootstrap(
     state: &AccountBootstrapState,
     headers: &HeaderMap,
 ) -> Result<AuthenticatedLocalSession, (StatusCode, Json<Value>)> {
-    check_local_session(state, headers)
-        .await
-        .map_err(|_| constant_denial())
+    check_local_session(state, headers).await.map_err(|error| match error {
+        Some(error) if !login_refused(&error) => store_unavailable(
+            "login",
+            super::workspaces::workspace_store_cause(&error).1,
+        ),
+        _ => constant_denial(),
+    })
 }
 
 /// Checks the login of a request. `None` is a refusal before the store was asked; [`login_refused`]
@@ -2696,7 +2796,8 @@ impl AccountSessionAuthority {
 }
 
 /// MT-154: authenticates the account session and rechecks `capability_id` for an account-owned
-/// surface. Every failure is the constant denial and happens before any product table is touched.
+/// surface. Every refusal is the constant denial and happens before any product table is touched; a
+/// store that fails at the login is [`store_unavailable`].
 pub(crate) async fn authorize_account_session(
     state: &AppState,
     headers: &HeaderMap,
@@ -2747,7 +2848,7 @@ async fn logout(
                     .surreal
                     .retired_session_cleanup_id(token, &channel.binding_hash)
                     .await
-                    .map_err(|_| constant_denial())?
+                    .map_err(|_| denial.clone())?
                 {
                     delete_session_secret_with_retry(&state, &id).await?;
                 }
@@ -2930,6 +3031,18 @@ pub(crate) fn constant_denial() -> (StatusCode, Json<Value>) {
     (
         StatusCode::FORBIDDEN,
         Json(json!({"error": "HSK-403-PROTECTED-RESOURCE"})),
+    )
+}
+
+/// The answer when the store failed at the login or at the rights, so that nobody was refused. The
+/// native app ends its login on a 403 of `/authority/session`, and a fault must not do that. The text
+/// is fixed, and `operation` and `cause` in the log are fixed words.
+fn store_unavailable(operation: &'static str, cause: &'static str) -> (StatusCode, Json<Value>) {
+    tracing::error!(target: "handshake_core::resource_authority", operation, cause,
+        "protected_resource_store_failed");
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "store_unavailable"})),
     )
 }
 
@@ -3200,19 +3313,58 @@ async fn authorize_resource_request(
     external_resource_id: &str,
     action: ResourceAction,
 ) -> Result<AuthorizedResourceContext, (StatusCode, Json<Value>)> {
-    decide_resource_request(storage, registry, headers,
-        capability_id, resource_kind, external_resource_id, action).await
-        .map_err(|error| {
-            if let Some(error) = error {
-                tracing::warn!(
-                    target: "handshake_core::resource_authority",
-                    error = %error,
-                    capability_id,
-                    "protected_resource_authorization_denied"
-                );
-            }
-            constant_denial()
-        })
+    use crate::storage::surreal::SurrealStorageError;
+    let error = match decide_resource_request(storage, registry, headers,
+        capability_id, resource_kind, external_resource_id, action).await {
+        Ok(authority) => return Ok(authority),
+        Err(None) => return Err(constant_denial()),
+        Err(Some(error)) => error,
+    };
+    let (refused, cause) = super::workspaces::workspace_store_cause(&error);
+    // These errors do not come from the content of a row.
+    let whole_store = matches!(&error, ResourceAuthorityError::Storage(
+        SurrealStorageError::Closed
+            | SurrealStorageError::StatementTimeout { .. }
+            | SurrealStorageError::StatementBudgetExhausted { .. }
+    ));
+    if !refused
+        && store_failed_for_everybody(storage, headers, whole_store, resource_kind, external_resource_id).await
+    {
+        return Err(store_unavailable("rights", cause));
+    }
+    tracing::warn!(
+        target: "handshake_core::resource_authority",
+        error = %error,
+        capability_id,
+        "protected_resource_authorization_denied"
+    );
+    Err(constant_denial())
+}
+
+/// Whether a fault of a rights check may be told to the caller. It may not if the login is over, or if
+/// only the row of the named resource is damaged: that row is looked up before any right is known, so
+/// the answer would show that it exists. Only reads, each of them at most once.
+async fn store_failed_for_everybody(
+    storage: &crate::storage::surreal::SurrealStorage,
+    headers: &HeaderMap,
+    whole_store: bool,
+    resource_kind: ResourceKind,
+    external_resource_id: &str,
+) -> bool {
+    let token = headers.get(HSK_HEADER_SESSION_TOKEN).and_then(|value| value.to_str().ok());
+    let (Some(token), Ok(channel)) = (token, crate::api::stage::capture_channel_binding(headers)) else {
+        return false;
+    };
+    if login_is_over(storage, token.trim(), &channel.binding_hash).await {
+        return false;
+    }
+    if whole_store
+        || storage.canonical_resource_locator(resource_kind, external_resource_id).await.is_ok()
+    {
+        return true;
+    }
+    let unknown_id = uuid::Uuid::now_v7().to_string();
+    storage.canonical_resource_locator(resource_kind, &unknown_id).await.is_err()
 }
 
 /// Checks the rights of a request. `None` is a refusal before the store was asked.

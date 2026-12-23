@@ -2001,6 +2001,13 @@ mod engine_profile_durable_boundary {
             reqwest::StatusCode::BAD_REQUEST, "engine_profile_fingerprint_mismatch").await;
         assert_eq!(fixture.read().await, current);
         assert_eq!(receipt_rows(fixture.allocator.storage()).await, receipts);
+        // A closed store refuses nobody: the login lives on, and a request without one learns nothing.
+        fixture.allocator.storage().shutdown().await.expect("close profile store");
+        let outage = fixture.account.client().get(fixture.url()).send().await.expect("GET with a closed store");
+        assert_eq!(outage.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(outage.json::<Value>().await.unwrap(), json!({"error": "store_unavailable"}));
+        let anonymous = reqwest::Client::new().get(fixture.url()).send().await.expect("anonymous GET with a closed store");
+        assert_eq!(anonymous.status(), reqwest::StatusCode::FORBIDDEN);
         fixture.close().await;
     }
 }

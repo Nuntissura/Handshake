@@ -2055,10 +2055,13 @@ fn page_failure_modes_and_recovery() -> NewUserManualPage {
                  middleware. A signed-in request that names no workspace where one is needed, or whose query \
                  or body cannot be read there, is answered with 400 `bad_request` and the reason in \
                  `detail`; an unknown document or symbol is answered with the same 403. Without a valid \
-                 session the answer is the 403, or a 500 when the store cannot answer at all. The login is \
-                 checked first: if the store fails in that step, the answer is normally still the 403. If it \
-                 fails later, while the rights or the resource are read, the answer is 500 \
-                 `internal_error`, not a refusal. In a document batch such a fault is \
+                 session the answer is the 403, or a 500 or 503 when the store cannot answer at all. The login is \
+                 checked first: if the store fails in that step, the answer is 503 `store_unavailable` \
+                 on routes that use the shared answer, and still the 403 (401 in the recorder) on \
+                 routes with a denial of their own. If it fails later, while the rights or the resource are \
+                 read, the answer is 500 `internal_error` or 503 `store_unavailable`; some routes still \
+                 answer the 403 there. A 500 or 503 does not say that the session ended: ask \
+                 `GET /authority/session` again later. In a document batch such a fault is \
                  reported for its document alone, with `error` = `internal` and `detail` = \
                  `internal_error`, unless no document of the batch can be used. Ingestion, \
                  retrieval, memory, CRDT, the code-nav index run and most Notes/Loom routes parse the query \

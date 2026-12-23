@@ -1720,7 +1720,7 @@ async fn assert_unavailable_authority_is_not_recorder_fallback(
             assert!(matches!(direct, Err(ModelLaneError::Surreal(_)) | Err(ModelLaneError::Storage(_))),
                 "closed durable authority produces a typed storage failure");
             let response = fixture.public_diagnostics(&router, Some(run_id)).await;
-            assert_eq!(response.0, StatusCode::FORBIDDEN, "whole-authority shutdown also removes authentication authority");
+            assert_eq!(response.0, StatusCode::SERVICE_UNAVAILABLE, "whole-authority shutdown is an outage and no refusal");
             assert!(response.1.get("run").is_none(), "unavailable response contains no partial/recorder projection");
         }).catch_unwind().await;
         drop(router);
