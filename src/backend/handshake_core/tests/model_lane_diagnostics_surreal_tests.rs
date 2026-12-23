@@ -803,44 +803,46 @@ async fn check_hbr(harness: Harness, isolated: &mut IsolatedSurrealTestStore, ch
         reopened_lane.model_id, original_lane.model_id,
         "reopen retains original model UUID despite new catalog UUID"
     );
-    // Only the session differs. The owner has just read the run and its diagnostics by id; its latest
+    // One field of the scope differs. The owner has just read the run and its diagnostics by id; its latest
     // diagnostics are not read again after the reopen.
-    let mut other_session = exact.clone();
-    other_session.authenticated_session_id = AuthenticatedSessionRef::mint();
-    let foreign = reopened_fixture
-        .store_for(resource_scope(&other_session))
-        .expect("store of another session on the reopened database");
     let foreign_read = reopened_fixture
         .workspace_diagnostics_read()
         .await
         .expect("diagnostics grant for the foreign reads");
-    for (what, answer) in [
-        (
-            "by id",
-            foreign_read
-                .run_with_configured_registry(
-                    reopened_fixture.capabilities.clone(),
-                    foreign.diagnostics_projection(&registered.run_id),
-                )
-                .await,
-        ),
-        (
-            "latest",
-            foreign_read
-                .run_with_configured_registry(
-                    reopened_fixture.capabilities.clone(),
-                    foreign.latest_diagnostics_projection(),
-                )
-                .await,
-        ),
-    ] {
-        assert!(
-            matches!(&answer, Err(ModelLaneError::NotFound(_))),
-            "another session reads nothing after the reopen, {what}: {answer:?}"
-        );
+    for (field, foreign_exact) in ["owner", "actor", "session", "access space", "workspace"]
+        .into_iter()
+        .zip(one_field_mismatches(&exact))
+    {
+        let foreign = reopened_fixture
+            .store_for(resource_scope(&foreign_exact))
+            .expect("store of a foreign scope on the reopened database");
+        for (what, answer) in [
+            (
+                "by id",
+                foreign_read
+                    .run_with_configured_registry(
+                        reopened_fixture.capabilities.clone(),
+                        foreign.diagnostics_projection(&registered.run_id),
+                    )
+                    .await,
+            ),
+            (
+                "latest",
+                foreign_read
+                    .run_with_configured_registry(
+                        reopened_fixture.capabilities.clone(),
+                        foreign.latest_diagnostics_projection(),
+                    )
+                    .await,
+            ),
+        ] {
+            assert!(
+                matches!(&answer, Err(ModelLaneError::NotFound(_))),
+                "another {field} reads nothing after the reopen, {what}: {answer:?}"
+            );
+        }
     }
     drop(foreign_read);
-    drop(foreign);
     drop(reopened);
     drop(reopened_read);
     drop(reopened_fixture);
@@ -1825,6 +1827,7 @@ async fn check_mounted_rotation(
         )
         .body(Body::empty())
         .unwrap();
+    let after_outage = rotated_app.clone();
     let request_task = tokio::spawn(async move { rotated_app.oneshot(outage_request).await });
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
@@ -1858,4 +1861,14 @@ async fn check_mounted_rotation(
         serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
         "MODEL_LANE_DIAGNOSTICS_AUTHORITY_UNAVAILABLE"
     );
+    // The store is closed now, so the next request already fails at its login: unavailable, not denied.
+    let (unavailable, _) = mounted_response(
+        &after_outage,
+        path,
+        channel,
+        rotated_token,
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+    .await;
+    assert_eq!(unavailable, serde_json::json!({"error": "store_unavailable"}));
 }

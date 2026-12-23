@@ -852,7 +852,7 @@ async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body(
         .expect("persist conflict predecessor");
     let new_row = registration(
         0x61,
-        ModelRuntimeRole::Completion,
+        ModelRuntimeRole::Embedding,
         RuntimeBinding::Candle,
         "atomic-new",
     );
@@ -862,10 +862,14 @@ async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body(
         RuntimeBinding::LlamaCpp,
         "atomic-conflict",
     );
-    assert!(store
+    let refused = store
         .persist_role_bound_boot_set_and_read_back(&scope, &[new_row.clone(), conflict])
         .await
-        .is_err());
+        .expect_err("another runtime for a stored artifact");
+    assert_eq!(
+        refused.to_string(),
+        "model registry embedded SurrealDB error: embedded database error: An error occurred: model registry boot-set immutable selection conflict"
+    );
     assert!(store
         .load_by_artifact_sha256(&scope, &new_row.registration.sha256)
         .await
@@ -878,6 +882,14 @@ async fn boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction_body(
         .expect("original remains");
     assert_eq!(preserved.runtime_binding, RuntimeBinding::Candle);
     assert_eq!(preserved.selection_revision, 1);
+    // Without the conflict the same embedding model is stored.
+    let stored = store
+        .persist_role_bound_boot_set_and_read_back(&scope, &[new_row.clone()])
+        .await
+        .expect("the embedding model alone");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].artifact_sha256, new_row.registration.sha256);
+    assert_eq!(stored[0].runtime_role, ModelRuntimeRole::Embedding);
 }
 
 #[test]

@@ -1440,6 +1440,16 @@ async fn check_diagnostic_reasons(harness: Harness<&mut IsolatedSurrealTestStore
         && tier.follow_up_ref == internal.follow_up_ref));
     assert!(observed.tiers.iter().any(|tier| tier.tier == palmistry.tier
         && tier.state == palmistry.state && tier.reason == palmistry.reason));
+
+    // The two other tiers are there and only the Flight Recorder is missing.
+    let without_flight = harness.posture("diagnostic-reasons-no-flight").await;
+    for tier in [ModelLaneDiagnosticTier::InternalDiagnostics, ModelLaneDiagnosticTier::Palmistry] {
+        harness.create_record(harness.store.record_diagnostic_tier_status(diagnostic(&without_flight, tier)))
+            .await.expect("tier of the run without a Flight Recorder");
+    }
+    let refused = harness.validate_posture(&without_flight.run_id).await.expect_err("the Flight Recorder is missing");
+    assert!(matches!(&refused, ModelLaneError::InvalidInput(reason) if reason
+        == "HBR-INT-009 diagnostic posture for HBR-INT-009 requires FlightRecorder/EventLedger tier"), "{refused:?}");
 }
 
 #[tokio::test]
@@ -4357,7 +4367,25 @@ async fn recovery_and_replay_return_ended_and_restarted_lanes_with_their_message
     assert_eq!(ledger_rows_of(&harness.storage, "recovery_event").await, events, "the repeat stores nothing");
 
     let replay = harness.read(harness.store.replay_run(&posture.run_id)).await.expect("read the run");
-    assert_eq!((in_lane_order(replay.lanes), replay.messages), (lanes, vec![message]));
+    assert_eq!((in_lane_order(replay.lanes), replay.messages), (lanes, vec![message.clone()]));
+
+    // Navigation shows the restarted lane with the receipt of its restart, and the ended lane and its message, which
+    // is bound to a shared document, with the receipt of the ending.
+    let found = harness.navigation(harness.store.navigation_by_lane("lane-restarted")).await
+        .expect("navigate by the restarted lane");
+    assert_eq!(found.lanes.iter().filter(|lane| lane.lane_id == "lane-restarted")
+        .map(|lane| lane.source.event_ledger_event_id.clone()).collect::<Vec<_>>(),
+        [restarted.event_ledger_event_id.clone()]);
+    let by_lane = harness.navigation(harness.store.navigation_by_lane(&posture.lane_id)).await
+        .expect("navigate by the ended lane of the message");
+    let by_message = harness.navigation(harness.store.navigation_by_message(&message.message_id)).await
+        .expect("navigate by the bound message of an ended lane");
+    for (what, found) in [("by lane", &by_lane), ("by message", &by_message)] {
+        assert_eq!(found.lanes.iter().filter(|lane| lane.lane_id == posture.lane_id)
+            .map(|lane| lane.source.event_ledger_event_id.clone()).collect::<Vec<_>>(),
+            [completed.event_ledger_event_id.clone()], "{what}");
+    }
+    assert!(by_message.messages.iter().any(|found| found.message_id == message.message_id));
     harness.cleanup().await;
 }
 

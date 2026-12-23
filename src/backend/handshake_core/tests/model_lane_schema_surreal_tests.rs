@@ -2035,6 +2035,27 @@ async fn ended_lanes_are_navigated_and_a_changed_ending_hides_only_that_lane() {
         assert_eq!(shown(&found, lane_id).is_none(), hidden, "{lane_id}: by run");
         assert_eq!(shown(&found, &first.lane_id).as_deref(), Some(endings[0].1.as_str()), "the other endings stay");
     }
+
+    // Each value that the database derives for navigation, forged on its own as the owner of the database.
+    let table = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
+    let field = |name: &str| table.field(name).expect("authority field");
+    let stored = async || inspector.project(&table, &[field("navigation_source_input"), field("record_json")],
+        RowFilter::FieldEquals { field: field("aggregate_id"), value: lane_id.to_string().into() })
+        .await.expect("read as root");
+    let before = stored().await;
+    assert_eq!(before.len(), 1);
+    let key = before[0].record_id.key_string().expect("string key").to_owned();
+    for name in ["source_kind", "lane_id", "run_id", "session_id", "model_session_id", "trace_id", "kind"] {
+        let mut forged = before[0].values["navigation_source_input"].clone();
+        let value = forged[name].as_str().unwrap_or_else(|| panic!("{name} is derived")).to_owned();
+        forged[name] = json!(format!("{value}-forged"));
+        let refused = mutator.corrupt_row_field(&table, key.clone(),
+            &TestFieldMutation::new(field("navigation_source_input"), TestMutationValue::json(forged)))
+            .await.expect_err("a derived value of a stored lane does not change");
+        assert!(refused.to_string().contains("HSK-403-LANE-TRANSITION"), "{name}: {refused}");
+        assert_eq!(stored().await, before, "{name}: the refusal changes nothing");
+    }
+    assert_eq!(shown(&by_lane(lane_id).await.expect("the lane still answers"), lane_id).as_deref(), Some(ended.as_str()));
     drop((mutator, inspector, navigation, foreign_navigation));
     harness.cleanup().await;
 }

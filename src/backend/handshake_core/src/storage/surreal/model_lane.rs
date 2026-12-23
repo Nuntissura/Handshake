@@ -15926,6 +15926,40 @@ mod promotion_source_access_tests {
         )).await
     }
 
+    /// Whether the promotion of the run `run` opens the row of a lane of `run_id`.
+    async fn lane_verdict(storage: &SurrealStorage, run_id: &str, write: bool, promotion: bool) -> Option<bool> {
+        let frame = if promotion {
+            "{ run_id: 'run', selectors_json: '{}', input_json: encoding::json::encode({ run_id: 'run', input_refs: [] }),
+                creator: {
+                    account_id: type::record('local_accounts', 'account'),
+                    principal_id: type::record('principals', 'principal'),
+                    session_id: type::record('authenticated_sessions', 'session'),
+                    access_space_id: type::record('access_spaces', 'space')
+                } }"
+        } else {
+            "NONE"
+        };
+        verdict(storage, format!(
+            "RETURN fn::wp012_promotion_source_access({{
+                record_kind: 'lane', run_id: '{run_id}', aggregate_id: 'lane', record_json: '{{}}',
+                owner_account_id: 'account', actor_principal_id: 'principal', authenticated_session_id: 'session',
+                access_space_id: 'space', workspace_id: 'workspace'
+            }}, {write}, NONE, NONE, NONE, 'workspace', 'fs.read', 'read', 'final_promotion_read', 'workspace',
+            'workspace', NONE, NONE, NONE, NONE, {frame},
+            NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE);"
+        )).await
+    }
+
+    async fn lane_body(storage: SurrealStorage) {
+        SurrealModelLaneStore::initialize(storage.clone()).await.expect("model-lane schema");
+        assert_eq!(lane_verdict(&storage, "run", false, false).await, Some(false), "no promotion, no lane row");
+        replace_with_true(&storage, "fn::wp012_promotion_frame").await;
+
+        assert_eq!(lane_verdict(&storage, "run", false, true).await, Some(true), "a lane of the run of the promotion");
+        assert_eq!(lane_verdict(&storage, "other", false, true).await, Some(false), "a lane of another run");
+        assert_eq!(lane_verdict(&storage, "run", true, true).await, Some(false), "a promotion writes no lane row");
+    }
+
     async fn body(storage: SurrealStorage) {
         SurrealModelLaneStore::initialize(storage.clone()).await.expect("model-lane schema");
         replace_with_true(&storage, "fn::wp012_promotion_frame").await;
@@ -16037,6 +16071,11 @@ mod promotion_source_access_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt172_a_promotion_reads_only_the_messages_it_names() {
         on_isolated_store(body).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_lane_row_opens_only_inside_the_promotion_of_its_run() {
+        on_isolated_store(lane_body).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

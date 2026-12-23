@@ -608,6 +608,51 @@ async fn a_self_issued_role_label_approver_is_refused_at_write_time() {
     harness.close().await;
 }
 
+/// A plan that delegates to a target it does not disclose is not stored. A plan that names its receipt admits no
+/// launch with another receipt.
+#[tokio::test]
+async fn a_wider_audience_is_not_stored_and_a_receipt_the_plan_does_not_name_launches_nothing() {
+    let harness = Harness::create("wider-audience").await;
+    let inspector = harness.storage.test_inspector();
+    let (run, lane) = ("run-wider-audience", "lane-wider-audience");
+    let mut wider = projection(run, lane, &harness.scope);
+    wider.export_delegation.audience_refs.push("provider://undisclosed/byok".into());
+    let refused = harness.as_create(harness.store.record_cloud_projection_plan(wider)).await
+        .expect_err("the audience is wider than the targets");
+    assert!(matches!(&refused, ModelLaneError::InvalidInput(reason) if reason
+        == "export_delegation.audience_refs must not widen beyond fan_out_targets: provider://undisclosed/byok is not a disclosed fan-out target"),
+        "{refused:?}");
+    for (table, kind) in [("model_lane_cloud_authority", "kind"), ("model_lane_cloud_event_ledger", "aggregate_kind")] {
+        assert!(currency_kinds(&inspector, table, kind, run).await.is_empty(), "{table}");
+    }
+
+    let (from, until) = valid_window();
+    for (run, lane, named) in [("run-other-receipt", "lane-other-receipt", false),
+        ("run-named-receipt", "lane-named-receipt", true)] {
+        let mut plan = projection(run, lane, &harness.scope);
+        let rightful = receipt(run, lane, "", &harness.scope, &from, &until).consent_receipt_id;
+        let authorized_by = if named { rightful.clone() } else { format!("{rightful}/other") };
+        plan.export_delegation.authorization_receipt_ref = Some(authorized_by.clone());
+        let plan = harness.as_create(harness.store.record_cloud_projection_plan(plan)).await.expect("store the plan");
+        harness.as_create(harness.store.record_cloud_consent_receipt(receipt(
+            run, lane, &plan.projection_plan_hash, &harness.scope, &from, &until,
+        ))).await.expect("a receipt is stored as evidence");
+        let launched = harness.as_create(harness.store.record_prepared_launch(
+            (currency_cloud_run(run, lane), cloud_lane(run, lane)))).await;
+        if named {
+            assert_eq!(launched.expect("the plan names this receipt").1.status, ModelLaneStatus::Ready);
+            continue;
+        }
+        let refused = launched.expect_err("the plan names another receipt");
+        let expected = format!("CX-MM-007 cloud lane launch denied for run_id {run} lane_id {lane}: final cloud launch \
+            insertion fence denied: model lane authority denied: CX-MM-007 ProjectionPlan {} is authorized by \
+            {authorized_by}, not by ConsentReceipt {rightful}", plan.projection_plan_id);
+        assert!(matches!(&refused, ModelLaneError::InvalidInput(reason) if *reason == expected), "{refused:?}");
+        assert_eq!(currency_rows(&harness, run).await, (0, 0, 0, 0), "no run and no lane is stored");
+    }
+    harness.close().await;
+}
+
 #[tokio::test]
 async fn cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence(
 ) {
