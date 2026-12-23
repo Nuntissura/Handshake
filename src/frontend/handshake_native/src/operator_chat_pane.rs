@@ -12,6 +12,7 @@
 //! (via `accesskit_node_builder`); no OS-window foreground call is ever made.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use egui::accesskit;
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,29 @@ pub const ROUTING_RECOVER_AUTHOR_ID: &str = "operator-chat.routing.recover";
 pub const ROUTING_CANCEL_AUTHOR_ID: &str = "operator-chat.routing.cancel";
 pub const ROUTING_AUTHORITY_AUTHOR_ID: &str = "operator-chat.routing.authority";
 pub const ROUTING_STATUS_AUTHOR_ID: &str = "operator-chat.routing.status";
+/// The fold over the routing request (JSON), its four actions and their status.
+pub const DETAILS_AUTHOR_ID: &str = "operator-chat.details";
+pub const LAUNCH_MISSING_AUTHOR_ID: &str = "operator-chat.action.launch-missing";
+/// The card of the work that waits for an approval or for the validator.
+pub const WAITING_AUTHOR_ID: &str = "operator-chat.waiting";
+pub const WAITING_TEXT_AUTHOR_ID: &str = "operator-chat.waiting.text";
+pub const WAITING_WHOLE_AUTHOR_ID: &str = "operator-chat.waiting.whole";
+/// The card of work that nobody can answer any more.
+pub const WAITING_STOPPED_AUTHOR_ID: &str = "operator-chat.waiting.stopped";
+/// What is true after the last answer.
+pub const WAITING_TOLD_AUTHOR_ID: &str = "operator-chat.waiting.told";
+pub const WAITING_NEXT_AUTHOR_ID: &str = "operator-chat.waiting.next";
+pub const WAITING_APPROVE_AUTHOR_ID: &str = "operator-chat.waiting.approve";
+pub const WAITING_REFUSE_AUTHOR_ID: &str = "operator-chat.waiting.refuse";
+pub const WAITING_REFUSE_CONFIRM_AUTHOR_ID: &str = "operator-chat.waiting.refuse-confirm";
+pub const WAITING_REFUSE_BACK_AUTHOR_ID: &str = "operator-chat.waiting.refuse-back";
+pub const WAITING_CRITERIA_AUTHOR_ID: &str = "operator-chat.waiting.criteria";
+pub const WAITING_REVIEW_AUTHOR_ID: &str = "operator-chat.waiting.review";
+pub const WAITING_SEND_AGAIN_AUTHOR_ID: &str = "operator-chat.waiting.send-again";
+/// The fold over the chats and runs of earlier logins.
+pub const EARLIER_AUTHOR_ID: &str = "operator-chat.earlier";
+pub const EARLIER_REFRESH_AUTHOR_ID: &str = "operator-chat.earlier.refresh";
+pub const EARLIER_MORE_AUTHOR_ID: &str = "operator-chat.earlier.more";
 
 /// Stable author_id for one enumerated model row.
 pub fn model_row_author_id(model_id: &str) -> String {
@@ -67,6 +91,11 @@ pub fn profile_selection_author_id(profile: &EngineProfileSnapshotV1) -> String 
 
 pub fn session_selection_author_id(session_id: &str) -> String {
     format!("operator-chat.session.{}", token(session_id))
+}
+
+/// Stable author_id of "Read" at one earlier chat.
+pub fn earlier_read_author_id(run_id: &str) -> String {
+    format!("operator-chat.earlier.read.{}", token(run_id))
 }
 
 /// Stable author_id for one transcript row.
@@ -299,6 +328,477 @@ impl Transcripts {
 
 const TRANSCRIPT_ERROR: &str = "Captured transcript could not be loaded from the backend.";
 
+/// One page of `GET /operator-chat/routing/waiting`: the stages that wait for an answer, each with its work.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WaitingPage {
+    pub waiting: Vec<WaitingWork>,
+    /// Requests whose state could not be read, so that nobody knows whether they still wait.
+    pub unreadable: Vec<serde_json::Value>,
+    pub next: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WaitingWork {
+    pub execution_id: String,
+    pub stage_id: String,
+    /// `operator` or `validator`.
+    pub waits_for: String,
+    pub lease_has_ended: bool,
+    pub request: WaitingText,
+    pub work: WaitingText,
+    pub model: Option<WaitingModel>,
+    /// Read together with the text of the work; it goes back unchanged, as `routing_request` does.
+    pub candidate: Option<serde_json::Value>,
+    pub routing_request: Option<serde_json::Value>,
+    pub validator: Option<WaitingValidator>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WaitingText {
+    /// `None` when it could not be read.
+    pub text: Option<String>,
+    pub shortened: bool,
+    /// The length of the whole text, when it is known.
+    pub characters: Option<u64>,
+}
+
+/// The longest text that the question for one item still gives whole.
+const WHOLE_TEXT_LIMIT: u64 = 8_388_608;
+
+impl WaitingText {
+    fn can_be_shown_whole(&self) -> bool {
+        self.shortened && self.characters.is_some_and(|characters| characters <= WHOLE_TEXT_LIMIT)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WaitingModel {
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WaitingValidator {
+    pub designation_ref: String,
+    /// `ready`, `busy` or `ended`.
+    pub state: String,
+    pub model: Option<WaitingModel>,
+}
+
+impl WaitingWork {
+    fn is(&self, execution_id: &str, stage_id: &str) -> bool {
+        self.execution_id == execution_id && self.stage_id == stage_id
+    }
+
+    fn is_for_validator(&self) -> bool {
+        self.waits_for == "validator"
+    }
+
+    /// The list gives long texts shortened. This keeps the whole ones that were already read, as long as they begin alike.
+    fn keep_whole_text(&mut self, before: &WaitingPage) {
+        let whole = before.waiting.iter().filter(|old| old.is(&self.execution_id, &self.stage_id))
+            .find(|old| !old.work.shortened && match (&old.work.text, &self.work.text) {
+                (Some(old), Some(new)) => self.work.shortened && old.starts_with(new.as_str()),
+                _ => false,
+            });
+        if let Some(whole) = whole {
+            self.request = whole.request.clone();
+            self.work = whole.work.clone();
+            self.candidate = whole.candidate.clone();
+            self.routing_request = whole.routing_request.clone();
+        }
+    }
+
+    /// The approval of exactly the work that is shown whole; `None` when it cannot be approved here.
+    fn approval(&self) -> Option<serde_json::Value> {
+        let shown = self.work.text.is_some() && !self.work.shortened;
+        if !shown || self.lease_has_ended || self.waits_for != "operator" {
+            return None;
+        }
+        Some(serde_json::json!({
+            "execution_id": self.execution_id, "stage_id": self.stage_id,
+            "candidate": self.candidate.as_ref()?, "routing_request": self.routing_request.as_ref()?,
+        }))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitingAct {
+    /// `POST /operator-chat/routing/authority`
+    Approve,
+    /// `POST /operator-chat/routing/cancel`
+    Refuse,
+    /// `POST /operator-chat/routing/validator-review`
+    Review,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitingFailure {
+    NotSent,
+    /// The answer of the backend did not arrive or cannot be read.
+    Unclear,
+    Refused { status: u16, code: String },
+}
+
+pub type WaitingCell = Arc<Mutex<Option<Result<WaitingPage, String>>>>;
+pub type WaitingAnswerCell = Arc<Mutex<Option<Result<serde_json::Value, WaitingFailure>>>>;
+
+/// How often the pane asks for the waiting work while it is open.
+const WAITING_INTERVAL: Duration = Duration::from_secs(30);
+
+/// The last answer that was sent. It stays as long as sending exactly the same again makes sense.
+struct SentAnswer {
+    act: WaitingAct,
+    request: serde_json::Value,
+    /// `None` when the backend has answered.
+    cell: Option<WaitingAnswerCell>,
+}
+
+#[derive(Default)]
+struct WaitingCards {
+    page: Option<WaitingPage>,
+    failed: bool,
+    pending: Option<WaitingCell>,
+    /// The item whose whole text is asked for. The cell is `None` until the question is sent.
+    whole: Option<((String, String), Option<WaitingCell>)>,
+    /// `None` asks at once.
+    asked_at: Option<Instant>,
+    /// Execution and stage of the card on the screen. `refusing` and `criteria` belong to it.
+    card: Option<(String, String)>,
+    refusing: bool,
+    criteria: String,
+    /// The card that another place of the app wants to be opened.
+    wanted: Option<(String, String)>,
+    scroll: bool,
+    sent: Option<SentAnswer>,
+    told: Option<String>,
+    /// The last refusal in the words of the backend, for "Details".
+    code: Option<String>,
+}
+
+impl WaitingCards {
+    fn open(&mut self, execution_id: &str, stage_id: &str) {
+        self.wanted = Some((execution_id.to_owned(), stage_id.to_owned()));
+        self.ask_at_once();
+    }
+
+    fn ask_at_once(&mut self) {
+        self.pending = None;
+        self.asked_at = None;
+    }
+
+    fn request(&mut self) -> Option<WaitingCell> {
+        if self.pending.is_some() || self.asked_at.is_some_and(|at| at.elapsed() < WAITING_INTERVAL) {
+            return None;
+        }
+        self.asked_at = Some(Instant::now());
+        let cell = WaitingCell::default();
+        self.pending = Some(cell.clone());
+        Some(cell)
+    }
+
+    fn request_whole(&mut self) -> Option<((String, String), WaitingCell)> {
+        let (item, cell) = self.whole.as_mut().filter(|(_, cell)| cell.is_none())?;
+        Some((item.clone(), cell.insert(WaitingCell::default()).clone()))
+    }
+
+    fn drain_whole(&mut self) {
+        let reply = self.whole.as_ref().and_then(|(_, cell)| cell.as_ref()?.lock().ok()?.take());
+        let Some(reply) = reply else { return; };
+        let Some((item, _)) = self.whole.take() else { return; };
+        match reply {
+            Ok(answer) if answer.waiting.is_empty() && answer.unreadable.is_empty() => {
+                self.told = Some("This work does not wait for an answer any more.".to_owned());
+                self.ask_at_once();
+            }
+            Ok(answer) => {
+                let whole = answer.waiting.into_iter().find(|work| work.is(&item.0, &item.1));
+                let listed = self.page.as_mut().and_then(|page| page.waiting.iter_mut().find(|work| work.is(&item.0, &item.1)));
+                match (whole, listed) {
+                    (Some(whole), Some(listed)) => *listed = whole,
+                    (None, _) => self.told = Some("The whole text could not be read.".to_owned()),
+                    (_, None) => {}
+                }
+            }
+            Err(_) => self.told = Some("The whole text could not be loaded. Please try again.".to_owned()),
+        }
+    }
+
+    fn send(&mut self, act: WaitingAct, request: serde_json::Value) -> WaitingAnswerCell {
+        let cell = WaitingAnswerCell::default();
+        self.sent = Some(SentAnswer { act, request, cell: Some(cell.clone()) });
+        self.told = None;
+        self.code = None;
+        cell
+    }
+
+    fn drain(&mut self) {
+        self.drain_whole();
+        let reply = self.pending.as_ref().and_then(|cell| cell.lock().ok()?.take());
+        if let Some(reply) = reply {
+            self.pending = None;
+            self.failed = reply.is_err();
+            if let Ok(mut page) = reply {
+                // Stopped work stands behind the work that can still be answered.
+                page.waiting.sort_by_key(|work| work.lease_has_ended);
+                if let Some(before) = &self.page {
+                    page.waiting.iter_mut().for_each(|work| work.keep_whole_text(before));
+                }
+                if let Some(wanted) = self.wanted.take() {
+                    if page.waiting.iter().any(|work| work.is(&wanted.0, &wanted.1)) {
+                        self.show(wanted);
+                        self.scroll = true;
+                    } else if page.unreadable.is_empty() && page.next.is_none() {
+                        self.told = Some("This work does not wait for an answer any more.".to_owned());
+                    } else {
+                        self.told = Some("This work was not found. It is not known whether it still waits.".to_owned());
+                    }
+                }
+                self.page = Some(page);
+            }
+        }
+        let answer = self.sent.as_ref()
+            .and_then(|sent| Some((sent.act, sent.cell.as_ref()?.lock().ok()?.take()?)));
+        if let Some((act, answer)) = answer {
+            let (told, again) = match &answer {
+                Ok(answer) => (told_answer(act, answer), false),
+                Err(failure) => told_failure(failure),
+            };
+            if let Err(WaitingFailure::Refused { status, code }) = &answer {
+                self.code = Some(format!("{status} {code}"));
+            }
+            self.told = Some(told);
+            self.refusing = false;
+            self.sent = self.sent.take().filter(|_| again).map(|sent| SentAnswer { cell: None, ..sent });
+            // What was read before the answer is out of date.
+            self.page = None;
+            self.whole = None;
+            self.ask_at_once();
+        }
+    }
+
+    fn show(&mut self, card: (String, String)) {
+        if self.card.as_ref() != Some(&card) {
+            self.card = Some(card);
+            self.refusing = false;
+            self.criteria.clear();
+        }
+    }
+}
+
+/// What is true now, from the answer of the backend.
+fn told_answer(act: WaitingAct, answer: &serde_json::Value) -> String {
+    let status = answer.get("execution").unwrap_or(answer)["status"].as_str();
+    let run = match status {
+        Some("succeeded") => "The run has ended successfully.",
+        Some("failed") => "The run has ended as failed.",
+        Some("cancelled") => "The run has ended.",
+        Some("awaiting_authority") => "The run waits for the next answer.",
+        Some("running") => "The run goes on.",
+        _ => "The state of the run is not known.",
+    };
+    match act {
+        WaitingAct::Approve => format!("You approved the work. {run}"),
+        WaitingAct::Refuse if status == Some("cancelled") => "You ended the run.".to_owned(),
+        WaitingAct::Refuse => format!("The run was not ended by you. {run}"),
+        WaitingAct::Review => {
+            let review = &answer["review"];
+            let report = &review["report"];
+            if review["signed"] == true {
+                return format!("The validator accepted the work. {run}");
+            }
+            if report.is_null() {
+                return "The validator gave no usable answer. The work still waits; you can start a new review.".to_owned();
+            }
+            let judged = if report["recommendation"] == "unable_to_review" {
+                "The validator could not review the work"
+            } else {
+                "The validator did not accept the work"
+            };
+            let findings = report["findings"].as_array().into_iter().flatten()
+                .filter_map(|finding| finding["detail"].as_str())
+                .map(|detail| format!("\n- {detail}")).collect::<String>();
+            format!("{judged}, and it still waits. {}{findings}", report["summary"].as_str().unwrap_or_default())
+        }
+    }
+}
+
+/// What a person can do after a failure, and whether sending the same again makes sense.
+fn told_failure(failure: &WaitingFailure) -> (String, bool) {
+    let refused = |text: &str| (text.to_owned(), false);
+    let again = |text: &str| (format!("{text} Press \"Send again\"."), true);
+    let WaitingFailure::Refused { status, code } = failure else {
+        return if *failure == WaitingFailure::NotSent {
+            refused("You are not signed in, so nothing was sent.")
+        } else {
+            told_unclear()
+        };
+    };
+    match (code.as_str(), *status) {
+        ("routing_approval_candidate_changed", _) =>
+            refused("The work has changed since it was shown. Nothing was approved. Please read it again."),
+        ("routing_approval_already_used", _) => refused("This work was already approved."),
+        ("routing_execution_changed", _) =>
+            again("Something else was stored at the same moment, so your approval is not completed."),
+        ("routing_cancel_cleanup_incomplete", _) => again("The run is not cleaned up completely yet."),
+        ("runner_is_busy", _) => refused("The validator is still working, so no review was started. Try again later."),
+        ("no_validator_route" | "runner_has_ended" | "runner_ends_too_early", _) =>
+            refused("The validator has ended or ends too soon for a review. You can end the run."),
+        (_, 401) => refused("Your sign-in has ended, so nothing was changed. Sign in again."),
+        (_, 403) => refused("This sign-in has no right to do that. Nothing was changed."),
+        (_, 400 | 409) => refused("Handshake refused this. The work may not wait any more; the list was read again."),
+        _ => told_unclear(),
+    }
+}
+
+fn told_unclear() -> (String, bool) {
+    ("It is not known whether this arrived. Press \"Send again\"; the same answer never counts twice.".to_owned(), true)
+}
+
+/// One chat of `GET /operator-chat/earlier-chats`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EarlierChat {
+    pub run_id: String,
+    pub started_at: chrono::DateTime<chrono::Utc>,
+    pub model: Option<String>,
+    pub ended: String,
+}
+
+/// One run of `GET /swarm/model-lanes/navigation/earlier-runs`. A run whose record cannot be read has no start.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EarlierRun {
+    pub run_id: Option<String>,
+    pub started_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub work_packet_id: Option<String>,
+    pub micro_task_id: Option<String>,
+    pub lanes: Vec<EarlierRunLane>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EarlierRunLane {
+    pub model_id: Option<String>,
+    /// Set while the lane has no end.
+    pub open_because: Option<String>,
+}
+
+/// Where the next page of each list begins; `None` at the end of the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EarlierNext {
+    pub chats: Option<i64>,
+    pub runs: Option<i64>,
+}
+
+/// One page of both lists.
+#[derive(Debug, Clone, Default)]
+pub struct EarlierPage {
+    pub chats: Vec<EarlierChat>,
+    pub runs: Vec<EarlierRun>,
+    pub next: EarlierNext,
+}
+
+pub type EarlierCell = Arc<Mutex<Option<Result<EarlierPage, String>>>>;
+
+/// The chats and runs of earlier logins, and the text of the one that is read.
+#[derive(Default)]
+struct EarlierWork {
+    page: Option<EarlierPage>,
+    /// The request on its way, and whether its answer goes behind the rows that are shown.
+    pending: Option<(bool, EarlierCell)>,
+    failed: bool,
+    text: Transcripts,
+    text_failed: bool,
+}
+
+impl EarlierWork {
+    /// Asks for the first page, or with `more` for the page behind the rows that are shown.
+    fn request(&mut self, more: bool) -> Option<(Option<EarlierNext>, EarlierCell)> {
+        if self.pending.is_some() {
+            return None;
+        }
+        let before = if more { Some(self.page.as_ref()?.next) } else { None };
+        let cell = EarlierCell::default();
+        self.pending = Some((more, cell.clone()));
+        self.failed = false;
+        Some((before, cell))
+    }
+
+    fn read(&mut self, run_id: String) -> Option<(String, TranscriptCell)> {
+        self.text = Transcripts::default();
+        self.text_failed = false;
+        self.text.select(run_id);
+        self.text.request()
+    }
+
+    fn drain(&mut self) {
+        let reply = self.pending.as_ref()
+            .and_then(|(more, cell)| Some((*more, cell.lock().ok()?.take()?)));
+        if let Some((more, reply)) = reply {
+            self.pending = None;
+            match reply {
+                Ok(page) => match self.page.as_mut().filter(|_| more) {
+                    Some(shown) => {
+                        shown.chats.extend(page.chats);
+                        shown.runs.extend(page.runs);
+                        shown.next = page.next;
+                    }
+                    None => self.page = Some(page),
+                },
+                Err(_) => self.failed = true,
+            }
+        }
+        if let Some(reply) = self.text.drain() {
+            self.text_failed = reply.is_err();
+        }
+    }
+}
+
+impl EarlierPage {
+    /// One line for each chat, with its run to read, and for each run that is no chat of the list.
+    fn lines(&self) -> Vec<(Option<&str>, String)> {
+        let chats = self.chats.iter().map(|chat| {
+            let ended = match chat.ended.as_str() {
+                "completed" => "finished",
+                "failed" => "failed",
+                "cancelled" => "cancelled",
+                "cut_off" => "cut off",
+                "no_end_recorded" => "no end recorded",
+                _ => "its record cannot be read",
+            };
+            let model = chat.model.as_deref().unwrap_or("model not recorded");
+            (Some(chat.run_id.as_str()), format!("{}, {model}: {ended}", local_time(chat.started_at)))
+        });
+        let runs = self.runs.iter()
+            .filter(|run| !self.chats.iter().any(|chat| run.run_id.as_ref() == Some(&chat.run_id)))
+            .map(|run| {
+                let Some(started_at) = run.started_at else {
+                    return (None, "A run whose record cannot be read".to_owned());
+                };
+                let model = run.lanes.iter().find_map(|lane| lane.model_id.as_deref()).unwrap_or("model not recorded");
+                let work = [&run.work_packet_id, &run.micro_task_id].into_iter().flatten()
+                    .map(|name| format!(", {name}")).collect::<String>();
+                let ended = if run.lanes.iter().any(|lane| lane.open_because.is_some()) { "no end recorded" } else { "cut off" };
+                (None, format!("{}, {model}{work}: {ended}", local_time(started_at)))
+            });
+        chats.chain(runs).collect()
+    }
+
+    /// What the person has to know of the list as a whole.
+    fn told(&self) -> &'static str {
+        if self.chats.is_empty() && self.runs.is_empty() {
+            "There are no earlier chats or runs."
+        } else if self.chats.iter().any(|chat| chat.ended == "no_end_recorded")
+            || self.runs.iter().any(|run| run.lanes.iter().any(|lane| lane.open_because.is_some()))
+        {
+            "Nothing is asked of you. Where no end is recorded, the work may still be running."
+        } else {
+            "Handshake has cleaned these up. Nothing is asked of you."
+        }
+    }
+}
+
+fn local_time(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.with_timezone(&chrono::Local).format("%d %b %H:%M").to_string()
+}
+
 /// The backend seam the Operator Chat pane drives. `OperatorChatClient` is the
 /// production HTTP implementation; tests inject a recording fake to prove the
 /// wiring (F6 selection audit, F8 transcript render) without a live backend.
@@ -325,6 +825,26 @@ pub trait OperatorChatBackend: Send + Sync {
     /// Fetch the captured transcript rows for a launched run into `cell` (F8,
     /// `GET /operator-chat/transcript/:run_id`).
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell);
+    /// Read the work that waits for an answer into `cell` (`GET /operator-chat/routing/waiting`); for one item, named by
+    /// execution and stage, with its whole texts.
+    fn fetch_waiting_work(&self, _item: Option<(String, String)>, cell: WaitingCell) {
+        if let Ok(mut slot) = cell.lock() {
+            *slot = Some(Ok(WaitingPage::default()));
+        }
+    }
+    /// Send `request` to the route of `act`.
+    fn answer_waiting_work(&self, _act: WaitingAct, _request: serde_json::Value, cell: WaitingAnswerCell) {
+        if let Ok(mut slot) = cell.lock() {
+            *slot = Some(Err(WaitingFailure::NotSent));
+        }
+    }
+    /// Read the chats and runs of earlier logins into `cell`: the first page, or the page at `before` of each list
+    /// that has one (`GET /operator-chat/earlier-chats`, `GET /swarm/model-lanes/navigation/earlier-runs`).
+    fn fetch_earlier_work(&self, _before: Option<EarlierNext>, cell: EarlierCell) {
+        if let Ok(mut slot) = cell.lock() {
+            *slot = Some(Ok(EarlierPage::default()));
+        }
+    }
     fn record_diagnostic_observation(&self, _run_id: &str, _lane_id: &str) {}
     /// Production checks the captured authenticated context; component backends own their scope.
     fn launch_recovery_scope_is_active(&self) -> bool { true }
@@ -468,6 +988,8 @@ struct OperatorChatUiState {
     prompt: String,
     launch_status: Option<String>,
     transcript: Transcripts,
+    waiting: WaitingCards,
+    earlier: EarlierWork,
     error: Option<String>,
     pending_models: bool,
     profile_inventory_stale: bool,
@@ -541,6 +1063,17 @@ impl OperatorChatUiState {
     fn selection_is_ready_to_launch(&self, selected: &OperatorChatLaunchSelection) -> bool {
         (selected.lane_kind != "local" || !self.profile_inventory_stale)
             && self.selection_is_canonical_and_available(selected)
+    }
+
+    /// What "Launch session" still needs, in the order of the screen.
+    fn missing_for_launch(&self) -> Vec<&'static str> {
+        let choice = self.local_candidate.as_ref().map(|(selection, _)| selection).or(self.selected.as_ref());
+        [
+            (self.owner_session_is_canonical_and_available(), "a session"),
+            (choice.is_some_and(|selection| self.selection_is_ready_to_launch(selection)), "a model"),
+            (!self.folder.trim().is_empty(), "a folder"),
+            (!self.prompt.trim().is_empty(), "a prompt"),
+        ].into_iter().filter_map(|(given, name)| (!given).then_some(name)).collect()
     }
 
     fn reconcile_with_refreshed_inventory(&mut self, inventory: OperatorChatModelInventory) {
@@ -661,6 +1194,14 @@ impl EngineProfileInventoryRefresh {
             state.models_cell.clone()
         };
         self.client.fetch_models(cell);
+    }
+
+    /// The pane shows the card of this work first, as soon as it is on the screen. It takes no focus and answers nothing.
+    pub(crate) fn open_waiting_approval(&self, execution_id: &str, stage_id: &str) {
+        if !self.account.is_active() { return; }
+        if let Ok(mut state) = self.state.lock() {
+            state.waiting.open(execution_id, stage_id);
+        }
     }
 }
 
@@ -893,6 +1434,8 @@ impl OperatorChatLaunchPaneFactory {
                     Some(Ok(())) if state.error.as_deref() == Some(TRANSCRIPT_ERROR) => state.error = None,
                     _ => {}
                 }
+                state.waiting.drain();
+                state.earlier.drain();
             }
         }
         for cell in routing_cells {
@@ -955,11 +1498,39 @@ impl OperatorChatLaunchPaneFactory {
         let Some(client) = self.client.as_ref().filter(|client| client.launch_recovery_scope_is_active()) else {
             return false;
         };
-        if !self.state.lock().is_ok_and(|state| state.transcript.pending.as_ref()
-            .is_some_and(|pending| Arc::ptr_eq(pending, &cell))) {
+        if !self.state.lock().is_ok_and(|state| [&state.transcript, &state.earlier.text].into_iter()
+            .any(|text| text.pending.as_ref().is_some_and(|pending| Arc::ptr_eq(pending, &cell)))) {
             return false;
         }
         client.fetch_transcript(&run_id, cell);
+        true
+    }
+
+    fn ask_waiting_work(&self, ctx: &egui::Context) {
+        let Some(client) = self.client.as_ref().filter(|_| self.recovery_scope_is_active()) else { return; };
+        let (cell, whole, expects) = {
+            let Ok(mut state) = self.state.lock() else { return; };
+            let waiting = &mut state.waiting;
+            let (cell, whole) = (waiting.request(), waiting.request_whole());
+            let sending = waiting.sent.as_ref().is_some_and(|sent| sent.cell.is_some());
+            (cell, whole, waiting.pending.is_some() || waiting.whole.is_some() || sending)
+        };
+        if let Some(cell) = cell {
+            client.fetch_waiting_work(None, cell);
+        }
+        if let Some((item, cell)) = whole {
+            client.fetch_waiting_work(Some(item), cell);
+        }
+        ctx.request_repaint_after(if expects { Duration::from_millis(250) } else { WAITING_INTERVAL });
+    }
+
+    fn answer_waiting_work(&self, act: WaitingAct, request: serde_json::Value) -> bool {
+        let Some(client) = self.client.as_ref().filter(|_| self.recovery_scope_is_active()) else { return false; };
+        let cell = {
+            let Ok(mut state) = self.state.lock() else { return false; };
+            state.waiting.send(act, request.clone())
+        };
+        client.answer_waiting_work(act, request, cell);
         true
     }
 
@@ -1101,7 +1672,17 @@ fn labelled_text_edit(
 }
 
 fn labelled_button(ui: &mut egui::Ui, author_id: &str, label: &str) -> bool {
-    let response = ui.button(label);
+    author_button(ui, author_id, label, egui::Button::new(label))
+}
+
+/// The one main button of a card.
+fn main_button(ui: &mut egui::Ui, author_id: &str, label: &str) -> bool {
+    let button = egui::Button::new(egui::RichText::new(label).strong()).fill(ui.visuals().selection.bg_fill);
+    author_button(ui, author_id, label, button)
+}
+
+fn author_button(ui: &mut egui::Ui, author_id: &str, label: &str, button: egui::Button<'_>) -> bool {
+    let response = ui.add(button);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
@@ -1124,6 +1705,311 @@ fn labelled_disabled_button(ui: &mut egui::Ui, author_id: &str, label: &str) {
     });
 }
 
+/// A line of text that wraps and that a test can find by its author id.
+fn labelled_line(ui: &mut egui::Ui, author_id: &str, text: &str) {
+    let response = ui.add(egui::Label::new(text).wrap());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_author_id(author_id.to_owned());
+        node.set_label(text.to_owned());
+    });
+}
+
+/// A closed fold with a stable author id on its header.
+fn fold(ui: &mut egui::Ui, author_id: &str, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+    let header = egui::CollapsingHeader::new(title).id_salt(author_id).show(ui, body).header_response;
+    if header.clicked() {
+        crate::mcp::argus::acknowledge_action_effect(ui.ctx(), author_id);
+    }
+    crate::accessibility::emit_interactive_node(ui.ctx(), header.id, author_id);
+}
+
+fn transcript_row(ui: &mut egui::Ui, author_id: String, row: &TranscriptRow) {
+    let resp = ui.label(format!("[{}] {}", row.role, row.text));
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        node.set_author_id(author_id);
+        node.set_label(format!("{}: {}", row.role, row.text));
+    });
+}
+
+/// A button that only changes the card.
+fn card_button(ui: &mut egui::Ui, author_id: &str, label: &str) -> bool {
+    let clicked = labelled_button(ui, author_id, label);
+    if clicked {
+        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author_id);
+    }
+    clicked
+}
+
+fn model_name(model: Option<&WaitingModel>) -> &str {
+    model.and_then(|model| model.name.as_deref()).unwrap_or("a model that was not recorded")
+}
+
+/// How much of a text is drawn at a time, in bytes.
+const TEXT_PART: usize = 20_000;
+
+/// The text as the model wrote it, a long one in parts, with a mark for each character that the screen cannot show.
+fn shown_text(ui: &mut egui::Ui, author_id: &str, text: &str) {
+    let parts = text.len().div_ceil(TEXT_PART).max(1);
+    let id = ui.id().with(author_id);
+    let mut part = ui.data(|data| data.get_temp::<usize>(id)).unwrap_or(0).min(parts - 1);
+    if parts > 1 {
+        ui.horizontal(|ui| {
+            ui.label(format!("Part {} of {parts}", part + 1));
+            if part > 0 && card_button(ui, &format!("{author_id}.back"), "Part before") {
+                part -= 1;
+            } else if part + 1 < parts && card_button(ui, &format!("{author_id}.on"), "Next part") {
+                part += 1;
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(id, part));
+    }
+    let edge = |part: usize| {
+        let mut at = (part * TEXT_PART).min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    let text = text[edge(part)..edge(part + 1)].replace(|c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t'), "\u{FFFD}");
+    egui::ScrollArea::vertical().id_salt((author_id, part)).max_height(260.0)
+        .show(ui, |ui| { labelled_line(ui, author_id, &text); });
+}
+
+const STOPPED: &str = "Handshake was restarted or interrupted, so this work can no longer be approved. You can still \
+    read and copy it. End it, and ask again to get new work.";
+
+/// What the person sends from a card, and the button it came from.
+type WaitingStep = (WaitingAct, serde_json::Value, &'static str);
+
+/// The work that waits for an answer: what is true after the last one, and the card of one item.
+fn waiting_work(ui: &mut egui::Ui, waiting: &mut WaitingCards) -> Option<WaitingStep> {
+    let mut step = None;
+    if let Some(told) = &waiting.told {
+        labelled_line(ui, WAITING_TOLD_AUTHOR_ID, told);
+    }
+    let on_its_way = waiting.sent.as_ref().filter(|sent| sent.cell.is_some()).map(|sent| sent.act);
+    match on_its_way {
+        Some(WaitingAct::Review) => { ui.label("The validator is reviewing the work. This can take several minutes."); }
+        Some(_) => { ui.label("Sending..."); }
+        None => if let Some(sent) = &waiting.sent {
+            if main_button(ui, WAITING_SEND_AGAIN_AUTHOR_ID, "Send again") {
+                step = Some((sent.act, sent.request.clone(), WAITING_SEND_AGAIN_AUTHOR_ID));
+            }
+        },
+    }
+    if waiting.failed {
+        ui.label("Handshake could not look whether work waits for you. It tries again by itself.");
+    }
+    let Some(page) = waiting.page.take() else { return step; };
+    if !page.unreadable.is_empty() {
+        ui.label(format!("Work that cannot be read: {}. It is not known whether it still waits for an answer.", page.unreadable.len()));
+    }
+    if page.next.is_some() {
+        ui.label("There are more old requests than Handshake looks at here.");
+    }
+    if !waiting.failed && page.unreadable.is_empty() && page.next.is_none()
+        && page.waiting.iter().all(|work| work.lease_has_ended)
+    {
+        labelled_line(ui, WAITING_AUTHOR_ID, "Nothing waits for you.");
+    }
+    let chosen = page.waiting.iter()
+        .position(|work| waiting.card.as_ref().is_some_and(|card| work.is(&card.0, &card.1)))
+        .or((!page.waiting.is_empty()).then_some(0));
+    if let Some(index) = chosen {
+        let work = &page.waiting[index];
+        waiting.show((work.execution_id.clone(), work.stage_id.clone()));
+        // The ids of the buttons belong to exactly this work, so a click that began on another one does nothing.
+        let shown = work.candidate.as_ref().map(ToString::to_string);
+        let card = ui.push_id((&work.execution_id, &work.stage_id, shown), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                if let Some(sent) = waiting_card(ui, work, waiting, on_its_way.is_none()) {
+                    step = Some(sent);
+                }
+                if page.waiting.len() > 1 {
+                    ui.horizontal(|ui| {
+                        let alike = |works: &[WaitingWork]| {
+                            works.iter().filter(|other| other.lease_has_ended == work.lease_has_ended).count()
+                        };
+                        let kind = if work.lease_has_ended { "Stopped" } else { "Waiting" };
+                        ui.label(format!("{kind}: {} of {}", alike(&page.waiting[..=index]), alike(&page.waiting)));
+                        if card_button(ui, WAITING_NEXT_AUTHOR_ID, "Next") {
+                            let next = &page.waiting[(index + 1) % page.waiting.len()];
+                            waiting.show((next.execution_id.clone(), next.stage_id.clone()));
+                        }
+                    });
+                }
+            });
+        });
+        if std::mem::take(&mut waiting.scroll) {
+            card.response.scroll_to_me(Some(egui::Align::TOP));
+        }
+    }
+    waiting.page = Some(page);
+    step
+}
+
+fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCards, enabled: bool) -> Option<WaitingStep> {
+    let mut step = None;
+    let for_validator = work.is_for_validator();
+    if work.lease_has_ended {
+        ui.strong("Stopped, cannot go on here");
+        labelled_line(ui, WAITING_STOPPED_AUTHOR_ID, STOPPED);
+    } else if for_validator {
+        labelled_line(ui, WAITING_AUTHOR_ID, "This work waits for the separate validator, not for you.");
+    } else {
+        labelled_line(ui, WAITING_AUTHOR_ID, "This work waits for your approval.");
+    }
+    ui.label(format!("Made by {}.", model_name(work.model.as_ref())));
+    ui.strong("What was asked");
+    match &work.request.text {
+        Some(text) => shown_text(ui, "operator-chat.waiting.request", text),
+        None => { ui.label("This could not be read."); }
+    }
+    if work.request.shortened {
+        ui.label("Only the beginning is shown.");
+    }
+    ui.strong("The work");
+    match &work.work.text {
+        Some(text) => shown_text(ui, WAITING_TEXT_AUTHOR_ID, text),
+        None => { ui.label("The work could not be read."); }
+    }
+    if waiting.whole.is_some() {
+        ui.label("Loading the whole text...");
+    } else if work.work.can_be_shown_whole() {
+        ui.label("Only the beginning is shown.");
+        if card_button(ui, WAITING_WHOLE_AUTHOR_ID, "Show the whole text") {
+            waiting.whole = Some(((work.execution_id.clone(), work.stage_id.clone()), None));
+            ui.ctx().request_repaint();
+        }
+    } else if work.work.shortened {
+        ui.label("Only the beginning is shown, because the work is too long.");
+    }
+    let approval = work.approval();
+    ui.add_enabled_ui(enabled, |ui| {
+        if waiting.refusing {
+            ui.add(egui::Label::new("End this run? It cannot go on afterwards. The work stays stored, but you can no longer \
+                read it here. Copy what you need first.").wrap());
+            ui.horizontal(|ui| {
+                if labelled_button(ui, WAITING_REFUSE_CONFIRM_AUTHOR_ID, "End the run") {
+                    let reason = if for_validator || work.lease_has_ended { "ended in Operator Chat" } else { "refused in Operator Chat" };
+                    step = Some((WaitingAct::Refuse, serde_json::json!({
+                        "execution_id": work.execution_id, "reason": reason,
+                    }), WAITING_REFUSE_CONFIRM_AUTHOR_ID));
+                }
+                if card_button(ui, WAITING_REFUSE_BACK_AUTHOR_ID, "Go back") {
+                    waiting.refusing = false;
+                }
+            });
+            return;
+        }
+        if for_validator && !work.lease_has_ended {
+            step = validator_part(ui, work, &mut waiting.criteria);
+        } else if approval.is_none() && !work.lease_has_ended {
+            ui.label("It cannot be approved here without being seen whole. Under \"Details\" you can still send your own request.");
+        }
+        ui.horizontal(|ui| {
+            if let Some(approval) = approval {
+                if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") {
+                    step = Some((WaitingAct::Approve, approval, WAITING_APPROVE_AUTHOR_ID));
+                }
+            }
+            let refuse = match (work.lease_has_ended, for_validator) {
+                (true, _) => "End this",
+                (false, true) => "End this run",
+                (false, false) => "Refuse and end this run",
+            };
+            if card_button(ui, WAITING_REFUSE_AUTHOR_ID, refuse) {
+                waiting.refusing = true;
+            }
+        });
+    });
+    step
+}
+
+/// Who reviews the work, and the start of the review.
+fn validator_part(ui: &mut egui::Ui, work: &WaitingWork, criteria: &mut String) -> Option<WaitingStep> {
+    let Some(validator) = &work.validator else {
+        ui.label("No validator is there for this work, and none can be chosen for it any more. You can only end the run.");
+        return None;
+    };
+    if validator.state == "ended" {
+        ui.label("The validator of this work has ended. You can only end the run.");
+        return None;
+    }
+    ui.label(format!("Validator: {}.", model_name(validator.model.as_ref())));
+    if validator.state != "ready" {
+        ui.label("The validator is working now.");
+        return None;
+    }
+    ui.label("What is to be checked, one point in each line");
+    let id = ui.id();
+    labelled_text_edit(ui, id, WAITING_CRITERIA_AUTHOR_ID, "What is to be checked", criteria, true, 480.0);
+    let points = criteria.lines().map(str::trim).filter(|point| !point.is_empty()).collect::<Vec<_>>();
+    if points.is_empty() {
+        labelled_disabled_button(ui, WAITING_REVIEW_AUTHOR_ID, "Start the review");
+        return None;
+    }
+    main_button(ui, WAITING_REVIEW_AUTHOR_ID, "Start the review").then(|| (WaitingAct::Review, serde_json::json!({
+        "execution_id": work.execution_id, "stage_id": work.stage_id,
+        "designation_ref": validator.designation_ref,
+        "operation_id": uuid::Uuid::now_v7().to_string(), "criteria": points,
+    }), WAITING_REVIEW_AUTHOR_ID))
+}
+
+/// What the person asked for in the fold of the earlier work.
+enum EarlierAction {
+    Refresh,
+    More,
+    Read(String),
+}
+
+fn earlier_work(ui: &mut egui::Ui, earlier: &EarlierWork) -> Option<EarlierAction> {
+    let mut action = None;
+    if earlier.failed {
+        ui.label("The earlier chats could not be loaded. Press \"Refresh\" to ask again.");
+    } else if earlier.pending.is_some() {
+        ui.label("Loading...");
+    }
+    if earlier.pending.is_none() && labelled_button(ui, EARLIER_REFRESH_AUTHOR_ID, "Refresh") {
+        action = Some(EarlierAction::Refresh);
+    }
+    let Some(page) = &earlier.page else {
+        // Opened for the first time.
+        return action.or((earlier.pending.is_none() && !earlier.failed).then_some(EarlierAction::Refresh));
+    };
+    ui.add(egui::Label::new(page.told()).wrap());
+    let reading = earlier.text.current.map(|index| &earlier.text.runs[index]);
+    for (run_id, line) in page.lines() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(line);
+            if let Some(run_id) = run_id {
+                if labelled_button(ui, &earlier_read_author_id(run_id), "Read") {
+                    action = Some(EarlierAction::Read(run_id.to_owned()));
+                }
+            }
+        });
+        let Some(reading) = reading.filter(|reading| Some(reading.run_id.as_str()) == run_id) else { continue };
+        ui.indent("operator-chat-earlier-text", |ui| {
+            if earlier.text.pending.is_some() {
+                ui.label("Loading...");
+            } else if earlier.text_failed {
+                ui.label("This chat could not be loaded. Press \"Read\" to ask again.");
+            } else if reading.rows.is_empty() {
+                ui.label("No text of this chat is stored.");
+            }
+            for (index, row) in reading.rows.iter().enumerate() {
+                transcript_row(ui, format!("operator-chat.earlier.text.{index}"), row);
+            }
+        });
+    }
+    if page.next != EarlierNext::default() && earlier.pending.is_none()
+        && labelled_button(ui, EARLIER_MORE_AUTHOR_ID, "Show more")
+    {
+        action = Some(EarlierAction::More);
+    }
+    action
+}
+
 impl PaneFactory for OperatorChatLaunchPaneFactory {
     fn pane_type(&self) -> PaneType {
         PaneType::OperatorChatLaunch
@@ -1134,13 +2020,17 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             if state.workspace_id != ctx.record.project_id
                 || (self.client.is_some() && !self.recovery_scope_is_active())
             {
+                // A card that was wanted before the pane was ever on the screen stays wanted.
+                let wanted = state.waiting.wanted.take().filter(|_| state.workspace_id.is_empty());
                 *state = OperatorChatUiState {
                     workspace_id: ctx.record.project_id.clone(),
+                    waiting: WaitingCards { wanted, ..Default::default() },
                     ..Default::default()
                 };
             }
         }
         self.drain_cells();
+        self.ask_waiting_work(ui.ctx());
 
         let surface_id = ctx.egui_id.with("operator-chat-surface");
         ui.ctx().accesskit_node_builder(surface_id, |node| {
@@ -1153,6 +2043,8 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let mut refresh_transcript = None;
         let mut do_launch = false;
         let mut routing_action = None;
+        let mut waiting_step = None;
+        let mut earlier_action = None;
         let mut select_model: Option<(OperatorChatLaunchSelection, String)> = None;
         let mut select_session: Option<String> = None;
         let mut audit_selection: Option<(OperatorChatLaunchSelection, Option<String>, SelectionCell)> = None;
@@ -1165,8 +2057,12 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let previous_owner = state.selected_owner_session_id.clone();
         let previous_folder = state.folder.clone();
         let previous_prompt = state.prompt.clone();
-        ui.vertical(|ui| {
+        egui::ScrollArea::vertical().id_salt(ctx.egui_id.with("operator-chat-scroll")).auto_shrink([false, false]).show(ui, |ui| {
             ui.heading("Operator Chat / Launch");
+            if self.recovery_scope_is_active() {
+                waiting_step = waiting_work(ui, &mut state.waiting);
+                ui.separator();
+            }
 
             ui.label(format!(
                 "Inventory authority: {}",
@@ -1350,17 +2246,21 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
 
             });
             // Launch.
-            let launch_ready = state.owner_session_is_canonical_and_available()
-                && state.local_candidate.as_ref().map(|(selection, _)| selection)
-                    .or(state.selected.as_ref())
-                    .is_some_and(|selection| state.selection_is_ready_to_launch(selection))
-                && state.pending_selection.is_none()
-                && !state.folder.trim().is_empty()
-                && !state.prompt.trim().is_empty()
-                && !state.pending_launch;
-            ui.add_enabled_ui(launch_ready, |ui| {
-                if labelled_button(ui, LAUNCH_AUTHOR_ID, "Launch session") {
-                    do_launch = true;
+            let missing = state.missing_for_launch();
+            let recording = state.pending_selection.is_some() || state.pending_launch;
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(missing.is_empty() && !recording, |ui| {
+                    if labelled_button(ui, LAUNCH_AUTHOR_ID, "Launch session") {
+                        do_launch = true;
+                    }
+                });
+                if !missing.is_empty() && !recording {
+                    let load = if state.inventory.inventory_source.is_empty() {
+                        " Press \"Refresh models\" to see the sessions and models."
+                    } else {
+                        ""
+                    };
+                    labelled_line(ui, LAUNCH_MISSING_AUTHOR_ID, &format!("Still missing: {}.{load}", missing.join(", ")));
                 }
             });
             if state.local_candidate.is_some() && !state.pending_launch && !state.profile_inventory_stale {
@@ -1400,58 +2300,66 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
             }
 
             ui.separator();
-            ui.label("Persisted routing lifecycle request (JSON)");
-            labelled_text_edit(
-                ui,
-                ctx.egui_id,
-                ROUTING_REQUEST_AUTHOR_ID,
-                "Canonical routing lifecycle request",
-                &mut state.routing_request_json,
-                true,
-                480.0,
-            );
             let scope_active = self.recovery_scope_is_active();
-            ui.horizontal(|ui| {
-                for (action, author) in [
-                    (OperatorChatRoutingAction::Lifecycle, ROUTING_LIFECYCLE_AUTHOR_ID),
-                    (OperatorChatRoutingAction::Recover, ROUTING_RECOVER_AUTHOR_ID),
-                    (OperatorChatRoutingAction::Cancel, ROUTING_CANCEL_AUTHOR_ID),
-                    (OperatorChatRoutingAction::Authority, ROUTING_AUTHORITY_AUTHOR_ID),
-                ] {
-                    if scope_active && !state.pending_routing.iter().any(|pending| pending.action == action) {
-                        if labelled_button(ui, author, action.label()) {
-                            routing_action = Some((action, author));
+            fold(ui, DETAILS_AUTHOR_ID, "Details", |ui| {
+                ui.label("Persisted routing lifecycle request (JSON)");
+                labelled_text_edit(
+                    ui,
+                    ctx.egui_id,
+                    ROUTING_REQUEST_AUTHOR_ID,
+                    "Canonical routing lifecycle request",
+                    &mut state.routing_request_json,
+                    true,
+                    480.0,
+                );
+                ui.horizontal(|ui| {
+                    for (action, author) in [
+                        (OperatorChatRoutingAction::Lifecycle, ROUTING_LIFECYCLE_AUTHOR_ID),
+                        (OperatorChatRoutingAction::Recover, ROUTING_RECOVER_AUTHOR_ID),
+                        (OperatorChatRoutingAction::Cancel, ROUTING_CANCEL_AUTHOR_ID),
+                        (OperatorChatRoutingAction::Authority, ROUTING_AUTHORITY_AUTHOR_ID),
+                    ] {
+                        if scope_active && !state.pending_routing.iter().any(|pending| pending.action == action) {
+                            if labelled_button(ui, author, action.label()) {
+                                routing_action = Some((action, author));
+                            }
+                        } else {
+                            labelled_disabled_button(ui, author, action.label());
                         }
-                    } else {
-                        labelled_disabled_button(ui, author, action.label());
                     }
+                });
+                let mut observations = Vec::new();
+                if !scope_active {
+                    observations.push("Routing unavailable: active authenticated backend required.".to_owned());
+                }
+                for pending in &state.pending_routing {
+                    observations.push(format!("{} pending for execution {}; outcome unconfirmed.",
+                        pending.action.label(), pending.execution_id));
+                }
+                for (action, execution) in &state.routing_results {
+                    observations.push(format!(
+                        "{} last readback: {} for execution {} / run {}, revision {}. EventLedger {} (sequence {}).",
+                        action.label(), execution.status.label(), execution.execution_id, execution.run_id,
+                        execution.revision, execution.event_ledger_event_id, execution.event_ledger_seq));
+                }
+                for (action, error) in &state.routing_errors {
+                    observations.push(format!("{}: {error}", action.label()));
+                }
+                if let Some(code) = &state.waiting.code {
+                    observations.push(format!("Last answer to waiting work was refused: {code}."));
+                }
+                if !observations.is_empty() {
+                    observations.push("Execution readback does not establish process shutdown or drain.".to_owned());
+                    let status = observations.join("\n");
+                    let response = ui.label(&status);
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_author_id(ROUTING_STATUS_AUTHOR_ID.to_owned());
+                        node.set_label(status);
+                    });
                 }
             });
-            let mut observations = Vec::new();
-            if !scope_active {
-                observations.push("Routing unavailable: active authenticated backend required.".to_owned());
-            }
-            for pending in &state.pending_routing {
-                observations.push(format!("{} pending for execution {}; outcome unconfirmed.",
-                    pending.action.label(), pending.execution_id));
-            }
-            for (action, execution) in &state.routing_results {
-                observations.push(format!(
-                    "{} last readback: {} for execution {} / run {}, revision {}. EventLedger {} (sequence {}).",
-                    action.label(), execution.status.label(), execution.execution_id, execution.run_id,
-                    execution.revision, execution.event_ledger_event_id, execution.event_ledger_seq));
-            }
-            for (action, error) in &state.routing_errors {
-                observations.push(format!("{}: {error}", action.label()));
-            }
-            if !observations.is_empty() {
-                observations.push("Execution readback does not establish process shutdown or drain.".to_owned());
-                let status = observations.join("\n");
-                let response = ui.label(&status);
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_author_id(ROUTING_STATUS_AUTHOR_ID.to_owned());
-                    node.set_label(status);
-                });
+            if scope_active {
+                fold(ui, EARLIER_AUTHOR_ID, "Earlier chats and runs", |ui| earlier_action = earlier_work(ui, &state.earlier));
             }
 
             // Transcript.
@@ -1477,12 +2385,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 ui.label("No captured turns yet.");
             }
             for (index, row) in state.transcript.rows().enumerate() {
-                let author = transcript_row_author_id_for(index, row.message_id.as_deref());
-                let resp = ui.label(format!("[{}] {}", row.role, row.text));
-                ui.ctx().accesskit_node_builder(resp.id, |node| {
-                    node.set_author_id(author);
-                    node.set_label(format!("{}: {}", row.role, row.text));
-                });
+                transcript_row(ui, transcript_row_author_id_for(index, row.message_id.as_deref()), row);
             }
         });
 
@@ -1516,8 +2419,32 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 state.error = None;
             }
         }
+        let earlier = &mut state.earlier;
+        let (earlier_request, earlier_text, earlier_author) = match earlier_action {
+            Some(EarlierAction::Refresh) => (earlier.request(false), None, EARLIER_REFRESH_AUTHOR_ID.to_owned()),
+            Some(EarlierAction::More) => (earlier.request(true), None, EARLIER_MORE_AUTHOR_ID.to_owned()),
+            Some(EarlierAction::Read(run_id)) => {
+                let author = earlier_read_author_id(&run_id);
+                (None, earlier.read(run_id), author)
+            }
+            None => (None, None, String::new()),
+        };
         drop(state);
 
+        if let Some((act, request, author)) = waiting_step {
+            if self.answer_waiting_work(act, request) {
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author);
+            }
+        }
+        if let (Some((before, cell)), Some(client)) = (earlier_request, &self.client) {
+            client.fetch_earlier_work(before, cell);
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &earlier_author);
+        }
+        if let Some(request) = earlier_text {
+            if self.fetch_transcript(request) {
+                crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &earlier_author);
+            }
+        }
         if let Some((selection, working_dir, cell)) = audit_selection {
             self.record_selection(selection, working_dir, cell);
         }

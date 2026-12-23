@@ -40,7 +40,7 @@ use handshake_native::model_runtime_panel::{
     surface_author_id, AUTHOR_ID_PREFIX,
 };
 use handshake_native::operator_chat_pane::{
-    ERROR_AUTHOR_ID, LAUNCH_AUTHOR_ID, LAUNCH_STATUS_AUTHOR_ID, MODEL_PICKER_AUTHOR_ID,
+    DETAILS_AUTHOR_ID, ERROR_AUTHOR_ID, LAUNCH_AUTHOR_ID, LAUNCH_STATUS_AUTHOR_ID, MODEL_PICKER_AUTHOR_ID,
     PROMPT_INPUT_AUTHOR_ID, REFRESH_MODELS_AUTHOR_ID, ROUTING_AUTHORITY_AUTHOR_ID,
     ROUTING_CANCEL_AUTHOR_ID, ROUTING_LIFECYCLE_AUTHOR_ID, ROUTING_RECOVER_AUTHOR_ID,
     ROUTING_REQUEST_AUTHOR_ID, SURFACE_AUTHOR_ID, TRANSCRIPT_AUTHOR_ID,
@@ -1193,6 +1193,16 @@ fn operator_chat_live_argus_docked_and_detached_launch_transcript() {
     let opened = wait_for_author_id(&mut app.client, "main", SURFACE_AUTHOR_ID, SURFACE_TIMEOUT);
     let root = opened["snapshot"]["root"].clone();
     let pane_id = pane_id_hosting(&root, &PaneType::OperatorChatLaunch.label());
+    // The routing request (JSON) and its actions stand in the fold "Details".
+    app.client
+        .mutation_on_live_surface("argus.click", "main", DETAILS_AUTHOR_ID, None);
+    let opened = wait_for_author_id(
+        &mut app.client,
+        "main",
+        ROUTING_AUTHORITY_AUTHOR_ID,
+        SURFACE_TIMEOUT,
+    );
+    let root = opened["snapshot"]["root"].clone();
 
     // ── Every operator control is Argus-visible on the production surface ───────────────────────
     for author_id in [

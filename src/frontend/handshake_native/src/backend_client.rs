@@ -16442,6 +16442,34 @@ struct OperatorChatTranscriptRowDto {
     ordered_index: Option<u64>,
 }
 
+#[derive(serde::Deserialize, Default)]
+struct EarlierChatsResponse {
+    chats: Vec<crate::operator_chat_pane::EarlierChat>,
+    next: Option<i64>,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct EarlierRunsResponse {
+    runs: Vec<crate::operator_chat_pane::EarlierRun>,
+    next: Option<i64>,
+}
+
+/// One page of an earlier list. `None` for `place` asks for the first page, `Some(None)` is the end of the list.
+async fn get_earlier_page<T: Default + serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    account: AccountContext,
+    url: String,
+    place: Option<Option<i64>>,
+) -> Result<T, AppError> {
+    let query = match place {
+        None => Vec::new(),
+        Some(Some(before)) => vec![("before".to_owned(), before.to_string())],
+        Some(None) => return Ok(T::default()),
+    };
+    let page = get_json(client, account, &url, &query).await?;
+    serde_json::from_value(page).map_err(|error| AppError::Parse(error.to_string()))
+}
+
 #[derive(Debug, Clone, serde::Deserialize, Default)]
 struct OperatorChatTranscriptResponse {
     #[serde(default)]
@@ -16710,6 +16738,77 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         });
     }
 
+    fn fetch_waiting_work(&self, item: Option<(String, String)>, cell: crate::operator_chat_pane::WaitingCell) {
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        let url = format!("{}/operator-chat/routing/waiting", self.base_url);
+        let query = item.map_or_else(Vec::new, |(execution_id, stage_id)| {
+            vec![("execution_id".to_owned(), execution_id), ("stage_id".to_owned(), stage_id)]
+        });
+        self.runtime.spawn(async move {
+            // One answer can hold the whole text of a long work.
+            let request = client.get(&url).query(&query).timeout(Duration::from_secs(30));
+            let result = match authenticated_json_expect_success(&client, account, "GET", request).await {
+                Ok(page) => serde_json::from_value(page).map_err(|error| error.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            if let Ok(mut slot) = cell.lock() {
+                *slot = Some(result);
+            }
+        });
+    }
+
+    fn answer_waiting_work(
+        &self,
+        act: crate::operator_chat_pane::WaitingAct,
+        request: serde_json::Value,
+        cell: crate::operator_chat_pane::WaitingAnswerCell,
+    ) {
+        use crate::operator_chat_pane::WaitingAct;
+        let route = match act {
+            WaitingAct::Approve => "authority",
+            WaitingAct::Refuse => "cancel",
+            WaitingAct::Review => "validator-review",
+        };
+        let url = format!("{}/operator-chat/routing/{route}", self.base_url);
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        self.runtime.spawn(async move {
+            let result = post_waiting_answer(&client, account, &url, &request).await;
+            if let Ok(mut slot) = cell.lock() {
+                *slot = Some(result);
+            }
+        });
+    }
+
+    fn fetch_earlier_work(
+        &self,
+        before: Option<crate::operator_chat_pane::EarlierNext>,
+        cell: crate::operator_chat_pane::EarlierCell,
+    ) {
+        let client = self.client.clone();
+        let account = self.authenticated_context.clone();
+        let chats_url = format!("{}/operator-chat/earlier-chats", self.base_url);
+        let runs_url = format!("{}/swarm/model-lanes/navigation/earlier-runs", self.base_url);
+        self.runtime.spawn(async move {
+            let result = tokio::try_join!(
+                get_earlier_page::<EarlierChatsResponse>(
+                    &client, account.clone(), chats_url, before.map(|next| next.chats)),
+                get_earlier_page::<EarlierRunsResponse>(
+                    &client, account.clone(), runs_url, before.map(|next| next.runs)),
+            )
+            .map(|(chats, runs)| crate::operator_chat_pane::EarlierPage {
+                chats: chats.chats,
+                runs: runs.runs,
+                next: crate::operator_chat_pane::EarlierNext { chats: chats.next, runs: runs.next },
+            })
+            .map_err(|error| error.to_string());
+            if let Ok(mut slot) = cell.lock() {
+                *slot = Some(result);
+            }
+        });
+    }
+
     fn record_diagnostic_observation(&self, run_id: &str, lane_id: &str) {
         use hmac::{Hmac, Mac};
         use sha2::Sha256;
@@ -16824,6 +16923,27 @@ async fn post_operator_chat_routing_json(
     let value = response.json().await.map_err(|_| Failure::ResponseInvalid)?;
     if !context.is_active() { return Err(Failure::SessionChanged); }
     Ok(value)
+}
+
+/// Sends an answer to waiting work. Of a refusal it keeps the status and the code word of the backend.
+async fn post_waiting_answer(
+    client: &reqwest::Client,
+    account: AccountContext,
+    url: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, crate::operator_chat_pane::WaitingFailure> {
+    use crate::operator_chat_pane::WaitingFailure as Failure;
+    let context = account.filter(|context| context.is_active()).ok_or(Failure::NotSent)?;
+    let request = client.post(url).timeout(OPERATOR_CHAT_LAUNCH_REQUEST_TIMEOUT).json(body);
+    let response = send_canvas_request(client, Some(context), request).await.map_err(|_| Failure::Unclear)?;
+    let status = response.status();
+    let answer = response.json::<serde_json::Value>().await;
+    if status.is_success() {
+        return answer.map_err(|_| Failure::Unclear);
+    }
+    let answer = answer.unwrap_or_default();
+    let code = answer["code"].as_str().or(answer["error"].as_str()).unwrap_or_default().to_owned();
+    Err(Failure::Refused { status: status.as_u16(), code })
 }
 
 /// POST an operator-chat request without exposing response bodies in native
