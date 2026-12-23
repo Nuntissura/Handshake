@@ -62872,5 +62872,14 @@
     "recorded_at_utc": "2026-12-23T12:55:36.348628+00:00",
     "order": "ac958711ea80ac78b writes variant B now, contributors asked once per search; probe 22 confirms it or shows that more is needed",
     "probe_21b": "main-21b.rs f3bfae7347273d508e923024a91ba1b89fc649f6eb20d23b2e1e91f2417345b7, expected SAME 49, reviewer af19d44964f4edc04, not released"
+  },
+  "host_lead_20261223_upgrade_lists_answer": {
+    "recorded_at_utc": "2026-12-23T12:55:48.837671+00:00",
+    "answers": "host_lead_20261223_upgrade_lists_question",
+    "by": "a7712e22ec5e7484e, reading and script on tree 6ab55a1f, no engine",
+    "result": "complete from 164, 166 and 167 to 171; an earlier 172 text is refused at the start before anything is written",
+    "named_limit": "revision 165: the upgrade commits, then the start is refused and the store is marked unfinished; no committed version ever had filled fingerprints for 165, so no such store can come from one; no repair in MT-172",
+    "pins": "need not wait for this",
+    "required_on_final_head": "the upgrade tests from 164, 166 first pin and 167 to 171"
   }
 }
