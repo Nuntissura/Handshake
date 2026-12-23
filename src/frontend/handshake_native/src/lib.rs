@@ -157,3 +157,4 @@ pub mod model_runtime_panel;
 pub mod operator_chat_pane;
 pub mod swarm_lane_diagnostics;
 pub mod user_manual_pane;
+pub mod waiting_items;

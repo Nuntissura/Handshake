@@ -6344,6 +6344,8 @@ pub struct HandshakeApp {
     engine_profiles: crate::settings_dialog::EngineProfilesSettingsState,
     engine_profiles_response: Option<PendingEngineProfileResponse>,
     operator_chat_inventory_refresh: Option<crate::operator_chat_pane::EngineProfileInventoryRefresh>,
+    /// The line "2 things wait for you" at the top and the tab "Jobs".
+    waiting_items: crate::waiting_items::WaitingItems,
     swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState,
     swarm_concurrency_epoch: u64,
     swarm_concurrency_pending: Option<(u64, String, Arc<crate::local_account::AuthenticatedContext>, crate::backend_client::SwarmConcurrencyCell)>,
@@ -8541,6 +8543,7 @@ impl HandshakeApp {
             engine_profiles: crate::settings_dialog::EngineProfilesSettingsState::default(),
             engine_profiles_response: None,
             operator_chat_inventory_refresh: None,
+            waiting_items: crate::waiting_items::WaitingItems::default(),
             swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState::default(),
             swarm_concurrency_epoch: 0,
             swarm_concurrency_pending: None,
@@ -13604,6 +13607,7 @@ impl HandshakeApp {
             engine_profiles: crate::settings_dialog::EngineProfilesSettingsState::default(),
             engine_profiles_response: None,
             operator_chat_inventory_refresh: None,
+            waiting_items: crate::waiting_items::WaitingItems::default(),
             cloud_models: crate::settings_dialog::CloudModelsSettingsState::default(),
             swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState::default(),
             swarm_concurrency_epoch: 0,
@@ -20537,6 +20541,10 @@ impl HandshakeApp {
         self.operator_chat_inventory_refresh = self.local_account.context.as_ref()
             .and_then(|account| operator_chat.inventory_refresh_handle(account.clone()));
         self.factories.insert(PaneType::OperatorChatLaunch, Box::new(operator_chat));
+        self.waiting_items = crate::waiting_items::WaitingItems::new(
+            base_url, handle.clone(), self.local_account.context.clone(),
+        );
+        self.factories.insert(PaneType::Jobs, Box::new(self.waiting_items.clone()));
         self.workspace_activation.invalidate();
         self.refresh_mcp_durability_binding(base_url);
         self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
@@ -38509,6 +38517,32 @@ impl HandshakeApp {
         *self = fresh;
     }
 
+    /// The line at the top that says what waits for the person, and the place that a click asked for.
+    fn show_waiting_items(&mut self, ctx: &egui::Context) {
+        if !self.workspace_activation_is_admitted() {
+            return;
+        }
+        if !self.capturing_snapshot {
+            self.waiting_items.poll(ctx, &self.active_project_id);
+        }
+        self.waiting_items.show_line(ctx, !self.capturing_snapshot);
+        if self.capturing_snapshot {
+            return;
+        }
+        match self.waiting_items.take_open() {
+            Some(crate::waiting_items::Open::Work { execution_id, stage_id }) => {
+                if let Some(chat) = &self.operator_chat_inventory_refresh {
+                    chat.open_waiting_approval(&execution_id, &stage_id);
+                }
+                self.navigate_to_tab("operator-chat");
+            }
+            Some(crate::waiting_items::Open::Jobs) => {
+                self.open_content_on_active_pane(PaneType::Jobs, None);
+            }
+            None => {}
+        }
+    }
+
     /// What the import of crash reports told about earlier runs, after the login. Closing only hides it.
     fn show_crash_notices(&self, ctx: &egui::Context) {
         let notices = crate::internal_diagnostics::crash_notices();
@@ -38716,6 +38750,7 @@ impl HandshakeApp {
         }
         // Apply theme tokens at the top of the frame so all panels below render themed.
         self.apply_theme_if_changed(ctx);
+        self.show_waiting_items(ctx);
 
         // WP-KERNEL-012 MT-076 (E13 IME / AC6 / RISK-3 / MC-3): enable IME on the OS window ONCE on the
         // first real frame. `ViewportCommand::IMEAllowed(true)` is the egui-side equivalent of winit's
