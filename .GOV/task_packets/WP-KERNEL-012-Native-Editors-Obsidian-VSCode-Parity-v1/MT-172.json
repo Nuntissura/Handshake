@@ -62025,5 +62025,18 @@
     "gen_sha256": "89bccaa08a7456e4d350ea7cb02c2b5e908f0df12e36876ac2edb81dfda1c14d",
     "reviewer": "ac958711ea80ac78b",
     "released": false
+  },
+  "host_lead_20261223_review_a6addd_of_249_250n": {
+    "recorded_at_utc": "2026-12-23T12:20:26.902728+00:00",
+    "250n": "GO, only together with 250",
+    "249": "GO with a remark; host lead orders 249-v2, because 249 lengthens the wait after an ignored cancel from 30 s to 300 s and reports a limit instead of the cancel",
+    "order_249_v2": [
+      "a cancel ends the wait of the managed stream, also before the first item",
+      "a recorded cancel or a session that is gone gives Cancelled",
+      "test with a provider that ignores the cancel",
+      "header names the limits of the two cloud adapters with an own key and compares them with 98efa4d0",
+      "longer upper limit for the clean-up check"
+    ],
+    "not_proven": "that 330 s are always enough for the native request; with 250 a longer launch still stores its answer"
   }
 }
