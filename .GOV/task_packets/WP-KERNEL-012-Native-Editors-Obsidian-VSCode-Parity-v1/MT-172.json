@@ -47628,5 +47628,30 @@
     ],
     "reviewer": "af19d44964f4edc04",
     "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_profile_launch_link_fault": {
+    "recorded_at_utc": "2026-12-23T03:46:02.591091+00:00",
+    "found_by": "a7712e22ec5e7484e, source reading; the schema texts read by the host lead; not run",
+    "finding": "A local operator chat launch with an engine profile fails at its admission: fn::wp012_profile_admission_state_access passes the record link $row.origin_id to functions that take an object, and the event profile_admission_state_preimage_guard does the same with $after.receipt_id. The engine does not turn a link into an object, so the call ends in an error, the transaction rolls back and the launch stops before the factory. The route allows no other local launch.",
+    "origin": "3fca9514 (2026-10-25), an MT-172 checkpoint, which brought both the rule and the demand for a profile; at 98efa4d0 local chat did not depend on it",
+    "decision": "BLOCKING, repaired as patch 82 before the pins",
+    "same_pattern": "fn::wp012_validator_association_record passes $row.event_ledger_event_id in the same way; it belongs to 82 if the promotion or diagnostics tests reach it",
+    "proof": "probe 9 on copied definitions with the present and the repaired form, then the three profile tests of operator_chat_surreal_tests in the early diagnosis",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_never_run_with_product_caller": {
+    "recorded_at_utc": "2026-12-23T03:46:02.591091+00:00",
+    "source": "a7712e22ec5e7484e, records R07 and R12 to R48",
+    "without_a_recorded_green_run": [
+      "routing create, transition, authority, cancel and recover: none of the 68 tests of routing_execution_surreal_tests",
+      "local launch with a profile: admission, transition, finalization, session write",
+      "navigation over HTTP",
+      "lane diagnostics over HTTP"
+    ],
+    "consequence": "The early diagnosis is the first real run of these paths. Its results decide what is repaired before the long stages begin."
   }
 }
