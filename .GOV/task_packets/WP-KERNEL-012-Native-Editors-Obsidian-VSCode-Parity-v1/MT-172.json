@@ -47103,5 +47103,19 @@
     ],
     "workspace_lease": "The independent search found no product caller that claims a workspace lease. The gap does not block and stays open for the final validator.",
     "commit": "75, 75c and 76 are released together once af19d44964f4edc04 has judged 75c"
+  },
+  "host_lead_20261223_precheck_small_result": {
+    "recorded_at_utc": "2026-12-23T03:26:50.945771+00:00",
+    "refines": "host_lead_20261223_precheck_small_899e1736",
+    "state": "COMPILED",
+    "exit": 0,
+    "errors": 0,
+    "seconds": 1085.3,
+    "head": "899e1736d016e0bd98996ade22f9a374966fd7a3",
+    "tree": "4de9d5f6f020852068b84aaabaaefcebc94ff327",
+    "result": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r51/precheck-small-3/precheck.json",
+    "result_sha256": "37a2514a1f2aceaf60ea004b7e8972361a98507162921e72819f635bc0b36377",
+    "covers": "the library with its unit tests and the eight programs changed by patches 56 to 70; clone clean, slot released, nothing added on C, read by the host lead",
+    "limit": "compile only; no test has run; patches after 70 are not covered; not a B7"
   }
 }
