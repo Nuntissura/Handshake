@@ -57623,5 +57623,40 @@
     "decision": "215, tests only, author a672583dc5aa3fd19, reviewers aae5c5a0251ecda21 and a7712e22ec5e7484e; the same five patterns are searched in all test files of the path lists; no assertion changes",
     "division": "cases 1-30 aae5c5a0251ecda21, 31-59 abdb3223ddf00424f",
     "consequence": "the early run is not released before both parts are read and the stops are repaired"
+  },
+  "host_lead_20261223_patch_197c": {
+    "recorded_at_utc": "2026-12-23T08:43:15.468506+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "sha256": "b6f56f28ffe5cf37164ae828c95075e0951a2fca9550c5228d520f553c170855",
+    "checked_by_host_lead": "header read; replay on release 11 with 190-v2, 208-v2, 210-v2, 211, 211b and 212 gives tree 2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e, restore to revision 171 EQUAL, function calls 0 wrong",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a37e1919321a7c901"
+    ],
+    "never_without": [
+      "212",
+      "197a-v3"
+    ],
+    "limit": "upgrade of the seeded accounts and grants unproven until the test runs; pins first"
+  },
+  "host_lead_20261223_working_base_for_release_12": {
+    "recorded_at_utc": "2026-12-23T08:43:15.468506+00:00",
+    "tree": "2d193ee31667bed0c3c6b64c7c70a85f0f9efc8e",
+    "is": "release 11 with 18 patches (list sha256 5bd47151db6b77474fb1db2253ea8ea883854db993edc511ee2a8694667bef1a, end tree df5b979af213872d0011ecfd5b9cca2c91f911ea, replayed by the host lead) and 208-v2, 210-v2, 211, 211b, 212, 197c",
+    "correction": "445f4ec4278324267979e31b1f31c87b1c5ee1fa carries 197a-v2, 199 and no mounts-6; it was a reading tree and is no base for a build. Schema texts are the same in both except the two counts in schema.rs",
+    "state": "211b, 212 and 197c still in review, 210-v2 waits for one verdict"
+  },
+  "host_lead_20261223_weaker_tests_of_the_same_name": {
+    "recorded_at_utc": "2026-12-23T08:43:15.468506+00:00",
+    "by": "a672583dc5aa3fd19, script and source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-weaker-same-name.tsv",
+    "sha256": "abd57db70822afa93f3ee63ac2b34b57c3af3e7ff5b68d87ba4abebfb2765fb8",
+    "in_the_path_lists_without_a_reason": {
+      "hbr_e2e_smoke_test": "governance scripts, named for the final validator with a comment, no restoration",
+      "policy_versions_increment_and_db_enforces_single_active": "both rules already judged in lost-database-rules-v2.tsv"
+    },
+    "outside_the_lists": "37 tests, named to the Operator list with their owners; not a repair of MT-172",
+    "unread": "846 tests with a changed body and the same assertions: a script picks those in the path lists whose old text wrote or damaged rows directly, these are read; the rest is named as unread",
+    "gap": "lost-database-rules-v2.tsv has no rows for the atelier tables, outside the files of MT-172"
   }
 }
