@@ -7933,6 +7933,20 @@ impl ModelLaneStore {
         self.storage.run_summary_is_filled()
     }
 
+    /// The runs that the same person began in this workspace under other logins and that were cut off, the newest first: at most
+    /// `limit`, and only those before the place `before`. For reading only. Runs that are open without a proof of their end are
+    /// counted, not shown.
+    pub async fn earlier_runs(&self, before: Option<i64>, limit: usize) -> ModelLaneResult<EarlierRuns> {
+        let scope = self.surreal_read_scope("earlier run list")?;
+        let provider = self.provider().await?;
+        let page = crate::storage::surreal::with_model_lane_operation(
+            crate::storage::surreal::ContextCoordinationPurpose::NavigationRead,
+            provider.list_earlier_runs(before.unwrap_or(i64::MAX), limit, &scope),
+        ).await?;
+        let (open_runs, at_least) = provider.count_open_earlier_runs(&scope).await?;
+        Ok(earlier_runs_of(page, before.is_none(), EarlierRunsNotListed { open_runs, at_least }))
+    }
+
     /// The chats that the same person had in this workspace under other logins, the newest first: at most `limit`, and only
     /// those before the place `before`. A chat that still runs under a live login is not in the list.
     pub async fn earlier_chats(&self, before: Option<i64>, limit: usize) -> ModelLaneResult<EarlierChats> {
@@ -15382,6 +15396,106 @@ impl Deref for ModelLaneRunRecord {
     fn deref(&self) -> &Self::Target {
         &self.inner
     }
+}
+
+fn earlier_runs_of(page: crate::storage::surreal::EarlierRunsPage, first_page: bool, not_listed: EarlierRunsNotListed) -> EarlierRuns {
+    let runs = page.runs.iter().map(|(run_key, run)| {
+        let content = run.as_ref().filter(|run| run.state == "run").and_then(|run| {
+            let shown = serde_json::from_value::<EarlierRunNames>(run.shown.clone()).ok()?;
+            Some(EarlierRunContent {
+                started_at: run.created_at, names: shown, checkpoint: page.checkpoints.contains(run_key),
+            })
+        });
+        EarlierRun {
+            run_id: run.as_ref().map(|run| run.aggregate_id.clone()), damaged: content.is_none(), content,
+            lanes: page.lanes.iter().filter(|lane| &lane.run_key == run_key).map(earlier_run_lane).collect(),
+        }
+    }).collect::<Vec<_>>();
+    let empty_because = (first_page && runs.is_empty()).then_some("none_found");
+    EarlierRuns { runs, next: page.next, lanes_cut: page.lanes_cut, empty_because, not_listed }
+}
+
+/// A value of another type than expected makes the lane damaged. Then only its id is shown.
+fn earlier_run_lane(row: &crate::storage::surreal::EarlierRunRow) -> EarlierRunLane {
+    let content = serde_json::from_value::<EarlierRunLaneContent>(row.shown.clone()).ok()
+        .filter(|lane| row.state != "damaged" && lane.closed.is_some() == (row.state == "closed_by_clean_up"));
+    EarlierRunLane { lane_id: row.aggregate_id.clone(), damaged: content.is_none(), content }
+}
+
+/// One page of the runs that a person began under other logins and that were cut off. `next` is the `before` of the next page.
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRuns {
+    pub runs: Vec<EarlierRun>,
+    pub next: Option<i64>,
+    /// True when the runs of this page have more lanes than the answer holds.
+    pub lanes_cut: bool,
+    pub empty_because: Option<&'static str>,
+    pub not_listed: EarlierRunsNotListed,
+}
+
+/// Runs of other logins with an open lane that no proof shows as cut off. They may be working right now.
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRunsNotListed {
+    pub open_runs: usize,
+    /// True when there may be more than `open_runs`.
+    pub at_least: bool,
+}
+
+/// `content` is missing when the stored run cannot be read; `run_id` also, when the summary has no row of the run.
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRun {
+    pub run_id: Option<String>,
+    pub damaged: bool,
+    #[serde(flatten)]
+    pub content: Option<EarlierRunContent>,
+    pub lanes: Vec<EarlierRunLane>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRunContent {
+    pub started_at: DateTime<Utc>,
+    #[serde(flatten)]
+    pub names: EarlierRunNames,
+    /// Whether a recovery checkpoint of the run is stored.
+    pub checkpoint: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EarlierRunNames {
+    pub work_packet_id: Option<String>,
+    pub micro_task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EarlierRunLane {
+    pub lane_id: String,
+    pub damaged: bool,
+    #[serde(flatten)]
+    pub content: Option<EarlierRunLaneContent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EarlierRunLaneContent {
+    pub kind: ModelLaneKind,
+    pub provider_kind: ModelLaneProviderKind,
+    pub model_id: Option<String>,
+    pub status: ModelLaneStatus,
+    pub recovery_state: ModelLaneRecoveryState,
+    pub failstate_code: Option<String>,
+    pub reason_ref: Option<String>,
+    pub recovery_hint_ref: Option<String>,
+    /// How the clean-up closed the lane; `null` for a lane that is still open or that ended by itself.
+    pub closed: Option<EarlierRunLaneClose>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EarlierRunLaneClose {
+    pub at: DateTime<Utc>,
+    /// `stored_end` or `end_not_recorded`.
+    pub cause: String,
+    pub stopped_at: DateTime<Utc>,
+    pub stop_reason: String,
+    pub exit_code: Option<i64>,
 }
 
 /// One chat of the list, from the rows that the summary holds of its run. Without the row of the run itself there is no run id to

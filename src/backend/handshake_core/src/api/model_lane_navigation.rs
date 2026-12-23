@@ -16,7 +16,7 @@ use crate::swarm_orchestration::resource_scope::{
 use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction, ResourceKind};
 use surrealdb::types::SurrealValue;
 use crate::swarm_orchestration::model_lane::{
-    ModelLaneError, ModelLaneNavigationLookup, ModelLaneNavigationProjection, ModelLaneStore,
+    EarlierRuns, ModelLaneError, ModelLaneNavigationLookup, ModelLaneNavigationProjection, ModelLaneStore,
 };
 use crate::AppState;
 
@@ -346,6 +346,33 @@ async fn navigation_lookup(
         .map_err(model_lane_api_error)
 }
 
+#[derive(Debug, Deserialize)]
+struct EarlierRunsPage {
+    before: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// The runs that the same person began in this workspace under other logins and that were cut off, the newest first.
+async fn navigation_earlier_runs(
+    State(state): State<AppState>,
+    scope: RequestAccountScope,
+    Extension(lifecycle): Extension<ResourceAccessLifecycleRegistry>,
+    Query(page): Query<EarlierRunsPage>,
+) -> Result<Json<EarlierRuns>, ApiError> {
+    let store = store(&state, &scope, lifecycle);
+    if !store.earlier_runs_are_listed() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "earlier_runs_not_listed_yet"})),
+        ));
+    }
+    store
+        .earlier_runs(page.before, page.limit.unwrap_or(20).clamp(1, 50))
+        .await
+        .map(Json)
+        .map_err(model_lane_api_error)
+}
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route(
@@ -379,6 +406,10 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/swarm/model-lanes/navigation/lookup",
             get(navigation_lookup),
+        )
+        .route(
+            "/swarm/model-lanes/navigation/earlier-runs",
+            get(navigation_earlier_runs),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), navigation_authority))
         .with_state(state)

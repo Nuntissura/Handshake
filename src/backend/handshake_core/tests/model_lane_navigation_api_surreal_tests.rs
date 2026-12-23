@@ -26,7 +26,7 @@ use handshake_core::swarm_orchestration::resource_scope::{
     OwnerAccountId, ResourceScope, WorkspaceScopeRef,
 };
 use handshake_core::test_harness::crdt_workspace::{
-    SurrealAdmissibleCrdtPosture,
+    AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity, SurrealAdmissibleCrdtPosture,
 };
 use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
 use handshake_core::AppState;
@@ -185,11 +185,6 @@ async fn real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_no
 /// earlier login, a run that nobody stored and a scope that is not the one of the login all get the same 404.
 #[tokio::test]
 async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_else() {
-    use handshake_core::test_harness::crdt_workspace::{
-        AuthenticatedModelLaneFixture, AuthenticatedModelLaneIdentity,
-    };
-    use sha2::{Digest, Sha256};
-
     let mut isolated = IsolatedSurrealTestStore::create()
         .await
         .expect("allocate navigation login scope");
@@ -232,27 +227,11 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
     let ask = async |login: &account_session_support::OwnerSession,
                      scope: &ExactResourceScopeAttribution,
                      run_id: &str| {
-        let authority =
-            ProductLocalResourceScope::from_exact(scope.clone()).expect("complete scope");
-        let (base, server) = start_server(
-            api::model_lane_navigation::routes(state.clone())
-                .layer(Extension(authority))
-                .layer(Extension(lifecycle.clone())),
-        )
-        .await;
-        let response = login
-            .client()
-            .get(format!("{base}/swarm/model-lanes/navigation/runs/{run_id}"))
-            .send()
-            .await
-            .expect("navigation request");
-        let answer = (
-            response.status(),
-            response.json::<Value>().await.expect("JSON answer"),
-        );
-        server.abort();
-        let _ = server.await;
-        answer
+        navigate(&state, &lifecycle, login, scope, &format!("runs/{run_id}")).await
+    };
+    let earlier_runs = async |login: &account_session_support::OwnerSession,
+                              scope: &ExactResourceScopeAttribution| {
+        navigate(&state, &lifecycle, login, scope, "earlier-runs").await
     };
     let (status, body) = ask(&account.owner, &first, &posture.run_id).await;
     assert_eq!(
@@ -261,26 +240,7 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
         "{body}"
     );
 
-    let signed_in = AuthenticatedModelLaneFixture {
-        storage: storage.clone(),
-        lifecycle: lifecycle.clone(),
-        capabilities: Arc::new(CapabilityRegistry::new()),
-        identity: AuthenticatedModelLaneIdentity {
-            scope: scope.clone(),
-            exact: first.clone(),
-            session_token: account.session_token.clone(),
-            channel_binding_hash: hex::encode(Sha256::digest(
-                account.channel_binding_token.as_bytes(),
-            )),
-            account_id: account.account_id.clone(),
-            principal_id: account.principal_id.clone(),
-            access_space_id: account.access_space_id.clone(),
-            session_id: account.session_id.clone(),
-            actor_kind: "operator".into(),
-            actor_id: account.actor_id.clone(),
-            workspace_id: first.workspace_id.as_str().to_owned(),
-        },
-    };
+    let signed_in = signed_in(&account, &scope, &storage);
     let next = Box::pin(signed_in.log_in_again())
         .await
         .expect("logout and login");
@@ -319,7 +279,27 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
         never_stored,
         "a run of the earlier login"
     );
+    // The list of earlier runs shows that run: its lane is open, and its login is over.
+    let (status, body) = earlier_runs(&login, &next.identity.exact).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+    let [run] = body["runs"].as_array().expect("runs").as_slice() else {
+        panic!("one run expected: {body}");
+    };
+    assert_eq!(
+        (&run["run_id"], &run["damaged"], &run["checkpoint"]),
+        (&json!(posture.run_id), &json!(false), &json!(false)),
+        "{body}"
+    );
+    assert_eq!(run["work_packet_id"], json!(first_run.inner.work_packet_id));
+    assert_eq!(run["lanes"][0]["lane_id"], json!(posture.lane_id));
+    assert_eq!(
+        (&run["lanes"][0]["damaged"], &run["lanes"][0]["closed"]),
+        (&json!(false), &Value::Null),
+        "{body}"
+    );
+    assert_eq!(body["not_listed"], json!({"open_runs": 0, "at_least": false}));
     for foreign in one_field_mismatches(&next.identity.exact) {
+        assert_eq!(earlier_runs(&login, &foreign).await, never_stored, "{foreign:?}");
         assert_eq!(
             ask(&login, &foreign, "run-next-login").await,
             never_stored,
@@ -385,6 +365,10 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
             json!({"error": "HSK-403-PROTECTED-RESOURCE"})
         )
     );
+    assert_eq!(
+        earlier_runs(&login, &next.identity.exact).await.0,
+        reqwest::StatusCode::FORBIDDEN
+    );
     storage
         .revoke_grant(&second.grant_id)
         .await
@@ -409,6 +393,116 @@ async fn every_login_after_the_installation_navigates_its_own_runs_and_nothing_e
         .cleanup()
         .await
         .expect("cleanup navigation login scope");
+}
+
+/// A run that another live login still works on is counted, not shown. A run whose lane has ended is neither, also after that
+/// login is over.
+#[tokio::test]
+async fn the_list_of_earlier_runs_shows_no_running_and_no_ended_run() {
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("allocate the store of the earlier runs");
+    let storage = isolated.storage().clone();
+    let fixture = NavigationFixture::create(&storage, "earlier-runs").await;
+    let posture = fixture.posture("earlier-runs").await;
+    let first = signed_in(&fixture.account, &fixture.scope, &storage);
+    let state = app_state(storage.clone());
+    let list = async |login: &AuthenticatedModelLaneFixture| {
+        let mut owner = fixture.account.owner.clone();
+        owner.session_token = login.identity.session_token.clone();
+        owner.session_id = login.identity.session_id.clone();
+        let (status, body) =
+            navigate(&state, &fixture.lifecycle, &owner, &login.identity.exact, "earlier-runs").await;
+        assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+        body
+    };
+    let nothing = |open_runs: usize| {
+        json!({"runs": [], "next": null, "lanes_cut": false, "empty_because": "none_found",
+            "not_listed": {"open_runs": open_runs, "at_least": false}})
+    };
+
+    let beside = first.another_login().await.expect("a second login beside the first");
+    assert_eq!(list(&beside).await, nothing(1), "the run of the first login is open");
+    fixture
+        .create
+        .run(fixture.store.record_lane_terminal_status(
+            &posture.lane_id,
+            ModelLaneStatus::Failed,
+            "the worker stopped",
+        ))
+        .await
+        .expect("the lane ends");
+    assert_eq!(list(&beside).await, nothing(0), "the run of the first login has ended");
+    let next = Box::pin(first.log_in_again()).await.expect("logout and login");
+    assert_eq!(list(&next).await, nothing(0), "the first login is over");
+
+    drop((beside, next, first, state));
+    drop(fixture);
+    drop(storage);
+    isolated
+        .cleanup()
+        .await
+        .expect("clean up the store of the earlier runs");
+}
+
+/// What the navigation route `path` answers `login`, mounted for `scope`.
+async fn navigate(
+    state: &AppState,
+    lifecycle: &ResourceAccessLifecycleRegistry,
+    login: &account_session_support::OwnerSession,
+    scope: &ExactResourceScopeAttribution,
+    path: &str,
+) -> (reqwest::StatusCode, Value) {
+    let authority = ProductLocalResourceScope::from_exact(scope.clone()).expect("complete scope");
+    let (base, server) = start_server(
+        api::model_lane_navigation::routes(state.clone())
+            .layer(Extension(authority))
+            .layer(Extension(lifecycle.clone())),
+    )
+    .await;
+    let response = login
+        .client()
+        .get(format!("{base}/swarm/model-lanes/navigation/{path}"))
+        .send()
+        .await
+        .expect("navigation request");
+    let answer = (
+        response.status(),
+        response.json::<Value>().await.expect("JSON answer"),
+    );
+    server.abort();
+    let _ = server.await;
+    answer
+}
+
+/// The login of `account` as a fixture that can log out and in again.
+fn signed_in(
+    account: &account_session_support::AccountFixture,
+    scope: &ResourceScope,
+    storage: &SurrealStorage,
+) -> AuthenticatedModelLaneFixture {
+    use sha2::{Digest, Sha256};
+    let exact = ExactResourceScopeAttribution::try_from_resource_scope(scope).expect("exact scope");
+    AuthenticatedModelLaneFixture {
+        storage: storage.clone(),
+        lifecycle: storage.resource_access_lifecycle(),
+        capabilities: Arc::new(CapabilityRegistry::new()),
+        identity: AuthenticatedModelLaneIdentity {
+            scope: scope.clone(),
+            session_token: account.session_token.clone(),
+            channel_binding_hash: hex::encode(Sha256::digest(
+                account.channel_binding_token.as_bytes(),
+            )),
+            account_id: account.account_id.clone(),
+            principal_id: account.principal_id.clone(),
+            access_space_id: account.access_space_id.clone(),
+            session_id: account.session_id.clone(),
+            actor_kind: "operator".into(),
+            actor_id: account.actor_id.clone(),
+            workspace_id: exact.workspace_id.as_str().to_owned(),
+            exact,
+        },
+    }
 }
 
 fn app_state(storage: SurrealStorage) -> AppState {

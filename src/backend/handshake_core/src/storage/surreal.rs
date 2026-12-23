@@ -120,7 +120,7 @@ pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
 pub(crate) use model_lane::fill_run_summary as fill_run_summary_for_test;
 pub(crate) use model_lane::{
     bootstrap_model_lane_schema, database_json_sha256, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
-    EarlierChatSummaryRow, RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
+    EarlierChatSummaryRow, EarlierRunRow, EarlierRunsPage, RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
     NavigationReadSelector, NavigationMessageInput, NavigationLaneInput,
     SurrealModelLaneNavigationRow, SurrealModelLaneNavigationReceipt, SurrealCrdtLeaseClaimOutcome,
     SurrealCrdtUpdateAppendOutcome, SurrealModelLaneCrdtEventWrite, SurrealModelLaneCrdtGuard,

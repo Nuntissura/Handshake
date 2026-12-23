@@ -10174,6 +10174,115 @@ COMMIT TRANSACTION;
         Ok((keys, rows))
     }
 
+    /// One page of the runs of the person of `scope` that another login began and that were cut off, the newest first: at most
+    /// `run_limit` runs with a lane before the place `before`. The table permission shows a run only to an operation with the
+    /// purpose [`ContextCoordinationPurpose::NavigationRead`], and only when one of its lanes was cut off.
+    pub(crate) async fn list_earlier_runs(
+        &self,
+        before: i64,
+        run_limit: usize,
+        scope: &ModelLaneScope,
+    ) -> Result<EarlierRunsPage, SurrealStorageError> {
+        const PLACES: i64 = 200;
+        const LANES: usize = 200;
+        validate_scope(scope)?;
+        let mut places = Vec::new();
+        // When one of the two reads was cut, the other may only be used down to the same place.
+        let mut cut_at = None;
+        for state in ["closed_by_clean_up", "open"] {
+            let bindings = EarlierRunBindings {
+                owner_account_id: scope.owner_account_id.clone(),
+                actor_principal_id: scope.actor_principal_id.clone(),
+                access_space_id: scope.access_space_id.clone(),
+                workspace_id: scope.workspace_id.clone(),
+                state: state.to_owned(),
+                before,
+                row_limit: PLACES,
+            };
+            let found = self.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values::<EarlierRunPlace, _>(
+                    "SELECT run_key, event_seq FROM model_lane_run_summary
+                     WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                       AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND state = $state
+                       AND event_seq < $before
+                     ORDER BY event_seq DESC LIMIT $row_limit;", bindings,
+                ).await
+            })).await?;
+            if found.len() as i64 == PLACES {
+                cut_at = cut_at.max(found.last().map(|place| place.event_seq));
+            }
+            places.extend(found);
+        }
+        let (run_keys, next) = earlier_run_page(places, cut_at, run_limit);
+        if run_keys.is_empty() {
+            return Ok(EarlierRunsPage { runs: Vec::new(), lanes: Vec::new(), checkpoints: Vec::new(), next, lanes_cut: false });
+        }
+        let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
+        let mut lanes = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<EarlierRunRow, _>(
+                "SELECT run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
+                 WHERE run_key IN $run_keys AND record_kind = 'lane' AND state != 'person' ORDER BY event_seq DESC LIMIT 201;", keys,
+            ).await
+        })).await?;
+        let lanes_cut = lanes.len() > LANES;
+        lanes.truncate(LANES);
+        let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
+        let runs = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<EarlierRunRow, _>(
+                "SELECT run_key, aggregate_id, state, event_seq, created_at, shown FROM model_lane_run_summary
+                 WHERE run_key IN $run_keys AND record_kind = 'run';", keys,
+            ).await
+        })).await?;
+        let keys = EarlierChatRunKeys { run_keys: run_keys.clone() };
+        let checkpoints = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<EarlierRunCheckpoint, _>(
+                "SELECT run_key FROM model_lane_run_summary
+                 WHERE run_key IN $run_keys AND record_kind = 'recovery_checkpoint' GROUP BY run_key;", keys,
+            ).await
+        })).await?;
+        // A run stands on the page of its newest lane that is open or was closed by the clean-up. Here it is left out.
+        let shown_before = |run_key: &String| lanes.iter().any(|lane| {
+            &lane.run_key == run_key && lane.event_seq >= before && matches!(lane.state.as_str(), "open" | "closed_by_clean_up")
+        });
+        let runs = run_keys.into_iter().filter(|run_key| !shown_before(run_key)).map(|run_key| {
+            let run = runs.iter().find(|run| run.run_key == run_key).cloned();
+            (run_key, run)
+        }).collect();
+        Ok(EarlierRunsPage {
+            runs, lanes, checkpoints: checkpoints.into_iter().map(|row| row.run_key).collect(), next, lanes_cut,
+        })
+    }
+
+    /// How many runs of other logins of the person of `scope` have an open lane that no proof shows as cut off, at most 1001
+    /// lanes looked at, and whether more may exist. The table permission hides these rows, so this reads with backend rights and
+    /// gives out only the number. `scope` must be the scope of the current login, never a value of the request.
+    pub(crate) async fn count_open_earlier_runs(&self, scope: &ModelLaneScope) -> Result<(usize, bool), SurrealStorageError> {
+        validate_scope(scope)?;
+        let bindings = serde_json::json!({
+            "owner_account_id": scope.owner_account_id,
+            "actor_principal_id": scope.actor_principal_id,
+            "authenticated_session_id": scope.authenticated_session_id,
+            "access_space_id": scope.access_space_id,
+            "workspace_id": scope.workspace_id,
+        });
+        // An operation with backend rights has no time limit of its own.
+        let limit = self.storage.effective_statement_timeout();
+        let read = self.storage.with_admin_operation(move |admin| Box::pin(async move {
+            let run_keys: Vec<String> = admin.query_bound(
+                "SELECT VALUE run_key FROM model_lane_run_summary
+                 WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id AND state = 'open'
+                   AND earlier_session_id != $authenticated_session_id AND !fn::wp012_run_cut_off(run_key) LIMIT 1001;", bindings,
+            ).await?.take(0)?;
+            Ok(run_keys)
+        }));
+        let run_keys = tokio::time::timeout(limit, read).await.unwrap_or_else(|_| {
+            Err(SurrealStorageError::StatementTimeout { waited_ms: limit.as_millis() })
+        })?;
+        let at_least = run_keys.len() > 1000;
+        Ok((run_keys.into_iter().collect::<std::collections::BTreeSet<_>>().len(), at_least))
+    }
+
     /// EventLedger receipts of one record kind in a run. The table permission hides a row that differs
     /// from its receipt. The receipt stays readable unless it lost its own scope or identity, so a caller can
     /// notice the missing row. [`Self::replay_rows`] shows the row of a receipt that is hidden too.
@@ -12219,6 +12328,68 @@ fn validate_stored_event_link(
 pub(crate) struct ModelLaneRunReceipt {
     pub(crate) event_id: String,
     pub(crate) event_payload_json: String,
+}
+
+/// The runs of one page, the newest first, and the `before` of the next page. `places` are the lanes that qualify a run, from
+/// two reads; `cut_at` is the last place that both reads reached when one of them was cut.
+fn earlier_run_page(mut places: Vec<EarlierRunPlace>, cut_at: Option<i64>, run_limit: usize) -> (Vec<String>, Option<i64>) {
+    places.retain(|place| cut_at.is_none_or(|cut_at| place.event_seq >= cut_at));
+    places.sort_by_key(|place| std::cmp::Reverse(place.event_seq));
+    let mut run_keys = Vec::<String>::new();
+    let mut last = None;
+    for place in places {
+        if !run_keys.contains(&place.run_key) {
+            if run_keys.len() == run_limit {
+                return (run_keys, last);
+            }
+            run_keys.push(place.run_key);
+        }
+        last = Some(place.event_seq);
+    }
+    (run_keys, cut_at)
+}
+
+/// One page of the runs that were cut off. The run row is `None` when the summary has none.
+pub(crate) struct EarlierRunsPage {
+    pub(crate) runs: Vec<(String, Option<EarlierRunRow>)>,
+    pub(crate) lanes: Vec<EarlierRunRow>,
+    /// The `run_key` of each run with a recovery checkpoint.
+    pub(crate) checkpoints: Vec<String>,
+    pub(crate) next: Option<i64>,
+    pub(crate) lanes_cut: bool,
+}
+
+/// What `model_lane_run_summary` holds of a run or a lane.
+#[derive(Clone, Debug, SurrealValue)]
+pub(crate) struct EarlierRunRow {
+    pub(crate) run_key: String,
+    pub(crate) aggregate_id: String,
+    pub(crate) state: String,
+    pub(crate) event_seq: i64,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) shown: Value,
+}
+
+#[derive(Clone, Debug, SurrealValue)]
+struct EarlierRunPlace {
+    run_key: String,
+    event_seq: i64,
+}
+
+#[derive(SurrealValue)]
+struct EarlierRunCheckpoint {
+    run_key: String,
+}
+
+#[derive(SurrealValue)]
+struct EarlierRunBindings {
+    owner_account_id: String,
+    actor_principal_id: String,
+    access_space_id: String,
+    workspace_id: String,
+    state: String,
+    before: i64,
+    row_limit: i64,
 }
 
 /// The run of one earlier chat, and its place in the list.
@@ -16459,5 +16630,21 @@ mod promotion_source_access_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn mt172_a_promotion_stores_only_its_own_consumption() {
         on_isolated_store(consumption_body).await;
+    }
+}
+
+#[cfg(test)]
+mod earlier_run_page_tests {
+    use super::*;
+
+    /// Red when a page passes over a run, or when it uses a place that only one of the two reads reached.
+    #[test]
+    fn the_next_page_of_earlier_runs_begins_directly_after_the_last_used_place() {
+        let places = || [("b", 40), ("a", 90), ("b", 80), ("c", 70), ("a", 60)]
+            .map(|(run_key, event_seq)| EarlierRunPlace { run_key: run_key.into(), event_seq }).to_vec();
+        let runs = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<Vec<_>>();
+        assert_eq!(earlier_run_page(places(), None, 2), (runs(&["a", "b"]), Some(80)));
+        assert_eq!(earlier_run_page(places(), None, 3), (runs(&["a", "b", "c"]), None));
+        assert_eq!(earlier_run_page(places(), Some(75), 3), (runs(&["a", "b"]), Some(75)));
     }
 }
