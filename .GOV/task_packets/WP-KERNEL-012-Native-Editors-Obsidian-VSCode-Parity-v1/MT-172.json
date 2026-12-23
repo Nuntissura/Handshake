@@ -64855,5 +64855,32 @@
     "native_check_2": "GO for native-check.py 298b30185137157c9346eb91c93174b54b47a59a8cf6c96835961f4c74e1a9eb, start.sh c803dfc6c6b43b4905aebcbcd6063e0ee880fb454eb2f7aec6bc762ad1b0f462, renew-clone.sh c95e1465171381a522604e62744111bb5a0818a558354a5ff951f11a1e37abef; its list does not exist yet",
     "remark_accepted": "after a refusal between slot D and the launch the slot has to be given back by hand",
     "not_covered": "app/src-tauri, changed by 159c in swarm_runtime.rs and swarm_schedule.rs: a check of its own, prepared for the same clone after core check 7"
+  },
+  "host_lead_20261223_h1_code_go_and_h1_c1": {
+    "recorded_at_utc": "2026-12-23T14:01:55.750669+00:00",
+    "101_h1": "GO by a7712e22ec5e7484e (code) and ACCEPT with conditions by af19d44964f4edc04 (rights), by reading; only together with h2",
+    "finding": "an adoption whose preparation failed before anything was sent stays uncertain until the backend restarts, so one short failure would cost crash watching for the whole run of the app",
+    "decision": "repaired: the backend answers HSK-409-WATCHER-ADOPTION-NOT-SENT only when nothing was sent and nothing was stored (abdb3223ddf00424f), the app then takes a new operation id (a37e1919321a7c901, 101-h1-c1)",
+    "sentences_decided_by_the_host_lead": [
+      "Crash watching is connected.",
+      "Crash watching is off: no work profile was chosen for this workspace before Handshake started. Handshake has no screen for choosing one yet.",
+      "Crash watching is off: the work profile of this workspace cannot be used. Handshake has no screen for changing it yet.",
+      "Crash watching is off: this login has no right to it in this workspace. Handshake asks again every minute.",
+      "the sentence that says restart Handshake, unchanged",
+      "Crash watching is not connected yet. Handshake keeps trying. If this stays, restart Handshake.",
+      "Crash watching starts when you log in and open a workspace."
+    ],
+    "named_for_the_operator_at_the_end": "there is no screen for choosing a work profile, so crash watching stays off until one is chosen in another way"
+  },
+  "host_lead_20261223_app_check_3_prepared": {
+    "recorded_at_utc": "2026-12-23T14:01:55.750669+00:00",
+    "command": "cargo check --locked --manifest-path app/src-tauri/Cargo.toml --lib --bins --tests -j 1 --keep-going",
+    "scripts": {
+      "app-check.py": "8f2a8ff7f6f17642cb7bbbdbe98c1db0551c2ad4977e8e439d7082d3f63bd3ee",
+      "start.sh": "6bf1f15c059e4e4c4eda549194a6a1f62d1f0b6896f85fd13c551c35dea713d4"
+    },
+    "runs": "directly after core check 7, only when that finds no error in the library",
+    "read_by": "ad1ca30f2ac10807d, open",
+    "state": "NOT released"
   }
 }
