@@ -2838,7 +2838,7 @@ pub(crate) mod tests {
     use crate::process_ledger::{
         LedgerBatcherConfig, LedgerEvent, LedgerEventKind, LedgerOverflowEvent, NoopOverflowSink,
         ProcessLedgerDrain, ProcessLedgerError, ProcessLedgerOverflowSink, ProcessLedgerStore,
-        ProcessStart,
+        ProcessStart, PumpedProcessLedgerDrain,
     };
     use crate::sandbox::{
         manifest_for_test_recorded_probe_artifact, package_manifest_path_for_agent,
@@ -6833,6 +6833,333 @@ pub(crate) mod tests {
         complete_microvm_session(true).await;
     }
 
+    /// Creates GenieX sessions with the production session code. The checks before a session starts
+    /// (login, work profile, host configuration) are left out, and no program can be started.
+    struct GenieXSessionFactory {
+        production: ProductionModelSessionFactory,
+        ledger: LedgerBatcher,
+    }
+
+    impl GenieXSessionFactory {
+        fn new(ledger: &LedgerBatcher) -> Arc<Self> {
+            Arc::new(Self {
+                production: ProductionModelSessionFactory::local_only(ledger.clone()),
+                ledger: ledger.clone(),
+            })
+        }
+
+        fn coordinator(self: &Arc<Self>) -> SwarmCoordinator {
+            SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+                crate::swarm_orchestration::SwarmConfig::new(RunBudget::defaulted(2)),
+                self.clone(),
+                Arc::new(RecordingSwarmSink::new()),
+                self.ledger.clone(),
+            )
+        }
+    }
+
+    #[async_trait]
+    impl ModelSessionFactory for GenieXSessionFactory {
+        async fn create(&self, request: &SpawnRequest) -> SwarmResult<LiveSession> {
+            use crate::swarm_orchestration::resource_scope::{
+                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId,
+                WorkspaceScopeRef,
+            };
+            use handshake_dexterity::{
+                Device, Engine, EngineProfile, HostBinding, Model, ModelFormat, Preset, Registry,
+                RuntimeCapability, Sampling,
+            };
+
+            let digest = "ab".repeat(32);
+            let snapshot = crate::model_runtime::EngineProfileSnapshotV1::new(EngineProfile {
+                id: "session-end-profile".into(),
+                revision: 1,
+                model: Model {
+                    id: "session-end-model".into(),
+                    format: ModelFormat::GgufQ4_0,
+                    content_sha256: digest.clone(),
+                    compiled_context: None,
+                },
+                engine: Engine::GenieXLlamaCpp,
+                device: Device::Cpu,
+                preset: Preset {
+                    name: "session-end-preset".into(),
+                    context_limit: 2048,
+                    max_tokens: 128,
+                    sampling: Sampling::LlamaCpp {
+                        temperature: 0.7,
+                        top_k: 40,
+                        top_p: 0.95,
+                        min_p: 0.05,
+                    },
+                },
+            })
+            .expect("valid engine profile");
+            let scope = ExactResourceScopeAttribution {
+                owner_account_id: OwnerAccountId::mint(),
+                actor_principal_id: ActorPrincipalId::mint(),
+                authenticated_session_id: AuthenticatedSessionRef::mint(),
+                access_space_id: AccessSpaceRef::mint(),
+                workspace_id: WorkspaceScopeRef::new("workspace-genie-x-session-end")
+                    .expect("valid workspace scope"),
+            };
+            let session_id = ProcessOwnershipRecordId::new_v7();
+            let start = genie_x_process_start(request, &snapshot, &scope)
+                .with_process_uuid(session_id.as_uuid());
+            let supervisor =
+                hsk_studio_worker::Supervisor::new(hsk_studio_worker::SupervisorConfig {
+                    program: "no-such-program".into(),
+                    args: Vec::new(),
+                    env: Vec::new(),
+                    max_workers: 1,
+                    max_in_flight_bytes: 1,
+                    spawn_timeout: Duration::from_secs(1),
+                    os_limits: None,
+                    reply_buffer: Some(1),
+                    io_thread_name: "genie-x-session-end".into(),
+                });
+            let operations = GenieXOperationOwner::new(
+                supervisor,
+                self.ledger.clone(),
+                request.instance_id.to_string(),
+                start.clone(),
+                Arc::default(),
+                hsk_studio_worker::OutputBounds {
+                    chunk_bytes: std::num::NonZeroUsize::MIN,
+                    stdout_bytes: 1,
+                    stderr_bytes: 1,
+                },
+                1,
+                None,
+                None,
+                None,
+            );
+            let resolved = Registry::new(vec![snapshot.profile.clone()])
+                .and_then(|registry| registry.resolve(&snapshot.profile.id))
+                .expect("resolve the engine profile");
+            let binding = HostBinding {
+                executable: "no-such-program".into(),
+                cwd: ".".into(),
+                data: ".".into(),
+                model_selector: "session-end-model".into(),
+                content_sha256: digest.clone(),
+                capabilities: vec![RuntimeCapability {
+                    engine: Engine::GenieXLlamaCpp,
+                    device: Device::Cpu,
+                }],
+                environment: Default::default(),
+            };
+            let mut facade = GenieXRuntime {
+                state: GenieXRuntimeState::new(
+                    resolved,
+                    binding,
+                    operations,
+                    Duration::from_secs(5),
+                )
+                .expect("runtime state"),
+            };
+            let model_id = facade
+                .load(crate::model_runtime::LoadSpec {
+                    artifact_path: "no-such-artifact".into(),
+                    sha256_expected: digest,
+                    runtime_kind: crate::model_runtime::RuntimeKind::GenieX,
+                    sampling_defaults: Default::default(),
+                    kv_cache_policy: Default::default(),
+                    declared_capabilities: Default::default(),
+                    provider: ProviderKind::Local,
+                    engine_origin: Some(
+                        crate::model_runtime::invariant::GENIE_X_LOCAL_ENGINE_ORIGIN.into(),
+                    ),
+                    external_engine_import: None,
+                })
+                .await
+                .expect("register the model");
+            let reservation = self
+                .ledger
+                .try_reserve_lifecycles(1)
+                .expect("reserve the session lifecycle")
+                .remove(0);
+            self.production
+                .open_genie_x_session(
+                    request,
+                    facade,
+                    model_id,
+                    session_id,
+                    start,
+                    reservation,
+                    Arc::new(SilentRecorder),
+                )
+                .await
+        }
+
+        async fn drain_pending_creates(&self) -> SwarmResult<()> {
+            self.production.drain_pending_creates().await
+        }
+
+        async fn cancel_pending_create(&self, request: &SpawnRequest) -> SwarmResult<()> {
+            self.production.cancel_pending_create(request).await
+        }
+    }
+
+    struct SilentRecorder;
+
+    #[async_trait]
+    impl crate::flight_recorder::FlightRecorder for SilentRecorder {
+        async fn record_event(
+            &self,
+            _event: FlightRecorderEvent,
+        ) -> Result<(), crate::flight_recorder::RecorderError> {
+            Ok(())
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, crate::flight_recorder::RecorderError> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn genie_x_request(session: ModelInstanceId) -> SpawnRequest {
+        SpawnRequest::new(session, RuntimeBinding::GenieX, "swarm_prod_test", "p")
+    }
+
+    /// The coordinator accepts only the STOP that it wrote itself. Without a runtime owner on the
+    /// ledger this shows that the teardown writes none; with one, as in production, it also shows
+    /// that the session was handed over with its recorded START.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_session_ends_with_the_stop_of_its_coordinator() {
+        for owner in [None, Some(test_runtime_owner())] {
+            println!("ledger with a runtime owner: {}", owner.is_some());
+            let store = Arc::new(InMemoryStore::default());
+            let (mut ledger, writer) = spawned_ledger(store.clone());
+            if let Some(owner) = &owner {
+                ledger = ledger.with_runtime_owner(owner.clone());
+            }
+            let coordinator = GenieXSessionFactory::new(&ledger).coordinator();
+            let session = instance(0);
+            coordinator
+                .spawn_session(genie_x_request(session))
+                .await
+                .expect("start the GenieX session");
+            coordinator
+                .complete_session(session)
+                .await
+                .expect("the session ends with its STOP");
+            assert_eq!(coordinator.live_session_count(), 0);
+            let rows = drain_spawned(&ledger, writer, store).await;
+            assert_one_lifecycle(&rows, owner.as_ref(), Some(0), "completed");
+        }
+    }
+
+    /// `drain_all` drains the factory while a session whose cleanup failed is still pending.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_drain_leaves_the_stop_of_a_held_session_to_its_coordinator() {
+        let store = Arc::new(InMemoryStore::default());
+        let (ledger, writer) = spawned_ledger(store.clone());
+        let owner = test_runtime_owner();
+        let ledger = ledger.with_runtime_owner(owner.clone());
+        let factory = GenieXSessionFactory::new(&ledger);
+        let coordinator = factory.coordinator();
+        let session = instance(0);
+        coordinator
+            .spawn_session(genie_x_request(session))
+            .await
+            .expect("start the GenieX session");
+        factory
+            .drain_pending_creates()
+            .await
+            .expect("the factory ends the session's resources");
+        coordinator
+            .cancel_session(session, "operator-cancel")
+            .await
+            .expect("the session ends with its STOP");
+        assert_eq!(coordinator.live_session_count(), 0);
+        let rows = drain_spawned(&ledger, writer, store).await;
+        assert_one_lifecycle(&rows, Some(&owner), Some(-1), "operator-cancel");
+    }
+
+    /// The rollback of a duplicate also accepts only its own STOP.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_duplicate_ends_with_the_stop_of_its_rollback() {
+        let store = Arc::new(InMemoryStore::default());
+        let (ledger, writer) = spawned_ledger(store.clone());
+        let owner = test_runtime_owner();
+        let ledger = ledger.with_runtime_owner(owner.clone());
+        let coordinator = GenieXSessionFactory::new(&ledger).coordinator();
+        let session = instance(0);
+        coordinator
+            .spawn_session(genie_x_request(session))
+            .await
+            .expect("start the first session");
+        // The first factory refuses a second open session with this identity.
+        let duplicate = GenieXSessionFactory::new(&ledger)
+            .create(&genie_x_request(session))
+            .await
+            .expect("create the duplicate");
+        let process_uuid = duplicate.process_record_id.as_uuid();
+        let refused = coordinator
+            .duplicate_insert_after_factory_create_for_test(genie_x_request(session), duplicate)
+            .await
+            .expect_err("the duplicate is refused after its cleanup");
+        assert!(
+            matches!(refused, SwarmError::DuplicateInstance(refused) if refused == session),
+            "{refused}"
+        );
+        coordinator
+            .complete_session(session)
+            .await
+            .expect("the first session ends");
+        let (duplicate, first): (Vec<_>, Vec<_>) = drain_spawned(&ledger, writer, store)
+            .await
+            .into_iter()
+            .partition(|row| row.process_uuid() == process_uuid);
+        assert_one_lifecycle(
+            &duplicate,
+            Some(&owner),
+            Some(-1),
+            "duplicate_instance_rollback",
+        );
+        assert_one_lifecycle(&first, Some(&owner), Some(0), "completed");
+    }
+
+    /// Nobody else can write the STOP of a session that was never handed over, or whose holder is
+    /// gone without a teardown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn genie_x_session_without_a_holder_is_stopped_by_its_factory() {
+        for handed_over in [false, true] {
+            println!("handed over: {handed_over}");
+            let (ledger, drain) = ledger_pair();
+            let factory = GenieXSessionFactory::new(&ledger);
+            let request = genie_x_request(instance(0));
+            let pump = if handed_over {
+                let pump = PumpedProcessLedgerDrain::start(drain);
+                drop(factory.create(&request).await.expect("create the session"));
+                pump
+            } else {
+                // Nothing stores the START yet, so the creation is dropped while it waits.
+                let created =
+                    tokio::time::timeout(Duration::from_millis(50), factory.create(&request)).await;
+                assert!(created.is_err(), "the creation still waits for its START");
+                PumpedProcessLedgerDrain::start(drain)
+            };
+            factory
+                .drain_pending_creates()
+                .await
+                .expect("the factory ends its own session");
+            let store = Arc::new(InMemoryStore::default());
+            pump.drain_available_to(store.clone())
+                .await
+                .expect("read the ledger rows");
+            let rows = store.events.lock().unwrap().clone();
+            assert_one_lifecycle(&rows, None, None, "genie-x-session-closed");
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn tier3_local_llama_without_runner_env_fails_loud() {
         let _env_guard = runner_env_lock();
@@ -8487,6 +8814,14 @@ type GenieXCloseFuture = std::pin::Pin<Box<dyn std::future::Future<
     Output = SwarmResult<()>,
 > + Send>>;
 
+/// Decides who writes the STOP of a session. Both facts are under one lock, so a creation that was
+/// canceled is never handed over.
+#[derive(Default)]
+struct GenieXSessionOwnership {
+    canceled: bool,
+    handed_over: bool,
+}
+
 struct PendingGenieXCreate {
     request: SpawnRequest,
     runtime: Arc<GenieXRuntimeState>,
@@ -8496,7 +8831,7 @@ struct PendingGenieXCreate {
     start_result: Mutex<Option<Result<(), GenieXStartFailure>>>,
     close: tokio::sync::Mutex<Option<GenieXCloseFuture>>,
     unloaded: Arc<std::sync::atomic::AtomicBool>,
-    abandoned: std::sync::atomic::AtomicBool,
+    ownership: Arc<Mutex<GenieXSessionOwnership>>,
     closed: std::sync::atomic::AtomicBool,
 }
 
@@ -8524,10 +8859,22 @@ impl PendingGenieXCreate {
     }
 
     fn cancel(&self) {
-        self.abandoned.store(true, std::sync::atomic::Ordering::Release);
+        genie_x_lock(&self.ownership).canceled = true;
         self.runtime.operations.stop_admission();
     }
 
+    /// From here on the holder of the session writes its STOP, with its own exit code and reason.
+    fn hand_over(self: &Arc<Self>) -> SwarmResult<HandedOverGenieXSession> {
+        let mut ownership = genie_x_lock(&self.ownership);
+        if ownership.canceled {
+            return Err(SwarmError::FactoryFailed("GenieX creation was canceled".into()));
+        }
+        ownership.handed_over = true;
+        Ok(HandedOverGenieXSession { pending: Arc::clone(self) })
+    }
+
+    /// Ends the session's resources. Its STOP is written here only while nobody holds the session:
+    /// the coordinator accepts no STOP but its own, so one from here would keep it pending forever.
     async fn compensate(&self) -> SwarmResult<()> {
         self.cancel();
         if self.closed.load(std::sync::atomic::Ordering::Acquire) { return Ok(()); }
@@ -8542,6 +8889,7 @@ impl PendingGenieXCreate {
             let model_id = self.model_id;
             let lifecycle = self.lifecycle.clone();
             let unloaded = self.unloaded.clone();
+            let ownership = self.ownership.clone();
             let start_accepted = start_result.is_ok();
             *slot = Some(Box::pin(async move {
                 if !unloaded.load(std::sync::atomic::Ordering::Acquire) {
@@ -8555,7 +8903,8 @@ impl PendingGenieXCreate {
                     return Err(SwarmError::LedgerFailed(
                         "GenieX START durability requires authoritative reconciliation".into()));
                 }
-                if start_accepted {
+                let handed_over = genie_x_lock(&ownership).handed_over;
+                if start_accepted && !handed_over {
                     let outcome = lifecycle.stop_with_durable_ack(None, "genie-x-session-closed",
                         PIDLESS_SESSION_START_DURABILITY_TIMEOUT).await
                         .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
@@ -8574,6 +8923,25 @@ impl PendingGenieXCreate {
         slot.take();
         if result.is_ok() { self.closed.store(true, std::sync::atomic::Ordering::Release); }
         result
+    }
+}
+
+/// Held by the teardown of a handed-over session. When it is dropped without a teardown, the
+/// factory owns the session again and ends it with its next drain.
+struct HandedOverGenieXSession {
+    pending: Arc<PendingGenieXCreate>,
+}
+
+impl HandedOverGenieXSession {
+    fn teardown(&self) -> futures::future::BoxFuture<'static, SwarmResult<()>> {
+        let pending = Arc::clone(&self.pending);
+        Box::pin(async move { pending.compensate().await })
+    }
+}
+
+impl Drop for HandedOverGenieXSession {
+    fn drop(&mut self) {
+        genie_x_lock(&self.pending.ownership).handed_over = false;
     }
 }
 
@@ -8696,7 +9064,7 @@ impl ProductionModelSessionFactory {
         );
         let runtime = GenieXRuntimeState::new(resolved, binding, operations, config.operation_timeout)
             .map_err(|_| SwarmError::FactoryFailed("GenieX adapter configuration failed".into()))?;
-        let mut facade = GenieXRuntime { state: runtime.clone() };
+        let mut facade = GenieXRuntime { state: runtime };
         let model_id = facade.load(crate::model_runtime::LoadSpec {
             artifact_path: request.model_artifact_path.clone().ok_or_else(|| {
                 SwarmError::FactoryFailed("GenieX registered artifact path is missing".into())
@@ -8715,6 +9083,23 @@ impl ProductionModelSessionFactory {
         start.metadata_jsonb["lifecycle_kind"] = json!("in_process_genie_x_adapter_session");
         start.metadata_jsonb["execution_model"] = json!("on_demand_one_shot_no_residency_claim");
         start.metadata_jsonb["model_id"] = json!(model_id.to_string());
+        self.open_genie_x_session(request, facade, model_id, session_id, start, reservation,
+            config.recorder.clone()).await
+    }
+
+    /// Records the START of a loaded session and hands the session over once it is durable.
+    #[allow(clippy::too_many_arguments)]
+    async fn open_genie_x_session(
+        &self,
+        request: &SpawnRequest,
+        facade: GenieXRuntime,
+        model_id: ModelId,
+        session_id: ProcessOwnershipRecordId,
+        start: ProcessStart,
+        reservation: ReservedProcessLifecycle,
+        recorder: Arc<dyn crate::flight_recorder::FlightRecorder>,
+    ) -> SwarmResult<LiveSession> {
+        let runtime = facade.state.clone();
         let pending = {
             let mut sessions = self.genie_x_creates.lock().map_err(|_| {
                 SwarmError::FactoryFailed("GenieX session owner is poisoned".into())
@@ -8724,7 +9109,7 @@ impl ProductionModelSessionFactory {
             {
                 return Err(SwarmError::FactoryFailed("GenieX session attempt already exists".into()));
             }
-            let (lifecycle, ack) = reservation.begin_with_durable_ack(start.clone())
+            let (lifecycle, ack) = reservation.begin_with_durable_ack(start)
                 .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
             let pending = Arc::new(PendingGenieXCreate {
             request: request.clone(), runtime: runtime.clone(), model_id,
@@ -8732,7 +9117,7 @@ impl ProductionModelSessionFactory {
             start_ack: tokio::sync::Mutex::new(Some(Box::pin(ack.wait_unbounded()))),
             start_result: Mutex::new(None), close: tokio::sync::Mutex::new(None),
             unloaded: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            abandoned: std::sync::atomic::AtomicBool::new(false),
+            ownership: Arc::default(),
             closed: std::sync::atomic::AtomicBool::new(false),
             });
             sessions.insert(request.instance_id, pending.clone());
@@ -8741,16 +9126,10 @@ impl ProductionModelSessionFactory {
         let mut cancellation = GenieXCreateCancellation { pending: pending.clone(), armed: true };
         tokio::time::timeout(PIDLESS_SESSION_START_DURABILITY_TIMEOUT, pending.await_start()).await
             .map_err(|_| SwarmError::LedgerFailed("GenieX START acknowledgement remains pending".into()))??;
-        if pending.abandoned.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(SwarmError::FactoryFailed("GenieX creation was canceled".into()));
-        }
-        let client = Arc::new(GenieXLlmClient::new(runtime.clone(), model_id, config.recorder.clone())
+        let session = pending.hand_over()?;
+        let client = Arc::new(GenieXLlmClient::new(runtime, model_id, recorder)
             .map_err(|_| SwarmError::FactoryFailed("GenieX completion client registration failed".into()))?);
-        let teardown_pending = pending.clone();
-        let teardown: SessionTeardown = Arc::new(move || {
-            let pending = teardown_pending.clone();
-            Box::pin(async move { pending.compensate().await })
-        });
+        let teardown: SessionTeardown = Arc::new(move || session.teardown());
         let runtime_facade: Arc<dyn ModelRuntime> = Arc::new(facade);
         // The START with the runtime owner that the ledger added, as for a cloud session.
         let start = pending.lifecycle.start().clone();
