@@ -62639,5 +62639,16 @@
     "21a": "main-21a.rs 82bbd6ba10c5d89fe59897f494fc0ce89b6af1171065498a708d15914f53b2d9, three questions on A2a and the list table; reviewer af19d44964f4edc04; not released",
     "21b": "the clean-up event and its rules, being written",
     "condition_for_design_5": "the event that fills the list may never refuse a write, also not for a record that is no JSON"
+  },
+  "host_lead_20261223_core_check_6_with_252c_255": {
+    "recorded_at_utc": "2026-12-23T12:47:17.623349+00:00",
+    "changes": "host_lead_20261223_core_check_6_A2a_v2: 252c and 255 are added as the last two patches, so that no further check is needed for them alone",
+    "252c": "3605748829c161b42be486b5795a19cbdb67f46afcc3abf4a7167a4bd307d79f",
+    "255": "43ecf13ceb00837a3ee6b48f95824eda00ad4f61e06c811c6c4fdc15288c064d, tests only, author a37e1919321a7c901, reviewers a6addd25ecae27ab8 and a7712e22ec5e7484e",
+    "tree": "ddfd4dca2c078bb21c9807a3610d138bad5476b0",
+    "fallback": "61aafaa177448d06bb426c8548213e2533d9f5bf if the clone was already renewed",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "released": false,
+    "note": "neither patch is accepted yet; a compile check may cover patches before their review"
   }
 }
