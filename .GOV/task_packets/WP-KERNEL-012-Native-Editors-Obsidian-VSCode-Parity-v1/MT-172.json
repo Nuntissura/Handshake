@@ -62600,5 +62600,44 @@
       "234i2",
       "234k1"
     ]
+  },
+  "host_lead_20261223_n5_v2_first_go": {
+    "recorded_at_utc": "2026-12-23T12:46:47.958778+00:00",
+    "sha256": "c35b9d2fd645621916e5f3c11a1119ed447ce75d9fe17269ac7f87f209faf94e",
+    "GO": "a7712e22ec5e7484e",
+    "open": "af19d44964f4edc04",
+    "limits": [
+      "the way with message_id still answers 500 after a renewal at the wrong moment",
+      "no test forces the write conflict"
+    ]
+  },
+  "host_lead_20261223_A2a_v2_go": {
+    "recorded_at_utc": "2026-12-23T12:46:47.958778+00:00",
+    "sha256": "1318c0835628de1bfc2471c68385fe0c62b0d962ab819c3e5ab7b47be3427ad4",
+    "GO": "a6b0cac3c7533c6be read the difference; product code is that of version 1 with the GO of both"
+  },
+  "host_lead_20261223_252c_written": {
+    "recorded_at_utc": "2026-12-23T12:46:47.958778+00:00",
+    "sha256": "3605748829c161b42be486b5795a19cbdb67f46afcc3abf4a7167a4bd307d79f",
+    "tree_on_61aafaa1": "7b6286de0d9cd60c510da515f9fb213e5749658f",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "path": "storage/surreal/palmistry.rs under the exception widened for 252c"
+  },
+  "host_lead_20261223_upgrade_lists_question": {
+    "recorded_at_utc": "2026-12-23T12:46:47.958778+00:00",
+    "found_by": "a7712e22ec5e7484e at design 101 S12, by reading",
+    "finding": "three lists decide which definitions an upgrade sends; the design would send two twice on one old path and would not send changed functions to a store of revision 165",
+    "condition": "repaired before part b of design 101",
+    "question_for_c2": "does the same gap exist for any definition that MT-172 already changed; ordered from a7712e22ec5e7484e before the pins"
+  },
+  "host_lead_20261223_probe_21_split": {
+    "recorded_at_utc": "2026-12-23T12:46:47.958778+00:00",
+    "21a": "main-21a.rs 82bbd6ba10c5d89fe59897f494fc0ce89b6af1171065498a708d15914f53b2d9, three questions on A2a and the list table; reviewer af19d44964f4edc04; not released",
+    "21b": "the clean-up event and its rules, being written",
+    "condition_for_design_5": "the event that fills the list may never refuse a write, also not for a record that is no JSON"
   }
 }
