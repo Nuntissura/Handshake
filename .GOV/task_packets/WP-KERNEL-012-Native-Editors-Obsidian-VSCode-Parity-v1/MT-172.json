@@ -56161,5 +56161,36 @@
     "addition_to": "host_lead_20261223_incident_c2_written",
     "what": "a git init also ran in c2 and rewrote .git/config; its content looks usual, a copy from before does not exist",
     "rule": "scripts stop at the first error before they change a folder"
+  },
+  "host_lead_20261223_design_197": {
+    "recorded_at_utc": "2026-12-23T08:05:03.967437+00:00",
+    "by": "ad1ca30f2ac10807d, source reading only",
+    "finding": "with only the writer repaired, every search that also matches a saved view would be refused, because fn::wp012_search_contributors demands a protected resource that a view never has by design",
+    "decision": {
+      "197a": "schema change in the index branch for view_def with workspace read right, the rule the index table already has for views, together with the writer of views, in the open schema round",
+      "197b": "Stage card, author abdb3223ddf00424f",
+      "197c": "catch-up of existing views and standalone blocks after a sign-in; owner only from proof in the database"
+    },
+    "server_side_read": "allowed for 197c: returns only ids of views whose creating session has the same account, principal and access space as the caller; all writes run as the signed-in user; reviewer af19d44964f4edc04 looks at it as a security change",
+    "path_exceptions": {
+      "block_view_store.rs": "BlockCreateContent, CreateBindings, create_block_view, CREATE_TRANSACTION",
+      "loom_canvas_store.rs": "StageCreateBindings, STAGE_RECORD_USER_CREATE_SQL, create_stage_canvas_card_attempt",
+      "knowledge.rs": "visibility of document_index_write",
+      "resource_authority.rs": "one new read-only lookup",
+      "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+    },
+    "not_in_197": "views cannot be renamed or deleted through any route, by reading; api/loom.rs is outside, open condition, owner UNASSIGNED"
+  },
+  "host_lead_20261223_patch_181b": {
+    "recorded_at_utc": "2026-12-23T08:05:03.967437+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "166819cc6c141ae60e5ea53e968815adb6f5f145f6439693e2a2b6c76c68f895",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a6b0cac3c7533c6be"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "181c_draft": "9b21538f2b5ebb9572730f5a22551f61d56bf9f1cd936f7c4c641fc606614308, default chain, waits for the Operator",
+    "who_broke_the_default_run": "98efa4d0 already lacked the models (321543ca, 2026-07-01); on this branch 34fb6f34 replaced the Ollama client, and by the strict boundary 34fb6f34 counts as MT-172's own work, so the default chain blocks until 181c or an acceptance by name"
   }
 }
