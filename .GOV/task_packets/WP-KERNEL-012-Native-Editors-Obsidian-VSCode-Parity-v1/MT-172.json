@@ -64326,5 +64326,16 @@
     "nonce": "verify-runtime.py 8aed6850 of draft-12 passes it to the producer from extras.json; no change of a script; one value goes into values.json and native-run/input.json at the final plan edit, and a7712e22ec5e7484e reads it with the final plan",
     "order_in_the_round": "build of the native programs, producer step, at once the native reader; one release names the last two together",
     "native_run": "run.py 1d0aa0fa556fd91082ed13ea20b3555385cda6b2edc3d7a99b5a52adfec52bb8, input.json a252618a432cf180f4b5aae38d6436d7ab563c15fa69d623f4a11b000243bcf2 (DRAFT), second look by ad1ca30f2ac10807d open"
+  },
+  "host_lead_20261223_patch_260b": {
+    "recorded_at_utc": "2026-12-23T13:49:47.576327+00:00",
+    "patch": "260b c96f865e063b557830ee08d7ed93a16f7f28a0f438687b4125628a94f6543003",
+    "by": "ad1ca30f2ac10807d",
+    "content": "the joint part of the projection reader takes its folder from the product helper; one more assertion, that it is the folder the projection was read from; no weaker check",
+    "path_exception": "src/frontend/handshake_native/tests/test_swarm_lane_diagnostics_argus.rs, granted for 260, also for 260b",
+    "reviewer": "a7712e22ec5e7484e, open",
+    "tree_on_the_whole_chain": "8364dfddc7084f8e966b5cfacef930ea1ffe8366 (c8eb3898, 265, 260b)",
+    "native_run_scripts": "accepted by reading by ad1ca30f2ac10807d: run.py 1d0aa0fa, input.json a252618a (DRAFT); before READY also a refusal of a head without 260b; final head, tree and nonce are missing",
+    "state": "not compiled, not run"
   }
 }
