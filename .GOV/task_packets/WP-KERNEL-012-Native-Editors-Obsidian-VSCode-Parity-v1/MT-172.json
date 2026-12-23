@@ -44682,5 +44682,43 @@
     },
     "by": "af7b957f013b5deab in M/r52/c2",
     "43b_v3": "The exception holds only while a workspace is mounted; before that these routes answer 503 workspace_activation_required from the fallback in backend_runtime/mod.rs. The recovery step must not name an ended mount as a cause of the 403. Follows after 43d from aae5c5a0251ecda21."
+  },
+  "host_lead_20261223_patches_43c_43d_committed": {
+    "recorded_at_utc": "2026-12-23T01:45:20.397804+00:00",
+    "by": "af7b957f013b5deab",
+    "commits": {
+      "43c": "b76b83e171510d4b5dc1b368bd00de75704082dd",
+      "43d": "7af96494bad2c45c75df98d8157839b063e8b3cd"
+    },
+    "head": "7af96494bad2c45c75df98d8157839b063e8b3cd",
+    "tree": "24fbe0d8a39b4ba3ecb2dbb42d89730776ee39f7",
+    "state": "Not pushed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_50_received": {
+    "recorded_at_utc": "2026-12-23T01:45:20.397804+00:00",
+    "refines": "host_lead_20261223_patch_50_order",
+    "author": "af7b957f013b5deab",
+    "files": {
+      "50": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/50-repeated-start-stop-batch.patch",
+        "sha256": "1363fe642c01a2617e6bc37dee64931853bae61bc048dd516a27c1c65043d419",
+        "tree": "e5b8d6582a781e1783bc98d619e6f997ed03d515"
+      },
+      "50b": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/50b-reclaim-stop-releases-start.patch",
+        "sha256": "77a65240e1cb02347e39d5efd7284972f14b58301469f4841b5473c43e96f3ca",
+        "tree": "f4c5c4db3bff00f2445b4d6d448798473fc0871a"
+      }
+    },
+    "base_tree": "24fbe0d8a39b4ba3ecb2dbb42d89730776ee39f7",
+    "verified": "hashes, trees and the product part read by the host; not compiled, not run",
+    "error_change": "A repeat whose stored event does not match is now an identity conflict instead of a store error that is retried for ever.",
+    "other_red": "restart_resume_replays_canonical_events_on_the_same_exact_scope_storage does not have this cause; its cause is open and it stays a measurement.",
+    "open_point": "A true identity conflict of one row still clears waiting rows of other sessions; they are logged and counted and a waiting acknowledgement gets the error. Safe way known: remove only the rows of the named process. permanent_identity_conflicts_reject_ack_while_transient_store_retains_it fixes today's behaviour. Whether this blocks is asked of a6b0cac3c7533c6be with the review.",
+    "reviewers": {
+      "behaviour": "a6b0cac3c7533c6be",
+      "authority": "af19d44964f4edc04"
+    },
+    "state": "In review; not committed."
   }
 }
