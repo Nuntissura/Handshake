@@ -44464,5 +44464,29 @@
     ],
     "state": "Stays the existing whole-WP condition unless a6b0cac3c7533c6be judges otherwise. The manual gets one sentence that this is unavailable, with patch 44.",
     "limit_of_48": "Its two existing-run tests run under Create through a wrapper without a product caller; they prove the storing of a failed lane, not that routed BYOK works."
+  },
+  "host_lead_20261223_four_patches_committed": {
+    "recorded_at_utc": "2026-12-23T01:32:35.442126+00:00",
+    "refines": "host_lead_20261223_commit_release_43_48_46b_49",
+    "by": "af7b957f013b5deab",
+    "head": "d7ca8c16abbd5ef6df783098344848be49156152",
+    "tree": "cda676aab55b4ea7e960ff17794ae4f452e55178",
+    "commits": {
+      "43": "b82c6cbdd9f967acb031accd4a76d50c8f3edbdf",
+      "48": "65cece0efc8cc86ff34cc38c61adba42e474b4eb",
+      "46b": "46885c887112b951f9118bf2865451db226a4fe0",
+      "49": "d7ca8c16abbd5ef6df783098344848be49156152"
+    },
+    "verified": "head, end tree and clean state read by the host",
+    "state": "Not pushed, not compiled, not run.",
+    "waiting": [
+      "43b-v2",
+      "43c",
+      "41a",
+      "41b",
+      "41c",
+      "44"
+    ],
+    "note": "The recorded trees of 41 belong to the old order and are recomputed before its commit; its patch files stay the same."
   }
 }
