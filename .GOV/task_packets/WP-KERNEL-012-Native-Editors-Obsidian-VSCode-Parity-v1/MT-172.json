@@ -46299,5 +46299,49 @@
     "open_run_risk": "Recovery demands global event numbers without gaps; a number used without a stored event would fail mt172_real_startup_holds.",
     "patch_71": "worktree_model_lane_live_surreal_tests.rs lines 21 and 134 have the same wrong type; its own small patch, same author and reviewer. The test stays ignored: it needs KVM, Cloud Hypervisor and a real model.",
     "state": "In review; not committed, compiled or run."
+  },
+  "host_lead_20261223_commit_release_68_70": {
+    "recorded_at_utc": "2026-12-23T02:52:48.383034+00:00",
+    "committed_before": {
+      "62d": "6789f90b9fa333172b3e107551cd61ac9a5c951b",
+      "62e": "948e9fa7810ac1abd4ec5cb16f4356f617aeb363",
+      "66": "07c3c51b75f0f952d267abc4d0ab83456f30588d",
+      "verified_by": "host lead: order, trees, clean checkout"
+    },
+    "committer": "af7b957f013b5deab",
+    "base_head": "07c3c51b75f0f952d267abc4d0ab83456f30588d",
+    "order": [
+      "68 fa7ec60ff1813c1674ee1fbd2636e423f93fc930360affaa0fd6a85d7f5b99b8",
+      "70 413d32264f4b6cdede755279997e0cb4c77d23efa2c4632a04025ff19c18b364"
+    ],
+    "expected_trees": [
+      "32b833ad23e66e265df058fe0f668747e67b81eb",
+      "4de9d5f6f020852068b84aaabaaefcebc94ff327"
+    ],
+    "reviews": "a7712e22ec5e7484e GO for both, source reading only",
+    "limits_68": [
+      "C2 and C16 are contract proofs without a store",
+      "C7 shows no replay, stale rejection or reopen",
+      "C20 is proven in part: the schema rule for non-empty evidence (schema.surql 4229) stays unproven"
+    ],
+    "limits_70": "ObservedReclaimStore sees no row of the production type, so its own assertions never run; the closing is proven by close_reaped_child_process, which checks only stopped_at. Patch 72 adds stop_reason and exit_code there.",
+    "patch_71": {
+      "sha256": "7bcf80813ac2dd0795966e61534f843e533abf4e0139176a33a9ee6a1ab1ba2b",
+      "tree_after_70": "bd88d5594025b8adf6ae665dc198cc3c4ea98d09",
+      "reviewer": "a7712e22ec5e7484e",
+      "state": "in review"
+    }
+  },
+  "host_lead_20261223_proof_table_first_findings": {
+    "recorded_at_utc": "2026-12-23T02:52:48.383034+00:00",
+    "author": "a7712e22ec5e7484e, source reading on draft-10",
+    "table_state": "not written yet",
+    "findings": [
+      "AC1 rows of mapping part 1 without a planned test: 5, 6, 7, 9, 12, 14, 15, 17, 53, 55, 65, 75, parts of 4 and 87; not yet sorted against 59b and 59c",
+      "line 57 has an existing test that no step plans: mt085_mt094_absent_event_references_are_rejected_before_write",
+      "the refusal of an unresolved, forged or cross-run receipt in production promotion has no planned test",
+      "thirteen planned tests prove less than their row or name says"
+    ],
+    "host_decision": "The table names for each weak test whether another planned test closes the gap. An AC1 protection that no planned test proves gets a test or an accepted, named limit for the final validator; a weak test name alone does not block."
   }
 }
