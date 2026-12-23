@@ -2487,6 +2487,101 @@ async fn prepared_cloud_launch_denies_unbacked_projection_and_consent_without_la
     )).await.expect("read original ModelLane receipts after cloud denial"), before_receipts);
     harness.cleanup().await;
 }
+impl Harness {
+    /// A cloud lane for `run` that names a projection plan and a consent which are not stored.
+    async fn unbacked_cloud_lane(&self, posture: &SurrealAdmissibleCrdtPosture, run_id: &str, lane_id: &str) -> NewModelLane {
+        use handshake_core::swarm_orchestration::model_lane::{
+            LaunchAuthority, ModelLaneKind, ModelLaneProviderKind, RuntimeBinding,
+        };
+        let (_, mut lane) = self.posture_run(posture).await;
+        lane.run_id = run_id.into();
+        lane.lane_id = lane_id.into();
+        lane.lane_span_id = format!("span-{lane_id}");
+        lane.kind = ModelLaneKind::CloudModel;
+        lane.runtime_binding = RuntimeBinding::Cloud;
+        lane.launch_authority = LaunchAuthority::CloudLane;
+        lane.provider_kind = ModelLaneProviderKind::OpenAi;
+        lane.model_id = Some("model://dexterity/byok_cloud/gpt-4o-mini".into());
+        lane.adapter_id = "openai_byok".into();
+        lane.backend = "cloud_lane_openai".into();
+        lane.projection_plan_ref = Some(format!("cloud-projection-plan://{run_id}/{lane_id}"));
+        lane.consent_receipt_ref = Some(format!("cloud-consent-receipt://{run_id}/{lane_id}"));
+        assert!(lane.engine_profile.is_none());
+        lane
+    }
+
+    /// Launches the lane of [`Self::unbacked_cloud_lane`] and checks the complete answer.
+    async fn refuse_cloud_lane(&self, lane: &NewModelLane) {
+        let refused = self.create_record(self.store.record_lane(lane.clone())).await
+            .expect_err("a cloud lane without a stored plan is refused");
+        let expected = format!(
+            "CX-MM-007 cloud lane launch denied for run_id {} lane_id {}: final cloud lane insertion fence denied: invalid model lane input: ProjectionPlan {} is not durable",
+            lane.run_id, lane.lane_id, lane.projection_plan_ref.as_deref().expect("named plan"));
+        match refused {
+            handshake_core::swarm_orchestration::model_lane::ModelLaneError::InvalidInput(reason) => assert_eq!(reason, expected),
+            other => panic!("expected the cloud launch denial, got {other}"),
+        }
+    }
+
+    /// The stored denials of a run, read as the store owner.
+    async fn cloud_denials(&self, run_id: &str) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        use handshake_core::storage::surreal::RowFilter;
+        let inspector = self.storage.test_inspector();
+        let table = inspector.table_selector("model_lane_cloud_authority").await.expect("cloud catalog");
+        let fields = ["kind", "aggregate_id", "event_id", "event_seq", "record_json", "event_payload_json"]
+            .map(|field| table.field(field).expect("cloud field"));
+        inspector.project(&table, &fields, RowFilter::FieldEquals {
+            field: table.field("run_id").expect("run_id"), value: run_id.to_owned().into(),
+        }).await.expect("read the cloud rows").into_iter()
+            .map(|row| row.values.into_iter().collect::<serde_json::Map<_, _>>())
+            .filter(|row| row["kind"] == "consent_denial").collect()
+    }
+}
+
+/// Red when a later refusal of the same run and lane ends in the storage error of the first stored denial. Red as well
+/// when the text that `put_immutable` throws changes, because `STORED_CLOUD_DENIAL_CONFLICT` must name it.
+#[tokio::test]
+async fn a_later_refusal_of_the_same_cloud_lane_gives_its_own_reason_and_keeps_the_first_denial() {
+    use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let harness = Harness::create("cloud-second-refusal").await;
+    let posture = harness.posture("cloud-second-refusal").await;
+    let first = harness.unbacked_cloud_lane(&posture, &posture.run_id, "lane-refused-twice").await;
+    harness.refuse_cloud_lane(&first).await;
+    let stored = harness.cloud_denials(&posture.run_id).await;
+    assert_eq!(stored.len(), 1);
+
+    // The identical attempt, another reason, and the same reason for another model session.
+    let mut other_reason = first.clone();
+    other_reason.projection_plan_ref = Some("cloud-projection-plan://another-plan".into());
+    let mut other_session = first.clone();
+    other_session.model_session_id = format!("{}-again", first.model_session_id);
+    if let Some(locus) = other_session.locus_binding.as_mut() {
+        locus.model_session_id = other_session.model_session_id.clone();
+    }
+    for attempt in [&first, &other_reason, &other_session] {
+        harness.refuse_cloud_lane(attempt).await;
+        assert_eq!(harness.cloud_denials(&posture.run_id).await, stored);
+    }
+
+    // Any other storage error stays that error: here the stored row no longer agrees with its own receipt.
+    let inspector = harness.storage.test_inspector();
+    let table = inspector.table_selector("model_lane_cloud_authority").await.expect("cloud catalog");
+    let ids = inspector.project(&table, &[table.field("event_payload_json").expect("payload field")], RowFilter::All)
+        .await.expect("read the cloud rows").into_iter()
+        .filter(|row| row.values["event_payload_json"] == stored[0]["event_payload_json"])
+        .map(|row| row.record_id.key_string().expect("text key").to_owned()).collect::<Vec<_>>();
+    assert_eq!(ids.len(), 1);
+    harness.storage.test_mutator().update_row(&table, ids[0].as_str(), &[TestFieldMutation::new(
+        table.field("event_payload_json").expect("payload field"), TestMutationValue::string("{}"))])
+        .await.expect("change the stored denial as root");
+    match harness.create_record(harness.store.record_lane(other_reason)).await {
+        Err(ModelLaneError::Surreal(_)) => {}
+        other => panic!("another storage error must stay one, got {other:?}"),
+    }
+    harness.cleanup().await;
+}
+
 #[tokio::test]
 async fn prepared_cloud_launch_denies_missing_consent_after_genuine_durable_projection() {
     use handshake_core::swarm_orchestration::model_lane::{

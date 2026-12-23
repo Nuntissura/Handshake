@@ -10225,7 +10225,7 @@ impl ModelLaneStore {
         let operation_scope = self.surreal_write_scope("cloud consent denial publication")?;
         // Return the business denial only after the separately authorized audit
         // transaction has a real observed commit; Read never writes a denial.
-        provider.with_cloud_authority_transaction(
+        let published = provider.with_cloud_authority_transaction(
             crate::storage::surreal::ContextCoordinationPurpose::CloudConsentDenial, operation_scope,
             move || async move {
                 let cloud = store.cloud_authority().await?;
@@ -10237,7 +10237,13 @@ impl ModelLaneStore {
                     serde_json::to_string(&record)?, String::new(), 0, serde_json::to_string(&payload)?, &scope).await?;
                 Ok::<(), ModelLaneError>(())
             },
-        ).await?;
+        ).await;
+        match published {
+            // Run and lane already have a stored denial with other content. It stays, and this attempt is denied too.
+            Err(ModelLaneError::Surreal(SurrealStorageError::Database(error)))
+                if error.to_string().contains(STORED_CLOUD_DENIAL_CONFLICT) => {}
+            published => published?,
+        }
         Err(ModelLaneError::InvalidInput(format!(
             "CX-MM-007 cloud lane launch denied for run_id {} lane_id {}: {reason}",
             denied_run_id, denied_lane_id
@@ -11909,6 +11915,9 @@ fn surreal_context_bundle_handoff_record(
     }
     Ok(record)
 }
+
+/// Thrown by `CloudModelLaneStore::put_immutable` when the stored record of the same key has another body.
+const STORED_CLOUD_DENIAL_CONFLICT: &str = "cloud immutable identity conflict";
 
 fn recovery_cloud_provenance_error(error: SurrealStorageError) -> ModelLaneError {
     if matches!(&error, SurrealStorageError::InvalidCloudModelLaneRecord { .. })
