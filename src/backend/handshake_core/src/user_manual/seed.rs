@@ -6323,9 +6323,10 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  `model_lane_context_bundle_artifacts` plus EventLedger, verifies CRDT \
                  `base_snapshot_ref` and `state_vector` against recorded ModelLaneMessage rows, \
                  reconstructs run/lane/message state from checkpoint-bounded EventLedger \
-                 payloads, and restores checkpoint/forward-bound MT runtime status refs. A run with a \
-                 refused cloud launch cannot store a further recovery checkpoint at present, so find that \
-                 denial in `model_lane_cloud_event_ledger`, not in the recovery result. Lane leases are not \
+                 payloads, and restores checkpoint/forward-bound MT runtime status refs. A refused cloud \
+                 launch is returned in `cloud_consent_denials` when its denial was stored before the \
+                 checkpoint read the denials of the run; find a later one, also one stored while the \
+                 checkpoint was being written, in `model_lane_cloud_event_ledger`. Lane leases are not \
                  replay adjunct state: recovery separately reads the latest committed EventLedger \
                  authority for every lease in the run, so a lease acquired after the checkpoint is \
                  surfaced as active or reclaimed as expired without widening the deterministic \
@@ -7141,9 +7142,9 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                 "When a mixed run fails validation, first replay `ModelLaneStore::replay_run` \
                  and compare backend lane/message counts to native diagnostics rows. Then \
                  inspect `ModelLaneStore::recover_run_after_restart` for checkpoint high-water \
-                 mark, recovery events, active/reclaimable leases, and MT runtime status. Look for \
-                  a refused cloud launch in `model_lane_cloud_event_ledger`: its run cannot store a \
-                  further recovery checkpoint at present. For a routing-stage crash, check the \
+                 mark, recovery events, active/reclaimable leases, and MT runtime status. A refused cloud \
+                  launch is in `cloud_consent_denials` of that result when its denial was stored before the \
+                  checkpoint read the denials of the run, a later one only in `model_lane_cloud_event_ledger`. For a routing-stage crash, check the \
                   durable lane `restart_generation`, which can be lower than `claim.attempt` minus one, verify the prior generation is terminal, \
                   and inspect generation-scoped `model-lane:<run>:<lane>:restart:<generation>` \
                   and `model-lane-terminal:<lane>:restart:<generation>` EventLedger keys. For \
@@ -9228,7 +9229,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact".into(),
             "Replay ModelLaneStore::replay_run(run_id) before trusting UI row counts.".into(),
-            "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, and MT runtime status from embedded SurrealDB/EventLedger. Inspect model_lane_cloud_event_ledger for a refused cloud launch; its run cannot store a further recovery checkpoint at present.".into(),
+            "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, and MT runtime status from embedded SurrealDB/EventLedger. A refused cloud launch is returned in cloud_consent_denials when its denial was stored before the checkpoint read the denials of the run; a later one is only in model_lane_cloud_event_ledger.".into(),
             "For routing retry conflicts, compare the restart_generation of the launch with the durable one of the stored lane plus one (zero without a stored lane), not with claim.attempt, and inspect the generation-scoped model_lane/model_lane_terminal EventLedger keys before changing code or assertions.".into(),
             "Repair missing payloads by recording model_lane_context_bundle_artifacts rows that bind payload_ref to bounded artifact refs and EventLedger evidence.".into(),
             "Reject stale CRDT bases until state_vector and base_snapshot_ref match the current replay posture.".into(),

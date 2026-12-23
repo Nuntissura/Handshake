@@ -9063,13 +9063,15 @@ impl ModelLaneStore {
         let mut previous: Option<(i64, String)> = None;
         let mut denials = Vec::with_capacity(membership.receipts.len());
         for member in &membership.receipts {
+            // A denial has its own ledger with the same numbering, so it can follow the last event of the run stream
+            // that the checkpoint names. It is always older than the receipt of the checkpoint.
             let order = (member.event_seq, member.event_id.clone());
             if member.event_id.trim().is_empty() || member.lane_id.trim().is_empty()
-                || member.event_seq <= 0 || member.event_seq > checkpoint.last_event_ledger_seq
+                || member.event_seq <= 0 || member.event_seq >= checkpoint.event_ledger_seq
                 || member.payload_hash.len() != 64
                 || !member.payload_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
                 || member.run_id != checkpoint.run_id
-                || member.event_ledger_stream_id != checkpoint.event_ledger_stream_id
+                || member.event_ledger_stream_id.trim().is_empty()
                 || member.owner_account_id != scope.owner_account_id
                 || member.actor_principal_id != scope.actor_principal_id
                 || member.authenticated_session_id != scope.authenticated_session_id

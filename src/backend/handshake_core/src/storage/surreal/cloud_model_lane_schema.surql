@@ -255,27 +255,97 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_dependency_read($row: objec
     IF !(($wp012_original_purpose = 'recovery_checkpoint_record' AND $wp012_original_action = 'create')
         OR ($wp012_original_purpose = 'recovery_execute' AND $wp012_original_action = 'update'
             AND $wp012_original_capability = 'model_lane.recovery.execute')) { RETURN false; };
-    IF $wp012_original_purpose = 'recovery_checkpoint_record'
-        AND type::is_int($expected_last_event_seq) AND $row.event_seq > $expected_last_event_seq {
-        RETURN false;
-    };
-    IF !fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
-        OR !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
-        OR !fn::wp012_context_coordination_fence($row, 'lane', $row.aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
+    -- An operation without a proof for the run of the row does not see the row. So a row of another run is hidden here,
+    -- whether or not the engine asks this permission before the WHERE of the statement. The checkpoint write asks for the
+    -- same proof, and recovery demands every denial that the checkpoint names, so none of the own run is left out silently.
+    IF !type::is_array($wp012_fences) { RETURN false; };
+    LET $run_key = fn::wp012_context_coordination_key({
+        owner_account_id: $row.owner_account_id, actor_principal_id: $row.actor_principal_id,
+        authenticated_session_id: $row.authenticated_session_id, access_space_id: $row.access_space_id,
+        workspace_id: $row.workspace_id, domain_kind: 'run', domain_id: $row.run_id
+    });
+    IF array::len(array::filter($wp012_fences, |$proof| $proof.domain_key = $run_key)) = 0 { RETURN false; };
+    IF !fn::wp012_context_coordination_fence($row, 'run', $row.run_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
         THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
     };
-    LET $lanes = SELECT * FROM model_lane_authority WHERE record_kind = 'lane'
-        AND aggregate_id = $row.aggregate_id AND run_id = $row.run_id
-        AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
-        AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
-        AND workspace_id = $row.workspace_id;
-    IF array::len($lanes) != 1 { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
-    LET $lane = encoding::json::decode($lanes[0].record_json);
-    IF (type::is_string($lane.document_id) AND !fn::mt120_document_access($lane.document_id, $row.workspace_id, 'read', 'fs.read'))
-        OR ($lane.crdt_authority_binding != NONE AND $lane.crdt_authority_binding != NULL
-            AND ($lane.crdt_authority_binding.workspace_id != $row.workspace_id
-                OR !fn::mt120_document_access($lane.crdt_authority_binding.document_id, $row.workspace_id, 'read', 'fs.read'))) {
+    -- The key holds the lane name and the scope, but no run. So a lane of another login is not looked at, and the lane that
+    -- this login stored under the name can belong to another run.
+    LET $lane_key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $row.aggregate_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
+    LET $lane = (SELECT * FROM ONLY type::record('model_lane_authority', $lane_key));
+    IF $lane != NONE AND ($lane.record_kind != 'lane' OR $lane.aggregate_id != $row.aggregate_id
+        OR $lane.owner_account_id != $row.owner_account_id OR $lane.actor_principal_id != $row.actor_principal_id
+        OR $lane.authenticated_session_id != $row.authenticated_session_id OR $lane.access_space_id != $row.access_space_id
+        OR $lane.workspace_id != $row.workspace_id OR $lane.run_id != encoding::json::decode($lane.record_json).run_id) {
         THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+    };
+    LET $sources = IF $lane != NONE AND $lane.run_id = $row.run_id {
+        IF !fn::wp012_context_coordination_fence($row, 'lane', $row.aggregate_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) {
+            THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+        };
+        [$lane]
+    } ELSE {
+        -- A refused launch stores no lane in its run and so has no lane fence. The denial proves itself: its receipt and its
+        -- one authority row, found by the recomputed key, agree with each other and with $row.
+        LET $receipt = (SELECT * FROM ONLY type::record('model_lane_cloud_event_ledger', $row.event_id));
+        IF $receipt = NONE { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
+        LET $payload = encoding::json::decode($receipt.payload_json);
+        LET $record = $payload.record;
+        IF !type::is_object($record) OR !type::is_string($record.idempotency_key) OR !type::is_string($record.failure_kind) {
+            THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+        };
+        LET $key = crypto::sha256(array::join(['handshake.model-lane.cloud-authority.v1', 'consent_denial', $record.idempotency_key,
+            $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id, $row.access_space_id, $row.workspace_id], '\u0000'));
+        LET $authority = (SELECT * FROM ONLY type::record('model_lane_cloud_authority', $key));
+        IF $authority = NONE { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
+        LET $expected = {
+            kind: 'consent_denial', aggregate_id: $row.aggregate_id, run_id: $row.run_id,
+            event_id: $row.event_id, event_seq: $row.event_seq,
+            owner_account_id: $row.owner_account_id, actor_principal_id: $row.actor_principal_id,
+            authenticated_session_id: $row.authenticated_session_id, access_space_id: $row.access_space_id,
+            workspace_id: $row.workspace_id, authority_session_id: $auth.id,
+            authority_action: 'create', authority_purpose: 'cloud_consent_denial'
+        };
+        LET $agree = array::filter([object::extend($receipt, { kind: $receipt.aggregate_kind }), $authority], |$stored| {
+            $stored.kind = $expected.kind AND $stored.aggregate_id = $expected.aggregate_id AND $stored.run_id = $expected.run_id
+                AND $stored.event_id = $expected.event_id AND $stored.event_seq = $expected.event_seq
+                AND $stored.owner_account_id = $expected.owner_account_id AND $stored.actor_principal_id = $expected.actor_principal_id
+                AND $stored.authenticated_session_id = $expected.authenticated_session_id
+                AND $stored.access_space_id = $expected.access_space_id AND $stored.workspace_id = $expected.workspace_id
+                AND $stored.authority_session_id = $expected.authority_session_id
+                AND $stored.authority_action = $expected.authority_action AND $stored.authority_purpose = $expected.authority_purpose
+        });
+        IF array::len($agree) != 2 OR ($row.id != $receipt.id AND $row.id != $authority.id)
+            OR $authority.receipt_id != $receipt.id OR $authority.idempotency_key != $record.idempotency_key
+            OR $authority.event_payload_json != $receipt.payload_json
+            OR $receipt.payload_hash != crypto::sha256($receipt.payload_json)
+            OR encoding::json::decode($authority.record_json) != $record
+            OR object::from_entries(array::filter(object::entries($payload), |$entry| $entry[0] != 'record'))
+                != object::from_entries(array::filter(object::entries($record), |$entry| $entry[0] NOT IN ['idempotency_key', 'event_ledger_event_id', 'event_ledger_seq']))
+            OR $record.schema_id != 'hsk.model_lane_cloud_consent_denial@1' OR $record.dexterity_kernel != 'Dexterity'
+            OR $record.reason_code != 'CX-MM-007' OR $record.failure_kind_hash != crypto::sha256($record.failure_kind)
+            OR $record.provider_call_attempted != false OR $record.partial_authority_state_created != false
+            OR $record.run_id != $row.run_id OR $record.lane_id != $row.aggregate_id
+            OR $record.event_ledger_event_id != $row.event_id OR $record.event_ledger_seq != $row.event_seq
+            OR $record.event_ledger_stream_id != $receipt.event_ledger_stream_id {
+            THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+        };
+        -- A cloud_lane row is stored before the lane. After a stop between the two it names the document of the lane.
+        LET $prepared = SELECT * FROM model_lane_cloud_authority WHERE kind = 'cloud_lane'
+            AND aggregate_id = $row.aggregate_id AND run_id = $row.run_id
+            AND owner_account_id = $row.owner_account_id AND actor_principal_id = $row.actor_principal_id
+            AND authenticated_session_id = $row.authenticated_session_id AND access_space_id = $row.access_space_id
+            AND workspace_id = $row.workspace_id;
+        $prepared
+    };
+    FOR $source IN $sources {
+        LET $lane = encoding::json::decode($source.record_json);
+        IF (type::is_string($lane.document_id) AND !fn::mt120_document_access($lane.document_id, $row.workspace_id, 'read', 'fs.read'))
+            OR ($lane.crdt_authority_binding != NONE AND $lane.crdt_authority_binding != NULL
+                AND ($lane.crdt_authority_binding.workspace_id != $row.workspace_id
+                    OR !fn::mt120_document_access($lane.crdt_authority_binding.document_id, $row.workspace_id, 'read', 'fs.read'))) {
+            THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+        };
     };
     RETURN true;
 };
@@ -301,36 +371,34 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_checkpoint_denial_membership(
     LET $ledgers = SELECT * FROM model_lane_cloud_event_ledger WHERE aggregate_kind = 'consent_denial'
         AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
         AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
-        AND workspace_id = $workspace_id AND event_seq <= $expected_last_event_seq ORDER BY event_seq ASC, event_id ASC;
+        AND workspace_id = $workspace_id ORDER BY event_seq ASC, event_id ASC;
+    -- Both tables number their events from kernel_event_sequence, and the run head knows only the other one. Every denial
+    -- that this read finds has a lower number than the receipt of the checkpoint, which is created after it.
+    -- The select permissions of both tables have proved these rows, with the fence that only they can check.
+    LET $authorities = SELECT * FROM model_lane_cloud_authority WHERE kind = 'consent_denial'
+        AND run_id = $run_id AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+        AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
+        AND workspace_id = $workspace_id;
+    IF array::len($authorities) != array::len($ledgers) { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
     LET $receipts = array::map($ledgers, |$ledger| {
-        LET $candidate = object::extend($ledger, { kind: $ledger.aggregate_kind });
-        IF !fn::wp012_cloud_checkpoint_dependency_read($candidate, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq) {
-            THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
-        };
         LET $payload = encoding::json::decode($ledger.payload_json);
         LET $record = $payload.record;
         IF $ledger.event_id != record::id($ledger.id) OR $ledger.event_seq <= 0
             OR $ledger.payload_hash != crypto::sha256($ledger.payload_json)
-            OR $ledger.event_ledger_stream_id != $event_ledger_stream_id
             OR !type::is_object($record) OR $payload.dexterity_kernel != 'Dexterity'
             OR $payload.schema_id != 'hsk.model_lane_cloud_consent_denial@1'
             OR $record.run_id != $run_id OR $record.lane_id != $ledger.aggregate_id
-            OR $record.event_ledger_stream_id != $event_ledger_stream_id
+            OR $record.event_ledger_stream_id != $ledger.event_ledger_stream_id
             OR $record.event_ledger_event_id != $ledger.event_id OR $record.event_ledger_seq != $ledger.event_seq
             OR $record.provider_call_attempted != false OR $record.partial_authority_state_created != false {
             THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
         };
-        LET $authorities = SELECT * FROM model_lane_cloud_authority WHERE kind = 'consent_denial'
-            AND event_id = $ledger.event_id AND run_id = $run_id
-            AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
-            AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
-            AND workspace_id = $workspace_id;
-        IF array::len($authorities) != 1 { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
-        LET $authority = $authorities[0];
+        LET $paired = array::filter($authorities, |$candidate| $candidate.event_id = $ledger.event_id);
+        IF array::len($paired) != 1 { THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE'; };
+        LET $authority = $paired[0];
         IF $authority.receipt_id != $ledger.id OR $authority.aggregate_id != $ledger.aggregate_id
             OR $authority.event_seq != $ledger.event_seq OR $authority.event_payload_json != $ledger.payload_json
-            OR encoding::json::decode($authority.record_json) != $record
-            OR !fn::wp012_cloud_authority_read($authority, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq) {
+            OR encoding::json::decode($authority.record_json) != $record {
             THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
         };
         RETURN { event_id: $ledger.event_id, event_seq: $ledger.event_seq, payload_hash: $ledger.payload_hash,
@@ -352,7 +420,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_read($row: object, $wp012_or
     IF !(fn::wp012_cloud_source_access($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) OR fn::wp012_cloud_checkpoint_dependency_read($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $expected_last_event_seq)) { RETURN false; };
     LET $record = encoding::json::decode($row.record_json);
     LET $ledger = (SELECT * FROM ONLY $row.receipt_id);
-    RETURN fn::wp012_cloud_record_identity($row, $record, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) AND $ledger != NONE
+    LET $verified = fn::wp012_cloud_record_identity($row, $record, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) AND $ledger != NONE
         AND $ledger.aggregate_kind = $row.kind AND $ledger.aggregate_id = $row.aggregate_id AND $ledger.run_id = $row.run_id
         AND $ledger.event_id = $row.event_id AND $ledger.event_seq = $row.event_seq
         AND $ledger.payload_json = $row.event_payload_json AND $ledger.payload_hash = crypto::sha256($ledger.payload_json)
@@ -360,6 +428,11 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_authority_read($row: object, $wp012_or
         AND $ledger.owner_account_id = $row.owner_account_id AND $ledger.actor_principal_id = $row.actor_principal_id
         AND $ledger.authenticated_session_id = $row.authenticated_session_id AND $ledger.access_space_id = $row.access_space_id
         AND $ledger.workspace_id = $row.workspace_id;
+    -- For these two purposes only a denial of the held run comes this far. A hidden one would be missing in recovery.
+    IF !$verified AND $wp012_original_purpose IN ['recovery_checkpoint_record', 'recovery_execute'] {
+        THROW 'HSK-CLOUD-CHECKPOINT-PROVENANCE-UNVERIFIABLE';
+    };
+    RETURN $verified;
 };
 
 DEFINE FIELD OVERWRITE allocation ON model_lane_cloud_event_ledger TYPE object FLEXIBLE VALUE {

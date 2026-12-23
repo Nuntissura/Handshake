@@ -2538,6 +2538,192 @@ impl Harness {
     }
 }
 
+impl Harness {
+    /// A checkpoint at the present end of the run.
+    async fn checkpoint_now(&self, posture: &SurrealAdmissibleCrdtPosture,
+        message: &handshake_core::swarm_orchestration::model_lane::ModelLaneMessageRecord, checkpoint_id: &str)
+        -> ModelLaneResult<handshake_core::swarm_orchestration::model_lane::ModelLaneRecoveryCheckpointRecord> {
+        let mut input = checkpoint(posture, message, checkpoint_id);
+        input.last_event_ledger_seq = self.head(&posture.run_id).await;
+        self.create_record(self.store.record_recovery_checkpoint(input)).await
+    }
+
+    /// The lanes of the refused cloud launches that recovery returns, in their order.
+    async fn recovered_denials(&self, run_id: &str) -> ModelLaneResult<Vec<String>> {
+        let recovered = self.recover(self.store.recover_run_after_restart(run_id)).await?;
+        let denials = recovered.cloud_consent_denials;
+        assert!(denials.iter().all(|denial| denial.run_id == run_id && denial.reason_code == "CX-MM-007"));
+        assert!(denials.windows(2).all(|pair| pair[0].event_ledger_seq < pair[1].event_ledger_seq));
+        Ok(denials.into_iter().map(|denial| denial.lane_id).collect())
+    }
+}
+
+/// Red when the checkpoint demands a workspace fence or a stored lane for a refused launch, when it leaves out the
+/// refusal that came last or the one with another stream, or when a refusal of another run disturbs it.
+#[tokio::test]
+async fn recovery_returns_the_cloud_launches_refused_before_the_checkpoint() {
+    let harness = Harness::create("refused-before-checkpoint").await;
+    let posture = harness.posture("refused-before-checkpoint").await;
+    let run = posture.run_id.clone();
+    let first = harness.unbacked_cloud_lane(&posture, &run, "lane-refused-first").await;
+    harness.refuse_cloud_lane(&first).await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone()))
+        .await.expect("an event of the run after the refusal");
+    let foreign = harness.unbacked_cloud_lane(&posture, "run-elsewhere", "lane-refused-elsewhere").await;
+    harness.refuse_cloud_lane(&foreign).await;
+    let mut last = harness.unbacked_cloud_lane(&posture, &run, "lane-refused-last").await;
+    last.event_ledger_stream_id = "model-lane://another-stream".into();
+    harness.refuse_cloud_lane(&last).await;
+    let refused = harness.cloud_denials(&run).await;
+    assert_eq!(refused.len(), 2);
+    let head = harness.head(&run).await;
+    assert!(refused.iter().any(|row| row["event_seq"].as_i64().is_some_and(|sequence| sequence > head)),
+        "the last refusal follows the last event of the run stream");
+
+    let stored = harness.checkpoint_now(&posture, &message, "checkpoint-refused").await.expect("checkpoint after two refusals");
+    let mut repeated = checkpoint(&posture, &message, "checkpoint-refused");
+    repeated.last_event_ledger_seq = stored.last_event_ledger_seq;
+    assert_eq!(harness.create_record(harness.store.record_recovery_checkpoint(repeated)).await.expect("the same checkpoint"), stored);
+    let later = harness.unbacked_cloud_lane(&posture, &run, "lane-refused-later").await;
+    harness.refuse_cloud_lane(&later).await;
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover the run"), ["lane-refused-first", "lane-refused-last"]);
+
+    // The next try of a refused lane succeeds. The refusal stays true, and now the lane and its fence stand for it.
+    let (planned, source) = harness.posture_run(&posture).await;
+    harness.launch(&planned, &source, "lane-refused-first", &ModelId::new_v7()).await;
+    harness.checkpoint_now(&posture, &message, "checkpoint-refused-then-stored").await.expect("checkpoint with the stored lane");
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover the run again"),
+        ["lane-refused-first", "lane-refused-last", "lane-refused-later"]);
+    harness.cleanup().await;
+}
+
+/// Another login may use the same run and lane names. Red when its stored lane counts for the refused launch of this login.
+#[tokio::test]
+async fn the_lane_of_another_login_with_the_same_names_does_not_block_a_run_with_a_refused_launch() {
+    let harness = Harness::create("same-names").await;
+    let posture = harness.posture("same-names").await;
+    let run = posture.run_id.clone();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let refused = harness.unbacked_cloud_lane(&posture, &run, "lane-refused").await;
+    harness.refuse_cloud_lane(&refused).await;
+
+    let (planned, mut lane) = harness.posture_run(&posture).await;
+    let other = AuthenticatedModelLaneFixture::create(&harness.storage, "same-names-other", &[])
+        .await.expect("second signed-in account");
+    assert_ne!(other.identity.session_id, harness.fixture.as_ref().expect("live owner fixture").identity.session_id);
+    lane.lane_id = refused.lane_id.clone();
+    lane.lane_span_id = format!("span-{}", lane.lane_id);
+    start_worker(&mut lane, &ModelId::new_v7(), 1);
+    let store = other.store();
+    let stored = other.workspace_create().await.expect("Workspace Create of the second account")
+        .run_with_configured_registry(other.capabilities.clone(), async {
+            store.record_run(planned).await?;
+            store.record_lane(lane).await
+        }).await.expect("the second account stores the run and the lane under the same names");
+    assert_eq!((stored.run_id.as_str(), stored.lane_id.as_str()), (run.as_str(), "lane-refused"));
+
+    harness.checkpoint_now(&posture, &message, "checkpoint-same-names").await.expect("checkpoint of the first account");
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover the run"), ["lane-refused"]);
+    drop(store); drop(other);
+    harness.cleanup().await;
+}
+
+/// A refused launch and then a stored lane under the same name. The database refuses to move the stored lane to another
+/// workspace or run, also for its owner, so no checkpoint can meet such a row here. Red when the event
+/// `wp012_run_attachment_update` lets the change through, or when the stored lane loses its proof afterwards.
+#[tokio::test]
+async fn a_stored_lane_cannot_be_moved_to_another_workspace_or_run() {
+    use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+    let harness = Harness::create("moved-lane").await;
+    let posture = harness.posture("moved-lane").await;
+    let run = posture.run_id.clone();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let refused = harness.unbacked_cloud_lane(&posture, &run, "lane-refused").await;
+    harness.refuse_cloud_lane(&refused).await;
+    let (planned, source) = harness.posture_run(&posture).await;
+    harness.launch(&planned, &source, "lane-refused", &ModelId::new_v7()).await;
+    harness.checkpoint_now(&posture, &message, "checkpoint-moved").await.expect("checkpoint with the stored lane");
+
+    let inspector = harness.storage.test_inspector();
+    let table = inspector.table_selector("model_lane_authority").await.expect("lane catalog");
+    let moved = [("workspace_id", "workspace-other"), ("run_id", "run-other")];
+    let fields = moved.map(|(field, _)| table.field(field).expect("lane field"));
+    let stored = async || inspector.project(&table, &fields, RowFilter::FieldEquals {
+        field: table.field("aggregate_id").expect("aggregate_id"), value: "lane-refused".to_owned().into(),
+    }).await.expect("read the lane");
+    let lane = stored().await;
+    assert_eq!(lane.len(), 1);
+    let id = lane[0].record_id.key_string().expect("text key").to_owned();
+    for (field, value) in moved {
+        let refusal = harness.storage.test_mutator().update_row(&table, id.as_str(),
+            &[TestFieldMutation::new(table.field(field).expect("lane field"), TestMutationValue::string(value))])
+            .await.expect_err("a stored lane does not move").to_string();
+        assert!(refusal.contains("HSK-403-LANE-TRANSITION"), "{field}: {refusal}");
+        assert_eq!(stored().await[0].values, lane[0].values, "{field}: the refused change changes nothing");
+    }
+    harness.checkpoint_now(&posture, &message, "checkpoint-not-moved").await.expect("checkpoint after the refused changes");
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover the run"), ["lane-refused"]);
+    harness.cleanup().await;
+}
+
+/// Each case refuses the next checkpoint, and each altered row also the recovery from the stored one, and neither writes
+/// anything. Red when the denial is believed without its receipt, when an altered one is hidden instead of refused, or
+/// when a checkpoint without the run fence is stored without the refusal.
+#[tokio::test]
+async fn an_altered_cloud_denial_or_a_lost_run_fence_refuses_checkpoint_and_recovery() {
+    use handshake_core::storage::surreal::{RowFilter, TestFieldMutation, TestMutationValue};
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError;
+    let harness = Harness::create("altered-denial").await;
+    let posture = harness.posture("altered-denial").await;
+    let run = posture.run_id.clone();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let refused = harness.unbacked_cloud_lane(&posture, &run, "lane-refused").await;
+    harness.refuse_cloud_lane(&refused).await;
+    harness.checkpoint_now(&posture, &message, "checkpoint-altered").await.expect("checkpoint after the refusal");
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover the run"), ["lane-refused"]);
+
+    for tamper in ["drop_run_proof", "wrong_token", "stale_revision"] {
+        let id = format!("checkpoint-altered-{tamper}");
+        let before = harness.recovery_state(&run).await;
+        harness.store.test_install_checkpoint_fence_tamper(&id, Some(tamper)).await.expect("install the fence defect");
+        let answer = harness.checkpoint_now(&posture, &message, &id).await;
+        harness.store.test_install_checkpoint_fence_tamper(&id, None).await.expect("clear the fence defect");
+        assert!(answer.is_err(), "{tamper}");
+        assert_eq!(harness.recovery_state(&run).await, before, "{tamper}: nothing is stored");
+    }
+
+    let inspector = harness.storage.test_inspector();
+    let table = inspector.table_selector("model_lane_cloud_authority").await.expect("cloud catalog");
+    let altered = [
+        ("aggregate_id", "lane-other"), ("run_id", "run-other"), ("idempotency_key", "another-key"),
+        ("event_id", "another-event"), ("event_payload_json", "{}"), ("authority_action", "read"),
+        ("authority_purpose", "cloud_consent_receipt"),
+    ];
+    let fields = altered.map(|(field, _)| table.field(field).expect("cloud field"));
+    let denial = inspector.project(&table, &fields, RowFilter::FieldEquals {
+        field: table.field("aggregate_id").expect("aggregate_id"), value: "lane-refused".to_owned().into(),
+    }).await.expect("read the denial");
+    assert_eq!(denial.len(), 1);
+    let id = denial[0].record_id.key_string().expect("text key").to_owned();
+    let set = async |field: &str, value: &str| harness.storage.test_mutator().update_row(&table, id.as_str(),
+        &[TestFieldMutation::new(table.field(field).expect("cloud field"), TestMutationValue::string(value))])
+        .await.expect("write the denial as root");
+    for (field, value) in altered {
+        let before = harness.recovery_state(&run).await;
+        set(field, value).await;
+        let written = harness.checkpoint_now(&posture, &message, &format!("checkpoint-altered-{field}")).await.map(|_| ());
+        let recovered = harness.recovered_denials(&run).await.map(|_| ());
+        set(field, denial[0].values[field].as_str().expect("text field")).await;
+        for (operation, answer) in [("checkpoint", written), ("recovery", recovered)] {
+            assert!(matches!(answer, Err(ModelLaneError::RecoveryProvenanceUnverifiable)), "{field}, {operation}: {answer:?}");
+        }
+        assert_eq!(harness.recovery_state(&run).await, before, "{field}: nothing is stored");
+    }
+    harness.checkpoint_now(&posture, &message, "checkpoint-restored").await.expect("checkpoint with the restored denial");
+    assert_eq!(harness.recovered_denials(&run).await.expect("recover with the restored denial"), ["lane-refused"]);
+    harness.cleanup().await;
+}
+
 /// Red when a later refusal of the same run and lane ends in the storage error of the first stored denial. Red as well
 /// when the text that `put_immutable` throws changes, because `STORED_CLOUD_DENIAL_CONFLICT` must name it.
 #[tokio::test]

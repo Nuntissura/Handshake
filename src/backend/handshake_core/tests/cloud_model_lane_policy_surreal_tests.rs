@@ -3965,12 +3965,164 @@ fn local_lane(run: &str, lane: &str) -> NewModelLane {
     }
 }
 
+/// A checkpoint of the run at one of its lanes.
+fn batch_checkpoint(
+    live: &ModelLaneRecord,
+    checkpoint_id: &str,
+    last_event_ledger_seq: i64,
+) -> NewModelLaneRecoveryCheckpoint {
+    NewModelLaneRecoveryCheckpoint {
+        checkpoint_id: checkpoint_id.into(),
+        run_id: live.run_id.clone(),
+        lane_id: Some(live.lane_id.clone()),
+        session_id: live.session_id.clone(),
+        model_session_id: live.model_session_id.clone(),
+        lane_status: ModelLaneStatus::Ready,
+        checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
+        last_event_ledger_seq,
+        last_message_id: None,
+        open_payload_refs: Vec::new(),
+        lease_id: None,
+        idempotency_scope: format!("recovery:{}:{checkpoint_id}", live.run_id),
+        recovery_state: ModelLaneRecoveryState::Restartable,
+        recovery_event_ref: Some(format!("recovery-event://{checkpoint_id}")),
+        event_ledger_stream_id: live.event_ledger_stream_id.clone(),
+        work_packet_id: live.work_packet_id.clone().expect("lane WP"),
+        micro_task_id: live.micro_task_id.clone().expect("lane MT"),
+        task_board_id: live.task_board_id.clone().expect("lane board"),
+        owner_session: live.owner_session.clone(),
+        idempotency_key: format!("idem-{checkpoint_id}"),
+        created_at_utc: chrono::Utc::now().to_rfc3339(),
+        recovery_hint_ref: Some("usermanual://model-lane/recovery".into()),
+        diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
+    }
+}
+
+/// The writer stops after the `cloud_lane` row and before the lane, and the next try is refused. The row names the
+/// document of the lane. Red when the checkpoint demands the lane, when recovery leaves the refusal out, or when
+/// either of them ignores a document that the login may not read.
+#[test]
+fn a_prepared_lane_whose_next_try_is_refused_does_not_block_the_checkpoint() {
+    use handshake_core::storage::surreal::{TestFieldMutation, TestMutationValue};
+    run_batch_test("batch-prepared-refused", || async {
+        let (run, first, prepared) = ("run-batch-prepared", "lane-prepared-a", "lane-prepared-b");
+        let isolated = IsolatedSurrealTestStore::create().await.expect("isolated store");
+        let fixture = AuthenticatedModelLaneFixture::create(
+            isolated.storage(),
+            "batch-prepared",
+            &["model_lane.recovery.execute"],
+        )
+        .await
+        .expect("authenticated fixture");
+        let store = fixture.store();
+        let create = fixture.workspace_create().await.expect("workspace Create");
+        let registry = || fixture.capabilities.clone();
+        let lanes = [fixture_lane(run, first, first), fixture_lane(run, first, prepared)];
+        let mut planned = currency_cloud_run(run, first);
+        planned.projection_plan_ref = lanes[0].projection_plan_ref.clone();
+        planned.consent_receipt_ref = lanes[0].consent_receipt_ref.clone();
+        let (_, live) = create
+            .run_with_configured_registry(registry(), async {
+                store_fixture_batch(&store, fixture_batch(&fixture.identity.scope, run, &lanes)).await?;
+                store.record_prepared_launch((planned, lanes[0].clone())).await
+            })
+            .await
+            .expect("the first lane starts the run");
+        create
+            .run_with_configured_registry(
+                registry(),
+                store.test_record_cloud_lane_without_launch_check(lanes[1].clone()),
+            )
+            .await
+            .expect("only the cloud_lane row of the second lane is stored");
+        let mut unbacked = lanes[1].clone();
+        unbacked.projection_plan_ref = Some("cloud-projection-plan://never-stored".into());
+        let refused = create
+            .run_with_configured_registry(registry(), store.record_lane(unbacked))
+            .await
+            .expect_err("the next try names a plan that is not stored");
+        assert!(refused.to_string().contains("CX-MM-007"), "{refused}");
+        let kinds = currency_kinds(&fixture.storage.test_inspector(), "model_lane_cloud_authority", "kind", run).await;
+        assert_eq!((count_kind(&kinds, "cloud_lane"), count_kind(&kinds, "consent_denial")), (2, 1));
+
+        let save = async |checkpoint_id: &str| {
+            create
+                .run_with_configured_registry(registry(), async {
+                    let head = store.test_recovery_run_high_watermark(run).await?;
+                    store.record_recovery_checkpoint(batch_checkpoint(&live, checkpoint_id, head)).await
+                })
+                .await
+                .map(|_| ())
+        };
+        let recover = async || {
+            let recovered = fixture
+                .operation(
+                    ResourceKind::Workspace,
+                    &fixture.identity.workspace_id,
+                    ResourceAction::Update,
+                    "model_lane.recovery.execute",
+                )
+                .await
+                .expect("recovery authority")
+                .run_with_configured_registry(registry(), store.recover_run_after_restart(run))
+                .await?;
+            assert_eq!(recovered.replay.lanes.len(), 1);
+            let denials = recovered.cloud_consent_denials.into_iter();
+            Ok::<_, ModelLaneError>(denials.map(|denial| denial.lane_id).collect::<Vec<_>>())
+        };
+        save("checkpoint-prepared").await.expect("checkpoint with a prepared lane");
+        assert_eq!(recover().await.expect("recover the run"), [prepared]);
+
+        let inspector = fixture.storage.test_inspector();
+        let table = inspector.table_selector("model_lane_cloud_authority").await.expect("cloud catalog");
+        let field = |name: &str| table.field(name).expect("cloud field");
+        let rows = inspector
+            .project(
+                &table,
+                &[field("kind"), field("record_json")],
+                RowFilter::FieldEquals { field: field("aggregate_id"), value: prepared.to_owned().into() },
+            )
+            .await
+            .expect("read the rows of the prepared lane");
+        let row = rows.iter().find(|row| row.values["kind"] == "cloud_lane").expect("the cloud_lane row");
+        let id = row.record_id.key_string().expect("text key");
+        let original = row.values["record_json"].as_str().expect("record JSON");
+        let set = async |record: &str| {
+            fixture
+                .storage
+                .test_mutator()
+                .update_row(&table, id, &[TestFieldMutation::new(field("record_json"), TestMutationValue::string(record))])
+                .await
+                .expect("write the cloud_lane row as root");
+        };
+        let mut closed: serde_json::Value = serde_json::from_str(original).expect("cloud_lane record");
+        closed["document_id"] = json!("a-document-without-access");
+        set(&closed.to_string()).await;
+        for (operation, answer) in [
+            ("checkpoint", save("checkpoint-prepared-closed").await),
+            ("recovery", recover().await.map(|_| ())),
+        ] {
+            assert!(
+                matches!(answer, Err(ModelLaneError::RecoveryProvenanceUnverifiable)),
+                "{operation}: {answer:?}"
+            );
+        }
+        set(original).await;
+        save("checkpoint-prepared-open").await.expect("checkpoint with the restored row");
+        assert_eq!(recover().await.expect("recover the run again"), [prepared]);
+
+        drop((create, store, fixture));
+        isolated.shutdown_and_cleanup().await.expect("remove the isolated store");
+    });
+}
+
 /// Replaces a failure between the second and the third commit of a joining lane (run extended, lane not stored),
 /// which no test can cause from outside: the lane id of the second lane already belongs to another run, so the
 /// product stores the run extension and then refuses the lane. One row with that lane id therefore exists, in the
 /// other run only.
 ///
-/// This proves that the state is durable and workable. No single product line turns it red.
+/// This proves that the state is durable and workable. No single product line turns it red, except for the last
+/// refusal: red when the lane of the other run counts for it, or when recovery leaves it out.
 #[test]
 fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
     run_batch_test("batch-between-commits", || async {
@@ -4071,35 +4223,20 @@ fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
         .await;
         assert_eq!((count_kind(&kinds, "cloud_run"), count_kind(&kinds, "cloud_lane")), (1, 1));
 
+        let mut unbacked = lanes[1].clone();
+        unbacked.projection_plan_ref = Some("cloud-projection-plan://never-stored".into());
+        let denied = create
+            .run_with_configured_registry(registry(), store.record_lane(unbacked))
+            .await
+            .expect_err("the next try names a plan that is not stored");
+        assert!(denied.to_string().contains("CX-MM-007"), "{denied}");
+        assert_gap().await;
+
         create
             .run_with_configured_registry(registry(), async {
                 let last_event_ledger_seq = store.test_recovery_run_high_watermark(run).await?;
                 store
-                    .record_recovery_checkpoint(NewModelLaneRecoveryCheckpoint {
-                        checkpoint_id: "checkpoint-batch-gap".into(),
-                        run_id: run.into(),
-                        lane_id: Some(first.into()),
-                        session_id: live.session_id.clone(),
-                        model_session_id: live.model_session_id.clone(),
-                        lane_status: ModelLaneStatus::Ready,
-                        checkpoint_status: ModelLaneRecoveryStatus::Checkpointed,
-                        last_event_ledger_seq,
-                        last_message_id: None,
-                        open_payload_refs: Vec::new(),
-                        lease_id: None,
-                        idempotency_scope: format!("recovery:{run}:checkpoint-batch-gap"),
-                        recovery_state: ModelLaneRecoveryState::Restartable,
-                        recovery_event_ref: Some("recovery-event://checkpoint-batch-gap".into()),
-                        event_ledger_stream_id: live.event_ledger_stream_id.clone(),
-                        work_packet_id: live.work_packet_id.clone().expect("lane WP"),
-                        micro_task_id: live.micro_task_id.clone().expect("lane MT"),
-                        task_board_id: live.task_board_id.clone().expect("lane board"),
-                        owner_session: live.owner_session.clone(),
-                        idempotency_key: "idem-checkpoint-batch-gap".into(),
-                        created_at_utc: chrono::Utc::now().to_rfc3339(),
-                        recovery_hint_ref: Some("usermanual://model-lane/recovery".into()),
-                        diagnostic_payload: json!({"authority": "kernel_event_ledger"}),
-                    })
+                    .record_recovery_checkpoint(batch_checkpoint(&live, "checkpoint-batch-gap", last_event_ledger_seq))
                     .await
             })
             .await
@@ -4111,6 +4248,10 @@ fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
             .await
             .expect("recover the run");
         assert_eq!(recovered.replay.lanes.len(), 1);
+        assert_eq!(
+            recovered.cloud_consent_denials.iter().map(|denial| denial.lane_id.as_str()).collect::<Vec<_>>(),
+            [lost]
+        );
         assert_gap().await;
 
         let covered = update("fs.write")
