@@ -65019,5 +65019,35 @@
     ],
     "expected_end_tree_of_the_native_check_list": "6fcd22f34287c84ae26cc6fc7a71341fa4bf20f3, 54 patches",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_probe_23_early_finding": {
+    "recorded_at_utc": "2026-12-23T14:09:53.419520+00:00",
+    "log": "r52/engine-probe/run-23/run.log, still being written when read by the host lead",
+    "finding": "with N4 version 2 (tree 30bc508e) the successful end of the operator stage is refused: Reached excessive computation depth due to functions, subqueries, or computed values; lines 1d step 12 and 5a, 5b, 5d step 15 are DIFFERENT, the execution stays at awaiting_authority",
+    "not_affected_so_far": "expired third attempt, cancelled, failed twice, and one validator line are SAME",
+    "cause": "not yet proven; the probe does not ask the text before N4; probe 11c had measured 5 levels left at the end of a lane",
+    "on_the_finish_line": "yes, approved work could not finish",
+    "ordered": {
+      "repair and count": "a2539380c15b9591e, no check lost, engine limit not raised",
+      "independent count and review": "ac958711ea80ac78b",
+      "rights": "af19d44964f4edc04"
+    },
+    "time": "the probe ends itself after 15 minutes; part H will probably stay partly unmeasured"
+  },
+  "host_lead_20261223_order_after_probe_23": {
+    "recorded_at_utc": "2026-12-23T14:09:53.419520+00:00",
+    "probe_25": "HELD, its schema contains the N4 text; new version and new release after the repair",
+    "core_check_7_renewal": "released once after probe 21d has ended, replaces the condition 'after probe 25'; list 5c8f759ac4e44ea2b3ef15a52fb26ae543f9a8746ff149b947ce831bbc220ca2, end tree 4bef4802010a187d31a38cac8b894d330575bfc8",
+    "core_check_7": "NOT released"
+  },
+  "host_lead_20261223_reviews_watcher_import": {
+    "recorded_at_utc": "2026-12-23T14:09:53.419520+00:00",
+    "101_e_rust_c1": "GO code a7712e22ec5e7484e, ACCEPT rights af19d44964f4edc04",
+    "101_e_rust_c2": "ACCEPT rights af19d44964f4edc04; code: read errors of a report file must be 500 without a reason, not 503, because the app ends its pass on 503 and one unreadable file would hold back all newer reports; ordered from a2539380c15b9591e",
+    "101_h1_c1": "GO code",
+    "101_h2": "GO code, ACCEPT rights; release only with the corrected read errors",
+    "101_h2_c1": "code review open",
+    "named_limit": "if the backend answered 503 for one certain report every time, the newer ones would wait behind it",
+    "by": "reading only"
   }
 }
