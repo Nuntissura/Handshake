@@ -57417,5 +57417,23 @@
     },
     "208_row_203": "the route has no login check at all; the test would fix the open hole of MT-154 as expected behaviour; 208-v2 tests the quiet row and limit 0 at the store and names MT-154",
     "a7712e22ec5e7484e": "30 of 40 sampled judgements of gone tests stand, two evidence texts corrected"
+  },
+  "host_lead_20261223_gone_tests_part_3": {
+    "recorded_at_utc": "2026-12-23T08:35:29.087024+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-3.tsv",
+    "sha256": "5f020b0ea1772536a254fbbf1db1006cc1d234532ad5a49aed365db93691972f",
+    "rows": "280-372, all of MT-175",
+    "all_three_parts": "no missing behaviour found in a file that MT-172 owns",
+    "for_mt175": [
+      "304 proven identity of each agent, tokens shared, probable",
+      "339, 348, 349, 350, 355, 364 menu entries and settings gone"
+    ],
+    "first_to_settle": "312: a model can type into the provider key fields and the account password field, the old product refused it; no decision found",
+    "336": "maintain_palmistry without a caller, already known from 101",
+    "cannot_pass": [
+      "production_socket_model_runtime_rows_refresh_receipt_negative_states_and_detached",
+      "the tests of test_wp1_console_stream_pane_argus.rs that use open_console"
+    ]
   }
 }
