@@ -53431,5 +53431,48 @@
       "no product caller"
     ],
     "not_chosen": "B, reading without the login, would change the words of an acceptance criterion"
+  },
+  "host_lead_20261223_reviews_fifty_third_round": {
+    "recorded_at_utc": "2026-12-23T07:05:58.737976+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "ACCEPT": [
+        "140b-v2",
+        "154",
+        "156",
+        "152-v2",
+        "143a-v2",
+        "143c-v2",
+        "152b",
+        "146-v2"
+      ],
+      "one_condition": {
+        "140i-2-v2": "a removal that is cut off can delete the owner file first and block the worktree for ever; 140i-2-v3 removes the owner files last"
+      }
+    },
+    "a672583dc5aa3fd19": "compile reading of 146-v2 and 151: no fault found",
+    "both_reviewers_have_accepted": [
+      "140b-v2",
+      "140h-v2",
+      "154",
+      "156",
+      "146-v2",
+      "147c"
+    ],
+    "ordered": [
+      "140i-2-v3",
+      "152c",
+      "146b",
+      "158 also forwards begin_shutdown"
+    ],
+    "limits": {
+      "156": "the owner's STOP replaces the metadata, the evidence of a kill by the reclaimer disappears from the final row, as at 98efa4d0",
+      "152-v2": "after one dropped event the flush answers false for the life of the bridge, as the old drain did",
+      "146-v2": "many writers at once can get still in use, the wait is not fair"
+    },
+    "run_notes": [
+      "the tests of 143a-v2 with the over-long credential name need their own process and Windows",
+      "exit code -1 in the chat test of 156"
+    ]
   }
 }
