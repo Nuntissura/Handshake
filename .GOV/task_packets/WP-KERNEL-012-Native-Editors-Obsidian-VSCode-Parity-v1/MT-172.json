@@ -62881,5 +62881,34 @@
     "named_limit": "revision 165: the upgrade commits, then the start is refused and the store is marked unfinished; no committed version ever had filled fingerprints for 165, so no such store can come from one; no repair in MT-172",
     "pins": "need not wait for this",
     "required_on_final_head": "the upgrade tests from 164, 166 first pin and 167 to 171"
+  },
+  "host_lead_20261223_252d_go_both": {
+    "recorded_at_utc": "2026-12-23T12:56:44.473380+00:00",
+    "252d": "GO of a6addd25ecae27ab8 and a7712e22ec5e7484e",
+    "limits": [
+      "an engine call that never returns still holds the lock",
+      "a process that is ending"
+    ],
+    "release_20_accepted": [
+      "252-v2",
+      "252b",
+      "252c",
+      "252d",
+      "250",
+      "250n",
+      "250b-v2",
+      "249-v2",
+      "n5-v2",
+      "253",
+      "255",
+      "A2a-v2",
+      "mounts-7",
+      "mounts-8"
+    ],
+    "waits_for_probe_20b": [
+      "234i1-v2",
+      "234i2",
+      "234k1"
+    ]
   }
 }
