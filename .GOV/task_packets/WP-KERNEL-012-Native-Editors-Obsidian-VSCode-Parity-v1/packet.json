@@ -18203,5 +18203,35 @@
       "Blocks for code (MT-034) and renders (MT-033/212); Stage pages after WP-012.",
       "The global graph hides nodes above 50 links, so much used tags vanish (MT-021)."
     ]
+  },
+  "host_lead_20261223_choices_for_later_modules": {
+    "at": "2026-12-23T22:04:38Z",
+    "basis": "Reading only: Handshake_Artifacts/WP-KERNEL-012/explore-20261223/modules.md, sha256 45b4dc6add5f21aee2c313d6f5fdb15b5906cdd8cdaeca388a4c3de18f67aad3. Point 1 confirmed in the source by the host lead (locus_store.rs register_mts, schema.surql:855); the others come from the reading.",
+    "effect_on_mt172": "none",
+    "choices": [
+      {
+        "what": "A microtask id is unique per account, not per work packet: a second packet with MT-001 is refused.",
+        "when": "with the schema round of MT-168, before the start of small-task jobs (OI224-13) writes real data",
+        "how": "key by account, work packet and microtask; existing rows keep working"
+      },
+      {
+        "what": "A link kind 'made from' is missing in Loom (render from workflow, edit from photo).",
+        "when": "same schema round"
+      },
+      {
+        "what": "A stored file is known by id and path, and an ordinary read loads the whole file.",
+        "when": "before images, renders and video come in: with MT-032/033 in the work after MT-172"
+      },
+      {
+        "what": "Kinds of panes and modules are closed lists.",
+        "when": "with the Vulkan shell, MT-212 to MT-221"
+      },
+      {
+        "what": "One owner of the graphics card, so that a pane can show the image of another module.",
+        "when": "with the Vulkan shell; the parts exist, only the new shell uses them"
+      }
+    ],
+    "project_manager": "The full design goes beyond this WP. Stub WP-KERNEL-017 (MT-361 to MT-372) plans the managed-project part. This WP makes small tasks startable and their keys right; the board itself comes there, unless the Operator decides otherwise.",
+    "operator_corrections_open": "Sources differ from the Operator's words: Stage is a governed browser with capture, web design belongs to Studio; no Kubernetes engine is planned, only micro-VMs; no plan exists for aligning CKC with CUI Studio."
   }
 }
