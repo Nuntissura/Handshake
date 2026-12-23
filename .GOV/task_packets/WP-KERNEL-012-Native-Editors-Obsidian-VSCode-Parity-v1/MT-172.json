@@ -63979,5 +63979,45 @@
     ],
     "rights_reviews_open": "both with af19d44964f4edc04",
     "for_the_round": "B1 calls a function for each row; the time in a store with many old open lanes is unknown; a timeout ends as an error, not as a wrong list"
+  },
+  "host_lead_20261223_rights_reviews_f1_c1_a2b_b1_n8": {
+    "recorded_at_utc": "2026-12-23T13:38:26.436799+00:00",
+    "by": "af19d44964f4edc04, by reading; nothing compiled or run",
+    "ACCEPT": [
+      "101-f1-c1 ea8be906",
+      "A2b ee3bc350",
+      "B1 3b7736b5",
+      "261b cc2cc0fa",
+      "181e 6c6a02a5",
+      "N8 70657961"
+    ],
+    "still_open_for_these": [
+      "code review of A2b (a6addd25ecae27ab8)",
+      "code review of N8 (a7712e22ec5e7484e)",
+      "A2b-c1, the version behind f1-c1"
+    ],
+    "conditions": {
+      "watcher_c": "the five scope values in the metadata of the original START equal the scope columns of the row; a test shows the STOP on a really adopted row",
+      "A3": [
+        "checks the live create right before it calls find",
+        "its loop calls find again or ends: a session that another login completed, or whose last write was stored after the time limit, must not keep the pass from ever reporting Done"
+      ],
+      "101_d1": "committed only together with 101-f1-c1"
+    },
+    "to_correct": [
+      "A2b header: the program's own proof and the right check come first when only the events are left to write",
+      "N8: check_validator_route stores the Owner's own missing approval before it compares approval_ref; a672583dc5aa3fd19 puts the comparison first, in N12"
+    ],
+    "named_limits": [
+      "two machines with the same HANDSHAKE_HOST_SCOPE_ID on a moved store could give a false gone; older than f1",
+      "a timeout of the count in B1 turns the whole list into an error",
+      "the route table of N8 in memory is safe only while one launch service serves one exact scope"
+    ]
+  },
+  "host_lead_20261223_watcher_part_e_file": {
+    "recorded_at_utc": "2026-12-23T13:38:26.436799+00:00",
+    "path_exception": "src/backend/handshake_core/src/storage/surreal/palmistry.rs also for the Rust part of e: the import statement and its reads",
+    "widens": "host_lead_20261223_watcher_part_d1",
+    "author": "a2539380c15b9591e, on the result of 101-f1-c1"
   }
 }
