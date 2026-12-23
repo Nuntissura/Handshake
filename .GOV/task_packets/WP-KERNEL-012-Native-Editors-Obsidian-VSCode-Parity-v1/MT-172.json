@@ -57206,5 +57206,41 @@
     "since": "before 34fb6f34",
     "owner": "MT-175",
     "not_seen_by_the_list_of_gone_tests": "tests that kept their name but became weaker, example swarm_dashboard_projection_totals_remain_authoritative_when_rows_are_limited"
+  },
+  "host_lead_20261223_patch_203": {
+    "recorded_at_utc": "2026-12-23T08:30:27.492719+00:00",
+    "author": "a6addd25ecae27ab8",
+    "sha256": "e90bab2c54bdbdc56787580377407be7978d8c7be681ce37b976bb67aeeb1c0c",
+    "checked_by_host_lead": "copied unchanged into the patches folder, replay on 5c702964 gives 445f4ec4278324267979e31b1f31c87b1c5ee1fa, restore EQUAL, four files",
+    "reviewers": [
+      "a2539380c15b9591e",
+      "a7712e22ec5e7484e"
+    ],
+    "consequence_for_the_reviewers": "a repeat now returns the first stored answer whenever any derived fact changed, before it was an IdempotencyConflict; a different request under the same key stays a conflict"
+  },
+  "host_lead_20261223_reviews_ninety_second_round": {
+    "recorded_at_utc": "2026-12-23T08:30:27.492719+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "189": "GO",
+      "204": "GO",
+      "199-v2": "GO",
+      "190-v2": "right as a change of a test, no proof of row 62 before 207"
+    },
+    "both_reviewers_have_accepted": [
+      "189",
+      "204"
+    ],
+    "open": {
+      "199-v2": "a7712e22ec5e7484e",
+      "190-v2": "a37e1919321a7c901"
+    },
+    "row_62": "stays open until 207"
+  },
+  "host_lead_20261223_shared_document_of_lane_and_editor": {
+    "recorded_at_utc": "2026-12-23T08:30:27.492719+00:00",
+    "finding": "model lanes store embedded_surrealdb as the authority of a CRDT row, the store of the editor refuses that value, so a lane and the editor cannot share one document",
+    "checked_by_host_lead": "the same at 98efa4d0, where the editor store accepted only embedded_surreal_db and the lanes wrote embedded_surrealdb",
+    "judgement": "no loss through MT-172, open whole-WP condition, owner UNASSIGNED, MT-173 proposed"
   }
 }
