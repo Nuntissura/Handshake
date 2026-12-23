@@ -62994,5 +62994,14 @@
         "api/palmistry.rs"
       ]
     }
+  },
+  "host_lead_20261223_n4_code_and_tests_go": {
+    "recorded_at_utc": "2026-12-23T13:01:12.938511+00:00",
+    "schema": "5ef80738, GO of a6addd25ecae27ab8 on the code side: every caller of the commit statement for all six routing policies, by reading",
+    "tests": "8c308840, GO of a37e1919321a7c901",
+    "open": "rights side with af19d44964f4edc04",
+    "condition": "both patches in the same step, because the fixtures stored an empty authority before",
+    "small": "the cancellation in the test sets no reason while the product always does; corrected only if the file is touched again",
+    "probe_21b_reader": "a6addd25ecae27ab8 in place of af19d44964f4edc04"
   }
 }
