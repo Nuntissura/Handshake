@@ -51297,5 +51297,15 @@
       "122: whoever may propose, review or commit memory sees the events of the present login also without memory.read, these are the own events; the sentence in the patch text is not exact",
       "122: the lists of sessions and of candidates have no limit and are read at each request of the recorder"
     ]
+  },
+  "host_lead_20261223_patch_115b_v2_received": {
+    "recorded_at_utc": "2026-12-23T05:52:29.881918+00:00",
+    "author": "abdb3223ddf00424f",
+    "sha256": "28e1cb135a44b7ab1fd284cac12f16e448820a85a625b996a888c48765f6be56",
+    "supersedes": "115b",
+    "checked_by_host_lead": "hash, files; the whole stack applies, tree 753a16133e7f131de5421be0b7e37a6f08bc4c27",
+    "open": "af19d44964f4edc04 and a2539380c15b9591e",
+    "protection": "the job is read under the login of the caller, so a job that he may not see is answered like an unknown one; a job without a workspace or with several is visible to nobody and is refused, 98efa4d0 read jobs without this limit",
+    "limit": "a login that is withdrawn between its check and the reading of the job gives 500 instead of 403; nothing is created"
   }
 }
