@@ -54533,5 +54533,34 @@
       "session ends and slot is free is proven in two halves"
     ],
     "ordered": "desktop-app-red-tests.tsv: which rules lose their proof"
+  },
+  "host_lead_20261223_reviews_sixty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T07:30:28.223647+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "164-v2": "GO",
+      "165": "GO"
+    },
+    "a37e1919321a7c901": {
+      "169-v2": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "165",
+      "164-v2 (164-v3 changes a comment only)"
+    ],
+    "open": {
+      "169-v2": "af19d44964f4edc04",
+      "164-v3": "text"
+    },
+    "limits": [
+      "165: a promoted message is checked earlier, so its error can differ",
+      "169-v2: the test covers the end of a generation, not the eviction of a refused session"
+    ],
+    "to_run": [
+      "native_consumes_backend_generated_schema_v3_projection_artifact to its end",
+      "the test of 165 with and without require_named_lanes",
+      "the two tests of 151-v3 again with 165",
+      "the drain test in a LocalSet, a_write_can_wait_inside_a_local_set, a_write_that_waits_does_not_stop_the_other_tasks_of_the_runtime"
+    ]
   }
 }
