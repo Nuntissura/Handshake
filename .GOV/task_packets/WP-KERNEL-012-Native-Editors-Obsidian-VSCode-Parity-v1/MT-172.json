@@ -61362,5 +61362,26 @@
     "sha256": "5f485543db6303787d4d6e90b8c0e5ab19cd76e11407c04c743917dd8855d95f",
     "go": "a6addd25ecae27ab8 for lock, deadline, look and tests",
     "open": "af19d44964f4edc04 on ADOPT-030"
+  },
+  "host_lead_20261223_patch_243b": {
+    "recorded_at_utc": "2026-12-23T11:53:35.548997+00:00",
+    "sha256": "fba842fd821dced5ce26677ea83e51b3b497114d1bf664b6219198d48a2919c3",
+    "base_tree": "dca9eb5fcd9d86e518336f138287d6c97a350952",
+    "tree": "8e58a85909a5c1a63f6ee1de8a2b0877bf3ffc24",
+    "author": "ac958711ea80ac78b",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6addd25ecae27ab8"
+    ],
+    "content": "a search with a score that is not finite is refused with 400 before the first write",
+    "path_exception": "storage/surreal/loom_search.rs, only the check of the score in score_rows; granted under the delegation of 2026-12-21, goes by name onto the Operator list; reason: since MT-172 stores the hits the same search fails the second time"
+  },
+  "host_lead_20261223_reads_inside_a_write": {
+    "recorded_at_utc": "2026-12-23T11:53:35.548997+00:00",
+    "finding": "by reading of ad1ca30f2ac10807d: a SELECT inside an UPDATE, CREATE, UPSERT or DELETE runs in the older executor, which uses no index for a login on a field with a restricted read permission; kernel_event_ledger.idempotency_key is such a field (schema.surql 1038)",
+    "place": "knowledge.rs 1847 and 1848, document delete: reads the whole ledger, with 234h too",
+    "corrects": "the expectation in the header of 234h; the patch itself stays",
+    "order": "into 234i: read the ids by a LET outside the write, after the receipt is created; search the crate for the same form on fields with a restricted read permission",
+    "measured_by": "probe 20"
   }
 }
