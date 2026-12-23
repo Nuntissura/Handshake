@@ -56301,5 +56301,29 @@
       "a repeat of an earlier stored row with invented bytes is refused as invalid, the row stays",
       "a client that pushes an empty difference is refused"
     ]
+  },
+  "host_lead_20261223_patch_200_and_the_shared_login_check": {
+    "recorded_at_utc": "2026-12-23T08:10:15.333855+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "b22972a5c4a0aa44c76649060a7e7c4481fa5b48fdad668cb59c9639bfcc8ff1",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "content": "a store fault at the four registry routes answers 503 again, a refusal keeps the same 403; 503 was expected at 98efa4d0, at 34fb6f34 and up to 035ea8f6~1",
+    "wider_finding": "the shared login check in api/authority.rs turns every store error into a denial, so an outage looks like a refusal at the login step of many routes; by a comment in workspaces.rs the native app ends its login on a 403, not checked in the app",
+    "decision": "repaired once in api/authority.rs as 202, after the history of each route and a list of the tests that expect 403 or 401 for a fault; the change reaches routes whose files are outside the paths, no such file is edited; resource_authority.rs stays as it is and is named as a limit"
+  },
+  "host_lead_20261223_validator_receipt_has_no_outcome": {
+    "recorded_at_utc": "2026-12-23T08:10:15.333855+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "finding": "RecordValidatorVerdict has no field for the outcome, so a review that rejects leads to the same Validator receipt as one that approves; the type is in handshake_role_authority/src/domain.rs, outside the paths",
+    "reached_by": "only test_harness/ac9_role_authority.rs, no route and no desktop caller found",
+    "state": "no patch in MT-172; a receipt proves that a review took place and never that it approved; a37e1919321a7c901 checks for a clause that demands the outcome, then exception by name or blocker"
+  },
+  "host_lead_20261223_patch_198_origin": {
+    "recorded_at_utc": "2026-12-23T08:10:15.333855+00:00",
+    "origin": "the function came first with 791e6663, so a fault in newer code and not a loss"
   }
 }
