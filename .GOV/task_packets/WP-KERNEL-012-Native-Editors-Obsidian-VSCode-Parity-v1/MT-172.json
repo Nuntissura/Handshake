@@ -42918,5 +42918,23 @@
       "the comment in resource_scope.rs near line 520 on boot recovery across accounts is outdated",
       "the second-account case of patch 31 is no proof of each single field"
     ]
+  },
+  "host_lead_20261223_event_sequence_gap": {
+    "recorded_at_utc": "2026-12-23T00:22:42.219581+00:00",
+    "refines": "host_lead_20261223_patches_30_v2_31_32_review",
+    "examined_by": "af19d44964f4edc04, source reading of the product and surrealdb-core 3.2.0, nothing run",
+    "answer": "By source yes: a rolled-back write uses up a global event number, and restart replay would read the hole as MissingEvent and refuse a healthy session.",
+    "reach": "No product path found today: nothing but tests writes the scoped queue row and the checkpoint the runner needs.",
+    "decision": "NOT an MT-172 repair. The comparison (80d6fbd2) and the allocator (cc55b8fd) are not from MT-172 commits, and a sound repair needs a per-session number in every ledger writer, some outside the allowed paths. Proposed owner WP-KERNEL-004 MT-192/193/195; goes on the final list for the Operator.",
+    "precondition": "Must be repaired before any work connects session queueing or checkpoints to the product.",
+    "test_note": "mt195_runtime_event_gap_persists_failed_report... makes its gap by burning a number, the harmless case; valid under the present contract, unchanged here.",
+    "adjacent_same_owner": [
+      "restart resume ignores sessions queued through the present queue store, their scope fields are empty",
+      "record_failure writes state kind recovery_failed, which parse_checkpoint_state_kind does not accept: a retried failed session could stop the start-up path"
+    ],
+    "only_a_run_settles": [
+      "hole after a refused write in the real store",
+      "number after a hard kill at the moment of allocation"
+    ]
   }
 }
