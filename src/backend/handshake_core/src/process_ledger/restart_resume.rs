@@ -873,6 +873,11 @@ impl SurrealRestartResumeRunner {
         Ok(candidates)
     }
 
+    /// The latest checkpoint that a recovery may start from.
+    ///
+    /// A `recovery_failed` row is only the record of a failed recovery: `record_failure` copies
+    /// into it the checkpoint which that pass had read. It is skipped, so a retry starts from the
+    /// last good checkpoint. Any other unknown kind is still refused.
     async fn load_latest_checkpoint(
         &self,
         session_id: Uuid,
@@ -899,6 +904,7 @@ impl SurrealRestartResumeRunner {
                              pending_artifacts, created_at_utc, created_by_process, \
                              schema_version \
                              FROM kernel_session_checkpoint WHERE session_id = $session_id \
+                             AND state_kind != 'recovery_failed' \
                              AND owner_account_id = $owner_account_id \
                              AND actor_principal_id = $actor_principal_id \
                              AND authenticated_session_id = $authenticated_session_id \
@@ -1262,6 +1268,12 @@ impl SurrealRestartResumeRunner {
         }
     }
 
+    /// Records a failed recovery: the operator request, the `recovery_failed` checkpoint and the
+    /// FAILED queue row with its `recovery_error`, each behind its own idempotency claim.
+    ///
+    /// The queue update must change exactly one row of the exact scope. Otherwise it is an error,
+    /// its claim is released and the next pass tries again (WP-1 98efa4d0
+    /// process_ledger/restart_resume.rs:297-309, 809-841).
     async fn record_failure(
         &self,
         report: &mut ResumeReport,
@@ -1273,6 +1285,7 @@ impl SurrealRestartResumeRunner {
             .push((candidate.session_id, error.clone()));
 
         let failure_seq = failure_idempotency_seq(candidate, &error);
+        let recovery_error = serde_json::to_value(&error)?;
         self.apply_idempotent_store_write(
             candidate,
             failure_seq,
@@ -1358,6 +1371,7 @@ impl SurrealRestartResumeRunner {
     access_space_id: String,
     workspace_id: String,
                     session_run_id: String,
+                    recovery_error: Value,
                 }
 
                 let bindings = FailSessionBindings {
@@ -1367,21 +1381,24 @@ impl SurrealRestartResumeRunner {
             access_space_id: self.resource_scope.access_space_uuid.to_string(),
             workspace_id: self.resource_scope.workspace_id.clone(),
                     session_run_id: candidate.session_run_id.clone(),
+                    recovery_error,
                 };
-                self.storage
+                let changed = self
+                    .storage
                     .with_data_operation(move |database| {
                         Box::pin(async move {
                             database
                                 .execute_returning(
                                     "UPDATE kernel_session_queue SET \
                                      state = 'FAILED', claimed_by = NONE, \
-                                     lease_expires_at = NONE, updated_at = time::now() \
+                                     lease_expires_at = NONE, recovery_error = $recovery_error, \
+                                     updated_at = time::now() \
                                      WHERE session_run_id = $session_run_id AND owner_account_id = $owner_account_id \
  AND actor_principal_id = $actor_principal_id \
  AND authenticated_session_id = $authenticated_session_id \
  AND access_space_id = $access_space_id \
  AND workspace_id = $workspace_id \
-;",
+ RETURN AFTER;",
                                     bindings,
                                 )
                                 .await
@@ -1389,6 +1406,12 @@ impl SurrealRestartResumeRunner {
                     })
                     .await
                     .map_err(|err| err.to_string())?;
+                if changed != 1 {
+                    return Err(format!(
+                        "RESTART_RESUME_FAILURE_ROW_COUNT_MISMATCH: {changed} queue rows changed in the exact scope for {}",
+                        candidate.session_run_id
+                    ));
+                }
                 Ok(())
             },
         )
@@ -1722,7 +1745,19 @@ struct CheckpointRow {
 }
 
 impl CheckpointRow {
+    /// A process number or a schema version out of range is refused, never cut to the maximum
+    /// (WP-1 98efa4d0 process_ledger/restart_resume.rs:517-526).
     fn into_checkpoint(self) -> Result<SessionCheckpoint, RestartResumeRuntimeError> {
+        let created_by_process = i32::try_from(self.created_by_process).map_err(|_| {
+            RestartResumeRuntimeError::Store(
+                "restart-resume checkpoint created_by_process is outside i32".to_owned(),
+            )
+        })?;
+        let schema_version = u16::try_from(self.schema_version).map_err(|_| {
+            RestartResumeRuntimeError::Store(
+                "restart-resume checkpoint schema_version is outside u16".to_owned(),
+            )
+        })?;
         Ok(SessionCheckpoint {
             checkpoint_id: SessionCheckpointId(self.checkpoint_id),
             session_id: self.session_id,
@@ -1732,8 +1767,8 @@ impl CheckpointRow {
             state_kind: parse_checkpoint_state_kind(&self.state_kind)?,
             pending_artifacts: self.pending_artifacts,
             created_at_utc: self.created_at_utc,
-            created_by_process: i32::try_from(self.created_by_process).unwrap_or(i32::MAX),
-            schema_version: u16::try_from(self.schema_version).unwrap_or(u16::MAX),
+            created_by_process,
+            schema_version,
         })
     }
 }
@@ -3014,6 +3049,267 @@ mod tests {
         assert_eq!(claims, 2);
         drop(runner);
         storage.shutdown().await.expect("close positive-control store");
+    }
+
+    /// WP-1 98efa4d0 restart_resume.rs:517-526: numbers out of range are refused, not cut.
+    #[test]
+    fn mt172_checkpoint_numbers_out_of_range_are_refused() {
+        let read = |created_by_process: i64, schema_version: i64| {
+            CheckpointRow {
+                checkpoint_id: Uuid::now_v7(),
+                session_id: Uuid::now_v7(),
+                model_session_id: Uuid::now_v7(),
+                last_event_ledger_seq: 0,
+                compact_state: json!({}),
+                state_kind: "periodic".to_owned(),
+                pending_artifacts: Vec::new(),
+                created_at_utc: Utc::now(),
+                created_by_process,
+                schema_version,
+            }
+            .into_checkpoint()
+        };
+        let (max_process, max_schema) = (i64::from(i32::MAX), i64::from(u16::MAX));
+
+        let largest = read(max_process, max_schema).expect("the largest numbers are read");
+        assert_eq!((largest.created_by_process, largest.schema_version), (i32::MAX, u16::MAX));
+        for (created_by_process, schema_version, field) in [
+            (max_process + 1, 1, "created_by_process"),
+            (i64::from(i32::MIN) - 1, 1, "created_by_process"),
+            (1, max_schema + 1, "schema_version"),
+            (1, -1, "schema_version"),
+        ] {
+            assert!(
+                matches!(
+                    read(created_by_process, schema_version),
+                    Err(RestartResumeRuntimeError::Store(message)) if message.contains(field)
+                ),
+                "{field} out of range must be refused"
+            );
+        }
+    }
+
+    /// WP-1 98efa4d0 restart_resume.rs:297-309 and 834-841. A failure that changes no queue row is
+    /// an error and is not claimed as done; the next pass reads the last good checkpoint instead of
+    /// the `recovery_failed` one, completes the failure without a second request or checkpoint, and
+    /// still recovers the other sessions. A retry starts from the last good checkpoint.
+    #[tokio::test]
+    async fn mt172_failed_recovery_is_completed_and_retried_from_the_last_good_checkpoint() {
+        #[derive(SurrealValue)]
+        struct EventBindings {
+            record: surrealdb::types::RecordId,
+            event_id: String,
+            event_sequence: i64,
+            session_run_id: String,
+            owner_account_id: String,
+            actor_principal_id: String,
+            authenticated_session_id: String,
+            access_space_id: String,
+            workspace_id: String,
+        }
+
+        async fn seed_event(storage: &SurrealStorage, session_run_id: &str, event_sequence: i64) {
+            let event_id = format!("KE-{}", Uuid::now_v7());
+            let scope = test_scope();
+            let bindings = EventBindings {
+                record: surrealdb::types::RecordId::new("kernel_event_ledger", event_id.clone()),
+                event_id,
+                event_sequence,
+                session_run_id: session_run_id.to_owned(),
+                owner_account_id: scope.account_uuid.to_string(),
+                actor_principal_id: scope.actor_uuid.to_string(),
+                authenticated_session_id: scope.session_uuid.to_string(),
+                access_space_id: scope.access_space_uuid.to_string(),
+                workspace_id: scope.workspace_id,
+            };
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .execute_returning(
+                                "CREATE $record CONTENT { \
+                                 event_id: $event_id, event_sequence: $event_sequence, \
+                                 event_version: 'kernel_event_v1', \
+                                 kernel_task_run_id: 'KTR-MT137-RESTART', \
+                                 session_run_id: $session_run_id, aggregate_type: 'session_run', \
+                                 aggregate_id: $session_run_id, idempotency_key: $event_id, \
+                                 event_type: 'MODEL_RESPONSE_RECORDED', actor_kind: 'session_broker', \
+                                 actor_id: 'mt172-restart-proof', payload_hash: string::repeat('0', 64), \
+                                 source_component: 'restart_resume_tests', payload: { by: 5 }, \
+                                 wsids: [$workspace_id], owner_account_id: $owner_account_id, \
+                                 actor_principal_id: $actor_principal_id, \
+                                 authenticated_session_id: $authenticated_session_id, \
+                                 access_space_id: $access_space_id, workspace_id: $workspace_id, \
+                                 created_at: time::now() };",
+                                bindings,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("seed a ledger event");
+        }
+
+        async fn recovery_errors(storage: &SurrealStorage, session_run_id: &str) -> Vec<Value> {
+            let session_run_id = session_run_id.to_owned();
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values(
+                                "SELECT VALUE recovery_error FROM kernel_session_queue \
+                                 WHERE session_run_id = $session_run_id AND recovery_error != NONE;",
+                                RetryBindings { session_run_id },
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the stored recovery error")
+        }
+
+        async fn checkpoints(storage: &SurrealStorage, session_id: Uuid) -> Vec<CheckpointRow> {
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values(
+                                "SELECT checkpoint_id, session_id, model_session_id, \
+                                 last_event_ledger_seq, compact_state, state_kind, \
+                                 pending_artifacts, created_at_utc, created_by_process, \
+                                 schema_version FROM kernel_session_checkpoint \
+                                 WHERE session_id = $session_id ORDER BY created_at_utc;",
+                                TestSessionBindings { session_id },
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the checkpoints of a session")
+        }
+
+        const MOVE_ROW: &str =
+            "UPDATE kernel_session_queue SET workspace_id = $value WHERE session_run_id = $session_run_id;";
+        const CRASH_AGAIN: &str =
+            "UPDATE kernel_session_queue SET state = $value, attempt_count += 1 WHERE session_run_id = $session_run_id;";
+
+        let directory = tempfile::tempdir().expect("temporary restart-resume root");
+        let storage = open(&directory.path().join("store")).await;
+        let runner = test_runner(storage.clone(), Arc::new(RecordingStartupKill::default()));
+        let session_id = Uuid::now_v7();
+        let session_run_id = format!("SR-{session_id}");
+        seed_running_session(&storage, test_scope(), session_id, Uuid::now_v7()).await;
+        let gap_at_seq = 1 + runner
+            .load_global_sequences_through(0, i64::MAX)
+            .await
+            .expect("read the stored event numbers")
+            .last()
+            .copied()
+            .unwrap_or(0);
+        seed_event(&storage, &session_run_id, gap_at_seq + 1).await;
+        let failure = ResumeError::ReplayError(ReplayError::MissingEvent { gap_at_seq });
+
+        // The first pass cannot write the queue row, which left the scope after it was read.
+        let candidate = runner
+            .load_candidates()
+            .await
+            .expect("load crash candidate")
+            .pop()
+            .expect("crash candidate exists");
+        mutate_queue_row(&storage, MOVE_ROW, &session_run_id, "mt172-foreign-workspace").await;
+        let mut report = empty_report(Utc::now(), Duration::ZERO);
+        let error = runner
+            .record_failure(&mut report, &candidate, failure.clone())
+            .await
+            .expect_err("a failure that changes no queue row is an error");
+        assert!(
+            error.to_string().contains("RESTART_RESUME_FAILURE_ROW_COUNT_MISMATCH"),
+            "unexpected error: {error}"
+        );
+        assert!(recovery_errors(&storage, &session_run_id).await.is_empty());
+        let (state, _, claims) = resume_effects(&storage, session_id, &session_run_id).await;
+        assert_eq!(state, "RUNNING", "the row outside the scope is unchanged");
+        assert_eq!(claims, 2, "operator request and checkpoint are done, the queue write is not");
+        mutate_queue_row(&storage, MOVE_ROW, &session_run_id, &test_scope().workspace_id).await;
+        // Other content in the failed row shows which checkpoint a later pass reads.
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_session_checkpoint SET compact_state = { counter: 90 } \
+             WHERE session_id = <uuid>$value AND state_kind = 'recovery_failed';",
+            &session_run_id,
+            &session_id.to_string(),
+        )
+        .await;
+
+        // Two more sessions of the next pass: one has only a failed checkpoint, one is healthy.
+        let marker_only = Uuid::now_v7();
+        let marker_only_run_id = format!("SR-{marker_only}");
+        seed_running_session(&storage, test_scope(), marker_only, Uuid::now_v7()).await;
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_session_checkpoint SET state_kind = 'recovery_failed' WHERE session_id = <uuid>$value;",
+            &marker_only_run_id,
+            &marker_only.to_string(),
+        )
+        .await;
+        let healthy = Uuid::now_v7();
+        let healthy_run_id = format!("SR-{healthy}");
+        seed_running_session(&storage, test_scope(), healthy, Uuid::now_v7()).await;
+
+        let report = runner.run().await.expect("the next pass completes");
+        assert_eq!(report.sessions_examined, 3);
+        assert_eq!(report.sessions_recovery_failed.len(), 2);
+        for expected in [
+            (session_id, failure.clone()),
+            (marker_only, ResumeError::NoCheckpoint),
+        ] {
+            assert!(report.sessions_recovery_failed.contains(&expected), "{report:?}");
+        }
+        assert_eq!(report.sessions_resumed.len(), 1);
+        assert_eq!(report.sessions_resumed[0].session_id, healthy);
+        let (state, _, claims) = resume_effects(&storage, session_id, &session_run_id).await;
+        assert_eq!((state.as_str(), claims), ("FAILED", 3));
+        assert_eq!(
+            recovery_errors(&storage, &session_run_id).await,
+            [serde_json::to_value(&failure).expect("serialize the failure")],
+        );
+        assert_eq!(
+            resume_effects(&storage, marker_only, &marker_only_run_id).await.0,
+            "FAILED"
+        );
+        let kinds: Vec<String> = checkpoints(&storage, session_id)
+            .await
+            .into_iter()
+            .map(|row| row.state_kind)
+            .collect();
+        assert_eq!(kinds, ["periodic", "recovery_failed"], "one failed checkpoint, still stored");
+
+        // The gap is repaired, the session runs again and crashes again.
+        seed_event(&storage, "SR-mt172-other-session", gap_at_seq).await;
+        mutate_queue_row(&storage, CRASH_AGAIN, &session_run_id, "RUNNING").await;
+        let report = runner.run().await.expect("the retry is recovered");
+        assert!(report.sessions_recovery_failed.is_empty(), "{report:?}");
+        assert_eq!(report.sessions_resumed.len(), 1);
+        assert_eq!(report.sessions_resumed[0].events_applied, 1);
+        let resumed = checkpoints(&storage, session_id).await.pop().expect("resumed checkpoint");
+        assert_eq!(resumed.state_kind, "post_failure");
+        assert_eq!(resumed.compact_state, json!({ "counter": 5 }), "0 + 5, not 90 + 5");
+
+        // Any other unknown kind is refused and ends the pass, as at 98efa4d0.
+        mutate_queue_row(&storage, CRASH_AGAIN, &healthy_run_id, "RUNNING").await;
+        mutate_queue_row(
+            &storage,
+            "UPDATE kernel_session_checkpoint SET state_kind = 'mt172_unknown' WHERE session_id = <uuid>$value;",
+            &healthy_run_id,
+            &healthy.to_string(),
+        )
+        .await;
+        assert!(matches!(
+            runner.run().await,
+            Err(RestartResumeRuntimeError::InvalidStateKind(kind)) if kind == "mt172_unknown"
+        ));
+        drop(runner);
+        storage.shutdown().await.expect("close retry store");
     }
 
     /// MT-172 startup reclaim order: the resume statement itself refuses to reschedule a

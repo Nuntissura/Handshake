@@ -513,7 +513,7 @@ const LATEST_CHECKPOINT: &str = "SELECT checkpoint_id, job_id, iteration_n, stat
      AND authenticated_session_id = $authenticated_session_id \
      AND access_space_id = $access_space_id \
      AND workspace_id = $workspace_id \
-     ORDER BY created_at_utc DESC LIMIT 1;";
+     ORDER BY created_at_utc DESC, checkpoint_id DESC LIMIT 1;";
 
 const CHECKPOINT_CHAIN: &str = "SELECT checkpoint_id, job_id, iteration_n, state_at_checkpoint, \
      retry_budget_remaining, verifier_feedback_history, compact_summary, \
@@ -684,8 +684,8 @@ impl MtLoopCheckpointRepo {
             .transpose()
     }
 
-    /// Latest checkpoint for a job, by `created_at_utc DESC`. Returns None
-    /// if the job has no checkpoints in this scope yet.
+    /// Latest checkpoint for a job, by `created_at_utc DESC, checkpoint_id DESC`,
+    /// the reverse of `chain_for_job`. Returns None if the job has no checkpoints in this scope yet.
     pub async fn latest_for_job(
         &self,
         job_id: MicroTaskJobId,
@@ -895,5 +895,66 @@ mod tests {
         assert_eq!(cp.verifier_feedback_history.len(), 2);
         assert_eq!(cp.verifier_feedback_history[0], prior[0]);
         assert_eq!(cp.verifier_feedback_history[1], new);
+    }
+
+    /// WP-1 98efa4d0 process_ledger/mt_loop_control.rs:433: of two checkpoints at the same instant
+    /// the one with the higher id is the latest, in whichever order they were stored.
+    #[tokio::test]
+    async fn mt172_latest_for_job_at_one_instant_is_the_last_of_the_chain() {
+        let directory = tempfile::tempdir().expect("temporary checkpoint root");
+        let storage = SurrealStorage::open(
+            crate::storage::surreal::SurrealStorageConfig::with_path(&directory.path().join("store"))
+                .expect("valid checkpoint store path"),
+        )
+        .await
+        .expect("open checkpoint store");
+        crate::storage::surreal::bootstrap_production_schemas(&storage)
+            .await
+            .expect("bootstrap checkpoint schema");
+        let scope = ReclaimResourceScope {
+            account_uuid: Uuid::now_v7(),
+            actor_uuid: Uuid::now_v7(),
+            session_uuid: Uuid::now_v7(),
+            workspace_id: "workspace-mt172-same-instant".to_owned(),
+            access_space_uuid: Uuid::now_v7(),
+        };
+        let repo = MtLoopCheckpointRepo::open(storage.clone(), scope)
+            .await
+            .expect("open exact-scope checkpoint repo");
+        let queue = crate::mt_executor::queue::MicroTaskQueue::new(storage.clone());
+
+        for (lower_id, higher_id, higher_first) in [(1, 2, false), (3, 4, true)] {
+            let wp = format!("WP-MT172-SAME-INSTANT-{lower_id}");
+            let job = MicroTaskJob::queue(&wp, "MT-185", PathBuf::from("a.json"), 6, vec![]);
+            queue.enqueue(&job).await.expect("enqueue parent job");
+            let mut lower = MtLoopControl::record_checkpoint(
+                &job,
+                MtLoopState::WaitingForVerifier,
+                "compact summary".to_string(),
+                vec![],
+                &MtLoopControlBudget::default(),
+                vec![],
+                Uuid::now_v7(),
+            )
+            .expect("record a checkpoint within the budget");
+            let mut higher = lower.clone();
+            lower.checkpoint_id = Uuid::from_u128(lower_id);
+            higher.checkpoint_id = Uuid::from_u128(higher_id);
+            let stored = if higher_first { [&higher, &lower] } else { [&lower, &higher] };
+            for checkpoint in stored {
+                repo.persist(checkpoint).await.expect("persist");
+            }
+
+            let latest = repo
+                .latest_for_job(job.job_id)
+                .await
+                .expect("fetch latest")
+                .expect("two checkpoints");
+            assert_eq!(latest.checkpoint_id, higher.checkpoint_id, "higher id stored first: {higher_first}");
+            let chain = repo.chain_for_job(job.job_id).await.expect("chain");
+            assert_eq!(chain.last(), Some(&latest));
+        }
+        drop((repo, queue));
+        storage.shutdown().await.expect("close checkpoint store");
     }
 }
