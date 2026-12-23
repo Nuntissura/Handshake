@@ -61706,5 +61706,30 @@
       "a7712e22ec5e7484e"
     ],
     "path_exception": "tests/atelier_facial_api_tests.rs, only the tests of the two classification routes, beside atelier/intake.rs; goes to the Operator by name"
+  },
+  "host_lead_20261223_lost_tests_17": {
+    "recorded_at_utc": "2026-12-23T12:07:58.246843+00:00",
+    "by": "a37e1919321a7c901, reading only",
+    "file": "r52/closeout-drafts/lost-tests-17.tsv",
+    "sha256": "95aa975fd528118e21c9d152492fd058f1c0ac4184fabf81ffc4cc4e2d55dbfc",
+    "result": "15 of 17 are back, two are absent: mtdoc_loom_router_scraper_does_not_invent_methods_past_the_router_body and operator_chat_launch_route_performs_real_launch_when_wired",
+    "order_253": "both back as tests only, author a37e1919321a7c901, reviewers a6addd25ecae27ab8 and a7712e22ec5e7484e; no weaker assertion than at 98efa4d0, the second also checks the stored rows of the transcript route",
+    "weight": "open condition of MT-172, no exception"
+  },
+  "host_lead_20261223_exceptions_v12_draft_3": {
+    "recorded_at_utc": "2026-12-23T12:07:58.246843+00:00",
+    "sha256": "fc7ffa91006fd35c8e4583baa306d7bdc926123284ed65487cc0c1e4576c7030",
+    "rows": 705,
+    "blocks": 72,
+    "exception_requested": 96,
+    "whole_wp": 92,
+    "waits_for_operator": 69,
+    "pending": 136,
+    "cut_off": "11:51:31 UTC, later records only in part"
+  },
+  "host_lead_20261223_surface_filter": {
+    "recorded_at_utc": "2026-12-23T12:07:58.246843+00:00",
+    "text": "with ?surface= the event list of the Flight Recorder leaves out a diagnostic event when its diagnostic cannot be read and answers 200 without a word, also when the read itself failed; the same at 98efa4d0",
+    "weight": "whole-WP condition"
   }
 }
