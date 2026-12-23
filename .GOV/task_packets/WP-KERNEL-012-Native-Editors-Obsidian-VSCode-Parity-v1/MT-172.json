@@ -44720,5 +44720,38 @@
       "authority": "af19d44964f4edc04"
     },
     "state": "In review; not committed."
+  },
+  "host_lead_20261223_patch_43b_v3_received": {
+    "recorded_at_utc": "2026-12-23T01:45:43.501653+00:00",
+    "refines": "host_lead_20261223_patches_43c_43d_release",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/43b-v3-manual-mounted-caller-check.patch",
+    "sha256": "d2f6052c97e9a7b341c70c470ac8965c16b0d133aa60c31159e816adfa7adaed",
+    "trees": {
+      "on_24fbe0d8": "a096c29ea4bc76d894da0ba38e260698212af0b7",
+      "after_50b": "6329fb1e828c8510e665274eb9d9d1d2e004be13"
+    },
+    "content": "403 while a workspace is mounted, 503 workspace_activation_required while none is; two further passages corrected.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "In review; not committed."
+  },
+  "host_lead_20261223_operator_list_draft_6": {
+    "recorded_at_utc": "2026-12-23T01:45:43.501653+00:00",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-6.txt",
+    "sha256": "5d16b64f685f1d20bb247a66de19f4f24ff6cdb2a0a33a5c16e837f5c0eb9eec",
+    "state": "Prepared, not final.",
+    "counts": {
+      "files": 89,
+      "with_a_change_without_approval_on_record": 55,
+      "record_for_every_change": 31,
+      "put_back": 3
+    },
+    "questions": [
+      "old desktop app",
+      "manual resync without sign-in",
+      "single-run consent, MT-224 proposed",
+      "owners for the authority stage limit and the routed cloud key stage"
+    ]
   }
 }
