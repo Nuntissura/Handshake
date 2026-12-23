@@ -44283,5 +44283,79 @@
     "not_known": "Whether such a stage can pass the preflight at all, because its consent must also name the session of an instance that is created only at the launch.",
     "origin": "The line that puts the UUID first came with 34fb6f34, 2026-10-11, by git history.",
     "state": "OPEN, undecided. Facts by a672583dc5aa3fd19, judged together with single-run consent (9b) by a6b0cac3c7533c6be."
+  },
+  "host_lead_20261223_patch_41_received": {
+    "recorded_at_utc": "2026-12-23T01:29:41.843648+00:00",
+    "refines": [
+      "host_lead_20261223_patch_41_design",
+      "host_lead_20261223_patch_41_acceptance"
+    ],
+    "author": "af7b957f013b5deab",
+    "files": {
+      "41a": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/41a-local-launch-exact-scope.patch",
+        "sha256": "0553bd71ce24171cfa4d8c44cacdd1dc4b6b7b38fa5c87692bcdbc706bccff4e",
+        "tree": "4b016402d541d541eb3e91c83f97a0a44a2f2564"
+      },
+      "41b": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/41b-ledger-row-admission.patch",
+        "sha256": "5cf04f6d7b15ac18e2fcbf185ca6274a2d442a606902879ab093358830d1cdb8",
+        "tree": "13146ad54770e74b2211bc29ccca5df71aac7f61"
+      },
+      "41c": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/41c-official-cli-exact-scope.patch",
+        "sha256": "01372232c9b9da56c649b0230a4376ac984e2659d7000f721859d9e17e776d4b",
+        "tree": "6e5d2039194f5de7449c948b8ef9ec58b3ade3d8"
+      }
+    },
+    "base_tree": "dfc8917227fd9c730c2b0d6e51474ab11dda8a17",
+    "verified": "hashes, trees and the ledger part read by the host; not compiled, not run",
+    "second_defect_repaired": "The STOP capture compared the empty pid of the START with a made-up pid and refused every local session.",
+    "limits_by_author": [
+      "wrapper stores in tests stamp the scope and are no proof for 41",
+      "existing production_factory assertions changed in three places",
+      "about 28 existing LiveCliSpawner::new uses stay unscoped, because their stores check nothing"
+    ],
+    "open_conditions": [
+      "login and auth-status rows left by a crash are closed by nobody",
+      "Palmistry START would be unscoped if it were mounted",
+      "peft_pipeline.rs returns an error without stopping the trainer when its START fails; outside the allowed paths",
+      "with 10,000 retained rows and a full queue enqueue returns Ok and the row is lost; not repaired as ordered",
+      "worktree_model_lane_live_surreal_tests drains a scoped production launch into the older store, which refuses it, with or without 41"
+    ],
+    "reviewers": {
+      "authority": "af19d44964f4edc04",
+      "behaviour": "a6b0cac3c7533c6be"
+    },
+    "state": "In review; not committed."
+  },
+  "host_lead_20261223_closeout_draft_3_received": {
+    "recorded_at_utc": "2026-12-23T01:29:41.843648+00:00",
+    "author": "af7b957f013b5deab",
+    "files_sha256": {
+      "b1-final-draft-3.json": "2d2887383ad51e95524de6d71a441269be7f359c5f7943bf520665d898835721",
+      "b2-final-draft-3.json": "9757148c48700ff0cfe070b2b99754b8c747d71888172282baf11f7c449acbb2",
+      "b6-final-draft-3.json": "55b1e9a82a028d6a1b34c63f0f550e3864e7b5a04714c8b22f8398294a3aa381"
+    },
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/",
+    "content": "No verdict filled in. The AC1 table names 42 tests over six protections; for 29 no run was found in the folders searched.",
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "Draft, in review."
+  },
+  "host_lead_20261223_commit_release_eight_patches": {
+    "recorded_at_utc": "2026-12-23T01:29:41.843648+00:00",
+    "released": [
+      "37b-v2",
+      "40",
+      "37c",
+      "42",
+      "42b",
+      "46",
+      "45",
+      "47"
+    ],
+    "expected_tree": "4ee435897e654e35dd8c3eedbb983caf0f0f8d62",
+    "by": "af7b957f013b5deab in M/r52/c2, one commit each",
+    "condition": "37b-v2 is true only together with 41; nothing is built or published before 41 has its verdicts and is committed."
   }
 }
