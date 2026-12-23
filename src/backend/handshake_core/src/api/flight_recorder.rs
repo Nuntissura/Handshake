@@ -267,6 +267,21 @@ impl RecorderAuthority {
         )
         .within_workspace(self.attribution.workspace_id.clone())
     }
+
+    /// Whether this caller may read a recorded event: account, principal, access space and workspace
+    /// must be those of the caller. The session may differ, so that a person still sees the own
+    /// events after a new login. An event without complete attribution belongs to nobody.
+    fn recorded(&self, event: &crate::flight_recorder::FlightRecorderEvent) -> bool {
+        serde_json::from_value::<
+            crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+        >(event.payload.clone())
+        .is_ok_and(|stored| {
+            stored.owner_account_id == self.attribution.owner_account_id
+                && stored.actor_principal_id == self.attribution.actor_principal_id
+                && stored.access_space_id == self.attribution.access_space_id
+                && stored.workspace_id == self.attribution.workspace_id
+        })
+    }
 }
 
 impl RecorderAuthority {
@@ -557,6 +572,73 @@ pub struct RuntimeChatEventV0_1 {
     pub violation_clauses: Option<Vec<String>>,
 }
 
+/// Namespace for the durable Flight Recorder identity of a runtime-chat event.
+const RUNTIME_CHAT_EVENT_ID_NAMESPACE: &str = "hsk.runtime_chat.fr_event_id@1";
+
+/// Build the recorder row of a runtime-chat event whose `wsid` is already bound to the path.
+///
+/// The client's `event_id` is the fixed code of the event kind (`FR-EVT-RUNTIME-CHAT-101` to `103`)
+/// and identifies nothing. The durable identity is therefore a digest of the authenticated workspace
+/// and of the payload exactly as it is stored: the five attribution fields and the whole content,
+/// normalized and with sorted keys. A request that is sent again keeps its id, also after a restart;
+/// any other content, a new `ts_utc` included, is a new event.
+fn runtime_chat_fr_event(
+    event: &RuntimeChatEventV0_1,
+    workspace_id: &str,
+    authority: &RecorderAuthority,
+) -> ApiResult<crate::flight_recorder::FlightRecorderEvent> {
+    let trace_id = match Uuid::parse_str(event.session_id.trim()) {
+        Ok(parsed) if parsed != Uuid::nil() => parsed,
+        _ => return Err(invalid_event()),
+    };
+
+    let event_type = match event.event_type {
+        RuntimeChatEventType::RuntimeChatMessageAppended => {
+            crate::flight_recorder::FlightRecorderEventType::RuntimeChatMessageAppended
+        }
+        RuntimeChatEventType::RuntimeChatAns001Validation => {
+            crate::flight_recorder::FlightRecorderEventType::RuntimeChatAns001Validation
+        }
+        RuntimeChatEventType::RuntimeChatSessionClosed => {
+            crate::flight_recorder::FlightRecorderEventType::RuntimeChatSessionClosed
+        }
+    };
+
+    let mut payload = match serde_json::to_value(event) {
+        Ok(value) => value,
+        Err(err) => return Err(db_error(err)),
+    };
+    authority
+        .attribution
+        .stamp_json_object(&mut payload)
+        .map_err(db_error)?;
+    let mut fr_event = crate::flight_recorder::FlightRecorderEvent::new(
+        event_type,
+        crate::flight_recorder::FlightRecorderActor::System,
+        trace_id,
+        payload,
+    )
+    .with_actor_id("runtime_chat");
+
+    if let Some(job_id) = event.job_id.clone() {
+        fr_event = fr_event.with_job_id(job_id);
+    }
+    if let Some(wsid) = event.wsid.clone() {
+        fr_event = fr_event.with_wsids(vec![wsid]);
+    }
+    fr_event.normalize_payload();
+    let mut hasher = Sha256::new();
+    hasher.update(RUNTIME_CHAT_EVENT_ID_NAMESPACE.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(workspace_id.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(crate::kernel::context_bundle::canonical_json_bytes(
+        &fr_event.payload,
+    ));
+    fr_event.event_id = event_uuid_from_digest(&hasher.finalize());
+    Ok(fr_event)
+}
+
 /// Workspace-scoped runtime-chat ingestion.
 ///
 /// The FR actor stays the canonical `system` / `runtime_chat` lane (the recorder contract requires
@@ -582,55 +664,29 @@ async fn record_runtime_chat_event(
     // Server-derived from here on; the client's spelling never reaches the recorder.
     event.wsid = Some(workspace_id.clone());
 
-    let trace_id = match Uuid::parse_str(event.session_id.trim()) {
-        Ok(parsed) if parsed != Uuid::nil() => parsed,
-        _ => return Err(invalid_event()),
-    };
-
-    let event_type = match event.event_type {
-        RuntimeChatEventType::RuntimeChatMessageAppended => {
-            crate::flight_recorder::FlightRecorderEventType::RuntimeChatMessageAppended
-        }
-        RuntimeChatEventType::RuntimeChatAns001Validation => {
-            crate::flight_recorder::FlightRecorderEventType::RuntimeChatAns001Validation
-        }
-        RuntimeChatEventType::RuntimeChatSessionClosed => {
-            crate::flight_recorder::FlightRecorderEventType::RuntimeChatSessionClosed
-        }
-    };
-
-    let mut payload = match serde_json::to_value(&event) {
-        Ok(value) => value,
-        Err(err) => return Err(db_error(err)),
-    };
-    authority
-        .attribution
-        .stamp_json_object(&mut payload)
-        .map_err(db_error)?;
-    let mut fr_event = crate::flight_recorder::FlightRecorderEvent::new(
-        event_type,
-        crate::flight_recorder::FlightRecorderActor::System,
-        trace_id,
-        payload,
-    )
-    .with_actor_id("runtime_chat");
-
-    if let Some(job_id) = event.job_id.clone() {
-        fr_event = fr_event.with_job_id(job_id);
-    }
-    if let Some(wsid) = event.wsid.clone() {
-        fr_event = fr_event.with_wsids(vec![wsid]);
-    }
+    let fr_event = runtime_chat_fr_event(&event, &workspace_id, &authority)?;
+    let trace_id = fr_event.trace_id;
     let fr_event_id = fr_event.event_id.to_string();
 
-    state
-        .flight_recorder
-        .record_event(fr_event)
-        .await
-        .map_err(|e| match e {
-            crate::flight_recorder::RecorderError::InvalidEvent(_) => invalid_event(),
-            other => db_error(other),
-        })?;
+    // The recorder refuses a repeat, because its row carries the time of the first arrival. When the
+    // stored row holds this same content, the repeat continues to the receipt and gets the first
+    // answer; this also repairs a row whose receipt was not written.
+    if let Err(error) = state.flight_recorder.record_event(fr_event.clone()).await {
+        let stored = state
+            .flight_recorder
+            .list_events(crate::flight_recorder::EventFilter {
+                event_id: Some(fr_event.event_id),
+                resource_scope: Some(authority.resource_scope()),
+                ..Default::default()
+            })
+            .await
+            .map_err(map_recorder_err)?;
+        if !stored.first().is_some_and(|stored| {
+            stored.event_type == fr_event.event_type && stored.payload == fr_event.payload
+        }) {
+            return Err(map_recorder_err(error));
+        }
+    }
 
     // MT-154 AC-154-5 (Master Spec 02-system-architecture.md:2773/2774): the DuckDB Flight Recorder
     // row is a diagnostic projection (D-154-2); the durable, session-attributed authority record of
@@ -654,10 +710,7 @@ async fn record_runtime_chat_event(
         authority.ctx.actor.clone(),
     )
     .aggregate("runtime_chat_event", fr_event_id.clone())
-    .idempotency_key(format!(
-        "runtime-chat-fr-recorded:{workspace_id}:{}",
-        event.event_id.trim()
-    ))
+    .idempotency_key(format!("runtime-chat-fr-recorded:{fr_event_id}"))
     .source_component("runtime_chat_fr_ingestion")
     .correlation_id(trace_id.to_string())
     .payload(receipt_payload)
@@ -807,7 +860,10 @@ pub fn workspace_scoped_fr_event_id(workspace_id: &str, client_event_id: Uuid) -
     hasher.update(workspace_id.as_bytes());
     hasher.update([0u8]);
     hasher.update(client_event_id.as_bytes());
-    let digest = hasher.finalize();
+    event_uuid_from_digest(&hasher.finalize())
+}
+
+fn event_uuid_from_digest(digest: &[u8]) -> Uuid {
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest[..16]);
     // RFC 9562 version 8 (custom / name-based digest) + variant 10x.
@@ -1810,8 +1866,11 @@ fn system_event_matches_surface(
 /// omits `?wsid=` is asking to enumerate every workspace, which requires the strictly higher
 /// `fr.read.global`. Otherwise the authenticated workspace scope is applied unconditionally, after
 /// every other filter, so no combination of `actor`/`surface`/`event_type`/`event_id` query
-/// parameters can reach a row outside it. A cross-workspace `event_id` therefore returns an empty
-/// list rather than an error, so the route never discloses that a protected event exists.
+/// parameters can reach a row outside it. Within the workspace the caller reads only the events that
+/// the same account and principal recorded in the same access space ([`RecorderAuthority::recorded`]);
+/// the events of another person or space are left out in the same way. A cross-workspace `event_id`
+/// therefore returns an empty list rather than an error, so the route never discloses that a
+/// protected event exists.
 async fn list_events(
     State(state): State<AppState>,
     Extension(authority): Extension<RecorderAuthority>,
@@ -1854,11 +1913,18 @@ async fn list_events(
         resource_scope: Some(authority.resource_scope()),
     };
 
-    let mut events = state
-        .flight_recorder
-        .list_events(internal_filter)
-        .await
-        .map_err(db_error)?;
+    // The recorder's result window is bounded, so its own query leaves out the events of others. A
+    // recorder without that store has only the general filter; the check below holds for both.
+    let mut events = match state.flight_recorder.duckdb_connection() {
+        Some(conn) => crate::flight_recorder::duckdb::DuckDbFlightRecorder::list_events_of_reader(
+            &conn,
+            internal_filter,
+            &authority.attribution,
+        ),
+        None => state.flight_recorder.list_events(internal_filter).await,
+    }
+    .map_err(db_error)?;
+    events.retain(|event| authority.recorded(event));
 
     if let Some(actor) = filter.actor {
         // Backward-compatible query contract: canonical lane tokens filter the actor lane; any other
@@ -1963,7 +2029,8 @@ mod tests {
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::duckdb::DuckDbFlightRecorder;
     use crate::flight_recorder::{
-        FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType, RecorderError,
+        FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
+        RecorderError,
     };
     use crate::llm::{
         CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
@@ -5779,6 +5846,359 @@ mod tests {
                 rows[0].payload["wsid"], TEST_WORKSPACE_ID,
                 "the stored envelope carries the server-derived workspace"
             );
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
+    /// The fixture authority of [`test_recorder_authority`] with another principal, session or
+    /// access space. `2`, `3` and `4` are the values of the fixture itself.
+    fn recorder_authority_as(principal: u128, session: u128, space: u128) -> RecorderAuthority {
+        let mut attribution = fixture_attribution_json(TEST_WORKSPACE_ID);
+        attribution["actor_principal_id"] = json!(Uuid::from_u128(principal));
+        attribution["authenticated_session_id"] = json!(Uuid::from_u128(session));
+        attribution["access_space_id"] = json!(Uuid::from_u128(space));
+        RecorderAuthority {
+            attribution: serde_json::from_value(attribution).expect("complete attribution"),
+            ..test_recorder_authority(TEST_WORKSPACE_ID)
+        }
+    }
+
+    async fn ingest_runtime_chat(state: &AppState, body: &Value) -> Result<Value, String> {
+        let event = serde_json::from_value(body.clone()).map_err(|error| error.to_string())?;
+        super::record_runtime_chat_event(
+            State(state.clone()),
+            Path(TEST_WORKSPACE_ID.to_owned()),
+            Extension(test_recorder_authority(TEST_WORKSPACE_ID)),
+            Json(event),
+        )
+        .await
+        .map(|Json(answer)| answer)
+        .map_err(|(status, body)| format!("runtime-chat ingest: {status} {}", body.0.error))
+    }
+
+    /// A runtime-chat row as ingestion by `authority` writes it.
+    fn runtime_chat_row(authority: &RecorderAuthority, body: &Value) -> FlightRecorderEvent {
+        let mut event: RuntimeChatEventV0_1 =
+            serde_json::from_value(body.clone()).expect("runtime-chat body");
+        event.wsid = Some(TEST_WORKSPACE_ID.to_owned());
+        runtime_chat_fr_event(&event, TEST_WORKSPACE_ID, authority)
+            .unwrap_or_else(|(status, _)| panic!("runtime-chat row: {status}"))
+    }
+
+    /// (recorder rows, durable receipts) of the runtime-chat session `session_id`.
+    async fn runtime_chat_counts(
+        state: &AppState,
+        session_id: Uuid,
+    ) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+        let rows = state
+            .flight_recorder
+            .list_events(crate::flight_recorder::EventFilter {
+                trace_id: Some(session_id),
+                ..Default::default()
+            })
+            .await?;
+        let mut receipts = 0;
+        for row in &rows {
+            receipts += state
+                .storage
+                .list_kernel_events_for_aggregate("runtime_chat_event", &row.event_id.to_string())
+                .await?
+                .len();
+        }
+        Ok((rows.len(), receipts))
+    }
+
+    async fn recorder_ids_read_by(
+        state: &AppState,
+        authority: RecorderAuthority,
+    ) -> Result<Vec<String>, String> {
+        super::list_events(
+            State(state.clone()),
+            Extension(authority),
+            Query(EventFilter {
+                wsid: Some(TEST_WORKSPACE_ID.to_owned()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .map(|Json(events)| events.into_iter().map(|event| event.event_id).collect())
+        .map_err(|(status, body)| format!("recorder read: {status} {}", body.0.error))
+    }
+
+    /// The `event_id` of a chat event is the code of its kind. Every message must be recorded with
+    /// its own receipt, and a repeat must be answered like the first request.
+    #[tokio::test]
+    async fn runtime_chat_records_every_message_and_answers_a_repeat_like_the_first(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let session_id = Uuid::now_v7();
+            let first = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let second = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let mut later = first.clone();
+            later["ts_utc"] = json!("2026-07-02T04:08:06Z");
+
+            let first_answer = ingest_runtime_chat(&state, &first).await?;
+            let second_answer = ingest_runtime_chat(&state, &second).await?;
+            let later_answer = ingest_runtime_chat(&state, &later).await?;
+            for key in ["fr_event_id", "receipt_event_id"] {
+                assert_ne!(
+                    first_answer[key], second_answer[key],
+                    "{key} of two messages"
+                );
+                assert_ne!(
+                    first_answer[key], later_answer[key],
+                    "{key} at another time"
+                );
+            }
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (3, 3));
+
+            assert_eq!(ingest_runtime_chat(&state, &first).await?, first_answer);
+            assert_eq!(ingest_runtime_chat(&state, &second).await?, second_answer);
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (3, 3));
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn two_identical_runtime_chat_requests_at_once_leave_one_row_and_one_receipt(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let session_id = Uuid::now_v7();
+            let body = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let (left, right) = tokio::join!(
+                ingest_runtime_chat(&state, &body),
+                ingest_runtime_chat(&state, &body)
+            );
+            assert_eq!(left?, right?);
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (1, 1));
+            Ok(())
+        })
+        .await
+    }
+
+    /// A crash between the recorder row and the receipt leaves the row alone; the repeat adds the
+    /// receipt that is missing.
+    #[tokio::test]
+    async fn repeated_runtime_chat_request_adds_a_missing_receipt(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let session_id = Uuid::now_v7();
+            let body = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let row = runtime_chat_row(&test_recorder_authority(TEST_WORKSPACE_ID), &body);
+            let row_id = row.event_id.to_string();
+            state.flight_recorder.record_event(row).await?;
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (1, 0));
+
+            let answer = ingest_runtime_chat(&state, &body).await?;
+            assert_eq!(answer["fr_event_id"], row_id);
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (1, 1));
+            Ok(())
+        })
+        .await
+    }
+
+    /// The identity depends on who sent the event and on its content, and on nothing else.
+    #[test]
+    fn runtime_chat_event_ids_are_stable_and_bound_to_the_sender() {
+        let body = runtime_chat_body(Uuid::from_u128(7), Uuid::from_u128(8), None);
+        let id = |authority: RecorderAuthority| runtime_chat_row(&authority, &body).event_id;
+        let own = id(recorder_authority_as(2, 3, 4));
+        assert_eq!(own, id(recorder_authority_as(2, 3, 4)));
+        assert_ne!(own, id(recorder_authority_as(9, 3, 4)), "principal");
+        assert_ne!(own, id(recorder_authority_as(2, 9, 4)), "session");
+        assert_ne!(own, id(recorder_authority_as(2, 3, 9)), "access space");
+        assert_eq!(own.get_version_num(), 8);
+        assert_eq!(own.get_variant(), uuid::Variant::RFC4122);
+    }
+
+    /// A recorder that offers only the trait's general read, without its connection.
+    struct RecorderWithoutConnection(Arc<DuckDbFlightRecorder>);
+
+    #[async_trait::async_trait]
+    impl FlightRecorder for RecorderWithoutConnection {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            self.0.record_event(event).await
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            self.0.enforce_retention().await
+        }
+
+        async fn list_events(
+            &self,
+            filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            self.0.list_events(filter).await
+        }
+    }
+
+    #[tokio::test]
+    async fn recorder_read_is_limited_to_the_callers_principal_and_access_space(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
+            let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(32)?);
+            let mut ids = Vec::new();
+            for authority in [
+                recorder_authority_as(2, 3, 4),
+                recorder_authority_as(9, 3, 4),
+                recorder_authority_as(2, 3, 9),
+            ] {
+                let row = runtime_chat_row(&authority, &body);
+                ids.push(row.event_id.to_string());
+                recorder.record_event(row).await?;
+            }
+            // The caller's own row, but with one attribution field missing.
+            let mut incomplete = runtime_chat_row(&recorder_authority_as(2, 3, 4), &body);
+            incomplete.event_id = Uuid::now_v7();
+            incomplete
+                .payload
+                .as_object_mut()
+                .expect("payload object")
+                .remove("authenticated_session_id");
+            recorder.record_event(incomplete).await?;
+
+            let with_connection = state_with_recorder(&state, recorder.clone());
+            let without_connection = AppState {
+                flight_recorder: Arc::new(RecorderWithoutConnection(recorder)),
+                ..with_connection.clone()
+            };
+            for (label, state) in [
+                ("with connection", with_connection),
+                ("without connection", without_connection),
+            ] {
+                // Session 5 is a later login of the person who recorded in session 3.
+                for (reader, expected) in [
+                    (recorder_authority_as(2, 3, 4), &ids[0]),
+                    (recorder_authority_as(2, 5, 4), &ids[0]),
+                    (recorder_authority_as(9, 5, 4), &ids[1]),
+                    (recorder_authority_as(2, 5, 9), &ids[2]),
+                ] {
+                    assert_eq!(
+                        recorder_ids_read_by(&state, reader).await?,
+                        std::slice::from_ref(expected),
+                        "{label}"
+                    );
+                }
+                assert!(recorder_ids_read_by(&state, recorder_authority_as(9, 5, 9))
+                    .await?
+                    .is_empty());
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// The recorder returns 200 rows at most. Newer events of others must not take their places.
+    #[tokio::test]
+    async fn newer_events_of_others_do_not_hide_the_callers_own_event(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
+            let mut own = runtime_chat_row(&recorder_authority_as(2, 3, 4), &body);
+            own.timestamp = Utc::now() - chrono::Duration::hours(1);
+            let own_id = own.event_id.to_string();
+            state.flight_recorder.record_event(own).await?;
+            for other in [
+                recorder_authority_as(9, 3, 4),
+                recorder_authority_as(2, 3, 9),
+            ] {
+                for _ in 0..201 {
+                    let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
+                    state
+                        .flight_recorder
+                        .record_event(runtime_chat_row(&other, &body))
+                        .await?;
+                }
+            }
+            assert_eq!(
+                recorder_ids_read_by(&state, recorder_authority_as(2, 5, 4)).await?,
+                [own_id]
+            );
+            Ok(())
+        })
+        .await
+    }
+
+    /// The same rules through the mounted routes, with real logins: two of one person, and one of
+    /// another person of the same account and access space who holds the same recorder grant.
+    #[tokio::test]
+    async fn mounted_recorder_keeps_own_history_over_logins_and_hides_it_from_another_person(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding) = install_native_binding()?;
+            let owner = crate::api::authority::test_principal_for_binding(&state, &binding).await?;
+            let member = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "recorder-other-person",
+                "installation-owner-default-space",
+                &mt109_recorder_capabilities(),
+            )
+            .await?;
+            assert_eq!(member.identity.account_id, owner.identity.account_id);
+            assert_eq!(
+                member.identity.access_space_id,
+                owner.identity.access_space_id
+            );
+            let resource =
+                mt109_register_recorder_resource(&state, &owner, TEST_WORKSPACE_ID).await?;
+            mt109_grant_recorder_resource(&state, &member, &resource, Mt109RecorderGrantMode::Full)
+                .await?;
+            let app = crate::api::authority::routes(state.clone()).merge(routes(state.clone()));
+            let (base, http, server) = serve_test_router(app).await;
+            let (second_login, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
+            let (other_person, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
+
+            let session_id = Uuid::now_v7();
+            let first = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let second = runtime_chat_body(session_id, Uuid::now_v7(), None);
+            let mut answers = Vec::new();
+            for body in [&first, &second, &first] {
+                let response = http
+                    .post(runtime_chat_endpoint(&base, TEST_WORKSPACE_ID))
+                    .header("x-hsk-session-token", &owner.session.token)
+                    .header("x-hsk-channel-binding-token", &binding)
+                    .json(body)
+                    .send()
+                    .await?;
+                let status = response.status();
+                let answer: Value = response.json().await?;
+                assert_eq!(status, StatusCode::OK, "{answer}");
+                answers.push(answer);
+            }
+            assert_eq!(
+                answers[0], answers[2],
+                "an identical repeat gets the first answer"
+            );
+            assert_ne!(answers[0]["fr_event_id"], answers[1]["fr_event_id"]);
+            assert_eq!(runtime_chat_counts(&state, session_id).await?, (2, 2));
+
+            for (label, token, expected) in [
+                ("first login", &owner.session.token, 2),
+                ("second login", &second_login, 2),
+                ("other person", &other_person, 0),
+            ] {
+                let response = http
+                    .get(format!("{base}/flight_recorder?wsid={TEST_WORKSPACE_ID}"))
+                    .header("x-hsk-session-token", token)
+                    .header("x-hsk-channel-binding-token", &binding)
+                    .send()
+                    .await?;
+                assert_eq!(response.status(), StatusCode::OK, "{label}");
+                let events: Vec<Value> = response.json().await?;
+                let read = events
+                    .iter()
+                    .filter(|event| event["trace_id"] == session_id.to_string())
+                    .count();
+                assert_eq!(read, expected, "{label}");
+            }
             server.abort();
             Ok(())
         })

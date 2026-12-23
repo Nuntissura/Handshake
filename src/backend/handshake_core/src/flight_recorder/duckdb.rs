@@ -886,7 +886,33 @@ impl DuckDbFlightRecorder {
         &self,
         filter: super::EventFilter,
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        let conn = self.conn.lock().map_err(|_| RecorderError::LockError)?;
+        Self::query_events_on(&self.conn, filter, None)
+    }
+
+    /// Lists the events that `reader` recorded. Account and workspace replace any scope in `filter`;
+    /// principal and access space are compared in SQL too, so the events of other principals cannot
+    /// fill the bounded result window. The session is not compared: a person keeps the own history
+    /// after a new login.
+    pub(crate) fn list_events_of_reader(
+        conn: &Mutex<DuckDbConnection>,
+        mut filter: super::EventFilter,
+        reader: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        filter.resource_scope = Some(
+            crate::swarm_orchestration::resource_scope::ResourceScopeQuery::for_owner(
+                reader.owner_account_id,
+            )
+            .within_workspace(reader.workspace_id.clone()),
+        );
+        Self::query_events_on(conn, filter, Some(reader))
+    }
+
+    fn query_events_on(
+        conn: &Mutex<DuckDbConnection>,
+        filter: super::EventFilter,
+        reader: Option<&crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let conn = conn.lock().map_err(|_| RecorderError::LockError)?;
         let resource_scope = filter.resource_scope.clone();
 
         let mut conditions = Vec::new();
@@ -977,6 +1003,12 @@ impl DuckDbFlightRecorder {
                 conditions.push("json_extract_string(payload, '$.workspace_id') = ?".to_string());
                 params.push(Box::new(workspace.as_str().to_owned()));
             }
+        }
+        if let Some(reader) = reader {
+            conditions.push("json_extract_string(payload, '$.actor_principal_id') = ?".to_string());
+            params.push(Box::new(reader.actor_principal_id.to_string()));
+            conditions.push("json_extract_string(payload, '$.access_space_id') = ?".to_string());
+            params.push(Box::new(reader.access_space_id.to_string()));
         }
 
         // Keep the timestamp on an integer path. `EXTRACT(EPOCH ...)` returns f64; at current Unix
