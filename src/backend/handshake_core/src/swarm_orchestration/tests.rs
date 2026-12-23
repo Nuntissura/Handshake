@@ -7851,4 +7851,128 @@ mod stage_enrollment {
         lookup().await;
         enrollment.cleanup().await;
     }
+
+    /// Routing sources hold the lock that every logout waits for. The dispatch refuses a launch under them, so no routing
+    /// execution shows what a session would keep of them; this test puts them around that step alone. Red when the
+    /// session keeps them: the logout then waits for as long as the session lives.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_keeps_no_routing_sources_that_would_hold_up_a_logout() {
+        use crate::storage::surreal::resource_authority::with_routing_original_sources;
+        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated launch database");
+        let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), "kept-sources", &[]).await
+            .expect("canonical authenticated ModelLane fixture");
+        let store = authority.store();
+        let (ledger, _drain) = ledger_pair();
+        let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger.clone());
+        let coordinator = SwarmCoordinator::new_with_model_lane_store(SwarmConfig::new(RunBudget::defaulted(8)),
+            Arc::new(factory), Arc::new(RecordingSwarmSink::new()), ledger, store.clone());
+        let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(43)),
+            "WP-KERNEL-012", "MT-172").expect("local launch contract");
+        let instance_id = request.instance_id;
+        let run_id = request.dexterity_launch.as_ref().expect("launch contract").run_id.clone();
+        signed_in(&authority, ResourceAction::Create, Box::pin(async {
+            Ok(coordinator.spawn_session(request).await)
+        })).await.expect("sign in for the launch").expect("spawn the session");
+
+        let sources = signed_in(&authority, ResourceAction::Update, Box::pin(async {
+            let sources = authority.storage.capture_routing_original_sources(&store, ResourceAction::Update, "fs.write",
+                run_id, String::new(), None, None, false).await.map_err(ModelLaneError::from)?;
+            let kept = with_routing_original_sources(sources.clone(), async {
+                coordinator.keep_launch_operation_again_for_test(instance_id)
+            }).await;
+            assert!(kept, "the session keeps the operation");
+            Ok(sources)
+        })).await.expect("capture the routing sources");
+
+        let mut logout = Box::pin(authority.storage.revoke_session(&authority.identity.session_id));
+        assert!(tokio::time::timeout(Duration::from_millis(200), &mut logout).await.is_err(),
+            "the sources of the request hold up a logout");
+        drop(sources);
+        tokio::time::timeout(Duration::from_secs(5), logout).await
+            .expect("the running session does not hold up the logout").expect("log out");
+        assert_eq!(coordinator.live_session_count(), 1, "the session still runs");
+        coordinator.drain_all().await.expect("the shutdown closes the session");
+        assert_eq!(coordinator.live_session_count(), 0);
+
+        drop(coordinator);
+        drop(store);
+        drop(authority);
+        isolated.cleanup().await.expect("close and clean the launch database");
+    }
+
+    /// Only the own row of a login counts as proof that its access has ended. In each case the access has really ended,
+    /// the proof counts at first, and then one row is taken away, made another's or made unreadable. Red when any of
+    /// these counts: the shutdown would then close the session and be Ok.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_shutdown_takes_no_missing_foreign_or_unreadable_row_as_the_end_of_an_access() {
+        use crate::storage::surreal::resource_authority::EndedLaunchAccess;
+        for case in ["missing", "foreign", "unreadable"] {
+            let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated launch database");
+            let authority = AuthenticatedModelLaneFixture::create(isolated.storage(), "no-proof", &[]).await
+                .expect("canonical authenticated ModelLane fixture");
+            let (storage, identity) = (&authority.storage, &authority.identity);
+            let (ledger, _drain) = ledger_pair();
+            let factory = ControllableFactory::new(FactoryBehavior::Succeed, Duration::from_millis(1), ledger.clone());
+            let teardowns = factory.teardown_invocations.clone();
+            let coordinator = SwarmCoordinator::new_with_model_lane_store(SwarmConfig::new(RunBudget::defaulted(8)),
+                Arc::new(factory), Arc::new(RecordingSwarmSink::new()), ledger, authority.store());
+            let request = DexterityLaunchContract::attach_to_spawn_request(spawn_req(instance(44)),
+                "WP-KERNEL-012", "MT-172").expect("local launch contract");
+            let instance_id = request.instance_id;
+            signed_in(&authority, ResourceAction::Create, Box::pin(async {
+                Ok(coordinator.spawn_session(request).await)
+            })).await.expect("sign in for the launch").expect("spawn the session");
+            let grant = storage.authorize_protected_resource(AuthorizationRequest {
+                session_token: identity.session_token.clone(),
+                channel_binding_hash: Some(identity.channel_binding_hash.clone()), capability_id: "fs.write".into(),
+                resource_kind: ResourceKind::Workspace, external_resource_id: identity.workspace_id.clone(),
+                action: ResourceAction::Create,
+            }).await.expect("the login holds a live Create grant").grant_id;
+
+            // Changed as root in the rows alone: the registry in memory still calls the access active, so the shutdown
+            // has to ask the rows.
+            let change = |statement: String| async move {
+                storage.test_admin_query(statement).await.unwrap_or_else(|error| panic!("{case}: {error}"));
+            };
+            let ended = || storage.ended_launch_access(&identity.exact, Some(grant.as_str()), Duration::from_secs(30));
+            let session = format!("type::record('authenticated_sessions', '{}')", identity.session_id);
+            let own_grants = format!("principal_id = type::record('principals', '{}')", identity.principal_id);
+            if case == "missing" {
+                change(format!("UPDATE resource_grants SET status = 'revoked' WHERE {own_grants};")).await;
+                assert_eq!(ended().await.expect("read both rows"), Some(EndedLaunchAccess::GrantRevoked));
+                change(format!("DELETE {session};")).await;
+                assert_eq!(ended().await.expect("read what is left"), None, "the session row is missing");
+            } else {
+                change(format!("UPDATE {session} SET revoked_at = time::now();")).await;
+                assert_eq!(ended().await.expect("read both rows"), Some(EndedLaunchAccess::Session));
+            }
+            if case == "foreign" {
+                for (field, table, own) in [
+                    ("account_id", "local_accounts", &identity.account_id),
+                    ("access_space_id", "access_spaces", &identity.access_space_id),
+                    ("principal_id", "principals", &identity.principal_id),
+                ] {
+                    let set = |id: &str| format!("UPDATE {session} SET {field} = type::record('{table}', '{id}');");
+                    change(set(&uuid::Uuid::now_v7().to_string())).await;
+                    assert_eq!(ended().await.expect("read both rows"), None, "the session row has another {field}");
+                    // The last one stays foreign for the shutdown.
+                    if field != "principal_id" { change(set(own)).await; }
+                }
+            }
+            if case == "unreadable" {
+                change("DEFINE FIELD OVERWRITE account_id ON TABLE resource_grants TYPE any;".to_owned()).await;
+                change(format!("UPDATE resource_grants SET account_id = 'unreadable' WHERE {own_grants};")).await;
+                ended().await.expect_err("the read of the grant fails, although the session row alone would prove it");
+            }
+
+            let error = coordinator.drain_all().await.expect_err("nothing proves that the access has ended");
+            assert!(error.to_string().contains(&instance_id.to_string()), "{case}: {error}");
+            assert_eq!(coordinator.live_session_count(), 1, "{case}: the session stays registered");
+            assert_eq!(teardowns.load(Ordering::SeqCst), 1, "{case}: its program is stopped all the same");
+
+            drop(coordinator);
+            drop(authority);
+            isolated.cleanup().await.expect("close and clean the launch database");
+        }
+    }
 }

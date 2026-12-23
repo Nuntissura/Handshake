@@ -12540,6 +12540,24 @@ mod checkpoint_limit_tests {
     }
 }
 
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+impl SwarmCoordinator {
+    /// Repeats for a running session the step of its launch that keeps the operation of the current task. Returns
+    /// whether one was kept.
+    pub(super) fn keep_launch_operation_again_for_test(&self, instance_id: ModelInstanceId) -> bool {
+        let store = self.inner.model_lane_store.as_ref().expect("the coordinator has a store");
+        let spawn_generation = {
+            let mut registry = self.inner.registry.lock().expect("registry poisoned");
+            let handle = registry.get_mut(&instance_id).expect("the session runs");
+            handle.launch_operation = None;
+            handle.spawn_generation
+        };
+        self.keep_launch_operation(store, instance_id, spawn_generation);
+        let registry = self.inner.registry.lock().expect("registry poisoned");
+        registry[&instance_id].launch_operation.is_some()
+    }
+}
+
 #[cfg(test)]
 mod retained_terminal_authority_tests {
     use super::*;
