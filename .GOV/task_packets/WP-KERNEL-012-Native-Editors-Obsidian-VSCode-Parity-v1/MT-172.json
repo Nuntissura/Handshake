@@ -65075,5 +65075,43 @@
       "compile check",
       "a run with a real palmistry.exe"
     ]
+  },
+  "host_lead_20261223_pin_scripts_r6_written": {
+    "recorded_at_utc": "2026-12-23T14:11:20.663186+00:00",
+    "by": "af7b957f013b5deab",
+    "files": {
+      "project_pins_r6.py": "8880d0c0d84c4dc00ef20bd0d7731e07b21ec38c3f5d73e2c251f5554a2b96f1",
+      "check_expected_r6.py": "b2dbccea5403070c1d2e9724e78d43307e8ffc6a3aaef1e072f333b786edea65",
+      "test_rules_r6.py": "6cffefe8dbd7024fd22cc4a865238e72f684fb9788b8d98277e85cf7cd5d5cc6",
+      "count_declarations_r2.py": "dbe7d22b2d475585b49438092b75cb6acb05e5c65b3079635954b21d4aa35f08"
+    },
+    "reported": "trial on 02b5848a: all 193 changes have a rule and the five measured pins are reproduced; not usable as pins",
+    "before_the_pins": [
+      "the two numbers in ROUTING_SUCCESSOR_PRODUCTION_INFO in a commit of their own, 4650 fields and 943 indexes on 02b5848a, counted again on the last tree",
+      "the host lead's record names added, removed and ORDER in model_lane",
+      "all five pins move"
+    ],
+    "not_fully_proved": "the VALUE in brackets of retired_at on palmistry_durable_verifier; probe 25 prints its INFO row",
+    "review": "ad1ca30f2ac10807d, open"
+  },
+  "host_lead_20261223_native_check_2_list_final": {
+    "recorded_at_utc": "2026-12-23T14:11:20.663186+00:00",
+    "list": "r52/closeout-work/native-check-2-patches.txt fae80f6684594f6e9fd6fab72af6231a7cd3d4c96d41ad269811eedb3402bd5c, 55 patches",
+    "end_tree": "e3d4a9b4f295954dced51d0be274c738b1674632, equal to the host lead's own replay",
+    "last_look": "ad1ca30f2ac10807d",
+    "state": "NOT released"
+  },
+  "host_lead_20261223_probe_25_fourth_file_ordered": {
+    "recorded_at_utc": "2026-12-23T14:11:20.663186+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "reviewer": "a6addd25ecae27ab8",
+    "needs": [
+      "the tree with the repair of the call depth",
+      "time for all its lines",
+      "the ends of the operator stage and of the validator lane first",
+      "the INFO row of retired_at"
+    ],
+    "final_3": "ade0f516, not to be run",
+    "state": "NOT released"
   }
 }
