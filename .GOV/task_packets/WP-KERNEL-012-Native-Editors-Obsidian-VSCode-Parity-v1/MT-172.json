@@ -65361,5 +65361,19 @@
       "DRY-RUN-e3d4a9b4-main-25.rs"
     ],
     "state": "NOT released"
+  },
+  "host_lead_20261223_A2a_c2": {
+    "recorded_at_utc": "2026-12-23T14:29:46.789177+00:00",
+    "patch": "r52/patches/A2a-c2-rows-without-an-owner-or-a-sign-in-are-not-read-as-one.patch 3111af8c41e18d1d55daddee7f372382ceb1515fa66ecf2c3aede2618c3653ea",
+    "replaces": "A2a-c1 7b45df43, which leaves the chain; its tree 2f2e1d19 is no longer valid",
+    "by": "a3a61f433a76b1283",
+    "replayed_by_the_host_lead": "on 98327cec279e6ccad70dc99dde21a1266e5a3305 gives f8d6572c89d4608d2bd7e13ae0134bb19eeac250",
+    "content": "both places of host_lead_20261223_index_loses_not_none",
+    "clean_up_statements": "read for all three forms, no further place with a wrong result",
+    "reviews_open": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (rights)"
+    ],
+    "state": "not compiled, not run"
   }
 }
