@@ -61383,5 +61383,18 @@
     "corrects": "the expectation in the header of 234h; the patch itself stays",
     "order": "into 234i: read the ids by a LET outside the write, after the receipt is created; search the crate for the same form on fields with a restricted read permission",
     "measured_by": "probe 20"
+  },
+  "host_lead_20261223_adopt_030_read_with_038": {
+    "recorded_at_utc": "2026-12-23T11:54:56.824600+00:00",
+    "decision": "the custody of ADOPT-030 after a lost answer to the permit installation lasts until the worker has really ended, as ADOPT-038 says for the same ambiguity; then the authority lock may be released. Never released by a timer",
+    "basis": "joint reading by af19d44964f4edc04; my reading of the spec under the delegation of 2026-12-21, named to the final validator",
+    "what_stays": "operation id, UNCERTAIN, the native evidence in the entry of the route, and the permit row if it was stored",
+    "order_245_v2": [
+      "an end at the stages PermitInstall and PermitRead is recorded as Uncertain, not as an end without effect; the lock is freed as now",
+      "the text says that the permit may be installed",
+      "comment and header corrected",
+      "one test for that end"
+    ],
+    "open_for_design_101": "an installed permit blocks this watcher for every later operation id; to be solved before any code creates a palmistry_watcher resource"
   }
 }
