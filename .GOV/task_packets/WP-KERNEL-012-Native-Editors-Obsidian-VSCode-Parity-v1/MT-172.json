@@ -50778,5 +50778,23 @@
       "N19"
     ],
     "handling": "the comparison of every owned file with 98efa4d0 takes its place; that the list itself is missing goes to the final validator and to the Operator by name"
+  },
+  "host_lead_20261223_patch_120_received": {
+    "recorded_at_utc": "2026-12-23T05:31:44.550500+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/120-proposal-base-is-the-stored-update.patch",
+    "sha256": "59ee5a4e65715312d22ce84f5ac617699f9adc057fbdec62b44a55c4bbc7ea04",
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a7712e22ec5e7484e"
+    ],
+    "tree_of_the_whole_stack": "20672b6075356764a2a70688aef57063d0079667",
+    "order": "after 124",
+    "pin_facts": "changed production declarations 365, entries in schema_revision171.rs 274; fn::wp012_model_lane_application_evidence joins the expected changes",
+    "exception_requested": "a proposal whose base has more than one snapshot is refused as ambiguous and can then never be applied; 98efa4d0 did not look at snapshots there. By the author no product code stores snapshots today.",
+    "limits": [
+      "the database check for a snapshot that is stored between the check in Rust and the write has no test",
+      "the navigation read of a receipt with an empty snapshot id has no test of its own"
+    ]
   }
 }
