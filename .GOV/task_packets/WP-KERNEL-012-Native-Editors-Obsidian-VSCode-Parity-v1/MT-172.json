@@ -47461,5 +47461,25 @@
       "the manual text seed.rs 4870 to 4875 must say that this strategy cannot be completed at present",
       "tests for cloud_plan_local_execute and a successful cloud review follow after the reading"
     ]
+  },
+  "host_lead_20261223_diagnosis_room": {
+    "recorded_at_utc": "2026-12-23T03:38:23.464407+00:00",
+    "refines": "host_lead_20261223_early_diagnosis_scripts",
+    "decision": "growth limit 15.0 GB instead of 12.0; 180.7 + 15.0 = 195.7 of 218.5 GB",
+    "targets": 6,
+    "cases": 28,
+    "condition": "Before stage a of the final head the room on C is measured again. If the final build does not replace the diagnostic files, they go to the Operator as an exact removal list before stage f, whose peak is estimated at 217.1 GB without them.",
+    "plan_change": "make-stage.py now refuses r52/f1 for the final head without a changed library source; this change still needs its review"
+  },
+  "host_lead_20261223_second_cloud_denial": {
+    "recorded_at_utc": "2026-12-23T03:38:23.464407+00:00",
+    "found_by": "af19d44964f4edc04, source reading only",
+    "finding": "A second cloud denial for the same run and lane with another model session or reason ends in a storage error instead of the CX-MM-007 answer, because the key holds only scope, run and lane.",
+    "origin": "34fb6f34",
+    "decision": "Repaired as patch 80. MT-172's own routing rule says that a refused launch ends the execution with its real reason; after a crash between the stored denial and that end, the retry would only see a storage error and try again.",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "af19d44964f4edc04"
+    ]
   }
 }
