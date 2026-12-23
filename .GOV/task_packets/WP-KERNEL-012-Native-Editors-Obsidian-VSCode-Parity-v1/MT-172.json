@@ -64309,5 +64309,22 @@
       "the producer in the plan gets the same nonce as native-run/input.json"
     ],
     "build": "one, on a head with 260 and 260b; needs its own release"
+  },
+  "host_lead_20261223_patch_265": {
+    "recorded_at_utc": "2026-12-23T13:49:05.164007+00:00",
+    "patch": "265 678cebd42e0446bea9438ad9af84e9eb6d3cc6686c7139a4986f419b8eed6462",
+    "by": "a6b0cac3c7533c6be",
+    "content": "the list of sessions in the chat pane names only sessions that the caller may read and that belong to the open workspace; an error of the read is an error, never an empty list",
+    "schema_text": "none",
+    "rights": "af19d44964f4edc04 ACCEPT",
+    "code": "ac958711ea80ac78b, open",
+    "tree_on_the_whole_chain": "8b78640a198fe25d03ec88198b16ce8ef6f5366e, behind c8eb3898",
+    "state": "not compiled, not run"
+  },
+  "host_lead_20261223_plan_nonce_and_order": {
+    "recorded_at_utc": "2026-12-23T13:49:05.164007+00:00",
+    "nonce": "verify-runtime.py 8aed6850 of draft-12 passes it to the producer from extras.json; no change of a script; one value goes into values.json and native-run/input.json at the final plan edit, and a7712e22ec5e7484e reads it with the final plan",
+    "order_in_the_round": "build of the native programs, producer step, at once the native reader; one release names the last two together",
+    "native_run": "run.py 1d0aa0fa556fd91082ed13ea20b3555385cda6b2edc3d7a99b5a52adfec52bb8, input.json a252618a432cf180f4b5aae38d6436d7ab563c15fa69d623f4a11b000243bcf2 (DRAFT), second look by ad1ca30f2ac10807d open"
   }
 }
