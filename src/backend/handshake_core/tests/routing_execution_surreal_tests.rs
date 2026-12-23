@@ -2713,8 +2713,8 @@ mod stage_launch {
     enum End {
         AtOnce,
         OnCancel,
-        /// With text that is marked as cancelled and a normal end of the stream: at once, or on a cancel.
-        CutOff { at_once: bool },
+        /// With text that is marked with `reason` and a normal end of the stream: at once, or on a cancel.
+        CutOff { at_once: bool, reason: FinishReason },
         /// With its output when the test releases it.
         WhenReleased(Arc<Notify>),
         /// With [`FAILURE`].
@@ -2861,10 +2861,10 @@ mod stage_launch {
                         () = release.notified() => {}
                         () = request.cancel.cancelled() => return Err(ModelRuntimeError::Cancelled),
                     },
-                    End::CutOff { at_once } => {
+                    End::CutOff { at_once, reason } => {
                         if !at_once { request.cancel.cancelled().await; }
                         return Ok(GeneratedToken { token_id: 1, text: output.to_owned(), logprob: None,
-                            finish_reason: Some(FinishReason::Cancelled) });
+                            finish_reason: Some(reason) });
                     }
                     End::Fail | End::LocalFails => return Err(ModelRuntimeError::GenerateError(FAILURE.into())),
                     End::Together(barrier) => { barrier.wait().await; }
@@ -3715,6 +3715,23 @@ mod stage_launch {
                 let Some(lane_id) = planned.lane_id.as_ref().filter(|_| planned.stage_id != STAGE_ID) else { continue };
                 assert!(!field_value_exists(&inspector, "model_lane_authority", "aggregate_id", lane_id).await,
                     "{} has no lane", planned.stage_id);
+            }
+        }
+        /// The stored request of the waiting stage links the span of the output that it asks about, names its schema and
+        /// claims no change of a document.
+        async fn assert_authority_request(&self, execution: &ModelLaneRoutingExecutionState, source: &str, waiting: &str) {
+            let messages = self.plan.replay(&self.seeded.authority).await.messages;
+            let named = |reference: &Option<String>| messages.iter().find(|message| Some(&message.message_id) == reference.as_ref())
+                .unwrap_or_else(|| panic!("the replay holds {reference:?}"));
+            let request = named(&execution.stages[waiting].authority_request_message_ref);
+            let output = named(&execution.stages[source].output_message_ref);
+            assert_eq!(request.linked_span_contexts, [output.message_span_id.clone()]);
+            assert_eq!(request.diagnostic_payload["schema_id"], json!("hsk.model_lane_routing_authority_request@1"));
+            for (field, value) in [("proposal_ref", &request.proposal_ref), ("crdt_update_ref", &request.crdt_update_ref),
+                ("crdt_base_snapshot_ref", &request.crdt_base_snapshot_ref),
+                ("crdt_state_vector", &request.crdt_state_vector), ("crdt_proposal_ref", &request.crdt_proposal_ref),
+                ("crdt_stale_base_ref", &request.crdt_stale_base_ref)] {
+                assert_eq!(value.as_deref(), None, "{field}");
             }
         }
         async fn stored_stage_is(&self, state: &str) -> bool {
@@ -5970,7 +5987,18 @@ mod stage_launch {
             let lanes: Vec<_> = expected.iter().filter(|(_, state)| *state == Succeeded)
                 .map(|(stage_id, _)| (launch.plan.lane_of(stage_id), ModelLaneStatus::Completed, 0)).collect();
             launch.assert_lanes(lanes.len(), &lanes).await;
+            if policy == Policy::ParallelDebate {
+                // The join reads the first input of the execution and the outputs of the two model stages.
+                let stages = &batch.execution.stages;
+                let mut inputs = stages[DEBATE_JOIN].input_refs.clone();
+                let mut wanted = vec![launch.plan.request.context.initial_input_ref.clone()];
+                wanted.extend([DEBATE_CLOUD, DEBATE_LOCAL].map(|stage| stages[stage].output_ref.clone().expect("output")));
+                inputs.sort();
+                wanted.sort();
+                assert_eq!(inputs, wanted, "{label}");
+            }
             if status == Status::AwaitingAuthority {
+                launch.assert_authority_request(&batch.execution, expected[0].0, expected[1].0).await;
                 // A renewal of the lease may already have been stored, so only the request is compared.
                 let stored = launch.stored_stage(expected[1].0).await;
                 assert!(stored.authority_request_message_ref.is_some(), "{label}: {stored:?}");
@@ -6066,15 +6094,22 @@ mod stage_launch {
         let mut launch = StageLaunch::create("stage-drained", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         launch.coordinator.drain_all().await.expect("drain the coordinator");
         let begun = launch.dispatch("lifecycle").await;
+        assert!(begun.dispatched.is_empty(), "{:?}", begun.dispatched);
+        assert_eq!((begun.execution.status, begun.execution.stages.len()), (ModelLaneRoutingExecutionStatus::Running, 1));
+        // The new execution already has its first stage, which waits for a claim.
+        let first = &begun.execution.stages[STAGE_ID];
+        assert_eq!((first.state, first.attempt), (ModelLaneRoutingStageStateKind::Scheduled, 1));
+        assert!(first.lease_owner.is_none() && first.fencing_token.is_none() && first.lease_expires_at_unix_ms.is_none()
+            && first.instance_id.is_none() && first.lane_id.is_none(), "{first:?}");
+        launch.seeded.assert_revision(1, 1).await;
+
         let recovered = launch.dispatch("recover").await;
-        for batch in [&begun, &recovered] {
-            assert!(batch.dispatched.is_empty(), "{:?}", batch.dispatched);
-            assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Running);
-            assert!(batch.execution.stages.is_empty(), "{:?}", batch.execution.stages);
-        }
-        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&recovered.execution));
-        launch.seeded.assert_rows(&[("model_lane_routing_stage_attempt", 0)]).await;
-        assert!(launch.probe.instances.lock().expect("instance probe").is_empty(), "no call of the factory");
+        assert!(recovered.dispatched.is_empty(), "{:?}", recovered.dispatched);
+        assert_eq!(recovered.execution, begun.execution, "the recovery changes nothing");
+        assert_eq!(launch.seeded.snapshot().await.as_ref(), Some(&begun.execution));
+        launch.seeded.assert_revision(1, 1).await;
+        launch.assert_factory_not_called();
+        assert!(launch.stored_lane_statuses().await.is_empty(), "no launch is stored");
 
         launch.start_again();
         let batch = launch.dispatch("recover").await;
@@ -6134,7 +6169,8 @@ mod stage_launch {
     /// backend and the end of the lease a recovery completes the local stage.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_drain_during_the_generation_leaves_the_local_stage_in_flight_without_an_output() {
-        for (label, end) in [("stage-drain-error", End::OnCancel), ("stage-drain-cut-off", End::CutOff { at_once: false })] {
+        for (label, end) in [("stage-drain-error", End::OnCancel),
+            ("stage-drain-cut-off", End::CutOff { at_once: false, reason: FinishReason::Cancelled })] {
             let mut launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, end).await;
             let [messages, artifacts] = launch.stored_messages_and_artifacts().await;
             let mut execute = Box::pin(launch.post("lifecycle", launch.payload()));
@@ -6170,20 +6206,25 @@ mod stage_launch {
         }
     }
 
-    /// Without a drain and without a cancel of the operator, text that the runtime marks as cancelled fails its stage.
+    /// Without a drain and without a cancel of the operator, text that the runtime marks as cancelled or as ended by an
+    /// error fails its stage, although the stream ends normally.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_cut_off_generation_fails_its_stage_and_stores_no_output() {
-        let launch = StageLaunch::create("stage-cut-off", ModelLaneRoutingPolicy::LocalFirst, End::CutOff { at_once: true }).await;
-        let stored = launch.stored_messages_and_artifacts().await;
-        let batch = launch.first_wave().await;
-        assert_eq!(stages_of(&batch), [(STAGE_ID, ModelLaneRoutingStageStateKind::Failed)], "{:?}", batch.dispatched);
-        let stage = &batch.execution.stages[STAGE_ID];
-        assert!(stage.output_ref.is_none(), "{stage:?}");
-        let detail = stage.detail.as_deref().expect("failure detail");
-        assert!(detail.contains("generation was cancelled"), "{detail}");
-        assert_eq!(launch.stored_messages_and_artifacts().await, stored, "no output");
-        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Cancelled, 0).await;
-        launch.finish().await;
+        for (label, reason, failure) in [("stage-cut-off", FinishReason::Cancelled, "generation was cancelled"),
+            ("stage-cut-off-error", FinishReason::Error, "generation ended with an error")] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst,
+                End::CutOff { at_once: true, reason }).await;
+            let stored = launch.stored_messages_and_artifacts().await;
+            let batch = launch.first_wave().await;
+            assert_eq!(stages_of(&batch), [(STAGE_ID, ModelLaneRoutingStageStateKind::Failed)], "{:?}", batch.dispatched);
+            let stage = &batch.execution.stages[STAGE_ID];
+            assert!(stage.output_ref.is_none(), "{label}: {stage:?}");
+            let detail = stage.detail.as_deref().expect("failure detail");
+            assert!(detail.contains(failure), "{label}: {detail}");
+            assert_eq!(launch.stored_messages_and_artifacts().await, stored, "{label}: no output");
+            launch.assert_ended(&[&launch.plan], ModelLaneStatus::Cancelled, 0).await;
+            launch.finish().await;
+        }
     }
 
     /// The local stage of a debate finishes after a drain has begun, while the start of the cloud session still holds

@@ -7234,14 +7234,16 @@ impl SwarmCoordinator {
                 };
                 let token = match token {
                     Some(token) => token,
-                    // A runtime can answer a cancel with a last token and a normal end of its stream. The text
-                    // before it is cut off, so it is no output, whoever cancelled.
-                    None if finish_reason == Some(crate::model_runtime::FinishReason::Cancelled) => {
-                        Err(crate::model_runtime::ModelRuntimeError::GenerateError(
-                            "generation was cancelled".into(),
-                        ))
+                    // A runtime can report a cancel or its own failure with a last token and a normal end of its
+                    // stream. The text before it is cut off, so it is no output, whoever cancelled.
+                    None => {
+                        let detail = match finish_reason {
+                            Some(crate::model_runtime::FinishReason::Cancelled) => "generation was cancelled",
+                            Some(crate::model_runtime::FinishReason::Error) => "generation ended with an error",
+                            _ => break,
+                        };
+                        Err(crate::model_runtime::ModelRuntimeError::GenerateError(detail.into()))
                     }
-                    None => break,
                 };
                 match token {
                     Ok(token) => {

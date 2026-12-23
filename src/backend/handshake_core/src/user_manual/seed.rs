@@ -10058,6 +10058,16 @@ mod tests {
     }
 
     #[test]
+    fn every_registry_surface_group_page_slug_exists_in_the_corpus() {
+        let corpus = seed_corpus();
+        let slugs: BTreeSet<_> = corpus.pages.iter().map(|page| page.slug.as_str()).collect();
+        for surface in wp009_surface_registry() {
+            let slug = surface.group.page_slug();
+            assert!(slugs.contains(slug), "registry surface {} maps to missing page {slug}", surface.surface_id);
+        }
+    }
+
+    #[test]
     fn toc_links_every_page_and_every_page_is_reachable() {
         let corpus = seed_corpus();
         let slugs: BTreeSet<String> = corpus.pages.iter().map(|p| p.slug.clone()).collect();
