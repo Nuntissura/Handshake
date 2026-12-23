@@ -1,6 +1,7 @@
 #![cfg(feature = "candle-runtime-engine")]
 
 use std::{
+    collections::VecDeque,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -82,7 +83,8 @@ pub(super) fn candle_generate_stream_tracked(
                 // MT-014b: measure the real decode call so the §10.13 panel
                 // reports genuine tokens/sec and time-since-last-call.
                 let started = std::time::Instant::now();
-                match run_generation(model, codec, hooks, req, runtime_cancel, &sender) {
+                let mut output = TokenOutput::new(&sender);
+                match run_generation(model, codec, hooks, &req, &runtime_cancel, &mut output) {
                     Ok(tokens_generated) => {
                         let gen_eval_ms =
                             u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -98,9 +100,11 @@ pub(super) fn candle_generate_stream_tracked(
                         }
                     }
                     Err(error) => {
-                        let _ = sender.try_send(Err(error));
+                        output.offer(Err(error));
                     }
                 }
+                // The model is free by now: only this worker waits for a slow reader.
+                output.send_waiting(&req, &runtime_cancel);
             }
         });
 
@@ -116,16 +120,73 @@ pub(super) fn candle_generate_stream_tracked(
     }))
 }
 
+type StreamItem = Result<GeneratedToken, ModelRuntimeError>;
+
+/// What a generation hands to its reader. The generation holds the model, so it never waits for
+/// the reader: what the stream cannot take stays here, in order, until the model is free.
+/// `max_tokens` bounds the number of waiting items.
+struct TokenOutput<'a> {
+    sender: &'a tokio::sync::mpsc::Sender<StreamItem>,
+    waiting: VecDeque<StreamItem>,
+}
+
+impl<'a> TokenOutput<'a> {
+    fn new(sender: &'a tokio::sync::mpsc::Sender<StreamItem>) -> Self {
+        Self {
+            sender,
+            waiting: VecDeque::new(),
+        }
+    }
+
+    /// Adds one item and sends what fits now. `false`: the reader has dropped the stream.
+    fn offer(&mut self, item: StreamItem) -> bool {
+        self.waiting.push_back(item);
+        while let Some(next) = self.waiting.pop_front() {
+            // The last slot stays free for the terminal item, as in `send_with_backpressure`.
+            if !is_terminal(&next) && self.sender.capacity() <= 1 {
+                self.waiting.push_front(next);
+                break;
+            }
+            match self.sender.try_send(next) {
+                Ok(()) => {}
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_item)) => return false,
+                Err(tokio::sync::mpsc::error::TrySendError::Full(returned)) => {
+                    self.waiting.push_front(returned);
+                    break;
+                }
+            }
+        }
+        !self.sender.is_closed()
+    }
+
+    /// Sends the waiting items in order, at the pace of the reader, until the request is
+    /// cancelled or the reader drops the stream.
+    fn send_waiting(self, req: &GenerateRequest, runtime_cancel: &CancellationToken) {
+        for item in self.waiting {
+            if !send_with_backpressure(self.sender, item, req, runtime_cancel) {
+                return;
+            }
+        }
+    }
+}
+
+fn is_terminal(item: &StreamItem) -> bool {
+    match item {
+        Ok(token) => token.finish_reason.is_some(),
+        Err(_) => true,
+    }
+}
+
 /// Runs the Candle decode loop, returning the number of decode tokens produced
 /// so the caller can record real perf telemetry (§10.13). Pre-generation exits
-/// return `0`; loop exits return the running decode count.
+/// return `0`; loop exits return the running decode count. The model lock ends with this function.
 fn run_generation(
     model: Arc<Mutex<Box<dyn TransformerModel>>>,
     codec: Arc<dyn CandleGenerationCodec>,
     hooks: CandleSteeringHooks,
-    req: GenerateRequest,
-    runtime_cancel: CancellationToken,
-    sender: &tokio::sync::mpsc::Sender<Result<GeneratedToken, ModelRuntimeError>>,
+    req: &GenerateRequest,
+    runtime_cancel: &CancellationToken,
+    output: &mut TokenOutput<'_>,
 ) -> Result<u32, ModelRuntimeError> {
     if req.structured_decoding.is_some() {
         return Err(ModelRuntimeError::CapabilityNotSupported {
@@ -139,22 +200,12 @@ fn run_generation(
             adapter: "candle".to_string(),
         });
     }
-    if is_cancelled(&req, &runtime_cancel) {
-        let _ = send_with_backpressure(
-            sender,
-            Ok(terminal_token(FinishReason::Cancelled)),
-            &req,
-            &runtime_cancel,
-        );
+    if is_cancelled(req, runtime_cancel) {
+        output.offer(Ok(terminal_token(FinishReason::Cancelled)));
         return Ok(0);
     }
     if req.max_tokens == 0 {
-        let _ = send_with_backpressure(
-            sender,
-            Ok(terminal_token(FinishReason::Length)),
-            &req,
-            &runtime_cancel,
-        );
+        output.offer(Ok(terminal_token(FinishReason::Length)));
         return Ok(0);
     }
 
@@ -175,13 +226,8 @@ fn run_generation(
     locked.validate_lora_overrides(&req.lora_overrides)?;
 
     loop {
-        if is_cancelled(&req, &runtime_cancel) {
-            let _ = send_with_backpressure(
-                sender,
-                Ok(terminal_token(FinishReason::Cancelled)),
-                &req,
-                &runtime_cancel,
-            );
+        if is_cancelled(req, runtime_cancel) {
+            output.offer(Ok(terminal_token(FinishReason::Cancelled)));
             return Ok(generated);
         }
 
@@ -205,50 +251,30 @@ fn run_generation(
 
         if is_eos {
             let text = stop_detector.flush();
-            let _ = send_with_backpressure(
-                sender,
-                Ok(generated_token(token_id, text, Some(FinishReason::Stop))),
-                &req,
-                &runtime_cancel,
-            );
+            output.offer(Ok(generated_token(token_id, text, Some(FinishReason::Stop))));
             return Ok(generated);
         }
 
         let piece = codec.decode_token(token_id)?;
         let outcome = stop_detector.push(&piece);
         if outcome.stopped {
-            let _ = send_with_backpressure(
-                sender,
-                Ok(generated_token(
-                    token_id,
-                    outcome.text,
-                    Some(FinishReason::Stop),
-                )),
-                &req,
-                &runtime_cancel,
-            );
+            output.offer(Ok(generated_token(
+                token_id,
+                outcome.text,
+                Some(FinishReason::Stop),
+            )));
             return Ok(generated);
         }
 
         if generated == req.max_tokens {
             let mut text = outcome.text;
             text.push_str(&stop_detector.flush());
-            let _ = send_with_backpressure(
-                sender,
-                Ok(generated_token(token_id, text, Some(FinishReason::Length))),
-                &req,
-                &runtime_cancel,
-            );
+            output.offer(Ok(generated_token(token_id, text, Some(FinishReason::Length))));
             return Ok(generated);
         }
 
         if !outcome.text.is_empty() {
-            if !send_with_backpressure(
-                sender,
-                Ok(generated_token(token_id, outcome.text, None)),
-                &req,
-                &runtime_cancel,
-            ) {
+            if !output.offer(Ok(generated_token(token_id, outcome.text, None))) {
                 return Ok(generated);
             }
         }
@@ -257,15 +283,12 @@ fn run_generation(
 }
 
 fn send_with_backpressure(
-    sender: &tokio::sync::mpsc::Sender<Result<GeneratedToken, ModelRuntimeError>>,
-    mut item: Result<GeneratedToken, ModelRuntimeError>,
+    sender: &tokio::sync::mpsc::Sender<StreamItem>,
+    mut item: StreamItem,
     req: &GenerateRequest,
     runtime_cancel: &CancellationToken,
 ) -> bool {
-    let is_terminal = match &item {
-        Ok(token) => token.finish_reason.is_some(),
-        Err(_) => true,
-    };
+    let is_terminal = is_terminal(&item);
     loop {
         if !is_terminal && sender.capacity() <= 1 {
             if is_cancelled(req, runtime_cancel) {
@@ -433,7 +456,10 @@ struct StopSequenceOutcome {
 #[cfg(test)]
 mod activity_tests {
     use std::{
-        sync::{mpsc, Arc, Condvar, Mutex},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc, Arc, Condvar, Mutex,
+        },
         time::Duration,
     };
 
@@ -448,7 +474,7 @@ mod activity_tests {
         CancellationToken, CaptureSpec, FinishReason, GenPrompt, GenerateRequest, GeneratedToken,
         HookPoint, KvPrefixHandle, LayerIndex, LoraId, ModelId, ModelRuntimeError,
         RuntimeActivityKind, RuntimeActivityTracker, RuntimePerfRecorder, SamplingParams,
-        SteeringProvenance, SteeringVector, SteeringVectorId, SteeringVectorValues,
+        SteeringProvenance, SteeringVector, SteeringVectorId, SteeringVectorValues, TokenStream,
         MODEL_RUNTIME_TOKEN_STREAM_CAPACITY,
     };
 
@@ -853,6 +879,133 @@ mod activity_tests {
             .await
             .unwrap();
         assert!(captured.activations.contains_key(&LayerIndex::new(5)));
+    }
+
+    /// Gives every decoded token its own number, so that a lost, repeated or moved token shows.
+    #[derive(Default)]
+    struct NumberingCodecProbe(AtomicUsize);
+
+    impl CandleGenerationCodec for NumberingCodecProbe {
+        fn encode_prompt(&self, _prompt: &str) -> Result<Vec<u32>, ModelRuntimeError> {
+            Ok(vec![1])
+        }
+
+        fn decode_token(&self, _token_id: u32) -> Result<String, ModelRuntimeError> {
+            Ok(self.0.fetch_add(1, Ordering::SeqCst).to_string())
+        }
+    }
+
+    /// More tokens than the stream can hold.
+    const SLOW_READER_TOKENS: usize = MODEL_RUNTIME_TOKEN_STREAM_CAPACITY * 3;
+
+    /// Starts a generation of `SLOW_READER_TOKENS` tokens, reads its first one and then stops
+    /// reading. A second generation on the same model must finish all the same.
+    async fn second_generation_beside_a_reader_that_stopped(
+        cancel: &CancellationToken,
+        first_tracker: &RuntimeActivityTracker,
+    ) -> TokenStream {
+        let model_id = ModelId::new_v7();
+        let model: Arc<Mutex<Box<dyn TransformerModel>>> = Arc::new(Mutex::new(Box::new(
+            ScriptedTransformerProbe::new(vec![2; SLOW_READER_TOKENS]),
+        )));
+        let start = |cancel: CancellationToken, max_tokens: u32, tracker: &RuntimeActivityTracker| {
+            let guard = tracker
+                .try_register(model_id, RuntimeActivityKind::Generate, Some(cancel.clone()))
+                .expect("generation admission");
+            candle_generate_stream_tracked(
+                Arc::clone(&model),
+                Arc::new(NumberingCodecProbe::default()),
+                CandleSteeringHooks::new_for_model(model_id, 2).with_scaffold_capture(),
+                scripted_request(model_id, cancel, max_tokens, Vec::new()),
+                CancellationToken::new(),
+                guard,
+                Arc::new(Mutex::new(RuntimePerfRecorder::new())),
+            )
+        };
+
+        let mut first = start(cancel.clone(), u32::MAX, first_tracker);
+        // The first token proves that this generation has the model.
+        let token = first.next().await.expect("first item").expect("first token");
+        assert_eq!(token.text, "0");
+
+        let second = start(CancellationToken::new(), 3, &RuntimeActivityTracker::new());
+        let second: Vec<_> = tokio::time::timeout(Duration::from_secs(30), second.collect())
+            .await
+            .expect("a reader that stopped must not hold the model");
+        let second: Vec<_> = second
+            .into_iter()
+            .map(|item| item.expect("token of the second generation"))
+            .map(|token| (token.text, token.finish_reason))
+            .collect();
+        assert_eq!(
+            second,
+            [
+                ("0".to_string(), None),
+                ("1".to_string(), None),
+                ("2".to_string(), Some(FinishReason::Length)),
+            ]
+        );
+        assert_eq!(
+            first_tracker.active_operations().len(),
+            1,
+            "the first generation still has items for its reader"
+        );
+        first
+    }
+
+    #[tokio::test]
+    async fn a_reader_that_stopped_does_not_hold_the_model_and_still_gets_every_token_in_order() {
+        let first = second_generation_beside_a_reader_that_stopped(
+            &CancellationToken::new(),
+            &RuntimeActivityTracker::new(),
+        )
+        .await;
+
+        let rest: Vec<_> = tokio::time::timeout(Duration::from_secs(30), first.collect())
+            .await
+            .expect("the stream ends once its reader goes on");
+        let rest: Vec<_> = rest
+            .into_iter()
+            .map(|item| item.expect("token of the first generation"))
+            .map(|token| (token.text, token.finish_reason))
+            .collect();
+        let expected: Vec<_> = (1..SLOW_READER_TOKENS)
+            .map(|index| (index.to_string(), None))
+            .chain([(String::new(), Some(FinishReason::Stop))])
+            .collect();
+        assert_eq!(rest, expected);
+    }
+
+    #[tokio::test]
+    async fn cancelling_ends_a_generation_whose_items_wait_for_a_reader() {
+        let cancel = CancellationToken::new();
+        let tracker = RuntimeActivityTracker::new();
+        let first = second_generation_beside_a_reader_that_stopped(&cancel, &tracker).await;
+
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !tracker.active_operations().is_empty() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the worker ends although nobody reads");
+
+        let rest: Vec<_> = first.collect().await;
+        let mut rest: Vec<_> = rest
+            .into_iter()
+            .map(|item| item.expect("item before the cancellation"))
+            .map(|token| (token.text, token.finish_reason))
+            .collect();
+        assert_eq!(
+            rest.pop(),
+            Some((String::new(), Some(FinishReason::Cancelled)))
+        );
+        assert!(rest.len() < SLOW_READER_TOKENS - 1, "the waiting items are dropped");
+        let expected: Vec<_> = (1..=rest.len())
+            .map(|index| (index.to_string(), None))
+            .collect();
+        assert_eq!(rest, expected, "what was sent before stays complete and in order");
     }
 
     #[tokio::test]
