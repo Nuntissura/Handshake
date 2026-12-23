@@ -46120,5 +46120,22 @@
     ],
     "reviews": "host_lead_20261223_patches_62_63_security_review, host_lead_20261223_lifecycle_review_62_65",
     "later": "The low note on 62b and the two suggestions on 63 come as patch 62e."
+  },
+  "host_lead_20261223_commit_release_65": {
+    "recorded_at_utc": "2026-12-23T02:42:40.535274+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_tree": "5c5abdc14a7926328e8cc42ef995803a13fa66ed",
+    "patch": "65 2bdb5c5e9520b86a275a303444929156de187b01106490b90bba0240020312fb",
+    "expected_tree": "2f1c2f4d1201b44cd5b1ece5d417408298da6686",
+    "reviews": {
+      "a6b0cac3c7533c6be": "GO, host_lead_20261223_lifecycle_review_62_65",
+      "a7712e22ec5e7484e": "GO, source reading only"
+    },
+    "limits": [
+      "an event recorded during a slow cleanup can be shown after the end of its session",
+      "a commit that is stored but answered with an error keeps its id among the refused ones, so the shutdown reports a failure"
+    ],
+    "extends_open_condition": "SessionFailed with event_id None (coordinator.rs 4420 and 10812) belongs with ModelInvocationFinished.",
+    "watch": "a_cleanup_whose_completed_receipt_fails_finishes_on_the_next_pass is the least certain new test."
   }
 }
