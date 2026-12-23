@@ -52339,5 +52339,82 @@
       "buffered writes use the same path with handles, or the gaps are named as open"
     ],
     "limit": "whoever replaces payload and manifest together passes the file check today and later; only a hash in the database catches that"
+  },
+  "host_lead_20261223_diagnostics_right_stays_opt_in": {
+    "recorded_at_utc": "2026-12-23T06:31:48.733027+00:00",
+    "corrects": "host_lead_20261223_loss_own_data_after_new_login, decision_diagnostics_read: a new right after each login. That decision is VOID; it went against operator_diagnostics_opt_in_20261221.",
+    "authority": "operator_diagnostics_opt_in_20261221 (Operator: Approve the narrow opt-in path) and host_lead_20261221_diagnostics_six_items, item 1: no default, no backfill, no automatic grant; login and existing workspaces never acquire the permission",
+    "decision": "140f is withdrawn. The refusal of lane diagnostics without the opt-in, and after the login of the grant has ended, is PROTECTION.",
+    "fact": "by a3a61f433a76b1283, reading: the native app has a pane for lane diagnostics (backend_client.rs 55-69), but no client ever sends the opt-in diagnostics_read, so the pane is always refused in the product",
+    "for_the_operator": "on the final list: whether the app shall offer the opt-in, and whether the right shall be renewed after a login"
+  },
+  "host_lead_20261223_withdrawn_consent_of_an_earlier_login": {
+    "recorded_at_utc": "2026-12-23T06:31:48.733027+00:00",
+    "finding": "a3a61f433a76b1283, by reading: require_absent_cloud_consent searches only the present login, so a CLI lane starts with the reference of a consent that was withdrawn in an earlier login. Needs a direct HTTP client; no caller in src/frontend or app sends a reference. Search text read by the host lead.",
+    "decision": "REPAIR, patch 153: a stored receipt of an earlier login of the same account, principal, access space and workspace refuses the start and says that the consent has to be given again in this login; a consent stays bound to its login. The check answers only whether such a receipt exists, with backend rights and the four values taken from the login. A reference that belongs to someone else stays unknown, as today. No schema change; storage/surreal/cloud_model_lane.rs is not allowed, the query goes into an allowed file.",
+    "author": "a3a61f433a76b1283",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_design_143_decisions": {
+    "recorded_at_utc": "2026-12-23T06:31:48.733027+00:00",
+    "design": "report of ad1ca30f2ac10807d",
+    "decisions": [
+      "141b and 142 may touch storage/surreal/resource_authority.rs, an additional allocated path",
+      "each failure type gets its own answer to the question whether it is settled; new phases and variants for redemption and revocation are approved; an answer to a caller does not change",
+      "a permit that was written before the transaction counts as written",
+      "PATH EXCEPTIONS, named for the final validator, only for the answer and the drain: backend_runtime/member_recipient_startup.rs, model_runtime/cloud/member_enrollment/retained_invitation_service.rs, model_runtime/cloud/member_enrollment/original_invitation_writer.rs; none of them is in a path list of MT-172",
+      "the flush after a coordinator that did not stop is its own patch 152: bounded flush without closing, called before the failed runtime is retained, no release of the lease"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
+  },
+  "host_lead_20261223_design_146_probe": {
+    "recorded_at_utc": "2026-12-23T06:31:48.733027+00:00",
+    "design": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/design-146.md bdb89decf4fe01458af3f953e2071a78f3f6db8743ec688132ec6cd21ee106e3",
+    "script": "design-146-probe.py cddb41e7770580c38a776b808e58c57e1dff9dc254bdbc62ba8105c9a404cbc4, read in full and run once by the host lead in a scratch folder on C:",
+    "result": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/folder-lock-probe/design-146-result.txt 0685fa57d290208d82cf94795000fb7cee872c049672f02aef67b7dc6f5bbeba",
+    "shown": [
+      "a file whose handle shares nothing can take its final name by that handle while another process stands in the root or in the store folder; meanwhile nobody replaces it or renames its folder",
+      "a name that is taken refuses a rename without replace (0xc0000035)",
+      "an open temporary file alone keeps all folders above it from being renamed",
+      "a lock is free a few milliseconds after its holder is killed",
+      "a hard link works too, but another program can replace the linked final name while the writer still holds the file"
+    ],
+    "decision": "write-once files take their name by a rename that does not replace; the hard link is dropped, because it leaves the final name unprotected. The order to keep the hard link is withdrawn. The code waits for the verdict of af19d44964f4edc04 on the design."
+  },
+  "host_lead_20261223_patches_and_reviews_thirty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T06:31:48.733027+00:00",
+    "basis": "source reading only",
+    "received": {
+      "141b": "9c15b1368a3c1c756e4d980830f133339a084c5c126eaac44a498233786ee4e1",
+      "142": "cc1a0af5bf9e309e801d04589334795d2ff564136ee4de82a626597bd737c3e5",
+      "140e": "a760d62dc3003dd90fa3b017649d9fb5ff39e4e301d4192bb0a9c067382592f8",
+      "140c": "b31b4b0bc934f40a54a9781c12ba82cdf033f59b034e006284765553f828e06c",
+      "148": "98ac38645ccfd80187314c664edaeb0c9deccf00698a7fd2e4baa7fa0ec720fc"
+    },
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "a7712e22ec5e7484e": {
+      "127-v2": "GO, difference to 127",
+      "125-v2": "GO; both reviewers have accepted",
+      "150": "GO; both reviewers have accepted",
+      "124g": "GO; both reviewers have accepted; its import in model_runtime/sandbox_runtime.rs is covered by the exception for that file",
+      "138": "NOT YET: the entry ap.native.manual_pane describes the backend pane, but the app shows the local pane; corrected in 138b"
+    },
+    "gap_read_d": "corrected table 198896b521b5e7d2bde7af0703c695e9b6a25bbb3ec3a3ce953be9c45a57c792: 3 lost links, repaired by 149",
+    "native_manual_pane": "98efa4d0 mounted the backend manual pane (app.rs 1120, 2005, 2101); today app.rs 7715 mounts the local pane and nothing mounts the backend pane. app.rs belongs to MT-175: OPEN condition, extends host_lead_20261223_native_manual_without_text",
+    "limits": [
+      "140c: a model that is not registered in the new login makes the first candidate the newest choice; by reading the selection has no visible effect in the product today, since the router holds one model",
+      "142: a settled failure also releases its database client",
+      "140e: the queries use only the first part of their indexes",
+      "schema text review on tree f01cb7df: only fn::wp012_model_lane_navigation_source_input differs from the last review, read without a fault"
+    ]
   }
 }
