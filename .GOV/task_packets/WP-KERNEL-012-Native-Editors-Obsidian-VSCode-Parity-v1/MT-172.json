@@ -46665,5 +46665,22 @@
     "refines": "host_lead_20261223_receipt_corruption_fixture",
     "test": "model_runtime_registry_api::configured_real_candle_load_has_scoped_owned_registry_and_http_process_detail, lines 2028-2030",
     "decision": "The false link is repaired as patch 73b by aae5c5a0251ecda21, reviewer a7712e22ec5e7484e: a receipt that exists, or no link. The test stays unselected in this round, because it needs a real model."
+  },
+  "host_lead_20261223_probe_7b_release": {
+    "recorded_at_utc": "2026-12-23T03:07:16.158485+00:00",
+    "decision": "RELEASED, one compile and one run, only after the second compile check has ended and slots c and d are free",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/released/main-7b.rs",
+    "sha256": "df3bc617ac45a639cfcfbb6373ca65b82dc6ce552909266afc77d29ef94ee76d",
+    "author": "a672583dc5aa3fd19",
+    "reader": "a668e1b86ce6575e9, whole difference read, text comparison only",
+    "run_by": "a668e1b86ce6575e9",
+    "command": "python -B r52/engine-probe/probe.py run r52/engine-probe/released/main-7b.rs df3bc617ac45a639cfcfbb6373ca65b82dc6ce552909266afc77d29ef94ee76d <scratchpad>/engine-probe/out-7, with full paths",
+    "expected_last_line": "## finished: SAME 246 DIFFERENT 0",
+    "rule": "No retry. A DIFFERENT line is a result and goes to the host lead and the author.",
+    "limits": [
+      "run_attachment lines prove the receipt chain only",
+      "faulty consents are stored directly; the lines do not show that such a consent could get into the store",
+      "no proof of the production pin, the upgrade step or a third lane in the product"
+    ]
   }
 }
