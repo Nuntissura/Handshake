@@ -6250,6 +6250,11 @@ impl SwarmCoordinator {
             .ok_or_else(|| SwarmError::LedgerFailed(format!(
                 "routing execution {execution_id} must be initialized from a persisted promotion decision"
             )))?;
+        // During a drain every launch is refused, and that would end the execution for good. Nothing is claimed, so
+        // the execution stays as it is stored and a later recovery goes on with it.
+        if self.inner.spawn_admission_closed.load(Ordering::SeqCst) {
+            return Ok(super::routing_execution::ModelLaneRoutingDispatchBatch { execution, dispatched: Vec::new() });
+        }
         let authority = &execution.authority;
         let routing_lane_store = self.inner.model_lane_store.as_ref().ok_or_else(|| {
             SwarmError::LedgerFailed("routing dispatch requires ModelLaneStore".into())
@@ -7043,7 +7048,12 @@ impl SwarmCoordinator {
             }
             let (instance_id, spawn_generation) = match spawned {
                 Ok(spawned) => spawned,
-                Err(err) if routing_spawn_admission.is_unsettled() => {
+                // A drain refuses the start or cancels the load. The stage did not fail: `Failed` would end the
+                // execution or start its cloud stage at the next request.
+                Err(err)
+                    if routing_spawn_admission.is_unsettled()
+                        || self.inner.spawn_admission_closed.load(Ordering::SeqCst) =>
+                {
                     return leave_routing_stage_unsettled(
                         unsettled_stages,
                         routing_lane_store,
@@ -7131,6 +7141,8 @@ impl SwarmCoordinator {
                 }
             };
             let mut output = String::new();
+            // The first one counts: a cancel that comes after a finished output does not undo it.
+            let mut finish_reason = None;
             let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
             heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
@@ -7205,13 +7217,29 @@ impl SwarmCoordinator {
                     }
                     token = stream.next() => token,
                 };
-                let Some(token) = token else { break };
+                let token = match token {
+                    Some(token) => token,
+                    // A runtime can answer a cancel with a last token and a normal end of its stream. The text
+                    // before it is cut off, so it is no output, whoever cancelled.
+                    None if finish_reason == Some(crate::model_runtime::FinishReason::Cancelled) => {
+                        Err(crate::model_runtime::ModelRuntimeError::GenerateError(
+                            "generation was cancelled".into(),
+                        ))
+                    }
+                    None => break,
+                };
                 match token {
-                    Ok(token) => output.push_str(&token.text),
+                    Ok(token) => {
+                        output.push_str(&token.text);
+                        finish_reason = finish_reason.or(token.finish_reason);
+                    }
                     Err(err) => {
                         let detail = err.to_string();
-                        // The model may have finished: the store of its terminal event was delayed.
-                        if routing_generation_ended_on_store_delay(&err) {
+                        // The model may have finished: the store of its terminal event was delayed. Or a drain
+                        // ended the generation, which is no failure of the stage either.
+                        if routing_generation_ended_on_store_delay(&err)
+                            || self.inner.spawn_admission_closed.load(Ordering::SeqCst)
+                        {
                             let cleanup = self
                                 .cancel_session_generation(instance_id, spawn_generation, &detail)
                                 .await;
@@ -7929,16 +7957,38 @@ impl SwarmCoordinator {
         execution_id: &str,
         launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
     ) -> SwarmResult<super::routing_execution::ModelLaneRoutingDispatchBatch> {
-        use super::routing_execution::ModelLaneRoutingExecutionStatus;
         self.retry_session_cleanups_for_routing(execution_id, &launches)
             .await?;
+        let first =
+            Box::pin(self.dispatch_ready_routing_stages(execution_id, launches.clone())).await?;
+        self.drive_routing_waves(execution_id, launches, first).await
+    }
+
+    /// Recovers the execution and then runs every later wave of its graph. The answer names the stages of all
+    /// waves in order. Every wave captures its authority anew.
+    pub(crate) async fn recover_and_drive_routing_execution(
+        &self,
+        execution_id: &str,
+        launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
+    ) -> SwarmResult<super::routing_execution::ModelLaneRoutingDispatchBatch> {
+        let first =
+            Box::pin(self.recover_routing_execution(execution_id, launches.clone())).await?;
+        self.drive_routing_waves(execution_id, launches, first).await
+    }
+
+    /// Goes on after the wave `batch` until the execution waits for an authority or has ended, or until a wave
+    /// claims no stage. A stage that another caller runs is not claimed, so it ends the loop as well.
+    async fn drive_routing_waves(
+        &self,
+        execution_id: &str,
+        launches: Vec<super::routing_execution::ModelLaneRoutingStageLaunch>,
+        mut batch: super::routing_execution::ModelLaneRoutingDispatchBatch,
+    ) -> SwarmResult<super::routing_execution::ModelLaneRoutingDispatchBatch> {
+        use super::routing_execution::ModelLaneRoutingExecutionStatus;
         let mut dispatched = Vec::new();
         loop {
-            let batch =
-                Box::pin(self.dispatch_ready_routing_stages(execution_id, launches.clone()))
-                    .await?;
             let made_progress = !batch.dispatched.is_empty();
-            dispatched.extend(batch.dispatched);
+            dispatched.append(&mut batch.dispatched);
             if matches!(
                 batch.execution.status,
                 ModelLaneRoutingExecutionStatus::AwaitingAuthority
@@ -7952,6 +8002,8 @@ impl SwarmCoordinator {
                     dispatched,
                 });
             }
+            batch = Box::pin(self.dispatch_ready_routing_stages(execution_id, launches.clone()))
+                .await?;
         }
     }
 

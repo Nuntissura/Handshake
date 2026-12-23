@@ -3116,7 +3116,7 @@ impl OperatorChatLaunchService {
         drop(sources);
         let (committed, update, launches) = begun?;
         storage.with_record_user_scope(update,
-            Box::pin(self.coordinator.recover_routing_execution(&request.execution_id, launches))).await
+            Box::pin(self.coordinator.recover_and_drive_routing_execution(&request.execution_id, launches))).await
             .map_err(|error| routing_continuation_error(&committed, &error))
     }
 
