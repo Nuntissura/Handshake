@@ -115,6 +115,8 @@ mod ckc_media;
 mod atelier_loom_projection;
 #[path = "mt016_surreal_loom_search_tests.rs"]
 mod mt016_loom_search;
+#[path = "atelier_facial_api_tests.rs"]
+mod facial_api;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
