@@ -45484,5 +45484,23 @@
     "recorded_at_utc": "2026-12-23T02:18:01.738600+00:00",
     "facts_by": "a668e1b86ce6575e9",
     "decision": "knowledge_ingestion_hardening_tests is listed as left out: no commit naming MT-172 changed the test, its support or the writer guard. Limit: commits that do not name MT-172 escape the comparison; engine.rs was changed by 8d07bb20 of WP-KERNEL-019. The judgement on the missing database guard by a7712e22ec5e7484e is open and can change this."
+  },
+  "host_lead_20261223_patch_58_received": {
+    "recorded_at_utc": "2026-12-23T02:18:45.836327+00:00",
+    "refines": "host_lead_20261223_outbox_duplicate_blocks",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/58-recorder-accepts-identical-repeat.patch",
+    "sha256": "3766d3f54388777c5bb5e38eaa3a3190d3191a5aef51c90107a1af380346b995",
+    "tree_on_0c8474e7": "5fcd17e42f35424f04ebcb26ff3254349b0ebe1a",
+    "scope": "flight_recorder/duckdb.rs with the repair and two tests, swarm_orchestration/events.rs with one test",
+    "cause_corrected": "A failed EventLedger mirror cannot cause the stall; the causes are a failed mark_delivered or a stop between recording and marking.",
+    "differs_from_source": "A payload also counts as equal when the parsed stored text equals it, because a repeat from its JSON copy can move the last digit of a float.",
+    "remaining": "A row refused for divergent content stays at the front of the queue and holds rows that failed their direct attempt. Skipping it needs swarm_outbox.rs, in neither path list. It needs an id the recorder already holds with other content.",
+    "remaining_decision": "Open condition, owner to be named with the final list; the reviewers say whether it must block.",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "state": "In review; not committed, compiled or run."
   }
 }
