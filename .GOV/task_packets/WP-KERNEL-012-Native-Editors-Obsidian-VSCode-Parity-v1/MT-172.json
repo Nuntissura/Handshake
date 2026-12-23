@@ -49597,5 +49597,50 @@
     ],
     "point_98": "Does not depend on the watcher and can be decided apart from it. Option A is valid only as an explicit decision of the Operator, because the clean-up at start ran at 98efa4d0 (commands/swarm_runtime.rs). Option B needs a defined right for exactly this clean-up, and list_uncredentialed_session_cleanup_receipts would also have to change.",
     "open": "review of a7712e22ec5e7484e; answer of the Operator on the scope"
+  },
+  "host_lead_20261223_reviews_sixth_round": {
+    "recorded_at_utc": "2026-12-23T04:55:31.603455+00:00",
+    "basis": "source reading",
+    "patch_96": "af19d44964f4edc04 GO; complete with both reviewers",
+    "patch_89": {
+      "af19d44964f4edc04": "GO; complete with both reviewers",
+      "corrects": "host_lead_20261223_reviews_fifth_round, exception of 89: it is a possible wrong refusal. The read is always refused there, while the later write might accept such a parent of the same login; suspected, not proven. Reached only when a workflow job names a profile session as parent while its completion runs.",
+      "open_condition": "the answers of resolve_operator_chat_lineage tell a caller who already has a session id whether that session exists and is active; older than 89; whether 98efa4d0 was the same is not checked; owner UNASSIGNED"
+    },
+    "swarm_dashboard": "af19d44964f4edc04 agrees that MT-154 owns it"
+  },
+  "host_lead_20261223_patch_97_received": {
+    "recorded_at_utc": "2026-12-23T04:55:31.603455+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/97-chosen-model-is-the-planned-one.patch",
+    "sha256": "8ca93591750cbda15f034f7c774da8d2843dfc004011c585734f882971064104",
+    "base_tree": "3f0ed0dc5e5748269472a65e7de2e25eb688dc57",
+    "tree": "c007bd81bf329edbe43cda10b608209b7cb689d3",
+    "author": "ad1ca30f2ac10807d",
+    "replayed": "on the stack with 85, 90-v2, 99, 100, 96, 89, 94, 91, 105 and 90b",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "limits": [
+      "a stage that uses a key-based cloud model is proven only at the comparison, because routing cannot launch one today",
+      "compared is the model that the launch asks for, not what the factory loads"
+    ]
+  },
+  "host_lead_20261223_test_of_88_v6_is_wrong": {
+    "recorded_at_utc": "2026-12-23T04:55:31.603455+00:00",
+    "refines": "host_lead_20261223_reviews_fourth_round",
+    "found_by": "ad1ca30f2ac10807d; confirmed by the host lead in tree 3f0ed0dc",
+    "finding": "a_drained_coordinator_starts_no_stage_and_a_later_recovery_completes_the_execution expects no stages and no attempt row. begin_execution_source (routing_execution.rs) always stores the first stage as Scheduled, attempt 1, revision 1. The test cannot pass. Both reviewers and the host lead had missed it. The product code of 88 is not affected.",
+    "decision": "Corrected in patch 102, tests only: the first stage is Scheduled and nothing was claimed or started. 88-v6 stays unchanged and is committed together with 102 before any build. The other tests of 88 and 61c part 2 are searched for the same assumption."
+  },
+  "host_lead_20261223_patch_90b_received": {
+    "recorded_at_utc": "2026-12-23T04:55:31.603455+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/90b-cloud-hypervisor-start-limits-and-root.patch",
+    "sha256": "52036bdde1b8c809463eda8c4016f4452e4bbf6e411ff4eaba446ab15656d590",
+    "tree": "86b6c0d6d4b150a5ef814667813ae83d1a78eec4",
+    "author": "ac958711ea80ac78b",
+    "v2_ordered": "The product must not choose and run a program from the home folder of another user. The step that takes the only /home/*/handshake-sandbox is removed; the refusal may name such a folder, so that the user can set HANDSHAKE_SANDBOX_ROOT.",
+    "for_the_live_test": "HANDSHAKE_SANDBOX_ROOT must be set when the default user of WSL is not the owner of the installation",
+    "open_condition": "sandbox/gvisor/adapter.rs 41 and 46 hold the same personal path as default; the same at 98efa4d0 and each value can be set, so it does not block; its default user is root, so a change needs its own design; owner UNASSIGNED"
   }
 }
