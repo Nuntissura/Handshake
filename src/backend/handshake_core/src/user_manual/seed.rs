@@ -4641,8 +4641,11 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  retry kills again under the same `kill_operation_uuid`, and without a successful kill \
                  it writes no STOP. After `not_started` or `unknown` it writes no STOP either, and the \
                  row waits for a later pass, and so it does after an answer that proves neither that the \
-                 process runs nor that it ended. Only when the question itself fails, the recorded kill \
-                 stands and STOP is persisted without killing again. Stale \
+                 process runs nor that it ended. Only when the question itself fails and the kill was \
+                 recorded with a proven end (`reclaim_last_kill_operation.end_proven` is true), that record \
+                 stands and STOP is persisted without killing again. A kill recorded by an older build has \
+                 no such mark: its row stays pending, with the reason in the report, until the adapter \
+                 answers. Stale \
                  claimant tokens cannot renew, release, or finalize a newer claim. A claim does not hold \
                  back the owner's own STOP: when the exact runtime owner of an open row reports the end, \
                  the row ends with that `exit_code` and `stop_reason` and the claim is cleared, also \
