@@ -54168,5 +54168,40 @@
     },
     "undecided": "two items; settled only for stores of 98efa4d0, being checked for the revisions the upgrade accepts",
     "ordered": "168: the lost decorator test"
+  },
+  "host_lead_20261223_patches_158b_and_163": {
+    "recorded_at_utc": "2026-12-23T07:22:38.006025+00:00",
+    "author": "aae5c5a0251ecda21",
+    "158b": {
+      "sha256": "845811ee2d7cba544be9f9feda4bf4546f81408aadb0faf6b69d5cbbbf64c96b",
+      "what": "fault 4: a bounded queue and one writer thread; replaces the stderr function, so there is no 158-v2",
+      "reviewers": [
+        "a6addd25ecae27ab8",
+        "a7712e22ec5e7484e"
+      ]
+    },
+    "163": {
+      "sha256": "7f4fa0c0ed11a04aaa128ecf281b6cf1fa92c82eafe2bdc71a605d97730103b8",
+      "what": "test only, gap of check 32",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a37e1919321a7c901"
+      ]
+    },
+    "state": "not reviewed, not compiled, not run",
+    "order": [
+      "140i-2-v4",
+      "158",
+      "158b",
+      "158c"
+    ],
+    "decision": "a missing recorder does not refuse a start, as at 00caecea; the events not recorded are counted",
+    "path_exception": "app/src-tauri/src/lib.rs, only the text at 1085 and the comment at 1075-1076 (158c)",
+    "open_conditions": [
+      "the control room does not show the count of events not recorded",
+      "a recorder that keeps refusing end events keeps the slot of the session, as in the core"
+    ],
+    "known_red": "configured_cloud_lane_builds_a_live_cloud_session in the desktop app until the Operator has decided",
+    "ordered": "check of block_in_place in events.rs 772-778 and everywhere else (169 if needed)"
   }
 }
