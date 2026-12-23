@@ -65344,5 +65344,22 @@
     "verdict": "three sentences to correct in collected-9.6, 8b and the condition of 9.1; the reasons of the three routes are true; nothing loses or exposes stored data",
     "101_h1_c2": "GO",
     "owner_of_the_corrections": "af7b957f013b5deab"
+  },
+  "host_lead_20261223_probe_25_fourth_file": {
+    "recorded_at_utc": "2026-12-23T14:29:26.447671+00:00",
+    "file": "r52/engine-probe/proposed-25b-groups/final-98327cec/main-25.rs 542f99ca43d5a2f5e9e28512ccd2c480820148d00a637a9fc395615e5e81ce27",
+    "made_from": "98327cec279e6ccad70dc99dde21a1266e5a3305, the whole chain with 101-c-c1 and the call depth repair",
+    "expects": "SAME 112 DIFFERENT 0",
+    "contains": "all 92 lines of probe 23, 12 of probe 24, 7 new ones for the end of the stage, 1 for the load",
+    "waits_for": [
+      "GO of a6addd25ecae27ab8 for exactly this file",
+      "the two reviews of the call depth repair",
+      "the end of core check 7 and app check 3, because no probe runs beside a compile"
+    ],
+    "never_to_be_run": [
+      "ade0f516",
+      "DRY-RUN-e3d4a9b4-main-25.rs"
+    ],
+    "state": "NOT released"
   }
 }
