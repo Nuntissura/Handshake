@@ -16738,13 +16738,11 @@ impl crate::operator_chat_pane::OperatorChatBackend for OperatorChatClient {
         });
     }
 
-    fn fetch_waiting_work(&self, item: Option<(String, String)>, cell: crate::operator_chat_pane::WaitingCell) {
+    fn fetch_waiting_work(&self, item: (String, String), cell: crate::operator_chat_pane::WaitingCell) {
         let client = self.client.clone();
         let account = self.authenticated_context.clone();
         let url = format!("{}/operator-chat/routing/waiting", self.base_url);
-        let query = item.map_or_else(Vec::new, |(execution_id, stage_id)| {
-            vec![("execution_id".to_owned(), execution_id), ("stage_id".to_owned(), stage_id)]
-        });
+        let query = [("execution_id".to_owned(), item.0), ("stage_id".to_owned(), item.1)];
         self.runtime.spawn(async move {
             // One answer can hold the whole text of a long work.
             let request = client.get(&url).query(&query).timeout(Duration::from_secs(30));

@@ -10,7 +10,8 @@ use handshake_native::app::{HandshakeApp, HealthDisplayState};
 use handshake_native::backend_client::HealthInfo;
 use handshake_native::operator_chat_pane::{
     earlier_read_author_id, model_selection_author_id, profile_selection_author_id, session_selection_author_id,
-    transcript_row_author_id_for, EarlierCell, EarlierNext, EarlierPage, WaitingAct, WaitingAnswerCell, WaitingCell,
+    transcript_row_author_id_for, EarlierCell, EarlierNext, EarlierPage, WaitingAct, WaitingAnswerCell, WaitingCell, WaitingFailure,
+    WaitingList, WaitingPage,
     LaunchCell, ModelsCell, OperatorChatBackend, OperatorChatCloudRow,
     OperatorChatLaunchPaneFactory, OperatorChatLaunchSelection, OperatorChatLaunched,
     OperatorChatModelInventory, OperatorChatModelRow, OperatorChatRoutingAction,
@@ -19,8 +20,8 @@ use handshake_native::operator_chat_pane::{
     PROMPT_INPUT_AUTHOR_ID, REFRESH_MODELS_AUTHOR_ID, ROUTING_CANCEL_AUTHOR_ID,
     ROUTING_REQUEST_AUTHOR_ID, ROUTING_STATUS_AUTHOR_ID, DETAILS_AUTHOR_ID, EARLIER_AUTHOR_ID,
     WAITING_APPROVE_AUTHOR_ID, WAITING_AUTHOR_ID, WAITING_CRITERIA_AUTHOR_ID, WAITING_REFUSE_AUTHOR_ID,
-    WAITING_REFUSE_CONFIRM_AUTHOR_ID, WAITING_REVIEW_AUTHOR_ID, WAITING_TEXT_AUTHOR_ID, WAITING_TOLD_AUTHOR_ID,
-    WAITING_STOPPED_AUTHOR_ID, WAITING_WHOLE_AUTHOR_ID,
+    WAITING_REFUSE_CONFIRM_AUTHOR_ID, WAITING_REVIEW_AUTHOR_ID, WAITING_SEND_AGAIN_AUTHOR_ID, WAITING_TEXT_AUTHOR_ID, WAITING_TOLD_AUTHOR_ID,
+    WAITING_NOTE_AUTHOR_ID, WAITING_SHOW_NEXT_AUTHOR_ID, WAITING_STOPPED_AUTHOR_ID, WAITING_WHOLE_AUTHOR_ID,
 };
 use handshake_native::pane_registry::PaneType;
 
@@ -967,12 +968,37 @@ fn deferred_local_launch_recovery_does_not_accept_stale_or_mismatched_reply_or_c
 #[derive(Default)]
 struct CardBackend {
     waiting: Mutex<Vec<serde_json::Value>>,
+    /// `waiting` as it was read last.
+    listed: Mutex<Option<Arc<WaitingPage>>>,
     /// The answer to the question for one item.
     whole: Mutex<Option<serde_json::Value>>,
     answer: Mutex<serde_json::Value>,
+    /// The next answer is lost: `true` when the request itself arrived.
+    lost: Mutex<Option<bool>>,
     earlier: Mutex<EarlierPage>,
     sent: Mutex<Vec<(WaitingAct, serde_json::Value)>>,
     read: Mutex<Vec<String>>,
+}
+
+impl WaitingList for CardBackend {
+    fn waiting_work(&self) -> (Option<Arc<WaitingPage>>, bool) {
+        (Some(self.listed.lock().unwrap().get_or_insert_with(|| page_of(&self.waiting.lock().unwrap())).clone()), false)
+    }
+    fn read_waiting_work_again(&self) {
+        *self.listed.lock().unwrap() = None;
+    }
+}
+
+fn page_of(waiting: &[serde_json::Value]) -> Arc<WaitingPage> {
+    let page = serde_json::json!({"waiting": waiting, "unreadable": [], "next": null});
+    Arc::new(serde_json::from_value(page).unwrap())
+}
+
+impl CardBackend {
+    fn list(&self, waiting: Vec<serde_json::Value>) {
+        *self.waiting.lock().unwrap() = waiting;
+        self.read_waiting_work_again();
+    }
 }
 
 impl OperatorChatBackend for CardBackend {
@@ -985,18 +1011,20 @@ impl OperatorChatBackend for CardBackend {
         self.read.lock().unwrap().push(run_id.to_owned());
         *cell.lock().unwrap() = Some(Ok(Vec::new()));
     }
-    fn fetch_waiting_work(&self, item: Option<(String, String)>, cell: WaitingCell) {
-        let waiting = match item {
-            Some(_) => self.whole.lock().unwrap().iter().cloned().collect(),
-            None => self.waiting.lock().unwrap().clone(),
-        };
-        let page = serde_json::json!({"waiting": waiting, "unreadable": [], "next": null});
-        *cell.lock().unwrap() = Some(Ok(serde_json::from_value(page).unwrap()));
+    fn fetch_waiting_work(&self, _: (String, String), cell: WaitingCell) {
+        let whole = self.whole.lock().unwrap().iter().cloned().collect::<Vec<_>>();
+        *cell.lock().unwrap() = Some(Ok(WaitingPage::clone(&page_of(&whole))));
     }
     fn answer_waiting_work(&self, act: WaitingAct, request: serde_json::Value, cell: WaitingAnswerCell) {
+        let lost = self.lost.lock().unwrap().take();
+        if lost != Some(false) {
+            self.waiting.lock().unwrap().retain(|work| work["execution_id"] != request["execution_id"]);
+        }
         self.sent.lock().unwrap().push((act, request));
-        self.waiting.lock().unwrap().clear();
-        *cell.lock().unwrap() = Some(Ok(self.answer.lock().unwrap().clone()));
+        *cell.lock().unwrap() = Some(match lost {
+            Some(_) => Err(WaitingFailure::Unclear),
+            None => Ok(self.answer.lock().unwrap().clone()),
+        });
     }
     fn fetch_earlier_work(&self, _: Option<EarlierNext>, cell: EarlierCell) {
         *cell.lock().unwrap() = Some(Ok(std::mem::take(&mut *self.earlier.lock().unwrap())));
@@ -1009,7 +1037,7 @@ fn card(waits_for: &str, text: &str, shortened: bool, validator: serde_json::Val
         "execution_id": "execution-1", "run_id": "run-1", "stage_id": "decision", "waits_for": waits_for,
         "revision": 1, "asked_at_utc": null, "lease_ends_at_utc": null, "lease_has_ended": false,
         "request": {"text": "Write a greeting.", "shortened": false, "characters": 17, "unreadable": null},
-        "work": {"text": text, "shortened": shortened, "characters": 19, "unreadable": null},
+        "work": {"text": text, "shortened": shortened, "characters": text.len() + usize::from(shortened), "unreadable": null},
         "model": {"name": "Component model", "kind": "local", "provider": null},
         "candidate": if shortened { serde_json::Value::Null } else { serde_json::json!({"attempt": 1}) },
         "routing_request": {"execution_id": "execution-1"}, "validator": validator,
@@ -1021,7 +1049,7 @@ fn card_harness(backend: &Arc<CardBackend>) -> Harness<'static, HandshakeApp> {
         status: "ok".to_owned(), db_status: "ok".to_owned(), migration_version: Some(1),
     }));
     app.set_pane_factory(PaneType::OperatorChatLaunch,
-        Box::new(OperatorChatLaunchPaneFactory::with_backend(backend.clone())));
+        Box::new(OperatorChatLaunchPaneFactory::with_backend(backend.clone()).with_waiting_list(backend.clone())));
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 720.0))
         .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), app);
@@ -1050,27 +1078,30 @@ fn is_shown(harness: &Harness<'_, HandshakeApp>, author_id: &str) -> bool {
 #[test]
 fn waiting_work_is_approved_only_when_it_is_shown_whole() {
     let backend = Arc::new(CardBackend::default());
-    *backend.waiting.lock().unwrap() = vec![card("operator", "Good", true, serde_json::Value::Null)];
-    *backend.whole.lock().unwrap() = Some(card("operator", "Good morning to you", false, serde_json::Value::Null));
+    let beginning = "a".repeat(20_000);
+    backend.list(vec![card("operator", &beginning, true, serde_json::Value::Null)]);
+    *backend.whole.lock().unwrap() = Some(card("operator", &format!("{beginning}b"), false, serde_json::Value::Null));
     *backend.answer.lock().unwrap() = serde_json::json!({"execution": {"status": "succeeded"}});
     let mut harness = card_harness(&backend);
     assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "This work waits for your approval.");
     assert!(!is_shown(&harness, WAITING_APPROVE_AUTHOR_ID), "only the beginning is on the screen");
 
     press(&mut harness, WAITING_WHOLE_AUTHOR_ID);
-    assert_eq!(text_of(&harness, WAITING_TEXT_AUTHOR_ID), "Good morning to you");
+    press(&mut harness, "operator-chat.waiting.text.on");
+    assert_eq!(text_of(&harness, WAITING_TEXT_AUTHOR_ID), "b", "the last part can be read");
     press(&mut harness, WAITING_APPROVE_AUTHOR_ID);
     assert_eq!(*backend.sent.lock().unwrap(), [(WaitingAct::Approve, serde_json::json!({
         "execution_id": "execution-1", "stage_id": "decision", "candidate": {"attempt": 1},
         "routing_request": {"execution_id": "execution-1"},
     }))]);
-    assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID), "You approved the work. The run has ended successfully.");
+    assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID),
+        "\"Write a greeting.\": You approved the work. The run has ended successfully.");
     assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "Nothing waits for you.");
 
     // Stopped work can be read and ended, and is not counted as waiting.
     let mut stopped = card("operator", "Good night", false, serde_json::Value::Null);
     stopped["lease_has_ended"] = true.into();
-    *backend.waiting.lock().unwrap() = vec![stopped];
+    backend.list(vec![stopped]);
     let harness = card_harness(&backend);
     assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "Nothing waits for you.");
     assert!(text_of(&harness, WAITING_STOPPED_AUTHOR_ID).contains("can no longer be approved"));
@@ -1078,7 +1109,8 @@ fn waiting_work_is_approved_only_when_it_is_shown_whole() {
     assert!(is_shown(&harness, WAITING_REFUSE_AUTHOR_ID) && !is_shown(&harness, WAITING_APPROVE_AUTHOR_ID));
 
     // Refusing asks once more.
-    *backend.waiting.lock().unwrap() = vec![card("operator", "Good evening", false, serde_json::Value::Null)];
+    backend.list(vec![card("operator", "Good evening", false, serde_json::Value::Null)]);
+    *backend.answer.lock().unwrap() = serde_json::json!({"execution_id": "execution-1", "status": "cancelled"});
     let mut harness = card_harness(&backend);
     press(&mut harness, WAITING_REFUSE_AUTHOR_ID);
     assert_eq!(backend.sent.lock().unwrap().len(), 1, "nothing is sent before the second answer");
@@ -1086,37 +1118,81 @@ fn waiting_work_is_approved_only_when_it_is_shown_whole() {
     assert_eq!(backend.sent.lock().unwrap()[1], (WaitingAct::Refuse, serde_json::json!({
         "execution_id": "execution-1", "reason": "refused in Operator Chat",
     })));
+    assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID), "\"Write a greeting.\": You ended the run.");
 }
 
 #[test]
-fn a_review_by_the_validator_is_started_with_the_points_of_the_person() {
+fn other_work_never_takes_the_place_of_the_shown_work_by_itself() {
     let backend = Arc::new(CardBackend::default());
-    let validator = serde_json::json!({
-        "designation_ref": "designation-1", "state": "ready", "ends_at_utc": null,
-        "model": {"name": "Component validator", "kind": "official_cli", "provider": null},
-    });
-    *backend.waiting.lock().unwrap() = vec![card("validator", "Good morning", false, validator)];
-    *backend.answer.lock().unwrap() = serde_json::json!({"review": {"signed": false, "report": {
-        "recommendation": "recommend_changes", "summary": "One point is open.", "findings": [],
-    }}});
+    let mut second = card("operator", "Good night", false, serde_json::Value::Null);
+    second["execution_id"] = "execution-2".into();
+    backend.list(vec![card("operator", "Good morning", false, serde_json::Value::Null), second]);
     let mut harness = card_harness(&backend);
-    assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "This work waits for the separate validator, not for you.");
-    assert!(!is_shown(&harness, WAITING_APPROVE_AUTHOR_ID), "the person cannot approve in place of the validator");
-    node_by_author(&harness, WAITING_CRITERIA_AUTHOR_ID).focus();
-    harness.run();
-    node_by_author(&harness, WAITING_CRITERIA_AUTHOR_ID).type_text("It is polite.\n\nIt is short.");
-    harness.run();
-    press(&mut harness, WAITING_REVIEW_AUTHOR_ID);
+    node_by_author(&harness, WAITING_APPROVE_AUTHOR_ID).scroll_to_me();
+    harness.run_steps(5);
+    let place = node_by_author(&harness, WAITING_APPROVE_AUTHOR_ID).rect().center();
+    // The approval is stored, its answer is lost, and the work is gone from the list.
+    *backend.lost.lock().unwrap() = Some(true);
+    for _ in 0..2 {
+        harness.drag_at(place);
+        harness.drop_at(place);
+        harness.run_steps(5);
+    }
+    assert_eq!(backend.sent.lock().unwrap().len(), 1, "the second click meets no work");
+    assert_eq!(text_of(&harness, WAITING_NOTE_AUTHOR_ID),
+        "\"Write a greeting.\": this work does not wait for an answer any more.");
+    assert!(!is_shown(&harness, WAITING_TEXT_AUTHOR_ID));
+    press(&mut harness, WAITING_SHOW_NEXT_AUTHOR_ID);
+    assert_eq!(text_of(&harness, WAITING_TEXT_AUTHOR_ID), "Good night");
+    assert!(is_shown(&harness, WAITING_APPROVE_AUTHOR_ID));
+}
 
-    let (act, mut request) = backend.sent.lock().unwrap()[0].clone();
-    let operation = request.as_object_mut().unwrap().remove("operation_id").unwrap();
-    assert_eq!(uuid::Uuid::parse_str(operation.as_str().unwrap()).unwrap().get_version_num(), 7);
-    assert_eq!((act, request), (WaitingAct::Review, serde_json::json!({
-        "execution_id": "execution-1", "stage_id": "decision", "designation_ref": "designation-1",
-        "criteria": ["It is polite.", "It is short."],
-    })));
-    assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID),
-        "The validator did not accept the work, and it still waits. One point is open.");
+#[test]
+fn a_review_is_started_with_the_points_of_the_person_and_its_recommendation_is_told() {
+    let backend = Arc::new(CardBackend::default());
+    for (recommendation, status, told) in [
+        ("recommend_changes", "failed", "The validator did not accept the work. The run has ended.\nIt was read.\n- One point is open."),
+        ("recommend_accept", "succeeded", "The validator accepted the work. The run has ended successfully.\nIt was read.\n- One point is open."),
+    ] {
+        let validator = serde_json::json!({
+            "designation_ref": "eventledger://validator-designation/event-1", "state": "ready", "ends_at_utc": null,
+            "model": {"name": "Component validator", "kind": "official_cli", "provider": null},
+        });
+        backend.list(vec![card("validator", "Good morning", false, validator)]);
+        *backend.answer.lock().unwrap() = serde_json::json!({
+            "execution": {"status": status}, "validator_runner": {"ended": true},
+            "review": {"signed": true, "report": {
+                "recommendation": recommendation, "summary": "It was read.",
+                "findings": [{"code": "one", "severity": "concern", "location": null, "detail": "One point is open."}],
+            }},
+        });
+        let mut harness = card_harness(&backend);
+        assert_eq!(text_of(&harness, WAITING_AUTHOR_ID), "This work waits for the separate validator, not for you.");
+        assert!(!is_shown(&harness, WAITING_APPROVE_AUTHOR_ID), "the person cannot approve in place of the validator");
+        node_by_author(&harness, WAITING_CRITERIA_AUTHOR_ID).focus();
+        harness.run();
+        node_by_author(&harness, WAITING_CRITERIA_AUTHOR_ID).type_text("It is polite.\n\nIt is short.");
+        harness.run();
+        // The first answer is lost: only the same request can be sent, no new review.
+        *backend.lost.lock().unwrap() = Some(false);
+        press(&mut harness, WAITING_REVIEW_AUTHOR_ID);
+        assert!(text_of(&harness, WAITING_TOLD_AUTHOR_ID).contains("It is not known whether this arrived."));
+        assert!(!is_shown(&harness, WAITING_REVIEW_AUTHOR_ID), "a new operation id could lose a signed review");
+        press(&mut harness, WAITING_SEND_AGAIN_AUTHOR_ID);
+        assert_eq!(text_of(&harness, WAITING_TOLD_AUTHOR_ID), format!("\"Write a greeting.\": {told}"));
+
+        let mut sent = std::mem::take(&mut *backend.sent.lock().unwrap());
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0], sent[1]);
+        let (act, mut request) = sent.remove(0);
+        let operation = request.as_object_mut().unwrap().remove("operation_id").unwrap();
+        assert_eq!(uuid::Uuid::parse_str(operation.as_str().unwrap()).unwrap().get_version_num(), 7);
+        assert_eq!((act, request), (WaitingAct::Review, serde_json::json!({
+            "execution_id": "execution-1", "stage_id": "decision",
+            "designation_ref": "eventledger://validator-designation/event-1",
+            "criteria": ["It is polite.", "It is short."],
+        })));
+    }
 }
 
 #[test]

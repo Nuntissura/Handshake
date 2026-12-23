@@ -8,8 +8,8 @@ use handshake_core::test_harness::swarm_lane_diagnostics::mounted_cancel::{
 use handshake_native::backend_client::OperatorChatClient;
 use handshake_native::local_account::AuthenticatedContext;
 use handshake_native::operator_chat_pane::{
-    OperatorChatLaunchPaneFactory, ROUTING_CANCEL_AUTHOR_ID, ROUTING_REQUEST_AUTHOR_ID,
-    ROUTING_STATUS_AUTHOR_ID,
+    OperatorChatLaunchPaneFactory, DETAILS_AUTHOR_ID, ROUTING_CANCEL_AUTHOR_ID,
+    ROUTING_REQUEST_AUTHOR_ID, ROUTING_STATUS_AUTHOR_ID,
 };
 use handshake_native::pane_registry::{
     DirtyState, LockState, PaneAuthority, PaneFactory, PaneRecord, PaneRenderContext, PaneType,
@@ -104,6 +104,8 @@ async fn observe_mounted_cancel(input: MountedCancelInputs) -> Result<(), String
             },
             record,
         );
+    harness.run();
+    unique_node(&harness, DETAILS_AUTHOR_ID).click_accesskit();
     harness.run();
     unique_node(&harness, ROUTING_REQUEST_AUTHOR_ID).focus();
     harness.run();

@@ -53,6 +53,10 @@ pub const WAITING_WHOLE_AUTHOR_ID: &str = "operator-chat.waiting.whole";
 pub const WAITING_STOPPED_AUTHOR_ID: &str = "operator-chat.waiting.stopped";
 /// What is true after the last answer.
 pub const WAITING_TOLD_AUTHOR_ID: &str = "operator-chat.waiting.told";
+/// What happened to the work that was on the card.
+pub const WAITING_NOTE_AUTHOR_ID: &str = "operator-chat.waiting.note";
+pub const WAITING_SHOW_NEXT_AUTHOR_ID: &str = "operator-chat.waiting.show-next";
+pub const WAITING_COPY_AUTHOR_ID: &str = "operator-chat.waiting.copy";
 pub const WAITING_NEXT_AUTHOR_ID: &str = "operator-chat.waiting.next";
 pub const WAITING_APPROVE_AUTHOR_ID: &str = "operator-chat.waiting.approve";
 pub const WAITING_REFUSE_AUTHOR_ID: &str = "operator-chat.waiting.refuse";
@@ -337,6 +341,32 @@ pub struct WaitingPage {
     pub next: Option<i64>,
 }
 
+impl WaitingPage {
+    fn find(&self, execution_id: &str, stage_id: &str) -> Option<&WaitingWork> {
+        self.waiting.iter().find(|work| work.is(execution_id, stage_id))
+    }
+
+    /// The work that can still be answered, and behind it the stopped work.
+    fn in_order(&self) -> Vec<&WaitingWork> {
+        let (stopped, waiting): (Vec<_>, Vec<_>) = self.waiting.iter().partition(|work| work.lease_has_ended);
+        waiting.into_iter().chain(stopped).collect()
+    }
+
+    /// Whether work that is not in the list surely does not wait.
+    fn is_complete(&self) -> bool {
+        self.next.is_none() && self.unreadable.is_empty()
+    }
+}
+
+/// The list of the waiting work, which the app reads once for all its places.
+pub trait WaitingList: Send + Sync {
+    /// The last list that was read, and whether the last reading failed. A new list is a new `Arc`. `None` until the
+    /// open workspace was read, and after [`Self::read_waiting_work_again`] until that reading has ended.
+    fn waiting_work(&self) -> (Option<Arc<WaitingPage>>, bool);
+    /// Drops the list, also a reading on its way, and reads at once.
+    fn read_waiting_work_again(&self);
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct WaitingWork {
     pub execution_id: String,
@@ -393,19 +423,24 @@ impl WaitingWork {
         self.waits_for == "validator"
     }
 
-    /// The list gives long texts shortened. This keeps the whole ones that were already read, as long as they begin alike.
-    fn keep_whole_text(&mut self, before: &WaitingPage) {
-        let whole = before.waiting.iter().filter(|old| old.is(&self.execution_id, &self.stage_id))
-            .find(|old| !old.work.shortened && match (&old.work.text, &self.work.text) {
-                (Some(old), Some(new)) => self.work.shortened && old.starts_with(new.as_str()),
-                _ => false,
-            });
-        if let Some(whole) = whole {
-            self.request = whole.request.clone();
-            self.work = whole.work.clone();
-            self.candidate = whole.candidate.clone();
-            self.routing_request = whole.routing_request.clone();
+    /// Whether this card still shows what `listed` has. The list gives long texts shortened and then has no candidate.
+    fn is_same_version(&self, listed: &WaitingWork) -> bool {
+        match (&self.candidate, &listed.candidate, &self.work.text, &listed.work.text) {
+            (Some(shown), Some(listed), ..) => shown == listed,
+            (_, _, Some(shown), Some(listed)) => shown.starts_with(listed.as_str()),
+            (_, _, shown, listed) => shown.is_none() && listed.is_none(),
         }
+    }
+
+    /// How a sentence names this work, so that nobody reads it as said of another one.
+    fn name(&self) -> String {
+        let asked = self.request.text.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        if asked.is_empty() {
+            return format!("The work of {}", model_name(self.model.as_ref()));
+        }
+        let short = asked.chars().take(60).collect::<String>();
+        let more = if short.len() < asked.len() { "..." } else { "" };
+        format!("\"{short}{more}\"")
     }
 
     /// The approval of exactly the work that is shown whole; `None` when it cannot be approved here.
@@ -442,62 +477,139 @@ pub enum WaitingFailure {
 pub type WaitingCell = Arc<Mutex<Option<Result<WaitingPage, String>>>>;
 pub type WaitingAnswerCell = Arc<Mutex<Option<Result<serde_json::Value, WaitingFailure>>>>;
 
-/// How often the pane asks for the waiting work while it is open.
-const WAITING_INTERVAL: Duration = Duration::from_secs(30);
-
 /// The last answer that was sent. It stays as long as sending exactly the same again makes sense.
 struct SentAnswer {
     act: WaitingAct,
     request: serde_json::Value,
+    /// The name of the work, for the sentence about the answer.
+    name: String,
     /// `None` when the backend has answered.
     cell: Option<WaitingAnswerCell>,
 }
 
 #[derive(Default)]
 struct WaitingCards {
-    page: Option<WaitingPage>,
+    page: Option<Arc<WaitingPage>>,
     failed: bool,
-    pending: Option<WaitingCell>,
-    /// The item whose whole text is asked for. The cell is `None` until the question is sent.
-    whole: Option<((String, String), Option<WaitingCell>)>,
-    /// `None` asks at once.
-    asked_at: Option<Instant>,
-    /// Execution and stage of the card on the screen. `refusing` and `criteria` belong to it.
-    card: Option<(String, String)>,
+    /// What was read is out of date.
+    read_again: bool,
+    /// The work on the card, as the person saw it. Only the person puts other work in its place.
+    shown: Option<WaitingWork>,
+    /// A card was shown before, so the next one comes only on a click.
+    held: bool,
+    /// The work that was on the card and has changed.
+    changed: Option<(String, String)>,
+    /// These belong to the card: the question before the end of the run, the points for the validator, and the parts of
+    /// the two texts that are drawn.
     refusing: bool,
     criteria: String,
+    parts: [usize; 2],
+    /// The work that is asked for alone, with its whole texts. The cell is `None` until the question is sent.
+    whole: Option<((String, String), Option<WaitingCell>)>,
     /// The card that another place of the app wants to be opened.
     wanted: Option<(String, String)>,
-    scroll: bool,
+    /// Since when the card is to be scrolled into view. More than one frame, because pictures of the window are drawn too.
+    scroll: Option<Instant>,
     sent: Option<SentAnswer>,
+    /// The requests of reviews without a clear end. Only the same request can take a review that is already signed, so
+    /// each stays until it is answered, and no new review of this work begins before.
+    reviews: Vec<serde_json::Value>,
+    /// What is true after the last answer.
     told: Option<String>,
+    note: Option<String>,
     /// The last refusal in the words of the backend, for "Details".
     code: Option<String>,
 }
 
+const NOT_WAITING: &str = "this work does not wait for an answer any more.";
+const HAS_CHANGED: &str = "this work has changed since it was shown.";
+const WANTED_IS_GONE: &str = "The work that you wanted to see does not wait for an answer any more.";
+
 impl WaitingCards {
-    fn open(&mut self, execution_id: &str, stage_id: &str) {
-        self.wanted = Some((execution_id.to_owned(), stage_id.to_owned()));
-        self.ask_at_once();
+    fn is_sending(&self) -> bool {
+        self.sent.as_ref().is_some_and(|sent| sent.cell.is_some())
     }
 
-    fn ask_at_once(&mut self) {
-        self.pending = None;
-        self.asked_at = None;
+    fn show(&mut self, work: WaitingWork) {
+        self.close();
+        self.shown = Some(work);
+        self.changed = None;
+        self.note = None;
     }
 
-    fn request(&mut self) -> Option<WaitingCell> {
-        if self.pending.is_some() || self.asked_at.is_some_and(|at| at.elapsed() < WAITING_INTERVAL) {
-            return None;
+    fn close(&mut self) {
+        self.shown = None;
+        self.held = true;
+        self.refusing = false;
+        self.criteria.clear();
+        self.parts = [0; 2];
+        self.whole = None;
+    }
+
+    /// Closes the card and says why.
+    fn close_with(&mut self, why: &str) {
+        let Some(shown) = self.shown.as_ref() else { return; };
+        self.note = Some(format!("{}: {why}", shown.name()));
+        self.changed = (why == HAS_CHANGED).then(|| (shown.execution_id.clone(), shown.stage_id.clone()));
+        self.close();
+    }
+
+    fn take_list(&mut self, page: Option<Arc<WaitingPage>>, failed: bool) {
+        self.failed = failed;
+        let same = match (&self.page, &page) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        self.page = page;
+        // While an answer is on its way its card stays; the list is read again after it.
+        if self.wanted.is_some() || (!same && !self.is_sending()) {
+            self.settle();
         }
-        self.asked_at = Some(Instant::now());
-        let cell = WaitingCell::default();
-        self.pending = Some(cell.clone());
-        Some(cell)
+    }
+
+    /// Compares the card with the list.
+    fn settle(&mut self) {
+        let Some(page) = self.page.clone() else { return; };
+        if let Some(wanted) = self.wanted.take() {
+            if self.shown.as_ref().is_some_and(|work| work.is(&wanted.0, &wanted.1)) {
+                self.scroll = Some(Instant::now());
+            } else if let Some(work) = page.find(&wanted.0, &wanted.1) {
+                self.show(work.clone());
+                self.scroll = Some(Instant::now());
+            } else if page.is_complete() {
+                self.close();
+                self.note = Some(WANTED_IS_GONE.to_owned());
+            } else {
+                self.close();
+                self.whole = Some((wanted, None));
+            }
+        }
+        let Some(shown) = self.shown.as_mut() else {
+            if !self.held {
+                if let Some(first) = page.in_order().into_iter().next() {
+                    self.show(first.clone());
+                }
+            }
+            return;
+        };
+        match page.find(&shown.execution_id, &shown.stage_id) {
+            Some(listed) if shown.is_same_version(listed) => {
+                shown.lease_has_ended = listed.lease_has_ended;
+                shown.validator = listed.validator.clone();
+            }
+            Some(_) => self.close_with(HAS_CHANGED),
+            None if page.is_complete() => self.close_with(NOT_WAITING),
+            // It can stand behind the part of the list that was read. The backend checks each answer.
+            None => {}
+        }
     }
 
     fn request_whole(&mut self) -> Option<((String, String), WaitingCell)> {
-        let (item, cell) = self.whole.as_mut().filter(|(_, cell)| cell.is_none())?;
+        let (item, cell) = self.whole.as_mut()?;
+        if cell.is_some() {
+            return None;
+        }
         Some((item.clone(), cell.insert(WaitingCell::default()).clone()))
     }
 
@@ -505,83 +617,82 @@ impl WaitingCards {
         let reply = self.whole.as_ref().and_then(|(_, cell)| cell.as_ref()?.lock().ok()?.take());
         let Some(reply) = reply else { return; };
         let Some((item, _)) = self.whole.take() else { return; };
-        match reply {
-            Ok(answer) if answer.waiting.is_empty() && answer.unreadable.is_empty() => {
-                self.told = Some("This work does not wait for an answer any more.".to_owned());
-                self.ask_at_once();
+        let Ok(answer) = reply else {
+            self.note = Some("The whole text could not be loaded. Please try again.".to_owned());
+            return;
+        };
+        let Some(whole) = answer.find(&item.0, &item.1).cloned() else {
+            if !answer.unreadable.is_empty() {
+                self.note = Some("This work could not be read.".to_owned());
+            } else if self.shown.is_some() {
+                self.close_with(NOT_WAITING);
+                self.read_again = true;
+            } else {
+                self.note = Some(WANTED_IS_GONE.to_owned());
             }
-            Ok(answer) => {
-                let whole = answer.waiting.into_iter().find(|work| work.is(&item.0, &item.1));
-                let listed = self.page.as_mut().and_then(|page| page.waiting.iter_mut().find(|work| work.is(&item.0, &item.1)));
-                match (whole, listed) {
-                    (Some(whole), Some(listed)) => *listed = whole,
-                    (None, _) => self.told = Some("The whole text could not be read.".to_owned()),
-                    (_, None) => {}
-                }
+            return;
+        };
+        match self.shown.as_mut() {
+            Some(shown) if whole.is_same_version(shown) => *shown = whole,
+            Some(_) => {
+                self.close_with(HAS_CHANGED);
+                self.read_again = true;
             }
-            Err(_) => self.told = Some("The whole text could not be loaded. Please try again.".to_owned()),
+            None => {
+                self.show(whole);
+                self.scroll = Some(Instant::now());
+            }
         }
     }
 
     fn send(&mut self, act: WaitingAct, request: serde_json::Value) -> WaitingAnswerCell {
+        let name = match self.sent.take() {
+            Some(sent) if sent.request == request => sent.name,
+            _ => self.shown.as_ref().map(WaitingWork::name).unwrap_or_default(),
+        };
         let cell = WaitingAnswerCell::default();
-        self.sent = Some(SentAnswer { act, request, cell: Some(cell.clone()) });
+        self.sent = Some(SentAnswer { act, request, name, cell: Some(cell.clone()) });
         self.told = None;
+        self.note = None;
         self.code = None;
         cell
     }
 
     fn drain(&mut self) {
         self.drain_whole();
-        let reply = self.pending.as_ref().and_then(|cell| cell.lock().ok()?.take());
-        if let Some(reply) = reply {
-            self.pending = None;
-            self.failed = reply.is_err();
-            if let Ok(mut page) = reply {
-                // Stopped work stands behind the work that can still be answered.
-                page.waiting.sort_by_key(|work| work.lease_has_ended);
-                if let Some(before) = &self.page {
-                    page.waiting.iter_mut().for_each(|work| work.keep_whole_text(before));
-                }
-                if let Some(wanted) = self.wanted.take() {
-                    if page.waiting.iter().any(|work| work.is(&wanted.0, &wanted.1)) {
-                        self.show(wanted);
-                        self.scroll = true;
-                    } else if page.unreadable.is_empty() && page.next.is_none() {
-                        self.told = Some("This work does not wait for an answer any more.".to_owned());
-                    } else {
-                        self.told = Some("This work was not found. It is not known whether it still waits.".to_owned());
-                    }
-                }
-                self.page = Some(page);
-            }
+        let answer = self.sent.as_ref().and_then(|sent| sent.cell.as_ref()?.lock().ok()?.take());
+        let Some(answer) = answer else { return; };
+        let Some(sent) = self.sent.take() else { return; };
+        let act = sent.act;
+        let (told, again) = match &answer {
+            Ok(answer) => (told_answer(act, answer), false),
+            Err(failure) => told_failure(act, failure),
+        };
+        self.told = Some(format!("{}: {told}", sent.name));
+        let mut changed = false;
+        if let Err(WaitingFailure::Refused { status, code }) = &answer {
+            self.code = Some(format!("{status} {code}"));
+            changed = code == "routing_approval_candidate_changed";
         }
-        let answer = self.sent.as_ref()
-            .and_then(|sent| Some((sent.act, sent.cell.as_ref()?.lock().ok()?.take()?)));
-        if let Some((act, answer)) = answer {
-            let (told, again) = match &answer {
-                Ok(answer) => (told_answer(act, answer), false),
-                Err(failure) => told_failure(failure),
-            };
-            if let Err(WaitingFailure::Refused { status, code }) = &answer {
-                self.code = Some(format!("{status} {code}"));
-            }
-            self.told = Some(told);
-            self.refusing = false;
-            self.sent = self.sent.take().filter(|_| again).map(|sent| SentAnswer { cell: None, ..sent });
-            // What was read before the answer is out of date.
-            self.page = None;
-            self.whole = None;
-            self.ask_at_once();
+        // Only the card of this work is closed, and only when the stage has its answer.
+        let is_shown = self.shown.as_ref().is_some_and(|work| sent.request["execution_id"] == work.execution_id);
+        if is_shown && changed {
+            self.close_with(HAS_CHANGED);
+            // The answer says it already.
+            self.note = None;
+        } else if is_shown && answer.is_ok_and(|answer| act != WaitingAct::Review
+            || answer["review"]["report"]["recommendation"].as_str().is_some_and(|said| said.starts_with("recommend_")))
+        {
+            self.close();
         }
-    }
-
-    fn show(&mut self, card: (String, String)) {
-        if self.card.as_ref() != Some(&card) {
-            self.card = Some(card);
-            self.refusing = false;
-            self.criteria.clear();
+        self.refusing = false;
+        self.reviews.retain(|review| review["operation_id"] != sent.request["operation_id"]);
+        match (again, act) {
+            (true, WaitingAct::Review) => self.reviews.push(sent.request),
+            (true, _) => self.sent = Some(SentAnswer { cell: None, ..sent }),
+            (false, _) => {}
         }
+        self.read_again = true;
     }
 }
 
@@ -601,57 +712,73 @@ fn told_answer(act: WaitingAct, answer: &serde_json::Value) -> String {
         WaitingAct::Refuse if status == Some("cancelled") => "You ended the run.".to_owned(),
         WaitingAct::Refuse => format!("The run was not ended by you. {run}"),
         WaitingAct::Review => {
-            let review = &answer["review"];
-            let report = &review["report"];
-            if review["signed"] == true {
-                return format!("The validator accepted the work. {run}");
-            }
-            if report.is_null() {
-                return "The validator gave no usable answer. The work still waits; you can start a new review.".to_owned();
-            }
-            let judged = if report["recommendation"] == "unable_to_review" {
-                "The validator could not review the work"
+            let report = &answer["review"]["report"];
+            let still_waits = if answer["validator_runner"]["ended"] == true {
+                "The work still waits, but the validator has ended. You can only end the run."
             } else {
-                "The validator did not accept the work"
+                "The work still waits. You can start a new review."
+            };
+            if report.is_null() {
+                return format!("The validator gave no usable answer. {still_waits}");
+            }
+            // What the validator recommends decides. It also signs when it asks for changes.
+            let judged = match report["recommendation"].as_str() {
+                Some("recommend_accept") => format!("The validator accepted the work. {run}"),
+                Some("recommend_changes") if status == Some("failed") =>
+                    "The validator did not accept the work. The run has ended.".to_owned(),
+                Some("recommend_changes") => format!("The validator did not accept the work. {run}"),
+                Some("unable_to_review") => format!("The validator could not review the work. {still_waits}"),
+                _ => format!("What the validator answered is not known. {run}"),
             };
             let findings = report["findings"].as_array().into_iter().flatten()
                 .filter_map(|finding| finding["detail"].as_str())
                 .map(|detail| format!("\n- {detail}")).collect::<String>();
-            format!("{judged}, and it still waits. {}{findings}", report["summary"].as_str().unwrap_or_default())
+            format!("{judged}\n{}{findings}", report["summary"].as_str().unwrap_or_default())
         }
     }
 }
 
 /// What a person can do after a failure, and whether sending the same again makes sense.
-fn told_failure(failure: &WaitingFailure) -> (String, bool) {
+fn told_failure(act: WaitingAct, failure: &WaitingFailure) -> (String, bool) {
     let refused = |text: &str| (text.to_owned(), false);
     let again = |text: &str| (format!("{text} Press \"Send again\"."), true);
     let WaitingFailure::Refused { status, code } = failure else {
         return if *failure == WaitingFailure::NotSent {
             refused("You are not signed in, so nothing was sent.")
         } else {
-            told_unclear()
+            told_unclear(act)
         };
     };
     match (code.as_str(), *status) {
         ("routing_approval_candidate_changed", _) =>
             refused("The work has changed since it was shown. Nothing was approved. Please read it again."),
+        ("routing_approval_already_used", _) if act == WaitingAct::Review =>
+            refused("The review of this work is already completed."),
         ("routing_approval_already_used", _) => refused("This work was already approved."),
         ("routing_execution_changed", _) =>
-            again("Something else was stored at the same moment, so your approval is not completed."),
+            again("Something else was stored at the same moment, so this is not completed yet."),
         ("routing_cancel_cleanup_incomplete", _) => again("The run is not cleaned up completely yet."),
         ("runner_is_busy", _) => refused("The validator is still working, so no review was started. Try again later."),
         ("no_validator_route" | "runner_has_ended" | "runner_ends_too_early", _) =>
             refused("The validator has ended or ends too soon for a review. You can end the run."),
-        (_, 401) => refused("Your sign-in has ended, so nothing was changed. Sign in again."),
-        (_, 403) => refused("This sign-in has no right to do that. Nothing was changed."),
+        ("signed_review_waits", _) => refused("The validator has already answered, but Handshake no longer has the \
+            request that takes this answer. You can only end the run."),
+        ("review_without_result", _) => refused("The last review gave no result."),
+        // The sign-in is checked again on the way, also after an answer is stored.
+        (_, 401 | 403) => {
+            let (unclear, again) = told_unclear(act);
+            (format!("Your sign-in has ended or may not do this now. {unclear}"), again)
+        }
+        // The review may be signed already.
+        ("bad_request", _) if act == WaitingAct::Review => told_unclear(act),
         (_, 400 | 409) => refused("Handshake refused this. The work may not wait any more; the list was read again."),
-        _ => told_unclear(),
+        _ => told_unclear(act),
     }
 }
 
-fn told_unclear() -> (String, bool) {
-    ("It is not known whether this arrived. Press \"Send again\"; the same answer never counts twice.".to_owned(), true)
+fn told_unclear(act: WaitingAct) -> (String, bool) {
+    let place = if act == WaitingAct::Review { "If the work still waits, press" } else { "Press" };
+    (format!("It is not known whether this arrived. {place} \"Send again\"; the same answer never counts twice."), true)
 }
 
 /// One chat of `GET /operator-chat/earlier-chats`.
@@ -825,9 +952,9 @@ pub trait OperatorChatBackend: Send + Sync {
     /// Fetch the captured transcript rows for a launched run into `cell` (F8,
     /// `GET /operator-chat/transcript/:run_id`).
     fn fetch_transcript(&self, run_id: &str, cell: TranscriptCell);
-    /// Read the work that waits for an answer into `cell` (`GET /operator-chat/routing/waiting`); for one item, named by
-    /// execution and stage, with its whole texts.
-    fn fetch_waiting_work(&self, _item: Option<(String, String)>, cell: WaitingCell) {
+    /// Read one item of the waiting work, named by execution and stage, with its whole texts into `cell`
+    /// (`GET /operator-chat/routing/waiting`).
+    fn fetch_waiting_work(&self, _item: (String, String), cell: WaitingCell) {
         if let Ok(mut slot) = cell.lock() {
             *slot = Some(Ok(WaitingPage::default()));
         }
@@ -1200,7 +1327,8 @@ impl EngineProfileInventoryRefresh {
     pub(crate) fn open_waiting_approval(&self, execution_id: &str, stage_id: &str) {
         if !self.account.is_active() { return; }
         if let Ok(mut state) = self.state.lock() {
-            state.waiting.open(execution_id, stage_id);
+            state.waiting.wanted = Some((execution_id.to_owned(), stage_id.to_owned()));
+            state.waiting.read_again = true;
         }
     }
 }
@@ -1209,6 +1337,7 @@ impl EngineProfileInventoryRefresh {
 pub struct OperatorChatLaunchPaneFactory {
     state: Arc<Mutex<OperatorChatUiState>>,
     client: Option<Arc<dyn OperatorChatBackend>>,
+    waiting_list: Option<Arc<dyn WaitingList>>,
     // Account lifetime is the factory lifetime. Workspace changes retain only bounded receipts.
     launch_recovery: Mutex<Vec<LaunchRecoveryEntry>>,
     launch_recovery_ui_sequence: Mutex<u64>,
@@ -1221,6 +1350,7 @@ impl OperatorChatLaunchPaneFactory {
         Self {
             state: Arc::new(Mutex::new(OperatorChatUiState::default())),
             client: None,
+            waiting_list: None,
             launch_recovery: Mutex::new(Vec::new()),
             launch_recovery_ui_sequence: Mutex::new(0),
         }
@@ -1237,9 +1367,16 @@ impl OperatorChatLaunchPaneFactory {
         Self {
             state: Arc::new(Mutex::new(OperatorChatUiState::default())),
             client: Some(client),
+            waiting_list: None,
             launch_recovery: Mutex::new(Vec::new()),
             launch_recovery_ui_sequence: Mutex::new(0),
         }
+    }
+
+    /// Without a list the pane shows no waiting work.
+    pub fn with_waiting_list(mut self, list: Arc<dyn WaitingList>) -> Self {
+        self.waiting_list = Some(list);
+        self
     }
 
     pub(crate) fn inventory_refresh_handle(
@@ -1508,20 +1645,25 @@ impl OperatorChatLaunchPaneFactory {
 
     fn ask_waiting_work(&self, ctx: &egui::Context) {
         let Some(client) = self.client.as_ref().filter(|_| self.recovery_scope_is_active()) else { return; };
-        let (cell, whole, expects) = {
+        let Some(list) = &self.waiting_list else { return; };
+        let read_again = self.state.lock().is_ok_and(|mut state| std::mem::take(&mut state.waiting.read_again));
+        if read_again {
+            list.read_waiting_work_again();
+        }
+        let (page, failed) = list.waiting_work();
+        let (whole, expects) = {
             let Ok(mut state) = self.state.lock() else { return; };
             let waiting = &mut state.waiting;
-            let (cell, whole) = (waiting.request(), waiting.request_whole());
-            let sending = waiting.sent.as_ref().is_some_and(|sent| sent.cell.is_some());
-            (cell, whole, waiting.pending.is_some() || waiting.whole.is_some() || sending)
+            waiting.take_list(page, failed);
+            let whole = waiting.request_whole();
+            (whole, waiting.whole.is_some() || waiting.is_sending())
         };
-        if let Some(cell) = cell {
-            client.fetch_waiting_work(None, cell);
-        }
         if let Some((item, cell)) = whole {
-            client.fetch_waiting_work(Some(item), cell);
+            client.fetch_waiting_work(item, cell);
         }
-        ctx.request_repaint_after(if expects { Duration::from_millis(250) } else { WAITING_INTERVAL });
+        if expects {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     fn answer_waiting_work(&self, act: WaitingAct, request: serde_json::Value) -> bool {
@@ -1747,21 +1889,23 @@ fn model_name(model: Option<&WaitingModel>) -> &str {
 /// How much of a text is drawn at a time, in bytes.
 const TEXT_PART: usize = 20_000;
 
+fn parts_of(text: &str) -> usize {
+    text.len().div_ceil(TEXT_PART).max(1)
+}
+
 /// The text as the model wrote it, a long one in parts, with a mark for each character that the screen cannot show.
-fn shown_text(ui: &mut egui::Ui, author_id: &str, text: &str) {
-    let parts = text.len().div_ceil(TEXT_PART).max(1);
-    let id = ui.id().with(author_id);
-    let mut part = ui.data(|data| data.get_temp::<usize>(id)).unwrap_or(0).min(parts - 1);
+fn shown_text(ui: &mut egui::Ui, author_id: &str, text: &str, part: &mut usize) {
+    let parts = parts_of(text);
+    *part = (*part).min(parts - 1);
     if parts > 1 {
         ui.horizontal(|ui| {
-            ui.label(format!("Part {} of {parts}", part + 1));
-            if part > 0 && card_button(ui, &format!("{author_id}.back"), "Part before") {
-                part -= 1;
-            } else if part + 1 < parts && card_button(ui, &format!("{author_id}.on"), "Next part") {
-                part += 1;
+            ui.label(format!("Part {} of {parts}", *part + 1));
+            if *part > 0 && card_button(ui, &format!("{author_id}.back"), "Part before") {
+                *part -= 1;
+            } else if *part + 1 < parts && card_button(ui, &format!("{author_id}.on"), "Next part") {
+                *part += 1;
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, part));
     }
     let edge = |part: usize| {
         let mut at = (part * TEXT_PART).min(text.len());
@@ -1770,81 +1914,108 @@ fn shown_text(ui: &mut egui::Ui, author_id: &str, text: &str) {
         }
         at
     };
-    let text = text[edge(part)..edge(part + 1)].replace(|c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t'), "\u{FFFD}");
-    egui::ScrollArea::vertical().id_salt((author_id, part)).max_height(260.0)
+    let text = text[edge(*part)..edge(*part + 1)].replace(|c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t'), "\u{FFFD}");
+    egui::ScrollArea::vertical().id_salt((author_id, *part)).max_height(260.0)
         .show(ui, |ui| { labelled_line(ui, author_id, &text); });
 }
-
-const STOPPED: &str = "Handshake was restarted or interrupted, so this work can no longer be approved. You can still \
-    read and copy it. End it, and ask again to get new work.";
 
 /// What the person sends from a card, and the button it came from.
 type WaitingStep = (WaitingAct, serde_json::Value, &'static str);
 
-/// The work that waits for an answer: what is true after the last one, and the card of one item.
+/// The work that waits for an answer: what is true after the last one, and the card of one item. Other work takes the
+/// place of the card only after a click, so that nobody answers work that he did not choose to see.
 fn waiting_work(ui: &mut egui::Ui, waiting: &mut WaitingCards) -> Option<WaitingStep> {
     let mut step = None;
     if let Some(told) = &waiting.told {
         labelled_line(ui, WAITING_TOLD_AUTHOR_ID, told);
     }
-    let on_its_way = waiting.sent.as_ref().filter(|sent| sent.cell.is_some()).map(|sent| sent.act);
-    match on_its_way {
-        Some(WaitingAct::Review) => { ui.label("The validator is reviewing the work. This can take several minutes."); }
-        Some(_) => { ui.label("Sending..."); }
-        None => if let Some(sent) = &waiting.sent {
-            if main_button(ui, WAITING_SEND_AGAIN_AUTHOR_ID, "Send again") {
-                step = Some((sent.act, sent.request.clone(), WAITING_SEND_AGAIN_AUTHOR_ID));
+    if let Some(note) = &waiting.note {
+        labelled_line(ui, WAITING_NOTE_AUTHOR_ID, note);
+    }
+    if let Some(sent) = &waiting.sent {
+        match (&sent.cell, sent.act) {
+            (Some(_), WaitingAct::Review) => {
+                ui.label(format!("{}: the validator is reviewing this work. This can take several minutes.", sent.name));
             }
-        },
+            (Some(_), _) => { ui.label(format!("{}: sending your answer.", sent.name)); }
+            (None, act) => if main_button(ui, WAITING_SEND_AGAIN_AUTHOR_ID, "Send again") {
+                step = Some((act, sent.request.clone(), WAITING_SEND_AGAIN_AUTHOR_ID));
+            },
+        }
     }
     if waiting.failed {
         ui.label("Handshake could not look whether work waits for you. It tries again by itself.");
     }
-    let Some(page) = waiting.page.take() else { return step; };
-    if !page.unreadable.is_empty() {
-        ui.label(format!("Work that cannot be read: {}. It is not known whether it still waits for an answer.", page.unreadable.len()));
+    let page = waiting.page.clone();
+    if let Some(page) = &page {
+        if !page.unreadable.is_empty() {
+            ui.label(format!("Work that cannot be read: {}. It is not known whether it still waits for an answer.", page.unreadable.len()));
+        }
+        if page.next.is_some() {
+            ui.label("There are more old requests than Handshake looks at here.");
+        }
     }
-    if page.next.is_some() {
-        ui.label("There are more old requests than Handshake looks at here.");
-    }
-    if !waiting.failed && page.unreadable.is_empty() && page.next.is_none()
-        && page.waiting.iter().all(|work| work.lease_has_ended)
-    {
-        labelled_line(ui, WAITING_AUTHOR_ID, "Nothing waits for you.");
-    }
-    let chosen = page.waiting.iter()
-        .position(|work| waiting.card.as_ref().is_some_and(|card| work.is(&card.0, &card.1)))
-        .or((!page.waiting.is_empty()).then_some(0));
-    if let Some(index) = chosen {
-        let work = &page.waiting[index];
-        waiting.show((work.execution_id.clone(), work.stage_id.clone()));
-        // The ids of the buttons belong to exactly this work, so a click that began on another one does nothing.
-        let shown = work.candidate.as_ref().map(ToString::to_string);
-        let card = ui.push_id((&work.execution_id, &work.stage_id, shown), |ui| {
+    let works = page.as_ref().map(|page| page.in_order()).unwrap_or_default();
+    let open = works.iter().filter(|work| !work.lease_has_ended).count();
+    if let Some(work) = waiting.shown.take() {
+        let place = works.iter().position(|listed| listed.is(&work.execution_id, &work.stage_id));
+        // Nothing is sent for work that was not looked at again since the last answer.
+        let enabled = page.is_some() && !waiting.read_again && !waiting.is_sending();
+        let mut next = None;
+        let card = ui.push_id((&work.execution_id, &work.stage_id), |ui| {
             egui::Frame::group(ui.style()).show(ui, |ui| {
-                if let Some(sent) = waiting_card(ui, work, waiting, on_its_way.is_none()) {
-                    step = Some(sent);
-                }
-                if page.waiting.len() > 1 {
+                // Above the texts, so that a second click never meets a button of the next card.
+                if works.iter().any(|listed| !listed.is(&work.execution_id, &work.stage_id)) {
                     ui.horizontal(|ui| {
-                        let alike = |works: &[WaitingWork]| {
-                            works.iter().filter(|other| other.lease_has_ended == work.lease_has_ended).count()
-                        };
-                        let kind = if work.lease_has_ended { "Stopped" } else { "Waiting" };
-                        ui.label(format!("{kind}: {} of {}", alike(&page.waiting[..=index]), alike(&page.waiting)));
+                        if let Some(place) = place {
+                            ui.label(if work.lease_has_ended {
+                                format!("Stopped: {} of {}", (place + 1).saturating_sub(open), works.len() - open)
+                            } else {
+                                format!("Waiting: {} of {open}", place + 1)
+                            });
+                        }
                         if card_button(ui, WAITING_NEXT_AUTHOR_ID, "Next") {
-                            let next = &page.waiting[(index + 1) % page.waiting.len()];
-                            waiting.show((next.execution_id.clone(), next.stage_id.clone()));
+                            next = works.get(place.map_or(0, |place| (place + 1) % works.len())).map(|work| (*work).clone());
                         }
                     });
                 }
+                if let Some(sent) = waiting_card(ui, &work, waiting, enabled) {
+                    step = Some(sent);
+                }
             });
         });
-        if std::mem::take(&mut waiting.scroll) {
-            card.response.scroll_to_me(Some(egui::Align::TOP));
+        match waiting.scroll {
+            Some(since) if since.elapsed() < Duration::from_millis(500) => {
+                card.response.scroll_to_me(Some(egui::Align::TOP));
+            }
+            _ => waiting.scroll = None,
         }
+        waiting.shown = Some(work);
+        if let Some(next) = next {
+            waiting.show(next);
+        }
+    } else if !works.is_empty() {
+        let changed = waiting.changed.as_ref()
+            .and_then(|changed| works.iter().find(|work| work.is(&changed.0, &changed.1)));
+        let label = if changed.is_some() { "Show the changed work" } else { "Show the next work" };
+        let next = changed.or(works.first()).map(|work| (*work).clone());
+        ui.horizontal(|ui| {
+            if card_button(ui, WAITING_SHOW_NEXT_AUTHOR_ID, label) {
+                if let Some(next) = next {
+                    waiting.show(next);
+                }
+            }
+            ui.label(match open {
+                0 => "Only stopped work is left.".to_owned(),
+                1 => "1 more is waiting.".to_owned(),
+                many => format!("{many} more are waiting."),
+            });
+        });
     }
-    waiting.page = Some(page);
+    let nothing_open = page.as_ref().is_some_and(|page| page.is_complete()) && open == 0;
+    if nothing_open && !waiting.failed && !waiting.is_sending() && waiting.shown.as_ref().map_or(true, |work| work.lease_has_ended) {
+        labelled_line(ui, WAITING_AUTHOR_ID, "Nothing waits for you.");
+    }
     step
 }
 
@@ -1853,7 +2024,9 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
     let for_validator = work.is_for_validator();
     if work.lease_has_ended {
         ui.strong("Stopped, cannot go on here");
-        labelled_line(ui, WAITING_STOPPED_AUTHOR_ID, STOPPED);
+        let answered = if for_validator { "reviewed" } else { "approved" };
+        labelled_line(ui, WAITING_STOPPED_AUTHOR_ID, &format!("Handshake was restarted or interrupted, so this work can no \
+            longer be {answered}. You can still read and copy it. End it, and ask again to get new work."));
     } else if for_validator {
         labelled_line(ui, WAITING_AUTHOR_ID, "This work waits for the separate validator, not for you.");
     } else {
@@ -1862,7 +2035,7 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
     ui.label(format!("Made by {}.", model_name(work.model.as_ref())));
     ui.strong("What was asked");
     match &work.request.text {
-        Some(text) => shown_text(ui, "operator-chat.waiting.request", text),
+        Some(text) => shown_text(ui, "operator-chat.waiting.request", text, &mut waiting.parts[0]),
         None => { ui.label("This could not be read."); }
     }
     if work.request.shortened {
@@ -1870,10 +2043,11 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
     }
     ui.strong("The work");
     match &work.work.text {
-        Some(text) => shown_text(ui, WAITING_TEXT_AUTHOR_ID, text),
+        Some(text) => shown_text(ui, WAITING_TEXT_AUTHOR_ID, text, &mut waiting.parts[1]),
         None => { ui.label("The work could not be read."); }
     }
-    if waiting.whole.is_some() {
+    let is_loading = waiting.whole.as_ref().is_some_and(|(item, _)| work.is(&item.0, &item.1));
+    if is_loading {
         ui.label("Loading the whole text...");
     } else if work.work.can_be_shown_whole() {
         ui.label("Only the beginning is shown.");
@@ -1887,30 +2061,40 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
     let approval = work.approval();
     ui.add_enabled_ui(enabled, |ui| {
         if waiting.refusing {
-            ui.add(egui::Label::new("End this run? It cannot go on afterwards. The work stays stored, but you can no longer \
-                read it here. Copy what you need first.").wrap());
-            ui.horizontal(|ui| {
-                if labelled_button(ui, WAITING_REFUSE_CONFIRM_AUTHOR_ID, "End the run") {
-                    let reason = if for_validator || work.lease_has_ended { "ended in Operator Chat" } else { "refused in Operator Chat" };
-                    step = Some((WaitingAct::Refuse, serde_json::json!({
-                        "execution_id": work.execution_id, "reason": reason,
-                    }), WAITING_REFUSE_CONFIRM_AUTHOR_ID));
-                }
-                if card_button(ui, WAITING_REFUSE_BACK_AUTHOR_ID, "Go back") {
-                    waiting.refusing = false;
-                }
-            });
+            ui.label("End this run? It cannot go on afterwards. The work stays stored, but you can no longer read it here.");
+            copy_line(ui, work);
+            if card_button(ui, WAITING_REFUSE_BACK_AUTHOR_ID, "Go back") {
+                waiting.refusing = false;
+            }
+            if labelled_button(ui, WAITING_REFUSE_CONFIRM_AUTHOR_ID, "End the run") {
+                let reason = if for_validator || work.lease_has_ended { "ended in Operator Chat" } else { "refused in Operator Chat" };
+                step = Some((WaitingAct::Refuse, serde_json::json!({
+                    "execution_id": work.execution_id, "reason": reason,
+                }), WAITING_REFUSE_CONFIRM_AUTHOR_ID));
+            }
             return;
         }
-        if for_validator && !work.lease_has_ended {
-            step = validator_part(ui, work, &mut waiting.criteria);
-        } else if approval.is_none() && !work.lease_has_ended {
-            ui.label("It cannot be approved here without being seen whole. Under \"Details\" you can still send your own request.");
+        if work.lease_has_ended {
+            copy_line(ui, work);
+        } else if for_validator {
+            let unfinished = waiting.reviews.iter()
+                .find(|review| review["execution_id"] == work.execution_id && review["stage_id"] == work.stage_id);
+            step = validator_part(ui, work, &mut waiting.criteria, unfinished);
+        } else if approval.is_some() {
+            ui.label("If you approve, this work becomes the result of this step of the run.");
+        } else if work.work.can_be_shown_whole() {
+            ui.label("To approve this work, show the whole text first.");
+        } else {
+            ui.label("The whole work cannot be shown, so it cannot be approved here. You can end the run.");
         }
         ui.horizontal(|ui| {
             if let Some(approval) = approval {
                 if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") {
                     step = Some((WaitingAct::Approve, approval, WAITING_APPROVE_AUTHOR_ID));
+                }
+                let parts = work.work.text.as_deref().map_or(1, parts_of);
+                if parts > 1 {
+                    ui.label(format!("You are looking at part {} of {parts}. Your approval counts for all parts.", waiting.parts[1] + 1));
                 }
             }
             let refuse = match (work.lease_has_ended, for_validator) {
@@ -1926,8 +2110,30 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
     step
 }
 
+/// Before the end of a run, because its text cannot be read here afterwards.
+fn copy_line(ui: &mut egui::Ui, work: &WaitingWork) {
+    let Some(text) = &work.work.text else { return; };
+    ui.horizontal(|ui| {
+        ui.label("Copy the text first if you need it.");
+        let label = if work.work.shortened { "Copy the shown beginning" } else { "Copy the text" };
+        if card_button(ui, WAITING_COPY_AUTHOR_ID, label) {
+            ui.ctx().copy_text(text.clone());
+        }
+    });
+}
+
 /// Who reviews the work, and the start of the review.
-fn validator_part(ui: &mut egui::Ui, work: &WaitingWork, criteria: &mut String) -> Option<WaitingStep> {
+fn validator_part(
+    ui: &mut egui::Ui,
+    work: &WaitingWork,
+    criteria: &mut String,
+    unfinished: Option<&serde_json::Value>,
+) -> Option<WaitingStep> {
+    if let Some(review) = unfinished {
+        ui.label("It is not known how the last review of this work ended.");
+        return main_button(ui, WAITING_SEND_AGAIN_AUTHOR_ID, "Send again")
+            .then(|| (WaitingAct::Review, review.clone(), WAITING_SEND_AGAIN_AUTHOR_ID));
+    }
     let Some(validator) = &work.validator else {
         ui.label("No validator is there for this work, and none can be chosen for it any more. You can only end the run.");
         return None;
@@ -1941,11 +2147,12 @@ fn validator_part(ui: &mut egui::Ui, work: &WaitingWork, criteria: &mut String) 
         ui.label("The validator is working now.");
         return None;
     }
-    ui.label("What is to be checked, one point in each line");
+    ui.label("If the validator does not accept the work, the run ends.");
+    ui.label("What is to be checked, one point in each line, at most 128");
     let id = ui.id();
     labelled_text_edit(ui, id, WAITING_CRITERIA_AUTHOR_ID, "What is to be checked", criteria, true, 480.0);
     let points = criteria.lines().map(str::trim).filter(|point| !point.is_empty()).collect::<Vec<_>>();
-    if points.is_empty() {
+    if points.is_empty() || points.len() > 128 {
         labelled_disabled_button(ui, WAITING_REVIEW_AUTHOR_ID, "Start the review");
         return None;
     }
@@ -2024,7 +2231,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 let wanted = state.waiting.wanted.take().filter(|_| state.workspace_id.is_empty());
                 *state = OperatorChatUiState {
                     workspace_id: ctx.record.project_id.clone(),
-                    waiting: WaitingCards { wanted, ..Default::default() },
+                    waiting: WaitingCards { read_again: wanted.is_some(), wanted, ..Default::default() },
                     ..Default::default()
                 };
             }
@@ -2059,7 +2266,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let previous_prompt = state.prompt.clone();
         egui::ScrollArea::vertical().id_salt(ctx.egui_id.with("operator-chat-scroll")).auto_shrink([false, false]).show(ui, |ui| {
             ui.heading("Operator Chat / Launch");
-            if self.recovery_scope_is_active() {
+            if self.waiting_list.is_some() && self.recovery_scope_is_active() {
                 waiting_step = waiting_work(ui, &mut state.waiting);
                 ui.separator();
             }
