@@ -49479,5 +49479,20 @@
       "sha256": "7250529f2d36ea88f359a4c9d5605674276d5905cde74c1a42567d7393175690",
       "rows": 37
     }
+  },
+  "host_lead_20261223_consent_grant_conflict": {
+    "recorded_at_utc": "2026-12-23T04:50:09.767614+00:00",
+    "refines": "host_lead_20261223_nineteen_lost_tests_settled",
+    "found_by": "a668e1b86ce6575e9, source reading, not reproduced",
+    "finding": "At 98efa4d0 every bound query was repeated on an exact write conflict (storage/surreal.rs 545, 625). Today two overlapping identical grants of a cloud consent can end with a storage error for the later one; at 98efa4d0 it found the stored row and answered with it. Nothing is lost or doubled, and sending the request again gives the stored answer.",
+    "decision": "BLOCKING under rule 1. Patch 105, author a672583dc5aa3fd19.",
+    "repair_place": "The proposal to wrap the query in storage/surreal/cloud_model_lane.rs is refused: put_immutable runs only inside a protected transaction, which commits later (storage/surreal.rs 5035), so the conflict of that commit cannot be repaired by repeating the inner query. The whole operation of the grant is repeated from swarm_orchestration/operator_chat.rs, with a fresh authorization each time. No path exception is needed or given.",
+    "wider_question": "which other operations of a user in a protected transaction now fail on a conflict that 98efa4d0 repeated; asked of a668e1b86ce6575e9 before its 54 rows",
+    "no_blocker": [
+      "append_kernel_crdt_update_with_event_atomic: no caller at 98efa4d0",
+      "record_operator_subagent_manager_output: only a test called it",
+      "ensure_reserved_stop_recorded: replaced and stricter",
+      "reconcile_kill_operation: replaced, no caller at 98efa4d0"
+    ]
   }
 }
