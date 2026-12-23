@@ -56388,5 +56388,41 @@
     "by": "abdb3223ddf00424f, source reading only",
     "judgement": "no loss: before 3fca9514 the client sent the audit without run_id and the route refused it, the old test was green only with a fake; since then the launch writes run and selection together",
     "known_fault": "cloud, command line and subagent models cannot be chosen in the native chat pane, because the client sends no run_id; native client files are outside the paths, already recorded for MT-212, no patch 201"
+  },
+  "host_lead_20261223_reviews_eighty_second_round": {
+    "recorded_at_utc": "2026-12-23T08:12:52.544224+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "181b": "GO",
+      "197b": "GO"
+    },
+    "open": {
+      "181b": "a6b0cac3c7533c6be",
+      "197b": "a37e1919321a7c901"
+    },
+    "194b": {
+      "sha256": "6d53d733d2238bb796c4f75a92eebf138380c736215d4be1364d9318439cb18a",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a37e1919321a7c901"
+      ]
+    },
+    "limits_181b": [
+      "with a local catalogue a cloud level is also refused as the first level, the spec has cloud escalation with consent",
+      "without a catalogue every swap is refused",
+      "the spec's step to unload and load the target is not done"
+    ]
+  },
+  "host_lead_20261223_stale_promotion_clause": {
+    "recorded_at_utc": "2026-12-23T08:12:52.544224+00:00",
+    "replaces_the_limit_in": "host_lead_20261223_patch_194",
+    "found_by": "a6addd25ecae27ab8, both places read by the host lead",
+    "clauses": [
+      "spec v02.230 2.3.13.10: promotion must verify CRDT state-vector freshness and reject stale requests, a stale state vector leaves a receipt that can be replayed",
+      "WP-1 MT-004.json line 77: PromotionGate must deny CRDT and model-lane promotions when base_snapshot_ref or state_vector is stale or mismatched; typed, durable, with the current state vector or a recovery hint"
+    ],
+    "finding": "by reading the decision is compared only with the binding stored in the message; a document that has moved on is not noticed at the decision, only when the CRDT proposal is promoted",
+    "judgement": "a contract clause that may be unmet blocks and is no limit; to be settled by reading and then repair or proof",
+    "ordered": "203, facts and design first, author a6addd25ecae27ab8, reviewers a2539380c15b9591e and a7712e22ec5e7484e"
   }
 }
