@@ -61276,5 +61276,20 @@
     "sha256": "9adb3626ab94396b71aac2a841d32a9029d9f359c8a8d712c3114d253668da47",
     "go": "ac958711ea80ac78b",
     "open": "a3a61f433a76b1283"
+  },
+  "host_lead_20261223_review_a6b0_of_244": {
+    "recorded_at_utc": "2026-12-23T11:49:25.698448+00:00",
+    "sha256": "5bf79bd040ca2aad74710f95fcddee8fdbe259debf09ba9ae9c00933eb6f2593",
+    "verdict": "accepted with conditions, by reading; the reviewer wrote 239, 242 and 242b and is not independent for api/operator_chat.rs, which af19d44964f4edc04 covers",
+    "ordered_as_244_v2": [
+      "C1 the manual says that a 200 does not prove that a session which was still starting has ended",
+      "C2 the comment of ac9_cancel_attempts_every_live_sibling_after_first_cleanup_error describes what is stored, not what the product does",
+      "C3 a cancel also takes waiting failed clean-ups of older attempts of the same execution, with a test"
+    ],
+    "named_limits": [
+      "a runtime that was still starting and whose unload fails is named by no answer; the same at 98efa4d0",
+      "the native window shows neither the ids nor the code; only a caller of the route sees them"
+    ],
+    "open": "review by af19d44964f4edc04; 244-v2 is published after it, so both reviews go into one version"
   }
 }
