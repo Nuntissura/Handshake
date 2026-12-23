@@ -53965,5 +53965,25 @@
     "path_exception": "src/backend/handshake_core/src/test_harness/swarm_lane_diagnostics.rs, only this step",
     "for_the_final_validator": "a changed expected answer, named; the copy in tests/swarm_lane_diagnostics_surreal_tests.rs has no caller and stays",
     "open_question": "a damaged receipt of a lane hides receipt and row together; being read"
+  },
+  "host_lead_20261223_patch_140i_2_v4": {
+    "recorded_at_utc": "2026-12-23T07:17:32.130700+00:00",
+    "sha256": "31f9765cb0bd39563ac1bcb21f4293dffc1525ae47490bde2be938c416b62385",
+    "difference_to_v3": "f827372b738637c1a92ffd58d4a776ee4332dd1818a4255e4d3a28cefd2a5d87, tests and one comment, looked at by the host lead",
+    "verdicts": "af19d44964f4edc04 ACCEPT and a7712e22ec5e7484e GO for v3 apart from the count; the count is in v4, a7712e22ec5e7484e confirms it"
+  },
+  "host_lead_20261223_kvm_was_here": {
+    "recorded_at_utc": "2026-12-23T07:17:32.130700+00:00",
+    "by": "ac958711ea80ac78b",
+    "facts": [
+      "Ubuntu logs of May show Nested Virtualization enabled",
+      "MT-023 records a real VM run on 2026-08-10 and a readable /dev/kvm on 2026-09-01",
+      "MT-023 records twice that it was missing and came back after wsl --shutdown",
+      ".wslconfig has nestedVirtualization=true",
+      "since then Windows 26H2 (2026-10-24) and BIOS 5601 (2026-08-18)"
+    ],
+    "cause": "NOT PROVEN",
+    "candidate": "a restart of WSL, which ends everything running in it: only with the Operator",
+    "state": "OPEN"
   }
 }
