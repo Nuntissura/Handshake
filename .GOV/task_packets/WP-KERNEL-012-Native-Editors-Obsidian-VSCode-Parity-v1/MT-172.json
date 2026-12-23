@@ -42823,5 +42823,31 @@
       "registry reads by hash and lists run as database owner in these tests: they prove the query filter, not the read permission",
       "request in the read permission of model_runtime_registry is not covered for a user with fs.write but without fs.read; by the reviewer an error there would refuse, not open"
     ]
+  },
+  "host_lead_20261223_patches_30_v2_31_32_review": {
+    "recorded_at_utc": "2026-12-23T00:18:28.588827+00:00",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO for 30-v2, 31 and 32, no must-fix",
+    "commit_release": {
+      "committer": "af7b957f013b5deab, also author of 31",
+      "base": "9fdfdb6206dcdf099338aaeb8de357f8ffc9a238",
+      "order": [
+        "30-v2",
+        "31",
+        "32"
+      ],
+      "expected_tree": "7dfc41a0cd41c3902f00f5c19361ba1ceb26a1f0",
+      "note": "29 follows together with 29b"
+    },
+    "limits": [
+      "old CRDT test: the per-aggregate event listing read as the account user is no longer covered",
+      "revoked session is refused at authorization, not shown for the append or the database",
+      "whether the signed-in user can see the CRDT receipts only the run can show",
+      "second-account recovery case: a single missing scope field would not turn it red, the other four hide the run",
+      "child readiness limit of 120 s includes the production bootstrap, unmeasured; a timeout there can be a false red, keep the child's stderr",
+      "new Candle GGUF receipt and generation through the runtime only with a real model",
+      "the crash test says nothing on reclaim of an owned orphan, see host_lead_20261223_patch_31_received"
+    ],
+    "open_question": "UNVERIFIED: can a rolled-back transaction use up an event sequence value, so that restart recovery reads the gap as a missing event? To be examined from source."
   }
 }
