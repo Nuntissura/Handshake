@@ -4809,7 +4809,7 @@ fn a_run_that_names_a_lane_that_was_never_stored_stays_usable() {
 
 /// The programs that the official CLI bridge started in this store: process id and reason of the end. The row of the
 /// session itself names this process, because the bridge runs in it.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "test-utils"))]
 async fn cli_programs(harness: &Harness) -> Vec<(u32, Option<String>)> {
     let inspector = harness.storage.test_inspector();
     let table = inspector
@@ -4840,7 +4840,7 @@ async fn cli_programs(harness: &Harness) -> Vec<(u32, Option<String>)> {
 
 /// Opens the program behind a process id, only to wait for its end. The held handle keeps the id from being given
 /// to another process.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "test-utils"))]
 fn open_program(pid: u32, executable: &str) -> std::os::windows::io::OwnedHandle {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{
@@ -4883,7 +4883,7 @@ fn open_program(pid: u32, executable: &str) -> std::os::windows::io::OwnedHandle
 }
 
 /// Whether the program has ended, after a wait of at most `limit`.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "test-utils"))]
 fn program_has_ended(program: &std::os::windows::io::OwnedHandle, limit: Duration) -> bool {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -4907,7 +4907,7 @@ fn program_has_ended(program: &std::os::windows::io::OwnedHandle, limit: Duratio
 /// spawner start `cli-bridge-sleep-fixture` in the Windows sandbox, and Windows itself reports its end. Red when the
 /// withdrawal does not cancel such a session. A lane of a cloud provider has no program, so the repeat of a failed
 /// withdrawal is proven only with the stand-in provider of this file.
-#[cfg(windows)]
+#[cfg(all(windows, feature = "test-utils"))]
 #[test]
 #[ignore = "starts a real program in the Windows sandbox; run with -- --ignored"]
 fn live_a_withdrawn_consent_ends_the_running_program_of_an_official_cli() {
