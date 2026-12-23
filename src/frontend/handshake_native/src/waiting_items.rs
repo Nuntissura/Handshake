@@ -216,6 +216,10 @@ impl Job {
             lines.push("Handshake closed or changed the workspace while it ran.".to_owned());
         }
         lines.extend(self.what_runs(str::to_owned).map(|what| format!("It runs: {what}")));
+        let sign_in = self.job_inputs.as_ref().and_then(|inputs| inputs["auth"]["mode"].as_str());
+        if self.job_kind == "media_downloader" && sign_in.is_some_and(|mode| mode != "none") {
+            lines.push("It uses a stored sign-in for the site.".to_owned());
+        }
         if self.input_is_set("env_overrides") {
             // Neither names nor values: they can be secrets.
             lines.push("It also sets environment values.".to_owned());
@@ -310,8 +314,8 @@ struct StartedAgain {
     phase: Phase,
     /// Why the start was refused or has no answer yet, for "Details".
     trouble: Option<String>,
-    /// The start got no answer, so a job that still stands may be about to start.
-    unanswered: bool,
+    /// Set when the start got no answer: until then a job that still stands may be about to start.
+    unanswered: Option<Instant>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -585,7 +589,7 @@ impl WaitingItems {
             let key = job.key();
             state.set_aside.remove(&key);
             state.seen.remove(&key);
-            state.started.push(StartedAgain { job, phase: Phase::Asked, trouble: None, unanswered: false });
+            state.started.push(StartedAgain { job, phase: Phase::Asked, trouble: None, unanswered: None });
         }
         let request = RequestSpec {
             method: HttpMethod::Post,
@@ -595,7 +599,8 @@ impl WaitingItems {
         // The answer comes when the job has ended, which can be after the time limit of this request. The
         // job goes on without the request, so only its own state tells what happened.
         self.ask(request, |answer| answer, move |mut state, items, answer| {
-            let unanswered = answer.is_err();
+            // Without an answer the job gets time to start before a read of it can tell that it stands.
+            let unanswered = answer.is_err().then(|| Instant::now() + ASK_EVERY);
             let trouble = match answer {
                 Ok((200..=299, _)) => None,
                 Ok((status, body)) => Some(format!("Answer to the start: status {status}: {body}")),
@@ -605,8 +610,7 @@ impl WaitingItems {
                 started.unanswered = unanswered;
                 started.trouble = trouble;
             }
-            // Without an answer the job gets time to start before it is read a second time.
-            state.next_round = unanswered.then(|| Instant::now() + ASK_EVERY);
+            state.next_round = unanswered;
             drop(state);
             items.read_started(job_id);
         });
@@ -618,8 +622,8 @@ impl WaitingItems {
             let Some(started) = state.started(&job_id) else { return };
             match result {
                 Ok(job) => {
-                    // The read right after the time limit can be too early to tell.
-                    let too_early = started.unanswered && started.phase == Phase::Asked && job.state == "stalled";
+                    let too_early = job.state == "stalled"
+                        && started.unanswered.is_some_and(|until| Instant::now() < until);
                     started.job = job;
                     started.phase = if too_early { Phase::Unclear } else { Phase::Read };
                 }
@@ -709,7 +713,7 @@ impl WaitingItems {
                     crate::accessibility::emit_interactive_node(ctx, count.id, "waiting-items.count");
                 }
                 if view.new_stopped > 0 {
-                    let words = if view.new_stopped == 1 { "job has" } else { "jobs have" };
+                    let words = if view.new_stopped == 1 { "thing has" } else { "things have" };
                     let stopped = ui.label(format!("{} {words} stopped.", view.new_stopped));
                     crate::accessibility::emit_interactive_node(ctx, stopped.id, "waiting-items.stopped");
                 }
@@ -776,7 +780,15 @@ impl WaitingItems {
         match clicked {
             Click::Act(Act::StartAgain(job)) => self.start_again(job),
             Click::Act(Act::Open(open)) => self.lock().open = Some(open),
-            Click::Close(job_id) => self.lock().started.retain(|started| started.job.job_id != job_id),
+            Click::Close(job_id) => {
+                let mut state = self.lock();
+                state.started.retain(|started| started.job.job_id != job_id);
+                // The lists can be older than the start.
+                for jobs in state.jobs.iter_mut().filter_map(|read| read.value.as_mut()) {
+                    jobs.retain(|job| job.job_id != job_id);
+                }
+                state.next_round = None;
+            }
             Click::NotNow(key) => {
                 let mut state = self.lock();
                 state.started.retain(|started| started.job.key() != key);
@@ -800,7 +812,9 @@ fn started_row(started: &StartedAgain) -> Row {
         (Phase::Read, "completed_with_issues") => "It ran again and is done, with issues.",
         (Phase::Read, "cancelled") => "It was cancelled.",
         (Phase::Read, "failed" | "poisoned") => "It failed. The reason is under Details.",
-        (Phase::Read, "stalled") if !started.unanswered => "It did not start. Try it again. The reason is under Details.",
+        (Phase::Read, "stalled") if started.unanswered.is_none() => {
+            "It did not start. Try it again. The reason is under Details."
+        }
         (Phase::Read, _) => job.why_it_stands(),
     };
     let mut row = job.row();
@@ -809,7 +823,8 @@ fn started_row(started: &StartedAgain) -> Row {
         row.act = None;
     }
     row.not_now = row.act.is_some();
-    row.close = (started.phase != Phase::Asked && !row.not_now).then(|| job.job_id.clone());
+    // While the result is unclear, closing it would bring back "Start again" from the list.
+    row.close = (started.phase == Phase::Read && !row.not_now).then(|| job.job_id.clone());
     row.details.extend(started.trouble.clone());
     row
 }
@@ -931,7 +946,7 @@ mod tests {
     const BASE: &str = "http://127.0.0.1:9";
     const JOB: &str = "018f0000-0000-7000-8000-000000000001";
 
-    /// Answers at once and keeps every request.
+    /// Answers at once and keeps every request. `null` stands for no answer.
     struct TestBackend {
         sent: Mutex<Vec<RequestSpec>>,
         answer: Box<dyn Fn(&RequestSpec) -> Value + Send + Sync>,
@@ -941,7 +956,7 @@ mod tests {
         fn send(&self, request: RequestSpec, done: Done) {
             let answer = (self.answer)(&request);
             self.sent.lock().unwrap().push(request);
-            done(Ok((200, answer)));
+            done(if answer.is_null() { Err("no answer".to_owned()) } else { Ok((200, answer)) });
         }
     }
 
@@ -1020,6 +1035,14 @@ mod tests {
             assert!(told.contains("It also sets environment values."));
             assert!(!told.contains("API_KEY") && !told.contains("secret-value"));
         }
+        let mut download = job(JOB, "media_downloader", "stalled", "stalled");
+        download["job_inputs"] = json!({
+            "sources": ["https://example.org/a"],
+            "auth": { "mode": "stage_session", "stage_session_id": "session-7" },
+        });
+        let told = serde_json::from_value::<Job>(download).unwrap().details().join(" ");
+        assert!(told.contains("It uses a stored sign-in for the site."));
+        assert!(!told.contains("stage_session") && !told.contains("session-7"));
         backend.sent.lock().unwrap().clear();
 
         harness.get_all_by_label("Start again").last().unwrap().click();
@@ -1032,6 +1055,57 @@ mod tests {
         harness.get_by_label_contains("It runs again.");
         harness.get_by_label("1 thing waits for you.");
         harness.get_by_label("Start again");
+    }
+
+    #[test]
+    fn an_unclear_start_cannot_be_closed_or_repeated() {
+        let (items, _) = items(|request| {
+            if request.method == HttpMethod::Post {
+                Value::Null
+            } else if request.url.contains("status=stalled") {
+                json!([job(JOB, "terminal_exec", "stalled", "stalled")])
+            } else if request.url.ends_with(JOB) {
+                job(JOB, "terminal_exec", "stalled", "stalled")
+            } else {
+                nothing(request)
+            }
+        });
+        let mut harness = screen(&items, true);
+        harness.get_by_label("Start again").click();
+        harness.run();
+        harness.get_by_label_contains("It is not known yet whether it started.");
+        assert!(harness.query_by_label("Close").is_none());
+        assert!(harness.query_by_label("Start again").is_none());
+    }
+
+    #[test]
+    fn an_answered_start_does_not_shorten_the_wait_of_an_unclear_one() {
+        const OTHER: &str = "018f0000-0000-7000-8000-000000000002";
+        let (items, _) = items(|request| {
+            if request.method == HttpMethod::Post {
+                if request.url.contains(JOB) { Value::Null } else { json!({}) }
+            } else if request.url.contains("status=stalled") {
+                json!([
+                    job(JOB, "terminal_exec", "stalled", "stalled"),
+                    job(OTHER, "terminal_exec", "stalled", "stalled"),
+                ])
+            } else if request.url.ends_with(JOB) {
+                job(JOB, "terminal_exec", "stalled", "stalled")
+            } else if request.url.ends_with(OTHER) {
+                job(OTHER, "terminal_exec", "running", "running")
+            } else {
+                nothing(request)
+            }
+        });
+        let mut harness = screen(&items, true);
+        // The older job stands below.
+        harness.get_all_by_label("Start again").last().unwrap().click();
+        harness.run();
+        harness.get_by_label("Start again").click();
+        harness.run();
+        harness.get_by_label_contains("It runs again.");
+        harness.get_by_label_contains("It is not known yet whether it started.");
+        assert!(harness.query_by_label("Start again").is_none());
     }
 
     #[test]
@@ -1136,7 +1210,7 @@ mod tests {
         });
         let mut line = screen(&items, false);
         line.get_by_label("1 thing waits for you.");
-        line.get_by_label("1 job has stopped.");
+        line.get_by_label("1 thing has stopped.");
 
         let mut tab = screen(&items, true);
         tab.get_by_label("Not now").click();
