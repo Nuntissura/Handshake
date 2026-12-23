@@ -1635,6 +1635,50 @@ pub(super) mod tests {
         durable.close().await;
     }
 
+    /// The outbox refuses one write but stays readable, so the producer is freed and may repeat the
+    /// event. The stored repeat settles the refusal: the shutdown reports everything as delivered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_terminal_event_is_settled_by_its_stored_repeat() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let durable = DurableSwarmEvents::open(Arc::new(CollectingRecorder {
+            events: recorded.clone(),
+        }))
+        .await;
+        let (event_id, event) = session_end(1, "refused once");
+        durable
+            .backend
+            .storage
+            .test_admin_query(
+                "DEFINE EVENT terminal_outbox_refuses_writes ON TABLE swarm_terminal_event_outbox \
+                 WHEN $event = 'CREATE' THEN { THROW 'INJECTED_TERMINAL_OUTBOX_REFUSAL'; };"
+                    .to_owned(),
+            )
+            .await
+            .expect("make the outbox refuse writes");
+        let error = durable.sink.emit(event.clone()).expect_err("the outbox refuses the write");
+        assert!(error.contains("outbox storage failed"), "{error}");
+        assert!(durable.fence_lifts().await, "the outbox is still readable");
+        assert_eq!(durable.outbox.next_pending().await.unwrap(), None, "nothing was stored");
+
+        durable
+            .backend
+            .storage
+            .test_admin_query(
+                "REMOVE EVENT terminal_outbox_refuses_writes ON TABLE swarm_terminal_event_outbox;"
+                    .to_owned(),
+            )
+            .await
+            .expect("let the outbox accept writes again");
+        durable.sink.emit(event).expect("the repeat is stored");
+        assert!(
+            durable.drain.drain_and_join(Duration::from_secs(30)).await,
+            "a settled refusal must not fail the shutdown"
+        );
+        assert_eq!(durable.bridge.dropped_count(), 0);
+        assert_eq!(recorded_ids(&recorded), [event_id], "recorded once");
+        durable.close().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_unreadable_outbox_keeps_the_terminal_producer_fenced() {
         let durable = DurableSwarmEvents::open(Arc::new(CollectingRecorder {
