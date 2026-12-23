@@ -46180,5 +46180,47 @@
     "head": "2a1712c43d4c8e2533493c30ae962ddd11820a82",
     "tree": "2f1c2f4d1201b44cd5b1ece5d417408298da6686",
     "state": "Not pushed, compiled or run; not the final head."
+  },
+  "host_lead_20261223_patches_62d_to_68_received": {
+    "recorded_at_utc": "2026-12-23T02:46:12.051755+00:00",
+    "author": "af7b957f013b5deab",
+    "base_head": "2a1712c43d4c8e2533493c30ae962ddd11820a82",
+    "order": [
+      {
+        "patch": "62d",
+        "sha256": "875224c0e19e0f514d34f17c1c4d94cb060223f22b578af987862bfe602dc9db",
+        "tree": "af4246e5512f7978ba9b422a30649e594b6e1e1d",
+        "reviewer": "a6b0cac3c7533c6be"
+      },
+      {
+        "patch": "62e",
+        "sha256": "d3feeae44e5a10219f2312ca11e141528f09873eb215cc60403bbbdbb27c9bb6",
+        "tree": "a3a125b3d4e16215dca010e1e51201ed32964a69",
+        "reviewer": "a6b0cac3c7533c6be"
+      },
+      {
+        "patch": "66",
+        "sha256": "e02841db829aa3fbd3ffa75a6dcfaf11b573f30f07811dd7a04cc5eae7cb4a1e",
+        "tree": "7f2c61343f82424844bd6b27bd268f2d70eb87f4",
+        "reviewer": "af19d44964f4edc04"
+      },
+      {
+        "patch": "68",
+        "sha256": "fa7ec60ff1813c1674ee1fbd2636e423f93fc930360affaa0fd6a85d7f5b99b8",
+        "tree": "32b833ad23e66e265df058fe0f668747e67b81eb",
+        "reviewer": "a7712e22ec5e7484e"
+      },
+      {
+        "patch": "67",
+        "sha256": "1f632bf71c56ebccba6372a7a8ccf8eebada289a23a9a821cf0499d0376e1ada",
+        "tree": "db3a4c14b777a91dd4e0287c2150dd59d4e4e3b1",
+        "reviewer": "af19d44964f4edc04",
+        "note": "committed last of all patches; the scan is repeated before"
+      }
+    ],
+    "low_note_62b": "Settled by a corrected comment. Clearing closed in Drop would not help, because the drain also removes the session from the factory's map. After a holder lost behind a drain the START stays open while the program runs; open condition, owner UNASSIGNED.",
+    "68_limit": "28 tests; for the concurrency and proof files no valid earlier run is known. A red result is judged by the scope boundary like any other.",
+    "61c_moves": "The rows of 61c go to af7b957f013b5deab while a672583dc5aa3fd19 writes the design for patch 69.",
+    "state": "In review; not committed, compiled or run."
   }
 }
