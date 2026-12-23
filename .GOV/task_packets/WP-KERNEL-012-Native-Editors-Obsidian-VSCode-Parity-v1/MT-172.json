@@ -48158,5 +48158,29 @@
     "limits": [
       "in-memory engine with stand-ins, named in the header of each source; no proof of the product"
     ]
+  },
+  "host_lead_20261223_probe_10_first_reading": {
+    "recorded_at_utc": "2026-12-23T04:05:03.156931+00:00",
+    "refines": "host_lead_20261223_probes_9_10_release",
+    "reader": "a668e1b86ce6575e9",
+    "result": "NOT RELEASED in the form cf5a55f8: the last expected value is wrong (the engine writes the decimal 1.50 as 1.5). Never run. The release of probe 9 stays.",
+    "limits": [
+      "the probe has no sign-in; it tests only the hash comparison on a stored row, and the rule as signed-in user is covered by the two routing tests of 84",
+      "the last step of the helper, the hash in Rust, is not in the probe"
+    ],
+    "next": "corrected file by af7b957f013b5deab, difference read by a668e1b86ce6575e9, own release"
+  },
+  "host_lead_20261223_reviews_69b_v3_84_af19": {
+    "recorded_at_utc": "2026-12-23T04:05:03.156931+00:00",
+    "refines": [
+      "host_lead_20261223_patch_69b_v3_received",
+      "host_lead_20261223_patch_84_received"
+    ],
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "69b-v3: GO with one correction to a comment; 84: GO for c0ece1b2, on condition of probe 10",
+    "basis": "source reading",
+    "69b_v4": "only that comment, in the words of the reviewer; the host lead compares the difference, no further review",
+    "open_condition": "kernel/trace_projection.rs recomputes event hashes in the old form and is also reachable by GET over api/kernel.rs 195 with a run and session chosen by the caller. If its read right shows routing receipts, a trace with a control character ends in an error, not in false data. Not checked; joins the open condition on canonical_json.rs.",
+    "diagnosis": "the two routing tests of 84 join after routing-cancel, 48 cases, no extra program"
   }
 }
