@@ -1444,7 +1444,8 @@ async fn a_plain_handoff_counts_only_while_nothing_else_about_its_artifact_is_hi
 }
 
 /// The reason code of a handoff finds its run only when no lane or recovery event of the run carries the code, and
-/// then only the handoffs with that code are shown. It is never shown as an error code of the run.
+/// then only the handoffs with that code are shown. `error_codes` lists the reason codes of the handoffs that are
+/// shown, and of no other.
 #[tokio::test]
 async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
     use handshake_core::storage::surreal::{TestModelLaneField, TestReceiptLink};
@@ -1471,11 +1472,17 @@ async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
     assert_eq!((found.lookup_kind.as_str(), found.lookup_ref.as_str()), (kind, asked.reason_code.as_str()));
     assert_eq!(found.run.as_ref().expect("run").run_id, run.lane.run_id);
     assert_eq!(scalar_ids(&found.context_handoffs), [asked.handoff_id.as_str()], "only the handoff with this code");
-    assert!(found.error_codes.is_empty(), "a reason code is no error code of the run");
+    assert_eq!(found.error_codes, [asked.reason_code.clone()], "the code of the handoff that is shown");
+    let by_run = fixture.find("run_id", &run.lane.run_id).await.expect("the whole run");
+    assert_eq!(by_run.context_handoffs.len(), 2);
+    assert_eq!(by_run.error_codes, [asked.reason_code.clone(), other.reason_code.clone()]);
     assert_navigation_target_absent(fixture.find(kind, "reason-that-nothing-carries").await, "an unknown code");
 
     let session = move_row(&storage, "context_handoff", &asked.handoff_id).await;
     assert_navigation_target_absent(fixture.find(kind, &asked.reason_code).await, "the code only on a hidden handoff");
+    let without_asked = fixture.find("run_id", &run.lane.run_id).await.expect("the run with one hidden handoff");
+    assert_eq!(scalar_ids(&without_asked.context_handoffs), [other.handoff_id.as_str()]);
+    assert_eq!(without_asked.error_codes, [other.reason_code.clone()], "a hidden handoff gives no code");
     swap(&storage, TestModelLaneField::SessionId, "context_handoff", &asked.handoff_id, &session).await;
     assert_eq!(fixture.find(kind, &asked.reason_code).await.expect("the handoff is back"), found);
 
@@ -1483,11 +1490,15 @@ async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
     let code = navigation_handoff_draft(label).reason_code;
     let by_crdt = fixture.find(kind, &code).await.expect("the CRDT handoff by its reason code");
     assert_eq!(by_crdt.run.as_ref().expect("run").run_id, posture.run_id);
+    assert_eq!(by_crdt.error_codes, [code.clone()]);
     let receipt = storage.test_receipt_link(TestReceiptLink::CrdtSnapshot, &posture.snapshot.snapshot_id).await.expect("snapshot receipt");
     let principal = storage.test_receipt_principal(&receipt).await.expect("snapshot principal");
     let other_principal = uuid::Uuid::now_v7().to_string();
     storage.test_set_receipt_principal(&receipt, &other_principal).await.expect("hide the snapshot");
     assert_navigation_target_absent(fixture.find(kind, &code).await, "the code only on a handoff that the reader drops");
+    let without_crdt = fixture.find("run_id", &posture.run_id).await.expect("the run without the dropped handoff");
+    assert!(without_crdt.context_handoffs.is_empty());
+    assert_eq!(without_crdt.error_codes, [] as [String; 0], "a dropped handoff gives no code");
     storage.test_set_receipt_principal(&receipt, &principal).await.expect("show the snapshot again");
     assert_eq!(fixture.find(kind, &code).await.expect("the CRDT handoff again"), by_crdt);
 
@@ -1504,7 +1515,7 @@ async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
     fixture.create.run(fixture.store.record_lane(failed)).await.expect("record the lane with the code");
     let by_lane = fixture.find(kind, &asked.reason_code).await.expect("the run by the code of its lane");
     assert_eq!(by_lane.run.as_ref().expect("run").run_id, run.lane.run_id);
-    assert_eq!(by_lane.error_codes, [asked.reason_code.clone()]);
+    assert_eq!(by_lane.error_codes, [asked.reason_code.clone(), other.reason_code.clone()], "the lane and both handoffs");
     let mut shown = scalar_ids(&by_lane.context_handoffs);
     shown.sort_unstable();
     let mut expected = [asked.handoff_id.as_str(), other.handoff_id.as_str()];
@@ -1515,6 +1526,7 @@ async fn a_reason_code_finds_a_run_only_through_its_readable_handoffs() {
     let session = move_row(&storage, "context_handoff", &asked.handoff_id).await;
     let lane_only = fixture.find(kind, &asked.reason_code).await.expect("the lane still carries the code");
     assert_eq!(scalar_ids(&lane_only.context_handoffs), [other.handoff_id.as_str()]);
+    assert_eq!(lane_only.error_codes, by_lane.error_codes, "the lane gives the code that the hidden handoff also has");
     swap(&storage, TestModelLaneField::SessionId, "context_handoff", &asked.handoff_id, &session).await;
 
     drop(fixture); drop(storage);

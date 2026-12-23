@@ -3670,6 +3670,7 @@ struct NavigationHandoffContext {
     artifact_ref: String,
     artifact_sha256: String,
     content_hash: String,
+    reason_code: String,
 }
 
 #[derive(SurrealValue)]
@@ -3686,6 +3687,8 @@ pub(crate) struct NavigationContextInputs {
     pub(crate) kind: String,
     pub(crate) inputs: Vec<NavigationContextSource>,
     pub(crate) artifact: Option<NavigationArtifactInput>,
+    /// The reason code of a handoff.
+    pub(crate) reason_code: Option<String>,
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -6680,6 +6683,7 @@ impl SurrealModelLaneStore {
         ).await?;
         Ok(inputs.map(|inputs| NavigationContextInputs {
             source_kind: stored.source_kind, run_id: stored.run_id, kind: stored.kind, inputs, artifact: stored.artifact,
+            reason_code: stored.context.map(|context| context.reason_code),
         }))
     }
 

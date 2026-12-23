@@ -1595,7 +1595,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
     IF $row.record_kind = 'context_handoff' {
         RETURN { source_kind: 'context_sources', run_id: $row.run_id, kind: $row.record_kind,
             context: { source_message_id: $body.source_message_id, artifact_ref: $body.artifact_ref,
-                artifact_sha256: $body.artifact_sha256, content_hash: $body.content_hash } };
+                artifact_sha256: $body.artifact_sha256, content_hash: $body.content_hash,
+                reason_code: $body.reason_code } };
     };
     RETURN { source_kind: 'context_sources', run_id: $row.run_id, kind: $row.record_kind,
         artifact: { source_kind: 'context_artifact', run_id: $body.run_id, artifact_binding_id: $body.artifact_binding_id,

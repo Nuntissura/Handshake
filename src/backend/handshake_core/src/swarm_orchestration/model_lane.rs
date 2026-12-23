@@ -8691,7 +8691,8 @@ impl ModelLaneStore {
             rows.extend(provider.navigation_scalar_rows(scope, *kind, selector.run_id.as_deref()).await?);
         }
         let mut micro_task_ids = BTreeMap::new();
-        // The codes that runs and messages store. They are shown in the answer; `error_code` does not search them.
+        // The codes that runs and messages store, which `error_code` does not search, and the reason codes of
+        // handoffs. They are shown in the answer with their row.
         let mut failstate_codes = BTreeMap::new();
         let mut authorized_run_memory_packs = BTreeMap::new();
         let mut validated_rows = Vec::with_capacity(rows.len());
@@ -8833,6 +8834,9 @@ impl ModelLaneStore {
                     true
                 });
                 unresolved = !valid;
+            }
+            if let (false, Some(code)) = (unresolved, context.reason_code) {
+                failstate_codes.insert((row.record_kind.clone(), row.aggregate_id.clone()), code);
             }
             if unresolved { omitted_children.insert((row.record_kind.clone(), row.aggregate_id.clone())); }
             else if document_matched { document_witnesses.insert((row.record_kind.clone(), row.aggregate_id.clone())); }

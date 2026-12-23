@@ -13562,10 +13562,11 @@ mod tests {
         let storage = open_test_storage(&directory).await?;
         install_workspace_claim_predecessor(&storage, true, revision171::REVISION).await?;
         let context = json!({ "source_message_id": "message-1", "artifact_ref": "artifact-1",
-            "artifact_sha256": "a".repeat(64), "content_hash": "b".repeat(64) });
+            "artifact_sha256": "a".repeat(64), "content_hash": "b".repeat(64), "reason_code": "reason-1" });
         let mut artifact = context.clone();
         let fields = artifact.as_object_mut().expect("artifact record");
         fields.remove("source_message_id");
+        fields.remove("reason_code");
         fields.extend([
             ("run_id", json!("run-1")), ("artifact_binding_id", json!("binding-1")),
             ("artifact_manifest_ref", json!("manifest-1")), ("artifact_payload_ref", json!("payload-1")),

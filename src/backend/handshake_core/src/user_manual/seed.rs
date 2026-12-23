@@ -6885,10 +6885,10 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  readable, has CRDT data or names another hash. An artifact that no message names \
                  stays hidden while one of the caller's own messages in that run is damaged. `error_code` finds the code of a lane \
                  or recovery event. When none in the run has it, it finds the context handoffs whose \
-                 `reason_code` is equal; the answer then leaves out the other handoffs of the run and \
-                 does not list the reason code in `error_codes`. `error_codes` also lists the failure \
-                 code of the run and of its messages, and the code of the failure kind of a recovery \
-                 event; `error_code` does not search these. An empty \
+                 `reason_code` is equal; the answer then leaves out the other handoffs of the run. \
+                 `error_codes` also lists the reason code of every handoff in the answer, and the failure \
+                 code of the run and of its messages and the code of the failure kind of a recovery \
+                 event; `error_code` does not search the last three. An empty \
                  value, or an `event_ledger_seq` that is not a whole number, answers 400 \
                  `bad_request`, whatever is stored. Only an empty `behavior_id`, `tier` or `mt_id` of the \
                  diagnostics route answers 200: the run with no diagnostic tier, or for `mt_id` with no \
