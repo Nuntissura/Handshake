@@ -4829,6 +4829,273 @@ async fn launch_owner_run(
     launch.run_id
 }
 
+/// One local session with its lane, started under `create` on `store`.
+struct StartedSession {
+    coordinator: SwarmCoordinator,
+    instance_id: ModelInstanceId,
+    lane_id: String,
+    unloads: Arc<AtomicUsize>,
+    _pumped: handshake_core::process_ledger::PumpedProcessLedgerDrain,
+}
+
+async fn start_session(
+    store: &ModelLaneStore,
+    create: &handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation,
+    auth: &AuthenticatedLaunch,
+) -> StartedSession {
+    let (ledger, drain) =
+        LedgerBatcher::manual_for_tests(LedgerBatcherConfig::default(), Arc::new(NoopOverflowSink))
+            .expect("manual process ledger");
+    let _pumped = handshake_core::process_ledger::PumpedProcessLedgerDrain::start(drain);
+    let unloads = Arc::new(AtomicUsize::new(0));
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(DexterityLaunchProofFactory {
+            ledger: ledger.clone(),
+            loads: Arc::new(AtomicUsize::new(0)),
+            unloads: unloads.clone(),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+        store.clone(),
+    );
+    let adapter = DexterityLaunchAdapterKind::LocalModelRuntime;
+    let contract = spawn_contract_from_normalized(
+        &DexterityLaunchAdapterRegistry::standard()
+            .normalize(launch_request(adapter.clone(), 0, ModelLaneStatus::Ready))
+            .expect("local launch normalizes"),
+    );
+    let lane_id = contract.lane_id.clone();
+    let spawn = spawn_request_for_adapter(adapter, 0, contract);
+    let instance_id = create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.spawn_session(spawn).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect("start the local session");
+    StartedSession { coordinator, instance_id, lane_id, unloads, _pumped }
+}
+
+/// The stored status of a lane, read as root: it can also be read after the login has ended.
+async fn stored_lane_status(harness: &Harness, lane_id: &str) -> String {
+    let inspector = harness.inspector();
+    let lanes = inspector.table_selector("model_lane_authority").await.expect("lane authority table");
+    let record = lanes.field("record_json").expect("record_json");
+    let filter = RowFilter::FieldEquals {
+        field: lanes.field("aggregate_id").expect("aggregate_id"),
+        value: lane_id.to_owned().into(),
+    };
+    let rows = inspector.project(&lanes, &[record], filter).await.expect("read the lane as root");
+    assert_eq!(rows.len(), 1, "one row of the lane");
+    let lane: serde_json::Value =
+        serde_json::from_str(rows[0].values["record_json"].as_str().expect("record text")).expect("record JSON");
+    lane["status"].as_str().expect("lane status").to_owned()
+}
+
+/// Red when the shutdown, which has no login of its own, cannot store the end of a lane whose login is still
+/// signed in, or when any other caller without a login can use the operation that the session keeps for it.
+#[tokio::test]
+async fn only_the_shutdown_ends_a_lane_under_the_operation_of_its_launch() {
+    let (harness, auth) = authenticated_launch_harness("drain-live-login").await;
+    let started = start_session(&harness.store, &auth.create, &auth).await;
+    let coordinator = &started.coordinator;
+
+    coordinator
+        .cancel_session(started.instance_id, "a caller without a login")
+        .await
+        .expect_err("a caller without a login cannot store the end of the lane");
+    coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect_err("neither can the background retry");
+    assert_eq!(stored_lane_status(&harness, &started.lane_id).await, "ready");
+    assert_eq!(coordinator.live_session_count(), 1);
+
+    coordinator.drain_all().await.expect("the shutdown ends the session");
+    assert_eq!(coordinator.live_session_count(), 0);
+    assert_eq!(started.unloads.load(Ordering::SeqCst), 1);
+    assert_eq!(stored_lane_status(&harness, &started.lane_id).await, "cancelled");
+    let receipts = harness.store.test_cleanup_receipts_bounded(4).await.expect("read the cleanup receipt");
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].status, "completed");
+    assert_eq!(receipts[0].lane_id.as_deref(), Some(started.lane_id.as_str()));
+    // The first caller chose the intent, and the shutdown finished it.
+    assert_eq!(receipts[0].reason, "a caller without a login");
+
+    drop(started);
+    drop(auth);
+    harness.cleanup().await;
+}
+
+#[derive(Clone, Copy, Debug)]
+enum AccessEnd {
+    SessionRevoked,
+    SessionExpired,
+    GrantRevoked,
+    GrantExpired,
+    /// The login lives on in another access space.
+    SpaceChanged,
+    /// What a disabled account and a deleted workspace do to the login in memory.
+    AccessRevoked,
+}
+
+/// Red when the shutdown reports an error for a session whose login or launch grant has ended for good, when it
+/// changes the lane of that session, or when the kept operation of a session holds up a logout.
+#[tokio::test]
+async fn a_shutdown_closes_a_session_whose_access_has_ended_and_leaves_its_lane_open() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceGrantSpec};
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneTestOperation;
+
+    const SHORT: Duration = Duration::from_secs(20);
+    for end in [
+        AccessEnd::SessionRevoked,
+        AccessEnd::SessionExpired,
+        AccessEnd::GrantRevoked,
+        AccessEnd::GrantExpired,
+        AccessEnd::SpaceChanged,
+        AccessEnd::AccessRevoked,
+    ] {
+        let (harness, auth) = authenticated_launch_harness("drain-ended-access").await;
+        let storage = &harness.storage;
+        let mut request = workspace_authorization(
+            &auth.account,
+            auth.account.binding_token(),
+            harness.exact.workspace_id.as_str(),
+            ResourceAction::Create,
+            "fs.write",
+        );
+        let mut scope = harness.scope.clone();
+        let owning = storage
+            .authorize_protected_resource(request.clone())
+            .await
+            .expect("the grant of the workspace creator");
+        let over = tokio::time::Instant::now() + SHORT + Duration::from_secs(1);
+        match end {
+            AccessEnd::SessionExpired => {
+                let short = other_session_of_the_owner(&harness, &auth, SHORT).await;
+                scope = scope.with_session(AuthenticatedSessionRef::from_uuid(
+                    uuid::Uuid::parse_str(&short.session_id).expect("session UUID"),
+                ));
+                register_active_context(&harness.lifecycle, &scope);
+                request.session_token = short.token;
+            }
+            AccessEnd::GrantExpired => {
+                // Afterwards the login has no other Create, so the launch runs under the one that expires.
+                let expires_at = chrono::Utc::now() + chrono::Duration::seconds(20);
+                for (action, capability, expires_at) in [
+                    (ResourceAction::Read, "fs.read", None),
+                    (ResourceAction::Create, "fs.write", Some(expires_at)),
+                ] {
+                    storage
+                        .grant_resource(
+                            &auth.account.account_id,
+                            &auth.account.access_space_id,
+                            ResourceGrantSpec {
+                                principal_id: auth.account.principal_id.clone(),
+                                resource_id: owning.resource_id.clone(),
+                                actions: vec![action],
+                                capability_ids: vec![capability.into()],
+                                expires_at,
+                                delegation_chain: owning.delegation_chain.clone(),
+                            },
+                        )
+                        .await
+                        .expect("grant one action");
+                }
+                storage.revoke_grant(&owning.grant_id).await.expect("withdraw the creator's grant");
+            }
+            _ => {}
+        }
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact scope");
+        let store =
+            ModelLaneStore::new_scoped_with_lifecycle(storage.clone(), scope, harness.lifecycle.clone());
+        let create = AuthenticatedModelLaneTestOperation::authorize(storage.clone(), request, exact.clone())
+            .await
+            .expect("authorize the Create of the launch");
+        let started = start_session(&store, &create, &auth).await;
+
+        let limit = Duration::from_secs(5);
+        match end {
+            AccessEnd::SessionRevoked => tokio::time::timeout(limit, storage.revoke_session(&auth.account.session_id))
+                .await
+                .expect("a logout does not wait for the session")
+                .expect("revoke the login session"),
+            AccessEnd::GrantRevoked => tokio::time::timeout(limit, storage.revoke_grant(&owning.grant_id))
+                .await
+                .expect("a revocation does not wait for the session")
+                .expect("revoke the launch grant"),
+            AccessEnd::SessionExpired | AccessEnd::GrantExpired => tokio::time::sleep_until(over).await,
+            AccessEnd::SpaceChanged => {
+                let key = &auth.account.actor_id;
+                let other_space = storage
+                    .provision_principal(
+                        key,
+                        key,
+                        "human_account",
+                        key,
+                        "Operator",
+                        &["fs.read".to_owned()],
+                        &format!("{key}-other-space"),
+                        None,
+                        Duration::from_secs(3600),
+                    )
+                    .await
+                    .expect("provision another access space of the account");
+                storage
+                    .switch_session_access_space(
+                        &auth.account.session_id,
+                        &other_space.identity.access_space_id,
+                    )
+                    .await
+                    .expect("change the access space of the login");
+            }
+            AccessEnd::AccessRevoked => {
+                harness.lifecycle.revoke(&exact).expect("revoke the access in memory");
+            }
+        }
+        started
+            .coordinator
+            .drain_all()
+            .await
+            .unwrap_or_else(|error| panic!("{end:?}: the shutdown has nothing left to do: {error}"));
+        assert_eq!(started.coordinator.live_session_count(), 0, "{end:?}");
+        assert_eq!(started.unloads.load(Ordering::SeqCst), 1, "{end:?}: the runtime is unloaded once");
+        assert_eq!(stored_lane_status(&harness, &started.lane_id).await, "ready", "{end:?}");
+
+        drop(started);
+        drop(create);
+        drop(store);
+        drop(auth);
+        harness.cleanup().await;
+    }
+}
+
+/// Red when a logout hides that the end of a lane may or may not be stored: that shutdown must report an error.
+#[tokio::test]
+async fn a_shutdown_after_a_logout_still_reports_an_undecided_end_of_a_lane() {
+    let (harness, auth) = authenticated_launch_harness("drain-undecided-end").await;
+    let started = start_session(&harness.store, &auth.create, &auth).await;
+    let coordinator = &started.coordinator;
+    coordinator.set_terminal_commit_uncertain_for_test();
+    auth.create
+        .run_with_configured_registry(auth.capabilities.clone(), async {
+            Ok(coordinator.cancel_session(started.instance_id, "its result stays unknown").await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("the result of the lane write is unknown");
+    harness.storage.revoke_session(&auth.account.session_id).await.expect("log out");
+
+    coordinator.drain_all().await.expect_err("nobody knows whether the end of the lane is stored");
+    assert_eq!(coordinator.live_session_count(), 1, "the session stays registered");
+    assert_eq!(started.unloads.load(Ordering::SeqCst), 1, "its runtime is unloaded all the same");
+
+    drop(started);
+    drop(auth);
+    harness.cleanup().await;
+}
+
 /// Every other caller gets the same status and the same bytes from all seven entry points, whether
 /// or not the run, the owner session or the body it names is valid, and nothing happens.
 #[test]

@@ -46,7 +46,7 @@ use super::model_lane::{
     ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLane,
     NewModelLaneContextBundleArtifactBinding, NewModelLaneMessage, RuntimeBinding as ModelLaneRuntimeBinding,
 };
-use super::resource_scope::ExactResourceScopeAttribution;
+use super::resource_scope::{ExactResourceScopeAttribution, ScopeDenied};
 use super::state::ModelSessionState;
 use crate::kernel::{KernelActor, ModelAdapter, ModelAdapterOutput, ModelAdapterRequest};
 
@@ -938,6 +938,7 @@ pub struct SessionHandle {
     /// Grant of the workspace Create under which this launch saves its lane, set when that save is
     /// started. The lane stays bound to it. Empty when no save was started for this handle.
     dexterity_launch_grant: Arc<OnceLock<String>>,
+    launch_operation: Option<LaunchOperation>,
     dexterity_run_id: Option<String>,
     dexterity_lane_id: Option<String>,
     dexterity_consent_receipt_id: Option<String>,
@@ -1657,6 +1658,7 @@ impl Drop for ManagedGenerationFinalizer {
                 checkpoint_create: None,
                 receipts_without_lane: false,
                 superseded_by_revocation: false,
+                lane_write_undecided: Arc::default(),
                 process_exit: None,
             });
             (handle.cancel.clone(), Arc::clone(&handle.runtime))
@@ -1909,6 +1911,9 @@ struct PendingSessionCleanup {
     /// The cloud consent was revoked after this ordinary cleanup began and before its terminal lane
     /// commit. The revocation writes the lane's end instead; everything else of this cleanup stays.
     superseded_by_revocation: bool,
+    /// Set before every write of the lane's end and unset only when it is known whether that write is stored.
+    /// While it is set, nobody can say whether the lane is open.
+    lane_write_undecided: Arc<AtomicBool>,
     /// Exit code and reason of the process, when an expired consent changed the intent afterwards. Its
     /// STOP keeps them, because it may already be written.
     process_exit: Option<(i32, String)>,
@@ -2106,6 +2111,13 @@ impl CloudBatchFailure {
     }
 }
 
+/// For a caller that waited for the end of a session which the shutdown then closed without storing that end.
+fn access_ended_error(instance_id: ModelInstanceId) -> SwarmError {
+    SwarmError::LedgerFailed(format!(
+        "session {instance_id} was closed by the shutdown after the access of its launch had ended; the end of its lane or of its cleanup is not stored"
+    ))
+}
+
 /// Added to the refusal of a terminal lane write that had no Create of the session's launch.
 const LAUNCH_CREATE_REQUIRED: &str =
     "only a cancel under the workspace Create of this session's launch can end its lane";
@@ -2128,6 +2140,17 @@ impl CapturedWorkspaceCreate {
     }
 }
 
+/// The operation that launched a session, kept so that a shutdown can end its lane when no caller with the right
+/// Create is there. Only the shutdown uses it, and only to write that end: the store refuses a cleanup receipt
+/// under a login. It holds the session token of the login, so it must never implement `Debug`.
+struct LaunchOperation {
+    /// Without routing sources, as in [`CapturedWorkspaceCreate`]: it holds up no logout and no revocation. Gone once
+    /// the end of the lane is stored.
+    operation: Option<Box<CapturedModelLaneOperation>>,
+    /// The login and the workspace that the launch ran under.
+    scope: ExactResourceScopeAttribution,
+}
+
 /// The captured workspace Create of the caller that chose the terminal intent or, when that caller had
 /// none of the session's launch, of the first caller with one that asked to finish it. A caller that
 /// holds an Update, as routing recovery and cancel do, supplies the Create of its own login. It is not
@@ -2135,7 +2158,8 @@ impl CapturedWorkspaceCreate {
 /// state it was captured for (a lane belongs to exactly one run), every use signs in to the database
 /// again, and it is dropped once the terminal lane commit succeeds or the session handle goes. After
 /// the commit only its operation stays, for the one checkpoint of that end. It holds the caller's
-/// session token, so it must never implement `Debug`.
+/// session token, so it must never implement `Debug`. When there is none, only a shutdown may fall back
+/// to the [`LaunchOperation`] of the session.
 struct RetainedTerminalAuthority {
     create: CapturedWorkspaceCreate,
     spawn_generation: u64,
@@ -2276,6 +2300,9 @@ enum SessionEnd {
     Closed,
     /// As failed, because the cloud consent ran out before the completion could be recorded.
     CompletionExpired,
+    /// By a shutdown, after the access of its launch had ended for good. The end of its lane or of its cleanup is
+    /// not stored. Any other caller gets an error for it.
+    AccessEnded,
 }
 
 /// Outcome of one attempt to commit the terminal lane status.
@@ -2315,6 +2342,9 @@ enum CleanupOwnerOutcome {
 enum CleanupContentionPolicy {
     WaitForOwner,
     SkipIfOwned,
+    /// The shutdown. Waits as well, and takes over when that owner fails. Only it may use the operation of the
+    /// session's launch, and only it may close a session whose access has ended without storing the end of its lane.
+    Drain,
 }
 
 struct CleanupOwnerClaim {
@@ -3121,6 +3151,7 @@ impl SwarmCoordinator {
             SessionEnd::CompletionExpired => Err(SwarmError::LedgerFailed(format!(
                 "{CLOUD_CONSENT_EXPIRED_BEFORE_COMPLETION}: session {instance_id} is closed as failed because its cloud consent ran out; the captured output is kept"
             ))),
+            SessionEnd::AccessEnded => Err(access_ended_error(instance_id)),
         }
     }
 
@@ -3562,6 +3593,7 @@ impl SwarmCoordinator {
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Unconfirmed).0,
                 dexterity_launch_grant: Arc::default(),
+                launch_operation: None,
                 dexterity_run_id: request.dexterity_launch.as_ref().map(|l|l.run_id.clone()),
                 dexterity_lane_id: request.dexterity_launch.as_ref().map(|l|l.lane_id.clone()),
                 dexterity_consent_receipt_id: request.dexterity_launch.as_ref().and_then(|l|l.consent_receipt_ref.clone()),
@@ -4520,6 +4552,7 @@ impl SwarmCoordinator {
                             if let Some(restart_grant) = restart_grant {
                                 let _ = launch_grant.set(restart_grant);
                             }
+                            self.keep_launch_operation(store, instance_id, checkout_generation);
                             let persisted = self
                                 .save_launch_lane(
                                     store,
@@ -5187,6 +5220,9 @@ impl SwarmCoordinator {
                                 if !cleanup.terminal_lane_committed {
                                     cleanup.superseded_by_revocation = true;
                                     cleanup.terminal_authority = None;
+                                    if let Some(launch) = handle.launch_operation.as_mut() {
+                                        launch.operation = None;
+                                    }
                                     handle.dexterity_model_lane_persisted = false;
                                     superseded.push((handle.instance_id, handle.spawn_generation));
                                 } else if !cleanup.in_progress {
@@ -5229,12 +5265,16 @@ impl SwarmCoordinator {
                             checkpoint_create: None,
                             receipts_without_lane: false,
                             superseded_by_revocation: false,
+                            lane_write_undecided: Arc::default(),
                             process_exit: None,
                         });
                     }
                 }
                 // The scoped finalizer owns the immutable cloud termination.
                 handle.dexterity_model_lane_persisted = false;
+                if let Some(launch) = handle.launch_operation.as_mut() {
+                    launch.operation = None;
+                }
                 live.push((identity.clone(), handle.spawn_generation));
             }
         }
@@ -6622,10 +6662,18 @@ impl SwarmCoordinator {
         let mut errors = Vec::new();
         for (instance_id, generation, _, _) in live {
             match self
-                .cancel_session_generation(instance_id, generation, reason)
+                .terminate_with_contention(
+                    instance_id,
+                    ModelSessionState::Cancelled,
+                    reason,
+                    -1,
+                    Some(generation),
+                    CleanupContentionPolicy::Drain,
+                    None,
+                )
                 .await
             {
-                Ok(()) | Err(SwarmError::UnknownInstance(_)) => {}
+                Ok(_) | Err(SwarmError::UnknownInstance(_)) => {}
                 Err(error) => errors.push(format!("{instance_id}: {error}")),
             }
         }
@@ -8936,6 +8984,7 @@ impl SwarmCoordinator {
                 dexterity_model_lane_persisted: request.dexterity_launch.is_none(),
                 dexterity_lane_save: watch::channel(DexterityLaneSave::Saving).0,
                 dexterity_launch_grant: Arc::default(),
+                launch_operation: None,
                 dexterity_run_id: request
                     .dexterity_launch
                     .as_ref()
@@ -9216,6 +9265,33 @@ impl SwarmCoordinator {
             .unwrap_or_default()
     }
 
+    /// Keeps the current task's operation as that of the session's launch, before the lane is saved, so it is also
+    /// there for a save that times out or is dropped.
+    fn keep_launch_operation(
+        &self,
+        store: &ModelLaneStore,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) {
+        use crate::storage::surreal::resource_authority::ResourceAction;
+
+        let current = Self::current_workspace_operation(store, ResourceAction::Create)
+            .or_else(|| Self::current_workspace_operation(store, ResourceAction::Update));
+        let Some((current, operation)) = current.zip(capture_operation_without_routing()) else {
+            return;
+        };
+        let mut registry = self.inner.registry.lock().expect("registry poisoned");
+        if let Some(handle) = registry
+            .get_mut(&instance_id)
+            .filter(|handle| handle.spawn_generation == spawn_generation)
+        {
+            handle.launch_operation = Some(LaunchOperation {
+                operation: Some(Box::new(operation)),
+                scope: current.scope,
+            });
+        }
+    }
+
     /// Saves the lane of a created launch, attached to its admitted run when it has one. The grant
     /// that the save runs under goes to `launch_grant` before anything is written, so it is also known
     /// for a save that times out or is dropped.
@@ -9476,6 +9552,7 @@ impl SwarmCoordinator {
                     let coordinator = self.clone();
                     let authority = revocation.map(|_| crate::storage::surreal::capture_model_lane_operation());
                     let outcome_tx = claim.outcome_tx.clone();
+                    let drain = contention == CleanupContentionPolicy::Drain;
                     let cleanup_owner = CleanupOwnershipGuard {
                         inner: Arc::clone(&self.inner),
                         instance_id,
@@ -9491,6 +9568,7 @@ impl SwarmCoordinator {
                                 &claim.reason,
                                 claim.exit_code,
                                 authority,
+                                drain,
                             )
                             .await;
                         let outcome = match &result {
@@ -9534,12 +9612,21 @@ impl SwarmCoordinator {
                             self.trace_terminate(instance_id, || {
                                 "completed_by_concurrent_owner".to_string()
                             });
+                            if end == SessionEnd::AccessEnded
+                                && contention != CleanupContentionPolicy::Drain
+                            {
+                                return Err(access_ended_error(instance_id));
+                            }
                             return Ok(end);
                         }
                         CleanupOwnerOutcome::Failed(error) => {
                             self.trace_terminate(instance_id, || {
                                 format!("concurrent_owner_failed {error}")
                             });
+                            // That owner may have lacked what only the shutdown may use.
+                            if contention == CleanupContentionPolicy::Drain {
+                                continue;
+                            }
                             return Err(SwarmError::LedgerFailed(format!(
                                 "session {instance_id} concurrent cleanup owner failed: {error}"
                             )));
@@ -9822,6 +9909,7 @@ impl SwarmCoordinator {
             checkpoint_create: None,
             receipts_without_lane: false,
             superseded_by_revocation: false,
+            lane_write_undecided: Arc::default(),
             process_exit: None,
         });
         Ok(CleanupClaim::Owner(CleanupOwnerClaim {
@@ -9838,12 +9926,18 @@ impl SwarmCoordinator {
     /// keep of the retained authority only the operation, for the checkpoint of this end.
     fn settle_terminal_lane_commit(&self, instance_id: ModelInstanceId, spawn_generation: u64) {
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
-        if let Some(cleanup) = registry
+        let Some(handle) = registry
             .get_mut(&instance_id)
             .filter(|handle| handle.spawn_generation == spawn_generation)
-            .and_then(|handle| handle.cleanup.as_mut())
-        {
+        else {
+            return;
+        };
+        if let Some(launch) = handle.launch_operation.as_mut() {
+            launch.operation = None;
+        }
+        if let Some(cleanup) = handle.cleanup.as_mut() {
             cleanup.terminal_lane_committed = true;
+            cleanup.lane_write_undecided.store(false, Ordering::SeqCst);
             if let Some(retained) = cleanup.terminal_authority.take() {
                 cleanup.checkpoint_create = Some(retained.create.operation);
             }
@@ -9859,12 +9953,10 @@ impl SwarmCoordinator {
         instance_id: ModelInstanceId,
         spawn_generation: u64,
     ) -> SwarmResult<DexterityLaneSave> {
-        use crate::storage::surreal::{ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore};
-
         let Some(store) = self.inner.model_lane_store.as_ref() else {
             return Ok(DexterityLaneSave::Saved);
         };
-        let (mut save, lane_id, process_uuid) = {
+        let (mut save, lane_id, process_uuid, launch_scope) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry
                 .get(&instance_id)
@@ -9879,6 +9971,7 @@ impl SwarmCoordinator {
                     handle.dexterity_lane_save.subscribe(),
                     lane_id,
                     handle.process_record_id.as_uuid(),
+                    handle.launch_operation.as_ref().map(|launch| launch.scope.clone()),
                 ),
                 None => return Ok(DexterityLaneSave::Saved),
             }
@@ -9905,37 +9998,18 @@ impl SwarmCoordinator {
                 "session {instance_id} lane save could not be confirmed: {error}"
             ))
         };
+        // The read is that of the store owner. It is also made after the access of the launch has ended.
         let scope = store
             .access()
             .exact_read_scope()
+            .cloned()
+            .or(launch_scope)
             .ok_or_else(|| unconfirmed("the resource scope is not active".into()))?;
-        let scope = ModelLaneScope {
-            owner_account_id: scope.owner_account_id.as_uuid().to_string(),
-            actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
-            authenticated_session_id: scope.authenticated_session_id.as_uuid().to_string(),
-            access_space_id: scope.access_space_id.as_uuid().to_string(),
-            workspace_id: scope.workspace_id.as_str().to_owned(),
-        };
-        let row = tokio::time::timeout(bound, async {
-            SurrealModelLaneStore::initialize(store.surreal_storage().clone())
-                .await?
-                .get(ModelLaneRecordKind::Lane, &lane_id, &scope)
-                .await
-        })
-        .await
-        .map_err(|_| unconfirmed(format!("the read exceeded {bound:?}")))?
-        .map_err(|error| unconfirmed(error.to_string()))?;
-        // A restarted routing stage keeps its lane id, so the row counts only when it names this
-        // session's process.
-        let saved = match row {
-            Some(row) => {
-                let lane: serde_json::Value = serde_json::from_str(&row.record_json)
-                    .map_err(|error| unconfirmed(error.to_string()))?;
-                lane["process_ownership_ref"].as_str()
-                    == Some(format!("process-ledger://{process_uuid}").as_str())
-            }
-            None => false,
-        };
+        let saved = self
+            .stored_lane_of_process(store, &lane_id, &scope, process_uuid)
+            .await
+            .map_err(unconfirmed)?
+            .is_some();
 
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
         let handle = registry
@@ -9961,12 +10035,177 @@ impl SwarmCoordinator {
         Ok(settled)
     }
 
+    /// The stored lane as JSON, read as the owner of the store. A restarted routing stage keeps its lane id, so
+    /// the row counts only when it names this process.
+    async fn stored_lane_of_process(
+        &self,
+        store: &ModelLaneStore,
+        lane_id: &str,
+        scope: &ExactResourceScopeAttribution,
+        process_uuid: Uuid,
+    ) -> Result<Option<serde_json::Value>, String> {
+        use crate::storage::surreal::{ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore};
+
+        let scope = ModelLaneScope {
+            owner_account_id: scope.owner_account_id.as_uuid().to_string(),
+            actor_principal_id: scope.actor_principal_id.as_uuid().to_string(),
+            authenticated_session_id: scope.authenticated_session_id.as_uuid().to_string(),
+            access_space_id: scope.access_space_id.as_uuid().to_string(),
+            workspace_id: scope.workspace_id.as_str().to_owned(),
+        };
+        let bound = self.inner.config.teardown_timeout;
+        let row = tokio::time::timeout(bound, async {
+            SurrealModelLaneStore::initialize(store.surreal_storage().clone())
+                .await?
+                .get(ModelLaneRecordKind::Lane, lane_id, &scope)
+                .await
+        })
+        .await
+        .map_err(|_| format!("the read exceeded {bound:?}"))?
+        .map_err(|error| error.to_string())?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let lane: serde_json::Value =
+            serde_json::from_str(&row.record_json).map_err(|error| error.to_string())?;
+        let own = lane["process_ownership_ref"].as_str()
+            == Some(format!("process-ledger://{process_uuid}").as_str());
+        Ok(own.then_some(lane))
+    }
+
+    /// Whether the access under which the session was launched has ended for good, so that nothing can store the end
+    /// of its lane any more, and what ended. Only a proof counts, and only while no write of that end is undecided.
+    /// The end of a revoked cloud lane belongs to its revocation.
+    async fn ended_launch_access(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+    ) -> Option<&'static str> {
+        use crate::storage::surreal::resource_authority::EndedLaunchAccess;
+
+        let store = self.inner.model_lane_store.as_ref()?;
+        let (scope, launch_grant) = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            let handle = registry
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)?;
+            let cleanup = handle.cleanup.as_ref()?;
+            let undecided = cleanup.lane_write_undecided.load(Ordering::SeqCst)
+                && !cleanup.superseded_by_revocation;
+            if undecided || cleanup.cloud_revocation.is_some() {
+                return None;
+            }
+            (
+                handle.launch_operation.as_ref()?.scope.clone(),
+                handle.dexterity_launch_grant.get().cloned(),
+            )
+        };
+        // The launch ran in the scope of this store. More than a logout ends that access.
+        if matches!(
+            store.access().require_lifecycle_active(),
+            Err(ScopeDenied::LifecycleRevoked | ScopeDenied::LifecycleStale)
+        ) {
+            return Some("the access of its login to this workspace has ended (logout, change of the access space, disabled account or deleted workspace)");
+        }
+        match store
+            .surreal_storage()
+            .ended_launch_access(
+                &scope,
+                launch_grant.as_deref(),
+                self.inner.config.teardown_timeout,
+            )
+            .await
+        {
+            Ok(ended) => ended.map(|ended| match ended {
+                EndedLaunchAccess::Session => "its login session was revoked or has expired",
+                EndedLaunchAccess::GrantRevoked => "the grant of its launch was revoked",
+                EndedLaunchAccess::GrantExpired => "the grant of its launch has expired",
+            }),
+            Err(error) => {
+                tracing::warn!(
+                    target: "handshake_core::swarm_orchestration",
+                    %instance_id,
+                    %error,
+                    "the shutdown could not read whether the access of this session's launch has ended"
+                );
+                None
+            }
+        }
+    }
+
+    /// For a shutdown that found the access of the launch ended: whether this session has a saved lane whose end it
+    /// did not store. Logs what a fresh read says about that lane.
+    async fn lane_without_stored_end(
+        &self,
+        instance_id: ModelInstanceId,
+        spawn_generation: u64,
+        ended: &str,
+    ) -> SwarmResult<bool> {
+        let Some(store) = self.inner.model_lane_store.as_ref() else {
+            return Ok(false);
+        };
+        let lane = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            let handle = registry
+                .get(&instance_id)
+                .filter(|handle| handle.spawn_generation == spawn_generation)
+                .ok_or(SwarmError::UnknownInstance(instance_id))?;
+            let due = handle.dexterity_model_lane_persisted
+                && handle.cleanup.as_ref().is_some_and(|cleanup| {
+                    !cleanup.terminal_lane_committed && !cleanup.superseded_by_revocation
+                });
+            handle
+                .dexterity_lane_id
+                .clone()
+                .filter(|_| due)
+                .zip(handle.launch_operation.as_ref().map(|launch| launch.scope.clone()))
+                .map(|(lane_id, scope)| (lane_id, scope, handle.process_record_id.as_uuid()))
+        };
+        let Some((lane_id, scope, process_uuid)) = lane else {
+            return Ok(false);
+        };
+        let stored = self
+            .stored_lane_of_process(store, &lane_id, &scope, process_uuid)
+            .await;
+        match stored {
+            Ok(Some(lane)) => {
+                let status = lane["status"].as_str().unwrap_or("unknown");
+                if matches!(status, "completed" | "failed" | "cancelled") {
+                    tracing::info!(
+                        target: "handshake_core::swarm_orchestration",
+                        %instance_id, %lane_id, status, ended,
+                        "the shutdown closed a session whose lane had already been ended by another caller"
+                    );
+                } else {
+                    tracing::warn!(
+                        target: "handshake_core::swarm_orchestration",
+                        %instance_id, %lane_id, status, ended,
+                        "the shutdown stopped the process of a session and left its lane open, because nothing can store its end any more"
+                    );
+                }
+            }
+            Ok(None) => tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %instance_id, %lane_id, ended,
+                "the shutdown closed a session without storing the end of its lane; the store holds no lane of its process now"
+            ),
+            Err(error) => tracing::warn!(
+                target: "handshake_core::swarm_orchestration",
+                %instance_id, %lane_id, ended, %error,
+                "the shutdown closed a session without storing the end of its lane; whether that lane is open could not be read"
+            ),
+        }
+        Ok(true)
+    }
+
     /// A completion that its consent no longer covers can never be recorded. Changes the pending
-    /// intent, once, from `Completed` to `Failed` and binds the operation it already holds to that.
+    /// intent, once, from `Completed` to `Failed` and binds the operation it already holds to that. A
+    /// shutdown needs none, because it writes under the operation of the launch.
     fn fail_expired_cloud_completion(
         &self,
         instance_id: ModelInstanceId,
         spawn_generation: u64,
+        drain: bool,
     ) -> bool {
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
         let Some(cleanup) = registry
@@ -9980,10 +10219,11 @@ impl SwarmCoordinator {
         else {
             return false;
         };
-        let Some(authority) = cleanup.terminal_authority.as_mut() else {
-            return false;
-        };
-        authority.terminal = ModelSessionState::Failed;
+        match cleanup.terminal_authority.as_mut() {
+            Some(authority) => authority.terminal = ModelSessionState::Failed,
+            None if drain => {}
+            None => return false,
+        }
         cleanup.terminal = ModelSessionState::Failed;
         let completed_reason = std::mem::replace(
             &mut cleanup.reason,
@@ -10011,18 +10251,20 @@ impl SwarmCoordinator {
 
     /// Commits the terminal status of a saved lane. A retry runs under the retained operation, never
     /// under the adopting caller's own. The pending intent is `Failed` afterwards when a completion
-    /// was refused because its cloud consent had run out.
+    /// was refused because its cloud consent had run out. Without a retained operation, a `drain` uses
+    /// that of the launch.
     async fn commit_terminal_lane(
         &self,
         instance_id: ModelInstanceId,
         spawn_generation: u64,
+        drain: bool,
     ) -> SwarmResult<()> {
         let Some(store) = self.inner.model_lane_store.as_ref() else {
             return Ok(());
         };
         loop {
             let (consent_expired, error) = match self
-                .try_commit_terminal_lane(store, instance_id, spawn_generation)
+                .try_commit_terminal_lane(store, instance_id, spawn_generation, drain)
                 .await?
             {
                 TerminalLaneCommit::Settled => return Ok(()),
@@ -10044,7 +10286,7 @@ impl SwarmCoordinator {
                 return Ok(());
             }
             if !consent_expired
-                || !self.fail_expired_cloud_completion(instance_id, spawn_generation)
+                || !self.fail_expired_cloud_completion(instance_id, spawn_generation, drain)
             {
                 return Err(error);
             }
@@ -10056,11 +10298,15 @@ impl SwarmCoordinator {
         store: &ModelLaneStore,
         instance_id: ModelInstanceId,
         spawn_generation: u64,
+        drain: bool,
     ) -> SwarmResult<TerminalLaneCommit> {
-        use crate::storage::surreal::with_captured_model_lane_operation;
+        use crate::storage::surreal::{
+            current_record_user_scope, resource_authority::ResourceAction,
+            with_captured_model_lane_operation, SurrealStorageError,
+        };
         use futures::future::Either;
 
-        let (lane_id, status, reason, terminal_authority, launch_known) = {
+        let (lane_id, status, reason, terminal_authority, launch, launch_known, undecided) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
             let Some((handle, cleanup)) = registry
                 .get(&instance_id)
@@ -10093,27 +10339,54 @@ impl SwarmCoordinator {
                         cleanup.terminal,
                     )
                 });
+            let launch = launch_grant
+                .filter(|_| drain && authority.is_none())
+                .zip(handle.launch_operation.as_ref())
+                .and_then(|(grant, launch)| Some((launch.operation.clone()?, grant.to_owned())));
             (
                 lane_id,
                 status,
                 cleanup.reason.clone(),
                 authority,
+                launch,
                 launch_grant.is_some(),
+                Arc::clone(&cleanup.lane_write_undecided),
             )
         };
-        let hint = if launch_known && terminal_authority.is_none() {
+        let undecided_before = undecided.load(Ordering::SeqCst);
+        let hint = if launch_known && terminal_authority.is_none() && launch.is_none() {
             format!("; {LAUNCH_CREATE_REQUIRED}")
         } else {
             String::new()
         };
-        let write = store.record_lane_terminal_status(&lane_id, status, &reason);
-        let write = match terminal_authority {
-            Some(caller) => Either::Left(with_captured_model_lane_operation(
+        let write = store
+            .record_lane_terminal_status_noting_write(&lane_id, status, &reason, &undecided);
+        let write = match (terminal_authority, launch) {
+            (Some(caller), _) => Either::Left(Either::Left(with_captured_model_lane_operation(
                 store.surreal_storage(),
                 *caller,
                 write,
-            )),
-            None => Either::Right(write),
+            ))),
+            (None, Some((launch, grant))) => {
+                // The launch may have run under an Update. The lane is bound to the Create that the launch reported,
+                // of the same login and workspace; the database checks that it is live and belongs to them.
+                let under_create = async move {
+                    let mut create = current_record_user_scope()
+                        .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+                    create.action = ResourceAction::Create;
+                    create.grant_id = Some(grant);
+                    store
+                        .surreal_storage()
+                        .with_record_user_scope(create, write)
+                        .await
+                };
+                Either::Left(Either::Right(with_captured_model_lane_operation(
+                    store.surreal_storage(),
+                    *launch,
+                    under_create,
+                )))
+            }
+            (None, None) => Either::Right(write),
         };
         let written = tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
         #[cfg(any(test, feature = "test-utils"))]
@@ -10147,6 +10420,7 @@ impl SwarmCoordinator {
                     "Dexterity terminal lane state record failed: {error}{hint}"
                 ));
                 if consent_expired {
+                    undecided.store(undecided_before, Ordering::SeqCst);
                     TerminalLaneCommit::ConsentExpired(error)
                 } else {
                     TerminalLaneCommit::Unsettled(error)
@@ -10160,6 +10434,7 @@ impl SwarmCoordinator {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn terminate_claimed(
         &self,
         instance_id: ModelInstanceId,
@@ -10168,6 +10443,7 @@ impl SwarmCoordinator {
         reason: &str,
         exit_code: i32,
         authority: Option<CapturedModelLaneOperation>,
+        drain: bool,
     ) -> SwarmResult<SessionEnd> {
         let receipt_owner = CleanupReceiptOwner { instance_id, spawn_generation, terminal, reason, exit_code, authority: authority.as_ref() };
         if authority.is_some() {
@@ -10254,17 +10530,35 @@ impl SwarmCoordinator {
         if let Err(err) = lane_save {
             deferred_durable_error = Some(err);
         }
+        // A shutdown asks first. When the access of the launch has ended for good, no retry can store the end of the
+        // lane, and a missing receipt no longer keeps the session. Teardown and STOP are still required.
+        let access_ended = if drain && deferred_durable_error.is_none() {
+            self.ended_launch_access(instance_id, spawn_generation).await
+        } else {
+            None
+        };
+        let mut receipt_missing = false;
+        let mut receipt_failed = |deferred: &mut Option<SwarmError>, err: SwarmError| {
+            if access_ended.is_some() {
+                receipt_missing = true;
+                self.trace_terminate(instance_id, || format!("receipt_left_out_access_ended {err}"));
+            } else {
+                deferred.get_or_insert(err);
+            }
+        };
         if let Err(err) = self
             .record_cleanup_receipt(&receipt_owner, OwnedCleanupReceipt::Pending(None))
             .await
         {
-            deferred_durable_error.get_or_insert(err);
+            receipt_failed(&mut deferred_durable_error, err);
         }
-        if let Err(err) = self
-            .commit_terminal_lane(instance_id, spawn_generation)
-            .await
-        {
-            deferred_durable_error.get_or_insert(err);
+        if access_ended.is_none() {
+            if let Err(err) = self
+                .commit_terminal_lane(instance_id, spawn_generation, drain)
+                .await
+            {
+                deferred_durable_error.get_or_insert(err);
+            }
         }
         // The commit may have changed the intent. Everything below reports what the lane says.
         let (terminal, intent_reason, exit_code) =
@@ -10450,7 +10744,7 @@ impl SwarmCoordinator {
                     )
                     .await
                 {
-                    deferred_durable_error.get_or_insert(err);
+                    receipt_failed(&mut deferred_durable_error, err);
                 }
             } else {
                 self.trace_terminate(instance_id, || "teardown_ok".to_string());
@@ -10474,7 +10768,7 @@ impl SwarmCoordinator {
                     )
                     .await
                 {
-                    deferred_durable_error.get_or_insert(err);
+                    receipt_failed(&mut deferred_durable_error, err);
                 }
             }
         } else {
@@ -10538,8 +10832,9 @@ impl SwarmCoordinator {
         // goes, so a lane that did appear is closed instead of staying open without an owner.
         if lane_absent {
             let closed = match self.settle_lane_save(instance_id, spawn_generation).await {
+                Ok(_) if access_ended.is_some() => Ok(()),
                 Ok(_) => {
-                    self.commit_terminal_lane(instance_id, spawn_generation)
+                    self.commit_terminal_lane(instance_id, spawn_generation, drain)
                         .await
                 }
                 Err(err) => Err(err),
@@ -10585,6 +10880,13 @@ impl SwarmCoordinator {
             });
             return Err(err);
         }
+        let lane_without_end = match access_ended {
+            Some(ended) => {
+                self.lane_without_stored_end(instance_id, spawn_generation, ended)
+                    .await?
+            }
+            None => false,
+        };
 
         let (terminal_event_id, resource_evicted_event_id) = {
             let registry = self.inner.registry.lock().expect("registry poisoned");
@@ -10643,11 +10945,19 @@ impl SwarmCoordinator {
             )
             .await?;
         }
-        self.record_cleanup_receipt(
-            &receipt_owner,
-            OwnedCleanupReceipt::Completed { terminal_ack: terminal_event_id, eviction_ack: resource_evicted_event_id },
-        )
-            .await?;
+        // Without the end of its lane the cleanup is not complete, and its receipt stays pending.
+        let last_receipt = if lane_without_end {
+            OwnedCleanupReceipt::Pending(access_ended)
+        } else {
+            OwnedCleanupReceipt::Completed { terminal_ack: terminal_event_id, eviction_ack: resource_evicted_event_id }
+        };
+        let mut last_error = None;
+        if let Err(err) = self.record_cleanup_receipt(&receipt_owner, last_receipt).await {
+            receipt_failed(&mut last_error, err);
+        }
+        if let Some(err) = last_error {
+            return Err(err);
+        }
         // The session stays registered until here, so nothing writes any more once it is gone.
         Box::pin(self.checkpoint_ended_session(instance_id, spawn_generation)).await;
 
@@ -10689,7 +10999,9 @@ impl SwarmCoordinator {
             .as_ref()
             .is_some_and(|cleanup| cleanup.process_exit.is_some());
         // The permit is released as `handle` drops at end of scope.
-        Ok(if expired {
+        Ok(if lane_without_end || receipt_missing {
+            SessionEnd::AccessEnded
+        } else if expired {
             SessionEnd::CompletionExpired
         } else {
             SessionEnd::Closed
@@ -12235,6 +12547,7 @@ mod retained_terminal_authority_tests {
     // The retained operation holds a session token.
     static_assertions::assert_not_impl_any!(RetainedTerminalAuthority: std::fmt::Debug);
     static_assertions::assert_not_impl_any!(CapturedWorkspaceCreate: std::fmt::Debug);
+    static_assertions::assert_not_impl_any!(LaunchOperation: std::fmt::Debug);
     static_assertions::assert_not_impl_any!(CapturedModelLaneOperation: std::fmt::Debug);
 
     #[test]

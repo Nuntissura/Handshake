@@ -7517,17 +7517,31 @@ impl ModelLaneStore {
         status: ModelLaneStatus,
         reason: &str,
     ) -> ModelLaneResult<ModelLaneRecord> {
+        self.record_lane_terminal_status_noting_write(lane_id, status, reason, &std::sync::atomic::AtomicBool::new(false))
+            .await
+    }
+
+    /// As [`Self::record_lane_terminal_status`]. Sets `write_started` right before the write of the lane, so that a
+    /// caller whose wait ends without a result knows whether the end may be stored. Everything before that only reads.
+    pub(crate) async fn record_lane_terminal_status_noting_write(
+        &self,
+        lane_id: &str,
+        status: ModelLaneStatus,
+        reason: &str,
+        write_started: &std::sync::atomic::AtomicBool,
+    ) -> ModelLaneResult<ModelLaneRecord> {
         use crate::storage::surreal::{ContextCoordinationPurpose, resource_authority::ResourceAction};
         if !crate::storage::surreal::current_record_user_scope()
             .is_some_and(|scope| scope.action == ResourceAction::Create && scope.capability_id == "fs.write") {
             return Err(ModelLaneError::AuthorityDenied("lane terminal status requires original Create".into()));
         }
         crate::storage::surreal::with_model_lane_operation(ContextCoordinationPurpose::LaneCreate,
-            self.record_lane_terminal_status_authorized(lane_id, status, reason)).await
+            self.record_lane_terminal_status_authorized(lane_id, status, reason, write_started)).await
     }
 
     async fn record_lane_terminal_status_authorized(
         &self, lane_id: &str, status: ModelLaneStatus, reason: &str,
+        write_started: &std::sync::atomic::AtomicBool,
     ) -> ModelLaneResult<ModelLaneRecord> {
         require_token("lane_id", lane_id)?;
         require_token("terminal_reason", reason)?;
@@ -7631,6 +7645,7 @@ impl ModelLaneStore {
         #[cfg(feature = "surreal-test-support")]
         self.terminal_commit_test_control.before_commit().await?;
         self.access.require_lifecycle_active()?;
+        write_started.store(true, std::sync::atomic::Ordering::SeqCst);
         let stored = self.replace_lane_generation(
             stored_lane, existing_event_stream_version, serde_json::to_string(&payload)?, event_id, scope.clone(),
         ).await;

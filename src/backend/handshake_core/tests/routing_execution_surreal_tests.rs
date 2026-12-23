@@ -3888,6 +3888,15 @@ mod stage_launch {
             }).expect("authority request JSON");
             (response, payload)
         }
+        /// As [`Self::finish`], when a withdrawn login or grant kept the end of a session from being stored. The
+        /// shutdown closes that session and changes nothing in the lane.
+        async fn finish_held(self) {
+            let lanes = self.stored_lane_statuses().await;
+            self.coordinator.drain_all().await.expect("the shutdown closes a session whose access has ended");
+            assert_eq!(self.coordinator.live_session_count(), 0, "the session slot is free");
+            assert_eq!(self.stored_lane_statuses().await, lanes, "the shutdown stores no end of the lane");
+            self.finish().await;
+        }
         async fn stored_stage_is(&self, state: &str) -> bool {
             field_value_exists(&self.seeded.authority.storage.test_inspector(), "model_lane_routing_stage_attempt",
                 "state", state).await
@@ -3906,14 +3915,10 @@ mod stage_launch {
         }
 
         /// Ends the writer, checks that every started process has its STOP stored, and closes the database.
-        async fn finish(self) { self.close(true).await }
-        /// As [`Self::finish`], when a withdrawn login keeps the end of a session from being stored.
-        async fn finish_held(self) { self.close(false).await }
-        async fn close(self, drained: bool) {
+        async fn finish(self) {
             let Self { seeded, router, service, coordinator, ledger, writer, processes, process_scope, probe,
                 checkout, channel, .. } = self;
-            let drain = coordinator.drain_all().await;
-            assert_eq!(drain.is_ok(), drained, "drain the stage coordinator: {drain:?}");
+            coordinator.drain_all().await.expect("drain the stage coordinator");
             drop(router); drop(service); drop(coordinator);
             let flushed = drain_and_join_ledger_writer(&ledger, writer, std::time::Duration::from_secs(5)).await;
             assert!(matches!(flushed, LedgerDrainJoinOutcome::Flushed), "{flushed:?}");
@@ -4755,7 +4760,7 @@ mod stage_launch {
 
     /// Revokes the session of the login itself while the model of the stage generates, and lets the model end
     /// afterwards. Known limit: nothing can store the end of the session for the withdrawn login, so the
-    /// session stays `Cancelling` in its slot.
+    /// session stays `Cancelling` in its slot until the shutdown closes it and leaves its lane open.
     async fn revoke_the_own_session_while_the_model_generates(label: &str, action: &str) {
         let release = Arc::new(Notify::new());
         let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::LocalFirst, End::WhenReleased(release.clone())).await;
@@ -6938,7 +6943,8 @@ mod stage_launch {
 
     /// The login loses its session or its grant after the output of the first stage is stored and before its wave
     /// has ended. No later stage starts, and the stored output stays. Known limit, as in the tests of a revoked own
-    /// session: nothing can store the end of the cleanup for the withdrawn login, so the session keeps its slot.
+    /// session: nothing can store the end of the cleanup for the withdrawn login, so the session keeps its slot
+    /// until the shutdown.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_login_withdrawn_between_two_waves_starts_no_later_stage() {
         for (label, session) in [("stage-wave-session", true), ("stage-wave-grant", false)] {

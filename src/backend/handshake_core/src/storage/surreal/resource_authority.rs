@@ -5558,6 +5558,26 @@ pub(crate) struct RecordUserScope {
     pub(crate) action: ResourceAction,
 }
 
+/// What ended for good of the access under which a lane was launched. See `ended_launch_access`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EndedLaunchAccess {
+    /// The login session was revoked or has expired.
+    Session,
+    /// The login may live on, but the lane stays bound to the grant of its launch, and that was revoked.
+    GrantRevoked,
+    /// As above, but that grant has expired.
+    GrantExpired,
+}
+
+#[derive(SurrealValue)]
+struct AccessEndRow {
+    account_id: RecordId,
+    principal_id: RecordId,
+    access_space_id: RecordId,
+    revoked: bool,
+    expired: bool,
+}
+
 /// Bound values for a newly generated ingestion source or code-file row. The
 /// record-user transaction and immutable schema stamps enforce creation ownership.
 #[derive(SurrealValue)]
@@ -7374,6 +7394,83 @@ impl SurrealStorage {
             resource_kind: kind,
             external_resource_id: row.external_resource_id,
         })
+    }
+
+    /// For the shutdown: what the stored rows of a login and of the grant that launched its lane prove about their
+    /// end, by the clock of the database. Reads only, and names every field, because the row of a session also holds
+    /// its token hash. A row that is missing or belongs to someone else, an error and a late answer prove nothing.
+    pub(crate) async fn ended_launch_access(
+        &self,
+        scope: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
+        launch_grant: Option<&str>,
+        limit: Duration,
+    ) -> Result<Option<EndedLaunchAccess>, ResourceAuthorityError> {
+        const SESSION: &str = "SELECT account_id, principal_id, access_space_id, (revoked_at != NONE) AS revoked, (expires_at <= time::now()) AS expired FROM $session LIMIT 2;";
+        const GRANT: &str = "SELECT account_id, principal_id, access_space_id, (status = 'revoked') AS revoked, (expires_at != NONE AND expires_at <= time::now()) AS expired FROM $grant LIMIT 2;";
+        let namespace = self.config().namespace().to_owned();
+        let database = self.config().database().to_owned();
+        let session = RecordId::new(
+            "authenticated_sessions",
+            scope.authenticated_session_id.as_uuid().to_string(),
+        );
+        let grant = match launch_grant {
+            Some(grant) => {
+                validate_uuid(grant)?;
+                Some(RecordId::new("resource_grants", grant.to_owned()))
+            }
+            None => None,
+        };
+        let read = self.with_lease(move |client| {
+            Box::pin(async move {
+                let authority = client.clone();
+                authority.use_ns(namespace).use_db(database).await?;
+                let mut response = authority
+                    .query(SESSION)
+                    .bind(("session", session))
+                    .await?
+                    .check()?;
+                let sessions: Vec<AccessEndRow> = response.take(0)?;
+                let mut grants: Vec<AccessEndRow> = Vec::new();
+                if let Some(grant) = grant {
+                    let mut response = authority
+                        .query(GRANT)
+                        .bind(("grant", grant))
+                        .await?
+                        .check()?;
+                    grants = response.take(0)?;
+                }
+                Ok((sessions, grants))
+            })
+        });
+        let (sessions, grants) = tokio::time::timeout(limit, read).await.map_err(|_| {
+            SurrealStorageError::StatementTimeout {
+                waited_ms: limit.as_millis() as _,
+            }
+        })??;
+        let own = |rows: Vec<AccessEndRow>| {
+            let [row] = <[AccessEndRow; 1]>::try_from(rows).ok()?;
+            (row.account_id
+                == RecordId::new("local_accounts", scope.owner_account_id.as_uuid().to_string())
+                && row.principal_id
+                    == RecordId::new("principals", scope.actor_principal_id.as_uuid().to_string())
+                && row.access_space_id
+                    == RecordId::new("access_spaces", scope.access_space_id.as_uuid().to_string()))
+            .then_some(row)
+        };
+        // Without the own row of the login, that of the grant is no proof either.
+        let Some(session) = own(sessions) else {
+            return Ok(None);
+        };
+        if session.revoked || session.expired {
+            return Ok(Some(EndedLaunchAccess::Session));
+        }
+        Ok(own(grants).and_then(|grant| {
+            if grant.revoked {
+                Some(EndedLaunchAccess::GrantRevoked)
+            } else {
+                grant.expired.then_some(EndedLaunchAccess::GrantExpired)
+            }
+        }))
     }
 
     async fn update_authority_record(
