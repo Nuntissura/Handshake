@@ -54510,5 +54510,28 @@
       ]
     },
     "no_loss": "sections_for and the other limits of 500 in store.rs were the same at 98efa4d0"
+  },
+  "host_lead_20261223_patches_158b_v2_and_158c": {
+    "recorded_at_utc": "2026-12-23T07:30:15.501710+00:00",
+    "author": "aae5c5a0251ecda21",
+    "basis": "source reading only",
+    "158b-v2": "b3f4790296b677dde04b46cf77d47945806ed84ca231060aac729d414f3b60ff",
+    "158c": "f7e5e4a78f365333cf97994c932e29859f8a1389fa33878bda91e3fb69155a7f",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a7712e22ec5e7484e"
+    ],
+    "correction": "not one but by reading 18 tests of the desktop app are red while it refuses every start: 17 in swarm_runtime.rs and registered_spinup_fires_and_spawns_via_coordinator_with_template_and_time_box in swarm_schedule.rs; the exact list needs a run",
+    "draft_option_c": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/159c-DRAFT-option-c-refused-start-1.txt",
+      "sha256": "5dadc8e2ca64fc10c727900b2d35ff4a0ed247f7fc29835ac3be1602b2838441",
+      "state": "DRAFT, not decided, not released; would need swarm_schedule.rs as an exception"
+    },
+    "limits": [
+      "events still queued when the app exits are lost and not counted",
+      "a hanging recorder holds the coordinator up to 5 s per end event",
+      "session ends and slot is free is proven in two halves"
+    ],
+    "ordered": "desktop-app-red-tests.tsv: which rules lose their proof"
   }
 }
