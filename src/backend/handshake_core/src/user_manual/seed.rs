@@ -6422,9 +6422,18 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  ONE CONSENT FOR SEVERAL CLOUD LANES. `POST /operator-chat/cloud/single-run/grant-launch` \
                  takes a grant and at least two cloud selections. Sending it is the approval: it \
                  stores one consent and starts every lane under it. The server derives the bindings, \
-                 the endpoints, the audience, and `scope_hash` from the selections and ignores what \
-                 the body says there. The answer returns the stored `target_bindings` and the \
-                 `instance_ids`. `valid_until_utc` may lie at most 12 hours ahead. The login must \
+                 the endpoints, the audience, `scope_hash`, `payload_sha256`, and `redaction_summary` from \
+                 the launch and ignores what the body says there. The content that the hash covers is \
+                 stored in the plan as `diagnostic_payload.payload`: one entry per lane, in the order \
+                 sent, with the lane, the model, the checkout, and the SHA-256 of the prompt instead of \
+                 the prompt. The hash is the SHA-256 of its canonical JSON. No screen shows this content \
+                 before the launch. The launch starts the sessions and sends no prompt. The prompt hash \
+                 is only what the caller announced: nothing compares a prompt that is sent later with \
+                 it. The plan stores these fields in the caller's words: `payload_artifact_ref`, \
+                 `source_artifact_refs`, `redaction_policy_ref`, `provider_profile_ref`, \
+                 `retention_policy`, and `export_posture`. This route stores nothing at \
+                 `payload_artifact_ref`. The answer returns the stored `target_bindings`, `payload_sha256`, \
+                 and the `instance_ids`. `valid_until_utc` may lie at most 12 hours ahead. The login must \
                  hold workspace Update as well as Create, because a failed launch revokes its \
                  consent; without it the answer is 403 `single_run_revocation_authority_required` \
                  and nothing starts. The number of lanes, the budget, the run, and the checkouts are \

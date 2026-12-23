@@ -1519,8 +1519,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/operator-chat/cloud/single-run/grant-launch",
         "Approve one cloud consent for several lanes of one run and start them all; sending the request is the approval.",
-        "JSON {grant, selections}: at least two cloud selections; projection_plan.export_delegation (audience_refs, source_scope, authorization_receipt_ref) is REQUIRED. The server derives target_bindings, fan_out_targets, audience_refs and scope_hash from the selections; valid_until_utc is at most 12 hours ahead. Needs workspace Create and Update.",
-        "JSON {projection_plan_id, consent_receipt_id, target_bindings, instance_ids}. A failed launch cancels its lanes and revokes the consent; an unfinished cleanup is reported in the field cleanup (single_run_cleanup_incomplete) with the revocation to repeat."
+        "JSON {grant, selections}: at least two cloud selections; projection_plan.export_delegation (audience_refs, source_scope, authorization_receipt_ref) is REQUIRED. The server derives target_bindings, fan_out_targets, audience_refs, scope_hash, payload_sha256 and redaction_summary from the launch; valid_until_utc is at most 12 hours ahead. Needs workspace Create and Update.",
+        "JSON {projection_plan_id, consent_receipt_id, payload_sha256, target_bindings, instance_ids}. A failed launch cancels its lanes and revokes the consent; an unfinished cleanup is reported in the field cleanup (single_run_cleanup_incomplete) with the revocation to repeat."
     ),
     surface!(
         "model_lane.cloud_single_run.revoke",

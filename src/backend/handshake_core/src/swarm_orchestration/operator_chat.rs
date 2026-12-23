@@ -886,6 +886,9 @@ pub struct OperatorChatSingleRunCloudLaunchRequest {
 pub struct OperatorChatSingleRunCloudLaunched {
     pub projection_plan_id: String,
     pub consent_receipt_id: String,
+    /// SHA-256 of the canonical JSON of the content that the server derived from the selections. The content is
+    /// stored in the plan as `diagnostic_payload.payload`.
+    pub payload_sha256: String,
     /// The lanes that the stored consent names. The server derived them from the selections.
     pub target_bindings: Vec<ModelLaneCloudConsentTargetBinding>,
     pub instance_ids: Vec<String>,
@@ -1107,6 +1110,11 @@ pub struct OperatorChatLaunched {
 /// stdout is drained), but the local/candle lanes honor it; a generous cap keeps
 /// a real turn from being truncated mid-answer.
 const OPERATOR_CHAT_MAX_TOKENS: u32 = 4096;
+const OPERATOR_CHAT_CLOUD_REDACTION_SUMMARY: &str =
+    "operator-chat BYOK launch exports the selected prompt and redacted context only";
+/// Unlike the launch of one lane, a launch of several lanes only starts the sessions and runs no turn.
+const OPERATOR_CHAT_SINGLE_RUN_REDACTION_SUMMARY: &str =
+    "operator-chat launch of several cloud lanes starts the sessions and sends no prompt";
 
 /// Map the operator-selected model id to the CLI dialect its stdout speaks, so
 /// [`ModelLaneCaptureRecorder::capture_cli_stream`] parses the launched runtime's
@@ -1579,6 +1587,33 @@ fn build_cloud_projected_payload(
         "worktree_id": &selection.worktree_id,
         "context_bundle_id": &contract.context_bundle_id,
     })
+}
+
+/// The content of a launch of several lanes: for every lane, in the order sent, what a launch of that lane alone
+/// describes. It holds the hash of a prompt, not the prompt.
+fn single_run_projected_payload(
+    selections: &[OperatorChatSelection],
+    requests: &[SpawnRequest],
+) -> Result<Value, OperatorChatError> {
+    selections
+        .iter()
+        .zip(requests)
+        .map(|(selection, request)| {
+            let contract = request.dexterity_launch.as_ref().ok_or_else(|| {
+                OperatorChatError::Invalid(
+                    "operator-chat SingleRun launch requires Dexterity contracts".into(),
+                )
+            })?;
+            Ok(build_cloud_projected_payload(
+                selection,
+                contract,
+                cloud_provider_kind_for_request(request)?,
+                &cloud_requested_model_id(request, contract),
+                &dexterity_spawn_model_session_id(request),
+            ))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Value::Array)
 }
 
 fn build_cloud_input_payload(
@@ -2675,7 +2710,6 @@ impl OperatorChatLaunchService {
                 "memory-pack://operator-chat/{}",
                 request.grant.projection_plan.run_id
             );
-            contract.memory_pack_hash = request.grant.projection_plan.payload_sha256.clone();
             contract.budget_summary_ref = format!(
                 "budget://operator-chat/{}",
                 request.grant.projection_plan.run_id
@@ -2688,6 +2722,28 @@ impl OperatorChatLaunchService {
             target_bindings.push(cloud_consent_target(&spawn)?);
             spawn_requests.push(spawn);
         }
+        // The plan describes what is launched, so its content, the hash and the summary are the server's. What the
+        // caller sent in these three places is replaced before anything is stored.
+        let payload = single_run_projected_payload(&request.selections, &spawn_requests)?;
+        let payload_sha256 = sha256_hex(&canonical_json_bytes(&payload));
+        for contract in spawn_requests
+            .iter_mut()
+            .filter_map(|spawn| spawn.dexterity_launch.as_mut())
+        {
+            contract.memory_pack_hash = payload_sha256.clone();
+        }
+        let plan = &mut request.grant.projection_plan;
+        plan.diagnostic_payload
+            .as_object_mut()
+            .ok_or_else(|| {
+                OperatorChatError::Invalid(
+                    "operator-chat SingleRun projection_plan.diagnostic_payload must be an object"
+                        .into(),
+                )
+            })?
+            .insert("payload".into(), payload);
+        plan.payload_sha256 = payload_sha256;
+        plan.redaction_summary = OPERATOR_CHAT_SINGLE_RUN_REDACTION_SUMMARY.to_string();
         request.grant.projection_plan.consent_scope = ModelLaneCloudConsentScope::SingleRun;
         request.grant.projection_plan.lane_id = None;
         request.grant.projection_plan.model_session_id = None;
@@ -2831,6 +2887,7 @@ impl OperatorChatLaunchService {
                 return Ok(OperatorChatSingleRunCloudLaunched {
                     projection_plan_id: plan.projection_plan_id.clone(),
                     consent_receipt_id: receipt.consent_receipt_id.clone(),
+                    payload_sha256: plan.payload_sha256.clone(),
                     target_bindings: receipt.target_bindings.clone(),
                     instance_ids: instances
                         .into_iter()
@@ -3390,9 +3447,7 @@ impl OperatorChatLaunchService {
                 payload_artifact_ref: cloud_payload_artifact_ref,
                 payload_sha256,
                 redaction_policy_ref: "redaction-policy://operator-chat/cloud-byok".to_string(),
-                redaction_summary:
-                    "operator-chat BYOK launch exports the selected prompt and redacted context only"
-                        .to_string(),
+                redaction_summary: OPERATOR_CHAT_CLOUD_REDACTION_SUMMARY.to_string(),
                 retention_policy: ModelLaneCloudRetentionPolicy::NoTrainingEphemeral,
                 export_posture: ModelLaneCloudExportPosture::RedactedContextOnly,
                 provider_profile_ref: format!("provider-profile://operator-chat/{provider_kind}"),
@@ -5113,6 +5168,55 @@ mod tests {
                 .contains("not eligible as the default completion model"),
             "unexpected role-boundary error: {error}"
         );
+    }
+
+    /// The ids are fixed, so that only the named difference can change the hash. Red when the content leaves out the
+    /// prompt hash or the model, or when it sorts the lanes.
+    #[test]
+    fn the_content_hash_of_several_cloud_lanes_follows_prompt_model_and_order() {
+        let model_ids = [ModelId::new_v7(), ModelId::new_v7()];
+        let lane = |index: usize, provider: &str, model: &str, prompt: &str| {
+            let selection = OperatorChatSelection {
+                engine_profile_session: None,
+                engine_profile: None,
+                lane_kind: OperatorChatLaneKind::Cloud,
+                model_id: model.into(),
+                cloud_provider: Some(provider.into()),
+                cli_provider: None,
+                working_dir: "D:/work/repo".into(),
+                worktree_id: Some("wt-1".into()),
+                prompt: prompt.into(),
+                owner_session: "operator-1".into(),
+                parent_session_id: "parent-1".into(),
+                work_packet_id: None,
+                micro_task_id: None,
+            };
+            let mut request =
+                build_spawn_request_with_identity(&selection, 1, None, Some(model_ids[index]))
+                    .expect("cloud spawn request builds");
+            let contract = request.dexterity_launch.as_mut().expect("launch contract");
+            contract.run_id = "run-1".into();
+            contract.trace_id = "trace-1".into();
+            contract.lane_id = format!("lane-{index}");
+            (selection, request)
+        };
+        let hash = |lanes: Vec<(OperatorChatSelection, SpawnRequest)>| {
+            let (selections, requests): (Vec<_>, Vec<_>) = lanes.into_iter().unzip();
+            let payload = single_run_projected_payload(&selections, &requests).expect("content");
+            sha256_hex(&canonical_json_bytes(&payload))
+        };
+        let first = || lane(0, "openai", "gpt-4o-mini", "first prompt");
+        let second = || lane(1, "anthropic", "claude-3-5-haiku", "second prompt");
+
+        let sent = hash(vec![first(), second()]);
+        assert_eq!(hash(vec![first(), second()]), sent, "the same launch has the same hash");
+        for (case, lanes) in [
+            ("prompt", vec![first(), lane(1, "anthropic", "claude-3-5-haiku", "another prompt")]),
+            ("model", vec![first(), lane(1, "anthropic", "claude-3-7-sonnet", "second prompt")]),
+            ("order", vec![second(), first()]),
+        ] {
+            assert_ne!(hash(lanes), sent, "{case}");
+        }
     }
 
     #[test]

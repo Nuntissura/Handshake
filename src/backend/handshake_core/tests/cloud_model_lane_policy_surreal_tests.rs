@@ -2591,6 +2591,95 @@ fn one_consent_launches_three_cloud_lanes_over_http() {
     });
 }
 
+/// The caller's hash, summary and content are wrong on purpose. Red when `launch_single_run_cloud_consent_for_scope`
+/// stores one of them, when the hash does not cover the stored content, when the entries are not in the order sent, or
+/// when an entry holds more than the content of a single lane, such as the prompt.
+#[test]
+fn the_content_of_several_cloud_lanes_and_its_hash_come_from_the_server() {
+    use handshake_core::swarm_orchestration::operator_chat::OPERATOR_CHAT_SURFACE_ID;
+    use handshake_storage_support::canonical_json::canonical_json_bytes;
+    use sha2::{Digest, Sha256};
+    run_batch_test("batch-content-hash", || async {
+        let run = "run-batch-content-hash";
+        let harness = Harness::create("batch-content-hash").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        let (base, server) = serve_batch(&harness, &rig).await;
+
+        let mut selections = checkout.three_lanes();
+        for (index, selection) in selections.iter_mut().enumerate() {
+            selection.prompt = format!("prompt that is not stored {index}");
+        }
+        let mut request = batch_request(&harness.scope, run, selections.clone());
+        let callers_hash = "f".repeat(64);
+        let plan = &mut request.grant.projection_plan;
+        plan.payload_sha256 = callers_hash.clone();
+        plan.redaction_summary = "summary of the caller".into();
+        plan.diagnostic_payload = json!({"payload": "content of the caller", "note": "kept"});
+        let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
+        assert_eq!(status, 200, "{body}");
+        let launched: OperatorChatSingleRunCloudLaunched =
+            serde_json::from_value(body).expect("launch answer");
+
+        let stored = harness
+            .store
+            .replay_cloud_consent_authority(run)
+            .await
+            .expect("read the stored consent");
+        assert_eq!(stored.projection_plans.len(), 1);
+        let plan = &stored.projection_plans[0];
+        let expected: Vec<_> = selections
+            .iter()
+            .map(|selection| {
+                let model = format!("model://dexterity/byok_cloud/{}", selection.model_id);
+                let binding = launched
+                    .target_bindings
+                    .iter()
+                    .find(|binding| binding.requested_model_id == model)
+                    .expect("the binding of the lane");
+                json!({
+                    "schema_id": "hsk.operator_chat_cloud_projection@1",
+                    "surface": OPERATOR_CHAT_SURFACE_ID,
+                    "run_id": run,
+                    "lane_id": binding.lane_id,
+                    "trace_id": plan.trace_id,
+                    "model_session_id": binding.model_session_id,
+                    "provider_kind": selection.cloud_provider,
+                    "requested_model_id": model,
+                    "prompt_sha256": format!("{:x}", Sha256::digest(selection.prompt.as_bytes())),
+                    "working_dir": selection.working_dir,
+                    "worktree_id": selection.worktree_id,
+                    "context_bundle_id":
+                        format!("context-bundle://dexterity/{}", selection.parent_session_id),
+                })
+            })
+            .collect();
+        assert_eq!(plan.diagnostic_payload, json!({"payload": expected, "note": "kept"}));
+        let hash = format!(
+            "{:x}",
+            Sha256::digest(canonical_json_bytes(&plan.diagnostic_payload["payload"]))
+        );
+        assert_ne!(hash, callers_hash);
+        assert_eq!(plan.payload_sha256, hash);
+        assert_eq!(launched.payload_sha256, hash);
+        assert_eq!(
+            plan.redaction_summary,
+            "operator-chat launch of several cloud lanes starts the sessions and sends no prompt"
+        );
+        let text = serde_json::to_string(plan).expect("plan text");
+        assert!(!text.contains("prompt that is not stored"), "{text}");
+        assert_eq!(replay_batch(&harness, run).await.run.memory_pack_hash, hash);
+
+        for lane in rig.probe.started() {
+            end_session(&harness, &rig, lane.instance).await;
+        }
+        server.abort();
+        let _ = server.await;
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
 /// The database computes the hashes of plan, consent and withdrawal itself, from a text with escaped control characters.
 /// Red when `cloud_projection_plan_hash` or `cloud_consent_receipt_hash` writes control characters raw. Red at the
 /// reading of the withdrawn consent when only `consent_overlay_matches_base` still does so.
@@ -2608,7 +2697,7 @@ fn a_withdrawal_with_colour_codes_in_its_reason_ends_the_lanes() {
             let (base, server) = serve_batch(&harness, &rig).await;
 
             let mut request = batch_request(&harness.scope, &run, checkout.two_providers());
-            request.grant.projection_plan.redaction_summary = text.into();
+            request.grant.projection_plan.diagnostic_payload["note"] = text.into();
             request.grant.diagnostic_payload = json!({"provider_call_attempted": false, "note": text});
             let (status, body) = post_batch(&harness, &base, "grant-launch", &request).await;
             assert_eq!(status, 200, "{name}: {body}");
@@ -2641,7 +2730,7 @@ fn a_withdrawal_with_colour_codes_in_its_reason_ends_the_lanes() {
             let (plan, consent) = (&stored.projection_plans[0], &stored.consent_receipts[0]);
             assert_eq!(consent.status, ModelLaneCloudConsentReceiptStatus::Revoked, "{name}");
             assert_eq!(consent.revocation_ref.as_deref(), Some(BATCH_REVOKER), "{name}");
-            assert_eq!(plan.redaction_summary, text);
+            assert_eq!(plan.diagnostic_payload["note"], text);
             assert_eq!(consent.diagnostic_payload["note"], text);
             assert_eq!(consent.diagnostic_payload["revocation_reason"], text);
             // Without control characters the hashes are the ones that were always stored.
