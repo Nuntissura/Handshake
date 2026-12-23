@@ -58031,5 +58031,23 @@
       ],
       "limit": "a launch checkpoint has at most 2 s and a failure is only logged, so on a very slow disk the assertion of exactly one checkpoint can fail although the launch is right"
     }
+  },
+  "host_lead_20261223_scope_of_218": {
+    "recorded_at_utc": "2026-12-23T08:58:47.182894+00:00",
+    "asked_by": "a2539380c15b9591e",
+    "basis": "source reading only",
+    "refines": "host_lead_20261223_workspace_delete_after_a_search",
+    "included": "the artifact of a job (register_persisted_artifact, since 9044e6fc): the row of kind artifact has no grant, so the owner cannot delete the workspace after such a job; the delete right on the workspace is enough for an artifact directly under it, of the same account and access space; every other kind keeps its own grant check",
+    "path_exception": "src/storage/surreal/workspaces.rs: also the loop over the children in the delete statement, for this one kind",
+    "not_included": "the account_administration resource of a confirmed member administrator stops the delete of its workspace: the later administration needs that workspace, so this is a question of rights, not a repair; EXCEPTION REQUESTED by name, limit for the manual and the Operator list",
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+  },
+  "host_lead_20261223_review_207_v2_second": {
+    "recorded_at_utc": "2026-12-23T08:58:47.182894+00:00",
+    "a2539380c15b9591e": "ACCEPT, source reading only",
+    "both_reviewers_have_accepted": [
+      "207-v2"
+    ],
+    "follows": "a last version with one corrected error text"
   }
 }
