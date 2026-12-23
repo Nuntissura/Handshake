@@ -49387,5 +49387,28 @@
       "manual": "the sentence that no restart continues a clean-up depends on the decision on 98"
     },
     "review_moved": "patch 100 goes from af19d44964f4edc04 to a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_nineteen_lost_tests_settled": {
+    "recorded_at_utc": "2026-12-23T04:47:04.894691+00:00",
+    "refines": "host_lead_20261223_boundary_strict_additions",
+    "by": "a6b0cac3c7533c6be, source reading",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/open-conditions-review.tsv",
+      "sha256": "e5616cedb55cb9efa2bf8747c00832a8500d6d4ae788a04083b29a8f89fe6901",
+      "rows": 36,
+      "blocks": 18,
+      "exception_requested": 7,
+      "does_not_block": 11
+    },
+    "lost_behaviour": [
+      "start limit of virtual machines: patch 90b",
+      "counts of the manual: patch 99"
+    ],
+    "only_the_test_gone": "behaviour present for the others; four checks are brought back: the three inputs of the debate join, the linked spans and schema id of the authority request with its empty CRDT fields, the page of every registry surface group (with patch 102), and production_registry_exposes_cloud_hypervisor_to_shipped_runtime, which the manual names as proof (with patch 90b)",
+    "late_events": {
+      "repeat after a crash": "not worse than 98efa4d0, open condition",
+      "refused ModelInvocationFinished with a stored repeat": "BLOCKING in one narrow case: each attempt gets a new random id, and the first refused id stays in the list, so the shutdown reports not flushed although the end is stored. Needs a full outbox. Patch 103: one id per generation, used for every attempt; author aae5c5a0251ecda21"
+    },
+    "manual": "the recovery page says that the denial of a refused cloud launch stands only in model_lane_cloud_event_ledger; corrected with patch 91"
   }
 }
