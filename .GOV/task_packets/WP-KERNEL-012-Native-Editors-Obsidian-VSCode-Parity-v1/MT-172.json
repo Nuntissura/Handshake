@@ -48356,5 +48356,13 @@
     "limits": [
       "offline simulation, no build and no test"
     ]
+  },
+  "host_lead_20261223_commit_84_done": {
+    "recorded_at_utc": "2026-12-23T04:10:15.545649+00:00",
+    "refines": "host_lead_20261223_commit_release_84",
+    "head": "001e295309cc0fac36cec3ec1c44f0447821ce5d",
+    "tree": "c30b7458329adb2a5a9d50fc64d987bfd065db13",
+    "verified_by": "host lead: head, tree, parent, clean clone; not pushed",
+    "proof": "source reading and engine probe, not compiled or run in the product"
   }
 }
