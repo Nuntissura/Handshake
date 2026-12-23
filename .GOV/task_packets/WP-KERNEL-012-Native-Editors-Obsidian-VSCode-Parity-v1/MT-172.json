@@ -55918,5 +55918,197 @@
     ],
     "dropped_by": "217fa833",
     "ordered": "reading, then 196 if a test alone is enough, author a672583dc5aa3fd19"
+  },
+  "host_lead_20261223_patches_184_and_176b_v2": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "184": "c13fb3dd2a36c357c0901229a1a4c3934545ffcf25935303e0906a7c493aff2e",
+    "176b-v2": "67ad977e1387e3c7a05162a8da49f257b9362a43eed87222e5dda44e2685cf94",
+    "184b": "23242eac80d11fe18522f6fc5826c0acbf387899b2eeca8de5d17b8887d2f0ee",
+    "reviewers": [
+      "a672583dc5aa3fd19",
+      "af19d44964f4edc04"
+    ],
+    "state": "not reviewed, not compiled, not run",
+    "history": "no sign that a real client was refused; c58e2363 ported older files for the storage move",
+    "path_exception": {
+      "file": "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+      "only": "the test bytes in line 1699, no assertion",
+      "reason": "184 makes invented bytes invalid",
+      "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+    },
+    "limits": [
+      "old JSON content, XML hooks and move content are refused",
+      "clocks inside an update are not compared with earlier updates",
+      "a future web editor client must use its derived client id"
+    ]
+  },
+  "host_lead_20261223_loss_saved_views_in_search": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "by": "a37e1919321a7c901, the writer confirmed by the host lead, source reading only",
+    "loss": "saved views are never found by search-v2, which answers with success; a Stage card on a canvas only after the next activation or save",
+    "cause": "the scope conditions of the search query came with 34fb6f34, the writers in block_view_store.rs and loom_canvas_store.rs set no scope",
+    "state": "found before 34fb6f34; not found at 98efa4d0 either",
+    "judgement": "blocks, rule 1",
+    "unproven": "standalone blocks written before 34fb6f34 stay unfound",
+    "ordered": "197, design first, author ad1ca30f2ac10807d; both files need a path exception"
+  },
+  "host_lead_20261223_incident_rustup_nightly": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "agent": "a6addd25ecae27ab8",
+    "what": "rustfmt +nightly --version made rustup start to install a nightly toolchain, not ordered and not approved",
+    "left": "an incomplete toolchain nightly-x86_64-pc-windows-msvc, about 624 MB, and files in downloads and tmp of the user's .rustup folder, created 08:56",
+    "deleted": "nothing",
+    "rule": "no +toolchain argument by anybody",
+    "removal": "only after a yes of the Operator and while no cargo runs"
+  },
+  "host_lead_20261223_reviews_eightieth_round": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "182-v2": "GO",
+      "185-v2": "GO",
+      "179b": "GO",
+      "168b-v2": "GO",
+      "168c": "GO",
+      "mounts-5": "GO",
+      "167b": "GO"
+    },
+    "a37e1919321a7c901": {
+      "81a-v5": "GO",
+      "168b-v2": "GO",
+      "168c": "GO",
+      "179b": "GO",
+      "167b": "GO"
+    },
+    "a6addd25ecae27ab8": {
+      "mounts-5": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "81a-v5",
+      "167b",
+      "168b-v2",
+      "168c",
+      "179b",
+      "185-v2",
+      "mounts-5"
+    ],
+    "open": {
+      "182-v2": "af19d44964f4edc04"
+    },
+    "condition_mounts_5": "one process per test"
+  },
+  "host_lead_20261223_tests_that_cannot_fail": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "by": "a6b0cac3c7533c6be, source reading only",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-that-cannot-fail.tsv",
+    "sha256": "2a5e8baed51b464e4a7ce9f198efa2f9bdd522ceb8f3ccd89a849ae0c465a7be",
+    "rows": 28,
+    "finding": "AC1 clause part2-65 is not proven as written: promotion_denies_tampered_advisory_input_on_projection_and_receipt_authority stays green if no denial is ever stored",
+    "class_a": "eight tests that can never be red do not count as proof",
+    "ordered": "199, part2-65 and plan-36, author a6b0cac3c7533c6be, reviewers a7712e22ec5e7484e and a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_filters_without_a_writer": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/filters-without-a-writer.tsv",
+    "sha256": "f1c87a350e1bc1204bd5dd736f56a9fe9a3523ef4bd353715c49482fddac9dbb",
+    "rows": 21,
+    "reached_losses": [
+      "saved view",
+      "Stage card"
+    ],
+    "suspected": "old standalone blocks",
+    "palmistry": "not mounted: its launch metadata has none of the scope fields either, correcting the id alone repairs nothing",
+    "not_complete": "system writers with a default owner and parts of two files"
+  },
+  "host_lead_20261223_refused_revision_164": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "finding": "a store of the days before 34fb6f34 (817bd35c, 2026-10-09) is refused with UNSUPPORTED_LINEAGE; several committed schemas carry the number 164, only the one of 7153798d is accepted; the data stays",
+    "undecided": "whether a real store of 2026-10-09 to 2026-10-12 exists, then rule 1 applies",
+    "ordered": "a37e1919321a7c901 looks read only"
+  },
+  "host_lead_20261223_validator_exceptions_table_v4": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v4.tsv",
+    "sha256": "43b4556b9d0b698ed3348adaa9697c276adfa4594ec52da8cfd75c4259bb48f2",
+    "rows": 480
+  },
+  "host_lead_20261223_reviews_seventy_ninth_round": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "191a": "GO",
+      "185-v2": "GO"
+    },
+    "185-v2": {
+      "sha256": "8b767a055c9575c4e14868593d06da2e9e0f5a50e09559485a0b9aabb40e0bd4",
+      "open": "a6b0cac3c7533c6be"
+    },
+    "191a": {
+      "sha256": "f5e8b7336dc3b873ecccf1c91ad88619097c44213f65abee28a18dfb1642d0f5",
+      "open": "af19d44964f4edc04"
+    },
+    "written_not_reviewed": {
+      "182-v2": "4147abb74e4601317d93db7da7e982f65687d1dae750a203054de3a0e188e3c8",
+      "167b": "04b5e5c5a17ef532cd743c1c74da222285e6b15ab69f599cf5fb2eb81c571eeb",
+      "195": "efb64e079ce1294500ceece38280abe0ffce183198a3dc2635b6f0ef7825fc72",
+      "179b": "13a5e932c506e14d20c51e4ec8a0540708c0b0b44c84b4d8bc063067744fd274, a6b0cac3c7533c6be GO"
+    },
+    "combined_tree": "fc738fc302ea23cc0703e8424bbe76341ad91579, restore to revision 171 equal, 2148 function calls 0 wrong"
+  },
+  "host_lead_20261223_decisions_191_and_192": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "message_fields": "last_message_id and open refs mean what the checkpoint saw; a message can take its number before and commit after it; recovery reads messages again",
+    "192": "also accepts a payload row whose receipt names the message as its cause",
+    "hidden_message": "refused if recovery refuses such a run anyway, else marked incomplete; never an older message as the last",
+    "shutdown": "all end checkpoints share 2 seconds"
+  },
+  "host_lead_20261223_decision_193_reduced": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "reason": "with only the queue rows scoped, recovery would skip unscoped events and record a false success; found by a3a61f433a76b1283 before any code",
+    "193": "guard and honest report in restart_resume.rs and startup_recovery.rs",
+    "not_built": "scope in the writers, no product code uses them at any revision",
+    "loss": "stays open until the Operator's answer about an earlier sign-in"
+  },
+  "host_lead_20261223_boot_cleanup_196": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "finding": "reconcile_durable_cleanup_receipts_after_boot can finish no receipt that names a lane: with a login it sees no receipt and reports success, without one the lane write is refused",
+    "consequence": "connecting a caller alone repairs nothing",
+    "needs": "about 25 lines in coordinator.rs and three tests",
+    "waits_for_operator": "part of the question whether the clean-up of half-finished runs stays in MT-172",
+    "dropped_tests": "217fa833 gave no reason"
+  },
+  "host_lead_20261223_old_row_61": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "test": "authenticated_routing_diagnostics_preserve_lifecycle_receipts_and_reject_corrupt_outbox",
+    "red_because": [
+      "no diagnostics opt-in in its setup",
+      "needs a real local model and a signed-in command line program",
+      "one thread",
+      "expects two waves from one recovery call",
+      "expects a word in failure_reason that the product never wrote"
+    ],
+    "state": "open, outside the paths, to the Operator's list"
+  },
+  "host_lead_20261223_probe_14_published": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "author": "a2539380c15b9591e",
+    "files": {
+      "main-14.rs": "4de9c9318a796e8ef249f79d962b553f3eb21a0588fb69c4a0d6ce59f62543af",
+      "parts-14.rs": "bf669a4a28d071b88b6ee550cf7fce84a2d35afc259cd354612914c3ae571203",
+      "gen14.py": "ba07db56e8b6f2cb52f7728bd7323b39a7f6332855bd38da0698ff94d3367700"
+    },
+    "state": "NOT RELEASED, waits for the end of compile check 5",
+    "limit_found": "one run row that is no JSON breaks the read of the latest run, older than 166"
+  },
+  "host_lead_20261223_incident_c2_written": {
+    "recorded_at_utc": "2026-12-23T08:04:06.242968+00:00",
+    "agent": "af19d44964f4edc04",
+    "what": "a git apply meant for scratch changed model_lane_schema.surql in c2 at 09:00, taken back by the same agent at 09:01",
+    "checked_by_host_lead": "HEAD 2f368984, tree 8b58a7f6, status clean",
+    "compile_check_5": "not touched, it runs in app-clone"
   }
 }
