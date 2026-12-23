@@ -1611,22 +1611,41 @@ async fn assert_stale_and_revoked_contexts(
     assert_eq!(receipt_identities(&before), receipt_identities(&after));
 }
 
+/// A run whose receipt was changed answers exactly like a run that does not exist, and the read changes nothing.
+/// Only the store owner can change a receipt: the ledger grants no update to a signed-in user. So the change and both
+/// listings run without a signed-in operation. Changing the hash hides the receipt and the run from the reader.
 async fn assert_lineage_tamper_fails_without_partial_projection(
     fixture: &DiagnosticsFixture,
     run_id: &str,
 ) {
     use crate::swarm_orchestration::model_lane::ModelLaneAuthorityTestCorruption;
-    let create = fixture.authorized_operation(ResourceAction::Create, "fs.write").await;
     let read = fixture.authorized_operation(ResourceAction::Read, "diagnostics.read").await;
     let store = fixture.model_lane_store();
     read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(run_id)).await.expect("positive before deliberate lineage tamper");
-    create.run_with_configured_registry(fixture.capabilities.clone(), store.test_corrupt_scoped_authority(
-        "run", run_id, ModelLaneAuthorityTestCorruption::ReceiptPayloadHash,
-    )).await.expect("owned scoped lineage tamper control");
-    let before = read.run_with_configured_registry(fixture.capabilities.clone(), store.test_scoped_authority_receipts(run_id, RECEIPT_LIMIT)).await.expect("post-tamper baseline");
-    assert!(matches!(read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(run_id)).await,
-        Err(ModelLaneError::IntegrityViolation(_))), "tampered lineage must yield typed integrity failure");
-    let after = read.run_with_configured_registry(fixture.capabilities.clone(), store.test_scoped_authority_receipts(run_id, RECEIPT_LIMIT)).await.expect("state after integrity denial");
+    let intact = store.test_scoped_authority_receipts(run_id, RECEIPT_LIMIT).await.expect("receipts before the tamper as store owner");
+    store.test_corrupt_scoped_authority("run", run_id, ModelLaneAuthorityTestCorruption::ReceiptPayloadHash)
+        .await.expect("the store owner changes the hash of the run receipt");
+    let before = store.test_scoped_authority_receipts(run_id, RECEIPT_LIMIT).await.expect("post-tamper baseline as store owner");
+    let changed = receipt_identities(&before).difference(&receipt_identities(&intact)).cloned().collect::<Vec<_>>();
+    assert_eq!(before.len(), intact.len());
+    assert!(matches!(changed.as_slice(), [(kind, id, _, _, hash)]
+        if kind == "run" && id == run_id && *hash == "0".repeat(64)), "exactly the run receipt is changed: {changed:?}");
+
+    let absent_id = format!("absent-{}", Uuid::new_v4());
+    let mut answers = Vec::new();
+    for id in [run_id, absent_id.as_str()] {
+        match read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(id)).await.map(|_| ()) {
+            Err(ModelLaneError::NotFound(detail)) => answers.push(detail.replace(id, "<run>")),
+            other => panic!("{id} must not be found: {other:?}"),
+        }
+    }
+    assert_eq!(answers[0], answers[1], "a tampered run answers like an absent run");
+    let router = fixture.diagnostics_router();
+    let tampered = fixture.public_diagnostics(&router, Some(run_id)).await;
+    assert_eq!(tampered.0, StatusCode::NOT_FOUND);
+    assert_eq!(tampered, fixture.public_diagnostics(&router, Some(&absent_id)).await, "the public answer does not disclose the run");
+
+    let after = store.test_scoped_authority_receipts(run_id, RECEIPT_LIMIT).await.expect("state after the denied reads as store owner");
     assert_eq!(before.len(), after.len());
     assert_eq!(receipt_identities(&before), receipt_identities(&after));
 }
@@ -2012,19 +2031,26 @@ async fn assert_canonical_context_handoff(
     recorded.context_bundle_id.clone()
 }
 
+/// The database refuses to replace the session and the access space of a stored run row, also for the store owner, and
+/// the run stays readable. A run whose receipt names another principal is denied to its reader in the diagnostics and in
+/// the replay, and the public answer equals the one for an absent run.
+/// The way of causing the damage changed, the expected answer did not. Both changes run without a signed-in operation.
+/// Not proven here: how a stored run row with incomplete attribution is read.
 async fn assert_incomplete_legacy_scope_is_absent(fixture: &DiagnosticsFixture) {
     use crate::swarm_orchestration::model_lane::ModelLaneAuthorityTestCorruption;
     let input = CanonicalDiagnosticsInputs::new(fixture);
     record_and_replay_identical_inputs(fixture, &input).await;
     record_diagnostic_posture_and_status(fixture, &input).await;
-    let create = fixture.authorized_operation(ResourceAction::Create, "fs.write").await;
     let read = fixture.authorized_operation(ResourceAction::Read, "diagnostics.read").await;
     let source_operation = fixture.authorized_operation(ResourceAction::Read, "fs.read").await;
     let store = fixture.model_lane_store();
-    read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(&input.run.run_id)).await.expect("complete-scope positive before legacy control");
-    create.run_with_configured_registry(fixture.capabilities.clone(), store.test_corrupt_scoped_authority(
-        "run", &input.run.run_id, ModelLaneAuthorityTestCorruption::IncompleteAttribution,
-    )).await.expect("owned legacy incomplete-scope control");
+    let intact = read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(&input.run.run_id)).await.expect("complete-scope positive before legacy control");
+    let refused = store.test_corrupt_scoped_authority("run", &input.run.run_id, ModelLaneAuthorityTestCorruption::IncompleteAttribution)
+        .await.expect_err("a stored run row keeps its attribution, also against the store owner");
+    assert!(refused.to_string().contains("HSK-403-RUN-ATTACHMENT"), "{refused}");
+    assert_eq!(read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(&input.run.run_id)).await.expect("the refused change leaves the run readable"), intact);
+    store.test_corrupt_scoped_authority("run", &input.run.run_id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+        .await.expect("the store owner gives the run receipt another principal");
     assert_scope_denial(read.run_with_configured_registry(fixture.capabilities.clone(), store.diagnostics_projection(&input.run.run_id)).await);
     assert_scope_denial(source_operation.run_with_configured_registry(fixture.capabilities.clone(), store.replay_run(&input.run.run_id)).await);
     let router = fixture.diagnostics_router();
