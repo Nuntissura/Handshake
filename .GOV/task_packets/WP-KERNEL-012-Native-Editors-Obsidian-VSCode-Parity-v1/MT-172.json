@@ -43105,5 +43105,35 @@
       "expected_tree": "202bbca69ba34835acd6c3958ae09d4ef76752fe"
     },
     "ordered_with_patch_36": "The start of the real program shows the end of its own log when the test fails, because the held session must be visible there."
+  },
+  "host_lead_20261223_writer_fence_after_commit_conflict": {
+    "recorded_at_utc": "2026-12-23T00:30:55.464769+00:00",
+    "examined_by": "a7712e22ec5e7484e, product and engine source only; function read by the host",
+    "fault": "A workspace delete that ends in a commit conflict keeps the process-wide writer fence, because authority_mutation_error only knows the typed conflict, which the engine does not deliver for commits. Until the same session repeats the same delete, or the program restarts, logout, revocation, workspace activation and other authority actions are refused for everyone. No data loss or wrong access found.",
+    "verdict": "MT-172 MUST FIX; storage/surreal.rs is an allowed path",
+    "decision": "Patch 38: also settle when the kind is NotExecuted and the message starts with 'Cannot COMMIT: ' directly followed by the conflict marker and ends with the retryable marker. By the engine source this text arises only before anything is written.",
+    "exception": "This narrows the host decision DX-172-SETTLEMENT-RECONCILE-01 (CG-08, 'no error reclassification') for exactly this text. Every other or unknown outcome keeps the fence: bare Cannot COMMIT, masked not executed, timeout, transport error.",
+    "not_included": [
+      "the shorter conflict text of single statements (revoke, disable, switch access space): certain only for single statements, recorded as a limit",
+      "logout: hides the conflict text through .check(), file local_accounts.rs is outside the allowed paths; origin is being determined before a decision"
+    ],
+    "review": "af19d44964f4edc04, including the requirement WP012-P2-AUTH-R2-009"
+  },
+  "host_lead_20261223_draft_6_independent_review": {
+    "recorded_at_utc": "2026-12-23T00:30:55.464769+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_6_completed",
+    "reviewer": "af19d44964f4edc04",
+    "verdict": "ACCEPT WITH CONDITIONS; left-out reasons rejected as they stood; runner and make-stage.py 4773a2c2 accepted",
+    "decisions": [
+      "the three tests that only skipped themselves are listed as missing input, never as green",
+      "the library tests listed with 'green in union-13, file not changed' are run instead of argued, apart from those with missing input or another owner: their executable is built anyway and the store code below them changed",
+      "the 25 prepared reuse cases with a store are run too, so the reuse question no longer reaches the final validator",
+      "entries without head and log get a run or are planned",
+      "ac9 becomes a gate of promotion-cross-run, promotion-policies and promotion-decision",
+      "a line starting with SKIP makes a case NO_RESULT in the runner, needs review",
+      "freezing stage c requires the recorded judgement on navigation",
+      "local_accounts pair stays open until the engine probe",
+      "consumed_source_checks of AC2 get one line each: owner, or replacement test; ordered from a7712e22"
+    ]
   }
 }
