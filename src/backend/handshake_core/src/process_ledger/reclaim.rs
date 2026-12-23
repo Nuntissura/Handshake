@@ -983,6 +983,7 @@ impl ScopedSandboxKill for ProductionSandboxKill {
             crate::sandbox::ProcessStatus::Running => ReclaimKillOperationStatus::InProgress,
             crate::sandbox::ProcessStatus::Exited { .. }
             | crate::sandbox::ProcessStatus::Killed { .. }
+            | crate::sandbox::ProcessStatus::Ended
             | crate::sandbox::ProcessStatus::Orphaned => ReclaimKillOperationStatus::Succeeded,
             crate::sandbox::ProcessStatus::FailedToStart { .. } => {
                 ReclaimKillOperationStatus::Failed

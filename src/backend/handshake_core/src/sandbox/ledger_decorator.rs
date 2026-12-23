@@ -249,6 +249,9 @@ impl SandboxAdapter for LedgerDecorator {
                     format!("status:killed:{}", signal_name(by_signal)),
                 )?;
             }
+            ProcessStatus::Ended => {
+                self.record_stop_once(handle, None, "status:ended")?;
+            }
             ProcessStatus::Running
             | ProcessStatus::Orphaned
             | ProcessStatus::FailedToStart { .. } => {}

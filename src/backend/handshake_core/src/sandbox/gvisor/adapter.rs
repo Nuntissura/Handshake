@@ -13,10 +13,10 @@ use uuid::Uuid;
 
 use crate::sandbox::wsl2_podman::wsl_detection::default_wsl_exe;
 use crate::sandbox::{
-    AdapterCapabilities, AdapterId, BindMode, Command, ExecResult, GpuPassthrough,
-    IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
-    ResourceLimits, RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError, Signal,
-    ThroughputClass,
+    AdapterCapabilities, AdapterId, BindMode, Command, DetachedProcessIdentity, ExecResult,
+    GpuPassthrough, IsolationStrength, IsolationTier, NetPolicy, ProcessHandle, ProcessSpec,
+    ProcessStatus, ResourceLimits, RestartCleanupOutcome, SandboxAdapter, SandboxAdapterError,
+    Signal, ThroughputClass,
 };
 
 #[cfg(windows)]
@@ -233,6 +233,31 @@ impl GvisorAdapter {
         Ok(())
     }
 
+    /// Run a shell script in the distro, as the user that runs `runsc`.
+    async fn run_script(
+        &self,
+        script: String,
+        handle_id: Uuid,
+    ) -> Result<CliOutput, SandboxAdapterError> {
+        run_host_command(
+            self.config.wsl_exe(),
+            &[
+                "-d".to_string(),
+                self.config.distro().to_string(),
+                "-u".to_string(),
+                self.config.user().to_string(),
+                "-e".to_string(),
+                "sh".to_string(),
+                "-c".to_string(),
+                script,
+            ],
+            None,
+            Some(PROBE_TIMEOUT_MS),
+            handle_id,
+        )
+        .await
+    }
+
     /// Build the proven `wsl.exe ... runsc ... do sh -c "<cmd>"` argv for one
     /// ephemeral sandbox. `command_line` is the joined guest shell command line
     /// (with any env-overlay exports prefixed).
@@ -421,24 +446,12 @@ impl SandboxAdapter for GvisorAdapter {
                 process_id: handle.id,
             });
         }
-        let script = restart_cleanup_script(&handle.sandbox_internal_id);
-        let output = run_host_command(
-            self.config.wsl_exe(),
-            &[
-                "-d".to_string(),
-                self.config.distro().to_string(),
-                "-u".to_string(),
-                self.config.user().to_string(),
-                "-e".to_string(),
-                "sh".to_string(),
-                "-c".to_string(),
-                script,
-            ],
-            None,
-            Some(PROBE_TIMEOUT_MS),
-            handle.id,
-        )
-        .await?;
+        let output = self
+            .run_script(
+                restart_cleanup_script(&handle.sandbox_internal_id),
+                handle.id,
+            )
+            .await?;
         if output.exit_code != 0 {
             return Err(spawn_failed(format!(
                 "gVisor restart cleanup could not prove process absence for {}: {}",
@@ -457,6 +470,35 @@ impl SandboxAdapter for GvisorAdapter {
                 handle.sandbox_internal_id
             )))
         }
+    }
+
+    /// Asks `/proc`, also for a handle of this adapter: `kill` only marks such a
+    /// handle, so its memory cannot prove that a running exec has ended.
+    async fn detached_status(
+        &self,
+        identity: &DetachedProcessIdentity,
+    ) -> Result<ProcessStatus, SandboxAdapterError> {
+        let handle = &identity.handle;
+        if handle.adapter_id != AdapterId::new(GVISOR_ADAPTER_ID)
+            || !is_valid_durable_sandbox_id(&handle.sandbox_internal_id)
+        {
+            return Err(SandboxAdapterError::ProcessHandleStale {
+                process_id: handle.id,
+            });
+        }
+        let output = self
+            .run_script(
+                detached_status_script(&handle.sandbox_internal_id),
+                handle.id,
+            )
+            .await?;
+        let held = self
+            .handles
+            .lock()
+            .map_err(|error| unavailable(format!("handle registry poisoned: {error}")))?
+            .get(&handle.id)
+            .map(|state| state.status.clone());
+        detached_status_from_probe(&handle.sandbox_internal_id, &output, held)
     }
 
     async fn status(&self, handle: &ProcessHandle) -> Result<ProcessStatus, SandboxAdapterError> {
@@ -555,11 +597,9 @@ fn is_valid_durable_sandbox_id(value: &str) -> bool {
 /// The script holds the id only in two pieces, so it never finds itself or a
 /// second clean-up of the same sandbox.
 fn restart_cleanup_script(sandbox_id: &str) -> String {
-    debug_assert!(is_valid_durable_sandbox_id(sandbox_id));
-    let (head, tail) = sandbox_id.split_at(sandbox_id.len().min(4));
-    format!(
-        "id={head}''{tail}; {RESTART_CLEANUP_SEARCH}\
-         search; found=$ours; \
+    sandbox_script(
+        sandbox_id,
+        "search; found=$ours; \
          for pid in $ours; do \
            if is_ours \"$pid\"; then kill -KILL \"$pid\" 2>/dev/null || true; fi; \
          done; \
@@ -574,14 +614,51 @@ fn restart_cleanup_script(sandbox_id: &str) -> String {
          if [ -n \"$others\" ]; then \
            echo \"not started by this adapter, but naming the sandbox:$others\" >&2; exit 78; \
          fi; \
-         if [ -n \"$found\" ]; then echo HSK_RESTART_TERMINATED; else echo HSK_RESTART_ABSENT; fi"
+         if [ -n \"$found\" ]; then echo HSK_RESTART_TERMINATED; else echo HSK_RESTART_ABSENT; fi",
     )
 }
 
-/// Shell functions of [`restart_cleanup_script`]; they expect `id`. `args` holds
+/// Whether a program of this sandbox still runs, by the same search and the same
+/// proof as [`restart_cleanup_script`]. It signals nothing.
+fn detached_status_script(sandbox_id: &str) -> String {
+    sandbox_script(
+        sandbox_id,
+        "search; \
+         if [ -n \"$ours\" ]; then echo HSK_SANDBOX_RUNNING; \
+         elif [ -n \"$others\" ]; then \
+           echo \"not started by this adapter, but naming the sandbox:$others\" >&2; exit 78; \
+         else echo HSK_SANDBOX_ENDED; fi",
+    )
+}
+
+fn sandbox_script(sandbox_id: &str, action: &str) -> String {
+    debug_assert!(is_valid_durable_sandbox_id(sandbox_id));
+    let (head, tail) = sandbox_id.split_at(sandbox_id.len().min(4));
+    format!("id={head}''{tail}; {SANDBOX_SEARCH}{action}")
+}
+
+/// `held` is what this adapter remembers of the handle, if it is one of its own.
+/// Between two execs such a handle has no program and is still in use.
+fn detached_status_from_probe(
+    sandbox_id: &str,
+    output: &CliOutput,
+    held: Option<ProcessStatus>,
+) -> Result<ProcessStatus, SandboxAdapterError> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    match (output.exit_code, stdout.trim()) {
+        (0, "HSK_SANDBOX_RUNNING") => Ok(ProcessStatus::Running),
+        (0, "HSK_SANDBOX_ENDED") => Ok(held.unwrap_or(ProcessStatus::Ended)),
+        (exit_code, _) => Err(spawn_failed(format!(
+            "gVisor status of {sandbox_id} is unknown (exit {exit_code}): {}",
+            output.stderr_text()
+        ))),
+    }
+}
+
+/// Shell functions of [`sandbox_script`]; they expect `id`. `args` holds
 /// one argument per line. The script first has to find itself: without a usable
 /// `/proc` or `tr` every program would look absent.
-const RESTART_CLEANUP_SEARCH: &str = "\
+const SANDBOX_SEARCH: &str = "\
     nl=$(printf '\\nx'); nl=${nl%x}; \
     read_args() { args=$(tr '\\n\\000' ' \\n' 2>/dev/null <\"/proc/$1/cmdline\"); }; \
     names_id() { \
@@ -971,6 +1048,51 @@ mod tests {
         assert!(at("search; if [ -n \"$ours\" ]") < at("exit 73"));
         assert!(at("exit 73") < at("exit 78"));
         assert!(at("exit 78") < at("echo HSK_RESTART_TERMINATED"));
+    }
+
+    #[test]
+    fn detached_status_is_an_end_only_when_the_search_found_no_program() {
+        let sandbox_id = "hsk-gvisor-0123456789abcdef0123456789abcdef";
+        let script = detached_status_script(sandbox_id);
+        let cleanup = restart_cleanup_script(sandbox_id);
+        let search = cleanup
+            .find("search; found=")
+            .expect("the search ends here");
+        assert!(
+            script.starts_with(&cleanup[..search]),
+            "same proof as the clean-up"
+        );
+        assert!(!script.contains("kill"), "a query signals nothing");
+
+        let probe = |exit_code: i32, stdout: &str, held: Option<ProcessStatus>| {
+            let output = CliOutput {
+                exit_code,
+                stdout: Bytes::from(stdout.to_string()),
+                stderr: Bytes::from_static(b"reason"),
+                duration_ms: 0,
+            };
+            detached_status_from_probe(sandbox_id, &output, held).ok()
+        };
+        let killed = ProcessStatus::Killed {
+            by_signal: Signal::Kill,
+        };
+        let (running, ended) = ("HSK_SANDBOX_RUNNING\n", "HSK_SANDBOX_ENDED\n");
+        assert_eq!(probe(0, running, None), Some(ProcessStatus::Running));
+        assert_eq!(probe(0, ended, None), Some(ProcessStatus::Ended));
+        // The mark of `kill` does not end a running exec.
+        assert_eq!(
+            probe(0, running, Some(killed.clone())),
+            Some(ProcessStatus::Running)
+        );
+        assert_eq!(probe(0, ended, Some(killed.clone())), Some(killed));
+        assert_eq!(
+            probe(0, ended, Some(ProcessStatus::Running)),
+            Some(ProcessStatus::Running),
+            "an own handle between two execs is still in use"
+        );
+        for (exit_code, stdout) in [(74, ""), (78, ""), (1, ended), (0, "")] {
+            assert_eq!(probe(exit_code, stdout, None), None, "unknown is an error");
+        }
     }
 
     #[test]

@@ -151,7 +151,7 @@ async fn cloud_hypervisor_fresh_adapter_reclaims_detached_persistent_vm() {
     detached_reclaim_again.expect("a second reclaim of the ended VM must succeed");
     assert_eq!(
         detached_status_after.expect("fresh adapter B must verify detached reclaim"),
-        ProcessStatus::Orphaned,
+        ProcessStatus::Ended,
         "fresh adapter B must independently prove the durable VM is no longer live"
     );
 }

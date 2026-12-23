@@ -227,6 +227,9 @@ pub enum ProcessStatus {
     Running,
     Exited { code: i32 },
     Killed { by_signal: Signal },
+    /// Proven to have ended; nobody can tell its exit code any more.
+    Ended,
+    /// Unknown: nothing was proven, neither that it runs nor that it ended.
     Orphaned,
     FailedToStart { reason: String },
 }
