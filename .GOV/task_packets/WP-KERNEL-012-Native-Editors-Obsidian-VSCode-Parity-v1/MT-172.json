@@ -60517,5 +60517,42 @@
       585
     ],
     "being_checked": "cancel_routing_execution only logs a failed session clean-up, 98efa4d0 returned an error"
+  },
+  "host_lead_20261223_revision171_entries_234_237_241_243": {
+    "recorded_at_utc": "2026-12-23T11:18:51.120964+00:00",
+    "exception": "src/storage/surreal/schema_revision171.rs, named entries only, so that the restore to revision 171 stays EQUAL",
+    "entries": {
+      "234": "the declarations and Inverse fragments of the functions it changes, each value of a read back in its old place",
+      "237-v2": "FIELD receipt_id and resolved_receipt_id ON knowledge_ingestion_repair_queue, CASCADE back to UNSET, and the guard lines of fn::mt120_workspace_delete",
+      "241": "TABLE loom_canvas_placements and TABLE stage_capture_artifacts, the old order of the delete rule",
+      "243": "only what the changed rule of TABLE loom_search_results and at most one new function need; checked again when the patch exists"
+    },
+    "condition": "each entry goes into c2 only with its patch, after both reviews and its probe; restore check EQUAL on the resulting tree",
+    "basis": "operator_delegation_20261221, as interpreted for the earlier entries; listed for the Operator by file"
+  },
+  "host_lead_20261223_release_17_split": {
+    "recorded_at_utc": "2026-12-23T11:18:51.120964+00:00",
+    "release_17": [
+      "235",
+      "239",
+      "242",
+      "242b",
+      "236",
+      "238-v2"
+    ],
+    "release_18": [
+      "232-v2",
+      "234",
+      "234b",
+      "234c",
+      "237-v2",
+      "240",
+      "241",
+      "243"
+    ],
+    "reason": "the first group changes no schema and waits for no probe; it must not wait for the database trials",
+    "tree_of_release_17_without_242b": "883d3d3ccc8eafa75bcd1d4531ab51435e88d4dc",
+    "replayed_by_host_lead": true,
+    "not_yet_released": "waits for 242b and its two reviews"
   }
 }
