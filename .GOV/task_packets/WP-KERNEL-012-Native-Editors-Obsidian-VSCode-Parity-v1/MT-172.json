@@ -60597,5 +60597,29 @@
       "sha256": "fd0cedbf8da8028f89b60c8e9f99acb5652d2ef7015926927495e0fdc7047afd",
       "result": "no further case by reading; samples checked by a6addd25ecae27ab8"
     }
+  },
+  "host_lead_20261223_cancel_hides_failed_cleanup": {
+    "recorded_at_utc": "2026-12-23T11:23:07.963341+00:00",
+    "status": "BLOCKER under rule 1, by reading",
+    "found_by": "a37e1919321a7c901",
+    "finding": "since 046cb974 the cancel of a routing execution answers 200 although the clean-up of a session failed and a model may still run; 98efa4d0 answered 500; only the server log names it",
+    "order_244": "aae5c5a0251ecda21; stored ends stay stored, the user is told, the lost test comes back",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ]
+  },
+  "host_lead_20261223_decision_table_v2": {
+    "recorded_at_utc": "2026-12-23T11:23:07.963341+00:00",
+    "file": "r52/closeout-drafts/host-lead-decisions-v2.tsv",
+    "sha256": "3979c5a991eb91ee89f9747833643f5ee64b3dab9eddfe100be14486a7f5b97c",
+    "decisions": {
+      "row_11": "the validator design must show the whole chain from the user to a started run; who builds the missing link is an open decision",
+      "REORDER_ALBUM_ITEMS": "own code of MT-172, repaired by 234f, no exception; path exception for exactly this statement in atelier/collections.rs",
+      "row_624": "no longer says that the matter does not hold up MT-172",
+      "rows_43_134_585": "judged in the clean-up design",
+      "rows_602_603": "blockers until the validator design says that they are not needed"
+    },
+    "corrects": "host_lead_20261223_atelier_index_losses_owners named REORDER_ALBUM_ITEMS as exception requested"
   }
 }
