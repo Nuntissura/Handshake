@@ -52205,5 +52205,16 @@
     "older": "98efa4d0 (exporter.rs 624-629, read by the host lead) and by report 34fb6f34~1 did the same, so it is no loss",
     "owner": "bundles/exporter.rs belongs to MT-174 by the source map",
     "state": "OPEN whole-WP condition; on the final Operator list"
+  },
+  "host_lead_20261223_diagnostics_row_content": {
+    "recorded_at_utc": "2026-12-23T06:25:45.039024+00:00",
+    "finding": "a2539380c15b9591e, by reading: the diagnostics read accepts a stored row whose content differs from its ledger receipt, for lanes, messages, leases, diagnostic tiers, MT status and runs of version 1. Only an owner or root write or damaged data can produce such a row.",
+    "checked_by_host_lead": "validate_stored_event_link compares the record only for run extensions, context artifacts and handoffs and promotion decisions; validate_record_json_eventledger_metadata has no caller today and had none at 98efa4d0, where validate_stored_event_link did not exist; the old test and the manual demand the refusal",
+    "decision": "REPAIR, patch 151 by a2539380c15b9591e after 144: the content comparison for each kind whose writers store the exact record in the receipt; first a table of kinds and writers. Kinds where it does not hold are named. Reviewers a6b0cac3c7533c6be and af19d44964f4edc04."
+  },
+  "host_lead_20261223_policy_decision_rules": {
+    "recorded_at_utc": "2026-12-23T06:25:45.039024+00:00",
+    "finding": "knowledge_ingestion_policy_decisions accepts an absolute candidate_path and any decision_id by a direct write",
+    "decision": "NO LOSS: both field rules have the same text at 98efa4d0 (schema.surql 3693, 3696), at 34fb6f34~1 (4115, 4118) and today (4373, 4376), read by the host lead. No change."
   }
 }
