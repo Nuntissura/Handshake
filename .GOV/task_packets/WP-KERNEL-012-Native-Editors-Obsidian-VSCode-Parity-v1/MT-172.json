@@ -49853,5 +49853,24 @@
       "the Rust side, schema.rs and schema_revision171.rs"
     ],
     "decision": "86 is not committed on this result. Probe 11c repeats C and D in both forms on 86 with 110. If patch 92 has both reviews by then, its text is added as a further form, so that no extra probe is needed for it."
+  },
+  "host_lead_20261223_patch_91_v2_received": {
+    "recorded_at_utc": "2026-12-23T05:03:54.040915+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/91-v2-checkpoint-after-refused-cloud-launch.patch",
+    "sha256": "fe46df8f7b65ba77b0d3f94843aba3cb2bac9a4efb03c4f010de51112504f9c2",
+    "author": "a672583dc5aa3fd19",
+    "basis": "source reading; not compiled",
+    "tree_of_the_whole_stack": "a3dba1aad8e133fe235b8fcc3d1e73a2ffd47b61",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a6b0cac3c7533c6be"
+    ],
+    "other_run": "One login can honestly have a lane in run 1 and a refusal of the same name in run 2, because the refusal is stored before the lane is looked for. Such a lane does not block run 2.",
+    "probe_12b": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-cloud-denial/main-12b.rs",
+      "sha256": "433890f13bf716bd21581981a32014a6f57084fe5fcb2da303c048b071951bb7",
+      "expected": "SAME 135 DIFFERENT 0",
+      "state": "not released; reader a7712e22ec5e7484e, because a668e1b86ce6575e9 prepares 11c"
+    }
   }
 }
