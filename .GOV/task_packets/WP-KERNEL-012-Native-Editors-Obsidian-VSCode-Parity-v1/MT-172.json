@@ -61444,5 +61444,60 @@
     "weight": "blocks under rule 1 until measured and repaired: the search existed at 98efa4d0, the rules came with 34fb6f34",
     "order_243c": "author ac958711ea80ac78b: first a probe that measures the parts, then a repair without a weaker protection, for the second schema round",
     "release_18": "243-v2 may go in, it does not start the slowness; the message must name this as open"
+  },
+  "host_lead_20261223_patch_244_v2": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "sha256": "b573f0c7be054f82330b52c622b63dfe0e6f23c3b09cce6be5fc46f7a16ad64f",
+    "difference_for_reviewers": "244-to-244-v2.diff 129ea257a2b1bc9511c9e1ab592fbde1c3fc4a59e606f60403285ce98b97420f",
+    "tree_on_98002f25": "1e1cfe8d80dba762cc1669232359a28883882bef",
+    "open": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_patch_247": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "sha256": "8f1a5348246d9e0acc16abd31e084f61f9feee99339bd8883f33f0adb5a246db",
+    "author": "a3a61f433a76b1283",
+    "content": "part A0 of the clean-up after a crash: one builder for an ended lane; the choice of the end and the STOP list are not called by the product yet",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a7712e22ec5e7484e"
+    ],
+    "replayed_after": "42952b21 + 244-v2 2cff4420, 246 d82e080c, 245 564f9b1b, 234h b058ded5, 243b 8b00540e, 247 20b7bba04d6441a20d7e1f6095490150616570c5"
+  },
+  "host_lead_20261223_reviews_234h_243b": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "234h": "GO from a7712e22ec5e7484e and aae5c5a0251ecda21; the read inside the UPDATE goes with 234i, and so does model_registry.rs, which has the same form under a login; probe 20 still measures",
+    "243b": "GO from a6addd25ecae27ab8; a7712e22ec5e7484e open"
+  },
+  "host_lead_20261223_store_of_an_earlier_172": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "finding": "by reading of a3a61f433a76b1283: a store made by an earlier build of revision 172, also by the published head ec118fb3, is refused at start and stays unchanged; a complete store of 171 upgrades",
+    "not_covered_by": "F1 to F5; named as limit F6",
+    "when_a_rule_would_be_needed": "if such a store holds data worth keeping; one rule after the last schema round would do",
+    "order": "release 18 is not published on its own, so no further kept store arises",
+    "for_the_operator": "whether a store with data worth keeping exists on any of the Operator's computers"
+  },
+  "host_lead_20261223_idle_limit_and_lost_chat": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "by": "aae5c5a0251ecda21, reading only",
+    "idle_limit": "a generation that gives nothing for 30 s, the wait for the first token included, is cancelled: routing stages, cloud and command-line turns, validator reviews. The same at 98efa4d0, absent on the branch just before 34fb6f34, so it blocks under rule 1",
+    "order_249": "before the first token only the remaining lifetime counts; the reason reaches the caller; author aae5c5a0251ecda21",
+    "lost_chat": "the native app gives up a chat after 15 s; since 213-v2 the backend then ends the session, so a local chat that takes longer is lost; at 98efa4d0 the run went on and was stored. This is a loss made by a patch of MT-172 and blocks",
+    "order_250": "when the caller goes away a chat launch runs to its own end within its time box, its answer is stored and the session is ended, slot and folder are freed; author aae5c5a0251ecda21",
+    "native_limit": "the 15 s stand in native backend_client.rs, outside the lists; the author names the smallest change, decided after the review",
+    "corrects": "host_lead_20261223_patch_213_v2, where the 15 s stood only as the cause of a session left behind"
+  },
+  "host_lead_20261223_review_a6addd_of_cleanup_design_3": {
+    "recorded_at_utc": "2026-12-23T11:59:55.534015+00:00",
+    "verdict": "direction right, five changes before A1 and A2",
+    "decisions": {
+      "failure_code": "a crashed process gets CX-MM-013, which product and manual already have; CX-MM-009 stays for lanes of kind subagent; the spec text of the amendment names it",
+      "reclaim": "the STOP reason reclaim with -1 belongs into table and tests",
+      "fences": "the clean-up stops when a live fence exists and treats a transaction conflict of the engine as changed",
+      "lanes_open_for_good": "named as a limit and shown with their reason"
+    },
+    "start_helpers_validator_lane": "check-validator-lane-start-helpers-1.md 03d21288c92ceab8c736d93e242def690ede868e6f4d6f00b293946fd29e9bf6: a run made from a chat has an engine profile and no runner can join it; the approval step copies the chosen message into a new run without a profile"
   }
 }
