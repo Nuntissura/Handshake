@@ -143,7 +143,7 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_process_read($row: object, $w
                 AND $auth.principal_id.actor_kind = 'operator'))
         OR !fn::wp012_model_registry_request($row, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)
         OR $row.process_uuid = NONE OR record::id($row.id) != <string>$row.process_uuid
-        OR string::len($row.model_artifact_sha256) != 64
+        OR $row.model_artifact_sha256 = NONE OR string::len($row.model_artifact_sha256) != 64
         OR $row.owner_runtime_instance_id = NONE OR string::trim($row.owner_host_scope_id) = ''
         OR string::trim($row.owner_lease_schema_id) = '' OR string::trim($row.owner_lease_protocol) = ''
         OR string::trim($row.owner_lease_address) = '' OR $row.owner_lease_port < 1 OR $row.owner_lease_port > 65535

@@ -7427,6 +7427,35 @@ mod adoption_lock_tests {
             json!({ "operation": operation.id, "grant_id": operation.grant }),
         ).await.expect("send the rows").check().expect("the rows are stored");
 
+        // While its right to the watcher has expired, the own login does not see the running process. A read with its
+        // right to the Workspace also asks the rule for model processes, which must leave the row out without an error.
+        let set_end = |end: &str| format!(
+            "UPDATE type::record('resource_grants', '{}') SET expires_at = {end};", operation.grant,
+        );
+        let read = case.storage.authorize_protected_resource(
+            crate::storage::surreal::resource_authority::AuthorizationRequest {
+                session_token: login.session_token.clone(), channel_binding_hash: login.channel_binding_hash.clone(),
+                capability_id: "fs.read".to_owned(), resource_kind: ResourceKind::Workspace,
+                external_resource_id: exact.workspace_id.as_str().to_owned(), action: ResourceAction::Read,
+            },
+        ).await.expect("the right to read the Workspace");
+        case.admin(set_end("time::now() - 1m")).await;
+        let mut reader = login.clone();
+        reader.grant_id = Some(read.grant_id);
+        reader.resource_id = read.resource_id;
+        reader.capability_id = "fs.read".to_owned();
+        reader.action = ResourceAction::Read;
+        let found = case.storage.with_record_user_scope(
+            reader,
+            case.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values::<String, _>(
+                    "SELECT VALUE <string>process_uuid FROM kernel_process_lifecycle;", json!({}),
+                ).await
+            })),
+        ).await.expect("read the processes without the right to the watcher");
+        assert!(found.is_empty(), "{found:?}");
+        case.admin(set_end("NONE")).await;
+
         for ended in [false, true] {
             if ended {
                 case.admin("UPDATE kernel_process_lifecycle SET stopped_at = time::now(), \
