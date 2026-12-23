@@ -60901,5 +60901,66 @@
       "one pass and one path for both classes"
     ],
     "proof_first": "one probe that a lane can be ended through the new branch and is refused in every other case, before product code"
+  },
+  "host_lead_20261223_path_exception_243": {
+    "recorded_at_utc": "2026-12-23T11:36:59.892059+00:00",
+    "files": [
+      "src/backend/handshake_core/src/storage/surreal/loom_search_schema.surql",
+      "src/backend/handshake_core/src/storage/surreal/loom_search.rs"
+    ],
+    "only_for": "243-v2: the rule of loom_search_results with fn::wp012_search_hit, and tests in loom_search.rs",
+    "reason": "the fault came with 34fb6f34, MT-172's own work",
+    "basis": "delegation of 2026-12-21, my interpretation; the Operator is asked by name before the PASS"
+  },
+  "host_lead_20261223_boot_recovery_judged_corrected": {
+    "recorded_at_utc": "2026-12-23T11:36:59.892059+00:00",
+    "corrects": "host_lead_20261223_boot_recovery_judged",
+    "holds": "operator_decision_20261223_three_parts_stay: the clean-up after a crash including its caller is work of MT-172 and blocks",
+    "left_with_MT_174": "nothing of the clean-up; a call of recover_runs_at_boot depends on the open question about showing unfinished runs",
+    "exception_requested": false
+  },
+  "host_lead_20261223_release_18_and_19_content": {
+    "recorded_at_utc": "2026-12-23T11:36:59.892059+00:00",
+    "release_18": [
+      "232-v2",
+      "234",
+      "234b",
+      "234c",
+      "237-v2",
+      "240",
+      "241",
+      "243-v2",
+      "234f",
+      "234g"
+    ],
+    "release_19_no_schema": [
+      "234h",
+      "244 (244b)",
+      "245",
+      "246"
+    ],
+    "draft_16_of_the_operator_list": {
+      "file": "r52/files-outside-allowed-paths-draft-16.txt",
+      "sha256": "846ff8ec698875af39ccadadb9afe9dd447d3f9dba36a5f2b70fd1832693a99f"
+    },
+    "manual_draft_9_sha256": "832d41bcc0b5f78e5d981e4201d4503d8a8ea0a613a0562e86f9a0243eca67d2"
+  },
+  "host_lead_20261223_design_validator_lane_1": {
+    "recorded_at_utc": "2026-12-23T11:36:59.892059+00:00",
+    "file": "r52/closeout-drafts/design-validator-lane-1.md",
+    "sha256": "ca9958484b9d55196044e82042f7197b3ee82a12c1f0fde8ea83e4ed18663a49",
+    "author": "a672583dc5aa3fd19",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "finding": "no routing policy can be started through the product today; approval of the input, launch of the runner, first review, validator lane and promotion decision have no product route",
+    "size_estimate": "about 2600 lines and 1500 of tests, ten patches",
+    "my_reading_of_the_operator_decision": "the start chain belongs to the part that stays, because without it the part cannot be proven as a user would use it; reported openly to the Operator",
+    "decisions_D1_to_D10": "open, decided after the reviews; no code before that",
+    "new_findings": [
+      "the login of the runner lives 300 s and nobody renews it",
+      "the first review turns any text into a receipt, so an unfavourable text could open a promotion"
+    ]
   }
 }
