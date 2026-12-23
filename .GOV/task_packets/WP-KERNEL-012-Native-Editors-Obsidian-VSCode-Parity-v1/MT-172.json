@@ -62970,5 +62970,29 @@
       "fn::wp012_routing_ack_fence by N4",
       "fn::wp012_routing_record_access by N4"
     ]
+  },
+  "host_lead_20261223_watcher_part_d1": {
+    "recorded_at_utc": "2026-12-23T13:00:56.564925+00:00",
+    "patch": "101-d1-start-of-an-adopted-watcher.patch, 0e618312f362d0307bde181491648aca9c9d7163e7a093b9a140b69f7e6b129d, author abdb3223ddf00424f",
+    "tree_on_29cfcd3e": "7fef1c5390711235c1d12c874d2f8d83329083b3",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names; not compiled",
+    "reviewers": [
+      "a7712e22ec5e7484e code",
+      "af19d44964f4edc04 rights"
+    ],
+    "condition": "committed only together with part f1, because until then nothing closes the row of an adopted watcher",
+    "path_exceptions": {
+      "basis": "operator_delegation_20261221; the Operator kept the crash watcher in MT-172",
+      "for": "parts d1, b, c, d, h1, f1 only",
+      "files_under_handshake_core_src": [
+        "storage/surreal/schema.surql",
+        "storage/surreal/schema_revision171.rs",
+        "storage/surreal/schema.rs",
+        "storage/surreal/palmistry.rs",
+        "storage/surreal/process_ledger.rs",
+        "storage/surreal/resource_authority.rs",
+        "api/palmistry.rs"
+      ]
+    }
   }
 }
