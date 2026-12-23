@@ -160,10 +160,15 @@ impl MemberRecipientLifecycle {
             (shutdown.requests.clone(), shutdown.controllers.clone())
         };
         let operation_report = futures::future::join_all(requests.iter().map(|owner| owner.wait())).await;
-        let operations_settled = operation_report.iter().all(|outcome| outcome.as_ref().is_ok());
+        let operations_settled = operation_report.iter().all(|outcome| {
+            outcome.as_ref().as_ref().err().is_none_or(|failure| failure.settled_for_shutdown())
+        });
         self.operation_reports.lock().await.push(operation_report);
         let report = futures::future::join_all(controllers.iter().map(|owner| owner.wait())).await;
-        let settled = operations_settled && report.iter().all(|outcome| outcome.as_ref().is_ok());
+        // Every controller is asked, because a settled one drops its client.
+        let settled = controllers.iter().zip(&report).fold(operations_settled, |settled, (controller, outcome)| {
+            controller.settle_for_shutdown(outcome) && settled
+        });
         self.reports.lock().await.push(report);
         settled
     }
@@ -288,6 +293,43 @@ impl MemberEnrollmentHttpLifecycle {
 #[cfg(test)]
 mod settled_failure_tests {
     use super::*;
+
+    /// The redemption of an unknown invitation is really refused. Red before: the drain did not accept it. The
+    /// credential is an entry of this store alone in the keychain of the user, and the test removes it before it asserts.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_redemption_does_not_block_the_shutdown() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        backend.storage.install_member_recipient_provisioning_schema().await.expect("provisioning schema");
+        let mut custody = crate::model_runtime::cloud::secrets_vault::TestMemberRecipientVaultCustody::new(&backend.storage);
+        let provisioned = custody.provision().await;
+        let observed = match &provisioned {
+            Ok(credential) => match MemberRecipientRedemptionRuntime::new(backend.storage.clone(), Arc::clone(credential)) {
+                Ok(runtime) => {
+                    let runtime = Arc::new(runtime);
+                    let request = runtime.begin_operation(
+                        uuid::Uuid::now_v7(), zeroize::Zeroizing::new("no invitation".to_owned()), "a new password".to_owned(),
+                    ).ok();
+                    let refused = match &request {
+                        Some(request) => request.wait().await.as_ref().is_err(),
+                        None => false,
+                    };
+                    Some((refused, MemberRecipientLifecycle::new(runtime).drain().await))
+                }
+                Err(_) => None,
+            },
+            Err(_) => None,
+        };
+        // The credential holds the lock that the removal needs.
+        let provisioned = provisioned.map(drop);
+        let retired = custody.retire().await;
+        drop(custody);
+        retired.expect("the credential of the test is removed");
+        provisioned.expect("the credential of the test is provisioned");
+        let (refused, settled) = observed.expect("the redemption runtime starts");
+        assert!(refused, "the store refused the redemption");
+        assert!(settled, "a refused redemption is settled");
+        backend.close_and_remove().await.expect("the store releases its files");
+    }
 
     /// A revocation without a valid session is really refused. Red before: the drain did not accept it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

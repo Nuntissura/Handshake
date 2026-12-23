@@ -9790,6 +9790,19 @@ use std::time::Instant as RecipientInstant;
 use surrealdb::types::{Object as RecipientObject, Value as RecipientValue};
 
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+/// How far a redemption got. Its failures do not say this; the drain of the shutdown needs it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberRecipientPhase {
+    NothingWritten,
+    /// The permit is its own write before the transaction. It was sent, and its result is not proven.
+    PermitUnproven,
+    /// The permit is proven, and no transaction was begun.
+    PermitWritten,
+    /// The transaction may have begun. Only a confirmed rollback or commit proves its end.
+    TransactionUnproven,
+    Committed,
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 struct MemberRecipientPrepared {
     storage: SurrealStorage,
     credential: RecipientArc<MemberEnrollmentRecipientCredential>,
@@ -9804,7 +9817,9 @@ struct MemberRecipientPrepared {
     password_verifier: String,
     proof: recipient_crypto::OwnedRecipientSecretObservation,
     deadline: RecipientInstant,
-    canonical_client: std::sync::OnceLock<super::SurrealClient>,
+    /// Kept for the reconciliation. It keeps the engine alive, so the drain drops it once the outcome is settled.
+    canonical_client: std::sync::Mutex<Option<super::SurrealClient>>,
+    phase: std::sync::Mutex<MemberRecipientPhase>,
 }
 #[derive(SurrealValue)]
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
@@ -9917,6 +9932,19 @@ fn member_recipient_require_identity(
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl MemberRecipientPrepared {
+    fn enter_phase(&self, phase: MemberRecipientPhase) {
+        *self.phase.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = phase;
+    }
+    fn canonical_client(&self) -> std::sync::MutexGuard<'_, Option<super::SurrealClient>> {
+        self.canonical_client.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+    /// False if there is a client already.
+    fn retain_canonical_client(&self, client: super::SurrealClient) -> bool {
+        let mut retained = self.canonical_client();
+        let first = retained.is_none();
+        if first { *retained = Some(client); }
+        first
+    }
     fn permit_binding(&self, identity: &MemberRecipientIdentity) -> Result<MemberRecipientPermitBinding, ResourceAuthorityError> {
         member_recipient_require_identity(identity, &self.original.enrollment, "member_enrollment_recipient")?;
         self.proof.require_same_descriptor(&self.descriptor).map_err(|_| member_recipient_denied_at("invitation denied: proof descriptor"))?;
@@ -10055,7 +10083,8 @@ impl SurrealStorage {
         Ok(RecipientArc::new(MemberRecipientPrepared {
             storage: self.clone(), credential, descriptor, original, canonical_original: read.original,
             account_before: read.account, principal_before: read.principal, space_before: read.space,
-            prior_revision, attempt_id, password_verifier, proof, deadline, canonical_client: std::sync::OnceLock::new(),
+            prior_revision, attempt_id, password_verifier, proof, deadline, canonical_client: std::sync::Mutex::new(None),
+            phase: std::sync::Mutex::new(MemberRecipientPhase::NothingWritten),
         }))
     }
 }
@@ -10161,6 +10190,7 @@ impl SurrealStorage {
         };
         content.remove("permit");
         content.insert("state", "prepared");
+        prepared.enter_phase(MemberRecipientPhase::PermitUnproven);
         let response = installer.query("CREATE $permit CONTENT $content RETURN AFTER;")
             .bind(MemberRecipientInstallBinding { permit: binding.permit.clone(), content: content.clone() })
             .await.map_err(SurrealStorageError::from)?;
@@ -10276,6 +10306,22 @@ impl std::fmt::Display for MemberRecipientFailure {
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl std::error::Error for MemberRecipientFailure {}
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberRecipientFailure {
+    /// For the drain of the shutdown, with the phase in which the redemption ended.
+    fn settled_for_shutdown(&self, phase: MemberRecipientPhase) -> bool {
+        match self {
+            Self::Rollback { cancel, .. } => cancel.is_none(),
+            Self::RetainedTransaction(_) | Self::Join(_) => false,
+            Self::Authority(ResourceAuthorityError::Storage(error)) | Self::Storage(error) => match phase {
+                MemberRecipientPhase::NothingWritten | MemberRecipientPhase::PermitWritten => true,
+                MemberRecipientPhase::PermitUnproven | MemberRecipientPhase::TransactionUnproven => false,
+                MemberRecipientPhase::Committed => read_got_no_answer(error),
+            },
+            Self::Authority(_) => matches!(phase, MemberRecipientPhase::NothingWritten | MemberRecipientPhase::PermitWritten),
+        }
+    }
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 impl From<ResourceAuthorityError> for MemberRecipientFailure {
     fn from(value: ResourceAuthorityError) -> Self { Self::Authority(value) }
 }
@@ -10302,10 +10348,11 @@ impl SurrealStorage {
                 let identity = storage.member_recipient_signin(&recipient, &prepared.credential,
                     &prepared.original.enrollment, "member_enrollment_recipient").await?;
                 let binding = prepared.permit_binding(&identity)?;
-                prepared.canonical_client.set(recipient.clone())
-                    .map_err(|_| member_recipient_denied())?;
+                if !prepared.retain_canonical_client(recipient.clone()) { return Err(member_recipient_denied().into()); }
                 storage.install_member_recipient_permit(&installer, &prepared, &binding).await?;
+                prepared.enter_phase(MemberRecipientPhase::PermitWritten);
                 member_recipient_deadline(prepared.deadline)?;
+                prepared.enter_phase(MemberRecipientPhase::TransactionUnproven);
                 let transaction = RecipientArc::new(recipient.begin().await.map_err(SurrealStorageError::from)?);
                 let physical = MemberRecipientPhysical {
                     storage: storage.clone(), transaction: transaction.clone(),
@@ -10333,6 +10380,7 @@ impl SurrealStorage {
                 }
                 // No outer timeout/abort/drop race around submitted engine finalization.
                 let committed_client = transaction.commit().await.map_err(SurrealStorageError::from)?;
+                prepared.enter_phase(MemberRecipientPhase::Committed);
                 let response = committed_client.query(MEMBER_RECIPIENT_FINAL)
                     .bind(binding.clone()).await.map_err(SurrealStorageError::from)?;
                 let final_row = member_recipient_single(super::decode_query_values(response, 1)?)?;
@@ -10354,7 +10402,7 @@ impl SurrealStorage {
         if !std::sync::Arc::ptr_eq(&self.inner, &prepared.storage.inner) {
             return Err(member_recipient_denied().into());
         }
-        let client = prepared.canonical_client.get().ok_or_else(member_recipient_denied)?.clone();
+        let client = prepared.canonical_client().clone().ok_or_else(member_recipient_denied)?;
         let storage = self.clone();
         // Explicit side-effect-free reconciliation on the retained original JWT.
         // No fresh key/signin/attempt/PHC, no pre-expiry outcome inferred from time.
@@ -10459,6 +10507,15 @@ impl MemberRecipientRedemptionController {
         let outcome = RecipientArc::new(outcome);
         state.outcome = Some(outcome.clone());
         outcome
+    }
+    /// For the drain of the shutdown, with the outcome of `wait`. A settled redemption drops its retained client.
+    pub(crate) fn settle_for_shutdown(&self, outcome: &MemberRecipientResult) -> bool {
+        let settled = match outcome {
+            Ok(_) => true,
+            Err(failure) => self.prepared.phase.lock().is_ok_and(|phase| failure.settled_for_shutdown(*phase)),
+        };
+        if settled { drop(self.prepared.canonical_client().take()); }
+        settled
     }
 }
 // Registry release, startup shutdown/store-retirement joining and actual API
@@ -10569,6 +10626,16 @@ enum MemberRecipientOperationFailureKind {
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 pub(crate) struct MemberRecipientOperationFailure {
     _retained: MemberRecipientOperationFailureKind,
+}
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+impl MemberRecipientOperationFailure {
+    /// For the drain of the shutdown: the preparation only reads, and a refused admission starts no redemption.
+    pub(crate) fn settled_for_shutdown(&self) -> bool {
+        match &self._retained {
+            MemberRecipientOperationFailureKind::Preparation(_) | MemberRecipientOperationFailureKind::Admission(_) => true,
+            MemberRecipientOperationFailureKind::Join(_) => false,
+        }
+    }
 }
 #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
 pub(crate) type MemberRecipientOperationResult = Result<
@@ -14234,7 +14301,7 @@ RETURN [$account.authorization_touch_nonce, $principal.authorization_touch_nonce
 
 #[cfg(all(test, feature = "runtime-full", feature = "os-keychain"))]
 mod settled_failure_tests {
-    //! Which failures of an invitation and of a revocation are settled for the shutdown.
+    //! Which failures of an invitation, a revocation and a redemption are settled for the shutdown.
     use super::*;
     use crate::model_runtime::cloud::member_enrollment::{
         InvitationAdmissionError, InvitationLifecycle, OriginalInvitationWriter, Ticket,
@@ -14439,6 +14506,35 @@ mod settled_failure_tests {
         }
         assert!(MemberRevocationSeedFailure::Preparation(denied()).settled_for_shutdown());
         assert!(!MemberRevocationSeedFailure::Join(lost_worker().await).settled_for_shutdown());
+    }
+
+    /// A permit without a proven answer and a transaction without a confirmed end are not settled. A deadline between the
+    /// proven permit and the begin is: no transaction began.
+    #[tokio::test]
+    async fn a_redemption_with_an_unknown_outcome_blocks_the_shutdown() {
+        type Failure = MemberRecipientFailure;
+        use MemberRecipientPhase::{Committed, NothingWritten, PermitUnproven, PermitWritten, TransactionUnproven};
+        let denied = member_recipient_denied;
+        for (row, expected, phase, failure) in [
+            ("refused before the permit", true, NothingWritten, Failure::Authority(denied())),
+            ("sign-in refused", true, NothingWritten, Failure::Authority(refused_query().into())),
+            ("store closed", true, NothingWritten, Failure::Storage(SurrealStorageError::Closed)),
+            ("permit without an answer", false, PermitUnproven, Failure::Authority(refused_query().into())),
+            ("permit read back differently", false, PermitUnproven, Failure::Authority(denied())),
+            ("deadline after the permit, before the begin", true, PermitWritten, Failure::Authority(denied())),
+            ("begin or commit failed", false, TransactionUnproven, Failure::Storage(refused_query())),
+            ("rolled back", true, TransactionUnproven, Failure::Rollback { original: denied(), cancel: None }),
+            ("rollback failed", false, TransactionUnproven, Failure::Rollback { original: denied(), cancel: Some(engine()) }),
+            ("committed, no answer to the read", true, Committed, Failure::Storage(refused_query())),
+            ("committed, unreadable answer", false, Committed, Failure::Storage(SurrealStorageError::Database(engine()))),
+            ("committed, other answer", false, Committed, Failure::Authority(denied())),
+            ("worker lost", false, NothingWritten, Failure::Join(lost_worker().await)),
+        ] {
+            assert_eq!(failure.settled_for_shutdown(phase), expected, "{row}");
+        }
+        let request = |kind| MemberRecipientOperationFailure { _retained: kind };
+        assert!(request(MemberRecipientOperationFailureKind::Preparation(denied())).settled_for_shutdown());
+        assert!(!request(MemberRecipientOperationFailureKind::Join(lost_worker().await)).settled_for_shutdown());
     }
 
     #[test]
