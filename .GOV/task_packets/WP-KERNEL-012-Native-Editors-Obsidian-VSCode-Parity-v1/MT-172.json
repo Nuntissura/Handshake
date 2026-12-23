@@ -61763,5 +61763,34 @@
     },
     "tree_so_far": "298845911c02e5ec328e25277a9948b2f9e82580 with 251, 248, 234i1 and 234i2, which are still in review",
     "243b_list": "see host_lead_20261223_243b_go_both"
+  },
+  "host_lead_20261223_orders_234j_234k": {
+    "recorded_at_utc": "2026-12-23T12:10:14.156476+00:00",
+    "234j": "5de16d7afef52e3bbabdad7f79f39a07d09c4834bed8152cccd25eb3de7c9d82, reads of lane records by index, second schema round, reviewers named then; schema_revision171.rs entries decided with that round",
+    "234k": "ordered from a2539380c15b9591e: the 16 reads of model_runtime_registry and model_runtime_active_selection, storage/surreal/workspaces.rs 1003 and the split of model_lane.rs 1413; release 20",
+    "price_per_row": "raised by 9044e6fc and 035ea8f6, both after 34fb6f34 and before the present work; counted as in 234h",
+    "first_to_review": "the condition external_resource_id != NONE in the two catch-up reads and a LET inside a projection block, which no code of ours used before; probe 20 measures both"
+  },
+  "host_lead_20261223_projection_producer_lost": {
+    "recorded_at_utc": "2026-12-23T12:10:14.156476+00:00",
+    "found_by": "a668e1b86ce6575e9, confirmed by host lead in Git",
+    "finding": "the native test native_consumes_backend_generated_schema_v3_projection_artifact reads a file that nobody writes any more; at 98efa4d0 and 34fb6f34 it was written by swarm_lane_diagnostics_backend_projection_matches_eventledger, which went with eaeaace1 of 2026-10-15; emit_completed_projection has no caller",
+    "rule": "the file is never written by hand",
+    "order_255": "a37e1919321a7c901 restores the producer as a test without a real model, same assertions against the event ledger as before; path exception for tests/swarm_lane_diagnostics_surreal_tests.rs only for this test; until then NOT_RUN with this reason"
+  },
+  "host_lead_20261223_plan_on_release_18": {
+    "recorded_at_utc": "2026-12-23T12:10:14.156476+00:00",
+    "decisions": [
+      "the plan is rebased on 5a76fd06 / 42952b21",
+      "authenticated_routing_diagnostics... stays out and listed as before; the changed cancel of 244 is proven by its own tests in other targets",
+      "mounts-7 with five test files and 41 tests may be prepared as one patch, reviewer a6addd25ecae27ab8, compile check with release 19"
+    ]
+  },
+  "host_lead_20261223_patch_254": {
+    "recorded_at_utc": "2026-12-23T12:10:14.156476+00:00",
+    "sha256": "385f72d81278cba9fdeef0895fd19dfd1295f85f745803eb9228b6c1d9c0799f",
+    "tree_on_42952b21": "35682843970e83abaf2f3c6a55c69816961cb5ea",
+    "read_by_host_lead": "rename only, seven calls go to the right function",
+    "with_all_of_release_19_so_far": "8e701125f5cb49a3d82a8f953c3819dac1b350d1"
   }
 }
