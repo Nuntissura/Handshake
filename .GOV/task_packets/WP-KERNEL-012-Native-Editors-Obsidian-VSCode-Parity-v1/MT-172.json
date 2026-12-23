@@ -58177,5 +58177,24 @@
     ],
     "order": "222, tests only, author a6b0cac3c7533c6be, reviewers abdb3223ddf00424f and a672583dc5aa3fd19: refusals that are checked with is_err() only get the exact error, first in navigation_denials_are_non_leaking_and_non_mutating_for_every_scope_field, and the missing tests of the first group",
     "open": "the two 503 expectations of 202-v2 lie only in the program of old row 61; no result counts for them until that row is decided"
+  },
+  "host_lead_20261223_early_run_cases_first_half": {
+    "recorded_at_utc": "2026-12-23T09:04:39.576771+00:00",
+    "by": "aae5c5a0251ecda21, source reading only",
+    "files": {
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/early-run-cases-read.tsv": "8ee515cf423cc014ae283cbb9f58f7ba77866be840804ec3e145e43117980885",
+      "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/only-the-tests-write-it.tsv": "0e5fb6279568823c357151922980653ae9bc2f30e33cfc84199a03b053eaed51"
+    },
+    "result": "three cases would stop: promotion-fixture and diagnostics-http are repaired by 215, nav-http by 215 and 216; nav-observations depends on nav-http; nothing found in the other 27, five of them not read to the end",
+    "only_the_tests_write_it": "19 rows; one blocks and is repaired by 216; no product code can register an embedding model, already named as semantic search silently off, the same at 98efa4d0",
+    "input_json": "the note on proposal-record is outdated"
+  },
+  "host_lead_20261223_patch_219_v2": {
+    "recorded_at_utc": "2026-12-23T09:04:39.576771+00:00",
+    "author": "a672583dc5aa3fd19",
+    "sha256": "f7efccca9a281c0d98e159c3061210dc5c1bf13acee20b0de2c225e8a3789f05",
+    "aae5c5a0251ecda21": "PASS, source reading only",
+    "open": "a37e1919321a7c901",
+    "limit": "a missing checkpoint in the launch test on a loaded disk is first examined as the limit of 2 s"
   }
 }
