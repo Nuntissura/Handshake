@@ -45615,5 +45615,22 @@
       "typing_diagnostics_filters_to_swarm_lane_diagnostics_and_runs"
     ],
     "limit": "The long manual texts of 96fc81f6 and f0bf35a1 were read only in part."
+  },
+  "host_lead_20261223_patch_58_authority_review": {
+    "recorded_at_utc": "2026-12-23T02:23:18.886625+00:00",
+    "refines": "host_lead_20261223_patch_58_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "GO; the review by a7712e22ec5e7484e is open, so no commit yet",
+    "remaining_divergent_row": "OPEN CONDITION, not blocking: 98efa4d0 behaves the same, no production path found. Connecting reconcile_durable_cleanup_receipts_after_boot would make it reachable. Owner UNASSIGNED.",
+    "limits": [
+      "two identical native-editor requests at once: the loser answers idempotent false",
+      "an unseen row without pending receipt gives 400 instead of 500",
+      "test builds only: an accepted repeat also calls insert_succeeded"
+    ],
+    "new_finding": {
+      "text": "events.rs builds each retry of a terminal event with the same id and a new time; the outbox hashes the whole JSON, so the retry is a conflict and later cleanup passes fail at that event. Needs SessionCompleted stored and then ResourceEvicted refused or acknowledged late. 98efa4d0 has the same rule.",
+      "judge": "a6b0cac3c7533c6be"
+    },
+    "plan": "The three new tests must be planned."
   }
 }
