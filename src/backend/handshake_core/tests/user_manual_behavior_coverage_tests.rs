@@ -1643,11 +1643,12 @@ fn user_manual_literal_claims_resolve_against_real_product_source() {
     }
 }
 
-/// Two documented wire values exist in product source only as derived strings:
-/// a serde rename and a formatted permission reason. Pin them to the types that
+/// Three documented wire values exist in product source only as derived strings:
+/// two serde renames and a formatted permission reason. Pin them to the types that
 /// produce them.
 #[test]
 fn user_manual_derived_wire_values_match_the_types_that_produce_them() {
+    use handshake_core::kernel::crdt::yjs_bridge::YjsPushDenialReasonV1;
     use handshake_core::knowledge_document::{
         DocumentAction, DocumentActorKind, DocumentPermission,
     };
@@ -1659,6 +1660,11 @@ fn user_manual_derived_wire_values_match_the_types_that_produce_them() {
     assert_eq!(
         serde_json::to_value(IntegrityVerdict::DuplicateEffect).expect("serialize verdict"),
         json!("duplicate_effect")
+    );
+    assert_eq!(
+        serde_json::to_value(YjsPushDenialReasonV1::UpdateIdContentMismatch { update_id: "u".into() })
+            .expect("serialize denial")["code"],
+        json!("update_id_content_mismatch")
     );
 }
 
@@ -1994,9 +2000,10 @@ fn wp1_native_menu_settings_and_cloud_posture_have_inverse_manual_coverage() {
     let cloud = scanned_body(&corpus, "cloud-model-access");
     let combined = format!("{console}\n{launch}\n{cloud}");
     let required = [
-        "menu.models.wp1-orchestration-console",
-        "settings.swarm-max-actions-per-frame",
-        "swarm_max_actions_per_frame",
+        "/wp1/diagnostics/console/stream",
+        "menu.models.operator-chat",
+        "operator-chat.action.launch",
+        "operator-chat.picker.folder",
         "settings.swarm-model-sessions-max-concurrent",
         "settings.swarm-model-sessions-max-concurrent.status",
         "swarm_model_sessions_max_concurrent",

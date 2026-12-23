@@ -3541,7 +3541,7 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  (en dash); the window root is the AccessKit node `popout-window-settings` \
                  (`Role::Window`). The detached window is enumerated by `argus.list_windows` from the \
                  moment it is created (before its first published snapshot, `revision` 0), so a driver \
-                 polls one canonical surface instead of guessing viewport timing. `argus.list_widgets`, \
+                 polls one canonical surface instead of guessing viewport timing. `argus.inspect`, \
                  `argus.click`, `argus.set_value`, and `screenshot` all take that `window_id`; the \
                  shell records the detached window's OS window handle under it, so a capture grabs THAT \
                  exact window instead of matching by title.\n\n\
@@ -3759,16 +3759,16 @@ fn page_wp1_orchestration_console() -> NewUserManualPage {
          `hsk.wp1_console_entry@1` record with fields: `seq` (contiguous, subscriber-local \
          visible sequence; never a global producer count), \
          `ts_unix_ms`, `severity` (`debug|info|warn|error`), `category` (`model_lane_launch`, \
-         `model_lane_status`, `model_invocation`, `resource`, `breaker`, `lease`, `spawn_rejected`, \
+         `model_lane_status`, `model_invocation`, `resource`, `breaker`, `lease` (no event from the core \
+         backend at present), `spawn_rejected`, \
          `promotion`, `cloud_access`, `process`, `pane`, `system`), `subject`, `detail`, and optional \
          `trace_id`.",
         vec![
             section(
                 "navigation",
                 "Headless usage",
-                "Operator navigation: open MODELS > WP-1 Orchestration Console. The stable menu item \
-                 is `menu.models.wp1-orchestration-console`; it navigates to the same native pane that \
-                 consumes the stream below.\n\n\
+                "Read the stream headlessly as below. The native console pane shows the same stream, but at \
+                 present no menu entry, module tab or Settings control opens it.\n\n\
                  No-context probe (curl):\n\n\
                  `curl -N -H \"x-hsk-session-token: <session token>\" -H \"x-hsk-channel-binding-token: \
                  <channel token>\" http://127.0.0.1:37501/wp1/diagnostics/console/stream`\n\n\
@@ -4274,10 +4274,8 @@ fn page_model_runtime_registry_and_loom_degrade() -> NewUserManualPage {
             section(
                 "workflows",
                 "Inspect the durable model runtime registry",
-                "In the Rust-native app choose `MODELS` then `Open Model Runtime` \
-                 (`menu.models.model-runtime`), choose `STUDIO` then `Model Runtime`, or choose \
-                 `Settings` then `Model Runtime` then `Open Model Runtime` \
-                 (`settings.model-runtime.open`). The pane reads the production \
+                "In the Rust-native app choose `STUDIO` or `LAB` and then `Model Runtime`, or use the \
+                 Settings feature button `settings.feature.open.model-runtime`. The pane reads the production \
                  `GET /model-runtime/registry` projection off the frame thread. Refresh re-reads \
                  embedded SurrealDB/EventLedger authority. A row is `LIVE / READY` only when its current \
                  runtime UUID and label equal the atomically committed last observation; unloaded \
@@ -4860,7 +4858,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             ),
             section_with_json(
                 "workflows",
-                "Six executable policies and durable lifecycle routes",
+                "Six routing policies and durable lifecycle routes",
                 "Routing is a distinct, durable production lifecycle, not picker metadata. The six \
                  persisted policies compile to different `hsk.model_lane_routing_graph@1` DAGs: \
                  `local_first` runs `local-attempt` then cloud-consented `cloud-escalation` only \
@@ -4870,9 +4868,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  cloud-consented `debate-cloud` in parallel then `debate-join`; `validator_lane` \
                  runs `validation-candidate` then authority-gated `validator-verdict`; and \
                  `operator_lane` runs `operator-candidate` then authority-gated \
-                 `operator-decision`. `POST /operator-chat/routing/lifecycle` executes the graph; \
+                 `operator-decision`. At present the `validator-verdict` stage cannot be completed, \
+                 because `/routing/authority` accepts only an Operator approval. An execution of \
+                 `validator_lane` therefore cannot succeed; it waits for authority until it is \
+                 cancelled or fails. Use `operator_lane` when a decision is needed. \
+                 `POST /operator-chat/routing/lifecycle` executes the graph; \
                  `/routing/recover` reloads and resumes the durable execution; `/routing/authority` \
-                 supplies the exact execution/stage/message authority and resumes; and \
+                 supplies the Operator approval for the exact execution, stage and message and resumes; and \
                  `/routing/cancel` cancels with a durable reason. Each stage request binds \
                  `stage_id`, optional `lane_id` plus model `selection`, and optional \
                  `authority_lane_id`. The lifecycle request binds `execution_id`, \
@@ -4883,7 +4885,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  attempts, expected run/lane/model/provider, fencing lease, output refs/hashes, \
                  authority refs, and EventLedger identity. Recovery reuses the original canonical \
                  context and launch plan; context, graph, execution-id, or authority mismatch fails \
-                 closed rather than dispatching a changed graph.",
+                 closed rather than dispatching a changed graph. A routing plan fixes the lane, the \
+                 provider and the model identity, not the model name; what actually ran is found in the \
+                 process ledger.",
                 json!({
                     "graph_schema": "hsk.model_lane_routing_graph@1",
                     "execution_schema": "hsk.model_lane_routing_execution@5",
@@ -4995,16 +4999,13 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  whether that cap equals the CLAMPED request (so asking for 0 and getting 1 is a \
                  full application, not a partial one). Read those two fields, not the echo of \
                  `requested`.\n\n\
-                 SETTINGS CONTROLS. Settings > Swarm exposes TWO intentionally separate controls. \
+                 SETTINGS CONTROL. Settings > Swarm exposes one control. \
                  `settings.swarm-model-sessions-max-concurrent` changes this model-session cap through \
                  the GET/PUT routes above and displays the route's `requested`, in-force \
                  `max_concurrent`, `fully_applied`, and `live_sessions` fields in \
                  `settings.swarm-model-sessions-max-concurrent.status`. The desired value is persisted \
                  in the current project's settings as `swarm_model_sessions_max_concurrent`; an absent \
-                 value performs a read-only GET and does not overwrite the coordinator. \
-                 `settings.swarm-max-actions-per-frame` is different: it persists \
-                 `swarm_max_actions_per_frame` and bounds queued MCP/Argus UI actions admitted per \
-                 frame. It does NOT change live model-session admission.\n\n\
+                 value performs a read-only GET and does not overwrite the coordinator.\n\n\
                  RAISING IS IMMEDIATE, LOWERING IS COOPERATIVE — this asymmetry is the whole \
                  point of the route. Raising adds permits to the live semaphore at once, so the \
                  next spawn can use them. Lowering reclaims ONLY the permits that are free right \
@@ -5259,16 +5260,19 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `cleanup_pending` receipt and an already-cancelled generation token. \
                  `SwarmCoordinator::retry_pending_session_cleanups` retries the original terminal \
                  intent after the persistence fault clears, without double teardown or duplicate \
-                 ProcessOwnershipLedger STOP; the durable receipt advances through \
+                 ProcessOwnershipLedger STOP. Another end or cancel of the same session, the start or recovery \
+                 of a routing execution, a failed or dropped generation, a consent revocation and an orderly \
+                 shutdown trigger it; nothing repeats it on a timer. The durable receipt advances through \
                  `teardown_succeeded` to `completed`. A failed receipt or terminal write never \
                  holds back the runtime teardown or the STOP. The retry runs only under the workspace \
                  Create that the ending retained, is checked against the database \
                  each time, and drops that operation once the terminal write commits. An Update, as \
                  routing recovery and cancel use, cannot write the terminal status itself; when the \
                  same login still holds the workspace Create of the session's launch, the ending \
-                 obtains and keeps that one, within a bounded wait. The lease reaper ends an \
-                 expired session without an operation, and an Update can fail to obtain the Create; then the first later cancel \
-                 under the workspace Create of its launch supplies it, and the original reason stays. \
+                 obtains and keeps that one, within a bounded wait. An ending without \
+                 an operation, or whose Update cannot obtain the Create, stays pending; the first later cancel \
+                 under the workspace Create of the launch supplies it, and the original reason stays. The \
+                 backend has no background task that ends sessions with an expired lease. \
                  Until such a cancel comes the session stays `Cancelling` and keeps its concurrency \
                  slot. Any other Create of the same login is refused, because the lane stays bound to \
                  the grant of its launch. Revoking a cloud consent is separate: it runs under an \
@@ -5330,7 +5334,8 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  schedules it again. The same holds for any other error that settles no stage, for example \
                  output that could not be stored: the other stages of the wave run to their end, then the \
                  first error is returned. A validator or operator stage can be requested again only while \
-                 the lane of its source stage is still open. That lane ends when the request is stored or \
+                 the lane of its source stage is still open. A validator stage can be requested but not \
+                 completed at present. That lane ends when the request is stored or \
                  its storing fails, so a stage that waits for its decision when Handshake stops cannot be \
                  requested again after its lease ends: its recoveries fail, and when its three attempts \
                  are used up the execution ends as Failed. If another stage of the same wave fails, the \
@@ -5459,7 +5464,8 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Routing policies and decision fields",
                 "MT-004 routing policies are typed Rust data: `local_first`, `cloud_review`, \
                  `cloud_plan_local_execute`, `parallel_debate`, `validator_lane`, and \
-                 `operator_lane`. A promotion decision records stable sorted `input_refs`, \
+                 `operator_lane`. `validator_lane` is stored and planned, but its verdict stage cannot \
+                 be completed at present. A promotion decision records stable sorted `input_refs`, \
                  `selected_input_refs`, `rejected_input_refs`, validator/operator authority \
                  refs, expected EventLedger aggregate/version, DB-derived current CRDT \
                  `current_base_snapshot_ref` and `current_state_vector`, schema guard, \
@@ -5503,7 +5509,8 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                         "state_vector",
                         "schema_id",
                         "deterministic_tie_break_rule",
-                        "validator_authority_ref_or_operator_authority_ref",
+                        "validator_authority_ref",
+                        "operator_authority_ref",
                         "promotion_gate_ref",
                         "promotion_receipt_ref",
                         "promoted_artifact_ref",
@@ -5531,7 +5538,9 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                 "Promotion workflow",
                 "Write advisory `ModelLaneMessage` rows first. Then call \
                  `ModelLaneStore::record_promotion_decision` with all candidate refs and the \
-                 expected CRDT/EventLedger/schema state. Dexterity resolves every \
+                 expected CRDT/EventLedger/schema state. At present no route or app action records a \
+                 final promotion decision; only the test harness supplies the read custody that this \
+                 call needs. Dexterity resolves every \
                  `model-lane-message://...` ref from embedded SurrealDB, derives current CRDT \
                  base/state from the selected advisory rows, and rejects phantom, cross-run, or \
                  non-advisory refs. Approved decisions walk the deterministic \
@@ -5583,8 +5592,8 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  is stale (`StaleBase`), the CRDT state vector is stale \
                  (`StaleStateVector`), input refs are missing, cross-run, non-advisory, or lack \
                  selected CRDT state (`InputRefMismatch`), the request reports a direct authority \
-                 mutation attempt (`DirectAuthorityMutation`), no validator/operator authority is \
-                 present (`MissingPromotionAuthority`), or an otherwise approvable decision lacks \
+                 mutation attempt (`DirectAuthorityMutation`), the validator or the operator \
+                 authority is missing (both are required, `MissingPromotionAuthority`), or an otherwise approvable decision lacks \
                  a promoted artifact binding (`MissingPromotedArtifactBinding`). \
                  Same `idempotency_key` plus changed canonical content returns an explicit \
                  idempotency conflict instead of appending another decision.",
@@ -5888,11 +5897,12 @@ fn page_model_lane_context_bundle_handoff() -> NewUserManualPage {
                  sessions, lane/CRDT traces, workspace/document/CRDT document, actor/kind/site, \
                  lease id/correlation/scope/claimed/expiry/admission evidence, \
                  update id/sequence/bytes ref, snapshot ref, vector, projection hash, proposal ref, \
-                 and update EventLedger event. Lease claim, renew, release, expiry sweep, takeover, \
+                 and update EventLedger event. Lease claim, renew, release, expiry, takeover, \
                  and ModelLane admission share one embedded SurrealDB transaction advisory-lock domain. \
                  Locks are ordered deterministically by `workspace:<workspace_id>` then \
-                 `crdt_document:<crdt_document_id>`, so release, sweep, and a second covering claim \
-                 cannot appear as phantoms between admission and `MODEL_RESPONSE_RECORDED`. Re-run \
+                 `crdt_document:<crdt_document_id>`, so release, expiry, and a second covering claim \
+                 cannot appear as phantoms between admission and `MODEL_RESPONSE_RECORDED`. No background \
+                 task marks an expired lease; a write under one is denied. Re-run \
                  the locked snapshot-to-update replay and \
                  compare the binding, `replay_metadata` order/dependencies/schema version, derived \
                  vector, materialized hash, and EventLedger evidence; \
@@ -6311,8 +6321,9 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  `model_lane_context_bundle_artifacts` plus EventLedger, verifies CRDT \
                  `base_snapshot_ref` and `state_vector` against recorded ModelLaneMessage rows, \
                  reconstructs run/lane/message state from checkpoint-bounded EventLedger \
-                 payloads, includes checkpoint-bounded failed cloud consent denial receipts, and \
-                 restores checkpoint/forward-bound MT runtime status refs. Lane leases are not \
+                 payloads, and restores checkpoint/forward-bound MT runtime status refs. A run with a \
+                 refused cloud launch cannot store a further recovery checkpoint at present, so find that \
+                 denial in `model_lane_cloud_event_ledger`, not in the recovery result. Lane leases are not \
                  replay adjunct state: recovery separately reads the latest committed EventLedger \
                  authority for every lease in the run, so a lease acquired after the checkpoint is \
                  surfaced as active or reclaimed as expired without widening the deterministic \
@@ -6487,9 +6498,7 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                         "swarm-lane-diagnostics.filter.run",
                         "swarm-lane-diagnostics.filter.lane",
                         "swarm-lane-diagnostics.filter.message",
-                        "swarm-lane-diagnostics.action.refresh",
-                        "menu.models.swarm-lane-diagnostics",
-                        "settings.swarm-lane-diagnostics-default-open"
+                        "swarm-lane-diagnostics.action.refresh"
                     ],
                     "required_tiers": ["flight_recorder", "internal_diagnostics", "palmistry"],
                     "authority_tables": [
@@ -6506,10 +6515,9 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
             section(
                 "workflows",
                 "Operator and model workflow",
-                "Open the pane from `MODELS > Open Lane Diagnostics` or from the command \
-                 palette action `swarmdiagnostics.open`. The settings checkbox \
-                 `settings.swarm-lane-diagnostics-default-open` persists whether Lane \
-                 Diagnostics is included with Swarm defaults. In the pane, use the run, \
+                "Open the pane from the `Lane Diagnostics` tab of `LAB` or `STUDIO`, or with the \
+                 Settings feature button `settings.feature.open.swarm-lane-diagnostics`. Each \
+                 native author id of the pane ends in `.pane.<pane token>`. In the pane, use the run, \
                  lane, and message filters to narrow a run; use payload and promotion \
                  drilldowns to inspect message payload authority, EventLedger linkage, \
                  FlightRecorder correlation, CRDT base/state-vector refs, Locus/Loom/FEMS \
@@ -6526,7 +6534,7 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  missing payload refs, missing EventLedger/FlightRecorder evidence, or \
                  missing HBR-INT-009 tiers. Backend projection failures surface as a pane \
                  error with author ID `swarm-lane-diagnostics.error`. If the initial load fails, \
-                 use `swarm-lane-diagnostics.action.refresh` after the backend is available. \
+                 use `swarm-lane-diagnostics.action.refresh` (with its pane suffix) after the backend is available. \
                  Refresh uses the pane's Run filter. Clear it to load the latest run. A later \
                  refresh failure keeps the last successful projection marked STALE. Closing the \
                  tab discards its pending result. Reopening the run starts a fresh load. The request \
@@ -6547,9 +6555,9 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
             section(
                 "recovery",
                 "Palmistry crash and freeze recovery",
-                "Open the Problems pane from `RUN` then `Open Problems` \
-                 (`menu.run.problems`) or from `Settings` then `Model Runtime` then `Open Problems` \
-                 (`settings.model-runtime.open-problems`) to inspect the live internal_diagnostics heartbeat, frame \
+                "Open the Problems pane from the `Problems` tab of `MAIN`, `CKC`, `INGEST` or `STAGE`, from \
+                 `Open Problems` in the context menu of the health item in the status bar, or with the Settings \
+                 feature button `settings.feature.open.problems`, to inspect the live internal_diagnostics heartbeat, frame \
                  and resource counters, recent typed events, and recovered Palmistry records. \
                  Palmistry writes only mechanical survivor metadata locally. Production startup \
                  requires a release SHA-256 pin compiled into the launcher; the adjacent sidecar \
@@ -7131,8 +7139,9 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                 "When a mixed run fails validation, first replay `ModelLaneStore::replay_run` \
                  and compare backend lane/message counts to native diagnostics rows. Then \
                  inspect `ModelLaneStore::recover_run_after_restart` for checkpoint high-water \
-                 mark, recovery events, active/reclaimable leases, cloud consent denials, and \
-                  MT runtime status. For a routing-stage crash, check the \
+                 mark, recovery events, active/reclaimable leases, and MT runtime status. Look for \
+                  a refused cloud launch in `model_lane_cloud_event_ledger`: its run cannot store a \
+                  further recovery checkpoint at present. For a routing-stage crash, check the \
                   durable lane `restart_generation`, which can be lower than `claim.attempt` minus one, verify the prior generation is terminal, \
                   and inspect generation-scoped `model-lane:<run>:<lane>:restart:<generation>` \
                   and `model-lane-terminal:<lane>:restart:<generation>` EventLedger keys. For \
@@ -8774,17 +8783,9 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "id": "model_lane_cloud_consent_scope_surreal_tests",
             "name": "Cloud consent exact ResourceScope privacy proof",
             "status": "wired",
-            "cli_flag": "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_cloud_consent_scope_surreal_tests -- --test-threads=1",
+            "cli_flag": "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests consent_scope::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority -- --exact",
             "test_names": [
-                "unscoped_cloud_grant_fails_before_surrealdb_or_provider_authority",
-                "http_cloud_launch_binds_extracted_exact_scope_to_the_durable_store",
-                "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority",
-                "revoked_cloud_consent_refuses_relaunch_and_leaves_the_inflight_lane_pinned",
-                "cloud_projection_records_audience_scope_and_authorization_provenance",
-                "a_self_issued_role_label_approver_is_refused_at_write_time",
-                "an_unattributed_approval_cannot_authorize_an_account_scoped_cloud_launch",
-                "cloud_provider_start_receipt_preserves_exact_server_owned_scope",
-                "cloud_provider_requires_exact_scope_before_builder_side_effects"
+                "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority"
             ],
             "manual_version": USER_MANUAL_VERSION,
         }))
@@ -8798,18 +8799,18 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ipc_channel: None,
         tauri_command: None,
         cli_flag: Some(
-            "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_cloud_consent_scope_surreal_tests -- --test-threads=1".into(),
+            "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests consent_scope::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority -- --exact".into(),
         ),
         http_route: None,
         http_method: String::new(),
         description:
-            "Embedded-SurrealDB privacy proof for exact account/Principal/session/AccessSpace/workspace binding across cloud grant, launch, revocation, replay, EventLedger, and provider-dispatch boundaries."
+            "Embedded-SurrealDB privacy proof that one account can neither read nor reuse the cloud ProjectionPlan and ConsentReceipt of another account."
                 .into(),
         expected_input:
-            "An isolated embedded SurrealDB namespace/database; test-utils and surreal-test-support features; a complete server-derived ResourceScope; cross-owner plus same-owner one-dimension mismatch fixtures; account-bound and legacy-unattributed cloud authority fixtures; deterministic no-egress provider recorder."
+            "An isolated embedded SurrealDB namespace/database; test-utils and surreal-test-support features; two accounts with their own session, AccessSpace and workspace; no provider is called."
                 .into(),
         expected_output:
-            "unscoped_cloud_grant_fails_before_surrealdb_or_provider_authority; http_cloud_launch_binds_extracted_exact_scope_to_the_durable_store; two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority; revoked_cloud_consent_refuses_relaunch_and_leaves_the_inflight_lane_pinned; cloud_projection_records_audience_scope_and_authorization_provenance; a_self_issued_role_label_approver_is_refused_at_write_time; an_unattributed_approval_cannot_authorize_an_account_scoped_cloud_launch; cloud_provider_start_receipt_preserves_exact_server_owned_scope; cloud_provider_requires_exact_scope_before_builder_side_effects. Missing or mismatched exact-scope requests fail before new ProjectionPlan, ConsentReceipt, SurrealDB EventLedger, lane, or provider side effects and return no restricted authority metadata."
+            "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority: the first account stores a plan and a receipt; the second account's replay of the same run shows no rows, and its receipt on that plan is refused with CX-MM-007."
                 .into(),
         schema_fields: vec![
             "owner_account_id".into(),
@@ -8881,7 +8882,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; ArtifactStore context-bundle artifact bindings; recovery checkpoint/event/lease/diagnostic/MT-status rows."
                 .into(),
         expected_output:
-            "EventLedger-backed ModelLaneRecoveryCheckpointRecord, ModelLaneRecoveryEventRecord, ModelLaneLeaseRecord, ModelLaneDiagnosticTierStatusRecord, and ModelLaneMtRuntimeStatusRecord rows; checkpoint-bounded replay through ModelLaneStore::recover_run_after_restart; payload refs resolved through model_lane_context_bundle_artifacts plus kernel_event_ledger; CRDT base/state-vector validation; checkpoint-bounded failed cloud consent denial receipts; active versus expired lease classification from latest committed current lease authority without widening replay; durable CX-MM-009 orphan_detected events for expired leases including post-checkpoint leases; divergent idempotency rejected; CX-MM-006 and CX-MM-009 failure paths; Flight Recorder-only HBR-INT-009 evidence rejected; manual parity."
+            "EventLedger-backed ModelLaneRecoveryCheckpointRecord, ModelLaneRecoveryEventRecord, ModelLaneLeaseRecord, ModelLaneDiagnosticTierStatusRecord, and ModelLaneMtRuntimeStatusRecord rows; checkpoint-bounded replay through ModelLaneStore::recover_run_after_restart; payload refs resolved through model_lane_context_bundle_artifacts plus kernel_event_ledger; CRDT base/state-vector validation; active versus expired lease classification from latest committed current lease authority without widening replay; durable CX-MM-009 orphan_detected events for expired leases including post-checkpoint leases; divergent idempotency rejected; CX-MM-006 and CX-MM-009 failure paths; Flight Recorder-only HBR-INT-009 evidence rejected; manual parity."
                 .into(),
         schema_fields: vec![
             "NewModelLaneRecoveryCheckpoint".into(),
@@ -8969,13 +8970,13 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         http_route: Some("/swarm/model-lanes/diagnostics/latest".into()),
         http_method: "GET".into(),
         description:
-            "Exact Rust proof targets for the Dexterity Lane Diagnostics native pane, backend diagnostics projection, settings/menu/palette paths, five-dimensional privacy scope and metadata-safe denial posture, docked/edge/main-while-detached/constrained-detached visual matrix, renderer/runtime scan, and HBR-INT-009 posture."
+            "Exact Rust proof targets for the Dexterity Lane Diagnostics native pane, backend diagnostics projection, module-tab and Settings paths, five-dimensional privacy scope and metadata-safe denial posture, docked/edge/main-while-detached/constrained-detached visual matrix, renderer/runtime scan, and HBR-INT-009 posture."
                 .into(),
         expected_input:
             "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE."
                 .into(),
         expected_output:
-            "A native_swarm_lane_diagnostics projection from ModelLaneStore::diagnostics_projection; GET /swarm/model-lanes/diagnostics/latest and GET /swarm/model-lanes/diagnostics/{run_id}; stable AccessKit author IDs for menu.models.swarm-lane-diagnostics, swarm-lane-diagnostics.surface, run/lane/message filters, payload and promotion drilldowns, visible active-account/Principal/session/AccessSpace/workspace backend-process-keyed fingerprint rows, explicit exact-scope visibility and metadata-safe denial posture, and settings.swarm-lane-diagnostics-default-open. Fingerprints are stable only within one backend process, preventing offline guessing and persistent cross-run correlation. The production-socket proof publishes a nonce-scoped ten-file bundle: main.png, edge-empty.png, main-detached.png, popout.png, transcript_commitment.json, backend_commitment.json, provenance.json with typed action-id/method/window/target/evidence bindings, evidence_chain.json, visual_inspection.json, and renderer_error_scan.json. Raw scope identifiers remain absent from Argus transcript and capture-bound UI evidence. Lanes and messages remain linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS, context bundle, memory pack, artifact, HBR-INT-009 tier, and MT runtime status refs."
+            "A native_swarm_lane_diagnostics projection from ModelLaneStore::diagnostics_projection; GET /swarm/model-lanes/diagnostics/latest and GET /swarm/model-lanes/diagnostics/{run_id}; stable AccessKit author IDs, each ending in .pane.<pane token>, for swarm-lane-diagnostics.surface, run/lane/message filters, payload and promotion drilldowns, visible active-account/Principal/session/AccessSpace/workspace backend-process-keyed fingerprint rows, explicit exact-scope visibility and metadata-safe denial posture. Fingerprints are stable only within one backend process, preventing offline guessing and persistent cross-run correlation. The production-socket proof publishes a nonce-scoped ten-file bundle: main.png, edge-empty.png, main-detached.png, popout.png, transcript_commitment.json, backend_commitment.json, provenance.json with typed action-id/method/window/target/evidence bindings, evidence_chain.json, visual_inspection.json, and renderer_error_scan.json. Raw scope identifiers remain absent from Argus transcript and capture-bound UI evidence. Lanes and messages remain linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS, context bundle, memory pack, artifact, HBR-INT-009 tier, and MT runtime status refs."
                 .into(),
         schema_fields: vec![
             "ModelLaneDiagnosticsProjection".into(),
@@ -9001,9 +9002,6 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "resource_scope.denial_posture".into(),
             "handshake.argus.mt008_visual_inspection@1".into(),
             "handshake.argus.renderer_runtime_error_scan@1".into(),
-            "swarmdiagnostics.open".into(),
-            "menu.models.swarm-lane-diagnostics".into(),
-            "settings.swarm-lane-diagnostics-default-open".into(),
             "GET /swarm/model-lanes/diagnostics/latest".into(),
             "GET /swarm/model-lanes/diagnostics/{run_id}".into(),
             "kernel_event_ledger".into(),
@@ -9228,7 +9226,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact".into(),
             "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact".into(),
             "Replay ModelLaneStore::replay_run(run_id) before trusting UI row counts.".into(),
-            "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, cloud denial, and MT runtime status from embedded SurrealDB/EventLedger.".into(),
+            "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, and MT runtime status from embedded SurrealDB/EventLedger. Inspect model_lane_cloud_event_ledger for a refused cloud launch; its run cannot store a further recovery checkpoint at present.".into(),
             "For routing retry conflicts, compare the restart_generation of the launch with the durable one of the stored lane plus one (zero without a stored lane), not with claim.attempt, and inspect the generation-scoped model_lane/model_lane_terminal EventLedger keys before changing code or assertions.".into(),
             "Repair missing payloads by recording model_lane_context_bundle_artifacts rows that bind payload_ref to bounded artifact refs and EventLedger evidence.".into(),
             "Reject stale CRDT bases until state_vector and base_snapshot_ref match the current replay posture.".into(),
@@ -9718,29 +9716,14 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "mt014_catalog_empty_registry_is_empty_list".to_string(),
         "mt014_catalog_unknown_model_id_sentinel_label".to_string(),
         "mt014_catalog_records_selection_decision_event".to_string(),
-        "mt014_persistent_registry_survives_restart_and_reads_back_selection".to_string(),
-        "mt014_concurrent_incompatible_adapter_selection_has_one_winner".to_string(),
-        "mt014_display_name_change_preserves_selection_and_revision".to_string(),
-        "mt014_primary_and_embedding_registration_is_atomic_on_conflict".to_string(),
-        "mt014_registry_authority_shape_rejects_semantic_drift".to_string(),
-        "mt014_registry_rejects_eventledger_chain_and_immutable_row_tampering".to_string(),
-        "mt014_non_advisory_row_lock_times_out_without_registry_or_audit_mutation".to_string(),
+        "registry_restart_recovers_configured_set_defaults_and_stable_receipts".to_string(),
+        "boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction".to_string(),
+        "receipt_and_projection_tampering_fail_closed".to_string(),
+        "selection_cas_preserves_stable_identity_and_lost_response_retry".to_string(),
+        "canonical_selection_audit_fault_is_finite_atomic_and_request_specific".to_string(),
         "model_runtime_registry_behaviors_have_canonical_manual_coverage".to_string(),
-        "mt014_registry_api_rejects_ready_catalog_capability_drift".to_string(),
-        "mt014_registry_api_rejects_unloaded_catalog_row_without_durable_authority".to_string(),
-        "mt014_registry_api_rejects_duplicate_ready_and_unloaded_catalog_sha".to_string(),
-        "mt014_registry_api_rejects_unloaded_catalog_adapter_drift".to_string(),
-        "mt014_registry_api_rejects_ready_uuid_without_committed_observation".to_string(),
-        "mt014_selection_post_prevalidates_then_returns_audited_projection".to_string(),
-        "mt014_selection_post_audit_failure_preserves_prior_selection".to_string(),
-        "mt014_selection_post_rejects_stale_target_before_swap".to_string(),
-        "mt014_selection_post_rejects_embedding_role_before_swap".to_string(),
-        "mt014_selection_post_integrity_failure_occurs_before_swap".to_string(),
         "model_runtime_selection_failure_recovery_rows_match_compiled_api_contract".to_string(),
-        "model_runtime_registry_behaviors_have_canonical_manual_coverage".to_string(),
         "user_manual_names_only_surfaces_that_exist_in_compiled_product_code".to_string(),
-        "model_runtime_selection_failure_recovery_rows_match_compiled_api_contract".to_string(),
-        "run_menu_opens_real_model_runtime_pane".to_string(),
         "mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search".to_string(),
         "mt014_provider_ref_migrates_ollama_to_local_runtime".to_string(),
     ];
@@ -9772,16 +9755,14 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "last-observed runtime UUID/label/actor/timestamp, and the EventLedger audit reference. ",
         "Every read validates the complete causation-linked EventLedger selection chain, canonical ",
         "payload hashes, revisions, endpoints, and immutable-selection continuity in the same ",
-        "embedded SurrealDB snapshot. A normal restart or display-name/path change preserves selection ",
-        "revision; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; boot restores both before routing exposure. The panel switches only ",
+        "embedded SurrealDB snapshot. A normal restart preserves selection revision. ",
+        "A display-name or path change preserves it too, but no declared proof target covers that; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; boot restores both before routing exposure. The panel switches only ",
         "`application/default` between current READY completion-role models; an embedding-role row may own `embeddings/default` but is not eligible for that application switch and is excluded from Operator Chat default-model inventory. It never rewrites durable artifact-to-adapter binding. A ",
         "non-active READY row posts `POST /model-runtime/selection`. The local runtime serializes ",
         "the SwapRequest after the API prevalidates the durable/catalog projection, current selection, and target UUIDv7/READY/default-selectable state, resolves ",
         "the actual runtime, appends the active-selection EventLedger record and compare-and-set in one embedded SurrealDB transaction, then publishes the committed model to the current router projection and cancels old-default in-flight requests. Success advances the already-validated projection in memory and returns `selection_receipt_ref`. Audit failure, embedded SurrealDB revision conflict, stale ",
-        "invalid target_model_id, actor, or reason input, stale current selection, non-READY or embedding-role target, integrity failure, or timeout keeps the prior active model. NAVIGATION: in the Rust-native app choose ",
-        "`RUN` then `Open Model Runtime`; the action switches through the existing `STUDIO` module ",
-        "workflow and activates its `Model Runtime` surface. The equivalent direct path is `STUDIO` ",
-        "then `Model Runtime`; ",
+        "invalid target_model_id, actor, or reason input, stale current selection, non-READY or embedding-role target, integrity failure, or timeout keeps the prior active model. For invalid input, a non-READY target, an integrity failure, a timeout, an unavailable registry and the kept prior model, the declared proof target checks only the coverage row and, where it has one, its response code, not the behavior itself. NAVIGATION: in the Rust-native app choose ",
+        "`STUDIO` then `Model Runtime`; ",
         "the pane fetches `GET /model-runtime/registry` off the frame thread and exposes stable ",
         "AccessKit author ids under `model-runtime.registry.*` for parallel model inspection. ",
         "Refresh re-reads the durable projection (`hsk.model_runtime_registry_projection@3`). Rows show active purposes/revision, model id, canonical artifact path plus SHA-256, selected adapter/runtime state, KV bytes/cap/hit rate/quantization, ordered LoRA ids/strengths, typed steering availability, ProcessOwnershipLedger link, tokens/s, VRAM, last call, action availability/reasons, selection ",
