@@ -57286,5 +57286,32 @@
       "the client id before the first edit"
     ],
     "ordered": "184c-v3 from ad1ca30f2ac10807d, texts and if possible a test against the constants"
+  },
+  "host_lead_20261223_release_probes_14_and_15": {
+    "recorded_at_utc": "2026-12-23T08:33:21.092084+00:00",
+    "decision": "RELEASED, 14 first, then 15, only after compile check 6 has ended and no cargo, rustc or link runs",
+    "runner": "a668e1b86ce6575e9 with the unchanged probe.py",
+    "14": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-14-diagnostics-rule/main-14.rs",
+      "sha256": "4de9c9318a796e8ef249f79d962b553f3eb21a0588fb69c4a0d6ce59f62543af",
+      "expected": "SAME 365 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0"
+    },
+    "15": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-15-a-saved-view-is-found/main-15.rs",
+      "sha256": "0857cadd23b07834402695617b036ca88ab9b27f5db47ae28aa43140e8889cad",
+      "expected": "SAME 83 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0"
+    },
+    "read_by": "aae5c5a0251ecda21: GO for both, the generators give the same bytes again, no files, network or processes",
+    "weight": "in-memory engine and made-up rows, no proof of the product; a difference is a finding and is not repeated without a written diagnosis",
+    "not_shown": [
+      "the lines that several layers catch, named in the report of the reader",
+      "the document identity function, a stand-in in 14",
+      "the search query itself, the file store and the upgrade in 15"
+    ]
+  },
+  "host_lead_20261223_repeated_search_after_a_deletion": {
+    "recorded_at_utc": "2026-12-23T08:33:21.092084+00:00",
+    "question": "does a search that had found a note or a view end as internally inconsistent when it is repeated in the same login after the note was deleted; a deleted note is an ordinary user action",
+    "to": "ad1ca30f2ac10807d, reading only, before 197c"
   }
 }
