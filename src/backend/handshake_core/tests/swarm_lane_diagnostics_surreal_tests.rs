@@ -187,7 +187,10 @@ impl DiagnosticsFixture {
         let status = router_json(&router, "GET", "/authority/setup", &channel, None, Value::Null).await;
         assert_eq!(status.0, StatusCode::OK, "public setup status");
         if status.1["setup_required"].as_bool().expect("typed setup status") {
-            let setup = router_json(&router, "POST", "/authority/setup", &channel, None, credentials.clone()).await;
+            // The explicit opt-in of a new first owner. Without it no login may read the diagnostics.
+            let mut opted_in = credentials.clone();
+            opted_in["diagnostics_read"] = json!({"enabled": true, "request_id": Uuid::now_v7()});
+            let setup = router_json(&router, "POST", "/authority/setup", &channel, None, opted_in).await;
             assert_eq!(setup.0, StatusCode::OK, "public owner setup");
             assert_eq!(setup.1["setup_required"], false);
         }
@@ -214,7 +217,8 @@ impl DiagnosticsFixture {
         .with_session(AuthenticatedSessionRef::from_uuid(uuid_field(&session.1, "session_id")))
         .with_access_space(AccessSpaceRef::from_uuid(uuid_field(&session.1, "access_space_id")));
         let workspace = router_json(&router, "POST", "/workspaces", &channel, Some(&token),
-            json!({"name": "Synthetic isolated diagnostics workspace"})).await;
+            json!({"name": "Synthetic isolated diagnostics workspace",
+                "diagnostics_read": {"enabled": true, "request_id": Uuid::now_v7()}})).await;
         assert_eq!(workspace.0, StatusCode::CREATED, "public atomic workspace/resource/Create grant producer");
         let workspace_id = string(&workspace.1, "id").to_owned();
         let authenticated = self.authenticated.as_mut().expect("session remains owned for cleanup");
@@ -240,7 +244,7 @@ impl DiagnosticsFixture {
         let exact = ExactResourceScopeAttribution::try_from_resource_scope(scope)
             .expect("all five scope fields come from public responses");
         let channel = &self.native_channel.as_ref().expect("owned native binding").token;
-        AuthenticatedModelLaneTestOperation::authorize(
+        AuthenticatedModelLaneTestOperation::authorize_with_configured_registry(
             self.isolated.storage().clone(),
             AuthorizationRequest {
                 session_token: authenticated.session_token.clone(),
@@ -251,6 +255,7 @@ impl DiagnosticsFixture {
                 action,
             },
             exact,
+            self.capabilities.clone(),
         ).await.expect("canonical public workspace grant authorizes this operation")
     }
 
@@ -1042,7 +1047,8 @@ async fn assert_genuine_foreign_run_http_denial(
     let created = router_json(&bootstrap_router, "POST", "/workspaces",
         &fixture.native_channel.as_ref().expect("same native channel").token,
         Some(&authenticated.session_token),
-        json!({"name": format!("Diagnostics foreign workspace {}", Uuid::now_v7())}),
+        json!({"name": format!("Diagnostics foreign workspace {}", Uuid::now_v7()),
+            "diagnostics_read": {"enabled": true, "request_id": Uuid::now_v7()}}),
     ).await;
     drop(bootstrap_router);
     drop(activation_receiver);
