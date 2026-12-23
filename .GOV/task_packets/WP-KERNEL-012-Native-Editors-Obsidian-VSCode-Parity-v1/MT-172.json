@@ -48879,5 +48879,76 @@
     "v2": "10cff79da6f82a9a69c3d5f453a9cc6afef83e6666f9f099a2f5bb58a20b9f39 checks a shutdown before later waves only",
     "decision": "v3 moves the check to the start of dispatch_ready_routing_stages, so that the first wave, POST recover and the continuation after an acknowledgement are covered too; a ready authority stage waits as well",
     "reason": "a run that a shutdown marks as Failed for good loses the stored work"
+  },
+  "host_lead_20261223_reviews_86_88_second_round": {
+    "recorded_at_utc": "2026-12-23T04:32:01.153897+00:00",
+    "refines": "host_lead_20261223_reviews_86_88_first_round",
+    "basis": "source reading",
+    "patch_86_draft_3": {
+      "af19d44964f4edc04": "GO",
+      "a7712e22ec5e7484e": "GO",
+      "before_commit": "probe 11"
+    },
+    "patch_86b_v2": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/86b-v2-tests-ended-profile-lanes.patch",
+      "sha256": "e77e011f52974b3867d99bacd6a17119ed0c37f9a6702bbbee84dee9451b6e4e",
+      "tree": "b134ff9e24dc6ab1de50ca0b6a8c0d055fe9f757",
+      "reviewer": "a7712e22ec5e7484e",
+      "state": "in review"
+    },
+    "patch_88_v2": {
+      "af19d44964f4edc04": "GO",
+      "a7712e22ec5e7484e": "GO; no assertion of the 12 changed tests is weaker, three new tests are red without 88"
+    },
+    "patch_88_v3": "only the moved shutdown check remains to be reviewed",
+    "limits": [
+      "the cancel test and the withdrawn login test are green without 88",
+      "the native app waits 15 seconds for the answer and then shows an unconfirmed outcome; the same at 98efa4d0, but a whole graph reaches it sooner. Open condition, owner UNASSIGNED",
+      "boot recovery stops also on an expired document grant or a run fence held by another operation; joins the note for MT-174"
+    ],
+    "pin_texts": "43 changed definitions between 3b166b85 and 4e881d8d, each explained by a commit. The record of expected changes must also name TABLE kernel_event_ledger for 78a (80770c73) and fn::wp012_model_lane_source_access for 82 (628547e7)."
+  },
+  "host_lead_20261223_patch_90_received": {
+    "recorded_at_utc": "2026-12-23T04:32:01.153897+00:00",
+    "refines": "host_lead_20261223_cloud_hypervisor_after_restart",
+    "author": "ac958711ea80ac78b",
+    "patch": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/90-cloud-hypervisor-detached-reclaim.patch",
+      "sha256": "f90599bd8f68fd75f6098e8bda2eaa68bb13d68d4220ca409d394ec5eab88344"
+    },
+    "tree_on_4e881d8d": "9765b5944df72af29ac3f6d53db0ca7dfad757a5",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "state": "in review, not compiled; one of eight tests needs a real WSL with Cloud Hypervisor",
+    "follow_up_90b": "six further behaviours of the same file that 98efa4d0 had and the head lacks: configurable sandbox root (today a fixed home folder), configured boot time limit, hypervisor log after a failed start, naming the missing prerequisite, refusal of the host network at start, and live roots with pending ones. Rule 1: BLOCKING, same author, own patch"
+  },
+  "host_lead_20261223_strict_rule_third_results": {
+    "recorded_at_utc": "2026-12-23T04:32:01.153897+00:00",
+    "refines": "host_lead_20261223_strict_rule_second_results",
+    "judged_by": "a6b0cac3c7533c6be",
+    "table": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/open-conditions-review.tsv",
+      "sha256": "ea8795f5f35e217a2a89386705797ccaa727a21edd088905fbdca82c0abec157",
+      "rows": 30
+    },
+    "blocking": {
+      "95 failed end of the backend": "After a failed start or shutdown the program never ends: main.rs 22 and 31 wait for an owner that stays pending for ever, so exit(1) is not reached. 98efa4d0 ended. The place was read by the host lead.",
+      "96 control characters in cloud plan, consent and withdrawal": "The database computes the hash in another way than Rust, so a withdrawal whose reason holds a control character is refused by reading; also the CRDT lease, update and proposal receipts, the diff hash and fingerprint() in model_registry.rs.",
+      "97 chosen model": "f96d076e opened routed launches by taking the id of the plan and never compares the model that was really chosen. Design first.",
+      "98 clean-up after a restart": "no caller in the backend; source map entry 87 demands a native equivalent or a decision of the Operator. Design first."
+    },
+    "corrects": [
+      "host_lead_20261223_requested_model_judged",
+      "host_lead_20261223_boot_cleanup_and_lane_ends",
+      "host_lead_20261223_boot_recovery_judged for the clean-up part"
+    ],
+    "exception_requested": [
+      "lease receipt lineage",
+      "producer order test, unless a required command contains it",
+      "promotion from the product"
+    ],
+    "scope_exception_95": "src/backend/handshake_core/src/main.rs, only the two statements `let _ = runtime.join_retained_owner().await;`, granted by the host lead under packet.json#/operator_delegation_20261221. main.rs belongs to MT-174; the fault came with 8566836b."
   }
 }
