@@ -2990,24 +2990,15 @@ impl SandboxAdapter for CloudHypervisorAdapter {
         }
         match self.sweep_vm_roots().await {
             Ok(after) => {
-                let mut remaining: Vec<String> = after
-                    .orphans
-                    .into_iter()
-                    .chain(after.abandoned)
-                    .map(|(root, _)| root)
-                    .collect();
-                if own_root.is_none() {
-                    // An exec VM without a known owner may be this handle's.
-                    remaining.extend(
-                        after
-                            .unidentified
-                            .into_iter()
-                            .filter(|root| root.contains("/exec-")),
-                    );
-                }
-                if !remaining.is_empty() {
-                    failures.push(format!("left orphan VM roots: {}", remaining.join(",")));
-                }
+                // An ephemeral handle also needs a list of all running VMs.
+                let rootless = match own_root {
+                    Some(_) => None,
+                    None => Some(self.rootless_vms().await.unwrap_or_else(|error| {
+                        failures.push(format!("the result was not verified: {error}"));
+                        Vec::new()
+                    })),
+                };
+                failures.extend(failures_of_cleanup(after, rootless));
             }
             Err(error) => failures.push(format!("the result was not verified: {error}")),
         }
@@ -4438,6 +4429,45 @@ where
     Ok(sweep)
 }
 
+/// What a second sweep says against a restart cleanup. `rootless` is given for an ephemeral
+/// handle, which names no root: any exec VM that nobody is known to own may be its VM, also one
+/// whose folder is gone. Such a VM stays, so it refutes every cleanup of an ephemeral handle
+/// until somebody ends it.
+fn failures_of_cleanup(after: VmRootSweep, rootless: Option<Vec<String>>) -> Vec<String> {
+    let is_exec = |root: &String| {
+        root.rsplit('/')
+            .next()
+            .is_some_and(|name| name.starts_with("exec-"))
+    };
+    let left: Vec<String> = after
+        .orphans
+        .into_iter()
+        .chain(after.abandoned)
+        .map(|(root, _)| root)
+        .collect();
+    let mut failures = Vec::new();
+    if !left.is_empty() {
+        failures.push(format!("left orphan VM roots: {}", left.join(",")));
+    }
+    if let Some(rootless) = rootless {
+        let running: Vec<String> = after
+            .unidentified
+            .into_iter()
+            .chain(after.alive_by_pid_alone)
+            .chain(rootless)
+            .filter(is_exec)
+            .collect();
+        if !running.is_empty() {
+            failures.push(format!(
+                "a VM that nobody is known to own runs or may still run on {}. End it or the \
+                 Handshake that started it, then repeat this",
+                running.join(", ")
+            ));
+        }
+    }
+    failures
+}
+
 /// What a sweep leaves open for a start whose handle nobody recorded.
 fn unclear_vm_roots(sweep: VmRootSweep, rootless: Vec<String>) -> Vec<String> {
     sweep
@@ -4648,9 +4678,9 @@ const DETACHED_VM_PRELUDE: &str = "\
     refuse_unrecorded_restore() { \
       case \"$name\" in restore-*) ;; *) return 0;; esac; \
       if [ -n \"$pids\" ] || [ -e \"$root\" ]; then return 0; fi; \
-      own=$name; nl=$(printf '\\nx'); nl=${nl%x}; \
+      own=$name; self=''; nl=$(printf '\\nx'); nl=${nl%x}; \
       for proc in /proc/[0-9]*; do \
-        pid=${proc#/proc/}; \
+        pid=${proc#/proc/}; if [ \"$pid\" = \"$$\" ]; then self=1; fi; \
         if ! read_args \"$pid\" && ! read_args \"$pid\"; then \
           [ -e \"/proc/$pid\" ] || continue; \
           echo \"process $pid cannot be read\" >&2; exit 40; \
@@ -4662,6 +4692,7 @@ const DETACHED_VM_PRELUDE: &str = "\
         echo \"process $pid runs the VM of $d, which has no complete owner record; an older build may have restored it as $own. End that VM or the Handshake that started it, then repeat this\" >&2; \
         exit 45; \
       done; \
+      [ -n \"$self\" ] || { echo 'process list is incomplete' >&2; exit 40; }; \
       name=$own; \
     }; \
     find_vm; ";
@@ -4749,27 +4780,38 @@ fn refuse_unowned_vm(vm_root: &str, output: &CliOutput) -> Result<(), SandboxAda
 
 const ROOTLESS_VMS_READ: &str = "HSK_VMS_READ";
 
-/// Lists `<work_dir>/<name>` of every hypervisor whose argv names that folder's API socket
-/// while the folder is gone, each ended by NUL. The end mark tells a complete list.
+/// Lists `<work_dir>/<name>` of every hypervisor whose argv names a file of that folder while the
+/// folder is gone, each ended by NUL: its API socket, or the image of an exec VM, which has no
+/// socket. The argv is read again after the look for the folder, because a VM that ends in
+/// between loses its folder properly. The end mark tells a complete list.
 fn rootless_vms_script(work_dir: &str) -> String {
     format!(
         "if ! command -v tr >/dev/null 2>&1 || [ ! -r /proc/self/cmdline ]; then \
            echo 'process list is not readable' >&2; exit 40; \
          fi; \
          nl=$(printf '\\nx'); nl=${{nl%x}}; self=''; \
-         read_args() {{ args=$(tr '\\000' '\\n' 2>/dev/null <\"$1/cmdline\"); }}; \
-         for proc in /proc/[0-9]*; do \
-           if [ \"$proc\" = \"/proc/$$\" ]; then self=1; fi; \
-           if ! read_args \"$proc\" && ! read_args \"$proc\"; then \
-             [ -e \"$proc\" ] || continue; \
+         read_args() {{ args=$(tr '\\000' '\\n' 2>/dev/null <\"$proc/cmdline\"); }}; \
+         vm_dir() {{ \
+           if ! read_args && ! read_args; then \
+             [ -e \"$proc\" ] || return 1; \
              echo \"process ${{proc#/proc/}} cannot be read\" >&2; exit 40; \
            fi; \
            case \"$nl$args$nl\" in \
-             *\"$nl--kernel$nl\"*|*\"$nl--restore$nl\"*) ;; *) continue;; \
+             *\"$nl--kernel$nl\"*|*\"$nl--restore$nl\"*) ;; *) return 1;; \
            esac; \
-           d=${{args%%/ch.sock*}}; if [ \"$d\" = \"$args\" ]; then continue; fi; \
-           d=${{d##*\"$nl\"}}; \
-           case \"$d\" in {wd}/*) [ -d \"$d\" ] || printf '%s\\000' \"$d\";; esac; \
+           for file in ch.sock initramfs.cpio; do \
+             d=${{args%%/\"$file\"*}}; \
+             if [ \"$d\" != \"$args\" ]; then d=${{d##*\"$nl\"}}; return 0; fi; \
+           done; \
+           return 1; \
+         }}; \
+         for proc in /proc/[0-9]*; do \
+           if [ \"$proc\" = \"/proc/$$\" ]; then self=1; fi; \
+           vm_dir || continue; \
+           case \"$d\" in {wd}/*) ;; *) continue;; esac; \
+           if [ -d \"$d\" ]; then continue; fi; \
+           gone=$d; \
+           if vm_dir && [ \"$d\" = \"$gone\" ]; then printf '%s\\000' \"$d\"; fi; \
          done; \
          [ -n \"$self\" ] || {{ echo 'process list is incomplete' >&2; exit 40; }}; \
          printf {ROOTLESS_VMS_READ}",
@@ -9120,6 +9162,198 @@ done
         }
     }
 
+    /// The arguments of a one-shot VM on `exec_root`, as `exec` starts it.
+    fn exec_vm_args(config: &CloudHypervisorConfig, exec_root: &str) -> Vec<String> {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.config = config.clone();
+        adapter
+            .boot_args(
+                "Y21k",
+                "",
+                &format!("{exec_root}/initramfs.cpio"),
+                &format!("{exec_root}/serial.log"),
+                512,
+            )
+            .expect("arguments of an exec VM")
+    }
+
+    #[test]
+    fn the_search_without_a_folder_looks_for_a_file_that_every_kind_of_vm_names() {
+        let script = rootless_vms_script("/w");
+        let files: Vec<&str> = script
+            .split("for file in ")
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .expect("the files of the search")
+            .split(' ')
+            .collect();
+        // The rule of the script: the first file that an argument names gives the folder.
+        let folder = |args: &[String]| {
+            files.iter().find_map(|file| {
+                args.iter()
+                    .find_map(|arg| arg.split_once(&format!("/{file}")))
+                    .map(|(folder, _)| folder.to_string())
+            })
+        };
+        let root = |kind: &str| format!("/w/{kind}-{TEST_TOKEN_31}0");
+        let adapter = CloudHypervisorAdapter::new_for_test();
+        let exec = exec_vm_args(&adapter.config, &root("exec"));
+        assert!(!exec.iter().any(|arg| arg.contains("ch.sock")), "{exec:?}");
+        assert_eq!(folder(&exec), Some(root("exec")));
+        // An image outside the folder must not hide the socket of a persistent VM.
+        let vm_root = root("persistent");
+        let persistent = adapter
+            .persistent_boot_args(
+                &format!("{vm_root}/ch.sock"),
+                "/shared/initramfs.cpio",
+                &format!("{vm_root}/serial.log"),
+                &format!("{vm_root}/agent.sock"),
+                None,
+                512,
+            )
+            .expect("arguments of a persistent VM");
+        assert_eq!(folder(&persistent), Some(vm_root));
+        // A VM that ended meanwhile is not reported: the folder is looked for between two reads.
+        let at = |text: &str| {
+            script
+                .find(text)
+                .unwrap_or_else(|| panic!("missing {text}"))
+        };
+        assert!(at("vm_dir || continue; ") < at("if [ -d \"$d\" ]; then continue; fi; "));
+        assert!(at("if [ -d \"$d\" ]; then continue; fi; ") < at("if vm_dir && "));
+        assert!(at("if vm_dir && ") < at("printf '%s\\000' \"$d\""));
+    }
+
+    /// The search and the restart cleanup in a real WSL with real processes that carry the
+    /// arguments of an exec VM. It needs neither KVM nor Cloud Hypervisor: the program is a
+    /// waiting shell, which ends when its stop file appears and at the latest after 60 seconds.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires the WSL distro; run with HANDSHAKE_CH_LIVE=1 -- --ignored"]
+    async fn live_wsl_an_exec_vm_without_a_folder_is_found_and_refutes_the_cleanup() {
+        assert_eq!(
+            std::env::var("HANDSHAKE_CH_LIVE").as_deref(),
+            Ok("1"),
+            "set HANDSHAKE_CH_LIVE=1 to run this in the WSL distro"
+        );
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        let work_dir = format!("/tmp/hsk-rootless-{}", Uuid::now_v7().simple());
+        adapter.config = adapter.config.clone().with_work_dir(work_dir.clone());
+        // Any program that exists: no VM runs in this test.
+        adapter.config.ch_bin = "/bin/sh".to_string();
+        let config = adapter.config.clone();
+        let exec_root = format!("{work_dir}/exec-{}", Uuid::now_v7().simple());
+        let stop = format!("{work_dir}/stop");
+        let shell = |script: String| {
+            let config = config.clone();
+            async move { run_wsl_sh(&config, &script, PROBE_TIMEOUT_MS).await }
+        };
+        let made = shell(format!("mkdir -p {}", sh_quote_wsl(&exec_root))).await;
+        assert!(
+            matches!(&made, Ok(output) if output.exit_code == 0),
+            "{made:?}"
+        );
+
+        let mut args = exec_vm_args(&config, &exec_root);
+        let wait = "n=0; while [ ! -e \"$0\" ] && [ \"$n\" -lt 600 ]; do \
+                    n=$((n+1)); sleep 0.1; done";
+        // `-d <distro> -e <program>` is followed by the arguments of the VM.
+        drop(args.splice(4..4, ["-c", wait, &stop].map(str::to_string)));
+        let program = tokio::spawn({
+            let config = config.clone();
+            async move {
+                run_host_command(config.wsl_exe(), &args, None, Some(90_000), Uuid::nil()).await
+            }
+        });
+        let ephemeral = ProcessHandle::new(
+            AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+            None,
+            format!("hsk-ch-{}", Uuid::now_v7().simple()),
+        );
+        let list = || async {
+            adapter
+                .rootless_vms()
+                .await
+                .map_err(|error| error.to_string())
+        };
+
+        // From here on nothing panics before the program got its stop file.
+        let mut failures = Vec::new();
+        let with_folder = list().await;
+        if with_folder != Ok(Vec::new()) {
+            failures.push(format!("the folder is there: {with_folder:?}"));
+        }
+        let removed = shell(format!("rmdir {}", sh_quote_wsl(&exec_root))).await;
+        if !matches!(&removed, Ok(output) if output.exit_code == 0) {
+            failures.push(format!("remove the folder: {removed:?}"));
+        }
+        let limit = Instant::now() + Duration::from_secs(20);
+        let mut found = list().await;
+        while found == Ok(Vec::new()) && Instant::now() < limit {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            found = list().await;
+        }
+        // A relay of WSL may carry the same arguments.
+        let only_ours =
+            |roots: &Vec<String>| !roots.is_empty() && roots.iter().all(|root| *root == exec_root);
+        if !found.as_ref().is_ok_and(only_ours) {
+            failures.push(format!("the folder is gone: {found:?}"));
+        }
+        let refused = adapter.cleanup_after_restart(&ephemeral).await;
+        if !matches!(&refused, Err(error) if error.to_string().contains(&exec_root)) {
+            failures.push(format!("cleanup beside the program: {refused:?}"));
+        }
+        let stopped = shell(format!(": > {}", sh_quote_wsl(&stop))).await;
+        if !matches!(&stopped, Ok(output) if output.exit_code == 0) {
+            failures.push(format!("write the stop file: {stopped:?}"));
+        }
+        let ended = program.await;
+        if !matches!(&ended, Ok(Ok(output)) if output.exit_code == 0) {
+            failures.push(format!("end of the program: {ended:?}"));
+        }
+        let cleaned = adapter.cleanup_after_restart(&ephemeral).await;
+        if !matches!(cleaned, Ok(RestartCleanupOutcome::AlreadyAbsent)) {
+            failures.push(format!("cleanup after the end: {cleaned:?}"));
+        }
+        if !remove_wsl_path(&config, &work_dir).await {
+            failures.push(format!("{work_dir} is left in WSL"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn cleanup_of_an_ephemeral_handle_is_refuted_by_every_exec_vm_without_a_known_owner() {
+        // The work folder itself must not count as an exec root.
+        let root = |kind: &str, digit: char| format!("/w/exec-x/{kind}-{TEST_TOKEN_31}{digit}");
+        let marker = || VmRootMarker {
+            owner: "20 9".to_string(),
+            token: "aa-1".to_string(),
+        };
+        let after = || VmRootSweep {
+            orphans: vec![(root("exec", '0'), marker())],
+            abandoned: vec![(root("persistent", '1'), marker())],
+            unidentified: vec![root("exec", '2'), root("persistent", '3')],
+            alive_by_pid_alone: vec![root("exec", '4'), root("restore", '5')],
+            ..VmRootSweep::default()
+        };
+        let orphans = format!(
+            "left orphan VM roots: {},{}",
+            root("exec", '0'),
+            root("persistent", '1')
+        );
+        assert_eq!(failures_of_cleanup(after(), None), [orphans.clone()]);
+        let rootless = vec![root("exec", '6'), root("persistent", '7')];
+        let failures = failures_of_cleanup(after(), Some(rootless));
+        assert_eq!(failures.len(), 2);
+        assert_eq!(failures[0], orphans);
+        let named = ['2', '4', '6'].map(|digit| root("exec", digit)).join(", ");
+        assert!(
+            failures[1].contains(&format!("may still run on {named}. End it")),
+            "{}",
+            failures[1]
+        );
+        assert!(failures_of_cleanup(VmRootSweep::default(), Some(Vec::new())).is_empty());
+    }
+
     #[test]
     fn owner_marker_uses_boot_unique_token_file_inside_vm_root() {
         let marker = format!("/tmp/vm-root/{VM_ROOT_OWNER_TOKEN_FILE}");
@@ -9235,6 +9469,19 @@ done
                  name=${d##*/}; names_vm \"$pid\" || { all_read; continue; }; echo "
             ));
             assert!(stored.contains("then repeat this\" >&2; exit 45; "));
+        }
+        // A process list without the script itself hides such a VM, so it proves no end.
+        for script in [
+            detached_vm_reclaim_script("/b/ch", root, Signal::Kill, Some(&marker)),
+            detached_vm_status_script("/b/ch", root),
+            unowned_vm_script("/b/ch", root),
+        ] {
+            assert!(script.contains("own=$name; self=''; "));
+            assert!(script.contains("if [ \"$pid\" = \"$$\" ]; then self=1; fi; "));
+            assert!(script.contains(
+                "exit 45; done; [ -n \"$self\" ] || \
+                 { echo 'process list is incomplete' >&2; exit 40; }; name=$own; "
+            ));
         }
         // An end is reported only after that refusal.
         let status = detached_vm_status_script("/b/ch", root);
