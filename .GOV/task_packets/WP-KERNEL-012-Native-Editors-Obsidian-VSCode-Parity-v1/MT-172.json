@@ -52882,5 +52882,191 @@
     "for_81": "the content hash of a tool entry does not cover its error and recovery lists; the version raise of 81 is needed for existing stores",
     "older_gap": "the manual's list of routes with the constant 403 does not name /swarm/model-lanes/diagnostics",
     "slip": "the author ran rm -rf on a folder chk in the root of the session scratchpad without looking first; no record names that folder and no other user of it is known; nothing in the project, the artifacts or a clone was touched"
+  },
+  "host_lead_20261223_compile_check_3_core_result": {
+    "recorded_at_utc": "2026-12-23T06:53:02.521173+00:00",
+    "state": "COMPILE_FAILED",
+    "head": "cb87541ce395569e65611f0a741e3d7e173dc20d",
+    "tree": "6b6e108b4add9d0010f1fe02ab8876cf1be26313",
+    "duration_seconds": 979,
+    "exit": 101,
+    "receipt": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check/core-check.json",
+    "log_sha256": "3293d14cca5fc1e6da27c8cb02783379c410f062a4a4c07866924ab6e68b0955",
+    "errors": [
+      "src/api/jobs.rs 448, E0004, from 136; repaired in 136-v3",
+      "src/api/operator_chat.rs 1553, E0603, from 115b-v2; patch 155"
+    ],
+    "meaning": "the library and its unit tests have these two errors; no program and no integration test that needs the library was checked; steps 2 and 3 (desktop app, native) stay unreleased"
+  },
+  "host_lead_20261223_commit_release_7": {
+    "recorded_at_utc": "2026-12-23T06:53:02.521173+00:00",
+    "to": "af7b957f013b5deab",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/c2",
+    "base_head": "3899e660ff499d91a6afeae8ed1dd983b8ff5607",
+    "base_tree": "a0c02f5362dc6d1804837baf9ea134f90aaf011b",
+    "order": [
+      {
+        "patch": "127-v2-palmistry-stop-needs-a-proven-end.patch",
+        "sha256": "38f6b5873daaaecc79f3b01fd49a2e31aa9f82e90193892a8ff369f38ddc1a98"
+      },
+      {
+        "patch": "108b-v2-manual-exact-wording.patch",
+        "sha256": "80f1869cc92e0e9ded9bcf17edd5d080dff94523fc3848c80e45c766312b7dff"
+      },
+      {
+        "patch": "138-manual-says-what-the-code-does.patch",
+        "sha256": "7d89e0188d1da08f945182402b6cffbc6bc9bdb00825649a785224bb8a05509e"
+      },
+      {
+        "patch": "138b-v2-manual-official-cli-file-store-faults-and-the-native-pane.patch",
+        "sha256": "0397defd78d06fccf5ceb80a7b467d7b6000599e00c32c1f49a680a4d90965cd"
+      },
+      {
+        "patch": "136-v3-store-faults-and-wrong-input-are-not-refusals.patch",
+        "sha256": "c9c03af439c2098eea1d22b8d76af584c121be789fb4c7c69d8f337142d6e164"
+      },
+      {
+        "patch": "141-a-refused-workspace-creation-does-not-block-the-shutdown.patch",
+        "sha256": "a9eabae6616a587d7e5109c31d1dd9eaed9766a4f7937e808f0289852f37f73d"
+      },
+      {
+        "patch": "141b-the-shutdown-accepts-a-creation-that-wrote-nothing-or-was-only-not-read-back.patch",
+        "sha256": "9c15b1368a3c1c756e4d980830f133339a084c5c126eaac44a498233786ee4e1"
+      },
+      {
+        "patch": "142-a-refused-setup-login-or-exchange-does-not-block-the-shutdown.patch",
+        "sha256": "cc1a0af5bf9e309e801d04589334795d2ff564136ee4de82a626597bd737c3e5"
+      },
+      {
+        "patch": "127b-watcher-end-and-lasting-staleness-errors.patch",
+        "sha256": "454f7fbcf99cb75d3b66b03f47ded8806a6c298486572cfaa3732f3a5beb8362"
+      },
+      {
+        "patch": "125-v2-lost-routing-cases-get-tests-again.patch",
+        "sha256": "1be7f41e78430486797f8970639dd65adcae576beed17fb045c1c30b7b972f26"
+      },
+      {
+        "patch": "134b-console-shows-a-repeat-once-and-orphans-end-quietly.patch",
+        "sha256": "9a533aa852b73415bd1446c9f602ff49cffa57646d9b14e9d5d97dedfdb52957"
+      },
+      {
+        "patch": "150-jobs-ask-the-selected-model.patch",
+        "sha256": "d5265778f8b7db63780964af728bc63f87db6edb5f710385938cc22cda802de3"
+      },
+      {
+        "patch": "124g-no-vm-program-text-in-exec-errors.patch",
+        "sha256": "ca9c66113322cdbef67b72a092c53a93716bfc7bc7c1499a5dcc46bec139711a"
+      },
+      {
+        "patch": "124h-v2-no-guest-text-in-serial-bridge-errors.patch",
+        "sha256": "004e9136960a467083f4fa1d7fe402d3bc4095caec218b9596ccb5a8185a1a0b"
+      },
+      {
+        "patch": "140e-undelivered-end-events-are-delivered-after-a-new-login.patch",
+        "sha256": "a760d62dc3003dd90fa3b017649d9fb5ff39e4e301d4192bb0a9c067382592f8"
+      },
+      {
+        "patch": "148-messages-name-promoted-proposals-again.patch",
+        "sha256": "98ac38645ccfd80187314c664edaeb0c9deccf00698a7fd2e4baa7fa0ec720fc"
+      },
+      {
+        "patch": "140c-v2-default-model-of-an-earlier-login.patch",
+        "sha256": "72e1ac4a3df23dbd382a05c0814bed620a4d1f28055eea4a03f930263e450970"
+      },
+      {
+        "patch": "145-tests-for-manual-entries-citation-usage-and-stale-kinds.patch",
+        "sha256": "5d08658eab67b38759846650b3d3b69fc72d7679a7691aba4d9da2da94f6e508"
+      },
+      {
+        "patch": "137-v2-own-diagnostics-of-a-signed-in-person.patch",
+        "sha256": "ed291e49aed638c6f0209d83b20f522265d1a93453a6156d842e56e270cc743c"
+      },
+      {
+        "patch": "106b-v2-shorter-test-names.patch",
+        "sha256": "bee0b46b7121665b41666e600a89f603d00bda797ed2949e92a1e530e349babd"
+      },
+      {
+        "patch": "147-cli-lane-writes-to-the-flight-recorder-again.patch",
+        "sha256": "b561c03771135c2f688ce23e7342ce50e9def28fa9bd862037e0b009788af097"
+      },
+      {
+        "patch": "147b-inference-events-of-the-cli-lane-get-their-owner.patch",
+        "sha256": "b5f83e8f275293406e4cf25d311014f25f9f805924174ccd01d33549168b9dbb"
+      },
+      {
+        "patch": "149-lease-and-proposal-event-links.patch",
+        "sha256": "13911e62cfd55a84b3c2b9d3c28ba131aaf0595e59775824f5d43d53cef53d82"
+      },
+      {
+        "patch": "153-a-consent-of-an-earlier-login-refuses-the-cli-start.patch",
+        "sha256": "a956189329e8fbfa0b569d5b32d058311062b92dcae308658d183170b2838114"
+      },
+      {
+        "patch": "138c-manual-says-what-the-later-patches-changed.patch",
+        "sha256": "fccb859ca1a821232cdb657376229367af612856625ec0a116016d354dbc30ce"
+      },
+      {
+        "patch": "140a-search-and-reindex-find-the-blocks-of-an-earlier-login.patch",
+        "sha256": "53b63df6fd64be357288b4de755bb5c336c85c74118b3b9e73fb3e2458bc953f"
+      },
+      {
+        "patch": "140d-warm-vm-after-a-new-login.patch",
+        "sha256": "969af589534c067d2a7bde25344bf540183674ecaac3e579c550ca7cab1f5fb9"
+      },
+      {
+        "patch": "140i-1-decorator-asks-the-adapter-and-manual-sentence.patch",
+        "sha256": "81728d22254a26afd925127a135ffc11cb64889534111e5e3c5e6e09a6794ece"
+      }
+    ],
+    "expected_tree": "5c148cd837e8ef796333fa816e992d484367f00c",
+    "restore_check": "EQUAL",
+    "rule": "one commit per patch, both reviewers accepted each by reading, not compiled, not run",
+    "not_in_this_release": [
+      "126c-v2",
+      "137b-v3",
+      "144-v2",
+      "147c",
+      "152",
+      "143a-v2",
+      "143b-v2",
+      "143c",
+      "140b-v2",
+      "140h-v2",
+      "154",
+      "155",
+      "156",
+      "140i-2",
+      "146-v2",
+      "151"
+    ]
+  },
+  "host_lead_20261223_reviews_forty_eighth_round": {
+    "recorded_at_utc": "2026-12-23T06:53:02.521173+00:00",
+    "basis": "source reading only",
+    "a7712e22ec5e7484e": {
+      "GO": [
+        "152 for its order",
+        "143b",
+        "138b-v2",
+        "138c",
+        "147c"
+      ],
+      "CHANGE": {
+        "143a": "a failed read of the keychain counts as an unproven step; 143a-v2 ordered"
+      }
+    },
+    "a37e1919321a7c901": {
+      "GO": [
+        "138c"
+      ]
+    },
+    "loss": "a failed enrollment drain skips every flush and the stop of the coordinator, which 98efa4d0 always ran; blocks; 152b ordered",
+    "143b-v2": "473f8caea3edc57e45726f1601cf83ad7f2db6a96c09824f839c45beb86b4f07",
+    "143c": "0dc13d291474ab90e89712ed6325ca4d15ce0dc1aad65f142857a07c937dfa7e",
+    "run_notes": [
+      "143c needs a time limit, its teardown retries every 30 s without end",
+      "143c writes two keychain entries of its own store and removes them"
+    ],
+    "140d": "other worktrees wait during the proof; the same lock was held over boot, snapshot and kill at 98efa4d0; the probe ends after 15 s by default"
   }
 }
