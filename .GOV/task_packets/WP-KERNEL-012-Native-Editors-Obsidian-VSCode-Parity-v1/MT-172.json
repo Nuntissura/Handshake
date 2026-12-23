@@ -66470,5 +66470,18 @@
       "quiet_disk_wait": "only before timing-sensitive steps and the first step of a stage"
     },
     "changes_only_by": "the Operator"
+  },
+  "host_lead_20261223_release_21": {
+    "recorded_at_utc": "2026-12-23T16:10:55.722265+00:00",
+    "released": true,
+    "list": "r52/closeout-work/r21-v2.json",
+    "list_sha256": "6131718b356d09b52d9bef0ab7d9fa860ebc1efebc24a67a22de29370e9a587a",
+    "script": "r52/closeout-work/r21commit-v1.py",
+    "script_sha256": "942a46e4d0afbd119b7104cd1be95355b966bde066d3455dec96597cd8998265",
+    "base": "e2a733c572bcbff740e93bc84bc9a34ac0a94272",
+    "end_tree": "fd2f5a0e1ba244d9f44ea1410d3d1e133660ef26",
+    "scope": "87 local commits in r52/c2; no push",
+    "state_of_the_compile": "native check 2: palmistry, palmistry_launch, handshake_shell and handshake_native have 0 errors; handshake_core still runs with 0 errors so far. The commits do not wait for it: c2 is not the clone that compiles, and an error is repaired on top",
+    "run_by": "the host lead"
   }
 }
