@@ -203,6 +203,7 @@ handshake_ckc_moodboard = { path = "../handshake_ckc_moodboard" }
 handshake_ckc_sheet_parser = { path = "../handshake_ckc_sheet_parser" }
 handshake_ckc_provenance = { git = "https://github.com/Nuntissura/assets.git", rev = "578f2c6ccdb2a35bab1edaf43b75eca732dc7a78" }
 handshake_role_authority = { path = "../handshake_role_authority" }
+handshake_validator_review = { path = "../handshake_validator_review" }
 handshake_model_lane_navigation = { git = "https://github.com/Nuntissura/assets.git", rev = "00cb5f5b5ad18094699d65638ff2e2016cbe9f29" }
 handshake_document = { path = "../handshake_document" }
 handshake_storage_support = { path = "../handshake_storage_support" }

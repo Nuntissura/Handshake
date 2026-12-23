@@ -7,7 +7,7 @@ async fn revision_166_first_pin_info_matches_historical_catalog() {
     const HISTORICAL_COMMIT: &str = "fb5624af0cfaaf0e54aad0c2ca2f80a5164f9607";
     assert_eq!(SCHEMA_VERSION, "wp-kernel-012-surreal-v1");
     assert_eq!(SCHEMA_LINEAGE_SHA256, "225ed19c0259ef121867ca5da1995813db0c48ee0cbfaded2d871e47b50f7fc1");
-    assert_eq!(sha256_hex(include_str!("../../../Cargo.lock").as_bytes()), "0247b723503c1f007605d198f1513bb217a61f5b6eac989f501302c04ad7f8a3");
+    assert_eq!(sha256_hex(include_str!("../../../Cargo.lock").as_bytes()), "44d9102025a71499f965a7b12c22322efdacf2173e01dec21cccf55170d8c277");
     #[derive(serde::Deserialize)]
     struct FrozenSource { name: String, sql: String, sha256: String, origin: String }
     #[derive(serde::Deserialize)]
@@ -114,7 +114,7 @@ async fn revision_166_first_pin_info_matches_historical_catalog() {
             "qualification": "unqualified_engine_observation",
             "diagnostic_scope": "historical_first_pin_catalog_only",
             "source_commit": HISTORICAL_COMMIT,
-            "current_lock_sha256": "0247b723503c1f007605d198f1513bb217a61f5b6eac989f501302c04ad7f8a3",
+            "current_lock_sha256": "44d9102025a71499f965a7b12c22322efdacf2173e01dec21cccf55170d8c277",
             "historical_lock_sha256": "a507b3a253ac53072b9e54ed4ea44810eda66b32918966ec51e1193ef657919f"
         }));
         Ok(observed)

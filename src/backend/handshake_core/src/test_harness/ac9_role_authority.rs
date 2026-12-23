@@ -421,7 +421,7 @@ impl Ac9RoleAuthorityFixture {
         use crate::swarm_orchestration::model_lane::{
             ArtifactOperatorApprovalRequest, FinalPromotionAuthoritySelectors, RoleEvidenceConsumeSelector,
         };
-        use crate::swarm_orchestration::operator_chat::{OperatorChatLaneKind, OperatorChatSelection};
+        use crate::swarm_orchestration::operator_chat::{DesignatedValidatorReview, OperatorChatLaneKind, OperatorChatSelection};
         let (scope, auth, binding, subject, expected) = prepared;
         let produced = async {
             let action = || {
@@ -451,7 +451,7 @@ impl Ac9RoleAuthorityFixture {
                 lane_kind: OperatorChatLaneKind::Cli, model_id: runtime.model.clone(), cloud_provider: None,
                 cli_provider: Some(runtime.provider.id().into()),
                 working_dir: runtime.working_dir.to_str().ok_or_else(|| prerequisite("CLI directory is not UTF-8"))?.into(),
-                worktree_id: None, prompt: prompt.clone(), owner_session: run.owner_session.clone(),
+                worktree_id: None, prompt, owner_session: run.owner_session.clone(),
                 parent_session_id: run.coordinator_session_id.clone(),
                 work_packet_id: run.work_packet_id.clone(), micro_task_id: run.micro_task_id.clone(),
             };
@@ -482,14 +482,15 @@ impl Ac9RoleAuthorityFixture {
                 let _ = AC9_DESIGNATION_PROBE.try_with(|_| report_designation_fault(error));
             })
             .map_err(prerequisite)?;
-            let (validator, read_custody) = runtime.service.review_designated_validator_with_custody(bootstrap, auth, &designation,
-                operator.clone(), crate::model_runtime::GenerateRequest {
-                    id: instance.model_id, prompt: prompt.into(), sampling: Default::default(),
-                    lora_overrides: vec![], steering_overrides: vec![], kv_prefix_handle: None,
-                    cancel: Default::default(), max_tokens: 2048, stop_sequences: vec![],
-                    speculative_mode: None, structured_decoding: None,
-                }, 256 * 1024).await
+            let review = runtime.service.review_designated_validator_with_custody(bootstrap, auth, &designation,
+                operator.clone(), uuid::Uuid::now_v7(), &artifact.payload_json,
+                vec!["The artifact is a JSON object with a non-empty artifact_version.".into()]).await
                 .inspect_err(report_production_fault("ac9_validator_review", model_lane_fault_class))?;
+            let (validator, read_custody) = match review {
+                DesignatedValidatorReview::Accepted(validator, read_custody) => (validator, read_custody),
+                DesignatedValidatorReview::NotAccepted(report) =>
+                    return Err(prerequisite(format!("the Validator did not accept the artifact: {report:?}"))),
+            };
             Ok::<_, ModelLaneError>((FinalPromotionAuthoritySelectors { operator, validator }, read_custody))
         }.await;
         produced

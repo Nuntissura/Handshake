@@ -3805,6 +3805,7 @@ dependencies = [
  "handshake_swarm_event_ids",
  "handshake_swarm_routing_policy",
  "handshake_swarm_schedule",
+ "handshake_validator_review",
  "handshake_workflow_lifecycle",
  "hex",
  "hmac",
@@ -4038,6 +4039,18 @@ dependencies = [
  "chrono",
  "icalendar",
  "tokio-cron-scheduler",
+]
+
+[[package]]
+name = "handshake_validator_review"
+version = "0.1.0"
+dependencies = [
+ "handshake_role_authority",
+ "handshake_storage_support",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "uuid",
 ]
 
 [[package]]

@@ -6683,6 +6683,7 @@ impl ModelLaneStore {
             context_bundle_id,
             downstream_lane_id,
             records,
+            None,
         )?)
     }
 
@@ -20607,11 +20608,14 @@ fn context_bundle_artifact_binding_hash_basis(
     })
 }
 
-fn build_downstream_context_bundle(
+/// `review_task` is the task of a validator review; it stands where
+/// `handshake_validator_review::execution::prepare_review` reads it.
+pub(super) fn build_downstream_context_bundle(
     run_id: &str,
     context_bundle_id: &str,
     downstream_lane_id: &str,
     records: Vec<ModelLaneContextBundleHandoffRecord>,
+    review_task: Option<&handshake_validator_review::domain::ReviewTask>,
 ) -> ModelLaneResult<ModelLaneDownstreamContextBundle> {
     let selected: Vec<_> = records
         .iter()
@@ -20633,7 +20637,7 @@ fn build_downstream_context_bundle(
         .filter(|record| record.selection_state == ModelLaneHandoffSelectionState::Superseded)
         .cloned()
         .collect();
-    let allowed_context = json!({
+    let mut allowed_context = json!({
         "schema_id": "hsk.model_lane_downstream_context_bundle@1",
         "dexterity_kernel": "Dexterity",
         "run_id": run_id,
@@ -20645,6 +20649,9 @@ fn build_downstream_context_bundle(
         "unresolved": unresolved,
         "superseded": superseded,
     });
+    if let Some(task) = review_task {
+        allowed_context["validator_artifact_review_task"] = serde_json::to_value(task)?;
+    }
     let context_hash = dexterity_sha256_hex(canonical_json_bytes(&allowed_context));
     Ok(ModelLaneDownstreamContextBundle {
         run_id: run_id.to_string(),

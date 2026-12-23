@@ -3798,6 +3798,7 @@ dependencies = [
  "handshake_swarm_event_ids",
  "handshake_swarm_routing_policy",
  "handshake_swarm_schedule",
+ "handshake_validator_review",
  "handshake_workflow_lifecycle",
  "hex",
  "hmac",
@@ -4192,6 +4193,18 @@ source = "git+https://github.com/Nuntissura/assets.git?rev=21279c68ba618fa4c387b
 dependencies = [
  "handshake_rich_document_model",
  "regex",
+]
+
+[[package]]
+name = "handshake_validator_review"
+version = "0.1.0"
+dependencies = [
+ "handshake_role_authority",
+ "handshake_storage_support",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
