@@ -54398,5 +54398,19 @@
     },
     "limit": "three answer texts in llm/local_router.rs (1320, 1789, 2266) still speak of a reconciliation at boot; a test reads one of them",
     "release_9": "being prepared, only patches with both verdicts"
+  },
+  "host_lead_20261223_patch_140i_3_v2": {
+    "recorded_at_utc": "2026-12-23T07:28:17.992758+00:00",
+    "author": "ac958711ea80ac78b",
+    "sha256": "b24cbca19440d22c5f5ac4f4733589914789bb310b4ddc56415f9cf0d764f794",
+    "needs": "140i-2-v4",
+    "also_repairs": "the same fault in the cleanup of Cloud Hypervisor in 140i-2-v4: an unreadable process stopped it before our program was signalled",
+    "state": "in review by af19d44964f4edc04 and a6addd25ecae27ab8; the shell texts were tried by the author against an invented /proc, no product proof",
+    "limits": [
+      "hidepid=2",
+      "HANDSHAKE_GVISOR_DISTRO changed between two starts",
+      "a listing cut short that still contains the script itself"
+    ],
+    "row_113_v2": "a lane with a cloud consent has no operating system program in production; the live test proves an official CLI session that names the consent, the repair of 113-v2 itself only with the stand-in provider: named to the final validator"
   }
 }
