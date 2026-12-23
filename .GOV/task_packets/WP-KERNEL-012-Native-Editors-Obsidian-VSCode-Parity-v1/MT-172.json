@@ -55111,5 +55111,33 @@
       "a37e1919321a7c901"
     ],
     "177": "goes to aae5c5a0251ecda21"
+  },
+  "host_lead_20261223_patches_167_and_171": {
+    "recorded_at_utc": "2026-12-23T07:42:27.287812+00:00",
+    "author": "ac958711ea80ac78b",
+    "167": {
+      "sha256": "414d3fbb9c82e0ef0b67eecd69a52d55d6ae1ba311749a32139d6100940dd910",
+      "what": "five live tests, ignored by default, two need KVM",
+      "reviewers": [
+        "a6b0cac3c7533c6be",
+        "a37e1919321a7c901"
+      ]
+    },
+    "171": {
+      "sha256": "d4cac274da27284d2dfc92b6d358cba7d312ec8afa31cfba74cb09fd306887ba",
+      "what": "a second list of processes that misses the script proves no end; the clean-up of a handle without a folder asks for processes too",
+      "reviewers": [
+        "af19d44964f4edc04",
+        "a6addd25ecae27ab8"
+      ],
+      "limit": "the clean-up can fail once when another VM ends at that moment"
+    },
+    "no_honest_live_test": [
+      "the repeat of a failed withdrawal (113-v2), only the stand-in provider",
+      "an unreadable process with gVisor as root",
+      "a start script that runs on after its wsl.exe ended"
+    ],
+    "state": "not reviewed, not compiled, not run; each live run needs its own release",
+    "design_row_19": "moved to ac958711ea80ac78b"
   }
 }
