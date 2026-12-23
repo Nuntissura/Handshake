@@ -1754,7 +1754,7 @@ pub(crate) fn planned_stage_models(
 }
 
 /// Compares every given launch of a model stage, also of one that has ended or is not ready yet.
-fn check_stage_models(
+pub(crate) fn check_stage_models(
     models: &BTreeMap<String, RoutingStageModel>,
     launches: &[ModelLaneRoutingStageLaunch],
 ) -> Result<(), String> {

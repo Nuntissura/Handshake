@@ -44,7 +44,7 @@ use crate::swarm_orchestration::operator_chat::{
     OperatorChatRoutingCancelRequest,
     OperatorChatRoutingLifecycleRequest, OperatorChatSessionRow,
     OperatorChatSingleRunCloudLaunchRequest, OperatorChatSingleRunCloudRevokeRequest,
-    OperatorChatSubagentRow, RoutingApprovalCandidate,
+    OperatorChatSubagentRow, RoutingApprovalCandidate, ValidatorRouteDecision,
 };
 #[cfg(feature = "runtime-full")]
 use crate::swarm_orchestration::operator_chat::OperatorRoutingAnswer;
@@ -467,14 +467,111 @@ fn add_engine_profiles(
     inventory.local = rows;
 }
 
+/// A routing request, with the field `decision` when the product shall make the selecting decision.
+#[derive(Deserialize)]
+#[serde(try_from = "Value")]
+struct RoutingLifecycleBody {
+    request: OperatorChatRoutingLifecycleRequest,
+    decision: Option<ValidatorRouteDecision>,
+}
+
+impl TryFrom<Value> for RoutingLifecycleBody {
+    type Error = serde_json::Error;
+
+    fn try_from(mut body: Value) -> Result<Self, Self::Error> {
+        let decision = match body.as_object_mut() {
+            Some(fields) => match fields.remove("decision") {
+                Some(decision) => {
+                    // The product fills both.
+                    fields.entry("selecting_decision_id").or_insert_with(|| "".into());
+                    fields.entry("authority").or_insert_with(|| json!({}));
+                    Some(serde_json::from_value(decision)?)
+                }
+                None => None,
+            },
+            None => None,
+        };
+        Ok(Self { request: serde_json::from_value(body)?, decision })
+    }
+}
+
 async fn scoped_execute_routing_lifecycle(
     state: State<OperatorChatState>,
     scope: RequestAccountScope,
     headers: HeaderMap,
-    request: Json<OperatorChatRoutingLifecycleRequest>,
+    Json(body): Json<RoutingLifecycleBody>,
 ) -> Result<Json<Value>, ApiError> {
     require_operator_chat_exact_scope(&state, scope.exact())?;
-    Box::pin(execute_routing_lifecycle(state, headers, request)).await
+    let RoutingLifecycleBody { request, decision } = body;
+    let Some(decision) = decision else {
+        return Box::pin(execute_routing_lifecycle(state, headers, Json(request))).await;
+    };
+    #[cfg(feature = "runtime-full")]
+    {
+        start_validator_route(state.0, scope.exact().clone(), headers, request, decision).await
+    }
+    #[cfg(not(feature = "runtime-full"))]
+    {
+        let _ = (headers, request, decision);
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "role_authority_authentication_unavailable"})),
+        ))
+    }
+}
+
+/// Runs in a task of its own: a caller who goes away must not stop a review that is already paid for.
+#[cfg(feature = "runtime-full")]
+async fn start_validator_route(
+    state: OperatorChatState,
+    scope: ExactResourceScopeAttribution,
+    headers: HeaderMap,
+    request: OperatorChatRoutingLifecycleRequest,
+    decision: ValidatorRouteDecision,
+) -> Result<Json<Value>, ApiError> {
+    use crate::storage::surreal::resource_authority::{ResourceAction, RoleAuthorityAuthInput};
+    let bootstrap = state.account_bootstrap.clone().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "role_authority_authentication_unavailable"})),
+    ))?;
+    let session = crate::api::authority::authenticated_session_credentials_bootstrap(&bootstrap, &headers).await?;
+    let authentication = RoleAuthorityAuthInput::new(session.session_token, session.channel_binding_hash);
+    let service = routing_service(&state)?;
+    let started = tokio::spawn(async move {
+        let start: RoutingFuture<'_, Result<Value, OperatorChatError>, OperatorChatError> = Box::pin(async {
+            Ok(service.start_validator_route(&bootstrap, authentication, &scope, request, decision).await)
+        });
+        with_routing_request_authority(&state, &headers, ResourceAction::Create, start)
+            .await?
+            .map(Json)
+            .map_err(designation_api_error)
+    });
+    started.await.unwrap_or_else(|error| {
+        tracing::error!(target: "handshake_core::operator_chat", %error, "the start of a validator route stopped");
+        Err((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "launch_failed_closed"}))))
+    })
+}
+
+/// Adds the state of the validator runner of `execution`, which ends together with the execution. The result of the
+/// execution stays the same when the runner cannot be ended, for example without the Create right.
+async fn with_validator_runner(
+    state: &OperatorChatState,
+    headers: &HeaderMap,
+    service: &OperatorChatLaunchService,
+    execution: &crate::swarm_orchestration::routing_execution::ModelLaneRoutingExecutionState,
+    mut answer: Value,
+) -> Value {
+    #[cfg(feature = "runtime-full")]
+    if service.has_validator_route(&execution.execution_id) {
+        let settle: RoutingFuture<'_, Option<Value>, OperatorChatError> =
+            Box::pin(async { Ok(service.settle_validator_route(execution).await) });
+        answer["validator_runner"] = with_routing_request_authority(state, headers,
+            crate::storage::surreal::resource_authority::ResourceAction::Create, settle).await
+            .ok().flatten().unwrap_or_else(|| json!({ "ended": false }));
+    }
+    #[cfg(not(feature = "runtime-full"))]
+    let _ = (state, headers, service, execution, &mut answer);
+    answer
 }
 
 async fn scoped_recover_routing_lifecycle(
@@ -935,9 +1032,8 @@ async fn recover_routing_lifecycle(
     let batch = with_routing_request_authority(&state, &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Update,
         Box::pin(service.recover_routing_lifecycle(request))).await?;
-    Ok(Json(
-        serde_json::to_value(batch).unwrap_or_else(|_| json!({})),
-    ))
+    let answer = serde_json::to_value(&batch).unwrap_or_else(|_| json!({}));
+    Ok(Json(with_validator_runner(&state, &headers, &service, &batch.execution, answer).await))
 }
 
 /// The approval of the operator for a waiting stage. It names the candidate that the operator saw, and the server stores
@@ -1126,12 +1222,27 @@ async fn cancel_routing_lifecycle(
     Json(request): Json<OperatorChatRoutingCancelRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let service = routing_service(&state)?;
+    #[cfg(feature = "runtime-full")]
+    if service.has_validator_route(&request.execution_id) {
+        use crate::storage::surreal::resource_authority::ResourceAction;
+        let execution_id = request.execution_id.as_str();
+        let before_start: RoutingFuture<'_, bool, OperatorChatError> =
+            Box::pin(async { Ok(service.cancel_validator_route_before_start(execution_id)) });
+        if with_routing_request_authority(&state, &headers, ResourceAction::Update, before_start).await? {
+            let end: RoutingFuture<'_, Option<Value>, OperatorChatError> =
+                Box::pin(async { Ok(service.end_cancelled_validator_route(execution_id).await) });
+            let runner = with_routing_request_authority(&state, &headers, ResourceAction::Create, end).await
+                .ok().flatten().unwrap_or_else(|| json!({ "ended": false }));
+            return Ok(Json(json!({
+                "execution_id": execution_id, "status": "cancelled", "started": false, "validator_runner": runner,
+            })));
+        }
+    }
     let execution = with_routing_request_authority(&state, &headers,
         crate::storage::surreal::resource_authority::ResourceAction::Update,
         Box::pin(service.cancel_routing_lifecycle(request))).await?;
-    Ok(Json(
-        serde_json::to_value(execution).unwrap_or_else(|_| json!({})),
-    ))
+    let answer = serde_json::to_value(&execution).unwrap_or_else(|_| json!({}));
+    Ok(Json(with_validator_runner(&state, &headers, &service, &execution, answer).await))
 }
 
 /// GET the non-secret picker inventory: local models (MT-014) + cloud rows (MT-015).
@@ -1781,6 +1892,12 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             StatusCode::CONFLICT,
             Json(json!({
                 "error": "validator_runner_refused", "code": code, "needed": needed, "available": available,
+            })),
+        ),
+        OperatorChatError::RoutingDecisionRefused { code, needed, available } => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "routing_decision_refused", "code": code, "needed": needed, "available": available,
             })),
         ),
         OperatorChatError::ArtifactApprovalIdUsed => (

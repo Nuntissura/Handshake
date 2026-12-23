@@ -106,3 +106,5 @@ pub use worktree_vm_registry::{
 };
 
 pub mod routing_execution;
+#[cfg(feature = "runtime-full")]
+mod validator_route;

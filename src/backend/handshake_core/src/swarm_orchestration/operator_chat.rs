@@ -938,6 +938,10 @@ pub enum OperatorChatError {
     /// Nothing was started and nothing was stored. `needed` and `available` are seconds or sessions, as `code` says.
     #[error("no validator runner was started: {code}")]
     ValidatorRunnerRefused { code: &'static str, needed: Option<u64>, available: Option<u64> },
+    /// The review of the designated runner did not begin, or its operation cannot go on. `needed` and `available` are
+    /// seconds or sessions, as `code` says.
+    #[error("the validator route was not started: {code}")]
+    RoutingDecisionRefused { code: &'static str, needed: Option<u64>, available: Option<u64> },
     #[error("validator association readback failed: {0}")]
     ValidatorAssociationReadback(crate::storage::surreal::resource_authority::ResourceAuthorityError),
     #[error("validator association reservation rejected")]
@@ -1063,6 +1067,22 @@ pub struct OperatorChatRoutingLifecycleRequest {
     pub authority: ModelLaneRoutingAuthority,
     pub context: ModelLaneRoutingExecutionContext,
     pub stages: Vec<OperatorChatRoutingStageRequest>,
+}
+
+/// With this part a routing request needs no selecting decision and no authority: the designated validator reviews the
+/// approved artifact, and the product stores the decision.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidatorRouteDecision {
+    /// A new UUID version 7 for each review. The same request again goes on where the first one stopped, and never
+    /// reviews twice.
+    pub operation_id: Uuid,
+    /// `operator_authority_ref` in the answer to the approval of the artifact.
+    pub approval_ref: String,
+    /// `eventledger://validator-designation/` and the event id in the answer to the designation.
+    pub designation_ref: String,
+    /// What the validator checks.
+    pub criteria: Vec<String>,
 }
 
 /// The workspace Owner approves the text of one stored chat message as the input of a new run. `policy` and `stages`
@@ -1390,7 +1410,7 @@ fn message_kind_label(kind: &ModelLaneMessageKind) -> &'static str {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     format!("{:x}", hasher.finalize())
@@ -1447,6 +1467,10 @@ fn write_canonical_json(output: &mut String, value: &Value) {
         }
     }
 }
+
+/// The run of an artifact approval has this prefix and the operation id of the approval.
+#[cfg(feature = "runtime-full")]
+pub(super) const ARTIFACT_APPROVAL_RUN: &str = "run-artifact-approval-";
 
 /// The version in the payload of an approved artifact, and in its approval.
 #[cfg(feature = "runtime-full")]
@@ -2618,6 +2642,8 @@ pub struct OperatorChatLaunchService {
     recorder: Arc<dyn FlightRecorder>,
     instance_counter: Arc<AtomicU32>,
     _process_ledger_runtime: Option<RetainedLedgerBatcher>,
+    #[cfg(feature = "runtime-full")]
+    validator_routes: Arc<super::validator_route::ValidatorRoutes>,
 }
 
 /// One process-backed chat launch, from its spawn to the settled end of its session. A routed stage is none: when
@@ -2710,6 +2736,14 @@ pub(crate) enum DesignatedValidatorReview {
         handshake_validator_review::domain::AdvisoryReport,
         handshake_validator_review::domain::ReviewError,
     >),
+}
+
+/// The approval of the workspace Owner for the message of a run that `approve_message_artifact` stored.
+#[cfg(feature = "runtime-full")]
+pub(super) struct ApprovedArtifact {
+    pub(super) plan: Vec<ModelLaneRoutingStageLaunchPlan>,
+    pub(super) approval: handshake_role_authority::domain::ApproveOperatorArtifact,
+    pub(super) evidence_ref: String,
 }
 
 /// The most that a review may answer; the strict reader takes no longer report.
@@ -2868,6 +2902,11 @@ impl OperatorChatLaunchService {
         &self.coordinator
     }
 
+    #[cfg(feature = "runtime-full")]
+    pub(super) fn validator_routes(&self) -> &super::validator_route::ValidatorRoutes {
+        &self.validator_routes
+    }
+
     pub fn new(
         coordinator: Arc<SwarmCoordinator>,
         catalog: impl Into<Option<Arc<ModelCatalog>>>,
@@ -2879,6 +2918,8 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: None,
+            #[cfg(feature = "runtime-full")]
+            validator_routes: Arc::default(),
         }
     }
 
@@ -2894,6 +2935,8 @@ impl OperatorChatLaunchService {
             recorder,
             instance_counter: Arc::new(AtomicU32::new(1)),
             _process_ledger_runtime: Some(process_ledger_runtime),
+            #[cfg(feature = "runtime-full")]
+            validator_routes: Arc::default(),
         }
     }
 
@@ -3448,7 +3491,7 @@ impl OperatorChatLaunchService {
         self.routing_launches_from_canonical_run(request, &run, &launch_plan)
     }
 
-    fn routing_launches_from_canonical_run(
+    pub(super) fn routing_launches_from_canonical_run(
         &self,
         request: &OperatorChatRoutingLifecycleRequest,
         run: &ModelLaneRunRecord,
@@ -4793,7 +4836,6 @@ impl OperatorChatLaunchService {
         scope: &ExactResourceScopeAttribution,
         request: ArtifactApprovalRequest,
     ) -> Result<Value, OperatorChatError> {
-        use handshake_role_authority::domain as role;
         let invalid = |reason: &str| OperatorChatError::Invalid(reason.to_owned());
         let store = self.coordinator.model_lane_store()
             .ok_or_else(|| invalid("artifact approval requires canonical storage"))?;
@@ -4813,7 +4855,7 @@ impl OperatorChatLaunchService {
         if operation_id.get_version_num() != 7 {
             return Err(invalid("operation_id is not a UUID version 7"));
         }
-        let run_id = format!("run-artifact-approval-{operation_id}");
+        let run_id = format!("{ARTIFACT_APPROVAL_RUN}{operation_id}");
         let request_hash = sha256_hex(&serde_json::to_vec(&request).map_err(ModelLaneError::from)?);
         let idempotency_key = format!("artifact-approval::{operation_id}::{request_hash}");
         let stored = match Box::pin(bootstrap.surreal.read_owner_model_lane_replay(
@@ -4858,61 +4900,16 @@ impl OperatorChatLaunchService {
             }
         };
 
-        let plan: Vec<ModelLaneRoutingStageLaunchPlan> =
-            serde_json::from_value(message.diagnostic_payload["routing_launch_plan"].clone())
-                .map_err(ModelLaneError::from)?;
-        let hash = |hex: &str| role::ContentSha256::from_hex(hex)
-            .map_err(|error| OperatorChatError::Invalid(error.to_string()));
-        let required = |value: &Option<String>| value.clone()
-            .ok_or_else(|| invalid("the approved run is not bound to a work packet"));
-        let binding = role::RunBinding {
-            run_id: run.run_id.clone(),
-            trace_id: run.trace_id.clone(),
-            coordinator_session_id: run.coordinator_session_id.clone(),
-            owner_session: run.owner_session.clone(),
-            work_packet_id: required(&run.work_packet_id)?,
-            micro_task_id: required(&run.micro_task_id)?,
-            task_board_id: required(&run.task_board_id)?,
-            locus_binding_ref: run.locus_binding.as_ref().map(|locus| locus.locus_binding_ref.clone())
-                .ok_or_else(|| invalid("the approved run is not bound to a work packet"))?,
-            launch_plan_hash: hash(&sha256_hex(&serde_json::to_vec(&plan).map_err(ModelLaneError::from)?))?,
-        };
-        let action_id = operation_id.to_string();
-        let retention_ref = "retention://operator-chat/artifact-approval";
-        let approval = role::ApproveOperatorArtifact {
-            action: role::ActionKey {
-                action_id: action_id.clone(),
-                request_id: action_id.clone(),
-                idempotency_key: action_id,
-            },
-            scope: scope.clone(),
-            run: binding.clone(),
-            subject: role::ArtifactSubject {
-                artifact_ref: message.payload_ref.clone(),
-                manifest_ref: message_payload_manifest_ref(&run.run_id, &message.message_id),
-                version: APPROVED_ARTIFACT_VERSION.into(),
-                sha256: hash(&message.payload_sha256)?,
-            },
-            // As the decision will name it: the message is the expected base, and no document lies under it.
-            expected: role::ExpectedBase {
-                aggregate_id: message.message_id.clone(),
-                aggregate_version: u64::try_from(message.event_stream_version)
-                    .map_err(|_| invalid("the approved message has no version"))?,
-                base_ref: Some("not-applicable".into()),
-                base_vector_ref: Some("not-applicable".into()),
-                schema_id: "hsk.model_lane_message@1".into(),
-            },
-            retention: role::RetentionBinding {
-                policy_ref: retention_ref.into(),
-                authority_class: "Owner".into(),
-                replay_policy_ref: retention_ref.into(),
-                artifact_retention_ttl_days: None,
-            },
-        };
-        let approved = Box::pin(store.approve_artifact(
-            bootstrap, authentication.workspace_creation_request(scope.workspace_id.as_str()),
-            super::model_lane::ArtifactOperatorApprovalRequest { operation_id, approval },
+        let ApprovedArtifact { plan, approval, evidence_ref } = Box::pin(self.approve_stored_artifact(
+            bootstrap, authentication, scope, operation_id, &run, &message,
         )).await?;
+        let designation = json!({
+            "run": approval.run,
+            "subject": approval.subject,
+            "expected": approval.expected,
+            "retention": approval.retention,
+        });
+        let binding = approval.run;
         let validator_lane_id = plan.iter()
             .find(|stage| stage.dispatch_target == ModelLaneRoutingDispatchTarget::Validator)
             .and_then(|stage| stage.lane_id.clone());
@@ -4941,9 +4938,85 @@ impl OperatorChatLaunchService {
             },
             "launch_plan": plan,
             "validator_lane_id": validator_lane_id,
-            "operator_authority_ref":
-                format!("eventledger://role-authority/{}", approved.receipt().event.event_id),
+            "operator_authority_ref": evidence_ref,
+            // These fields of the designation of a validator runner for this artifact.
+            "designation": designation,
         }))
+    }
+
+    /// Stores the approval of `message`, which a run of [`Self::approve_message_artifact`] holds with its launch plan.
+    /// With the operation id of an earlier approval it stores nothing new and answers with that one.
+    #[cfg(feature = "runtime-full")]
+    pub(super) async fn approve_stored_artifact(
+        &self,
+        bootstrap: &crate::AccountBootstrapState,
+        authentication: crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
+        scope: &ExactResourceScopeAttribution,
+        operation_id: Uuid,
+        run: &ModelLaneRunRecord,
+        message: &super::model_lane::ModelLaneMessageRecord,
+    ) -> Result<ApprovedArtifact, OperatorChatError> {
+        use handshake_role_authority::domain as role;
+        let invalid = |reason: &str| OperatorChatError::Invalid(reason.to_owned());
+        let store = self.coordinator.model_lane_store()
+            .ok_or_else(|| invalid("artifact approval requires canonical storage"))?;
+        let plan: Vec<ModelLaneRoutingStageLaunchPlan> =
+            serde_json::from_value(message.diagnostic_payload["routing_launch_plan"].clone())
+                .map_err(ModelLaneError::from)?;
+        let hash = |hex: &str| role::ContentSha256::from_hex(hex)
+            .map_err(|error| OperatorChatError::Invalid(error.to_string()));
+        let required = |value: &Option<String>| value.clone()
+            .ok_or_else(|| invalid("the approved run is not bound to a work packet"));
+        let binding = role::RunBinding {
+            run_id: run.run_id.clone(),
+            trace_id: run.trace_id.clone(),
+            coordinator_session_id: run.coordinator_session_id.clone(),
+            owner_session: run.owner_session.clone(),
+            work_packet_id: required(&run.work_packet_id)?,
+            micro_task_id: required(&run.micro_task_id)?,
+            task_board_id: required(&run.task_board_id)?,
+            locus_binding_ref: run.locus_binding.as_ref().map(|locus| locus.locus_binding_ref.clone())
+                .ok_or_else(|| invalid("the approved run is not bound to a work packet"))?,
+            launch_plan_hash: hash(&sha256_hex(&serde_json::to_vec(&plan).map_err(ModelLaneError::from)?))?,
+        };
+        let action_id = operation_id.to_string();
+        let retention_ref = "retention://operator-chat/artifact-approval";
+        let approval = role::ApproveOperatorArtifact {
+            action: role::ActionKey {
+                action_id: action_id.clone(),
+                request_id: action_id.clone(),
+                idempotency_key: action_id,
+            },
+            scope: scope.clone(),
+            run: binding,
+            subject: role::ArtifactSubject {
+                artifact_ref: message.payload_ref.clone(),
+                manifest_ref: message_payload_manifest_ref(&run.run_id, &message.message_id),
+                version: APPROVED_ARTIFACT_VERSION.into(),
+                sha256: hash(&message.payload_sha256)?,
+            },
+            // As the decision will name it: the message is the expected base, and no document lies under it.
+            expected: role::ExpectedBase {
+                aggregate_id: message.message_id.clone(),
+                aggregate_version: u64::try_from(message.event_stream_version)
+                    .map_err(|_| invalid("the approved message has no version"))?,
+                base_ref: Some("not-applicable".into()),
+                base_vector_ref: Some("not-applicable".into()),
+                schema_id: "hsk.model_lane_message@1".into(),
+            },
+            retention: role::RetentionBinding {
+                policy_ref: retention_ref.into(),
+                authority_class: "Owner".into(),
+                replay_policy_ref: retention_ref.into(),
+                artifact_retention_ttl_days: None,
+            },
+        };
+        let approved = Box::pin(store.approve_artifact(
+            bootstrap, authentication.workspace_creation_request(scope.workspace_id.as_str()),
+            super::model_lane::ArtifactOperatorApprovalRequest { operation_id, approval: approval.clone() },
+        )).await?;
+        let evidence_ref = format!("eventledger://role-authority/{}", approved.receipt().event.event_id);
+        Ok(ApprovedArtifact { plan, approval, evidence_ref })
     }
 
     /// The run, the lane of the person, the artifact and the message of an approval. The message keeps the plan and the
@@ -5212,6 +5285,7 @@ impl OperatorChatLaunchService {
             .map_err(|error| OperatorChatError::ValidatorAssociationRetained(Box::new(
                 issuance.retain_runtime_failure(error),
             )))?;
+        self.validator_routes.keep_designation(&result);
         Ok(result)
     }
 

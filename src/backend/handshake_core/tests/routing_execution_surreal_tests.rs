@@ -2744,6 +2744,8 @@ mod stage_launch {
         cli_is_codex: AtomicBool,
         /// The prompt of every generation, in order.
         prompts: std::sync::Mutex<Vec<String>>,
+        /// A review answers with the example of its prompt, which asks for changes; with this it accepts.
+        review_accepts: AtomicBool,
     }
 
     impl Probe {
@@ -2924,7 +2926,15 @@ mod stage_launch {
             }
             self.probe.prompts.lock().expect("prompt probe").push(request.prompt.text.clone());
             self.probe.generating.notify_one();
-            let (end, output) = (self.end.clone(), self.output);
+            let report = request.prompt.text.strip_prefix("Independently review the artifact")
+                .and_then(|text| text.lines().find(|line| line.starts_with('{')));
+            let output: &'static str = match report {
+                Some(report) if self.probe.review_accepts.load(Ordering::SeqCst) =>
+                    report.replacen("recommend_changes", "recommend_accept", 1).leak(),
+                Some(report) => report.to_owned().leak(),
+                None => self.output,
+            };
+            let end = self.end.clone();
             if let End::FirstLate { first, .. } = &end {
                 if let Some(sent) = first.lock().expect("first generation").take() {
                     let token =
@@ -4113,16 +4123,10 @@ mod stage_launch {
         ModelCatalog::from_registry(Arc::new(registry))
     }
 
-    /// The Owner starts a validator runner that lives long enough for both reviews and the candidate. A request that is
-    /// not exactly that starts nothing, and a spawned agent may not start one.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_validator_runner_starts_on_its_run_for_the_owner_only() {
+    /// The coordinator session of the run and the session below it, as the launch route looks them up.
+    async fn sessions_of(run: &ModelLaneRunRecord) -> Arc<handshake_core::workflows::SessionRegistry> {
         use handshake_core::storage::{ModelSession, ModelSessionState as StoredSessionState};
         use handshake_core::workflows::{SessionRegistry, SessionSchedulerConfig};
-
-        let launch = StageLaunch::create("validator-runner", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
-        let owner = &launch.seeded.authority;
-        let run = &launch.plan.run;
         let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
         for (session_id, parent, depth) in [(&run.coordinator_session_id, None, 0),
             (&run.owner_session, Some(run.coordinator_session_id.clone()), 1)] {
@@ -4137,36 +4141,49 @@ mod stage_launch {
                 closed_by_actor: None, closed_at: None, created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(),
             }).await;
         }
-        let route = |login: &AuthenticatedModelLaneFixture, service: &Arc<OperatorChatLaunchService>| {
-            let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(login.storage.clone()));
-            operator_chat::scoped_routes(operator_chat::OperatorChatState::production()
-                .with_account_bootstrap(AccountBootstrapState::new(database, login.storage.clone(), login.capabilities.clone()))
-                .with_catalog(launch.catalog.clone()).with_session_registry(registry.clone())
-                .with_launch_service(service.clone()))
-                .layer(Extension(ProductLocalResourceScope::from_exact(login.identity.exact.clone())
-                    .expect("mount the exact scope of the login")))
-                .layer(Extension(login.lifecycle.clone()))
-        };
+        registry
+    }
+
+    /// The mounted routes of `login` with the models of `launch` and with `registry`.
+    fn routes_with_sessions(launch: &StageLaunch, login: &AuthenticatedModelLaneFixture,
+        service: &Arc<OperatorChatLaunchService>, registry: &Arc<handshake_core::workflows::SessionRegistry>) -> Router {
+        let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(login.storage.clone()));
+        operator_chat::scoped_routes(operator_chat::OperatorChatState::production()
+            .with_account_bootstrap(AccountBootstrapState::new(database, login.storage.clone(), login.capabilities.clone()))
+            .with_catalog(launch.catalog.clone()).with_session_registry(registry.clone())
+            .with_launch_service(service.clone()))
+            .layer(Extension(ProductLocalResourceScope::from_exact(login.identity.exact.clone())
+                .expect("mount the exact scope of the login")))
+            .layer(Extension(login.lifecycle.clone()))
+    }
+
+    /// What `POST /operator-chat/{path}` answers to `login` on `router`.
+    async fn post_as(launch: &StageLaunch, router: &Router, login: &AuthenticatedModelLaneFixture, path: &str,
+        body: &Value) -> (StatusCode, Value) {
+        let request = Request::post(format!("/operator-chat/{path}"))
+            .header("content-type", "application/json")
+            .header("x-hsk-session-token", &login.identity.session_token)
+            .header("x-hsk-channel-binding-token", &launch.channel.token)
+            .body(Body::from(body.to_string())).expect("operator chat request");
+        let response = Box::pin(router.clone().oneshot(request)).await.expect("dispatch the mounted route");
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded answer");
+        (status, serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    /// The Owner starts a validator runner that lives long enough for both reviews and the candidate. A request that is
+    /// not exactly that starts nothing, and a spawned agent may not start one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_validator_runner_starts_on_its_run_for_the_owner_only() {
+        let launch = StageLaunch::create("validator-runner", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let owner = &launch.seeded.authority;
+        let run = &launch.plan.run;
+        let registry = sessions_of(run).await;
         let request = json!({
             "lane_kind": "local", "model_id": launch.plan.model_id, "working_dir": launch.checkout.path(),
             "prompt": "Wait for the review.", "owner_session_id": run.owner_session,
             "validator_runner": { "run_id": run.run_id },
         });
-        let send = |router: &Router, login: &AuthenticatedModelLaneFixture, body: &Value| {
-            let request = Request::post("/operator-chat/launch")
-                .header("content-type", "application/json")
-                .header("x-hsk-session-token", &login.identity.session_token)
-                .header("x-hsk-channel-binding-token", &launch.channel.token)
-                .body(Body::from(body.to_string())).expect("launch request");
-            let router = router.clone();
-            async move {
-                let response = Box::pin(router.oneshot(request)).await.expect("dispatch the mounted launch route");
-                let status = response.status();
-                let body = to_bytes(response.into_body(), 1024 * 1024).await.expect("bounded launch response");
-                (status, serde_json::from_slice::<Value>(&body).unwrap_or_default())
-            }
-        };
-
         let agent = owner.agent("runner-agent").await.expect("a spawned agent");
         owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
             &[ResourceAction::Create, ResourceAction::Read]).await.expect("let the agent read and create");
@@ -4175,11 +4192,11 @@ mod stage_launch {
             AccountBootstrapState::new(database, agent.storage.clone(), agent.capabilities.clone()), &agent.store(),
             &launch.catalog, LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(),
                 end: End::AtOnce, probe: launch.probe.clone() });
-        assert_eq!(send(&route(&agent, &agent_app.1), &agent, &request).await,
+        assert_eq!(post_as(&launch, &routes_with_sessions(&launch, &agent, &agent_app.1, &registry), &agent, "launch", &request).await,
             (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
         drop(agent_app);
 
-        let app = route(owner, &launch.service);
+        let app = routes_with_sessions(&launch, owner, &launch.service, &registry);
         let with = |field: &str, value: Value| {
             let mut body = request.clone();
             body[field] = value;
@@ -4188,17 +4205,17 @@ mod stage_launch {
         let mut misspelt = request.clone();
         misspelt["validator_runer"] = misspelt.as_object_mut().expect("the body").remove("validator_runner").expect("the field");
         for body in [misspelt, with("validator_runner", Value::Null)] {
-            assert_eq!(send(&app, owner, &body).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(post_as(&launch, &app, owner, "launch", &body).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         }
         let refused = |code: &str, needed: Value, available: Value| (StatusCode::CONFLICT, json!({
             "error": "validator_runner_refused", "code": code, "needed": needed, "available": available }));
-        assert_eq!(send(&app, owner, &with("lane_kind", "cloud".into())).await,
+        assert_eq!(post_as(&launch, &app, owner, "launch", &with("lane_kind", "cloud".into())).await,
             refused("no_consent_covers_the_review_texts", Value::Null, Value::Null));
-        assert_eq!(send(&app, owner, &with("validator_runner", json!({ "run_id": run.run_id, "lifetime_seconds": 899 }))).await,
+        assert_eq!(post_as(&launch, &app, owner, "launch", &with("validator_runner", json!({ "run_id": run.run_id, "lifetime_seconds": 899 }))).await,
             refused("lifetime_too_short", 900.into(), 899.into()));
         assert!(launch.probe.instances.lock().expect("instance probe").is_empty(), "nothing was started");
 
-        let (status, started) = send(&app, owner, &request).await;
+        let (status, started) = post_as(&launch, &app, owner, "launch", &request).await;
         assert_eq!(status, StatusCode::OK, "{started}");
         let instances = launch.probe.instances.lock().expect("instance probe").clone();
         let [instance] = instances.as_slice() else { panic!("one session: {instances:?}") };
@@ -4211,18 +4228,19 @@ mod stage_launch {
         launch.finish().await;
     }
 
-    /// What `POST /operator-chat/artifact-approval` answers to `login` on `router`.
-    async fn approve_artifact(launch: &StageLaunch, router: &Router, login: &AuthenticatedModelLaneFixture,
-        request: &Value) -> (StatusCode, Value) {
-        let request = Request::post("/operator-chat/artifact-approval")
-            .header("content-type", "application/json")
-            .header("x-hsk-session-token", &login.identity.session_token)
-            .header("x-hsk-channel-binding-token", &launch.channel.token)
-            .body(Body::from(request.to_string())).expect("approval request");
-        let response = Box::pin(router.clone().oneshot(request)).await.expect("dispatch the mounted approval route");
-        let status = response.status();
-        let body = to_bytes(response.into_body(), 1024 * 1024).await.expect("bounded approval response");
-        (status, serde_json::from_slice(&body).expect("approval response JSON"))
+    /// A stored chat message, and the request that approves it as the input of a validator route.
+    async fn approval_request(launch: &StageLaunch, label: &str) -> (Value, Value) {
+        let capture = json!({ "text": "The text to approve." });
+        let mut answer = run_message(&launch.plan.run, label, "chat-answer");
+        answer.payload_sha256 = canonical_sha256(&capture);
+        answer.diagnostic_payload["capture"] = capture.clone();
+        let answer = signed_in(&launch.seeded.authority, ResourceAction::Create, launch.seeded.store.record_message(answer))
+            .await.expect("store the chat message");
+        (json!({
+            "operation_id": Uuid::now_v7(), "source_run_id": answer.run_id, "source_message_id": answer.message_id,
+            "policy": "validator_lane",
+            "stages": [{ "stage_id": "validation-candidate", "lane_kind": "local", "model_id": launch.plan.model_id }],
+        }), capture)
     }
 
     /// Only the Owner approves a chat message. The approval names a new run with the lane of its validator, and the same
@@ -4231,17 +4249,7 @@ mod stage_launch {
     async fn an_artifact_approval_of_the_owner_stores_one_run_with_its_plan_and_validator_lane() {
         let launch = StageLaunch::create("artifact-approval", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
         let owner = &launch.seeded.authority;
-        let capture = json!({ "text": "The text to approve." });
-        let mut answer = run_message(&launch.plan.run, "artifact-approval", "chat-answer");
-        answer.payload_sha256 = canonical_sha256(&capture);
-        answer.diagnostic_payload["capture"] = capture.clone();
-        let answer = signed_in(owner, ResourceAction::Create, launch.seeded.store.record_message(answer)).await
-            .expect("store the chat message");
-        let request = json!({
-            "operation_id": Uuid::now_v7(), "source_run_id": answer.run_id, "source_message_id": answer.message_id,
-            "policy": "validator_lane",
-            "stages": [{ "stage_id": "validation-candidate", "lane_kind": "local", "model_id": launch.plan.model_id }],
-        });
+        let (request, capture) = approval_request(&launch, "artifact-approval").await;
 
         let agent = owner.agent("approver").await.expect("a spawned agent");
         owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
@@ -4252,12 +4260,12 @@ mod stage_launch {
             probe: launch.probe.clone() };
         let agent_app = StageLaunch::mount(&agent, bootstrap, &agent.store(), &launch.catalog, factory);
         let before = launch.seeded.rows("model_lane_authority").await;
-        assert_eq!(approve_artifact(&launch, &agent_app.2, &agent, &request).await,
+        assert_eq!(post_as(&launch, &agent_app.2, &agent, "artifact-approval", &request).await,
             (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
         assert_eq!(launch.seeded.rows("model_lane_authority").await, before, "nothing is stored for the agent");
         drop(agent_app);
 
-        let (status, approved) = approve_artifact(&launch, &launch.router, owner, &request).await;
+        let (status, approved) = post_as(&launch, &launch.router, owner, "artifact-approval", &request).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         let run_id = approved["context"]["run_id"].as_str().expect("the new run");
         let stored = signed_in(owner, ResourceAction::Read, launch.seeded.store.replay_run(run_id)).await
@@ -4301,13 +4309,140 @@ mod stage_launch {
         }
 
         let after = launch.seeded.rows("model_lane_authority").await;
-        assert_eq!(approve_artifact(&launch, &launch.router, owner, &request).await, (StatusCode::OK, approved));
+        assert_eq!(post_as(&launch, &launch.router, owner, "artifact-approval", &request).await, (StatusCode::OK, approved));
         let mut other = request.clone();
         other["source_message_id"] = "another-message".into();
-        assert_eq!(approve_artifact(&launch, &launch.router, owner, &other).await,
+        assert_eq!(post_as(&launch, &launch.router, owner, "artifact-approval", &other).await,
             (StatusCode::CONFLICT, json!({ "error": "artifact_approval_id_used" })));
         assert_eq!(launch.seeded.rows("model_lane_authority").await, after, "a repeat stores nothing");
         drop(agent);
+        launch.finish().await;
+    }
+
+    /// The Owner has approved an artifact, started a runner in its own folder and designated it. Returns the request
+    /// that starts the route, and the folder of the runner.
+    async fn designated_validator_route(launch: &StageLaunch, router: &Router, label: &str) -> (Value, std::path::PathBuf) {
+        let owner = &launch.seeded.authority;
+        let (approval, _) = approval_request(launch, label).await;
+        let (status, approved) = post_as(launch, router, owner, "artifact-approval", &approval).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        let folder = launch.checkout.path().join("review");
+        std::fs::create_dir(&folder).expect("own folder of the runner");
+        let (status, started) = post_as(launch, router, owner, "launch", &json!({
+            "lane_kind": "local", "model_id": launch.plan.model_id, "working_dir": folder,
+            "prompt": "Wait for the review.", "owner_session_id": launch.plan.run.owner_session,
+            "validator_runner": { "run_id": approved["context"]["run_id"] },
+        })).await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+
+        let operation_id = Uuid::now_v7().to_string();
+        let mut designation = approved["designation"].clone();
+        designation["operation_id"] = json!(operation_id);
+        designation["action"] = json!({ "action_id": operation_id, "request_id": operation_id, "idempotency_key": operation_id });
+        designation["scope"] = json!(owner.identity.exact);
+        designation["runner"] = started["runner"].clone();
+        let workspace = &owner.identity.workspace_id;
+        designation["requested_task_snapshot"] = json!({ "format_version": 1, "task_id": label, "claimed_revision": 1,
+            "operations": [
+                { "tool": "delegate_workspace_read", "resource_kind": "workspace", "external_resource_id": workspace,
+                    "action": "read", "capability_id": "fs.read" },
+                { "tool": "delegate_workspace_create", "resource_kind": "workspace", "external_resource_id": workspace,
+                    "action": "create", "capability_id": "fs.write" },
+            ] });
+        let (status, designated) = post_as(launch, router, owner, "validator-designation", &designation).await;
+        assert_eq!(status, StatusCode::OK, "{designated}");
+        let event_id = designated["event"]["event_id"].as_str().expect("the event of the designation");
+
+        let mut selection = launch.plan.request.stages[0].selection.clone().expect("the selection of the model stage");
+        selection.prompt = "Write the candidate.".into();
+        (json!({
+            "execution_id": format!("execution-{label}"),
+            "context": approved["context"],
+            "stages": [{ "stage_id": "validation-candidate", "lane_id": approved["launch_plan"][0]["lane_id"],
+                "selection": selection }],
+            "decision": {
+                "operation_id": Uuid::now_v7(),
+                "approval_ref": approved["operator_authority_ref"],
+                "designation_ref": format!("eventledger://validator-designation/{event_id}"),
+                "criteria": ["The text can be approved."],
+            },
+        }), folder)
+    }
+
+    /// The accepting review of the designated runner starts the route, which then waits for the second review. Only the
+    /// Owner may do that, and what can be refused before is refused before the review.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_accepting_review_starts_the_validator_route_once() {
+        let launch = StageLaunch::create("validator-route", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        launch.probe.review_accepts.store(true, Ordering::SeqCst);
+        let owner = &launch.seeded.authority;
+        let app = routes_with_sessions(&launch, owner, &launch.service, &sessions_of(&launch.plan.run).await);
+        let (request, folder) = designated_validator_route(&launch, &app, "validator-route").await;
+        let runner = launch.probe.instances.lock().expect("instance probe")[0];
+        let generations = || launch.probe.prompts.lock().expect("prompt probe").len();
+
+        let agent = owner.agent("route-agent").await.expect("a spawned agent");
+        owner.grant_to(&agent, ResourceKind::Workspace, &owner.identity.workspace_id,
+            &[ResourceAction::Create, ResourceAction::Read]).await.expect("let the agent read and create");
+        let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(agent.storage.clone()));
+        let agent_app = StageLaunch::mount(&agent,
+            AccountBootstrapState::new(database, agent.storage.clone(), agent.capabilities.clone()), &agent.store(),
+            &launch.catalog, LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(),
+                end: End::AtOnce, probe: launch.probe.clone() });
+        assert_eq!(post_as(&launch, &agent_app.2, &agent, "routing/lifecycle", &request).await,
+            (StatusCode::FORBIDDEN, json!({ "error": "HSK-403-PROTECTED-RESOURCE" })));
+        drop(agent_app);
+
+        let refused = |code: &str| (StatusCode::CONFLICT, json!({
+            "error": "routing_decision_refused", "code": code, "needed": null, "available": null }));
+        let mut foreign = request.clone();
+        foreign["decision"]["approval_ref"] = "eventledger://role-authority/another-approval".into();
+        assert_eq!(post_as(&launch, &app, owner, "routing/lifecycle", &foreign).await, refused("approval_of_another_run"));
+        let mut shared = request.clone();
+        shared["stages"][0]["selection"]["working_dir"] = json!(folder);
+        assert_eq!(post_as(&launch, &app, owner, "routing/lifecycle", &shared).await, refused("folder_in_use"));
+        assert_eq!(generations(), 0, "refused before the review");
+
+        let (status, started) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        assert_eq!((&started["decision"]["started"], &started["execution"]["status"], &started["validator_runner"]["ended"]),
+            (&json!(true), &json!("awaiting_authority"), &json!(false)), "{started}");
+        assert_eq!(generations(), 2, "the review and the candidate");
+        assert_eq!(launch.coordinator.session_state(runner), Some(ModelSessionState::Ready), "it waits for the second review");
+        let (status, again) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
+        assert_eq!((status, &again["decision"]), (StatusCode::OK, &started["decision"]), "{again}");
+        assert_eq!(generations(), 2, "a repeat reviews nothing");
+
+        let (status, cancelled) = post_as(&launch, &app, owner, "routing/cancel",
+            &json!({ "execution_id": request["execution_id"], "reason": "test over" })).await;
+        assert_eq!((status, &cancelled["validator_runner"]["ended"]), (StatusCode::OK, &json!(true)), "{cancelled}");
+        let run_id = request["context"]["run_id"].as_str().expect("the run");
+        let stored = signed_in(owner, ResourceAction::Read, launch.seeded.store.replay_run(run_id)).await.expect("read the run");
+        let lane = stored.lanes.iter().find(|lane| json!(lane.lane_id) == started["decision"]["validator_lane_id"])
+            .expect("the lane of the validator");
+        assert_eq!((&lane.kind, &lane.status), (&ModelLaneKind::Validator, &ModelLaneStatus::Cancelled));
+        assert_eq!(lane.session_id, runner.to_string());
+        drop(app); drop(agent);
+        launch.finish().await;
+    }
+
+    /// A review that asks for changes starts nothing, also when the same request comes again, and ends the runner.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_review_that_asks_for_changes_starts_no_validator_route() {
+        let launch = StageLaunch::create("validator-changes", ModelLaneRoutingPolicy::LocalFirst, End::AtOnce).await;
+        let owner = &launch.seeded.authority;
+        let app = routes_with_sessions(&launch, owner, &launch.service, &sessions_of(&launch.plan.run).await);
+        let (request, _) = designated_validator_route(&launch, &app, "validator-changes").await;
+        let executions = launch.seeded.rows("model_lane_routing_execution").await;
+
+        let (status, answer) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!((&answer["decision"]["started"], &answer["decision"]["report"]["recommendation"],
+            &answer["validator_runner"]["ended"]), (&json!(false), &json!("recommend_changes"), &json!(true)), "{answer}");
+        assert_eq!(post_as(&launch, &app, owner, "routing/lifecycle", &request).await, (StatusCode::OK, answer));
+        assert_eq!(launch.probe.prompts.lock().expect("prompt probe").len(), 1, "one review and no candidate");
+        assert_eq!(launch.seeded.rows("model_lane_routing_execution").await, executions);
+        drop(app);
         launch.finish().await;
     }
 
