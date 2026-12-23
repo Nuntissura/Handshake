@@ -66430,5 +66430,21 @@
     "runners": "r52/native-run-2 (run.py 4a90e3202da87e9fba371ee492a9a21a17e66b80acb4291a5cdebf829a3e96b3) and r52/desktop-tests-run-2 (run.py 7ef0e6ca4e6ddbd9995123f40ba92853a8b1383ab3f9364cebcc8058e5a54e1d): GO of ad1ca30f2ac10807d, without the live step; input.json of both still a draft",
     "places_outside_the_artifact_root": "C:/.temp/mt172-tier because the watcher allows 43 characters, C:/.temp/WP-KERNEL-012/desktop/target as existing warm target",
     "pins": "compare_lists_r3.py c5ee00d5, catalog_hash.py 99f53009 and the row ORDER in model_lane: GO of ad1ca30f2ac10807d"
+  },
+  "operator_direction_20261223_what_is_bloat": {
+    "recorded_at_utc": "2026-12-23T16:08:49.668829+00:00",
+    "verbatim": "what are the  requirements for 172 to pass validation? and how far are we in this process and what is bloat that you added in the tests and proofs and requirements",
+    "answered": "requirements are AC1, AC2 with the one compile command, the 41 picotasks, B1 to B7 of the verdict of 2026-12-13 and an independent PASS, with the parts the Operator kept or ordered; the host lead named the additions of his own as bloat",
+    "rule_for_the_rest": "CX-VERIFY-001: no new checks, drafts, places or findings unless something required is broken; one review for a support script at most, before its release"
+  },
+  "host_lead_20261223_release_21_exceptions": {
+    "recorded_at_utc": "2026-12-23T16:08:49.668829+00:00",
+    "authority": "delegation of 2026-12-21; the Operator gets every file by name on the final head and his yes is still open",
+    "files": {
+      "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs": "A1-c1, B0-c1, 258-v2-c1, A1-c2, call-depth-a: the restore text follows the schema",
+      "src/backend/handshake_core/src/swarm_orchestration/model_lane/session_clean_up.rs": "A2a-c2: file of the clean-up after a crash",
+      "src/frontend/handshake_native_composition_tests/tests/test_operator_chat_mounted_cancel.rs": "ui-2-c1: this test holds a changed text",
+      "src/frontend/handshake_native/tests/native_gui_support/test_picture.rs": "ui-5-pictures: new test helper"
+    }
   }
 }
