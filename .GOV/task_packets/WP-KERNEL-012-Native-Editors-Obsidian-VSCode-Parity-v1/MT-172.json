@@ -64272,5 +64272,14 @@
     "101_g": "ACCEPT; with a7712e22ec5e7484e both sides accepted",
     "for_the_rust_part_of_e": "compare process_uuid and parent_creation_time_100ns of the signed report with the custodian",
     "probe_25": "its file must be made again after 101-e2; 9e36021a is not to be run"
+  },
+  "host_lead_20261223_exception_own_cut_off_runs": {
+    "status": "DECIDED",
+    "source": "operator_decision_20261223_own_earlier_runs",
+    "excepts": "host_lead_20261223_two_rule_decisions",
+    "to_boot_recovery_scope": "The clean-up after a sign-in and the list of own cut-off runs may read runs, lanes, checkpoints (only whether one exists), clean-up receipts, the process row of such a lane, the state of its crash watcher as one word, its imported crash report, the number of open earlier runs and, only to see whether one is still open, other process rows of the same program and model session. Nothing of them is shown or logged as content beyond WP012-P2-AUTH-R2-013. They act for an earlier login with equal account, principal, access space and workspace. Recovery itself stays within the exact five fields.",
+    "to_reaped_session": "The clean-up may end an open lane without the Create grant of its launch, only (1) with a stored STOP of exactly the process of that lane, (2) with the owning program recorded as seen dead, (3) while the acting login is live, not delegated, and holds a live Create with fs.write on that workspace, and (4) with an end that is marked as written by the clean-up. Without this proof the lane stays open and is named in the log. It may finish a clean-up receipt that has no open lane under the same proof and grant; that changes no lane. It may not continue, restart or complete a cloud run, and may not use a consent, lease, claim or approval of the earlier login.",
+    "to_reaped_session_open": "Answered for the same person and workspace. For other persons it stays open.",
+    "rest": "Everything else stays under the two decisions."
   }
 }

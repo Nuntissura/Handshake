@@ -307,7 +307,8 @@
         "authorization occurs before integrity validation so a foreign caller cannot use corruption as an existence oracle",
         "stale context is absent-shaped; revoked or unavailable authority returns only the fixed unavailable code",
         "denials leak no run, lane, event, checkpoint, diagnostic, reason, evidence, payload, recovery-hint, count, or existence metadata and do not mutate canonical state",
-        "owner access remains available and unchanged after all denied attempts"
+        "owner access remains available and unchanged after all denied attempts",
+        "exception of 2026-12-23, only for authenticated_session_id: WP012-P2-AUTH-R2-013 and WP012-P2-AUTH-R2-014 (Master Spec 2.3.13.12.9) let another live session of the same owner_account_id, actor_principal_id, access_space_id and workspace_id list and close own cut-off runs, learn the number of own open earlier runs that are not listed, and list and read own earlier chats; WP012-ADOPT-041 stands beside them for the report of an own earlier watcher and gives no access to a run; a mismatch of any of the other four fields stays denied, every other route stays denied for another session, and system-created records keep the five values of the original run"
       ],
       "concurrency_atomicity_and_non_mutation": [
         "concurrent recovery child writes lock or transact through the canonical parent without upgrade deadlock",

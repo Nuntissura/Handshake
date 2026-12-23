@@ -2992,10 +2992,12 @@
       },
       {
         "id": "WP012-P2-AUTH-R2-010",
+        "amended_by": "packet.json#/auth_mapping_r2_amendment_20261223/amended_units/0",
         "requirement": "Original FULL COMPOSED authenticated HTTP: owner200; each valid-auth foreign owner/principal/session/Space/workspace404; missing shared lifecycle503. Invalid credentials/capability/grant denial use canonical auth denial, not historical503. Full canonical before/after rows/recovery metadata/ordered attributed EventLedger+receipts, redaction/ambiguity/GET nonmutation; actual durable session/grant expiry/revoke/disable/Space switch/retained context/inflight denial/ordinary record user/reopen/cancel-retry real ACK. Direct-store manually registered lifecycle tests are component-only, not full HTTP replacement. Original composer/controller/process/lease/manual/HBR acceptance retained0of5."
       },
       {
         "id": "WP012-P2-AUTH-R2-011",
+        "amended_by": "packet.json#/auth_mapping_r2_amendment_20261223/amended_units/1",
         "requirement": "Same-session policy: original HTTP blob ac0e44c9d45530846e434e5b7e21a7df7cc2ab65 is git blob, not commit; reviewer opened archive before bytes and recomputed blob SHA1. Original owner exact-tuple positive/all wrong-tuple404/absence503 preK006/full snapshot equality preserved. Current recoverySurreal158-175 reopens same harness.scope.clone: preserve same still-live durable session reopen and immutable old attribution. Deny foreign/new session old tuple under existing exact scope; no source-backed cross-new-session positive found and no invented Operator blocker."
       },
       {
@@ -3094,7 +3096,7 @@
       "blocker": "Producer regenerates product-root draft/diff/review, cites v02.113, accepts approve/reviewer flags without approved draft/diff hashes, and compares its newly authored review hash. Asset write precedes awaited actual Flight Recorder publish event; publication can therefore be unrecorded on FR failure. Existing exact approved artifacts are not yet bound to actual governed publication.",
       "predecessor": "Repair existing producer/caller, independently review affected frozen candidate, compile/checkpoint under current authority, then actual governed publication with authentic Flight Recorder evidence before dependent auth writes. Conditional current137 compile freeze remains untouched. Prospective SOURCE-ONLY exception: MT-187.json#/recovery_execute_source_order_exception_20261018 decision WP012-MT187-RECOVERY-EXECUTE-SOURCE-ORDER-20261018 supersedes only source-authoring ordering for its named three recovery files after actual NAV personal path release and fresh T5 guards. MT185 actual governed publication with independent canonical registry read/hash and authentic Flight Recorder evidence remains PENDING and mandatory before dependent execution/acceptance; all original proof/budgets/history and every other scope remain unchanged.",
       "prohibited": "No sibling script/new CLI; legacy bin/capability_registry_workflow.rs DuckDB recorder is prohibited; no registry/auth write or publication proof manufactured by admission",
-      "acceptance": "Twelve adopted units, original WPv206 pin, prior lineage/proof and OPEN0/5 unchanged",
+      "acceptance": "Twelve units adopted 2026-10-11, as amended and extended to fourteen by packet.json#/auth_mapping_r2_amendment_20261223, original WPv206 pin, prior lineage/proof and OPEN0/5 unchanged",
       "publication_proof_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json#/auth_mapping_r2_adoption_20261011/registry_publication_proof"
     },
     "registry_publication_proof": {
@@ -3508,6 +3510,109 @@
         "proof_limits": "SourceONLY; no wholeWTclean/finalfreeze/graph/compiler/SQL/engine/HTTP/realACK/cancel/reopen/UNKNOWNconvergence/fullR2/full3WPacceptance. REAL165measurement BEFORE166 STILLHELD/no fakepins/newrunbudget. Original006-011/auth/lifecycle/grants/guardedtxn+publication/recovery/REC+ADOPTholds/independentproof retained OPEN. No newcatalogcount/lock/metadata/Cargo/test/Git/finite authority. Priorf17/12b6/a575/83984/06874/6ba/allhistory/575Core preserved."
       }
     }
+  },
+  "auth_mapping_r2_amendment_20261223": {
+    "decision_id": "WP012-P2-AUTH-MAPPING-001-R2-AMENDMENT-20261223",
+    "status": "ADOPTED",
+    "amends": "packet.json#/auth_mapping_r2_adoption_20261011",
+    "operator_decisions": [
+      {
+        "ref": "MT-172.json#/operator_decision_20261223_own_earlier_runs",
+        "question_verbatim": "May Handshake, after you sign in again, close your own cut-off jobs in that workspace and show you what they were?",
+        "operator_answer_verbatim": "ok i agree with your reasoning"
+      },
+      {
+        "ref": "MT-172.json#/operator_decision_20261223_own_earlier_chats",
+        "question_verbatim": "May Handshake let you read your own earlier chats in the same workspace after you sign in again?",
+        "operator_answer_verbatim": "I recommend yes. The rule could then go into the database changes I'm already planning, and MT-212 would only need to add the screen. * approved"
+      }
+    ],
+    "operator_direction": {
+      "ref": "MT-172.json#/host_lead_20261223_operator_no_more_technical_questions",
+      "operator_verbatim": "stop asking me technical questions , do whatever is needed without dropping functionality of the app and feature intention."
+    },
+    "host_lead_decisions_under_that_direction": [
+      {
+        "ref": "MT-172.json#/host_lead_20261223_operator_no_more_technical_questions/decisions_by_host_lead/crash_report_import",
+        "covers": [
+          "WP012-ADOPT-041",
+          "WP012-ADOPT-042",
+          "WP012-ADOPT-043",
+          "the state of the crash report in WP012-P2-AUTH-R2-013"
+        ],
+        "limit_verbatim": "these are decisions of the host lead under the Operator's direction, not words of the Operator on each point; the final validator gets them by name"
+      },
+      {
+        "ref": "MT-172.json#/host_lead_20261223_text_package_3_open_points/decided_by_host_lead",
+        "covers": [
+          "K1: runs whose program is not recorded, shown as not proven",
+          "K2: the number of own open earlier runs that are not listed",
+          "WP012-P2-AUTH-R2-013 (c)",
+          "the exception in WP-1 MT-007.json"
+        ],
+        "limit": "decisions of the host lead, not words of the Operator on each point"
+      }
+    ],
+    "approval_under_cx_105": {
+      "ref": "MT-172.json#/operator_approval_20261223_specification_change",
+      "operator_verbatim": "approved"
+    },
+    "signature_invented": false,
+    "amended_units": [
+      {
+        "id": "WP012-P2-AUTH-R2-010",
+        "added": "Two exceptions let another session of the same owner account, Principal, AccessSpace and workspace in: WP012-P2-AUTH-R2-013 (show or close own cut-off runs) and WP012-P2-AUTH-R2-014 (read own earlier chats). WP012-ADOPT-041 stands beside them for the report of an own earlier watcher and gives no access to a run. The added proof stands in the spec text. For every other route another session stays foreign and answers 404, also after the close."
+      },
+      {
+        "id": "WP012-P2-AUTH-R2-011",
+        "added": "Exceptions, Operator decisions 2026-12-23: WP012-P2-AUTH-R2-013 lets a new session of the same owner account, Principal, AccessSpace and workspace list and close own cut-off runs, and WP012-P2-AUTH-R2-014 lets it list and read own earlier chats. WP012-ADOPT-041 stands beside them for the report of an own earlier watcher and gives no access to a run. For every other access the denial of the old tuple stands."
+      }
+    ],
+    "added_units": [
+      {
+        "id": "WP012-P2-AUTH-R2-013",
+        "requirement": "Own cut-off runs of an earlier session, same owner account, Principal, AccessSpace and workspace only: (a) one read-only list; (b) close only with a durable STOP of the exact process and a proven end of the owning program, otherwise the lane stays open and is named in the log; (c) named exceptions to 2.3.13.12.4. Nothing is continued, and no consent, lease, claim or approval of the earlier session is used. The spec text is the authority.",
+        "spec_ref": "2.3.13.12.9"
+      },
+      {
+        "id": "WP012-P2-AUTH-R2-014",
+        "requirement": "Own earlier chats, same owner account, Principal, AccessSpace and workspace only: list and read, never write, continue, change or delete. A chat that still runs under another live session, a run that is no chat and a foreign run answer like an unknown one. No consent, lease, claim or approval of the earlier session is used. The spec text is the authority.",
+        "spec_ref": "2.3.13.12.9"
+      }
+    ],
+    "related_spec_units": {
+      "new": [
+        "WP012-ADOPT-041",
+        "WP012-ADOPT-042",
+        "WP012-ADOPT-043",
+        "WP012-ADOPT-044",
+        "WP012-ADOPT-045",
+        "CX-MM-013"
+      ],
+      "clarified": [
+        "WP012-ADOPT-030"
+      ]
+    },
+    "unit_count": "twelve units adopted 2026-10-11, two added 2026-12-23, fourteen in force",
+    "additive_spec_adoption": {
+      "version": "v02.231",
+      "original_wp_spec_pin": "v02.206",
+      "anchors": [
+        "2.3.13.12.9",
+        "4.3.9.10.1",
+        "11.1.6.1",
+        "11.1.6.4",
+        "11.1.6.6"
+      ],
+      "manifest_path": ".GOV/spec/master-spec-v02.231/indexed-spec-manifest.json",
+      "manifest_sha256": "45fc07e23d7440cf9f5093fcb74ab956577f4dfb1261e6de8b1579eee84a4dc3",
+      "unrelated_new_spec_requirements_adopted": false
+    },
+    "owner_mts": [
+      "MT-172"
+    ],
+    "screens": "MT-212",
+    "proof_disposition": "No PASS follows from this record."
   },
   "mt032_execution_split_20260929": {
     "decision_ref": "MT-032.json#execution_split_20260929",

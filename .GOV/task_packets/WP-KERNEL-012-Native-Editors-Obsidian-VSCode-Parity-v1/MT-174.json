@@ -5581,7 +5581,7 @@
       "blocker": "Producer regenerates product-root draft/diff/review, cites v02.113, accepts approve/reviewer flags without approved draft/diff hashes, and compares its newly authored review hash. Asset write precedes awaited actual Flight Recorder publish event; publication can therefore be unrecorded on FR failure. Existing exact approved artifacts are not yet bound to actual governed publication.",
       "predecessor": "Repair existing producer/caller, independently review affected frozen candidate, compile/checkpoint under current authority, then actual governed publication with authentic Flight Recorder evidence before dependent auth writes. Conditional current137 compile freeze remains untouched.",
       "prohibited": "No sibling script/new CLI; legacy bin/capability_registry_workflow.rs DuckDB recorder is prohibited; no registry/auth write or publication proof manufactured by admission",
-      "acceptance": "Twelve adopted units, original WPv206 pin, prior lineage/proof and OPEN0/5 unchanged",
+      "acceptance": "Twelve units adopted 2026-10-11, as amended and extended to fourteen by packet.json#/auth_mapping_r2_amendment_20261223, original WPv206 pin, prior lineage/proof and OPEN0/5 unchanged",
       "publication_proof_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json#/auth_mapping_r2_adoption_20261011/registry_publication_proof"
     },
     "registry_publication_proof": {
