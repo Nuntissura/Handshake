@@ -43366,5 +43366,24 @@
       "tree": "078003c24c44de85fdcb86c995124eeeceba2711"
     },
     "limit": "After a statement timeout the engine may still apply the delete later, so a workspace seen right after the 403 is no final proof; a repeated delete rereads first."
+  },
+  "host_lead_20261223_commit_35b_v2_and_patches_39_received": {
+    "recorded_at_utc": "2026-12-23T00:43:53.874760+00:00",
+    "refines": "host_lead_20261223_producer_order_test_known_red",
+    "head": "ea89ae02f3c66f88d4b3be2f1643f6bab29c29cc",
+    "tree": "078003c24c44de85fdcb86c995124eeeceba2711",
+    "commit": "35b-v2, head and tree read by the host",
+    "39_v2": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/39-v2-producer-test-order-and-guards.patch",
+      "sha256": "7c03503dda72923d367b46984176f6d5c5f4e930fb8a49ad94c5154170635824",
+      "tree": "0df8a829abcbeac0d75e0bb90beed6f30fd2f261"
+    },
+    "39c": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/39c-run-input-candidate-models.patch",
+      "sha256": "1a4a51816876428e3307db16bf0eb5ea642bd9fc181397b7f9b3771719cab1f5",
+      "tree_after_39_v2": "2124e0d016cc7be5d0d089d409ae5a1d05b64be9"
+    },
+    "still_unproven": "Everything the original test asserts from record_producer_source_run onwards: commit, stored run and ledger event, exact state change, acknowledgement, refusal inside the callback with its origin, rollback. 39c shows only the check of the empty candidate list.",
+    "state": "In review, not committed, not compiled, not run."
   }
 }
