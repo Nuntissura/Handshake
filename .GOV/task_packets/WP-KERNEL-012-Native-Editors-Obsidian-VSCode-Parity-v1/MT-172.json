@@ -61134,5 +61134,33 @@
       "promotion_not_reachable_from_product with MT-225 as owner",
       "validator_lane_unfinishable as not blocking"
     ]
+  },
+  "host_lead_20261223_probe_15c_release": {
+    "recorded_at_utc": "2026-12-23T11:45:45.564108+00:00",
+    "released": true,
+    "main": "r52/engine-probe/proposed-15c-search-rows/main-15c.rs",
+    "main_sha256": "e96f414e8787f3459e3ab1351386c8924612294c40df0de6508b3edb3e6de95f",
+    "probe_py": "2441211f",
+    "replaces": "a8343ffc, never run",
+    "expected": "## finished: SAME 122 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
+    "checked_by": "a6addd25ecae27ab8, GO by reading",
+    "runner": "a668e1b86ce6575e9",
+    "once": true,
+    "condition": "after probe 18 v2 has ended, before core-check-5",
+    "decides": [
+      "243-v2",
+      "234g"
+    ]
+  },
+  "host_lead_20261223_243_v2_accepted": {
+    "recorded_at_utc": "2026-12-23T11:45:45.564108+00:00",
+    "sha256": "7c1809bbc2c03b8e3b5306ed85ae37f99eff1aa9b296daa6d2630e30f8c3c4ca",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "state": "accepted by reading, not compiled, not run",
+    "release_18_end_tree": "42952b215570a1856c455fb7a13b6f249879807f",
+    "open": "no existing test compares the catalog hash of a production store of revision 166; the upgrade of such a store has to be proven on the final head"
   }
 }
