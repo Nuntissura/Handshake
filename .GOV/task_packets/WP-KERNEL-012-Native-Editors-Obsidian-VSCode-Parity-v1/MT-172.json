@@ -44092,5 +44092,15 @@
     "decision": "Provisionally blocking only while patch 48 stays small and Rust only. If it needs a schema change or a softer consent check, it becomes an open item with an owner and does not hold MT-172.",
     "repair": "BYOK only: the failed run and lane carry the planned session id and the consented model id, as in preflight. Consent checks in Rust and in the database stay unchanged. The host's earlier requirement of a narrow exception in the check is withdrawn.",
     "side_finding": "The key of a denial is run, lane and scope, so a false denial can block a later true one for the same lane; by reading only."
+  },
+  "host_lead_20261223_patch_47_release": {
+    "recorded_at_utc": "2026-12-23T01:14:19.304386+00:00",
+    "refines": "host_lead_20261223_patch_47_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO",
+    "commit_release": "Released for commit after 45; tree 4ee435897e654e35dd8c3eedbb983caf0f0f8d62.",
+    "calendar_search": "Searched on tree 70fd99dc over src and app by pattern and reading: in the planned targets nothing else was found that breaks at New Year. Not run with a changed clock.",
+    "watch": "A single test paused for more than 12 hours, for example because the PC sleeps, would find its consent expired.",
+    "outside_the_plan": "Two native calendar tests take the local date once and could see another day across midnight; possibility only."
   }
 }
