@@ -713,6 +713,38 @@ impl Drop for UnstartedWatcherAdmission {
     }
 }
 
+/// The worker of the transaction of one admission. It reports the end once. If it is dropped before that, for example by
+/// a panic, this reports what is still certain, so the entry never holds the publication lock for nobody.
+struct WatcherAdmissionWorker {
+    storage: SurrealStorage,
+    admission: Arc<WatcherAdmissionController>,
+    /// The commit was sent. Before that the transaction can write nothing, and without its worker nobody sends it.
+    commit_submitted: Arc<AtomicBool>,
+    reported: bool,
+}
+
+impl WatcherAdmissionWorker {
+    fn report(mut self, committed: Option<bool>) {
+        self.reported = true;
+        self.storage.end_watcher_admission(&self.admission, committed);
+    }
+}
+
+impl Drop for WatcherAdmissionWorker {
+    fn drop(&mut self) {
+        if self.reported { return; }
+        let operation_id = self.admission.prepared.operation_id();
+        let commit_submitted = self.commit_submitted.load(Ordering::Acquire);
+        tracing::error!(%operation_id, commit_submitted, "the worker of a watcher admission ended without a report");
+        if !commit_submitted {
+            self.storage.close_watcher_admission(&self.admission, false);
+        } else if tokio::runtime::Handle::try_current().is_ok() {
+            self.storage.end_watcher_admission(&self.admission, None);
+        }
+        // Without a runtime the process is ending. Nobody can look any more, so the entry keeps the lock.
+    }
+}
+
 struct WatcherAdmissionController {
     prepared: Arc<PalmistryWatcherPreparedAdmission>,
     /// From here on the worker of the transaction reports the end, not the request.
@@ -2955,6 +2987,10 @@ impl Drop for ArtifactPublicationRequest {
 pub(crate) enum EngineFault {
     BeforeBegin,
     LostCommitAnswer { committed: bool, looks_fail: bool },
+    /// The worker of a watcher admission panics outside the callback of its transaction.
+    PanicAtPermitInstallation,
+    /// The same after the commit. No permit is installed: that needs the private login of the admission.
+    PanicAfterCommit { looks_fail: bool },
 }
 
 #[cfg(test)]
@@ -3295,7 +3331,9 @@ impl SurrealStorage {
     /// Reads as the system. All rows of an adoption stand in one transaction.
     async fn watcher_admission_has_committed(&self, operation_id: uuid::Uuid) -> Result<bool, SurrealStorageError> {
         #[cfg(test)]
-        if matches!(engine_fault(Some(operation_id)), Some(EngineFault::LostCommitAnswer { looks_fail: true, .. })) {
+        if matches!(engine_fault(Some(operation_id)), Some(
+            EngineFault::LostCommitAnswer { looks_fail: true, .. } | EngineFault::PanicAfterCommit { looks_fail: true },
+        )) {
             return Err(SurrealStorageError::Database(surrealdb::Error::internal("the look fails in this test".to_owned())));
         }
         #[derive(surrealdb::types::SurrealValue)]
@@ -3337,6 +3375,21 @@ impl SurrealStorage {
     pub(crate) fn leave_watcher_admission_unstarted(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
         let (admission, _) = self.watcher_admission_controller(prepared).expect("the admission is valid");
         drop(UnstartedWatcherAdmission { storage: self.clone(), admission });
+    }
+
+    /// The real worker of a new admission, with an empty transaction. Its engine fault says where it panics.
+    #[cfg(test)]
+    pub(crate) async fn run_watcher_admission_worker(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>)
+        -> Result<(), SurrealPalmistryError>
+    {
+        let (admission, is_new) = self.watcher_admission_controller(prepared.clone())?;
+        assert!(is_new, "the operation is new");
+        let invocation = TransactionInvocation::WatcherAdmission {
+            scope: prepared.authorization().authority().record_user_scope(),
+            deadline: prepared.deadline().monotonic(), operation_id: prepared.operation_id(), admission,
+        };
+        self.transaction_worker(invocation, None, None, TransactionSettlementMode::Mutation,
+            |_| Box::pin(async { Ok(()) })).await
     }
 
     /// `None`: the answer to the commit was lost.
@@ -3458,6 +3511,15 @@ impl SurrealStorage {
         admission: &Arc<WatcherAdmissionController>,
     ) -> Result<(), SurrealStorageError> {
         let prepared = &admission.prepared;
+        #[cfg(test)]
+        match engine_fault(Some(prepared.operation_id())) {
+            Some(EngineFault::PanicAtPermitInstallation) => {
+                admission.permit_installation_starts().await;
+                panic!("the installation of the permit panics in this test");
+            }
+            Some(EngineFault::PanicAfterCommit { .. }) => return Ok(()),
+            _ => {}
+        }
         prepared.validate_binding().map_err(|_| watcher_admission_controller_error())?;
         let credentials = self.inner.watcher_admission_credentials.as_ref()
             .ok_or_else(watcher_admission_controller_error)?;
@@ -5290,11 +5352,15 @@ impl SurrealStorage {
         let storage = self.clone();
         let worker_invocation = invocation.clone();
         let worker_settlement_mode = settlement_mode.clone();
-        let worker_admission = match &invocation {
+        let commit_submitted = Arc::new(AtomicBool::new(false));
+        let admission_worker = match &invocation {
             TransactionInvocation::WatcherAdmission { admission, .. } => {
                 // Nothing between here and the start of the worker waits or returns.
                 admission.worker_started.store(true, Ordering::Release);
-                Some(admission.clone())
+                Some(WatcherAdmissionWorker {
+                    storage: self.clone(), admission: admission.clone(),
+                    commit_submitted: commit_submitted.clone(), reported: false,
+                })
             }
             _ => None,
         };
@@ -5321,7 +5387,6 @@ impl SurrealStorage {
             let transaction_storage = storage.clone();
             let transaction_runcreate_retention = runcreate_retention.clone();
             let transaction_association_retention = association_worker_retention.clone();
-            let commit_submitted = Arc::new(AtomicBool::new(false));
             let worker_commit_submitted = commit_submitted.clone();
             let result = storage
                 .with_lease(move |client| {
@@ -5636,10 +5701,16 @@ impl SurrealStorage {
             // write conflict. It says nothing about the permit of a watcher admission, which is written before the begin.
             let without_effect = result.as_ref().err().is_some_and(|error|
                 !commit_submitted.load(Ordering::Acquire) || Self::is_definite_transaction_conflict(error));
-            if let Some(admission) = &worker_admission {
+            if let Some(worker) = admission_worker {
+                #[cfg(test)]
+                if matches!(engine_fault(Some(worker.admission.prepared.operation_id())),
+                    Some(EngineFault::PanicAfterCommit { .. }))
+                {
+                    panic!("the worker panics after its commit in this test");
+                }
                 let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
-                let committed = admission.observe_settlement(observed, without_effect).await;
-                storage.end_watcher_admission(admission, committed);
+                let committed = worker.admission.observe_settlement(observed, without_effect).await;
+                worker.report(committed);
             }
             if let Some(operation_id) = settlement_id {
                 let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);

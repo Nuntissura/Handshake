@@ -6989,4 +6989,59 @@ mod adoption_lock_tests {
         );
         case.close().await;
     }
+
+    /// Red without the guard of the worker: nobody reports its end, so its entry holds the lock and blocks the watcher
+    /// for ever. The panic is outside the callback of the transaction, whose own panics are caught.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_panic_during_the_permit_installation_gives_the_authority_lock_back() {
+        let case = Case::open("adoption-panic-permit").await;
+        let operation = case.begin().await;
+        let next = case.begin_again(&operation).await;
+        set_engine_fault(operation.id, EngineFault::PanicAtPermitInstallation);
+        let prepared = case.prepare(&operation).await;
+        let result = tokio::time::timeout(LIMIT, case.storage.run_watcher_admission_worker(prepared)).await
+            .expect("the worker ends");
+        assert!(result.is_err(), "the worker panicked");
+        assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(false)), "nothing committed");
+        assert_eq!(
+            case.obstacle(&operation).await.as_deref(),
+            Some("same-operation admission has ended without a commit; the permit may be installed"),
+        );
+
+        assert_eq!(case.obstacle(&next).await, None, "the way is free");
+        let prepared = case.prepare(&next).await;
+        assert!(!case.storage.refuses_watcher_admission(prepared), "a new admission is possible");
+        case.storage.report_watcher_admission_end(next.id, Some(false)).await;
+        for operation in [&operation, &next] {
+            spawn_adoption_worker(&operation.owner, async { Ok(()) });
+            assert!(worker_ended(operation).await, "the worker ends");
+        }
+        assert!(!case.storage.authority_publication_lock_is_held(), "the lock is free");
+        case.assert_rights_can_end("panic during the permit installation", &operation).await;
+        drop((operation, next));
+        case.close().await;
+    }
+
+    /// Red without the guard of the worker, and with one that gives the lock back although the commit was sent.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_panic_after_the_commit_keeps_the_authority_lock_until_the_end_is_known() {
+        let case = Case::open("adoption-panic-commit").await;
+        let operation = case.begin().await;
+        set_engine_fault(operation.id, EngineFault::PanicAfterCommit { looks_fail: true });
+        let prepared = case.prepare(&operation).await;
+        let result = tokio::time::timeout(LIMIT, case.storage.run_watcher_admission_worker(prepared)).await
+            .expect("the worker ends");
+        assert!(result.is_err(), "the worker panicked");
+        spawn_adoption_worker(&operation.owner, async { Ok(()) });
+        assert!(worker_ended(&operation).await, "the worker of the request ends");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(case.storage.watcher_admission_end(operation.id), Some(None), "still unknown");
+        case.assert_held("the look has no answer");
+
+        set_engine_fault(operation.id, EngineFault::PanicAfterCommit { looks_fail: false });
+        case.assert_rights_can_end("the look has its answer", &operation).await;
+        assert_eq!(case.storage.watcher_admission_end(operation.id), Some(Some(false)), "no adoption is stored");
+        drop(operation);
+        case.close().await;
+    }
 }
