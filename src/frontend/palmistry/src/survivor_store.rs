@@ -45,8 +45,14 @@
 //! crash-looping install writes one record per death. Pruning/compaction policy (age- or count-based) is
 //! deliberately NOT invented here — it is a WP-KERNEL-016 decision alongside the ingestion shape, when
 //! "forwarded" becomes reachable and forwarded records become safe to expire.
+//!
+//! # Signed reports (MT-172)
+//!
+//! Beside the local record of a crash or a freeze, a watcher with a signing key writes a [`SurvivorReport`] into the same
+//! folder. That file is what the backend imports. The store writes it once and never reads, changes or forwards it.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -58,6 +64,7 @@ use std::os::windows::ffi::OsStrExt;
 use serde::{Deserialize, Serialize};
 
 use handshake_diag_ring::{DiagEvent, DiagEventCode};
+use palmistry_control_protocol::{is_survivor_report_name, SurvivorReport, SURVIVOR_INDEX_FILE_NAME};
 
 use crate::child_stall::ChildStallReport;
 use crate::crash_capture::{CrashDetection, CrashRecord};
@@ -462,12 +469,12 @@ impl SurvivorStore {
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
-            // Only our durable record files (skip temp files + foreign files).
+            // Only our durable record files (skip temp files, foreign files and the signed reports).
             let is_record = path.extension().and_then(|e| e.to_str()) == Some("json")
                 && path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .map(|n| n.starts_with("survivor-"))
+                    .map(|n| n.starts_with("survivor-") && !is_survivor_report_name(n))
                     .unwrap_or(false);
             if !is_record {
                 continue;
@@ -539,6 +546,20 @@ impl SurvivorStore {
         Ok(path)
     }
 
+    /// Writes a signed report beside the local records and names it in the index.
+    pub fn put_report(&self, report: &SurvivorReport) -> std::io::Result<PathBuf> {
+        let name = report.file_name();
+        let path = self.dir.join(&name);
+        atomic_write_json(&path, report)?;
+        let mut index = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join(SURVIVOR_INDEX_FILE_NAME))?;
+        index.write_all(format!("{name}\n").as_bytes())?;
+        index.sync_all()?;
+        Ok(path)
+    }
+
     /// All records currently in the store (in-memory mirror, kept in sync with disk).
     pub fn records(&self) -> &[StoredRecord] {
         &self.records
@@ -581,7 +602,7 @@ impl SurvivorStore {
 /// replace `path`. A concurrent / post-restart reader sees either the OLD complete file or the NEW
 /// complete file — never a torn half-write and never a remove-before-replace gap (RISK-013-4). The temp
 /// file is in the SAME directory as the target so the replace is a cheap intra-filesystem move.
-pub fn atomic_write_json(path: &Path, record: &SurvivorRecord) -> std::io::Result<()> {
+pub fn atomic_write_json<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }

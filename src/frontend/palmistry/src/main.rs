@@ -54,6 +54,7 @@ use lifecycle::{
     build_survivor_record, run_lifecycle, spawn_parent_watch, LifecycleConfig, LifecycleState,
     ParentWatch,
 };
+use palmistry_control_protocol::SurvivorMinidumpStatus;
 use ring_reader::{PalmistryRingReader, PalmistryRingReaderV2};
 use survivor_store::SurvivorStore;
 
@@ -612,6 +613,7 @@ fn spawn_freeze_poll(
     parent_pid: u32,
     store: Arc<Mutex<SurvivorStore>>,
     forwarder: Arc<FrForwarder>,
+    signer: Option<Arc<control::WatcherSigningBootstrap>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut detector = FreezeDetector::new();
@@ -647,6 +649,13 @@ fn spawn_freeze_poll(
                         survivor_store::SurvivorProbeResult::NotResponding,
                     )
                     .with_last_events(&last_events.ordinary_events());
+                    put_signed_report(
+                        &store,
+                        signer.as_deref(),
+                        &record,
+                        None,
+                        SurvivorMinidumpStatus::NotRequested,
+                    );
                     match store.lock().unwrap_or_else(|e| e.into_inner()).put(record) {
                         Ok(path) => tracing::warn!(
                             path = %path.display(),
@@ -818,6 +827,27 @@ fn drain_and_forward(store: &Arc<Mutex<SurvivorStore>>, forwarder: &FrForwarder)
     (forwarded, blocked)
 }
 
+/// Writes the signed report of a crash or a freeze, which the backend can import. A watcher that was started without a
+/// signing key writes none. The local record is written in any case.
+fn put_signed_report(
+    store: &Mutex<SurvivorStore>,
+    signer: Option<&control::WatcherSigningBootstrap>,
+    record: &survivor_store::SurvivorRecord,
+    parent_exit_code: Option<u32>,
+    minidump_status: SurvivorMinidumpStatus,
+) {
+    let Some(signer) = signer else { return };
+    let written = match signer.sign_report(record, parent_exit_code, minidump_status) {
+        Ok(Some(report)) => store.lock().unwrap_or_else(|e| e.into_inner()).put_report(&report),
+        Ok(None) => return,
+        Err(err) => Err(err),
+    };
+    match written {
+        Ok(path) => tracing::info!(path = %path.display(), "signed survivor report written"),
+        Err(err) => tracing::warn!(%err, "no signed survivor report; the backend cannot import this event"),
+    }
+}
+
 /// Persist a detected CRASH as a DURABLE survivor record in the survivor store (MT-093 §6.13.7), if the
 /// store opened. Best-effort: a `None` store (open failed) or a write error is logged, never fatal — the
 /// ring-sibling crash record still covers the crash. The durable survivor record is what a later recovery
@@ -826,9 +856,13 @@ fn put_crash_survivor(
     store: &Option<Arc<Mutex<SurvivorStore>>>,
     crash: &CrashRecord,
     events: &[handshake_diag_ring::DiagEvent],
+    signer: Option<&control::WatcherSigningBootstrap>,
+    parent_exit_code: Option<u32>,
+    minidump_status: SurvivorMinidumpStatus,
 ) {
     let Some(store) = store else { return };
     let record = survivor_store::SurvivorRecord::from_crash(crash).with_last_events(events);
+    put_signed_report(store, signer, &record, parent_exit_code, minidump_status);
     match store.lock().unwrap_or_else(|e| e.into_inner()).put(record) {
         Ok(path) => tracing::warn!(
             path = %path.display(),
@@ -907,7 +941,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                     )
                 })?;
             let seed = control::read_private_signing_seed(Duration::from_secs(1))?;
-            Some(control::WatcherSigningBootstrap::from_private_seed(
+            Some(Arc::new(control::WatcherSigningBootstrap::from_private_seed(
                 control::WatcherSigningIdentity {
                     protocol_version: 1,
                     session_id,
@@ -926,7 +960,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                     parent_os_creation_time_100ns: runtime_identity.parent_os_creation_time_100ns,
                 },
                 seed,
-            )?)
+            )?))
         }
     };
 
@@ -956,6 +990,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
     let control_state = Arc::clone(&state);
     let control_run = Arc::clone(&run);
     let control_child_registry = Arc::clone(&child_registry);
+    let control_signer = signing_bootstrap.clone();
     let control_handle = std::thread::spawn(move || {
         let mut serve_once = || {
             let mut on_msg =
@@ -1016,7 +1051,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
                     }
                     Ok(())
                 };
-            match server.serve_connection_with_signer(&mut on_msg, signing_bootstrap.as_ref()) {
+            match server.serve_connection_with_signer(&mut on_msg, control_signer.as_deref()) {
                 Ok(outcome) => Ok(outcome),
                 Err(control::ControlConnectionError::Listener(error)) => Err(error),
                 Err(control::ControlConnectionError::Peer(error)) => {
@@ -1049,8 +1084,9 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
     });
 
     // MT-093 (§6.13.7): open the DURABLE SURVIVOR STORE + build the recovery-time FR FORWARDER. The store
-    // is a per-user data dir (`dirs::data_local_dir()/handshake/palmistry/survivors/`, the MT-083
-    // convention) with a ring-sibling fallback so a record is ALWAYS durable locally. Opening READS ALL
+    // is the folder that the app names, else a per-user data dir
+    // (`dirs::data_local_dir()/handshake/palmistry/survivors/`, the MT-083 convention), with a
+    // ring-sibling fallback so a record is ALWAYS durable locally. Opening READS ALL
     // existing records on startup (AC-013-1 / AC-013-5), so a survivor record captured by a PRIOR Palmistry
     // instance (e.g. a crash that the previous session persisted) is loaded and can be forwarded by THIS
     // instance once Handshake reconnects — the crash-restart recovery path. The store is shared (Arc<Mutex>)
@@ -1139,6 +1175,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
         config.parent_pid,
         Arc::clone(&freeze_store),
         Arc::clone(&forwarder),
+        signing_bootstrap.clone(),
     );
     tracing::info!(
         poll_interval_ms = freeze_detect::POLL_INTERVAL.as_millis() as u64,
@@ -1311,12 +1348,21 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
         // store, so the next recovery (this session's recovery edge, or — after the process exits — the
         // NEXT Palmistry instance's startup drain) forwards it to the Tier-1 Flight Recorder. The store
         // record reuses the crash record's typed fields (minidump path is a LOCAL reference only).
-        put_crash_survivor(&survivor_store, &crash, &survivor_events);
+        put_crash_survivor(
+            &survivor_store,
+            &crash,
+            &survivor_events,
+            signing_bootstrap.as_deref(),
+            state.parent_exit_code(),
+            SurvivorMinidumpStatus::Written,
+        );
     } else if state.parent_exit_abnormal() {
         // (b) FLOOR: abnormal parent death, no CrashContext — best-effort post-mortem record. Surface a
         // crash-socket write error if one occurred so a missed RICH dump is visible.
+        let mut minidump_status = SurvivorMinidumpStatus::NotRequested;
         if let Ok(slot) = crash_write_error.lock() {
             if let Some(err) = slot.as_ref() {
+                minidump_status = SurvivorMinidumpStatus::FailedWhileRunning;
                 tracing::warn!(error = %err, "the crash minidumper server reported a dump-write error");
             }
         }
@@ -1339,7 +1385,14 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
         }
         // MT-093: also persist the post-mortem crash as a durable survivor record (forwarded by the next
         // recovery / the next Palmistry instance's startup drain).
-        put_crash_survivor(&survivor_store, &crash, &survivor_events);
+        put_crash_survivor(
+            &survivor_store,
+            &crash,
+            &survivor_events,
+            signing_bootstrap.as_deref(),
+            state.parent_exit_code(),
+            minidump_status,
+        );
     } else {
         // CLEAN shutdown: NO crash record, NO minidump (§6.13 clean-shutdown rule, AC-012-2). The crash
         // server never wrote a dump (no CrashContext arrived) and the exit was not abnormal, so there is
@@ -1753,9 +1806,60 @@ mod survivor_producer_tests {
         }
     }
 
+    fn test_signer() -> control::WatcherSigningBootstrap {
+        let session_id = uuid::Uuid::from_u128(1);
+        control::WatcherSigningBootstrap::from_private_seed(
+            control::WatcherSigningIdentity {
+                protocol_version: 1,
+                session_id,
+                process_instance_id: uuid::Uuid::from_u128(2),
+                parent_pid: 1234,
+                watcher_pid: std::process::id(),
+                ring_version: 2,
+                record_size: 120,
+                launch_nonce: [0x55; 16],
+                runtime_instance_schema_id: cli::RUNTIME_INSTANCE_SCHEMA_ID.to_owned(),
+                runtime_instance_id: session_id,
+                runtime_host_scope_id: "this-host".to_owned(),
+                runtime_lease_protocol: cli::RUNTIME_LEASE_PROTOCOL.to_owned(),
+                runtime_lease_address: std::net::Ipv4Addr::LOCALHOST.into(),
+                runtime_lease_port: 1,
+                parent_os_creation_time_100ns: 42,
+            },
+            zeroize::Zeroizing::new(vec![7; 32]),
+        )
+        .unwrap()
+    }
+
+    /// Reads the one report as the app and the backend do: the name from the index, the signature over the keys in the
+    /// order of the file.
+    fn assert_signed_report_of_a_freeze(survivors: &Path, signer: &control::WatcherSigningBootstrap) {
+        use ed25519_dalek::{Signature, VerifyingKey};
+        use palmistry_control_protocol::{SurvivorReport, SurvivorReportKind, SURVIVOR_INDEX_FILE_NAME};
+
+        let index = std::fs::read_to_string(survivors.join(SURVIVOR_INDEX_FILE_NAME)).unwrap();
+        let name = index.trim_end();
+        let report: SurvivorReport =
+            serde_json::from_slice(&std::fs::read(survivors.join(name)).unwrap()).unwrap();
+        assert_eq!(name, report.file_name());
+        assert_eq!(report.kind, SurvivorReportKind::GuiFreeze);
+        assert!(report.os_hung_window_confirmed && report.heartbeat_stale_ms.is_some());
+        let proof: Vec<u8> = (0..report.source_proof.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&report.source_proof[at..at + 2], 16).unwrap())
+            .collect();
+        let proof: [u8; 64] = proof.try_into().unwrap();
+        let signed = serde_json::to_vec(&SurvivorReport { source_proof: String::new(), ..report }).unwrap();
+        VerifyingKey::from_bytes(&signer.public_verifier())
+            .unwrap()
+            .verify_strict(&signed, &Signature::from_bytes(&proof))
+            .unwrap();
+    }
+
     #[test]
     fn freeze_poll_persists_bounded_ordinary_events() {
         let fixture = SnapshotFixture::new();
+        let signer = Arc::new(test_signer());
         let run = Arc::new(AtomicBool::new(true));
         let handle = spawn_freeze_poll(
             Arc::clone(&fixture.reader),
@@ -1765,6 +1869,7 @@ mod survivor_producer_tests {
             Arc::new(FreezeStatus::default()), Arc::clone(&run), Duration::from_millis(5),
             "snapshot-session".to_owned(), 1234, Arc::clone(&fixture.store),
             Arc::new(FrForwarder::for_existing_fr(String::new())),
+            Some(Arc::clone(&signer)),
         );
         let poll = PollThread { run, handle: Some(handle) };
         let recorded = fixture.wait_for_record(
@@ -1773,6 +1878,9 @@ mod survivor_producer_tests {
         poll.finish();
         assert!(recorded, "freeze producer did not persist before deadline");
         fixture.assert_persisted_snapshot(SurvivorRecordKind::Freeze);
+        if cfg!(windows) {
+            assert_signed_report_of_a_freeze(&fixture.directory.0.join("survivors"), &signer);
+        }
     }
 
     struct AliveChild;

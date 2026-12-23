@@ -1311,9 +1311,11 @@ uses the held control socket only for control messages such as RegisterChild/Der
 child supplies a passive file-counter liveness source; Palmistry confirms ChildStall only when the child \
 process is alive and that counter has stopped advancing past the threshold. Missing progress before a \
 baseline is not a stall; missing or malformed progress after a baseline is suspected only, not durable \
-ChildStall. Palmistry persists typed freeze/crash/ChildStall survivor records under the portable survivor \
-store (`dirs::data_local_dir()/handshake/palmistry/survivors`) unless HANDSHAKE_PALMISTRY_SURVIVOR_DIR \
-points at a scoped test/recovery directory. ChildStall survivor records carry child_process_id, \
+ChildStall. Palmistry persists typed freeze/crash/ChildStall survivor records in the `survivors` folder of the \
+app diagnostics (on Windows `%LOCALAPPDATA%/Handshake/diagnostics/survivors`) unless \
+HANDSHAKE_PALMISTRY_SURVIVOR_DIR points at a scoped test/recovery directory. Records of earlier versions stay in \
+`dirs::data_local_dir()/handshake/palmistry/survivors` and are still shown. For a freeze and a crash it also \
+writes a signed report with a time in its name; do not edit it, or its signature no longer fits. ChildStall survivor records carry child_process_id, \
 child_session_id, stale_ms, last_progress_counter, last_progress_ts_nanos, and \
 child_stall_reason_code; the minimal Settings row projects child_process_id, child_session_id, stale_ms, \
 last_progress_counter, and child_stall_reason_code. Reason code 1 means progress stale while the child \

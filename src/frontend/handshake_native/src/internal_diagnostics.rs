@@ -499,7 +499,7 @@ impl InternalDiagnosticsPaths {
     pub fn resolve(session_id: Uuid) -> io::Result<Self> {
         let root = diagnostics_root();
         let crash_dir = root.join("crashes");
-        let survivor_dir = root.join("survivors");
+        let survivor_dir = own_survivor_dir();
         let recovered_dir = root.join("recovered");
         fs::create_dir_all(&crash_dir)?;
         fs::create_dir_all(&survivor_dir)?;
@@ -1720,6 +1720,20 @@ fn diagnostics_root() -> PathBuf {
         return PathBuf::from(local).join("Handshake").join("diagnostics");
     }
     std::env::temp_dir().join("handshake").join("diagnostics")
+}
+
+/// The folder with the signed reports of the watchers of this app. The backend builds the same path.
+pub(crate) fn own_survivor_dir() -> PathBuf {
+    diagnostics_root().join("survivors")
+}
+
+/// Creates [`own_survivor_dir`] for this user alone, before a watcher writes into it.
+pub(crate) fn prepare_own_survivor_dir() -> io::Result<PathBuf> {
+    let survivor_dir = own_survivor_dir();
+    fs::create_dir_all(&survivor_dir)?;
+    restrict_diagnostics_path(&diagnostics_root())?;
+    restrict_diagnostics_path(&survivor_dir)?;
+    Ok(survivor_dir)
 }
 
 fn mapped_atomic_u32(bytes: &[u8], offset: usize) -> &AtomicU32 {

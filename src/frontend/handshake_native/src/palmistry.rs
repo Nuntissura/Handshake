@@ -473,25 +473,12 @@ fn write_survivor(
 }
 
 fn source_proof<T: Serialize>(record: &T, signing_secret: &[u8]) -> io::Result<String> {
-    let mut value = serde_json::to_value(record)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "record is not an object"))?;
-    object.insert(
-        "source_proof".to_owned(),
-        serde_json::Value::String(String::new()),
-    );
-    let bytes = serde_json::to_vec(&value)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let signing_secret: &[u8; 32] = signing_secret
         .try_into()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid watcher signing key"))?;
-    Ok(hex::encode(
-        SigningKey::from_bytes(signing_secret)
-            .sign(&bytes)
-            .to_bytes(),
-    ))
+    palmistry_control_protocol::source_proof(record, |bytes| {
+        SigningKey::from_bytes(signing_secret).sign(bytes).to_bytes()
+    })
 }
 
 #[derive(Serialize)]

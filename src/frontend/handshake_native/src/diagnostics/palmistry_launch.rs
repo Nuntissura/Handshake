@@ -33,6 +33,19 @@ impl PalmistryLaunchSession for DiagSession {
     fn marker_sink(&self) -> Option<LaunchMarkerSink> {
         Some(record_launch_marker)
     }
+
+    /// The own folder of the app, which is the only one where the backend reads signed reports. A folder that the
+    /// environment names wins; the watcher inherits it.
+    fn survivor_dir(&self) -> Option<std::path::PathBuf> {
+        if std::env::var_os(super::ENV_PALMISTRY_SURVIVOR_DIR).is_some() {
+            return None;
+        }
+        crate::internal_diagnostics::prepare_own_survivor_dir()
+            .map_err(|error| {
+                tracing::warn!(%error, "the folder for crash reports is unavailable; the watcher uses its default folder")
+            })
+            .ok()
+    }
 }
 
 /// The egui host's marker sink: the nine-field typed event the launcher always recorded here.

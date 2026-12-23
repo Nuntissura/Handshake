@@ -119,7 +119,15 @@ pub trait PalmistryLaunchSession {
     /// Where launcher markers go. Required (no default), so a host cannot silently stop recording the Handshake,
     /// Shutdown and Degraded markers the egui host always recorded; a host without a recorder returns `None`.
     fn marker_sink(&self) -> Option<LaunchMarkerSink>;
+    /// The folder where the watcher writes its records, asked once for each start. `None`: the watcher takes the folder
+    /// that the environment names, else its own default.
+    fn survivor_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
+
+/// How the watcher learns its folder (`palmistry::survivor_store::ENV_PALMISTRY_SURVIVOR_DIR`).
+const ENV_WATCHER_SURVIVOR_DIR: &str = "HANDSHAKE_PALMISTRY_SURVIVOR_DIR";
 
 /// A host-neutral [`PalmistryLaunchSession`] for hosts that hold only these values.
 #[derive(Debug, Clone)]
@@ -1859,6 +1867,9 @@ fn launch_palmistry_at_with_bootstrap<S: PalmistryLaunchSession + ?Sized>(
     let crash_socket = crash_socket_path(control_socket);
 
     let mut command = build_watcher_command(exe, session, ring_path, control_socket, parent_pid, bootstrap.as_ref());
+    if let Some(survivor_dir) = session.survivor_dir() {
+        command.env(ENV_WATCHER_SURVIVOR_DIR, survivor_dir);
+    }
     let expected_signer = bootstrap.as_ref().map(|bootstrap| {
         let exact = zeroize::Zeroizing::new(
             <[u8; 32]>::try_from(bootstrap.signing_seed.as_slice()).expect("validated exact seed"),

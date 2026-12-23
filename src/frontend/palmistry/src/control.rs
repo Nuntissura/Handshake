@@ -753,6 +753,10 @@ mod tests {
     }
 }
 
+use crate::survivor_store::{SurvivorProbeResult, SurvivorRecord, SurvivorRecordKind};
+use palmistry_control_protocol::{
+    source_proof, SurvivorMinidumpStatus, SurvivorReport, SurvivorReportKind, SURVIVOR_REPORT_SCHEMA_ID,
+};
 pub use palmistry_control_protocol::{watcher_challenge_bytes, WatcherSigningIdentity};
 
 fn valid_runtime_identity(identity: &WatcherSigningIdentity) -> bool {
@@ -829,6 +833,64 @@ impl WatcherSigningBootstrap {
         let bytes = watcher_challenge_bytes(identity, challenge, transport_public_key)?;
         Ok(self.key.sign(&bytes).to_bytes().to_vec())
     }
+    /// The signed report of a local record, which the backend can import. `None` for a stalled child: the backend knows
+    /// no such kind, so that record stays local. Every report gets its own record id.
+    pub fn sign_report(
+        &self,
+        record: &SurvivorRecord,
+        parent_exit_code: Option<u32>,
+        minidump_status: SurvivorMinidumpStatus,
+    ) -> io::Result<Option<SurvivorReport>> {
+        use ed25519_dalek::Signer;
+        let (kind, heartbeat_stale_ms) = match record.kind {
+            SurvivorRecordKind::Crash => (SurvivorReportKind::UnexpectedExit, None),
+            SurvivorRecordKind::Freeze => (SurvivorReportKind::GuiFreeze, Some(record.stale_ms)),
+            SurvivorRecordKind::ChildStall => return Ok(None),
+        };
+        let mut report = SurvivorReport {
+            heartbeat_stale_ms,
+            host_scope_id: self.identity.runtime_host_scope_id.clone(),
+            kind,
+            launch_nonce: uuid::Uuid::from_bytes(self.identity.launch_nonce),
+            minidump_status,
+            observed_at_unix_ms: u64::try_from(record.captured_at_unix_ms).map_err(io::Error::other)?,
+            os_hung_window_confirmed: record.probe_result == SurvivorProbeResult::NotResponding,
+            parent_creation_time_100ns: self.identity.parent_os_creation_time_100ns,
+            parent_exit_code,
+            parent_pid: self.identity.parent_pid,
+            process_uuid: self.identity.process_instance_id,
+            record_id: uuid::Uuid::now_v7(),
+            schema_id: SURVIVOR_REPORT_SCHEMA_ID.to_owned(),
+            session_id: self.identity.session_id,
+            source_proof: String::new(),
+            watcher_creation_time_100ns: own_creation_time_100ns()?,
+            watcher_pid: self.identity.watcher_pid,
+        };
+        report.source_proof = source_proof(&report, |bytes| self.key.sign(bytes).to_bytes())?;
+        Ok(Some(report))
+    }
+}
+
+/// The birth time of this process, as the app reads it from the process that it started.
+#[cfg(windows)]
+fn own_creation_time_100ns() -> io::Result<u64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let [mut birth, mut exit, mut kernel, mut user] =
+        [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    // SAFETY: the pseudo handle of this process and four valid out-pointers.
+    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut birth, &mut exit, &mut kernel, &mut user) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime))
+}
+
+#[cfg(not(windows))]
+fn own_creation_time_100ns() -> io::Result<u64> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "the exact birth time of a process is read on Windows only",
+    ))
 }
 
 /// Read one inherited PRIVATE pipe to EOF. Exact 32 bytes only, bounded time and zeroized buffers.

@@ -11,8 +11,8 @@
 //! # Why a SEPARATE reader (not a dependency on the palmistry crate)
 //!
 //! handshake-native and `palmistry` are SIBLING crates with NO dependency edge between them (the only
-//! shared crate is `handshake-diag-ring`, the ring substrate). The durable survivor records are a
-//! cross-process FILE contract (JSON in `dirs::data_local_dir()/handshake/palmistry/survivors/`), so the
+//! shared crates are `handshake-diag-ring`, the ring substrate, and `palmistry-control-protocol`). The durable
+//! survivor records are a cross-process FILE contract (JSON in the folders of `survivor_dirs`), so the
 //! Handshake side reads them as files with a typed-allowlist deserializer that mirrors the survivor record
 //! shape. This keeps the two binaries decoupled (the §6.13 lifecycle-inversion stance) while letting the
 //! panel project the forwarded evidence.
@@ -220,8 +220,8 @@ impl SurvivorRecordOnDisk {
 }
 
 /// The default Palmistry survivor-store directory on the Handshake side — the SAME portable per-user data
-/// dir the watcher writes to (`dirs::data_local_dir()/handshake/palmistry/survivors/`, the MT-083
-/// convention). `None` when the platform has no data-local dir.
+/// dir that a watcher uses to which no app gave a folder (`dirs::data_local_dir()/handshake/palmistry/survivors/`, the
+/// MT-083 convention). `None` when the platform has no data-local dir.
 pub const ENV_PALMISTRY_SURVIVOR_DIR: &str = "HANDSHAKE_PALMISTRY_SURVIVOR_DIR";
 
 pub fn default_survivor_dir() -> Option<PathBuf> {
@@ -229,6 +229,17 @@ pub fn default_survivor_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(raw));
     }
     dirs::data_local_dir().map(|d| d.join("handshake").join("palmistry").join("survivors"))
+}
+
+/// The folders with the records of this computer: only the one that the environment names, else the own folder of the
+/// app, where its watcher writes, and the default folder with the records of earlier versions.
+fn survivor_dirs(named: Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    match named {
+        Some(named) => vec![PathBuf::from(named)],
+        None => std::iter::once(crate::internal_diagnostics::own_survivor_dir())
+            .chain(default_survivor_dir())
+            .collect(),
+    }
 }
 
 /// Read all durable survivor records from `dir`, returning the typed-allowlist views NEWEST-FIRST (by
@@ -246,7 +257,8 @@ pub fn read_survivor_records(dir: &Path) -> Vec<PalmistrySurvivorView> {
             && path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("survivor-"))
+                // A signed report tells of an event whose local record is in the same folder.
+                .map(|n| n.starts_with("survivor-") && !palmistry_control_protocol::is_survivor_report_name(n))
                 .unwrap_or(false);
         if !is_record {
             continue;
@@ -257,19 +269,26 @@ pub fn read_survivor_records(dir: &Path) -> Vec<PalmistrySurvivorView> {
             }
         }
     }
-    // Newest-first so the panel shows the most recent freeze/crash at the top.
-    views.sort_by_key(|view| std::cmp::Reverse(view.captured_at_unix_ms));
+    newest_first(&mut views);
     views
 }
 
-/// Read the forwarded/known survivor records from the DEFAULT dir (the portable per-user store). A
-/// convenience for the shell to build the panel's Tier-3 view each frame; returns empty when the platform
-/// has no data-local dir or the store is empty (the honest empty-state MT-087 already renders).
+/// Newest-first so the panel shows the most recent freeze/crash at the top.
+fn newest_first(views: &mut [PalmistrySurvivorView]) {
+    views.sort_by_key(|view| std::cmp::Reverse(view.captured_at_unix_ms));
+}
+
+/// Read the forwarded/known survivor records from the folders of `survivor_dirs`. A
+/// convenience for the shell to build the panel's Tier-3 view each frame; returns empty when the
+/// folders are empty (the honest empty-state MT-087 already renders).
 pub fn read_default_survivor_records() -> Vec<PalmistrySurvivorView> {
-    match default_survivor_dir() {
-        Some(dir) => read_survivor_records(&dir),
-        None => Vec::new(),
-    }
+    read_survivor_records_of(&survivor_dirs(std::env::var_os(ENV_PALMISTRY_SURVIVOR_DIR)))
+}
+
+fn read_survivor_records_of(dirs: &[PathBuf]) -> Vec<PalmistrySurvivorView> {
+    let mut views: Vec<_> = dirs.iter().flat_map(|dir| read_survivor_records(dir)).collect();
+    newest_first(&mut views);
+    views
 }
 
 #[cfg(test)]
@@ -386,6 +405,23 @@ mod tests {
             read_survivor_records(&dir).is_empty(),
             "a missing dir is the honest empty-state"
         );
+    }
+
+    #[test]
+    fn the_panel_shows_the_records_of_the_own_folder_and_of_earlier_versions() {
+        let dirs = survivor_dirs(None);
+        assert_eq!(dirs[0], crate::internal_diagnostics::own_survivor_dir());
+        assert_eq!(dirs.len(), 2, "the folder of earlier versions is read too");
+        assert_eq!(survivor_dirs(Some("named".into())), [PathBuf::from("named")]);
+
+        let (own, earlier) = (temp_dir("own"), temp_dir("earlier"));
+        let _guards = (scopeguard(own.clone()), scopeguard(earlier.clone()));
+        write_record(&earlier, "survivor-crash-a.json", r#"{"kind":"Crash","session_id":"a","captured_at_unix_ms":1}"#);
+        write_record(&own, "survivor-freeze-b.json", r#"{"kind":"Freeze","session_id":"b","captured_at_unix_ms":2}"#);
+        // The signed report of the same freeze is no second event.
+        write_record(&own, "survivor-2-00000000-0000-0000-0000-000000000003.json", r#"{"kind":"gui_freeze"}"#);
+        let views = read_survivor_records_of(&[own, earlier]);
+        assert_eq!(views.iter().map(|view| view.session_id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
     }
 
     #[test]

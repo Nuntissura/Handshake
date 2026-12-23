@@ -45,6 +45,7 @@ use palmistry::lifecycle::{ExitReason, SurvivorRecord as LifecycleRecord};
 use palmistry::survivor_store::{
     assert_typed_allowlist, SurvivorProbeResult, SurvivorRecord, SurvivorRecordKind,
 };
+use palmistry_control_protocol::{is_survivor_report_name, SurvivorReport, SURVIVOR_INDEX_FILE_NAME};
 use serde_json::Value;
 
 // ── artifact root + hygiene (HSK-ART-001 / CX-212E) ─────────────────────────────────────────────────────
@@ -629,6 +630,8 @@ fn scanner_rejects_planted_free_text_and_urls() {
 enum ArtifactClass {
     Ring,
     SurvivorStoreRecord,
+    SignedSurvivorReport,
+    SurvivorIndex,
     LifecycleRecord,
     CrashRecord,
     Minidump,
@@ -650,6 +653,10 @@ fn classify(path: &Path) -> Option<ArtifactClass> {
         Some(ArtifactClass::CrashRecord)
     } else if name.ends_with(".json") && name.starts_with("palmistry-survivor-") {
         Some(ArtifactClass::LifecycleRecord)
+    } else if name == SURVIVOR_INDEX_FILE_NAME && parent_is_survivors {
+        Some(ArtifactClass::SurvivorIndex)
+    } else if is_survivor_report_name(name) && parent_is_survivors {
+        Some(ArtifactClass::SignedSurvivorReport)
     } else if name.ends_with(".json") && name.starts_with("survivor-") && parent_is_survivors {
         Some(ArtifactClass::SurvivorStoreRecord)
     } else {
@@ -804,6 +811,16 @@ fn real_emitted_three_tier_telemetry_is_typed_allowlist() {
                     *counts
                         .entry(format!("survivor_store_{:?}", record.kind).to_ascii_lowercase())
                         .or_default() += 1;
+                }
+                // The type refuses unknown fields. It holds numbers, ids, fixed words, the host id and the signature.
+                ArtifactClass::SignedSurvivorReport => {
+                    let report: SurvivorReport = serde_json::from_slice(&std::fs::read(&path).unwrap())
+                        .unwrap_or_else(|e| panic!("{ctx} is not a production SurvivorReport: {e}"));
+                    assert_eq!(path.file_name().unwrap().to_str(), Some(report.file_name().as_str()), "{ctx}");
+                }
+                ArtifactClass::SurvivorIndex => {
+                    let index = std::fs::read_to_string(&path).unwrap();
+                    assert!(index.lines().all(is_survivor_report_name), "{ctx} holds more than file names");
                 }
                 ArtifactClass::LifecycleRecord => {
                     let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap())
