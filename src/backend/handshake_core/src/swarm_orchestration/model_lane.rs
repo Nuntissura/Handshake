@@ -10612,22 +10612,30 @@ impl ModelLaneStore {
     }
 
     /// The consent check at every start of an official CLI session. A stored consent must be approved, not withdrawn
-    /// and inside its time window. A reference without a stored consent is only recorded and passes; a consent that
-    /// cannot be read refuses the start.
+    /// and inside its time window. A consent covers only the login that it was given in, so one of an earlier login
+    /// refuses the start, whatever its state. A reference without a stored consent is only recorded and passes, also
+    /// when another person stored a consent under it; a consent that cannot be read refuses the start.
     pub(crate) async fn preflight_cli_consent(
         &self,
         consent_receipt_id: &str,
     ) -> ModelLaneResult<()> {
         let Some(consent) = self.stored_cloud_consent(consent_receipt_id).await? else {
-            return self.require_absent_cloud_consent(consent_receipt_id).await;
+            self.require_absent_cloud_consent(consent_receipt_id).await?;
+            let scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
+            if self.surreal_storage().another_login_stored_cloud_consent(consent_receipt_id, &scope).await? {
+                return Err(ModelLaneError::InvalidInput(format!(
+                    "ConsentReceipt {consent_receipt_id} belongs to an earlier login; give the consent again in this login"
+                )));
+            }
+            return Ok(());
         };
         require_approved_cloud_consent(&consent)?;
         require_current_cloud_consent(&consent)
     }
 
     /// The database hides a consent row that is damaged or that the operation may not read, so a read without a
-    /// result does not prove that no consent is stored. This proves it: the operation may read consents, and no
-    /// receipt of the consent exists. The receipt is a row of its own, so a damaged consent row does not hide it.
+    /// result does not prove that no consent is stored. This proves it for the current login: the operation may read
+    /// consents, and no receipt of the consent exists. The receipt is a row of its own, so a damaged consent row does not hide it.
     async fn require_absent_cloud_consent(&self, consent_receipt_id: &str) -> ModelLaneResult<()> {
         const FOUND: &str = "LET $scope = { kind: 'consent_receipt', owner_account_id: $owner_account_id, \
                 actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, \

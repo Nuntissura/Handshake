@@ -4256,6 +4256,42 @@ async fn prepare_model_lane_schema_registry(
     Ok(())
 }
 
+impl SurrealStorage {
+    /// Whether another login of the same account, principal, access space and workspace stored a receipt of this
+    /// consent. The rows of another login are hidden from the signed-in user, so this reads with backend rights and
+    /// gives out only yes or no. `scope` must be the scope of the current login, never a value of the request.
+    pub(crate) async fn another_login_stored_cloud_consent(
+        &self,
+        consent_receipt_id: &str,
+        scope: &super::CloudModelLaneScope,
+    ) -> Result<bool, SurrealStorageError> {
+        const STORED: &str = "RETURN array::len((SELECT VALUE event_id FROM model_lane_cloud_event_ledger \
+            WHERE aggregate_kind = 'consent_receipt' AND aggregate_id = $consent_receipt_id \
+                AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id \
+                AND authenticated_session_id != $authenticated_session_id \
+                AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 1)) != 0;";
+        let bindings = serde_json::json!({
+            "consent_receipt_id": consent_receipt_id,
+            "owner_account_id": scope.owner_account_id,
+            "actor_principal_id": scope.actor_principal_id,
+            "authenticated_session_id": scope.authenticated_session_id,
+            "access_space_id": scope.access_space_id,
+            "workspace_id": scope.workspace_id,
+        });
+        // An operation with backend rights has no time limit of its own.
+        let limit = self.effective_statement_timeout();
+        let read = self.with_admin_operation(move |admin| Box::pin(async move {
+            let stored: Option<bool> = admin.query_bound(STORED, bindings).await?.take(0)?;
+            stored.ok_or(SurrealStorageError::InvalidModelLaneRecord {
+                reason: "the consent check returned no answer",
+            })
+        }));
+        tokio::time::timeout(limit, read).await.unwrap_or_else(|_| {
+            Err(SurrealStorageError::StatementTimeout { waited_ms: limit.as_millis() })
+        })
+    }
+}
+
 /// Test-support administrative reconciliation: seeds the schema registry rows for
 /// session/workspace tuples created after bootstrap. An exact-current
 /// `bootstrap_production_schemas` returns before module installation, so fixtures that

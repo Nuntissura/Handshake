@@ -6149,6 +6149,108 @@ mod lane_restart {
         launches.cleanup().await;
     }
 
+    /// A consent covers only the login that it was given in. Red when a later login of the same person takes it for an
+    /// unknown reference: the program then starts, also on a withdrawn consent. A consent of another person is unknown.
+    #[tokio::test]
+    async fn a_cli_launch_refuses_a_consent_of_an_earlier_login_and_does_not_know_that_of_another_person() {
+        use crate::storage::surreal::CloudModelLaneScope;
+        use crate::swarm_orchestration::resource_scope::{AuthenticatedSessionRef, ExactResourceScopeAttribution};
+        use crate::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
+        const WITHDRAWN: &str = "cloud-consent-receipt://withdrawn";
+        const KEPT: &str = "cloud-consent-receipt://kept";
+        const FOREIGN: &str = "cloud-consent-receipt://foreign";
+        const UNKNOWN: &str = "cloud-consent-receipt://never-stored";
+        async fn give(login: &AuthenticatedModelLaneFixture, lane: &NewModelLane, consent_id: &str) {
+            let name = consent_id.rsplit('/').next().expect("name of the consent");
+            let lane = altered(lane, |lane| {
+                lane.lane_id = format!("{}-{name}", lane.lane_id);
+                lane.projection_plan_ref = Some(format!("cloud-projection-plan://{name}"));
+                lane.consent_receipt_ref = Some(consent_id.into());
+            });
+            login.record_consent_with(&lane, |plan, consent| {
+                // The writer takes only a BYOK provider. The check of a CLI launch does not compare it.
+                plan.provider_kind = Some("openai".into());
+                consent.provider_kind = plan.provider_kind.clone();
+            }).await.unwrap_or_else(|error| panic!("{consent_id}: {error}"));
+        }
+
+        let mut launches = Launches::of("cli-consent-earlier-login", cli_request()).await;
+        let lane = launches.launch(0);
+        let first = &launches.authority;
+        for consent in [WITHDRAWN, KEPT] { give(first, &lane, consent).await; }
+        let other = AuthenticatedModelLaneFixture::create(launches.isolated.storage(), "cli-consent-other-person", &[]).await
+            .expect("another person");
+        give(&other, &lane, FOREIGN).await;
+
+        let start = |store: ModelLaneStore| {
+            let (ledger, drain) = ledger_pair();
+            let factory = ControllableFactory::new(FactoryBehavior::AlwaysFail, Duration::from_millis(1), ledger.clone());
+            let (failure, calls) = (factory.fail_message.clone(), factory.create_calls.clone());
+            let coordinator = SwarmCoordinator::new_with_model_lane_store(SwarmConfig::new(RunBudget::defaulted(8)),
+                Arc::new(factory), Arc::new(RecordingSwarmSink::new()), ledger, store);
+            (coordinator, failure, calls, drain)
+        };
+        let (earlier, _, _, _earlier_drain) = start(first.store());
+        signed_in(first, ResourceAction::Update, Box::pin(async {
+            Ok(earlier.revoke_cloud_consent_receipt(WITHDRAWN, "operator-action://earlier-login", "no longer wanted").await)
+        })).await.expect("sign in for the withdrawal").expect("withdraw the consent");
+
+        let identity = &first.identity;
+        let session = first.storage.issue_authenticated_session(&identity.account_id, &identity.principal_id,
+            &identity.access_space_id, Some(&identity.channel_binding_hash), Duration::from_secs(3600)).await
+            .expect("a second login of the same person");
+        let scope = identity.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+            uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
+        let second = AuthenticatedModelLaneFixture::attach(AuthenticatedModelLaneIdentity {
+            exact: ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("complete scope"),
+            scope, session_id: session.session_id, session_token: session.token, ..identity.clone()
+        }, launches.isolated.storage()).await.expect("attach the second login");
+
+        let (coordinator, failure, calls, _drain) = start(second.store());
+        for (consent, started) in [(WITHDRAWN, 0), (KEPT, 0), (FOREIGN, 1)] {
+            let mut request = launches.request.clone();
+            request.dexterity_launch.as_mut().expect("launch contract").consent_receipt_ref = Some(consent.into());
+            let error = signed_in(&second, ResourceAction::Create, Box::pin(async {
+                Ok(coordinator.spawn_session_for_existing_run(request, launches.run.clone()).await)
+            })).await.expect("sign in for the launch").expect_err("no session starts");
+            assert_eq!(calls.load(Ordering::SeqCst), started, "{consent}: {error:?}");
+            match &error {
+                SwarmError::LedgerFailed(text) if started == 0 => assert!(
+                    text.contains("Dexterity cloud consent preflight failed") && text.contains(&format!(
+                        "ConsentReceipt {consent} belongs to an earlier login; give the consent again in this login")), "{text}"),
+                // The run belongs to the first login, so the text also names the failed lane that was not stored.
+                SwarmError::FactoryFailed(text) if started == 1 => assert!(text.contains(&failure), "{text}"),
+                other => panic!("{consent}: {other:?}"),
+            }
+            assert_eq!(coordinator.live_session_count(), 0);
+        }
+        // The check gives the same answer for a consent of another person as for one that nobody stored.
+        for consent in [FOREIGN, UNKNOWN] {
+            signed_in(&second, ResourceAction::Create, second.store().preflight_cli_consent(consent)).await
+                .unwrap_or_else(|error| panic!("{consent}: {error}"));
+        }
+
+        // Each value of the login decides on its own, and a login is not another login to itself.
+        let of = |login: &AuthenticatedModelLaneIdentity| CloudModelLaneScope {
+            owner_account_id: login.account_id.clone(), actor_principal_id: login.principal_id.clone(),
+            authenticated_session_id: login.session_id.clone(), access_space_id: login.access_space_id.clone(),
+            workspace_id: login.workspace_id.clone(),
+        };
+        let (own, foreign) = (of(&second.identity), of(&other.identity));
+        for (label, scope, stored) in [
+            ("the second login", own.clone(), true),
+            ("the first login", of(identity), false),
+            ("another account", CloudModelLaneScope { owner_account_id: foreign.owner_account_id, ..own.clone() }, false),
+            ("another principal", CloudModelLaneScope { actor_principal_id: foreign.actor_principal_id, ..own.clone() }, false),
+            ("another access space", CloudModelLaneScope { access_space_id: foreign.access_space_id, ..own.clone() }, false),
+            ("another workspace", CloudModelLaneScope { workspace_id: foreign.workspace_id, ..own.clone() }, false),
+        ] {
+            assert_eq!(first.storage.another_login_stored_cloud_consent(KEPT, &scope).await.expect(label), stored, "{label}");
+        }
+        drop((earlier, coordinator, second, other));
+        launches.cleanup().await;
+    }
+
     /// A failed lane gets no exception from the consent check, in the writer or in the database alone.
     #[tokio::test]
     async fn a_failed_cloud_lane_needs_the_session_and_the_model_of_its_consent() {
