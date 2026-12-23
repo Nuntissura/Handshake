@@ -810,10 +810,11 @@ async fn receipt_and_projection_tampering_fail_closed_body() {
         .corrupt_latest_receipt_for_tests(&receipt_scope, &receipt_row.registration.sha256)
         .await
         .expect("corrupt receipt semantics");
-    assert!(store
+    let refused = store
         .load_by_artifact_sha256(&receipt_scope, &receipt_row.registration.sha256)
         .await
-        .is_err());
+        .expect_err("the read refuses a tampered receipt");
+    assert!(refused.to_string().contains("without canonical latest receipt"), "{refused}");
     // First barrier: the transition guard of the table refuses the change without a receipt, also for the owner.
     let before = owner_query(&storage, ROWS).await;
     let refused = store
@@ -832,10 +833,11 @@ async fn receipt_and_projection_tampering_fail_closed_body() {
         )
         .await
         .expect("advance projection without receipt");
-    assert!(store
+    let refused = store
         .load_by_artifact_sha256(&projection_scope, &projection_row.registration.sha256)
         .await
-        .is_err());
+        .expect_err("the read refuses a tampered projection");
+    assert!(refused.to_string().contains("without canonical latest receipt"), "{refused}");
 }
 
 #[test]

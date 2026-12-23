@@ -94,7 +94,7 @@ impl SignedInStore {
     }
 }
 
-/// Runs `statement` as the database owner.
+/// Runs `statement` as the database owner, unless the call is inside the operation of a signed-in user.
 async fn owner_query(storage: &SurrealStorage, statement: &'static str) -> Vec<surrealdb::types::Value> {
     storage
         .with_data_operation(|database| {
@@ -105,7 +105,22 @@ async fn owner_query(storage: &SurrealStorage, statement: &'static str) -> Vec<s
             })
         })
         .await
-        .expect("query as the database owner")
+        .expect("query the store")
+}
+
+/// Runs `statement` as the signed-in user of `fixture`, in the Workspace Read operation.
+async fn signed_in_query(
+    storage: &SurrealStorage,
+    fixture: &AuthenticatedModelLaneFixture,
+    statement: &'static str,
+) -> Vec<surrealdb::types::Value> {
+    fixture
+        .workspace_read()
+        .await
+        .expect("Workspace Read operation")
+        .run(async { Ok(owner_query(storage, statement).await) })
+        .await
+        .expect("run as the signed-in user")
 }
 
 fn settings(theme: &str) -> Value {
@@ -298,6 +313,14 @@ async fn every_single_scope_field_mismatch_fails_closed_without_identifier_leaka
         .await
         .expect("fixture save");
 
+    // Without a filter only the read rule of the table decides: its own user sees the row, another user does not.
+    const ROWS: &str = "SELECT * FROM workspace_settings_authority;";
+    let other = AuthenticatedModelLaneFixture::create(&storage, "workspace-settings-other", &[])
+        .await
+        .expect("second signed-in Owner in the same store");
+    assert_eq!(signed_in_query(&storage, &store.fixture, ROWS).await.len(), 1);
+    assert!(signed_in_query(&storage, &other, ROWS).await.is_empty());
+
     let mut owner = scope.clone();
     owner.owner_account_id = OwnerAccountId::from_uuid(Uuid::now_v7());
     let mut actor = scope.clone();
@@ -484,6 +507,24 @@ async fn concurrent_compare_and_set_has_one_winner_and_one_stale_loser_body() {
         .await;
     let outcomes = [first, second];
     assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1, "{outcomes:?}");
+    // The data comes before the loser's error, so a storage conflict still shows whether the data stayed whole.
+    assert_eq!(
+        workspace_settings_test_event_count(&storage, &scope, workspace_id)
+            .await
+            .expect("exactly seed plus race winner"),
+        2,
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        store
+            .get(&scope, workspace_id)
+            .await
+            .expect("latest read")
+            .expect("latest row")
+            .generation,
+        2,
+        "{outcomes:?}"
+    );
     assert_eq!(
         outcomes
             .iter()
@@ -497,21 +538,6 @@ async fn concurrent_compare_and_set_has_one_winner_and_one_stale_loser_body() {
             .count(),
         1,
         "{outcomes:?}"
-    );
-    assert_eq!(
-        workspace_settings_test_event_count(&storage, &scope, workspace_id)
-            .await
-            .expect("exactly seed plus race winner"),
-        2
-    );
-    assert_eq!(
-        store
-            .get(&scope, workspace_id)
-            .await
-            .expect("latest read")
-            .expect("latest row")
-            .generation,
-        2
     );
     storage.shutdown().await.expect("shutdown");
 }
@@ -550,7 +576,28 @@ async fn save_without_the_signed_in_user_of_this_scope_is_refused_and_writes_not
         Err(SurrealWorkspaceSettingsError::IncompleteScope)
     ));
 
-    // The session is right, but the scope names another account, person or access space. The database refuses.
+    // The right user, but in a Workspace Read operation. This session may write the settings row, so the refusal
+    // comes from the receipt: the ledger admits it only for Workspace Update, and the row needs its receipt.
+    let refused = store
+        .fixture
+        .workspace_read()
+        .await
+        .expect("Workspace Read operation")
+        .run(async { Ok(store.inner.save(&scope, workspace_id, write()).await) })
+        .await
+        .expect("run as the signed-in user")
+        .expect_err("a read operation must not save")
+        .to_string();
+    assert!(
+        refused.contains("for field `event_ledger_event_id`, with record `workspace_settings_authority:")
+            && refused.contains("record::exists($value)"),
+        "{refused}"
+    );
+    assert!(owner_query(&storage, ROWS).await.is_empty());
+    assert!(owner_query(&storage, EVENTS).await.is_empty());
+
+    // The session is right, but the scope names another account, person or access space. The create rule of
+    // workspace_settings_authority refuses the row, and the check at the end of the save rolls the receipt back.
     let mut owner = scope.clone();
     owner.owner_account_id = OwnerAccountId::from_uuid(Uuid::now_v7());
     let mut actor = scope.clone();
@@ -558,7 +605,12 @@ async fn save_without_the_signed_in_user_of_this_scope_is_refused_and_writes_not
     let mut access_space = scope.clone();
     access_space.access_space = Some(AccessSpaceRef::from_uuid(Uuid::now_v7()));
     for foreign in [&owner, &actor, &access_space] {
-        assert!(store.save(foreign, workspace_id, write()).await.is_err());
+        let refused = store
+            .save(foreign, workspace_id, write())
+            .await
+            .expect_err("a foreign scope must not save")
+            .to_string();
+        assert!(refused.contains("workspace-settings exact-scope mutation verification failed"), "{refused}");
     }
     assert!(owner_query(&storage, ROWS).await.is_empty());
     assert!(owner_query(&storage, EVENTS).await.is_empty());
