@@ -118,8 +118,9 @@ const MEMBER_PRIOR_SHARED_HEADERS: &[&str] = &[
     "DEFINE FIELD OVERWRITE decided_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
     "DEFINE FIELD OVERWRITE promotion_requested_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
     "DEFINE FIELD OVERWRITE promotion_accepted_event_id ON TABLE knowledge_crdt_ai_edit_proposals ",
-    // MT-172: the workspace delete, neither in the pre-Argus nor in the pre-member cohort.
+    // MT-172: the workspace delete and the document delete, neither in the pre-Argus nor in the pre-member cohort.
     "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(",
+    "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",
 ];
 // Pre-member (revision 165) stores replay neither the PRE_ARGUS shared cohort nor the revision
 // 166 registry cohort, so these changed declarations are re-emitted explicitly on that path.
@@ -1012,6 +1013,31 @@ FOR $owned IN $resources {
     -- A trace of any other writer, account or access space still refuses. The receipts in the ledger stay.
 IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true) > 0 { RETURN false; };
 "#, r#"IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id = $workspace) > 0 { RETURN false; };
+"#)]),
+    ),
+    (
+        "DEFINE FUNCTION OVERWRITE fn::mt120_document_delete(",
+        Inverse::Fragments(&[(r#"    -- MT-172: the folder memberships and the origin (bridge) of the own block of the document go with it by cascade.
+    -- Only such a row of another workspace refuses the delete.
+    IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id = $block) > 0
+        OR array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id = $block AND (workspace_id = $ws) != true) > 0
+        OR array::len(SELECT id FROM loom_folder_members WHERE block_id = $block AND (workspace_id = $ws AND folder_id.workspace_id = $ws) != true) > 0
+"#, r#"    IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id = $block) > 0
+        OR array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id = $block) > 0
+        OR array::len(SELECT id FROM loom_folder_members WHERE block_id = $block) > 0
+"#), (r#"    -- MT-172: an end without a document needs the write right on that block, an end with one the right on the document.
+    FOR $edge IN (SELECT * FROM loom_edges WHERE source_block_id = $block OR target_block_id = $block) {
+"#, r#"    FOR $edge IN (SELECT * FROM loom_edges WHERE source_block_id = $block OR target_block_id = $block) {
+"#), (r#"            OR !fn::mt120_loom_endpoint_access($edge.source_block_id, $workspace, 'update', 'fs.write')
+            OR !fn::mt120_loom_endpoint_access($edge.target_block_id, $workspace, 'update', 'fs.write') { RETURN false; };
+"#, r#"            OR $edge.source_block_id.source_rich_document_id = NONE OR $edge.target_block_id.source_rich_document_id = NONE
+            OR !fn::mt120_document_access(record::id($edge.source_block_id.source_rich_document_id), $workspace, 'update', 'fs.write')
+            OR !fn::mt120_document_access(record::id($edge.target_block_id.source_rich_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
+"#), (r#"    -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
+    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
+        IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
+"#, r#"    FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
+        IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'fs.write') { RETURN false; };
 "#)]),
     ),
     (

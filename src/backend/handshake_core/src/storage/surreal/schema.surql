@@ -9881,25 +9881,28 @@ DEFINE FUNCTION OVERWRITE fn::mt120_document_delete($document: string, $workspac
     LET $block = type::record('loom_blocks', $document);
     LET $ws = type::record('workspaces', $workspace);
     IF $doc.workspace_id != $ws { RETURN false; };
+    -- MT-172: the folder memberships and the origin (bridge) of the own block of the document go with it by cascade.
+    -- Only such a row of another workspace refuses the delete.
     IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id = $block) > 0
-        OR array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id = $block) > 0
-        OR array::len(SELECT id FROM loom_folder_members WHERE block_id = $block) > 0
+        OR array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id = $block AND (workspace_id = $ws) != true) > 0
+        OR array::len(SELECT id FROM loom_folder_members WHERE block_id = $block AND (workspace_id = $ws AND folder_id.workspace_id = $ws) != true) > 0
         OR array::len(SELECT id FROM loom_canvas_boards WHERE block_id = $block) > 0
         OR array::len(SELECT id FROM loom_canvas_placements WHERE placed_block_id = $block) > 0 { RETURN false; };
     IF array::len(SELECT id FROM loom_block_search_index WHERE block_id = $block AND (workspace_id = $ws) != true) > 0
         OR array::len(SELECT id FROM knowledge_rich_document_drafts WHERE rich_document_id = $doc AND (workspace_id = $ws) != true) > 0 { RETURN false; };
+    -- MT-172: an end without a document needs the write right on that block, an end with one the right on the document.
     FOR $edge IN (SELECT * FROM loom_edges WHERE source_block_id = $block OR target_block_id = $block) {
         IF $edge.workspace_id != $ws OR $edge.source_block_id.workspace_id != $ws OR $edge.target_block_id.workspace_id != $ws
-            OR $edge.source_block_id.source_rich_document_id = NONE OR $edge.target_block_id.source_rich_document_id = NONE
-            OR !fn::mt120_document_access(record::id($edge.source_block_id.source_rich_document_id), $workspace, 'update', 'fs.write')
-            OR !fn::mt120_document_access(record::id($edge.target_block_id.source_rich_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
+            OR !fn::mt120_loom_endpoint_access($edge.source_block_id, $workspace, 'update', 'fs.write')
+            OR !fn::mt120_loom_endpoint_access($edge.target_block_id, $workspace, 'update', 'fs.write') { RETURN false; };
     };
     FOR $backlink IN (SELECT * FROM knowledge_document_backlinks WHERE source_document_id = $doc OR target = $document OR target = $doc.title) {
         IF $backlink.workspace_id != $ws OR $backlink.source_document_id.workspace_id != $ws
             OR !fn::mt120_document_access(record::id($backlink.source_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
     };
+    -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
     FOR $source IN (SELECT * FROM knowledge_sources WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document) {
-        IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'fs.write') { RETURN false; };
+        IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
     };
     RETURN true;
 };

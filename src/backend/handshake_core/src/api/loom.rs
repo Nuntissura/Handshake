@@ -11264,6 +11264,344 @@ mod tests {
         assert_eq!(left.take::<Option<i64>>(0).unwrap(), Some(0));
     }
 
+    // ---- MT-172: the delete of a document whose own block is in use ----------------------------
+
+    #[cfg(feature = "os-keychain")]
+    struct Mt172Documents {
+        state: AppState,
+        router: Router,
+        documents: Router,
+        owner: HeaderMap,
+        ws: String,
+    }
+
+    #[cfg(feature = "os-keychain")]
+    impl Mt172Documents {
+        async fn ok(&self, method: &str, path: &str, body: Value) -> Value {
+            let uri = format!("/workspaces/{}{path}", self.ws);
+            let (status, answer) =
+                loom_create_request(&self.router, method, &uri, &self.owner, body).await;
+            assert_eq!(status, StatusCode::OK, "{method} {uri}: {answer}");
+            answer
+        }
+
+        async fn document(&self, title: &str) -> String {
+            let (status, created) = loom_create_request(
+                &self.documents,
+                "POST",
+                "/knowledge/documents",
+                &self.owner,
+                json!({"workspace_id": self.ws, "title": title, "content_json": {
+                    "type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": title}]}]
+                }}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "document {title}: {created}");
+            created["document"]["rich_document_id"].as_str().unwrap().to_owned()
+        }
+
+        async fn delete(&self, headers: &HeaderMap, document: &str) -> (StatusCode, Value) {
+            loom_create_request(
+                &self.documents,
+                "DELETE",
+                &format!("/knowledge/documents/{document}"),
+                headers,
+                Value::Null,
+            )
+            .await
+        }
+
+        async fn folder(&self, name: &str) -> String {
+            let folder = self.ok("POST", "/loom/folders", json!({"name": name})).await;
+            folder["folder_id"].as_str().unwrap().to_owned()
+        }
+
+        async fn put_in_folder(&self, folder: &str, block: &str) {
+            self.ok("PUT", &format!("/loom/folders/{folder}/blocks/{block}"), json!({})).await;
+        }
+
+        async fn edge(&self, source: &str, target: &str, kind: &str) {
+            self.ok(
+                "POST",
+                "/loom/edges",
+                json!({"source_block_id": source, "target_block_id": target, "edge_type": kind, "created_by": "user"}),
+            )
+            .await;
+        }
+
+        /// A document that comes from a Stage card; only the capture is written by the test itself.
+        async fn stage_document(&self, canvas: &str, key: &str) -> String {
+            use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
+            use crate::storage::stage_artifacts::{NewStageCaptureArtifact, StageArtifactStore};
+            let receipt = |event_type, step: &str| {
+                NewKernelEvent::builder(
+                    "mt172-stage",
+                    "mt172-stage-session",
+                    event_type,
+                    KernelActor::Operator("mt172-stage".to_owned()),
+                )
+                .aggregate("stage_capture_artifact", "pending")
+                .idempotency_key(format!("{key}-{step}"))
+                .correlation_id(key)
+                .source_component("mt172_document_delete")
+                .payload(json!({"proof": key}))
+                .build()
+                .expect("Stage receipt")
+            };
+            let capture = StageArtifactStore::new(self.state.surreal.clone())
+                .insert_stage_artifact(NewStageCaptureArtifact {
+                    workspace_id: self.ws.clone(),
+                    content_kind: "canvas_node".to_owned(),
+                    label: key.to_owned(),
+                    content_type: "text/plain".to_owned(),
+                    content_json: json!({"text": key}),
+                    content_bytes: key.as_bytes().to_vec(),
+                    source_ref: None,
+                    idempotency_key: key.to_owned(),
+                    request_hash: format!("{:x}", Sha256::digest(key.as_bytes())),
+                    actor_kind: "operator".to_owned(),
+                    actor_id: "mt172-stage".to_owned(),
+                    correlation_id: key.to_owned(),
+                    approval_id: key.to_owned(),
+                    decision_receipt: receipt(KernelEventType::ToolDecisionRecorded, "decision"),
+                    receipt: receipt(KernelEventType::ArtifactStored, "stored"),
+                })
+                .await
+                .expect("Stage capture")
+                .artifact;
+            let provenance = json!({
+                "schema_id": LOOM_CANVAS_STAGE_PROVENANCE_SCHEMA,
+                "artifact_id": capture.artifact_id,
+                "sha256": capture.content_sha256,
+                "manifest_ref": capture.manifest_ref,
+                "causal_action_id": capture.correlation_id,
+            });
+            let card = self
+                .ok(
+                    "POST",
+                    &format!("/loom/canvas-boards/{canvas}/cards"),
+                    json!({
+                        "title": format!("Stage capture {}", capture.artifact_id),
+                        "body": provenance.to_string(),
+                        "x": 0.0, "y": 0.0, "w": 200.0, "h": 120.0,
+                        "stage_provenance": provenance,
+                    }),
+                )
+                .await;
+            card["rich_document_id"].as_str().unwrap().to_owned()
+        }
+
+        async fn row(&self, query: &str, bindings: Value) -> Value {
+            self.state
+                .surreal
+                .test_admin_query_bound(query.to_owned(), bindings)
+                .await
+                .unwrap_or_else(|error| panic!("{query}: {error}"))
+                .take::<Option<Value>>(0)
+                .unwrap_or_else(|error| panic!("{query}: {error}"))
+                .unwrap_or(Value::Null)
+        }
+
+        /// Every row that belongs to the document or to its own block.
+        async fn rows(&self, document: &str) -> Value {
+            self.row(
+                "RETURN { \
+                    document: (SELECT * FROM type::record('knowledge_rich_documents', $id)), \
+                    block: (SELECT * FROM type::record('loom_blocks', $id)), \
+                    search: (SELECT * FROM type::record('loom_block_search_index', $id)), \
+                    members: (SELECT * FROM loom_folder_members WHERE block_id = type::record('loom_blocks', $id)), \
+                    origin: (SELECT * FROM loom_block_knowledge_bridge WHERE block_id = type::record('loom_blocks', $id)), \
+                    placements: (SELECT * FROM loom_canvas_placements WHERE placed_block_id = type::record('loom_blocks', $id)), \
+                    edges: (SELECT * FROM loom_edges WHERE source_block_id = type::record('loom_blocks', $id) \
+                        OR target_block_id = type::record('loom_blocks', $id) ORDER BY id), \
+                    sources: (SELECT * FROM knowledge_sources WHERE provenance.rich_document_id = $id) };",
+                json!({"id": document}),
+            )
+            .await
+        }
+
+        async fn assert_deleted(&self, document: &str, case: &str) {
+            let (status, answer) = self.delete(&self.owner, document).await;
+            assert_eq!(status, StatusCode::OK, "{case}: {answer}");
+            assert_eq!(answer["loom_block_deleted"], true, "{case}: {answer}");
+            let rows = self.rows(document).await;
+            for gone in ["block", "search", "members", "origin", "placements", "edges"] {
+                assert_eq!(rows[gone], json!([]), "{case}: {gone}");
+            }
+            assert!(!rows["document"][0]["deleted_at"].is_null(), "{case}: tombstone");
+            let receipt = self
+                .row(
+                    "RETURN array::len(SELECT id FROM kernel_event_ledger WHERE event_id = $id \
+                        AND event_type = 'KNOWLEDGE_RICH_DOCUMENT_DELETED');",
+                    json!({"id": answer["deleted_receipt_event_id"]}),
+                )
+                .await;
+            assert_eq!(receipt, 1, "{case}: the receipt stays");
+        }
+
+        async fn counts(&self, block: &str) -> Value {
+            self.row(
+                "RETURN (SELECT backlink_count, mention_count, tag_count FROM type::record('loom_blocks', $id))[0];",
+                json!({"id": block}),
+            )
+            .await
+        }
+    }
+
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test]
+    async fn mt172_owner_deletes_a_document_in_a_folder_from_a_stage_card_and_with_a_tag() {
+        let binding = LoomCreateBinding::new();
+        let (state, _store) = setup_state().await.unwrap();
+        let (router, owner, ws) = owned_loom_session(&state, &binding).await;
+        let mut other = c3_other_account(&state, &binding).await;
+        for name in ["x-hsk-actor-id", "x-hsk-actor-kind", "x-hsk-kernel-task-run-id", "x-hsk-session-run-id"] {
+            other.insert(name, owner[name].clone());
+        }
+        let documents = crate::api::knowledge_documents::routes(state.clone());
+        let t = Mt172Documents { state, router, documents, owner, ws };
+
+        let folder = t.folder("MT172 folder").await;
+        let hub = c3_block(&t.router, &t.owner, &t.ws, "tag_hub", "mt172-tag").await;
+        let note = c3_block(&t.router, &t.owner, &t.ws, "note", "MT172 note").await;
+        let canvas = t.ok("POST", "/loom/canvas-boards", json!({"title": "MT172 board"})).await;
+        let canvas = canvas["block_id"].as_str().unwrap().to_owned();
+
+        let kept = t.stage_document(&canvas, "mt172-kept").await;
+        t.put_in_folder(&folder, &kept).await;
+        t.edge(&kept, &hub, "tag").await;
+        t.edge(&note, &kept, "mention").await;
+        let in_folder = t.document("MT172 in a folder").await;
+        t.put_in_folder(&folder, &in_folder).await;
+        let from_stage = t.stage_document(&canvas, "mt172-stage").await;
+        let tagged = t.document("MT172 tagged").await;
+        t.edge(&tagged, &hub, "tag").await;
+        t.edge(&note, &tagged, "mention").await;
+        let all = t.stage_document(&canvas, "mt172-all").await;
+        t.put_in_folder(&folder, &all).await;
+        t.edge(&all, &hub, "tag").await;
+        t.edge(&note, &all, "mention").await;
+
+        let kept_rows = t.rows(&kept).await;
+        for part in ["document", "block", "members", "origin", "placements"] {
+            assert_eq!(kept_rows[part].as_array().unwrap().len(), 1, "{part}: {kept_rows}");
+        }
+        assert_eq!(kept_rows["edges"].as_array().unwrap().len(), 2, "{kept_rows}");
+        assert_eq!(t.counts(&hub).await["backlink_count"], 3);
+        assert_eq!(t.counts(&note).await["mention_count"], 3);
+
+        for document in [&in_folder, &from_stage, &tagged, &all] {
+            let before = t.rows(document).await;
+            let (status, denial) = t.delete(&other, document).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "another account: {denial}");
+            assert_eq!(denial["error"], "HSK-403-PROTECTED-RESOURCE");
+            assert_eq!(t.rows(document).await, before, "nothing changed");
+        }
+
+        t.assert_deleted(&in_folder, "in a folder").await;
+        t.assert_deleted(&from_stage, "from a Stage card").await;
+        t.assert_deleted(&tagged, "with a tag and a mention").await;
+        t.assert_deleted(&all, "all together").await;
+
+        assert_eq!(t.rows(&kept).await, kept_rows, "the rows of the other document are unchanged");
+        assert_eq!(t.counts(&hub).await["backlink_count"], 1, "only the edge of the other document");
+        assert_eq!(t.counts(&note).await["mention_count"], 1, "only the edge to the other document");
+        t.ok("GET", &format!("/loom/blocks/{hub}"), Value::Null).await;
+        t.ok("GET", &format!("/loom/blocks/{note}"), Value::Null).await;
+        let members = t.ok("GET", &format!("/loom/folders/{folder}/blocks"), Value::Null).await;
+        let members = members.as_array().unwrap();
+        assert_eq!(members.len(), 1, "the folder stays with the other document: {members:?}");
+        assert_eq!(members[0]["block_id"], kept);
+    }
+
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test]
+    async fn mt172_an_edge_to_a_block_without_write_right_refuses_the_document_delete() {
+        let binding = LoomCreateBinding::new();
+        let (state, _store) = setup_state().await.unwrap();
+        let (router, owner, ws) = owned_loom_session(&state, &binding).await;
+        let documents = crate::api::knowledge_documents::routes(state.clone());
+        let t = Mt172Documents { state, router, documents, owner, ws };
+
+        let folder = t.folder("MT172 refused folder").await;
+        let hub = c3_block(&t.router, &t.owner, &t.ws, "tag_hub", "mt172-read-only-tag").await;
+        let document = t.document("MT172 refused").await;
+        t.put_in_folder(&folder, &document).await;
+        t.edge(&document, &hub, "tag").await;
+
+        let rights = "RETURN array::len((UPDATE resource_grants SET actions = $actions, capability_ids = $capabilities \
+            WHERE resource_id.resource_kind = 'loom_block' AND resource_id.external_resource_id = $block RETURN VALUE id));";
+        let narrowed = t
+            .row(rights, json!({"block": hub, "actions": ["read"], "capabilities": ["fs.read"]}))
+            .await;
+        assert_eq!(narrowed, 1, "the owner may only read the tag now");
+
+        let before = t.rows(&document).await;
+        let counts = t.counts(&hub).await;
+        let (status, denial) = t.delete(&t.owner, &document).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denial}");
+        assert_eq!(denial, json!({"error": "HSK-403-PROTECTED-RESOURCE"}), "the answer names no block");
+        assert_eq!(t.rows(&document).await, before, "all or nothing");
+        assert_eq!(t.counts(&hub).await, counts);
+        let receipts = t
+            .row(
+                "RETURN array::len(SELECT id FROM kernel_event_ledger WHERE aggregate_id = $id \
+                    AND event_type = 'KNOWLEDGE_RICH_DOCUMENT_DELETED');",
+                json!({"id": document}),
+            )
+            .await;
+        assert_eq!(receipts, 0, "a refused delete leaves no receipt");
+
+        let restored = t
+            .row(rights, json!({"block": hub, "actions": ["read", "update"], "capabilities": ["fs.read", "fs.write"]}))
+            .await;
+        assert_eq!(restored, 1);
+        t.assert_deleted(&document, "with the write right on the tag").await;
+        assert_eq!(t.counts(&hub).await["backlink_count"], 0);
+    }
+
+    #[cfg(feature = "os-keychain")]
+    #[tokio::test]
+    async fn mt172_an_indexed_document_is_deleted_without_the_delete_right_on_the_workspace() {
+        let binding = LoomCreateBinding::new();
+        let (state, _store) = setup_state().await.unwrap();
+        let (router, owner, ws) = owned_loom_session(&state, &binding).await;
+        let documents = crate::api::knowledge_documents::routes(state.clone());
+        let t = Mt172Documents { state, router, documents, owner, ws };
+
+        let narrow = "RETURN array::len((UPDATE resource_grants SET actions = array::complement(actions, ['delete']) \
+            WHERE resource_id.resource_kind = $kind AND resource_id.external_resource_id = $id AND actions CONTAINS 'delete' RETURN VALUE id));";
+        let narrowed = t.row(narrow, json!({"kind": "workspace", "id": t.ws})).await;
+        assert!(narrowed.as_i64().unwrap() > 0, "the owner may not delete the workspace now");
+
+        let document = t.document("MT172 indexed").await;
+        let refused = t.document("MT172 indexed and refused").await;
+        let source_rights = "RETURN (SELECT VALUE { actions: actions, capabilities: capability_ids } FROM resource_grants \
+            WHERE resource_id.resource_kind = 'knowledge_source' AND resource_id.external_resource_id = $id);";
+        for indexed in [&document, &refused] {
+            let rows = t.rows(indexed).await;
+            assert_eq!(rows["sources"].as_array().unwrap().len(), 1, "the route indexed the document: {rows}");
+            assert_eq!(rows["sources"][0]["stale"], false);
+            let rights = t.row(source_rights, json!({"id": rows["sources"][0]["source_id"]})).await;
+            assert_eq!(
+                rights,
+                json!([{"actions": ["read", "create", "update"], "capabilities": ["memory.read", "memory.propose"]}]),
+                "the index source came without a delete right"
+            );
+        }
+
+        assert_eq!(t.row(narrow, json!({"kind": "rich_document", "id": refused})).await, 1);
+        let before = t.rows(&refused).await;
+        let (status, denial) = t.delete(&t.owner, &refused).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denial}");
+        assert_eq!(denial, json!({"error": "HSK-403-PROTECTED-RESOURCE"}));
+        assert_eq!(t.rows(&refused).await, before, "without the right on the document nothing changes");
+
+        t.assert_deleted(&document, "indexed, with the right on the document only").await;
+        assert_eq!(t.rows(&document).await["sources"][0]["stale"], true, "the index source is marked");
+        assert_eq!(t.rows(&refused).await, before, "the other document is unchanged");
+    }
+
     // ---- MT-153 route-family authority matrix (AC-153-2, AC-153-4..AC-153-7) -----------------
     // Master Spec 02-system-architecture.md:2758 ("Authorization is deny-by-default and evaluated on
     // every executable backend boundary"), :2773 (privileged sessions MUST NOT execute ordinary
