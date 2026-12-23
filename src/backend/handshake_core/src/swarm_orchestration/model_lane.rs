@@ -4686,6 +4686,7 @@ impl ModelLaneStore {
             use crate::storage::surreal::MessageAdmissionTamper as Tamper;
             match tamper {
                 Some(Tamper::AdmittedAtPlusOneMs) => binding.lease_admitted_at_utc += chrono::Duration::milliseconds(1),
+                Some(Tamper::AdmittedAtMinusOneMs) => binding.lease_admitted_at_utc -= chrono::Duration::milliseconds(1),
                 Some(Tamper::BindingLane) => binding.lane_id = format!("{}-foreign", binding.lane_id),
                 Some(Tamper::BindingRun) => binding.run_id = format!("{}-foreign", binding.run_id),
                 _ => {}

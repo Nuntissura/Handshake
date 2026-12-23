@@ -574,14 +574,17 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
     let inspector = storage.test_inspector();
     let authority_before = admission_rows(&inspector, "model_lane_authority", None).await;
     let ledger_before = admission_rows(&inspector, "kernel_event_ledger", None).await;
+    let mut earlier_attempt_at = None;
     for tamper in [
         Tamper::AdmittedAtPlusOneMs,
+        Tamper::AdmittedAtMinusOneMs,
         Tamper::BindingLane,
         Tamper::BindingRun,
         Tamper::FenceToken,
         Tamper::FenceRevision,
         Tamper::WrongPurpose,
     ] {
+        if tamper == Tamper::AdmittedAtMinusOneMs { earlier_attempt_at = Some(chrono::Utc::now()); }
         fixture.store.test_install_message_admission_tamper(&message_id, Some(tamper));
         let denied = fixture.create.run(fixture.store.record_message(posture.message.clone())).await;
         fixture.store.test_install_message_admission_tamper(&message_id, None);
@@ -592,7 +595,7 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
         // CREATE is skipped, so the message row cannot link a receipt); fence defects by the
         // query precondition; a wrong purpose by the C2 gate.
         let expected = match tamper {
-            Tamper::AdmittedAtPlusOneMs | Tamper::BindingLane | Tamper::BindingRun =>
+            Tamper::AdmittedAtPlusOneMs | Tamper::AdmittedAtMinusOneMs | Tamper::BindingLane | Tamper::BindingRun =>
                 "for field `event_ledger_event_id`",
             Tamper::FenceToken | Tamper::FenceRevision => "model-lane message authority changed before admission",
             Tamper::WrongPurpose => "model-lane CRDT admission requires the original authenticated guarded message create",
@@ -611,7 +614,10 @@ async fn crdt_admission_single_defects_are_denied_by_the_database_without_rows()
         .await
         .expect("positive control: the untampered CRDT message is admitted");
     assert_eq!(message.message_id, message_id);
-    assert!(message.crdt_authority_binding.is_some(), "the admitted message carries its CRDT binding");
+    let binding = message.crdt_authority_binding.as_ref().expect("the admitted message carries its CRDT binding");
+    // The earlier time was still inside the lease, so only the exact admission time refused it.
+    assert!(binding.lease_claimed_at_utc
+        <= earlier_attempt_at.expect("the earlier time was tried") - chrono::Duration::milliseconds(1));
     assert_eq!(admission_rows(&inspector, "model_lane_authority", Some(("aggregate_id", &message_id))).await, 1);
     assert_eq!(admission_rows(&inspector, "kernel_event_ledger", Some(("aggregate_id", &message_id))).await, 1);
     let NavigationFixture { account, scope, lifecycle, store, create, read, nav, document_update,

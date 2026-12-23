@@ -2059,6 +2059,7 @@ pub struct ContextAdmissionTestObservation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageAdmissionTamper {
     AdmittedAtPlusOneMs,
+    AdmittedAtMinusOneMs,
     BindingLane,
     BindingRun,
     FenceToken,
