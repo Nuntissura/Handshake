@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::kernel::KernelActor;
 use crate::storage::surreal::resource_authority::{
     AuthorizationRequest, IssuedSession, ProvisionedPrincipal, RecordUserScope, ResourceAction,
-    ResourceGrantSpec, ResourceKind,
+    ResourceAuthorityError, ResourceGrantSpec, ResourceKind,
 };
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::{AccountBootstrapState, AppState};
@@ -121,24 +121,9 @@ pub(crate) struct ReconciliationAuthority {
 pub(crate) async fn reconciliation_authority(
     state: &AppState,
     capability_id: &'static str,
-) -> Result<ReconciliationAuthority, String> {
-    let principal = state
-        .surreal
-        .issue_reconciliation_session()
-        .await
-        .map_err(|error| error.to_string())?;
-    let decision = state
-        .surreal
-        .authorize_protected_resource(AuthorizationRequest {
-            session_token: principal.session.token.clone(),
-            channel_binding_hash: None,
-            capability_id: capability_id.to_owned(),
-            resource_kind: ResourceKind::ReconciliationQueue,
-            external_resource_id: "mt109-protected-reconciliation".to_owned(),
-            action: ResourceAction::Reconcile,
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+) -> Result<ReconciliationAuthority, ResourceAuthorityError> {
+    let principal = state.surreal.issue_reconciliation_session().await?;
+    let decision = authorize_reconciliation_queue(state, &principal.session, capability_id).await?;
     Ok(ReconciliationAuthority {
         record_user_scope: RecordUserScope {
             grant_id: Some(decision.grant_id.clone()),
@@ -154,12 +139,45 @@ pub(crate) async fn reconciliation_authority(
     })
 }
 
+async fn authorize_reconciliation_queue(
+    state: &AppState,
+    session: &IssuedSession,
+    capability_id: &'static str,
+) -> Result<
+    crate::storage::surreal::resource_authority::AuthorizationDecision,
+    ResourceAuthorityError,
+> {
+    state
+        .surreal
+        .authorize_protected_resource(AuthorizationRequest {
+            session_token: session.token.clone(),
+            channel_binding_hash: None,
+            capability_id: capability_id.to_owned(),
+            resource_kind: ResourceKind::ReconciliationQueue,
+            external_resource_id: "mt109-protected-reconciliation".to_owned(),
+            action: ResourceAction::Reconcile,
+        })
+        .await
+}
+
+/// Checks a kept authority against the stored session and grant, so that a withdrawal holds at
+/// once. Opens no session.
+pub(crate) async fn confirm_reconciliation_authority(
+    state: &AppState,
+    authority: &ReconciliationAuthority,
+    capability_id: &'static str,
+) -> Result<(), ResourceAuthorityError> {
+    authorize_reconciliation_queue(state, &authority.session, capability_id)
+        .await
+        .map(|_| ())
+}
+
 pub(crate) async fn authorize_reconciliation_workspace(
     state: &AppState,
     authority: &ReconciliationAuthority,
     workspace_id: &str,
     capability_id: &'static str,
-) -> Result<RecordUserScope, String> {
+) -> Result<RecordUserScope, ResourceAuthorityError> {
     state
         .surreal
         .authorize_protected_resource(AuthorizationRequest {
@@ -184,7 +202,6 @@ pub(crate) async fn authorize_reconciliation_workspace(
             capability_id: capability_id.to_owned(),
             action: ResourceAction::Reconcile,
         })
-        .map_err(|error| error.to_string())
 }
 
 impl AuthorizedResourceContext {

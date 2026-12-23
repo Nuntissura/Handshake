@@ -50,8 +50,11 @@
 //! reconcile its pending receipt. The ingestion ack returns both `event_id` (the client id, echoed
 //! canonicalized) and `fr_event_id` (the durable server-derived id used by `GET /flight_recorder`).
 
+use crate::flight_recorder::RecorderError;
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::models::ErrorResponse;
+use crate::storage::surreal::resource_authority::ResourceAuthorityError;
+use crate::storage::StorageError;
 use crate::AppState;
 use axum::{
     extract::{Path, Query, Request, State},
@@ -66,6 +69,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
@@ -1236,92 +1241,377 @@ fn native_editor_fr_event_matches(
         && stored.payload == expected.payload
 }
 
+const NATIVE_EDITOR_RECONCILE_INTERVAL: Duration = Duration::from_secs(2);
+const NATIVE_EDITOR_RECONCILE_MAX_PAUSE: Duration = Duration::from_secs(600);
+/// A fault of a store passes, so what it stopped comes back sooner than what was refused.
+const NATIVE_EDITOR_RECONCILE_MAX_FAULT_PAUSE: Duration = Duration::from_secs(30);
+/// The login of the reconciler is valid for one hour; it is replaced before that.
+const NATIVE_EDITOR_RECONCILE_LOGIN_AGE: Duration = Duration::from_secs(50 * 60);
+const NATIVE_EDITOR_RECONCILE_PAGE: i64 = 1_000;
+const NATIVE_EDITOR_RECONCILE_NO_WORKSPACE: &str = "the receipt names no workspace";
+
+/// 2 seconds doubled for every earlier attempt, at most ten minutes.
+fn native_editor_reconcile_pause(attempts: u32) -> Duration {
+    NATIVE_EDITOR_RECONCILE_INTERVAL
+        .saturating_mul(1 << attempts.min(16))
+        .min(NATIVE_EDITOR_RECONCILE_MAX_PAUSE)
+}
+
+fn native_editor_reconcile_fault_pause(faults: u32) -> Duration {
+    native_editor_reconcile_pause(faults).min(NATIVE_EDITOR_RECONCILE_MAX_FAULT_PAUSE)
+}
+
 fn spawn_native_editor_reconciler(state: AppState) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
     runtime.spawn(async move {
+        let mut reconciler = NativeEditorReconciler::default();
+        let mut failures = 0_u32;
+        let mut logged: Option<String> = None;
         loop {
-            if let Err(error) = reconcile_native_editor_pending(&state).await {
-                tracing::warn!(error = %error, "native-editor Flight Recorder reconciliation pass failed");
+            match reconciler.pass(&state, Instant::now()).await {
+                Ok(()) => {
+                    failures = 0;
+                    logged = None;
+                }
+                Err(error) => {
+                    failures = failures.saturating_add(1);
+                    if logged.as_ref() != Some(&error) {
+                        tracing::warn!(error = %error, "native-editor Flight Recorder reconciliation pass failed");
+                        logged = Some(error);
+                    }
+                }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            tokio::time::sleep(native_editor_reconcile_fault_pause(failures)).await;
         }
     });
 }
 
-async fn reconcile_native_editor_pending(state: &AppState) -> Result<(), String> {
-    let authority =
-        crate::api::authority::reconciliation_authority(state, FR_INGEST_NATIVE_EDITOR_CAPABILITY)
-            .await?;
-    state
-        .surreal
-        .with_record_user_scope(
-            authority.record_user_scope.clone(),
-            reconcile_native_editor_pending_authorized(state, &authority),
-        )
-        .await
+/// When a row, or the login itself, may be tried again.
+struct ReconcileRetry {
+    attempts: u32,
+    next: Instant,
+    /// The reason that was logged last; an equal one is not logged again.
+    logged: Option<String>,
 }
 
-async fn reconcile_native_editor_pending_authorized(
-    state: &AppState,
-    authority: &crate::api::authority::ReconciliationAuthority,
-) -> Result<(), String> {
-    let mut after_event_sequence = 0_i64;
-    loop {
-        let pending = state
-            .storage
-            .list_pending_native_editor_mirrors(after_event_sequence, 100)
-            .await
-            .map_err(|error| error.to_string())?;
-        if pending.is_empty() {
-            break;
+impl ReconcileRetry {
+    fn first(now: Instant) -> Self {
+        Self {
+            attempts: 0,
+            next: now,
+            logged: None,
         }
-        let batch_len = pending.len();
-        for pending_receipt in pending {
-            after_event_sequence = after_event_sequence.max(pending_receipt.event_sequence);
-            let workspace_id = pending_receipt
-                .payload
-                .get("envelope")
-                .and_then(|value| value.get("workspace_id"))
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    "pending native-editor receipt lacks workspace authority".to_owned()
-                })?;
+    }
+
+    fn postpone(&mut self, now: Instant) {
+        self.attempts = self.attempts.saturating_add(1);
+        self.next = now + native_editor_reconcile_pause(self.attempts);
+    }
+
+    /// Returns whether this refusal has to be logged.
+    fn refuse(&mut self, now: Instant, reason: &str) -> bool {
+        self.postpone(now);
+        self.log_once(reason)
+    }
+
+    /// Like `refuse`, but without a long pause: not here and not at a later refusal.
+    fn fault(&mut self, now: Instant, reason: &str) -> bool {
+        self.attempts = self.attempts.min(3) + 1;
+        self.next = now + native_editor_reconcile_fault_pause(self.attempts);
+        self.log_once(reason)
+    }
+
+    fn log_once(&mut self, reason: &str) -> bool {
+        if self.logged.as_deref() == Some(reason) {
+            return false;
+        }
+        self.logged = Some(reason.to_owned());
+        true
+    }
+}
+
+/// Repairs pending native-editor mirrors. The state is kept in memory only: after a restart every
+/// pending row is tried again at once. No row is deleted or marked as done here; a row leaves the
+/// backlog only through its own completion receipt.
+#[derive(Default)]
+struct NativeEditorReconciler {
+    login: Option<(crate::api::authority::ReconciliationAuthority, Instant)>,
+    login_retry: Option<ReconcileRetry>,
+    /// Logins that were replaced because a row was refused, since the last pass without one.
+    replaced: u32,
+    rows: HashMap<String, ReconcileRetry>,
+    not_provisioned: bool,
+}
+
+impl NativeEditorReconciler {
+    /// An error is a fault of the store that stopped the whole pass, never a refusal.
+    async fn pass(&mut self, state: &AppState, now: Instant) -> Result<(), String> {
+        // The backend itself reads which rows are pending. This only decides whether there is
+        // work: no login and no audit row without it. Every row that is repaired is read again
+        // below by the login of the reconciler, with its permissions.
+        let pending: HashMap<String, Option<String>> = pending_native_editor_receipts(state)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let workspace_id = native_editor_pending_workspace(&row);
+                (row.event_id, workspace_id)
+            })
+            .collect();
+        self.rows
+            .retain(|event_id, _| pending.contains_key(event_id));
+        let mut due = HashSet::new();
+        for (event_id, workspace_id) in pending {
+            if self.rows.get(&event_id).is_some_and(|row| row.next > now) {
+                continue;
+            }
+            if workspace_id.is_some() {
+                due.insert(event_id);
+            } else {
+                // No login may read such a receipt, and there is no workspace to authorize.
+                self.refuse(&event_id, now, NATIVE_EDITOR_RECONCILE_NO_WORKSPACE);
+            }
+        }
+        if due.is_empty() {
+            return Ok(());
+        }
+        let Some((authority, since)) = self.current_login(state, now).await? else {
+            return Ok(());
+        };
+        // A login can be older than a grant or a policy version. Such a refusal belongs to the
+        // login, not to the row, so the row is tried once more with a new one before it waits.
+        let may_replace =
+            now.saturating_duration_since(since) >= native_editor_reconcile_pause(self.replaced);
+        let mut replace = false;
+        let mut refused = false;
+
+        let readable = match state
+            .surreal
+            .with_record_user_scope(
+                authority.record_user_scope.clone(),
+                pending_native_editor_receipts(state),
+            )
+            .await
+        {
+            Ok(readable) => readable,
+            Err(error) => {
+                // The check of the login does not cover everything its scope needs, so a login that
+                // cannot read is not kept.
+                self.login = None;
+                return Err(error);
+            }
+        };
+        for row in readable {
+            if !due.remove(&row.event_id) {
+                continue;
+            }
+            let event_id = row.event_id.clone();
+            let Some(workspace_id) = native_editor_pending_workspace(&row) else {
+                self.refuse(&event_id, now, NATIVE_EDITOR_RECONCILE_NO_WORKSPACE);
+                continue;
+            };
             let scope = match crate::api::authority::authorize_reconciliation_workspace(
                 state,
-                authority,
-                workspace_id,
+                &authority,
+                &workspace_id,
                 FR_INGEST_NATIVE_EDITOR_CAPABILITY,
             )
             .await
             {
                 Ok(scope) => scope,
+                Err(ResourceAuthorityError::Denied { .. }) if may_replace => {
+                    replace = true;
+                    continue;
+                }
+                Err(ResourceAuthorityError::Denied { .. }) => {
+                    // The error text holds a new decision id every time.
+                    refused = true;
+                    self.refuse(&event_id, now, "the workspace authorization was refused");
+                    continue;
+                }
                 Err(error) => {
-                    tracing::error!(error = %error, "native-editor reconciliation workspace denied");
+                    self.fault(&event_id, now, &error.to_string());
                     continue;
                 }
             };
-            if let Err(error) = state
+            let repaired = state
                 .surreal
-                .with_record_user_scope(
-                    scope,
-                    reconcile_native_editor_pending_receipt(state, pending_receipt),
-                )
-                .await
-            {
-                // A malformed/conflicting poison row remains operator-visible in logs. Keyset
-                // pagination advances past it, so even 100+ permanent poison rows cannot starve a
-                // newer valid mirror.
-                tracing::error!(error = %error, "native-editor pending mirror could not reconcile");
+                .with_record_user_scope(scope, reconcile_native_editor_pending_receipt(state, row))
+                .await;
+            match repaired {
+                // A receipt from before the completion hash stays in the backlog although it is
+                // complete, so it waits like every other row.
+                Ok(()) => self
+                    .rows
+                    .entry(event_id)
+                    .or_insert_with(|| ReconcileRetry::first(now))
+                    .postpone(now),
+                Err(NativeEditorRepairError::Refused(reason)) => {
+                    self.refuse(&event_id, now, &reason)
+                }
+                Err(NativeEditorRepairError::Fault(reason)) => self.fault(&event_id, now, &reason),
             }
         }
-        if batch_len < 100 {
-            break;
+
+        // What is left was not visible to the login. A row that its own request has completed in
+        // the meantime is no longer pending and needs nothing.
+        if !due.is_empty() {
+            for row in pending_native_editor_receipts(state).await? {
+                if !due.contains(&row.event_id) {
+                    continue;
+                }
+                if may_replace {
+                    replace = true;
+                } else {
+                    refused = true;
+                    self.refuse(
+                        &row.event_id,
+                        now,
+                        "the reconciliation login may not read the receipt",
+                    );
+                }
+            }
+        }
+        if replace {
+            self.replaced = self.replaced.saturating_add(1);
+            self.login = None;
+        } else if !refused {
+            self.replaced = 0;
+        }
+        Ok(())
+    }
+
+    /// The kept login, checked against the stored session and grant, or a new one. `None` while
+    /// there is none to be had.
+    async fn current_login(
+        &mut self,
+        state: &AppState,
+        now: Instant,
+    ) -> Result<Option<(crate::api::authority::ReconciliationAuthority, Instant)>, String> {
+        if let Some((authority, since)) = self.login.take() {
+            if now.saturating_duration_since(since) < NATIVE_EDITOR_RECONCILE_LOGIN_AGE {
+                match crate::api::authority::confirm_reconciliation_authority(
+                    state,
+                    &authority,
+                    FR_INGEST_NATIVE_EDITOR_CAPABILITY,
+                )
+                .await
+                {
+                    Ok(()) => {
+                        self.login = Some((authority, since));
+                        return Ok(self.login.clone());
+                    }
+                    Err(ResourceAuthorityError::Denied { .. }) => {}
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        }
+        if self
+            .login_retry
+            .as_ref()
+            .is_some_and(|retry| retry.next > now)
+        {
+            return Ok(None);
+        }
+        // Normal before the first owner is set up; also the state after the grant is withdrawn.
+        if !state
+            .surreal
+            .reconciliation_principal_is_provisioned()
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            if !self.not_provisioned {
+                self.not_provisioned = true;
+                tracing::info!("native-editor reconciliation waits for its service identity");
+            }
+            return Ok(None);
+        }
+        self.not_provisioned = false;
+        match crate::api::authority::reconciliation_authority(
+            state,
+            FR_INGEST_NATIVE_EDITOR_CAPABILITY,
+        )
+        .await
+        {
+            Ok(authority) => {
+                self.login_retry = None;
+                self.login = Some((authority, now));
+                Ok(self.login.clone())
+            }
+            Err(error @ ResourceAuthorityError::Denied { .. }) => {
+                let retry = self
+                    .login_retry
+                    .get_or_insert_with(|| ReconcileRetry::first(now));
+                if retry.refuse(now, "refused") {
+                    tracing::warn!(error = %error, "native-editor reconciliation login refused; it is tried again with growing pauses");
+                }
+                Ok(None)
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn refuse(&mut self, event_id: &str, now: Instant, reason: &str) {
+        let row = self
+            .rows
+            .entry(event_id.to_owned())
+            .or_insert_with(|| ReconcileRetry::first(now));
+        if row.refuse(now, reason) {
+            tracing::error!(
+                event_id,
+                reason,
+                "native-editor pending mirror could not reconcile; it stays pending and is tried again with growing pauses"
+            );
+        }
+    }
+
+    fn fault(&mut self, event_id: &str, now: Instant, reason: &str) {
+        let row = self
+            .rows
+            .entry(event_id.to_owned())
+            .or_insert_with(|| ReconcileRetry::first(now));
+        if row.fault(now, reason) {
+            tracing::error!(
+                event_id,
+                reason,
+                "native-editor pending mirror was stopped by a storage fault; it is tried again within 30 seconds"
+            );
+        }
+    }
+}
+
+/// Every pending native-editor receipt that the current storage scope may read, in ledger order.
+async fn pending_native_editor_receipts(
+    state: &AppState,
+) -> Result<Vec<crate::kernel::KernelEvent>, String> {
+    let mut rows = Vec::new();
+    let mut after_event_sequence = 0_i64;
+    loop {
+        let page = state
+            .storage
+            .list_pending_native_editor_mirrors(after_event_sequence, NATIVE_EDITOR_RECONCILE_PAGE)
+            .await
+            .map_err(|error| error.to_string())?;
+        let last_page = (page.len() as i64) < NATIVE_EDITOR_RECONCILE_PAGE;
+        for row in &page {
+            after_event_sequence = after_event_sequence.max(row.event_sequence);
+        }
+        rows.extend(page);
+        if last_page {
+            return Ok(rows);
         }
         tokio::task::yield_now().await;
     }
-    Ok(())
+}
+
+fn native_editor_pending_workspace(row: &crate::kernel::KernelEvent) -> Option<String> {
+    row.payload
+        .get("envelope")
+        .and_then(|value| value.get("workspace_id"))
+        .and_then(Value::as_str)
+        .filter(|workspace_id| !workspace_id.trim().is_empty())
+        .map(str::to_owned)
 }
 
 fn native_editor_completion_matches(
@@ -1515,18 +1805,50 @@ fn build_native_editor_completion(
     .map_err(|error| error.to_string())
 }
 
+/// Why a pending mirror could not be repaired.
+#[derive(Debug, thiserror::Error)]
+enum NativeEditorRepairError {
+    /// The receipt, or what is stored for it, does not allow the repair.
+    #[error("{0}")]
+    Refused(String),
+    /// The ledger or the recorder failed; the same repair can succeed later.
+    #[error("{0}")]
+    Fault(String),
+}
+
+impl From<StorageError> for NativeEditorRepairError {
+    fn from(error: StorageError) -> Self {
+        match error {
+            StorageError::Database(_) | StorageError::Migration(_) => {
+                Self::Fault(error.to_string())
+            }
+            _ => Self::Refused(error.to_string()),
+        }
+    }
+}
+
+impl From<RecorderError> for NativeEditorRepairError {
+    fn from(error: RecorderError) -> Self {
+        let reason = format!("native-editor pending mirror remains queued: {error}");
+        match error {
+            RecorderError::InvalidEvent(_) => Self::Refused(reason),
+            RecorderError::SinkError(_) | RecorderError::LockError => Self::Fault(reason),
+        }
+    }
+}
+
 async fn reconcile_native_editor_pending_receipt(
     state: &AppState,
     pending_receipt: crate::kernel::KernelEvent,
-) -> Result<(), String> {
+) -> Result<(), NativeEditorRepairError> {
+    let refused = NativeEditorRepairError::Refused;
     let aggregate_events = state
         .storage
         .list_kernel_events_for_aggregate(
             &pending_receipt.aggregate_type,
             &pending_receipt.aggregate_id,
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?;
     if aggregate_events
         .iter()
         .any(|event| native_editor_completion_matches(&pending_receipt, event))
@@ -1538,29 +1860,32 @@ async fn reconcile_native_editor_pending_receipt(
             .payload
             .get("envelope")
             .cloned()
-            .ok_or_else(|| "pending native-editor receipt lacks envelope".to_owned())?,
+            .ok_or_else(|| refused("pending native-editor receipt lacks envelope".to_owned()))?,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| refused(error.to_string()))?;
     let attribution: crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution =
-        serde_json::from_value(pending_receipt.payload.clone())
-            .map_err(|_| "pending native-editor original attribution is unavailable".to_owned())?;
+        serde_json::from_value(pending_receipt.payload.clone()).map_err(|_| {
+            refused("pending native-editor original attribution is unavailable".to_owned())
+        })?;
     if attribution.workspace_id.as_str() != envelope.canonical_workspace_id() {
-        return Err("pending native-editor original workspace conflicts with envelope".to_owned());
+        return Err(refused(
+            "pending native-editor original workspace conflicts with envelope".to_owned(),
+        ));
     }
     let original_scope = crate::swarm_orchestration::resource_scope::ResourceScopeQuery::for_owner(
         attribution.owner_account_id,
     )
     .within_workspace(attribution.workspace_id.clone());
     let mut expected = native_editor_fr_event_from_envelope(&envelope)
-        .map_err(|_| "pending native-editor envelope is invalid".to_owned())?;
+        .map_err(|_| refused("pending native-editor envelope is invalid".to_owned()))?;
     attribution
         .stamp_json_object(&mut expected.payload)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| refused(e.to_string()))?;
     if !native_editor_pending_receipt_matches(&pending_receipt, &envelope, &expected) {
-        return Err(format!(
+        return Err(refused(format!(
             "native-editor pending receipt {} is not authentic",
             pending_receipt.event_id
-        ));
+        )));
     }
     let existing = state
         .flight_recorder
@@ -1569,29 +1894,21 @@ async fn reconcile_native_editor_pending_receipt(
             resource_scope: Some(original_scope),
             ..Default::default()
         })
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?;
     if let Some(stored) = existing.first() {
         if !native_editor_fr_event_matches(stored, &expected) {
-            return Err(format!(
+            return Err(refused(format!(
                 "native-editor pending receipt {} conflicts with existing Flight Recorder row",
                 envelope.event_id
-            ));
+            )));
         }
     } else {
-        state
-            .flight_recorder
-            .record_event(expected)
-            .await
-            .map_err(|error| format!("native-editor pending mirror remains queued: {error}"))?;
+        state.flight_recorder.record_event(expected).await?;
     }
 
-    let completion = build_native_editor_completion(&pending_receipt, &envelope)?;
-    state
-        .storage
-        .append_kernel_event(completion)
-        .await
-        .map_err(|error| error.to_string())?;
+    let completion =
+        build_native_editor_completion(&pending_receipt, &envelope).map_err(refused)?;
+    state.storage.append_kernel_event(completion).await?;
     Ok(())
 }
 
@@ -2385,6 +2702,14 @@ mod tests {
     async fn setup_state(
     ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
     {
+        setup_state_provisioned(true).await
+    }
+
+    /// Without `provisioned` the store is as before the first owner setup.
+    async fn setup_state_provisioned(
+        provisioned: bool,
+    ) -> Result<(AppState, crate::storage::tests::EmbeddedTestBackend), Box<dyn std::error::Error>>
+    {
         let backend = embedded_test_backend().await?;
 
         let setup: Result<AppState, Box<dyn std::error::Error>> = async {
@@ -2407,16 +2732,18 @@ mod tests {
             ensure_test_workspace(&state, OTHER_TEST_WORKSPACE_ID)
                 .await
                 .map_err(|error| error.to_string())?;
-            state
-                .surreal
-                .provision_reconciliation_principal(
-                    &[
-                        TEST_WORKSPACE_ID.to_owned(),
-                        OTHER_TEST_WORKSPACE_ID.to_owned(),
-                    ],
-                    None,
-                )
-                .await?;
+            if provisioned {
+                state
+                    .surreal
+                    .provision_reconciliation_principal(
+                        &[
+                            TEST_WORKSPACE_ID.to_owned(),
+                            OTHER_TEST_WORKSPACE_ID.to_owned(),
+                        ],
+                        None,
+                    )
+                    .await?;
+            }
             Ok(state)
         }
         .await;
@@ -2476,7 +2803,18 @@ mod tests {
         F: FnOnce(AppState) -> Fut,
         Fut: std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>,
     {
-        let (state, store) = setup_state().await?;
+        run_flight_recorder_test_provisioned(true, body).await
+    }
+
+    async fn run_flight_recorder_test_provisioned<F, Fut>(
+        provisioned: bool,
+        body: F,
+    ) -> Result<(), Box<dyn std::error::Error>>
+    where
+        F: FnOnce(AppState) -> Fut,
+        Fut: std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>,
+    {
+        let (state, store) = setup_state_provisioned(provisioned).await?;
         let data_dir = store.data_dir.clone();
         let body =
             futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(body(state.clone())))
@@ -3891,6 +4229,615 @@ mod tests {
             "101 poison rows must not starve the newer valid mirror"
         );
         Ok(())
+        })
+        .await
+    }
+
+    /// One pass of a reconciler that has just started, as `routes` starts it.
+    async fn reconcile_native_editor_pending(state: &AppState) -> Result<(), String> {
+        NativeEditorReconciler::default()
+            .pass(state, Instant::now())
+            .await
+    }
+
+    /// Stored login sessions and stored authorization audit rows.
+    async fn login_and_audit_counts(
+        state: &AppState,
+    ) -> Result<(i64, i64), Box<dyn std::error::Error>> {
+        let mut counts = Vec::new();
+        for query in [
+            "SELECT count() AS count FROM authenticated_sessions GROUP ALL;",
+            "SELECT count() AS count FROM authorization_audit_events GROUP ALL;",
+        ] {
+            let rows = state
+                .surreal
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<CountRow, _>(query, NoBindings {})
+                            .await
+                    })
+                })
+                .await?;
+            counts.push(rows.first().map_or(0, |row| row.count));
+        }
+        Ok((counts[0], counts[1]))
+    }
+
+    async fn reconciler_pass(
+        reconciler: &mut NativeEditorReconciler,
+        state: &AppState,
+        now: Instant,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        Ok(reconciler
+            .pass(state, now)
+            .await
+            .map_err(std::io::Error::other)?)
+    }
+
+    /// Every call registers the workspace for a new account, so each workspace serves one call.
+    async fn append_valid_pending(
+        state: &AppState,
+        workspace_id: &str,
+    ) -> Result<NativeEditorFrEventV0_1, Box<dyn std::error::Error>> {
+        let event = native_editor_envelope_in(workspace_id, &Uuid::now_v7().to_string());
+        append_authorized_native_editor_event(state, native_editor_pending_event(&event)).await?;
+        Ok(event)
+    }
+
+    /// A pending receipt that can never be repaired: its envelope is none.
+    async fn append_unrepairable_pending(
+        state: &AppState,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let aggregate_id = format!("unrepairable-{}", Uuid::now_v7());
+        let event = NewKernelEvent::builder(
+            "WS-NE-POISON",
+            aggregate_id.clone(),
+            KernelEventType::FlightRecorderMirrorPending,
+            KernelActor::System("poison-probe".to_owned()),
+        )
+        .aggregate("native_editor_event", aggregate_id.clone())
+        .idempotency_key(format!("native-editor-fr-pending:{aggregate_id}"))
+        .source_component("native_editor_fr_ingestion")
+        .payload(json!({
+            "receipt_kind": "native_editor_flight_recorder_pending",
+            "envelope": {"invalid": true, "workspace_id": TEST_WORKSPACE_ID},
+        }))
+        .build()?;
+        append_authorized_native_editor_events(state, TEST_WORKSPACE_ID, vec![event])
+            .await?
+            .into_iter()
+            .next()
+            .map(|row| row.event_id)
+            .ok_or_else(|| "pending fixture was not persisted".into())
+    }
+
+    async fn pending_receipt_ids(
+        state: &AppState,
+    ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        Ok(state
+            .storage
+            .list_pending_native_editor_mirrors(0, 100)
+            .await?
+            .into_iter()
+            .map(|row| row.event_id)
+            .collect())
+    }
+
+    async fn recorder_row_count(
+        state: &AppState,
+        event: &NativeEditorFrEventV0_1,
+    ) -> Result<usize, Box<dyn std::error::Error>> {
+        Ok(state
+            .flight_recorder
+            .list_events(crate::flight_recorder::EventFilter {
+                event_id: Some(durable_id(event)),
+                ..Default::default()
+            })
+            .await?
+            .len())
+    }
+
+    #[test]
+    fn native_editor_reconciler_pauses_grow_to_ten_minutes_and_log_a_reason_once() {
+        assert_eq!(
+            [0, 1, 2, 3].map(native_editor_reconcile_pause),
+            [2, 4, 8, 16].map(Duration::from_secs)
+        );
+        assert_eq!(native_editor_reconcile_pause(9), Duration::from_secs(600));
+        assert_eq!(
+            [0, 1, 2, 3, 4, u32::MAX].map(native_editor_reconcile_fault_pause),
+            [2, 4, 8, 16, 30, 30].map(Duration::from_secs)
+        );
+        assert_eq!(
+            native_editor_reconcile_pause(u32::MAX),
+            Duration::from_secs(600)
+        );
+
+        let start = Instant::now();
+        let mut row = ReconcileRetry::first(start);
+        assert!(row.refuse(start, "first reason"));
+        assert_eq!(row.next, start + Duration::from_secs(4));
+        assert!(!row.refuse(row.next, "first reason"));
+        assert_eq!(row.next, start + Duration::from_secs(12));
+        assert!(row.refuse(row.next, "second reason"));
+
+        // A fault never waits longer than 30 seconds and leaves no long pause to a refusal.
+        for _ in 0..12 {
+            row.fault(start, "storage fault");
+            assert!(row.next <= start + Duration::from_secs(30));
+        }
+        assert!(!row.fault(start, "storage fault"));
+        assert_eq!(row.next, start + Duration::from_secs(30));
+        assert!(row.refuse(start, "second reason"));
+        assert_eq!(row.next, start + Duration::from_secs(64));
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_writes_nothing_while_idle(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            let before = login_and_audit_counts(&state).await?;
+            for pass in 0..5_u64 {
+                let now = start + Duration::from_secs(pass * 3_600);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert_eq!(login_and_audit_counts(&state).await?, before);
+
+            // Also after it has worked, with a login that has run out since.
+            let event = append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            let worked = login_and_audit_counts(&state).await?;
+            for pass in 1..6_u64 {
+                let now = start + Duration::from_secs(pass * 1_800);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert_eq!(login_and_audit_counts(&state).await?, worked);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_keeps_its_login_and_lets_refused_rows_wait(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let at = |seconds: u64| start + Duration::from_secs(seconds);
+            let mut reconciler = NativeEditorReconciler::default();
+            let poison = append_unrepairable_pending(&state).await?;
+            let (sessions, audits) = login_and_audit_counts(&state).await?;
+
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            // One login; the queue and the workspace are authorized once each.
+            assert_eq!(
+                login_and_audit_counts(&state).await?,
+                (sessions + 1, audits + 2)
+            );
+            for seconds in 1..4 {
+                reconciler_pass(&mut reconciler, &state, at(seconds)).await?;
+            }
+            assert_eq!(
+                login_and_audit_counts(&state).await?,
+                (sessions + 1, audits + 2),
+                "a waiting row costs no authorization"
+            );
+
+            reconciler_pass(&mut reconciler, &state, at(4)).await?;
+            assert_eq!(
+                login_and_audit_counts(&state).await?,
+                (sessions + 1, audits + 4),
+                "the next try uses the same login"
+            );
+            assert_eq!(reconciler.rows[&poison].next, at(12));
+
+            reconciler_pass(&mut reconciler, &state, at(3_000)).await?;
+            assert_eq!(
+                login_and_audit_counts(&state).await?,
+                (sessions + 2, audits + 6),
+                "the login is replaced before its hour ends"
+            );
+            assert_eq!(pending_receipt_ids(&state).await?, vec![poison]);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_does_not_authorize_a_complete_legacy_row_every_pass(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let event = native_editor_envelope(&Uuid::now_v7().to_string());
+            let mut legacy = native_editor_pending_event(&event);
+            legacy
+                .payload
+                .as_object_mut()
+                .expect("pending payload object")
+                .remove("expected_completion_payload_hash");
+            legacy.payload_hash = crate::kernel::context_bundle::sha256_hex(
+                &crate::kernel::context_bundle::canonical_json_bytes(&legacy.payload),
+            );
+            append_authorized_native_editor_event(&state, legacy).await?;
+            let mut reconciler = NativeEditorReconciler::default();
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            assert_eq!(pending_receipt_ids(&state).await?.len(), 1);
+
+            let worked = login_and_audit_counts(&state).await?;
+            for seconds in 1..4_u64 {
+                let now = start + Duration::from_secs(seconds);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert_eq!(login_and_audit_counts(&state).await?, worked);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_skips_a_row_without_workspace_and_reaches_the_next(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let nameless = append_unrepairable_pending(&state).await?;
+            // The present schema refuses to store such a receipt; the backend writes an old one.
+            set_event_payload(
+                &state,
+                nameless.clone(),
+                json!({
+                    "receipt_kind": "native_editor_flight_recorder_pending",
+                    "envelope": {"invalid": true},
+                }),
+            )
+            .await?;
+            let valid = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            let mut reconciler = NativeEditorReconciler::default();
+            reconciler_pass(&mut reconciler, &state, Instant::now()).await?;
+
+            assert_eq!(recorder_row_count(&state, &valid).await?, 1);
+            assert_eq!(
+                reconciler.rows[&nameless].logged.as_deref(),
+                Some(NATIVE_EDITOR_RECONCILE_NO_WORKSPACE)
+            );
+            assert_eq!(
+                pending_receipt_ids(&state).await?,
+                vec![nameless],
+                "a refused row is neither deleted nor completed"
+            );
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_waits_quietly_for_the_first_owner(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test_provisioned(false, |state| async move {
+            let start = Instant::now();
+            let event = append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            let mut reconciler = NativeEditorReconciler::default();
+            let before = login_and_audit_counts(&state).await?;
+            for seconds in [0_u64, 2, 4, 6] {
+                let now = start + Duration::from_secs(seconds);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert!(reconciler.not_provisioned);
+            assert!(reconciler.login_retry.is_none(), "no login was tried");
+            assert_eq!(login_and_audit_counts(&state).await?, before);
+            assert_eq!(recorder_row_count(&state, &event).await?, 0);
+
+            state
+                .surreal
+                .provision_reconciliation_principal(&[TEST_WORKSPACE_ID.to_owned()], None)
+                .await?;
+            reconciler_pass(&mut reconciler, &state, start + Duration::from_secs(8)).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            Ok(())
+        })
+        .await
+    }
+
+    async fn set_reconciler_capabilities(
+        state: &AppState,
+        capabilities: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        state
+            .surreal
+            .test_admin_query(format!(
+                "UPDATE principals SET delegated_capabilities = {capabilities} \
+                 WHERE principal_key = 'mt109-reconciliation-service-principal';"
+            ))
+            .await?
+            .check()?;
+        Ok(())
+    }
+
+    async fn set_audit_fault(
+        state: &AppState,
+        condition: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        state
+            .surreal
+            .test_admin_query(format!(
+                "DEFINE EVENT OVERWRITE reconciler_storage_fault ON TABLE authorization_audit_events \
+                 WHEN $event = 'CREATE' AND {condition} THEN {{ THROW 'INJECTED_STORAGE_FAULT'; }};"
+            ))
+            .await?
+            .check()?;
+        Ok(())
+    }
+
+    /// The service identity and its queue grant exist, but its login has no capability.
+    #[tokio::test]
+    async fn native_editor_reconciler_tries_a_refused_login_with_growing_pauses(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let at = |seconds: u64| start + Duration::from_secs(seconds);
+            let event = append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            set_reconciler_capabilities(&state, "[]").await?;
+            assert!(
+                state
+                    .surreal
+                    .reconciliation_principal_is_provisioned()
+                    .await?
+            );
+            let mut reconciler = NativeEditorReconciler::default();
+            let (sessions, audits) = login_and_audit_counts(&state).await?;
+            let mut attempts = 0;
+            for (seconds, tried, next) in [
+                (0, true, 4),
+                (2, false, 4),
+                (4, true, 12),
+                (6, false, 12),
+                (8, false, 12),
+                (12, true, 28),
+            ] {
+                reconciler_pass(&mut reconciler, &state, at(seconds)).await?;
+                attempts += i64::from(tried);
+                assert_eq!(
+                    login_and_audit_counts(&state).await?,
+                    (sessions + attempts, audits + attempts),
+                    "after {seconds} s"
+                );
+                let retry = reconciler.login_retry.as_ref().expect("refused login");
+                assert_eq!(retry.next, at(next));
+                // The reason that was logged at the first refusal; an equal one is not logged.
+                assert_eq!(retry.logged.as_deref(), Some("refused"));
+            }
+            assert!(reconciler.rows.is_empty(), "the row itself was not refused");
+            assert_eq!(recorder_row_count(&state, &event).await?, 0);
+
+            set_reconciler_capabilities(&state, "['fr.ingest.native_editor', 'memory.commit']")
+                .await?;
+            reconciler_pass(&mut reconciler, &state, at(28)).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            assert!(reconciler.login_retry.is_none());
+            Ok(())
+        })
+        .await
+    }
+
+    /// While the store cannot write its audit rows no authorization works. This is a fault and no
+    /// refusal, so neither the login nor a row may be left with a long pause.
+    #[tokio::test]
+    async fn native_editor_reconciler_repairs_new_rows_soon_after_a_storage_fault(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let mut now = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            let first = append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            let second = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            set_audit_fault(&state, "true").await?;
+            for failures in 1..=12 {
+                let error = reconciler
+                    .pass(&state, now)
+                    .await
+                    .expect_err("a storage fault fails the pass");
+                assert!(error.contains("INJECTED_STORAGE_FAULT"), "{error}");
+                now += native_editor_reconcile_fault_pause(failures);
+            }
+            assert!(reconciler.login_retry.is_none());
+            assert!(reconciler.rows.is_empty());
+
+            // A fault that meets only one row does not stop the others.
+            let first_queue = crate::kernel::context_bundle::sha256_hex(
+                format!(
+                    "reconciliation_queue:{}:{TEST_WORKSPACE_ID}",
+                    crate::storage::surreal::resource_authority::RECONCILIATION_QUEUE_ID
+                )
+                .as_bytes(),
+            );
+            set_audit_fault(
+                &state,
+                &format!("$after.requested_resource_hash = '{first_queue}'"),
+            )
+            .await?;
+            reconciler_pass(&mut reconciler, &state, now).await?;
+            assert_eq!(recorder_row_count(&state, &first).await?, 0);
+            assert_eq!(recorder_row_count(&state, &second).await?, 1);
+
+            set_audit_fault(&state, "false").await?;
+            now += native_editor_reconcile_fault_pause(1);
+            reconciler_pass(&mut reconciler, &state, now).await?;
+            assert_eq!(recorder_row_count(&state, &first).await?, 1);
+            Ok(())
+        })
+        .await
+    }
+
+    /// A recorder that cannot write while `fault` is set.
+    struct RecorderWithFault {
+        inner: Arc<dyn FlightRecorder>,
+        fault: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl FlightRecorder for RecorderWithFault {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            if self.fault.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(RecorderError::SinkError("INJECTED_RECORDER_FAULT".into()));
+            }
+            self.inner.record_event(event).await
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            self.inner.enforce_retention().await
+        }
+
+        async fn list_events(
+            &self,
+            filter: crate::flight_recorder::EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            self.inner.list_events(filter).await
+        }
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_repairs_a_row_soon_after_a_recorder_fault(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|mut state| async move {
+            let recorder = Arc::new(RecorderWithFault {
+                inner: state.flight_recorder.clone(),
+                fault: std::sync::atomic::AtomicBool::new(true),
+            });
+            state.flight_recorder = recorder.clone();
+            let mut now = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            let event = append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            let pending = pending_receipt_ids(&state).await?;
+            for faults in 1..=12 {
+                reconciler_pass(&mut reconciler, &state, now).await?;
+                let row = &reconciler.rows[&pending[0]];
+                let reason = row.logged.as_deref().expect("logged fault");
+                assert!(reason.contains("INJECTED_RECORDER_FAULT"), "{reason}");
+                assert_eq!(row.next, now + native_editor_reconcile_fault_pause(faults));
+                now = row.next;
+            }
+            recorder
+                .fault
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            reconciler_pass(&mut reconciler, &state, now).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            assert!(pending_receipt_ids(&state).await?.is_empty());
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_drops_a_login_whose_scope_cannot_read(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            let event = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            // The check of the kept login still passes; only its storage scope is broken.
+            let (authority, _) = reconciler.login.as_mut().expect("kept login");
+            authority.record_user_scope.session_token = "0".repeat(64);
+
+            let broken = reconciler
+                .pass(&state, start + Duration::from_secs(2))
+                .await;
+            assert!(broken.is_err());
+            assert!(reconciler.login.is_none());
+            assert_eq!(recorder_row_count(&state, &event).await?, 0);
+
+            reconciler_pass(&mut reconciler, &state, start + Duration::from_secs(6)).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_obeys_a_withdrawn_queue_grant_at_once(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            let (authority, _) = reconciler.login.clone().expect("kept login");
+            let queue_grant = authority.record_user_scope.grant_id.expect("queue grant");
+
+            let event = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            state.surreal.revoke_grant(&queue_grant).await?;
+            let (sessions, _) = login_and_audit_counts(&state).await?;
+            for seconds in [2_u64, 4, 6, 8] {
+                let now = start + Duration::from_secs(seconds);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert_eq!(recorder_row_count(&state, &event).await?, 0);
+            assert!(reconciler.login.is_none());
+            assert_eq!(login_and_audit_counts(&state).await?.0, sessions);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_obeys_a_withdrawn_workspace_grant_at_once(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            let (authority, _) = reconciler.login.clone().expect("kept login");
+            let workspace_grant = crate::api::authority::authorize_reconciliation_workspace(
+                &state,
+                &authority,
+                OTHER_TEST_WORKSPACE_ID,
+                FR_INGEST_NATIVE_EDITOR_CAPABILITY,
+            )
+            .await
+            .map_err(std::io::Error::other)?
+            .grant_id
+            .expect("workspace grant");
+
+            let event = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            state.surreal.revoke_grant(&workspace_grant).await?;
+            let (sessions, _) = login_and_audit_counts(&state).await?;
+            // The kept login is replaced once; then the row waits with growing pauses.
+            for seconds in [2_u64, 4, 5, 6, 7] {
+                let now = start + Duration::from_secs(seconds);
+                reconciler_pass(&mut reconciler, &state, now).await?;
+            }
+            assert_eq!(recorder_row_count(&state, &event).await?, 0);
+            assert_eq!(login_and_audit_counts(&state).await?.0, sessions + 1);
+            assert_eq!(pending_receipt_ids(&state).await?.len(), 1);
+            assert_eq!(reconciler.rows.len(), 1);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn native_editor_reconciler_replaces_a_withdrawn_login(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let start = Instant::now();
+            let mut reconciler = NativeEditorReconciler::default();
+            append_valid_pending(&state, TEST_WORKSPACE_ID).await?;
+            reconciler_pass(&mut reconciler, &state, start).await?;
+            let (authority, _) = reconciler.login.clone().expect("kept login");
+
+            let event = append_valid_pending(&state, OTHER_TEST_WORKSPACE_ID).await?;
+            state
+                .surreal
+                .revoke_session(&authority.record_user_scope.session_id)
+                .await?;
+            let (sessions, _) = login_and_audit_counts(&state).await?;
+            reconciler_pass(&mut reconciler, &state, start + Duration::from_secs(2)).await?;
+            assert_eq!(recorder_row_count(&state, &event).await?, 1);
+            assert_eq!(login_and_audit_counts(&state).await?.0, sessions + 1);
+            Ok(())
         })
         .await
     }
