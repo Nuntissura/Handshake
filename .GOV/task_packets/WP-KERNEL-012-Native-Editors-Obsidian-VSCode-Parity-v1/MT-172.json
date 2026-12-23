@@ -66031,5 +66031,32 @@
       "af19d44964f4edc04 (rights), also for ui-1"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_ui_1_rights": {
+    "recorded_at_utc": "2026-12-23T15:03:53.705154+00:00",
+    "by": "af19d44964f4edc04",
+    "verdict": "ACCEPT for source for ui-1 d52dba8b and ui-1-c1 e0c2efa5",
+    "answers": [
+      "the list and each read run under the login of the caller; the table rule compares account, principal, sign-in, access space and workspace",
+      "for_read_of_execution gives no new right",
+      "the text and the candidate come from the same stored output, so an approval covers exactly the shown work"
+    ],
+    "closes": "question 1 of host_lead_20261223_ui_2_rights",
+    "ui_1": "accepted (code ac958711ea80ac78b, rights af19d44964f4edc04)",
+    "ui_1_c1": "code review open"
+  },
+  "host_lead_20261223_ui_3_rights": {
+    "recorded_at_utc": "2026-12-23T15:03:53.705154+00:00",
+    "by": "af19d44964f4edc04",
+    "verdict": "ACCEPT WITH ONE CONDITION for ui-3 v2 a4ddd7f9",
+    "condition": "Start again must show what it starts: program, arguments and folder of a command, never env_overrides; the model of a session, and that a cloud session sends its text again",
+    "why": "GET /jobs follows the right on the workspace, so the list can hold a job that the person did not start",
+    "taken_too": [
+      "a sentence at the top when something could not be read",
+      "epoch and store under one lock",
+      "whether a stalled model session is dispatched again is settled before it gets a button"
+    ],
+    "repair": "ui-3-c1 by a2539380c15b9591e",
+    "for_mt_224": "revoke_consent_receipt_for_model_runs skips stalled jobs; today only a test calls it; item OI224-14"
   }
 }
