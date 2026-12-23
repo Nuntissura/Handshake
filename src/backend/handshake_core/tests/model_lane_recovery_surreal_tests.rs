@@ -19,6 +19,7 @@ mod candle_runtime_adapter_tests;
 
 use chrono::{DateTime, Utc};
 use handshake_core::capabilities::CapabilityRegistry;
+use handshake_core::kernel::crdt::agent_lease::KnowledgeLeaseScopeKind;
 use handshake_core::model_runtime::ModelId;
 use handshake_core::storage::surreal::SurrealStorage;
 use handshake_core::storage::surreal::local_accounts::LocalSessionContext;
@@ -26,12 +27,13 @@ use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceKind,
 };
 use handshake_core::swarm_orchestration::model_lane::{
-    ModelLaneAuthority, ModelLaneAuthorityTestCorruption, ModelLaneDiagnosticTier,
+    ModelLaneAuthority, ModelLaneAuthorityTestCorruption, ModelLaneCrdtLeaseClaimOutcome, ModelLaneCrdtLeaseRecord,
+    ModelLaneDiagnosticTier,
     ModelLaneDiagnosticTierPosture, ModelLaneScopedAuthorityReceipt,
     ModelLaneDiagnosticTierState, ModelLaneMessageKind, ModelLaneNavigationScalar, ModelLaneRecoveryEventRecord,
     ModelLaneLeaseScope, ModelLaneLeaseState, ModelLaneMtRuntimeStatus, ModelLaneRecoveryEventKind,
     ModelLaneRecord, ModelLaneRecoveryFailureKind, ModelLaneRecoveryState, ModelLaneRecoveryStatus, ModelLaneResult,
-    ModelLaneStatus, ModelLaneStore, NewModelLane, NewModelLaneRun, NewModelLaneContextBundleArtifactBinding, NewModelLaneDiagnosticTierStatus,
+    ModelLaneStatus, ModelLaneStore, ModelLaneTarget, NewModelLane, NewModelLaneCrdtLease, NewModelLaneRun, NewModelLaneContextBundleArtifactBinding, NewModelLaneDiagnosticTierStatus,
     NewModelLaneLease, NewModelLaneMessage, NewModelLaneMtRuntimeStatus,
     NewModelLaneRecoveryCheckpoint, NewModelLaneRecoveryEvent,
 };
@@ -3986,5 +3988,391 @@ async fn the_receipt_of_an_ended_lane_opens_only_under_the_fence_of_its_own_run(
     assert_eq!(visible(&ended, &run.run_id, true).await, [0, 0], "a changed ending");
     harness.set_payload_hash(&ended, &hash).await;
     assert_eq!(visible(&ended, &run.run_id, true).await, [1, 1]);
+    harness.cleanup().await;
+}
+
+/// What one lane of the run of a posture writes: messages, a lease on itself and claims.
+impl Harness {
+    /// Starts the ended lane again: a new worker, the same launch, the next generation.
+    async fn restart(&self, first: &ModelLaneRecord, planned_model: &ModelId) -> ModelLaneRecord {
+        let mut lane = first.inner.clone();
+        lane.restart_generation += 1;
+        start_worker(&mut lane, planned_model, 2);
+        let restarted = self.create_record(self.store.record_lane(lane)).await.expect("the lane is started again");
+        assert_eq!(restarted.restart_generation, first.restart_generation + 1);
+        assert_ne!(restarted.session_id, first.session_id);
+        restarted
+    }
+
+    /// Stores a launch that failed before it had a process. Its first receipt already says that the lane has ended.
+    async fn failed_start(&self, run: &NewModelLaneRun, source: &NewModelLane, lane_id: &str) -> ModelLaneRecord {
+        let planned = ModelId::new_v7();
+        let mut lane = source.clone();
+        lane.lane_id = lane_id.into();
+        lane.lane_span_id = format!("span-{lane_id}");
+        start_worker(&mut lane, &planned, 1);
+        lane.model_session_id = format!("failed-model-session:{planned}#1");
+        lane.locus_binding.as_mut().expect("lane locus").model_session_id = lane.model_session_id.clone();
+        let failure = format!("startup-failure://dexterity/{}/{lane_id}/factory_failed", run.run_id);
+        lane.status = ModelLaneStatus::Failed;
+        lane.recovery_state = ModelLaneRecoveryState::Reclaimable;
+        lane.process_ownership_ref = None;
+        lane.no_os_process_reason_ref = Some(format!("no-os-process://factory-create-failed/{lane_id}"));
+        lane.reclaim_policy_ref = Some("reclaim-policy://failed-startup".into());
+        lane.failstate_code = Some("factory_failed".into());
+        lane.startup_failure_ref = Some(failure.clone());
+        lane.last_runtime_status_ref = Some(failure);
+        lane.reason_ref = Some(format!("reason://dexterity/{}/{lane_id}/factory_failed", run.run_id));
+        self.create_record(self.store.record_lane(lane)).await.expect("store the failed start")
+    }
+
+    async fn on_document<T>(&self, future: impl std::future::Future<Output = ModelLaneResult<T>>)
+        -> ModelLaneResult<T> {
+        self.operation("fs.write", ResourceKind::RichDocument, &self.document_id, ResourceAction::Update)
+            .await?.run_with_configured_registry(self.capabilities.clone(), future).await
+    }
+
+    async fn claim(&self, claim: NewModelLaneCrdtLease, kind: KnowledgeLeaseScopeKind)
+        -> ModelLaneResult<ModelLaneCrdtLeaseClaimOutcome> {
+        let workspace = self.scope.workspace.as_ref().expect("workspace").as_str().to_owned();
+        match kind {
+            KnowledgeLeaseScopeKind::Document => self.on_document(self.store.claim_crdt_lease(claim)).await,
+            KnowledgeLeaseScopeKind::Workspace =>
+                self.create_record(self.store.claim_crdt_lease_for_scope(claim, kind, workspace)).await,
+            _ => self.create_record(
+                self.store.claim_crdt_lease_for_scope(claim, kind, "index-run-of-a-lane".into())).await,
+        }
+    }
+
+    async fn renew(&self, lease_id: &str, key: &str) -> ModelLaneResult<Option<ModelLaneCrdtLeaseRecord>> {
+        self.on_document(self.store.renew_crdt_lease(
+            lease_id, KnowledgeLeaseScopeKind::Document, &self.document_id, 3600, key)).await
+    }
+
+    async fn release(&self, lease_id: &str) -> ModelLaneCrdtLeaseRecord {
+        let released = self.on_document(self.store.release_crdt_lease(
+            lease_id, KnowledgeLeaseScopeKind::Document, &self.document_id, &format!("release-{lease_id}")))
+            .await.unwrap_or_else(|error| panic!("{lease_id} is given up: {error}")).expect("a stored lease");
+        assert!(released.released_at_utc.is_some(), "{lease_id}");
+        released
+    }
+
+    /// The numbers of stored lane records, leases on documents and receipts.
+    async fn written(&self) -> [u64; 3] {
+        let inspector = self.storage.test_inspector();
+        let mut counts = [0; 3];
+        for (count, table) in counts.iter_mut()
+            .zip(["model_lane_authority", "knowledge_crdt_agent_lane_leases", "kernel_event_ledger"]) {
+            let table = inspector.table_selector(table).await.expect("cataloged table");
+            *count = inspector.row_count(&table, handshake_core::storage::surreal::RowFilter::All)
+                .await.expect("count the rows");
+        }
+        counts
+    }
+}
+
+fn message_between(posture: &SurrealAdmissibleCrdtPosture, from: &str, to: Option<&str>, label: &str)
+    -> NewModelLaneMessage {
+    let (mut message, _) = ordinary_payload_case(posture, label);
+    message.from_lane_id = from.into();
+    if let Some(to) = to {
+        message.to_lane = ModelLaneTarget::Lane(to.into());
+    }
+    message
+}
+
+fn lease_of(posture: &SurrealAdmissibleCrdtPosture, lane: &ModelLaneRecord, lease_id: &str) -> NewModelLaneLease {
+    let mut input = lease(posture, lease_id, "2099-09-01T00:00:00Z");
+    input.lane_id = Some(lane.lane_id.clone());
+    input.scope_ref = format!("model-lane://{}/{}", lane.run_id, lane.lane_id);
+    input.holder_session_id = lane.session_id.clone();
+    input
+}
+
+fn claim_of(posture: &SurrealAdmissibleCrdtPosture, lane: &ModelLaneRecord, lease_id: &str, ttl_seconds: i64)
+    -> NewModelLaneCrdtLease {
+    NewModelLaneCrdtLease {
+        lease_id: lease_id.into(),
+        lane_id: lane.lane_id.clone(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: lane.session_id.clone(),
+        correlation_id: posture.trace_id.clone(),
+        ttl_seconds,
+        kernel_task_run_id: lane.run_id.clone(),
+        idempotency_key: format!("claim-{lease_id}"),
+    }
+}
+
+#[track_caller]
+fn claimed(outcome: ModelLaneResult<ModelLaneCrdtLeaseClaimOutcome>) -> ModelLaneCrdtLeaseRecord {
+    match outcome {
+        Ok(ModelLaneCrdtLeaseClaimOutcome::Claimed(lease)) => lease,
+        other => panic!("a new claim: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_refused<T: std::fmt::Debug>(outcome: ModelLaneResult<T>, reason: &str, case: &str) {
+    let error = outcome.expect_err(case).to_string();
+    assert!(error.contains(reason), "{case}: {error}");
+}
+
+/// A lane fails and is started again. Its new generation sends and gets messages, takes a lease on itself, claims the
+/// document and renews that claim, writes a message that changes the document, and claims the workspace and an index run.
+#[tokio::test]
+async fn a_restarted_lane_sends_messages_and_takes_leases_and_claims_again() {
+    use handshake_core::kernel::crdt::actor_site::{derive_knowledge_site_id, KnowledgeActorIdV1};
+    use handshake_core::kernel::crdt::persistence::CRDT_UPDATE_RECORD_SCHEMA_ID;
+    use handshake_core::kernel::crdt::state_vector::KnowledgeStateVectorV1;
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneCrdtUpdateAppendOutcome, NewModelLaneCrdtUpdate};
+    let harness = Harness::create("lane-runs-again").await;
+    let posture = harness.posture("lane-runs-again").await;
+    harness.release(&posture.lease.lease_id).await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-again", &planned).await;
+    harness.end_lane("lane-again", ModelLaneStatus::Failed).await;
+    let lane = harness.restart(&first, &planned).await;
+
+    for message in [
+        message_between(&posture, &lane.lane_id, None, "from-the-restarted-lane"),
+        message_between(&posture, &posture.lane_id, Some(&lane.lane_id), "to-the-restarted-lane"),
+    ] {
+        let case = message.message_id.clone();
+        let stored = harness.create_record(harness.store.record_message(message.clone())).await
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(stored.inner, message);
+        let repeated = harness.create_record(harness.store.record_message(message)).await;
+        assert_eq!(repeated.unwrap_or_else(|error| panic!("{case}, repeated: {error}")), stored);
+    }
+
+    let on_itself = lease_of(&posture, &lane, "lease-again");
+    let stored = harness.create_record(harness.store.record_lane_lease(on_itself.clone())).await.expect("lease on itself");
+    let repeated = harness.create_record(harness.store.record_lane_lease(on_itself)).await;
+    assert_eq!(repeated.expect("the repeated lease on itself"), stored);
+
+    let document = claim_of(&posture, &lane, "claim-again", 3600);
+    let lease = claimed(harness.claim(document.clone(), KnowledgeLeaseScopeKind::Document).await);
+    assert_eq!((&lease.lane_id, &lease.session_id), (&lane.lane_id, &lane.session_id));
+    let renewed = harness.renew("claim-again", "renew-claim-again").await.expect("renew the claim").expect("a stored lease");
+    assert_eq!(renewed.renewal_count, 1);
+    match harness.claim(document, KnowledgeLeaseScopeKind::Document).await {
+        Ok(ModelLaneCrdtLeaseClaimOutcome::AlreadyClaimed(repeated)) => assert_eq!(repeated, renewed),
+        other => panic!("the repeated claim returns the stored lease: {other:?}"),
+    }
+
+    // A change of the document by the new worker, and the message that names it.
+    let workspace = harness.scope.workspace.as_ref().expect("workspace").as_str();
+    let actor = KnowledgeActorIdV1::parse(&posture.actor_id).expect("canonical CRDT actor");
+    let site = derive_knowledge_site_id(workspace, &posture.crdt_document_id, &actor);
+    let mut vector = KnowledgeStateVectorV1::parse(&posture.update.state_vector_after).expect("state vector");
+    let before = vector.encode();
+    vector.increment(&site.site_id);
+    let update = match harness.on_document(harness.store.append_crdt_update(NewModelLaneCrdtUpdate {
+        schema_id: CRDT_UPDATE_RECORD_SCHEMA_ID.into(),
+        document_id: posture.document_id.clone(),
+        crdt_document_id: posture.crdt_document_id.clone(),
+        update_id: "update-again".into(),
+        update_seq: 3,
+        update_bytes: posture.next_yjs_update_bytes("[again]").expect("the next Yjs update"),
+        actor_id: posture.actor_id.clone(),
+        actor_kind: posture.actor_kind.clone(),
+        session_id: lane.session_id.clone(),
+        trace_id: posture.trace_id.clone(),
+        state_vector_before: before,
+        state_vector_after: vector.encode(),
+        replay_order_key: "0003-again".into(),
+        dependency_update_ids: vec![posture.update.update_id.clone()],
+        site_id: site.site_id,
+        kernel_task_run_id: run.run_id.clone(),
+        idempotency_key: "update-again".into(),
+    })).await.expect("append the update of the restarted lane") {
+        ModelLaneCrdtUpdateAppendOutcome::Stored(update) => update,
+        other => panic!("a new update: {other:?}"),
+    };
+    let mut change = message_between(&posture, &lane.lane_id, None, "change-again");
+    change.crdt_base_snapshot_ref = posture.message.crdt_base_snapshot_ref.clone();
+    change.crdt_update_ref = Some(update.update_bytes_ref.clone());
+    change.crdt_state_vector = Some(update.state_vector_after.clone());
+    let stored = harness.create_record(harness.store.record_message(change.clone())).await
+        .expect("the message with the change of the document");
+    let binding = stored.crdt_authority_binding.as_ref().expect("the message is bound to the change");
+    assert_eq!((&binding.lane_id, &binding.lane_session_id, &binding.lease_id),
+        (&lane.lane_id, &lane.session_id, &lease.lease_id));
+    let repeated = harness.create_record(harness.store.record_message(change)).await;
+    assert_eq!(repeated.expect("the repeated change"), stored);
+
+    // Last, because a claim on the workspace covers the document as well, and a change needs exactly one lease.
+    for (kind, lease_id) in [(KnowledgeLeaseScopeKind::Workspace, "claim-workspace"),
+        (KnowledgeLeaseScopeKind::IndexRun, "claim-index-run")] {
+        let lease = claimed(harness.claim(claim_of(&posture, &lane, lease_id, 3600), kind).await);
+        assert_eq!((&lease.session_id, lease.scope_kind.as_str()), (&lane.session_id, kind.as_str()));
+    }
+    harness.cleanup().await;
+}
+
+/// Lanes that completed, failed, were cancelled or never started take no new message, lease or claim, and nothing is
+/// stored. What a lane stored before its end is still the answer to the same request.
+#[tokio::test]
+async fn an_ended_lane_takes_no_message_lease_or_claim_and_answers_its_earlier_requests() {
+    let harness = Harness::create("lane-has-ended").await;
+    let posture = harness.posture("lane-has-ended").await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    assert!(message.crdt_authority_binding.is_some());
+    let live = harness.launch(&run, &source, "lane-live", &ModelId::new_v7()).await;
+    let first = harness.read(harness.store.replay_run(&run.run_id)).await.expect("read the run").lanes.into_iter()
+        .find(|lane| lane.lane_id == posture.lane_id).expect("the lane of the posture");
+    let on_itself = lease_of(&posture, &first, "lease-before-the-end");
+    let lane_lease = harness.create_record(harness.store.record_lane_lease(on_itself.clone())).await.expect("lane lease");
+
+    let mut ended = vec![harness.end_lane(&posture.lane_id, ModelLaneStatus::Completed).await];
+    for (lane_id, status) in [("lane-failed", ModelLaneStatus::Failed), ("lane-cancelled", ModelLaneStatus::Cancelled)] {
+        harness.launch(&run, &source, lane_id, &ModelId::new_v7()).await;
+        ended.push(harness.end_lane(lane_id, status).await);
+    }
+    ended.push(harness.failed_start(&run, &source, "lane-never-started").await);
+    let written = harness.written().await;
+
+    let repeated = harness.create_record(harness.store.record_message(posture.message.clone())).await;
+    assert_eq!(repeated.expect("the repeated message of the completed lane"), message);
+    let repeated = harness.create_record(harness.store.record_lane_lease(on_itself)).await;
+    assert_eq!(repeated.expect("the repeated lane lease of the completed lane"), lane_lease);
+    match harness.claim(claim_of(&posture, &first, &posture.lease.lease_id, 3600), KnowledgeLeaseScopeKind::Document).await {
+        Ok(ModelLaneCrdtLeaseClaimOutcome::AlreadyClaimed(lease)) => assert_eq!(lease, posture.lease),
+        other => panic!("the repeated claim of the completed lane: {other:?}"),
+    }
+
+    for lane in &ended {
+        let (id, status) = (lane.lane_id.as_str(), lane.status.as_str());
+        for (from, to, direction) in [(id, None, "source"), (live.lane_id.as_str(), Some(id), "target")] {
+            let late = message_between(&posture, from, to, &format!("late-{direction}-{id}"));
+            assert_refused(harness.create_record(harness.store.record_message(late)).await,
+                &format!("cannot append ModelLaneMessage for terminal {direction} lane {id} ({status})"),
+                &format!("{id}: message, {direction}"));
+        }
+        assert_refused(
+            harness.create_record(harness.store.record_lane_lease(lease_of(&posture, lane, &format!("late-{id}")))).await,
+            &format!("lane {id} has ended and takes no new lease"), &format!("{id}: lane lease"));
+        for kind in [KnowledgeLeaseScopeKind::Document, KnowledgeLeaseScopeKind::Workspace,
+            KnowledgeLeaseScopeKind::IndexRun] {
+            let late = claim_of(&posture, lane, &format!("late-{}-{id}", kind.as_str()), 3600);
+            assert_refused(harness.claim(late, kind).await, "CRDT lease source lane has ended",
+                &format!("{id}: claim of {}", kind.as_str()));
+        }
+    }
+    assert_refused(harness.renew(&posture.lease.lease_id, "late-renewal").await,
+        "lease transition source lane has ended", "renewal by the completed lane");
+    assert_eq!(harness.written().await, written, "nothing is stored after the ends");
+    harness.cleanup().await;
+}
+
+/// A lease from before the end is not renewed, neither by the ended lane nor by its next generation, and holds the
+/// document until the login that claimed it gives it up. Another login of the same person cannot do that. The next
+/// generation claims its own lease, and that one ends by its time.
+#[tokio::test]
+async fn a_lease_from_before_the_end_is_only_given_up_or_expires_and_only_by_its_own_login() {
+    let harness = Harness::create("lease-before-end").await;
+    let posture = harness.posture("lease-before-end").await;
+    harness.release(&posture.lease.lease_id).await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-again", &planned).await;
+    let old_claim = claim_of(&posture, &first, "lease-old", 3600);
+    let old = claimed(harness.claim(old_claim.clone(), KnowledgeLeaseScopeKind::Document).await);
+    harness.end_lane("lane-again", ModelLaneStatus::Failed).await;
+    assert_refused(harness.renew("lease-old", "renew-after-end").await,
+        "lease transition source lane has ended", "renewal by the ended lane");
+    let again = harness.restart(&first, &planned).await;
+    assert_refused(harness.renew("lease-old", "renew-after-restart").await,
+        "lease transition source lane/session identity differs", "renewal after the restart");
+    let new_claim = claim_of(&posture, &again, "lease-new", 3);
+    match harness.claim(new_claim.clone(), KnowledgeLeaseScopeKind::Document).await {
+        Ok(ModelLaneCrdtLeaseClaimOutcome::ScopeHeld(holder)) => assert_eq!(holder, old),
+        other => panic!("the old lease still holds the document: {other:?}"),
+    }
+
+    let owner = &harness.fixture.as_ref().expect("live owner fixture").identity;
+    let session = harness.storage.issue_authenticated_session(&owner.account_id, &owner.principal_id,
+        &owner.access_space_id, Some(&owner.channel_binding_hash), std::time::Duration::from_secs(3600))
+        .await.expect("second login of the owner");
+    let mut identity = owner.clone();
+    identity.scope = owner.scope.clone().with_session(AuthenticatedSessionRef::from_uuid(
+        uuid::Uuid::parse_str(&session.session_id).expect("session UUID")));
+    identity.exact = ExactResourceScopeAttribution::try_from_resource_scope(&identity.scope).expect("complete scope");
+    identity.session_id = session.session_id;
+    identity.session_token = session.token;
+    let other = AuthenticatedModelLaneFixture::attach(identity, &harness.storage).await.expect("attach the second login");
+    let on_document = other.document_update(&harness.document_id).await.expect("the second login may change the document");
+    let (store, document) = (other.store(), KnowledgeLeaseScopeKind::Document);
+    let written = harness.written().await;
+    assert_refused(on_document.run_with_configured_registry(other.capabilities.clone(),
+        store.release_crdt_lease("lease-old", document, &harness.document_id, "foreign-release")).await,
+        "lease transition source is unavailable in exact scope", "release by another login");
+    assert_refused(on_document.run_with_configured_registry(other.capabilities.clone(),
+        store.expire_crdt_lease("lease-old", document, &harness.document_id, "foreign-expiry")).await,
+        "lease transition source is unavailable in exact scope", "expiry by another login");
+    assert_eq!(harness.written().await, written, "the other login stores nothing");
+    match harness.claim(old_claim, document).await {
+        Ok(ModelLaneCrdtLeaseClaimOutcome::AlreadyClaimed(lease)) => assert_eq!(lease, old, "the lease is unchanged"),
+        outcome => panic!("the repeated claim from before the end: {outcome:?}"),
+    }
+
+    harness.release("lease-old").await;
+    let new = claimed(harness.claim(new_claim, document).await);
+    assert_eq!(new.session_id, again.session_id);
+    harness.end_lane("lane-again", ModelLaneStatus::Cancelled).await;
+    if let Ok(remaining) = (new.expires_at_utc - Utc::now()).to_std() {
+        tokio::time::sleep(remaining + std::time::Duration::from_millis(50)).await;
+    }
+    let expired = harness.on_document(harness.store.expire_crdt_lease(
+        "lease-new", document, &harness.document_id, "expire-lease-new")).await
+        .expect("the lease of an ended lane expires").expect("a stored lease");
+    assert_ne!(expired.last_transition_event_id, new.last_transition_event_id);
+    assert_eq!(expired.released_at_utc, None);
+    let next = harness.launch(&run, &source, "lane-next", &ModelId::new_v7()).await;
+    claimed(harness.claim(claim_of(&posture, &next, "lease-next", 3600), document).await);
+    drop((store, on_document, other));
+    harness.cleanup().await;
+}
+
+/// The lane row says that the lane runs again. The receipt of that restart is changed as the owner of the database. As
+/// long as it does not match, the lane takes no message, lease or claim.
+#[tokio::test]
+async fn a_changed_restart_receipt_does_not_make_a_lane_run_again() {
+    let harness = Harness::create("restart-changed").await;
+    let posture = harness.posture("restart-changed").await;
+    harness.release(&posture.lease.lease_id).await;
+    let (run, source) = harness.posture_run(&posture).await;
+    let planned = ModelId::new_v7();
+    let first = harness.launch(&run, &source, "lane-again", &planned).await;
+    harness.end_lane("lane-again", ModelLaneStatus::Failed).await;
+    let lane = harness.restart(&first, &planned).await;
+    let work = async || {
+        let message = message_between(&posture, &lane.lane_id, None, "of-the-restart");
+        [
+            ("message", harness.create_record(harness.store.record_message(message)).await.map(|_| ())),
+            ("lane lease", harness.create_record(
+                harness.store.record_lane_lease(lease_of(&posture, &lane, "lease-of-the-restart"))).await.map(|_| ())),
+            ("claim", harness.claim(claim_of(&posture, &lane, "claim-of-the-restart", 3600),
+                KnowledgeLeaseScopeKind::Document).await.map(|_| ())),
+        ]
+    };
+
+    let written = harness.written().await;
+    let hash = harness.set_payload_hash(&lane.event_ledger_event_id, &"0".repeat(64)).await;
+    let refused = work().await;
+    let after = harness.written().await;
+    harness.set_payload_hash(&lane.event_ledger_event_id, &hash).await;
+    for (write, outcome) in refused {
+        assert!(outcome.is_err(), "{write} on a changed restart");
+    }
+    assert_eq!(after, written, "nothing is stored on a changed restart");
+    for (write, outcome) in work().await {
+        outcome.unwrap_or_else(|error| panic!("{write} on the restored restart: {error}"));
+    }
     harness.cleanup().await;
 }

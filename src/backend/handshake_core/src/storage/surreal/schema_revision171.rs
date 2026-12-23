@@ -1526,6 +1526,7 @@ const MODEL_LANE_DECLARATIONS: &[(&str, Inverse)] = &[
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_access(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection(", Inverse::Added),
+    ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_runs(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_access(", Inverse::Added),
     ("DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_run_create_receipt(", Inverse::Added),

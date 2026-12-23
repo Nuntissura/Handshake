@@ -2130,17 +2130,22 @@ impl ModelLaneStore {
         let scope = self.surreal_write_scope("claim CRDT lane lease")?;
         validate_new_crdt_lease(&input)?;
         let actor = validated_crdt_actor(&input.actor_id, &input.actor_kind)?;
-        let lane = self
-            .provider()
-            .await?
+        let provider = self.provider().await?;
+        // A stored lease answers its own repeat, also after its lane has ended or was restarted. The claim itself
+        // compares the repeated lane, actor, session and scope with the stored ones.
+        let repeated = provider.crdt_lease_by_id(&input.lease_id, &scope).await?.is_some();
+        let lane = provider
             .get(SurrealRecordKind::Lane, &input.lane_id, &scope)
             .await?
             .ok_or_else(|| crdt_authority_denied("CRDT lease source lane is unavailable"))?;
         let lane = surreal_lane_record(lane)?;
-        if lane.run_id != input.kernel_task_run_id || lane.session_id != input.session_id {
+        if lane.run_id != input.kernel_task_run_id || (!repeated && lane.session_id != input.session_id) {
             return Err(crdt_authority_denied(
                 "CRDT lease source lane does not own the requested run and session",
             ));
+        }
+        if !repeated && lane_has_ended(&lane) {
+            return Err(crdt_authority_denied("CRDT lease source lane has ended"));
         }
         let event = new_surreal_crdt_event(
             &scope,
@@ -2267,8 +2272,14 @@ impl ModelLaneStore {
                 let lane = owned_provider.get(SurrealRecordKind::Lane, &record.lane_id, &scope).await?
                     .ok_or_else(|| crdt_authority_denied("lease transition source lane is unavailable"))?;
                 let lane = surreal_lane_record(lane)?;
-                if lane.session_id != record.session_id {
-                    return Err(crdt_authority_denied("lease transition source lane/session identity differs"));
+                // Only a renewal carries the lease on. Release and expiry end it, also after its lane ended or was restarted.
+                if matches!(purpose, ContextCoordinationPurpose::LeaseRenew) {
+                    if lane.session_id != record.session_id {
+                        return Err(crdt_authority_denied("lease transition source lane/session identity differs"));
+                    }
+                    if lane_has_ended(&lane) {
+                        return Err(crdt_authority_denied("lease transition source lane has ended"));
+                    }
                 }
                 let actor = validated_crdt_actor(&record.actor_id, &record.actor_kind)?;
                 let event_kind = match purpose {
@@ -9300,6 +9311,7 @@ impl ModelLaneStore {
             "run.event_ledger_stream_id",
             &run.event_ledger_stream_id,
         )?;
+        let mut lane_ended = false;
         if let Some(lane_id) = input.lane_id.as_deref() {
             let lane_row = provider
                 .get(SurrealRecordKind::Lane, lane_id, &scope)
@@ -9310,6 +9322,7 @@ impl ModelLaneStore {
                 .await?;
             let lane = surreal_lane_record(lane_row)?;
             require_equal("lease.run_id", &input.run_id, "lane.run_id", &lane.run_id)?;
+            lane_ended = lane_has_ended(&lane);
         }
         let existing = provider
             .find_by_term(
@@ -9336,6 +9349,11 @@ impl ModelLaneStore {
                 &input,
             )?;
             return Ok(existing);
+        }
+        if lane_ended {
+            return Err(ModelLaneError::AuthorityDenied(format!(
+                "lane {} has ended and takes no new lease", input.lane_id.as_deref().unwrap_or_default()
+            )));
         }
         let prepared = ModelLaneLeaseRecord {
             inner: input,
@@ -22475,5 +22493,326 @@ mod profile_admission_tests {
         let missing = admissions.stored_session(&lane.model_session_id).await;
         assert!(matches!(missing, Err(StorageError::NotFound(_))), "no session was stored: {missing:?}");
         admissions.close().await;
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod ended_lane_write_tests {
+    //! The rule of the database itself: only a running lane sends a message, holds a lease or claims a document. The
+    //! writes here go to the statements directly, so the checks that the store makes before them cannot answer.
+    use super::revocation_purpose_tests::table_rows;
+    use super::*;
+    use crate::model_runtime::ModelId;
+    use crate::storage::surreal::{with_model_lane_operation, ContextCoordinationPurpose, ProjectedRow};
+    use crate::test_harness::crdt_workspace::{
+        build_surreal_admissible_crdt_posture_authenticated, AuthenticatedModelLaneFixture,
+        AuthenticatedModelLaneTestOperation, SurrealAdmissibleCrdtPosture,
+    };
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+
+    struct Case {
+        isolated: IsolatedSurrealTestStore,
+        fixture: AuthenticatedModelLaneFixture,
+        store: ModelLaneStore,
+        create: AuthenticatedModelLaneTestOperation,
+        update: AuthenticatedModelLaneTestOperation,
+        posture: SurrealAdmissibleCrdtPosture,
+        scope: SurrealModelLaneScope,
+    }
+
+    impl Case {
+        /// A run with one live lane whose lease on the document is given up, so that another lane can claim it.
+        async fn open(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated lane database");
+            let fixture = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[])
+                .await
+                .expect("canonical authenticated ModelLane fixture");
+            let store = fixture.store();
+            let document = fixture.create_document(label).await.expect("canonical document");
+            let create = fixture.workspace_create().await.expect("workspace Create");
+            let update = fixture.document_update(&document).await.expect("document Update");
+            let posture = build_surreal_admissible_crdt_posture_authenticated(
+                &store, &fixture.identity.workspace_id, label, "model://local/mt172", &document, &create, &update,
+            )
+            .await
+            .expect("run, lane and lease");
+            let scope = store.surreal_write_scope("ended lane test").expect("exact write scope");
+            let case = Self { isolated, fixture, store, create, update, posture, scope };
+            let lane = case.lane(&case.posture.lane_id).await;
+            case.release(&lane, &case.posture.lease.lease_id, "release-posture").await.expect("give up the document");
+            case
+        }
+
+        async fn close(self) {
+            let Self { mut isolated, fixture, store, create, update, .. } = self;
+            drop((create, update, store, fixture));
+            isolated.cleanup().await.expect("remove the lane database");
+        }
+
+        async fn lane_row(&self, lane_id: &str) -> SurrealModelLaneRecord {
+            self.create
+                .run(with_model_lane_operation(ContextCoordinationPurpose::LaneCreate, async {
+                    let provider = self.store.provider().await?;
+                    Ok::<_, ModelLaneError>(provider.get(SurrealRecordKind::Lane, lane_id, &self.scope).await?)
+                }))
+                .await
+                .expect("read the lane")
+                .unwrap_or_else(|| panic!("{lane_id} is stored"))
+        }
+
+        async fn lane(&self, lane_id: &str) -> ModelLaneRecord {
+            surreal_lane_record(self.lane_row(lane_id).await).expect("lane record")
+        }
+
+        /// Stores the first launch of another lane of the run, with the session of a launched worker.
+        async fn launch(&self, lane_id: &str) -> ModelLaneRecord {
+            let mut lane = self.lane(&self.posture.lane_id).await.inner;
+            let session = format!("swarm-session:{}#1", ModelId::new_v7());
+            lane.lane_id = lane_id.into();
+            lane.lane_span_id = format!("span-{lane_id}");
+            lane.session_id = session.clone();
+            lane.model_session_id = session.clone();
+            let locus = lane.locus_binding.as_mut().expect("lane locus");
+            locus.session_id = session.clone();
+            locus.model_session_id = session;
+            self.create.run(self.store.record_lane(lane)).await.unwrap_or_else(|error| panic!("{lane_id}: {error}"))
+        }
+
+        /// The same lane as a launch that failed before it had a process: its only receipt already says that it ended.
+        async fn failed_start(&self, lane_id: &str) -> ModelLaneRecord {
+            let mut lane = self.lane(&self.posture.lane_id).await.inner;
+            let session = format!("swarm-session:{}#1", ModelId::new_v7());
+            lane.lane_id = lane_id.into();
+            lane.lane_span_id = format!("span-{lane_id}");
+            lane.session_id = session.clone();
+            lane.model_session_id = format!("failed-{session}");
+            let locus = lane.locus_binding.as_mut().expect("lane locus");
+            locus.session_id = session;
+            locus.model_session_id = lane.model_session_id.clone();
+            lane.status = ModelLaneStatus::Failed;
+            lane.recovery_state = ModelLaneRecoveryState::Reclaimable;
+            lane.process_ownership_ref = None;
+            lane.no_os_process_reason_ref = Some(format!("no-os-process://factory-create-failed/{lane_id}"));
+            lane.failstate_code = Some("factory_failed".into());
+            lane.startup_failure_ref = Some(format!("startup-failure://dexterity/{lane_id}"));
+            lane.reason_ref = Some(format!("reason://dexterity/{lane_id}"));
+            self.create.run(self.store.record_lane(lane)).await.unwrap_or_else(|error| panic!("{lane_id}: {error}"))
+        }
+
+        async fn message(&self, lane: &ModelLaneRecord, to_lane: ModelLaneTarget, label: &str) -> ModelLaneResult<()> {
+            let mut message = self.posture.message.clone();
+            message.message_id = format!("message-{label}");
+            message.message_span_id = format!("span-message-{label}");
+            message.idempotency_key = format!("idem-message-{label}");
+            message.replay_order_key = format!("order-{label}");
+            message.from_lane_id = lane.lane_id.clone();
+            message.to_lane = to_lane;
+            message.kind = ModelLaneMessageKind::Status;
+            message.authority = ModelLaneAuthority::Advisory;
+            message.proposal_ref = None;
+            message.crdt_update_ref = None;
+            message.crdt_base_snapshot_ref = None;
+            message.crdt_state_vector = None;
+            message.crdt_proposal_ref = None;
+            let row = self.lane_row(&lane.lane_id).await;
+            let guard = SurrealModelLaneMessageGuard {
+                source_lane_id: lane.lane_id.clone(),
+                source_lane_record_json: row.record_json,
+                source_session_id: lane.session_id.clone(),
+                source_model_session_id: lane.model_session_id.clone(),
+                promotion_decision_id: None,
+                promotion_record_json: None,
+                crdt: None,
+            };
+            let write = surreal_message_write(&message, None, &self.scope)?;
+            self.create
+                .run(with_model_lane_operation(ContextCoordinationPurpose::GuardedMessage, async {
+                    self.store.provider().await?.put_message_immutable_guarded(write, None, guard, &self.scope).await?;
+                    Ok::<(), ModelLaneError>(())
+                }))
+                .await
+        }
+
+        async fn lane_lease(&self, lane: &ModelLaneRecord, label: &str) -> ModelLaneResult<()> {
+            let record = ModelLaneLeaseRecord {
+                inner: NewModelLaneLease {
+                    lease_id: format!("lane-lease-{label}"),
+                    run_id: lane.run_id.clone(),
+                    lane_id: Some(lane.lane_id.clone()),
+                    scope: ModelLaneLeaseScope::Lane,
+                    scope_ref: format!("model-lane://{}/{}", lane.run_id, lane.lane_id),
+                    holder_actor_id: self.posture.actor_id.clone(),
+                    holder_session_id: lane.session_id.clone(),
+                    lease_expires_at_utc: "2099-09-01T00:00:00Z".into(),
+                    takeover_policy_ref: "lease-policy://mt172/recover-or-reclaim".into(),
+                    state: ModelLaneLeaseState::Active,
+                    event_ledger_stream_id: lane.event_ledger_stream_id.clone(),
+                    work_packet_id: "WP-KERNEL-012".into(),
+                    micro_task_id: "MT-172".into(),
+                    task_board_id: "task-board://wp-1".into(),
+                    owner_session: lane.owner_session.clone(),
+                    idempotency_key: format!("idem-lane-lease-{label}"),
+                    recovery_hint_ref: None,
+                    diagnostic_payload: json!({}),
+                },
+                event_ledger_event_id: String::new(),
+                event_ledger_seq: 0,
+                event_stream_version: 0,
+                transaction_seq: 0,
+            };
+            validate_lane_lease(&record.inner).expect("a valid lane lease");
+            let record_json = serde_json::to_string(&record)?;
+            let event_json = scoped_surreal_event_payload("hsk.model_lane_lease@1", &record, &self.scope)?;
+            let provider = self.store.provider().await?;
+            let (worker, scope) = (provider.clone(), self.scope.clone());
+            self.create
+                .run(provider.with_context_bundle_transaction(
+                    ContextCoordinationPurpose::LaneLeaseRecord,
+                    lane.run_id.clone(),
+                    vec![lane.lane_id.clone()],
+                    self.scope.clone(),
+                    move || async move {
+                        worker
+                            .put_context_immutable(
+                                SurrealRecordKind::Lease, &record.lease_id, &record.run_id, &record.idempotency_key,
+                                record_json, lease_search_terms(&record), event_json, &scope,
+                            )
+                            .await?;
+                        Ok::<(), ModelLaneError>(())
+                    },
+                ))
+                .await
+        }
+
+        fn lease_event(&self, lane: &ModelLaneRecord, lease_id: &str, key: &str, kind: KernelEventType, ttl: i64)
+            -> ModelLaneResult<SurrealModelLaneCrdtEventWrite> {
+            new_surreal_crdt_event(
+                &self.scope, &lane.run_id, &lane.session_id, "knowledge_crdt_lease", lease_id, key, kind,
+                validated_crdt_actor(&self.posture.actor_id, &self.posture.actor_kind)?,
+                Some(self.posture.trace_id.clone()),
+                json!({
+                    "lease_id": lease_id, "lane_id": lane.lane_id, "document_id": self.posture.document_id,
+                    "crdt_document_id": self.posture.crdt_document_id, "actor_id": self.posture.actor_id,
+                    "session_id": lane.session_id, "scope_kind": "document",
+                    "scope_id": self.posture.crdt_document_id, "ttl_seconds": ttl,
+                }),
+            )
+        }
+
+        async fn claim(&self, lane: &ModelLaneRecord, lease_id: &str) -> ModelLaneResult<()> {
+            let event = self.lease_event(lane, lease_id, &format!("claim-{lease_id}"),
+                KernelEventType::KnowledgeCrdtLeaseClaimed, 3600)?;
+            let row = SurrealModelLaneCrdtLeaseWrite {
+                lease_id: lease_id.into(),
+                owner_account_id: self.scope.owner_account_id.clone(),
+                actor_principal_id: self.scope.actor_principal_id.clone(),
+                authenticated_session_id: self.scope.authenticated_session_id.clone(),
+                access_space_id: self.scope.access_space_id.clone(),
+                workspace_id: self.scope.workspace_id.clone(),
+                document_id: Some(self.posture.document_id.clone()),
+                crdt_document_id: Some(self.posture.crdt_document_id.clone()),
+                lane_id: lane.lane_id.clone(),
+                actor_id: self.posture.actor_id.clone(),
+                actor_kind: self.posture.actor_kind.clone(),
+                session_id: lane.session_id.clone(),
+                correlation_id: self.posture.trace_id.clone(),
+                scope_kind: "document".into(),
+                scope_id: self.posture.crdt_document_id.clone(),
+                takeover_of: None,
+            };
+            let outcome = self
+                .update
+                .run(async {
+                    let provider = self.store.provider().await?;
+                    Ok::<_, ModelLaneError>(provider.claim_crdt_lease_atomic(row, 3600, event, &self.scope).await?)
+                })
+                .await?;
+            assert!(matches!(outcome, SurrealCrdtLeaseClaimOutcome::Claimed(_)), "{lease_id}: the document is free");
+            Ok(())
+        }
+
+        async fn renew(&self, lane: &ModelLaneRecord, lease_id: &str, key: &str) -> ModelLaneResult<()> {
+            let event = self.lease_event(lane, lease_id, key, KernelEventType::KnowledgeCrdtLeaseRenewed, 3600)?;
+            let renewed = self
+                .update
+                .run(async {
+                    let provider = self.store.provider().await?;
+                    Ok::<_, ModelLaneError>(provider
+                        .renew_crdt_lease_atomic(lease_id, &self.posture.actor_id, 3600, event, &self.scope).await?)
+                })
+                .await?;
+            assert!(renewed.is_some(), "{lease_id}: a stored lease");
+            Ok(())
+        }
+
+        async fn release(&self, lane: &ModelLaneRecord, lease_id: &str, key: &str) -> ModelLaneResult<()> {
+            let event = self.lease_event(lane, lease_id, key, KernelEventType::KnowledgeCrdtLeaseReleased, 1)?;
+            let released = self
+                .update
+                .run(async {
+                    let provider = self.store.provider().await?;
+                    Ok::<_, ModelLaneError>(provider
+                        .release_crdt_lease_atomic(lease_id, &self.posture.actor_id, event, &self.scope).await?)
+                })
+                .await?;
+            assert!(released.is_some_and(|lease| lease.released_at_utc.is_some()), "{lease_id}: released");
+            Ok(())
+        }
+
+        async fn stored(&self) -> Vec<Vec<ProjectedRow>> {
+            let mut tables = Vec::new();
+            for table in ["model_lane_authority", "knowledge_crdt_agent_lane_leases", "kernel_event_ledger"] {
+                tables.push(table_rows(&self.fixture.storage, table).await);
+            }
+            tables
+        }
+
+        /// The store offers these writes of a lane that has ended. The database takes none of them.
+        async fn assert_no_new_work(&self, lane: &ModelLaneRecord, live: &ModelLaneRecord, held: Option<&str>) {
+            let case = &lane.lane_id;
+            let before = self.stored().await;
+            let to_ended = ModelLaneTarget::Lane(lane.lane_id.clone());
+            let mut outcomes = vec![
+                ("message from it", self.message(lane, ModelLaneTarget::Coordinator, &format!("late-from-{case}")).await),
+                ("message to it", self.message(live, to_ended, &format!("late-to-{case}")).await),
+                ("lane lease", self.lane_lease(lane, &format!("late-{case}")).await),
+            ];
+            outcomes.push(match held {
+                Some(lease_id) => ("renewal", self.renew(lane, lease_id, &format!("late-renewal-{case}")).await),
+                None => ("claim", self.claim(lane, &format!("late-claim-{case}")).await),
+            });
+            for (write, outcome) in outcomes {
+                assert!(outcome.is_err(), "{case}: {write}");
+            }
+            assert_eq!(self.stored().await, before, "{case}: nothing is stored");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_database_takes_no_new_work_of_an_ended_lane_and_still_releases_its_lease() {
+        let case = Case::open("ended-lane-writes").await;
+        let live = case.lane(&case.posture.lane_id).await;
+        let lane = case.launch("lane-worker").await;
+
+        // The same writes of the running lane are stored.
+        case.message(&lane, ModelLaneTarget::Coordinator, "from-worker").await.expect("message of a running lane");
+        case.message(&live, ModelLaneTarget::Lane(lane.lane_id.clone()), "to-worker").await
+            .expect("message to a running lane");
+        case.lane_lease(&lane, "worker").await.expect("lane lease of a running lane");
+        case.claim(&lane, "claim-worker").await.expect("claim of a running lane");
+        case.renew(&lane, "claim-worker", "renewal-worker").await.expect("renewal of a running lane");
+
+        let ended = case.create
+            .run(case.store.record_lane_terminal_status(&lane.lane_id, ModelLaneStatus::Failed, "the worker stopped"))
+            .await
+            .expect("the lane ends");
+        case.assert_no_new_work(&ended, &live, Some("claim-worker")).await;
+        case.release(&ended, "claim-worker", "release-worker").await.expect("an ended lane gives up its lease");
+        case.assert_no_new_work(&ended, &live, None).await;
+
+        let never_ran = case.failed_start("lane-never-ran").await;
+        case.assert_no_new_work(&never_ran, &live, None).await;
+        case.claim(&live, "claim-live").await.expect("the document is still free for a running lane");
+        case.close().await;
     }
 }

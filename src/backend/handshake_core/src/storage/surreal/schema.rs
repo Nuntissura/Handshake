@@ -7898,6 +7898,7 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "function:fn::wp012_model_lane_lane_create_access",
     "function:fn::wp012_model_lane_lane_create_receipt",
     "function:fn::wp012_model_lane_lane_create_projection",
+    "function:fn::wp012_model_lane_lane_runs",
     "function:fn::wp012_model_lane_crdt_document_key",
     "function:fn::wp012_model_lane_crdt_document_operation",
     "function:fn::wp012_model_lane_crdt_document_receipt",
@@ -15426,7 +15427,8 @@ mod tests {
         // MT-172 round 52: +1 production declaration (model_lane_navigation_naming_rows).
         // MT-172 round 52: +1 production declaration (model_lane_launch_event).
         // MT-172 round 52: +2 production declarations (model-lane payload and payload.* of kernel_event_ledger).
-        assert_eq!(changed.len(), if production { 363 } else { 161 });
+        // MT-172 round 52: +1 production declaration (model_lane_lane_runs).
+        assert_eq!(changed.len(), if production { 364 } else { 161 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

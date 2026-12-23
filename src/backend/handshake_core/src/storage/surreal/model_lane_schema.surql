@@ -530,7 +530,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_access($row: object, 
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object, $write: bool, $operation: object) {
     IF $row.event_type = 'MODEL_LANE_AUTHORITY_REPLACED' {
-        IF $operation.subject_kind != 'workspace' OR $operation.subject_id != $row.workspace_id
+        -- A document claim and the change of a lease carry the document, not the workspace. Only for them the receipt is bound
+        -- through the workspace that holds its own resource; the document itself is checked by the operation below.
+        LET $of_document = $operation.subject_kind = 'rich_document' AND $operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry'];
+        IF (!$of_document AND ($operation.subject_kind != 'workspace' OR $operation.subject_id != $row.workspace_id))
             OR $operation.workspace_id != $row.workspace_id OR $operation.session_id != record::id($auth.id)
             OR $row.source_component != 'model_lane' OR $row.aggregate_type != 'lane' OR $row.payload.record_kind != 'lane'
             OR $row.payload.run_id != $row.kernel_task_run_id OR $row.payload.event_stream_version < 2
@@ -539,7 +542,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
             OR $row.actor_kind != 'principal' OR $row.actor_id != $row.actor_principal_id
             OR $row.authority_session_id != $auth.id OR $row.wsids != [$row.workspace_id]
             OR $row.authority_action != 'create' OR $row.authority_capability_id != 'fs.write'
-            OR $row.authority_resource_id != type::record('protected_resources', $operation.resource_id)
+            OR (!$of_document AND $row.authority_resource_id != type::record('protected_resources', $operation.resource_id))
+            OR ($of_document AND ($row.authority_resource_id = NONE
+                OR fn::wp012_model_lane_resource_domain($row.authority_resource_id, $row.workspace_id, 'workspace', $row.workspace_id) = NONE))
             OR crypto::sha256($row.payload.event_payload_json) != $row.payload_hash
             OR !type::is_string($row.causation_id) OR $row.causation_id = $row.event_id { RETURN false; };
         IF $operation.purpose = 'lane_create' {
@@ -553,15 +558,21 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_receipt($row: object,
                     $operation.subject_kind, $operation.subject_id) { RETURN false; };
         } ELSE IF $write
             -- The one list of the operations that read an ended or restarted lane. No other function repeats it.
+            -- Reading is not writing: whether the lane may write is asked at the write, by fn::wp012_model_lane_lane_runs.
             OR !(($operation.purpose IN ['source_read', 'consume', 'final_promotion_read'] AND $operation.action = 'read' AND $operation.capability = 'fs.read')
                 OR ($operation.purpose = 'routing_diagnostics_read' AND $operation.action = 'read' AND $operation.capability = 'diagnostics.read')
                 OR ($operation.purpose = 'navigation_read' AND $operation.action = 'read' AND $operation.capability = 'model_lane.navigation.read')
                 OR ($operation.purpose = 'routing_transition' AND $operation.action = 'update' AND $operation.capability = 'fs.write')
                 -- Only to end the model session of the lane: engine_profile_session_origin_guard refuses every other change.
                 OR ($operation.purpose = 'profile_session_write' AND $operation.action IN ['create', 'update'] AND $operation.capability = 'fs.write')
-                OR ((($operation.purpose IN ['handoff', 'recovery_checkpoint_record'] AND $operation.action = 'create' AND $operation.capability = 'fs.write')
+                OR ((($operation.purpose IN ['handoff', 'recovery_checkpoint_record', 'lane_lease_record'] AND $operation.action = 'create' AND $operation.capability = 'fs.write')
                         OR ($operation.purpose = 'recovery_execute' AND $operation.action = 'update' AND $operation.capability = 'model_lane.recovery.execute'))
-                    AND fn::wp012_context_coordination_fence($row, 'run', $row.kernel_task_run_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
+                    AND fn::wp012_context_coordination_fence($row, 'run', $row.kernel_task_run_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences))
+                OR ($operation.purpose = 'guarded_message' AND $operation.action = 'create' AND $operation.capability = 'fs.write')
+                OR ((($operation.purpose IN ['workspace_claim', 'index_run_claim'] AND $operation.action = 'create')
+                        OR ($operation.purpose IN ['document_claim', 'lease_renew', 'lease_release', 'lease_expiry'] AND $operation.action = 'update'))
+                    AND $operation.capability = 'fs.write'
+                    AND fn::wp012_context_coordination_fence($row, 'workspace', $row.workspace_id, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id, $operation.fences)))
             OR !fn::wp012_model_lane_original_operation($row, $operation.resource_id, $operation.grant_id, $operation.session_id, $operation.workspace_id, $operation.capability, $operation.action, $operation.purpose, $operation.subject_kind, $operation.subject_id) { RETURN false; };
         LET $prior = type::record('kernel_event_ledger', $row.causation_id);
         IF $prior.event_id != $row.causation_id OR $prior.source_component != 'model_lane' OR $prior.aggregate_type != 'lane'
@@ -811,6 +822,21 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_create_projection($row: obje
         OR $ledger.kernel_task_run_id != $row.run_id { RETURN false; };
     LET $payload = encoding::json::decode($ledger.payload.event_payload_json);
     RETURN $payload.record = encoding::json::decode($row.record_json);
+};
+
+DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_lane_runs($row: object, $lane_id: any, $session: any, $operation: object) {
+    -- Whether a lane may start new work: a message, a claim or a lease. An ended lane may not. A replaced lane may only when its row is
+    -- the one of its newest receipt and that receipt is a checked restart, so a receipt that was changed afterwards does not count.
+    -- With a session given, that session must still be the one of the lane: a lease from before a restart is not carried on.
+    IF !type::is_string($lane_id) OR string::trim($lane_id) = '' { RETURN false; };
+    LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'lane', $lane_id,
+        $row.owner_account_id, $row.actor_principal_id, $row.authenticated_session_id,
+        $row.access_space_id, $row.workspace_id], '\u0000'));
+    LET $lane = (SELECT * FROM ONLY type::record('model_lane_authority', $key));
+    IF $lane = NONE OR $lane.record_kind != 'lane' OR $lane.aggregate_id != $lane_id { RETURN false; };
+    LET $record = encoding::json::decode($lane.record_json);
+    IF $record.status IN ['failed', 'completed', 'cancelled'] OR ($session != NONE AND $record.session_id != $session) { RETURN false; };
+    RETURN $lane.event_stream_version = 1 OR fn::wp012_model_lane_lane_create_projection($lane, false, $operation);
 };
 
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_launch_event($lane: object) {
@@ -2677,7 +2703,8 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
         IF $body.lane_id = NONE OR $body.lane_id = NULL {
             RETURN $row.record_kind = 'mt_runtime_status' OR $body.scope = 'run';
         };
-        RETURN $row.record_kind = 'lease' AND type::is_string($body.lane_id) AND fn::wp012_context_coordination_fence($row, 'lane', $body.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences);
+        RETURN $row.record_kind = 'lease' AND type::is_string($body.lane_id) AND fn::wp012_context_coordination_fence($row, 'lane', $body.lane_id, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences)
+            AND (!$write OR fn::wp012_model_lane_lane_runs($row, $body.lane_id, NONE, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences }));
     };
     IF $wp012_original_purpose IN ['diagnostic_record', 'recovery_checkpoint_record'] {
         -- Checkpoint write fence (MT-172.json#host_lead_decision_20261216_statement_context_fence,
@@ -2703,6 +2730,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_source_access($row: object, $writ
     IF !fn::wp012_model_lane_original_operation($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
         OR !fn::wp012_model_lane_source_kind($row.record_kind) { RETURN false; };
     IF $write AND $row.record_kind = 'message' AND !fn::wp012_model_lane_crdt_admission($row, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences) { RETURN false; };
+    IF $write AND $row.record_kind = 'message' {
+        LET $message = encoding::json::decode($row.record_json).inner;
+        LET $operation = { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences };
+        IF !fn::wp012_model_lane_lane_runs($row, $message.from_lane_id, NONE, $operation)
+            OR ($message.to_lane.target_kind = 'lane'
+                AND !fn::wp012_model_lane_lane_runs($row, $message.to_lane.target_id, NONE, $operation)) { RETURN false; };
+    };
     IF $row.record_kind = 'context_artifact' AND $wp012_original_purpose = 'guarded_message' {
         IF $wp012_original_action != 'create' { RETURN false; };
         IF $write OR record::tb($row.id) != 'model_lane_authority' { RETURN fn::wp012_model_lane_message_payload_pair($row); };
@@ -3441,7 +3475,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_crdt_lease_access($row: object, $
         AND (($row.scope_kind = 'document' AND $wp012_original_purpose = 'document_claim')
             OR ($row.scope_kind = 'workspace' AND $wp012_original_purpose = 'workspace_claim')
             OR ($row.scope_kind = 'index_run' AND $wp012_original_purpose = 'index_run_claim')
-            OR ($wp012_original_purpose IN ['lease_renew', 'lease_release', 'lease_expiry'] AND $wp012_original_action = 'update'));
+            OR ($wp012_original_purpose IN ['lease_renew', 'lease_release', 'lease_expiry'] AND $wp012_original_action = 'update'))
+        -- Only a running lane claims or renews. Giving up a lease stays possible after its lane has ended.
+        AND (!$write OR $wp012_original_purpose IN ['lease_release', 'lease_expiry'] OR fn::wp012_model_lane_lane_runs($row, $row.lane_id, $row.session_id, { purpose: $wp012_original_purpose, action: $wp012_original_action, capability: $wp012_original_capability, subject_kind: $wp012_original_subject_kind, subject_id: $wp012_original_subject_id, workspace_id: $wp012_original_workspace, session_id: $wp012_original_session, resource_id: $wp012_original_resource, grant_id: $wp012_original_grant, fences: $wp012_fences }));
 };
 DEFINE TABLE OVERWRITE knowledge_crdt_agent_lane_leases SCHEMAFULL
     PERMISSIONS FOR select WHERE fn::wp012_model_lane_crdt_lease_access($this, false, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) AND fn::wp012_model_lane_crdt_lease_identity($this)
