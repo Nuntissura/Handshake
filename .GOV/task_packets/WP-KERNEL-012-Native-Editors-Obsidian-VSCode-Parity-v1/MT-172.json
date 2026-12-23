@@ -49940,5 +49940,18 @@
     "expected": "SAME 195 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
     "state": "not released; waits for patch 110, a comparison of its text by script, and the reader",
     "what_110_also_shows": "Under recovery_checkpoint_record a login can read the transition receipts of its other launches in the same workspace, as it already can for run and lane receipts. Accepted, because the row itself is already visible to that login and no other login or workspace gains access; reviewers of 110 check it."
+  },
+  "host_lead_20261223_patch_111_received": {
+    "recorded_at_utc": "2026-12-23T05:07:22.776578+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/111-retry-of-a-revocation-ends-the-session.patch",
+    "sha256": "7ddeb47ea382865558e1e13850e997d90fbe3f40805fd79561488914eb31ebff",
+    "author": "a672583dc5aa3fd19",
+    "v2_ordered": "With 111 a failing clean-up of lane B returns an error before lane A, whose program is stopped, is marked cancelled. 111-v2, for the new branch only: finalize first, then return the error of B."
+  },
+  "host_lead_20261223_failed_clean_up_of_a_revocation": {
+    "recorded_at_utc": "2026-12-23T05:07:22.776578+00:00",
+    "found_by": "a672583dc5aa3fd19; read again by the host lead in tree 746938d0 and at 98efa4d0",
+    "finding": "When the clean-up that a revocation started fails, claim_cleanup (coordinator.rs 9301-9307) refuses each caller without the same revocation intent: a normal cancel and also the reaper, which calls terminate_generation without one. After the end of that login nothing was found in this process that ends the session, so its program may run until Handshake ends. At 98efa4d0 the revocation used an ordinary clean-up, which a cancel and the reaper could take over.",
+    "decision": "BLOCKING under rule 1. Patch 113, author a672583dc5aa3fd19, design first. The reaper, a cancel by an entitled caller and the shutdown must be able to end the program and write its STOP. The stored end of the cloud lane stays with the revocation, as decided in host_lead_20261223_two_rule_decisions; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be."
   }
 }
