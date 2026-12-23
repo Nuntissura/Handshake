@@ -49882,5 +49882,53 @@
     "loss_b": "The error no longer names the limit, the step, and for access lists the operation and path.",
     "fault_c": "spawn_waiter writes an error line about every 5 seconds for a healthy detached process that runs longer than 5 seconds.",
     "decision": "BLOCKING, A and B under rule 1, C under rule 2. Patch 112, author ad1ca30f2ac10807d after 106 in the same file; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be. The caller gets its error within the old limits; a living child or an unfinished clean-up is not given up but passes to an owner in the background, with a log line that is limited in number."
+  },
+  "host_lead_20261223_reviews_tenth_round": {
+    "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
+    "reviewer": "a7712e22ec5e7484e",
+    "basis": "source reading",
+    "patch_102": "GO; complete. Limit: the first finish reason counts, so Stop followed by Error is still treated as finished.",
+    "patch_97": "GO; complete when patch 108 corrects seed.rs near 4891, which says that a plan does not fix the model name, and describes the key. Not traced: whether the promotion path of resource_authority.rs hands on the exact error text that the promotion test expects.",
+    "patch_104": "GO; complete when patch 108 corrects behavior_coverage.rs near 4097 and the comment near 778, which still claim a durable survivor recovery and one envelope per run",
+    "patch_91_v2": "GO; a6b0cac3c7533c6be and probe 12b open. Limit: when somebody with root access deletes a lane row, or changes its run in column and record, the checkpoint believes the refusal alone.",
+    "design_101_98": "not refuted. For 98-B the proof of death needs a second pass after a waiting gap, which the design does not say."
+  },
+  "host_lead_20261223_patch_92_received": {
+    "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/92-restarted-lane-writes.patch",
+    "sha256": "85b8b50eb72cf71fec6374a29a6973835964a48c44c980974ef4bf20f9b2d24a",
+    "author": "af7b957f013b5deab",
+    "tree_on_the_whole_stack": "8341b5b6d0197a3977071867401e1ee3cf8ec7d1",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ],
+    "gap": "A restarted lane cannot record a new edit proposal. record_crdt_proposal and the restart of a lane both exist at 98efa4d0; no caller in the product outside the store and the test harness was found in either version.",
+    "decision": "Rule 1 asks for what was lost, not for how often it is reached: patch 92b, author af7b957f013b5deab, same reviewers. If the author shows that 98efa4d0 refused it too, it becomes a limit instead."
+  },
+  "host_lead_20261223_patch_93_received": {
+    "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/93-cli-cloud-consent.patch",
+    "sha256": "0734f114f4c67feb2e9dee99507cfcb5505b818274bfd578c13527f6aa9e68d8",
+    "author": "ac958711ea80ac78b",
+    "tree_on_the_whole_stack_with_92": "746938d07af3c75623c3803356bea6983e38af25",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e, in place of a6b0cac3c7533c6be"
+    ],
+    "used_up": "A consent is only Approved or Revoked. For a command-line step 93 checks approval, withdrawal and time window, not a number of uses. Accepted, because one use per launch exists only through a stored lane of a key-based cloud model and would forbid each resumed step.",
+    "limits": [
+      "run, lane and provider of the consent are not compared for a command-line step",
+      "no product route stores a consent for a command-line lane today",
+      "an unknown reference still passes"
+    ]
+  },
+  "host_lead_20261223_schema_revision171_entries_for_110": {
+    "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
+    "exception": "schema_revision171.rs may get the two Previous entries for payload and payload.* of kernel_event_ledger that patch 110 needs, and the change of the present entry for payload_hash if it is needed; nothing else"
+  },
+  "host_lead_20261223_patch_109_author": {
+    "recorded_at_utc": "2026-12-23T05:05:40.936246+00:00",
+    "author": "ac958711ea80ac78b, in place of af7b957f013b5deab"
   }
 }
