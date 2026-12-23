@@ -59090,5 +59090,28 @@
     "expected_red_open_condition": "navigation_api 492",
     "not_in_draft_11": 15,
     "order": "a668e1b86ce6575e9 plans each of the 15 or gives one evidenced reason"
+  },
+  "host_lead_20261223_silent_writes_v2": {
+    "recorded_at_utc": "2026-12-23T09:29:14.199427+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/silent-writes-v2.tsv",
+    "sha256": "d6ae08b022c75a437d28e2c3e5bcd3f1acbffad038fdf4afa21bfb594be1ede3",
+    "rows": 36,
+    "result": "no silent write found that a login reaches today in the files of MT-172",
+    "named_limits": [
+      "row 13: the receipt of a code navigation is written without a check; it would be missing for a principal of another kind, and the product creates none",
+      "row 14: a model session id that belongs to a workspace the login may only read returns the old row as success; needs several persons",
+      "rows 15 to 18: no product caller in a login"
+    ],
+    "open": "whether the rule of the recovery order counter (model_lane.rs 903) refuses only where the next event is refused too; ordered from the same author"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_third_round": {
+    "recorded_at_utc": "2026-12-23T09:29:14.199427+00:00",
+    "basis": "source reading only",
+    "229": {
+      "a6addd25ecae27ab8": "ACCEPTED",
+      "ac958711ea80ac78b": "open"
+    },
+    "limit_229": "a document job stored earlier as stalled or awaiting_user can still be resumed"
   }
 }
