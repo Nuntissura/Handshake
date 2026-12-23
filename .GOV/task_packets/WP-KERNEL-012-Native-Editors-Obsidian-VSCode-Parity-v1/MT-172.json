@@ -43282,5 +43282,28 @@
     ],
     "found_untrue_today": "By the reviewer's reading, seed.rs:4568-4573 advises running a recovery-only start twice; the first sighting of a dead owner is kept in memory only, so that does not complete the check. Being verified by the author of 36b.",
     "older_text_kept": "'A conflict outcome wrote nothing' has one very rare exception, key+seq exists, which patch 38 excludes."
+  },
+  "host_lead_20261223_patch_38_release": {
+    "recorded_at_utc": "2026-12-23T00:39:28.941420+00:00",
+    "refines": "host_lead_20261223_patches_35b_38_received",
+    "reviewer": "af19d44964f4edc04, source reading only",
+    "verdict": "GO, no must-fix",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "89624a6a55bba91e04034672e8049ba54c8376ea",
+      "patch": "38, before 35b-v2",
+      "sha256": "a6205995545dcd3a84d8212de35203cc216c1f6702480242b6a39ad7bb646335",
+      "tree": "744964f95383ce709cc83e11854a74164df601cd"
+    },
+    "limit": "That the real test is red without 38 is argued from source, not observed."
+  },
+  "host_lead_20261223_logout_conflict_whole_wp": {
+    "recorded_at_utc": "2026-12-23T00:39:28.941420+00:00",
+    "refines": "host_lead_20261223_logout_conflict",
+    "reviewer": "af19d44964f4edc04 agrees with leaving it out of MT-172",
+    "status": "OPEN CONDITION FOR THE WHOLE WORK PACKET, not only an entry on the final list. Owner MT-174 proposed, not yet confirmed by the Operator.",
+    "why": "The effect is process-wide: until a restart no session can be revoked, a compromised one included. By reading, a signed-in user could provoke it by writing while logging out. It fails closed; no wrong access seen.",
+    "ready_repair_corrected": "check_query_response is no drop-in: the response must first be converted to ObservedQueryResults, and the inner database error must still pass through authority_mutation_error, as delete_workspace_record does; otherwise the fence would stay even after a THROW, which releases it today.",
+    "remaining": "Revoke, disable and switch space also keep the fence after a conflict; neither patch 38 nor the logout repair changes that."
   }
 }
