@@ -329,6 +329,9 @@ async fn close_reaped_child_process(
     .await
     .expect("closed process row of the killed child");
     assert!(process.stopped_at.is_some());
+    // The STOP of the scoped reclaim: it ends a killed process with this reason and this code.
+    assert_eq!(process.stop_reason.as_deref(), Some("reclaim"));
+    assert_eq!(process.exit_code, Some(-1));
 }
 
 /// The older unscoped store on purpose: only it implements `RestartReclaimStore`.
