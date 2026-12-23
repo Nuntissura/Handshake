@@ -3123,6 +3123,53 @@ fn an_inconsistent_single_run_grant_is_refused_without_a_row() {
     });
 }
 
+/// Two grants at once. Equal ones get the same stored answer. Of two that differ under the same ids, one is refused and
+/// the stored one stays. Red when the grants no longer take turns and the later one ends in a write conflict.
+#[test]
+fn two_grants_at_once_store_one_plan_and_one_consent() {
+    run_batch_test("batch-grants-at-once", || async {
+        let harness = Harness::create("batch-grants-at-once").await;
+        let rig = BatchRig::of(&harness).await;
+        let checkout = BatchCheckout::new();
+        for differ in [false, true] {
+            let run = format!("run-batch-at-once-{differ}");
+            let mut first = batch_grant(&harness.scope, &run);
+            let spawns = batch_spawns(&rig, &first, &checkout.two_providers());
+            bind_grant(&mut first, spawns.iter().map(binding_of).collect());
+            let mut second = first.clone();
+            if differ {
+                second.approved_by_ref = "operator-action://mt006/another-approval".into();
+            }
+            let (first, second) = tokio::join!(
+                create_as(&harness, rig.service.grant_single_run_cloud_consent(first)),
+                create_as(&harness, rig.service.grant_single_run_cloud_consent(second)),
+            );
+            let stored = if differ {
+                let (stored, refused) = match (first, second) {
+                    (Ok(stored), Err(refused)) | (Err(refused), Ok(stored)) => (stored, refused),
+                    (first, second) => panic!("one of two different grants is stored: {first:?}, {second:?}"),
+                };
+                assert!(refused.to_string().contains("cloud immutable identity conflict"), "{refused}");
+                stored
+            } else {
+                let first = first.expect("the first of two equal grants");
+                assert_eq!(second.expect("the second of two equal grants"), first);
+                first
+            };
+            assert_eq!(authority_kinds(&harness, &run).await, ["consent_receipt", "projection_plan"]);
+            let replay = harness
+                .store
+                .replay_cloud_consent_authority(&run)
+                .await
+                .expect("read the stored consent");
+            assert_eq!((replay.projection_plans, replay.consent_receipts), (vec![stored.0], vec![stored.1]));
+        }
+        assert_eq!(rig.probe.calls(), 0);
+        rig.close().await;
+        harness.close().await;
+    });
+}
+
 fn fixture_batch_with_plan(
     scope: &ResourceScope,
     run: &str,
