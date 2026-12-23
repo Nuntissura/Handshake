@@ -56192,5 +56192,16 @@
     "state": "not reviewed, not compiled, not run",
     "181c_draft": "9b21538f2b5ebb9572730f5a22551f61d56bf9f1cd936f7c4c641fc606614308, default chain, waits for the Operator",
     "who_broke_the_default_run": "98efa4d0 already lacked the models (321543ca, 2026-07-01); on this branch 34fb6f34 replaced the Ollama client, and by the strict boundary 34fb6f34 counts as MT-172's own work, so the default chain blocks until 181c or an acceptance by name"
+  },
+  "host_lead_20261223_review_195_and_registry_503": {
+    "recorded_at_utc": "2026-12-23T08:05:42.899900+00:00",
+    "by": "a7712e22ec5e7484e, source reading only",
+    "195": "GO, open a6b0cac3c7533c6be",
+    "needs_a_run": [
+      "the denied decision gets the text of an unknown one",
+      "exactly two messages after the role production"
+    ],
+    "finding": "since 035ea8f6 a closed storage answers the registry GET with 403 instead of 503, no reason found",
+    "ordered": "200, author aae5c5a0251ecda21, reviewers a7712e22ec5e7484e and af19d44964f4edc04"
   }
 }
