@@ -58480,5 +58480,47 @@
     },
     "correction": "host_lead_20261223_checks_without_a_target: 27 checks are renamed, moved or covered by others, not 26 (15 renamed or split, 3 renamed target, 1 moved, 8 covered by others)",
     "ordered": "a7712e22ec5e7484e resolves the DOUBTFUL rows of validator-exceptions-v7.tsv until 221 arrives"
+  },
+  "host_lead_20261223_document_delete_refused": {
+    "recorded_at_utc": "2026-12-23T09:11:59.773226+00:00",
+    "found_by": "a2539380c15b9591e",
+    "basis": "source reading only",
+    "finding": "DELETE /knowledge/documents/:id refuses a document that lies in a Loom folder, that has a Stage card origin, or that has an edge to or from a block without a document; at 98efa4d0 the dependent rows went with it",
+    "checked_by_host_lead": "fn::mt120_document_delete refuses for any row in loom_folder_members or loom_block_knowledge_bridge and for an edge end without a document; no contract text found that asks for the refusal",
+    "since": "456dc63a (2026-09-20), before 34fb6f34",
+    "judgement": "rule 1, a loss against 98efa4d0: blocks until repaired",
+    "order": "224, author a2539380c15b9591e, reviewers a7712e22ec5e7484e and af19d44964f4edc04, in the present schema round",
+    "rules": [
+      "who may delete the document takes its own folder membership and the origin of its own block with it",
+      "an edge to a block without a document goes only if the person may write that block; no foreign row is changed or named",
+      "receipts and ledger stay; all or nothing",
+      "a block that is itself a canvas board, and every guard without a counterpart at 98efa4d0, is judged by name before it is changed"
+    ],
+    "path_exceptions": {
+      "storage/surreal/knowledge.rs": "only the guard text of delete_owned_document_execute and the statements of this delete",
+      "storage/surreal/schema_revision171.rs": "only the entry for fn::mt120_document_delete and for a definition that 224 has to change"
+    }
+  },
+  "host_lead_20261223_test_helpers_compared": {
+    "recorded_at_utc": "2026-12-23T09:11:59.773226+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/test-helpers-compared.tsv",
+    "sha256": "eb267cf5dcfadfbf7ca04dccc4f13d59a222bc281f69fe7741231f71c02bf62b",
+    "rows": 43,
+    "finding": "run_real_handshake_core_startup_recovery starts the real program without a time limit; the old helper ended it after 120 s",
+    "order": "225, tests only, author a672583dc5aa3fd19, reviewers a37e1919321a7c901 and abdb3223ddf00424f: the limit of 120 s with an end of exactly the child it started and the tail of its log; the check that namespace and database exist before a store is opened again; sweep errors are printed; no token in a Debug text of the test identities",
+    "paths": "runtime_child.rs and surreal_test_store_support/mod.rs are in both path lists; the atelier helper is left alone and named"
+  },
+  "host_lead_20261223_reviews_hundred_thirteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:11:59.773226+00:00",
+    "basis": "source reading only",
+    "223": {
+      "a37e1919321a7c901": "GO",
+      "abdb3223ddf00424f": "no objection"
+    },
+    "both_reviewers_have_accepted": [
+      "223"
+    ],
+    "216_for_members": "no test navigates as an enrolled member; the smallest one is described and goes into 222"
   }
 }
