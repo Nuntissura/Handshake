@@ -55686,5 +55686,45 @@
     "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/validator-exceptions-v3.tsv",
     "sha256": "dc673e17970d680d4441188695084cf6773593d00f93f69fb2d57751661a2e36",
     "rows": 475
+  },
+  "host_lead_20261223_rows_52_70_71": {
+    "recorded_at_utc": "2026-12-23T07:53:03.298296+00:00",
+    "by": "a6addd25ecae27ab8, source reading only",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/rows-without-proof.tsv",
+    "sha256": "41599d187f3f24af2166a05e4996230053bca5447b5c4c64c1d4949a56e03dd6",
+    "row_52": {
+      "proof_planned_now": 7,
+      "partly": 3,
+      "small_test_possible": 1,
+      "cannot_today": [
+        "part1-5",
+        "part1-6",
+        "part1-54",
+        "gap-2"
+      ]
+    },
+    "row_70": {
+      "four_placeholders_only_panic": "added by f4c26773, not at 98efa4d0 nor before 34fb6f34",
+      "n6": "REQUIRED, now proven by three planned tests of d30878dc, needs a green run",
+      "n2_n3": "proven at the database, not through the guard object",
+      "n4_message": "untested",
+      "n8_conflict": "no proof, test debt",
+      "n7": "accepts any error"
+    },
+    "row_71": "out of date, all six policies have planned start tests; validator_lane can start but not be completed, the Operator owns that",
+    "ordered": "194, small tests, author a6addd25ecae27ab8"
+  },
+  "host_lead_20261223_reviews_seventy_eighth_round": {
+    "recorded_at_utc": "2026-12-23T07:53:03.298296+00:00",
+    "basis": "source reading only",
+    "a6addd25ecae27ab8": {
+      "177-v2": "GO",
+      "177b": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "177-v2",
+      "177b"
+    ],
+    "167b_ordered": "the live CLI test uses a program that needs the feature test-utils, its target does not demand it; confirmed by the host lead in Cargo.toml 167-169"
   }
 }
