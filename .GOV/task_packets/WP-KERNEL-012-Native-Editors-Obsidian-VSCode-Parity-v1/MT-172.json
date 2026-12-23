@@ -63445,5 +63445,35 @@
       "tests of the closing and of its refusals"
     ],
     "named_limit": "owners with open work are not looked at first, so an older lane can wait longer; nothing is lost"
+  },
+  "host_lead_20261223_text_package_3_open_points": {
+    "recorded_at_utc": "2026-12-23T13:23:51.447295+00:00",
+    "package": "spec-and-packet-text-package-3.md b8cdac9050f7add098030d7074fdb4102838f502afb93d839cf08c6e1446d72d, by a6b0cac3c7533c6be",
+    "decided_by_host_lead": {
+      "K1": "yes: jobs whose program is not recorded are shown as not proven, never as cut off, and never closed",
+      "K2": "yes: the number of own open earlier runs that are not in the list is told, only the number",
+      "R2_013_c": "yes: the exceptions to 2.3.13.12.4 exactly as named there; they show the person nothing more",
+      "B4": "yes: the exception for the session field also in the WP-1 contract MT-007.json, because the same rule stands there"
+    },
+    "basis": "direction of the Operator of 2026-12-23 on technical questions; without these points the clean-up and the list the Operator kept in MT-172 cannot work",
+    "still_missing": "the explicit approval of the specification change under Codex CX-105 is the Operator's; nothing is written into the specification or the WP-1 contract before it",
+    "reviews": "C1 to C7 with af19d44964f4edc04; A8 (default escalation chain) has no reviewer yet"
+  },
+  "host_lead_20261223_patch_261_direct_chats": {
+    "recorded_at_utc": "2026-12-23T13:23:51.447295+00:00",
+    "sha256": "0ad769e9439940e04381c8b0e8751b4f79e7a3def4a971c71347acf31a60336a",
+    "trees": "7497c89d -> 96e2e9c0",
+    "content": "a signed-in person starts a chat with one cloud model, a command-line tool or a helper agent again, under the person's own record-user; agents and delegated sessions stay refused for these kinds until MT-224",
+    "state": "in review (af19d44964f4edc04 rights, a6addd25ecae27ab8 code), not compiled, not run; no real provider was called",
+    "to_check": "the answer of a cloud model is stored as rows of the kind other; whether the chat pane shows them",
+    "259": "needs a rebase on 258-v2"
+  },
+  "host_lead_20261223_runner_scripts_after_review": {
+    "recorded_at_utc": "2026-12-23T13:23:51.447295+00:00",
+    "verify_runtime": "8aed6850",
+    "make_stage": "26256b0a",
+    "extras": "f1bd93c2",
+    "reviewer": "a7712e22ec5e7484e",
+    "change": "the PT004 step has a hold that the runner checks; the chain check looks at every earlier case"
   }
 }
