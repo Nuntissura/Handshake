@@ -50907,5 +50907,29 @@
     "recorded_at_utc": "2026-12-23T05:36:09.291075+00:00",
     "by": "a672583dc5aa3fd19, by reading",
     "fact": "every STOP of the process reclaimer has the fixed reason reclaim and says nothing about the cause, so it can never prove an end by a revocation; the exception requested by name stands"
+  },
+  "host_lead_20261223_commit_release_1_done": {
+    "recorded_at_utc": "2026-12-23T05:36:34.635066+00:00",
+    "commits": 31,
+    "head": "273edb8b69100bd26e59a10ad84fe5928e762adc",
+    "tree": "699dd49eb855e17e937612c169eb917b84373252",
+    "checked_by_host_lead": "count and last tree as released; not pushed"
+  },
+  "host_lead_20261223_patch_118_received": {
+    "recorded_at_utc": "2026-12-23T05:36:34.635066+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/118-native-editor-reconciler-without-a-login-per-pass.patch",
+    "sha256": "89cd4d0a971f4c8c94ef7040608b7739516db4a484cef76bfeffe2a4b65f62c5",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a2539380c15b9591e"
+    ],
+    "tree_of_the_whole_stack": "9bd96c21fa6f8f88b422a3b71e0de1e64757331c",
+    "order": "after 120",
+    "paths": "api/flight_recorder.rs and api/authority.rs, the second was not named in the order and is in both path lists by the author",
+    "limits": [
+      "a row that failed only because the recorder was down can wait up to 10 minutes after a long outage, a restart tries all at once",
+      "a row that stays refused costs about 6 logins an hour"
+    ]
   }
 }
