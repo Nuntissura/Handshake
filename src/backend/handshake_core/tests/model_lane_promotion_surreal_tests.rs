@@ -9,6 +9,10 @@ mod model_runtime_registry_api;
 mod model_registry_persistence;
 #[path = "workspace_settings_surreal_tests.rs"]
 mod workspace_settings;
+#[cfg(windows)]
+#[allow(dead_code)] // The proofs of the native app use the rest of it.
+#[path = "../src/storage/owned_vault_test_support.rs"]
+mod owned_vault;
 
 use handshake_core::storage::surreal::{
     RowFilter, ScalarValue, SurrealStorage, SurrealTestInspector,
@@ -3131,6 +3135,49 @@ mod cross_account_append {
     type CaseResult<T> = Result<T, String>;
     type PanicPayload = Box<dyn std::any::Any + Send>;
 
+    /// The entries that the runtime of this test leaves in the Windows credential store: they are named after its own
+    /// store. It is dropped after the owner task of the runtime, so a panic that nothing catches removes them too.
+    struct OwnedVault {
+        #[cfg(windows)]
+        data_dir: std::path::PathBuf,
+        #[cfg(windows)]
+        vault: owned_vault::FreshVault,
+    }
+    impl OwnedVault {
+        /// Call it before the runtime starts, because the start already writes the recipient key.
+        fn before_start(data_dir: &std::path::Path) -> CaseResult<Self> {
+            std::fs::create_dir(data_dir).map_err(|e| e.to_string())?;
+            Ok(Self {
+                #[cfg(windows)]
+                data_dir: data_dir.to_path_buf(),
+                #[cfg(windows)]
+                vault: owned_vault::FreshVault::before_open(&Self::store(data_dir),
+                    owned_vault::OwnedVaultInstallation::of_data_dir(data_dir)?)?,
+            })
+        }
+        #[cfg(windows)]
+        fn store(data_dir: &std::path::Path) -> std::path::PathBuf {
+            data_dir.join(handshake_core::storage::surreal::DEFAULT_STORE_DIRECTORY)
+        }
+        /// Removes the entries of this one store. Only after the store has closed.
+        fn finish_after_close(&self) -> CaseResult<()> {
+            #[cfg(windows)]
+            {
+                self.vault.verify(&Self::store(&self.data_dir),
+                    &owned_vault::OwnedVaultInstallation::of_data_dir(&self.data_dir)?)?;
+                self.vault.finish_after_close()?;
+            }
+            Ok(())
+        }
+    }
+    impl Drop for OwnedVault {
+        fn drop(&mut self) {
+            if let Err(error) = self.finish_after_close() {
+                eprintln!("the credential entries of the cross-account proof may remain: {error}");
+            }
+        }
+    }
+
     struct Session { token: String, identity: Value, workspace: String }
     impl Session {
         fn scope(&self) -> CaseResult<ResourceScope> {
@@ -3533,8 +3580,9 @@ mod cross_account_append {
         let root = surreal_test_store_support::canonical_artifacts_root_for_proof().map_err(|e| e.to_string())?;
         let directory = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
         let channel = authenticated_promotion_fixture::NativeChannel::create(directory.path());
+        let data_dir = directory.path().join("cross-account-runtime");
         let config = ControlPlaneStorageConfig { mode: ControlPlaneStorageMode::SurrealEmbedded,
-            data_dir: Some(directory.path().join("cross-account-runtime")) };
+            data_dir: Some(data_dir.clone()) };
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.map_err(|e| e.to_string())?;
         let address = listener.local_addr().map_err(|e| e.to_string())?;
         require(address.ip().is_loopback(), "runtime proof listener is not owned loopback")?;
@@ -3546,6 +3594,7 @@ mod cross_account_append {
         let consumer = Arc::new(Consumer { owner: RefCell::new(Some(owner_rx)), member: RefCell::new(Some(member_rx)),
             selector: RefCell::new(Some(selector_tx)), result: RefCell::new(Some(result_tx)), panic: RefCell::new(None),
             confirmation, channel: channel.token.clone() });
+        let vault = OwnedVault::before_start(&data_dir)?;
         let local = tokio::task::LocalSet::new();
         local.run_until(async {
             let mut runtime = RuntimeHandle::start(RuntimeOptions { listener: Some(listener), storage: config }, Some(consumer.clone()));
@@ -3768,6 +3817,7 @@ mod cross_account_append {
                 std::future::pending::<()>().await;
                 unreachable!("unsettled production custody cannot be dropped");
             }
+            if let Err(error) = vault.finish_after_close() { cleanup.push(error); }
             if let Some(primary) = consumer.panic.borrow_mut().take() {
                 std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
                     primary: Some(primary), cleanup: if cleanup.is_empty() { None } else { Some(Box::new(cleanup)) },
