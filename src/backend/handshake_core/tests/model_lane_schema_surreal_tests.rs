@@ -2013,6 +2013,146 @@ async fn ended_lanes_are_navigated_and_a_changed_ending_hides_only_that_lane() {
     harness.cleanup().await;
 }
 
+/// Navigation shows the failure code of a run and of a message and does not search it. A run stored before that is
+/// hidden until its derived input is written again: the signed-in user cannot do that, the owner of the database can
+/// change nothing else with it and cannot store another input, and a second refresh changes nothing.
+#[tokio::test]
+async fn navigation_shows_the_failure_code_of_a_run_and_a_message_and_a_retained_run_is_only_refreshed() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::storage::surreal::{
+        refresh_model_lane_derived_inputs_for_test, RowFilter, TestFieldMutation, TestMutationValue,
+    };
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneNavigationLookup};
+
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    let label = "failure-code";
+    let harness = Harness::create_with_capabilities(label, &[NAVIGATION]).await;
+    let registry = || harness.fixture.capabilities.clone();
+    let (run, _) = harness.as_create(harness.store.record_prepared_launch((sample_run(label), sample_lane(label))))
+        .await.expect("a run without a code");
+    harness.as_create(harness.store.record_message(NewModelLaneMessage {
+        failstate_code: Some("message-code".into()), ..sample_message(label)
+    })).await.expect("a message with a code");
+    let coded = harness.as_create(harness.store.record_run(NewModelLaneRun {
+        failstate_code: Some("run-code".into()), ..sample_run("failure-code-run")
+    })).await.expect("a run with a code");
+    let navigation = harness.fixture.operation(ResourceKind::Workspace, &harness.fixture.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("authorize canonical workspace navigation");
+    let codes = async |run_id: &str| navigation.run_with_configured_registry(registry(),
+        harness.store.navigation_by_run(run_id)).await.map(|found| found.error_codes);
+    let lookup = async |kind: &str, value: &str| navigation.run_with_configured_registry(registry(),
+        harness.store.navigation_by_lookup(ModelLaneNavigationLookup {
+            lookup_kind: Some(kind.into()), lookup_ref: Some(value.into()), ..Default::default()
+        })).await;
+    assert_eq!(codes(&coded.run_id).await.expect("the run with a code"), ["run-code"]);
+    assert_eq!(codes(&run.run_id).await.expect("the run of the message"), ["message-code"]);
+    for code in ["run-code", "message-code"] {
+        let refused = lookup("error_code", code).await.expect_err("these codes are shown, not searched");
+        assert!(matches!(refused, ModelLaneError::NotFound(_)), "{code}: {refused}");
+    }
+
+    // The run as an earlier revision stored it: its record has a code, its derived input does not.
+    harness.storage.test_rewrite_model_lane_record("run", &run.run_id, |record| record["failstate_code"] = json!("old-code"))
+        .await.expect("store the retained run");
+    let inspector = harness.inspector();
+    let table = inspector.table_selector("model_lane_authority").await.expect("authority catalog");
+    let field = |name: &str| table.field(name).expect("authority field");
+    let input = || field("navigation_source_input");
+    let fields: Vec<_> = ["navigation_source_input", "record_kind", "aggregate_id", "run_id", "idempotency_key", "record_json",
+        "search_terms", "event_id", "event_ledger_event_id", "event_seq", "event_stream_version", "transaction_seq",
+        "owner_account_id", "actor_principal_id", "authenticated_session_id", "access_space_id", "workspace_id", "created_at"]
+        .into_iter().map(field).collect();
+    let stored = async || {
+        let rows = inspector.project(&table, &fields, RowFilter::All).await.expect("read as root");
+        rows.into_iter().find(|row| row.values["record_kind"] == "run" && row.values["aggregate_id"] == run.run_id.as_str())
+            .expect("the retained run")
+    };
+    let retained = stored().await;
+    let key = retained.record_id.key_string().expect("string key").to_owned();
+    assert!(retained.values["navigation_source_input"].get("failstate_code").is_none(), "{retained:?}");
+    let hidden = codes(&run.run_id).await.expect_err("a stale input hides the run");
+    assert!(matches!(hidden, ModelLaneError::NotFound(_)), "{hidden}");
+
+    let reached = harness.as_create(async {
+        harness.storage.test_try_run_input_refresh(&key).await.map_err(ModelLaneError::Surreal)
+    }).await.expect("the write is answered");
+    assert_eq!((reached, stored().await), (0, retained.clone()), "the signed-in user reaches no stored run");
+
+    // As the owner of the database: the input together with another field, then an input that is not the derived one.
+    let mutator = harness.storage.test_mutator();
+    let refused = mutator.update_row(&table, key.clone(), &[
+        TestFieldMutation::new(field("search_terms"), TestMutationValue::json(json!(["forged"]))),
+    ]).await.expect_err("another field changes too");
+    assert!(refused.to_string().contains("HSK-403-RUN-ATTACHMENT"), "{refused}");
+    let mut forged = retained.values["navigation_source_input"].clone();
+    forged["failstate_code"] = json!("forged-code");
+    let refused = mutator.corrupt_row_field(&table, key.clone(), &TestFieldMutation::new(input(), TestMutationValue::json(forged)))
+        .await.expect_err("the input is not the derived one");
+    assert!(refused.to_string().contains("HSK-403-RUN-ATTACHMENT"), "{refused}");
+    assert_eq!(stored().await, retained, "both refusals change nothing");
+
+    let mut expected = retained;
+    expected.values.get_mut("navigation_source_input").expect("input")["failstate_code"] = json!("old-code");
+    for _ in 0..2 {
+        refresh_model_lane_derived_inputs_for_test(&harness.storage).await.expect("the refresh of the upgrade");
+        assert_eq!(stored().await, expected, "only the derived input changes, and once");
+    }
+    assert_eq!(codes(&run.run_id).await.expect("the retained run is found again"), ["message-code", "old-code"]);
+    drop((mutator, inspector, navigation));
+    harness.cleanup().await;
+}
+
+/// An empty value and a sequence number that is no number are invalid input, before anything is read. Every other
+/// number is searched, and the answer repeats it as it was asked.
+#[tokio::test]
+async fn navigation_refuses_an_empty_value_and_a_sequence_number_that_is_no_number() {
+    use handshake_core::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+    use handshake_core::swarm_orchestration::model_lane::{ModelLaneError, ModelLaneNavigationLookup};
+
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    let label = "navigation-input";
+    let harness = Harness::create_with_capabilities(label, &[NAVIGATION]).await;
+    let registry = || harness.fixture.capabilities.clone();
+    let navigation = harness.fixture.operation(ResourceKind::Workspace, &harness.fixture.identity.workspace_id,
+        ResourceAction::Read, NAVIGATION).await.expect("authorize canonical workspace navigation");
+    let by_number = async |value: &str| navigation.run_with_configured_registry(registry(),
+        harness.store.navigation_by_lookup(ModelLaneNavigationLookup {
+            event_ledger_seq: Some(value.into()), ..Default::default()
+        })).await;
+    let refusals = async || {
+        let mut refusals = Vec::new();
+        for value in ["", "seven", "1.5", "99999999999999999999"] {
+            refusals.push((value, by_number(value).await.expect_err("no number")));
+        }
+        for value in ["", "  "] {
+            refusals.push((value, navigation.run_with_configured_registry(registry(), harness.store.navigation_by_run(value))
+                .await.expect_err("an empty run id")));
+            refusals.push((value, navigation.run_with_configured_registry(registry(), harness.store.navigation_by_lane(value))
+                .await.expect_err("an empty lane id")));
+        }
+        for (value, refused) in &refusals {
+            assert!(matches!(refused, ModelLaneError::InvalidInput(_)), "{value:?}: {refused}");
+        }
+        refusals.into_iter().map(|(_, refused)| refused.to_string()).collect::<Vec<_>>()
+    };
+    let nothing_stored = refusals().await;
+    harness.as_create(harness.store.record_prepared_launch((sample_run(label), sample_lane(label))))
+        .await.expect("the first launch");
+    assert_eq!(refusals().await, nothing_stored, "the answer does not depend on what is stored");
+
+    let found = navigation.run_with_configured_registry(registry(), harness.store.navigation_by_run(&run_id(label)))
+        .await.expect("navigate by run");
+    let number = found.run.expect("the run").source.event_ledger_seq;
+    for value in [number.to_string(), format!("+{number}"), format!("00{number}")] {
+        let found = by_number(&value).await.unwrap_or_else(|error| panic!("{value}: {error}"));
+        assert_eq!((found.lookup_ref, found.run.map(|run| run.run_id)), (value, Some(run_id(label))));
+    }
+    let absent = by_number("-1").await.expect_err("a number that no record has");
+    assert!(matches!(absent, ModelLaneError::NotFound(_)), "{absent}");
+    drop(navigation);
+    harness.cleanup().await;
+}
+
 /// Two identical second launches at once extend the run once. Then the lane id, run id and model id in the receipt of
 /// that extension are changed as the owner of the database, each with a payload hash that matches again. The run is
 /// then not read.

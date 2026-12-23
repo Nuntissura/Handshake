@@ -1501,6 +1501,16 @@ impl SurrealStorage {
         Ok(former)
     }
 
+    /// Lets the caller's record user write the derived input of one stored run again, under the create
+    /// operation that is already in scope, and returns how many rows the write reached.
+    pub async fn test_try_run_input_refresh(&self, run_row_id: &str) -> Result<usize, SurrealStorageError> {
+        let bindings = serde_json::json!({ "run_row_id": run_row_id });
+        with_model_lane_operation(model_lane::ContextCoordinationPurpose::RunCreate, self.with_data_operation(move |database| {
+            Box::pin(async move { database.query_values::<serde_json::Value, _>(
+                "UPDATE type::record('model_lane_authority', $run_row_id) SET navigation_source_input = NONE RETURN VALUE aggregate_id;", bindings).await })
+        })).await.map(|rows| rows.len())
+    }
+
     /// Stores the expiry of one resource grant (`None`: it never expires). The grant's status, versions
     /// and epochs stay as they are, so expiry is the only difference.
     pub async fn test_set_grant_expiry(&self, grant_id: &str, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<(), SurrealStorageError> {

@@ -1549,6 +1549,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
     IF $wp012_recovery_discovery_only = true { RETURN NONE; };
     IF $row.record_kind = 'run' {
         LET $body = encoding::json::decode($row.record_json);
+        IF $body.failstate_code != NONE AND $body.failstate_code != NULL {
+            RETURN { source_kind: 'run', run_id: $body.run_id, kind: 'run',
+                source_event_id: $row.event_id, source_event_seq: $row.event_seq,
+                memory_pack_ref: $body.memory_pack_ref, memory_pack_hash: $body.memory_pack_hash,
+                failstate_code: $body.failstate_code };
+        };
         RETURN { source_kind: 'run', run_id: $body.run_id, kind: 'run',
             source_event_id: $row.event_id, source_event_seq: $row.event_seq,
             memory_pack_ref: $body.memory_pack_ref, memory_pack_hash: $body.memory_pack_hash };
@@ -1562,6 +1568,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_source_input($row: obj
     -- DX-172-G02-D1: the stored input carries no sender lane; the read check derives it at
     -- read time (fn::wp012_model_lane_navigation_sender_lane) and the reader resolves the
     -- sender lane's canonical input under its own navigation grant.
+    IF $row.record_kind = 'message' {
+        LET $code = encoding::json::decode($row.record_json).inner.failstate_code;
+        IF $code != NONE AND $code != NULL {
+            RETURN object::extend(fn::wp012_model_lane_navigation_without_sender(fn::wp012_model_lane_navigation_message_lane_input($row)),
+                { failstate_code: $code });
+        };
+    };
     IF $row.record_kind IN ['message', 'lane'] { RETURN fn::wp012_model_lane_navigation_without_sender(fn::wp012_model_lane_navigation_message_lane_input($row)); };
     IF $row.record_kind = 'recovery_event' {
         LET $body = encoding::json::decode($row.record_json);
@@ -4718,6 +4731,12 @@ DEFINE EVENT OVERWRITE wp012_run_attachment_update ON TABLE model_lane_authority
                 OR !fn::wp012_model_lane_lane_create_projection($after, false, $operation) {
                 THROW 'HSK-403-LANE-TRANSITION';
             };
+        } ELSE IF object::from_entries(array::filter(object::entries($before), |$entry| { $entry[0] != 'navigation_source_input' }))
+                = object::from_entries(array::filter(object::entries($after), |$entry| { $entry[0] != 'navigation_source_input' }))
+            AND $after.navigation_source_input = fn::wp012_model_lane_navigation_source_input($after, false) {
+            -- Every other field is the same and the input is the one derived from them, as when an upgrade derives
+            -- the input of a retained run again.
+            NONE
         } ELSE IF !fn::wp012_run_attachment_authority($before, true, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $run_attachment)
             OR $before.record_json != $run_attachment.expected_record_json
             OR $before.event_stream_version != $run_attachment.expected_event_stream_version

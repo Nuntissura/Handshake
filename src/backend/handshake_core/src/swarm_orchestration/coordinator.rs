@@ -1760,7 +1760,8 @@ fn append_error_detail(error: &mut SwarmError, more: &str) {
         | SwarmError::LedgerFailed(detail)
         | SwarmError::EventSinkFailed(detail)
         | SwarmError::Internal(detail)
-        | SwarmError::ProviderNotConfigured { detail, .. } => detail.push_str(more),
+        | SwarmError::ProviderNotConfigured { detail, .. }
+        | SwarmError::BreakerOpen { detail, .. } => detail.push_str(more),
         _ => {}
     }
 }
@@ -3689,6 +3690,7 @@ impl SwarmCoordinator {
                 return Err(SwarmError::BreakerOpen {
                     signature: fp.to_string(),
                     cooldown_remaining_ms,
+                    detail: String::new(),
                 });
             }
         }
@@ -4508,10 +4510,11 @@ impl SwarmCoordinator {
                         cooldown_remaining_ms,
                     } = suppressed
                     {
-                        return Err(SwarmError::BreakerOpen {
+                        err = SwarmError::BreakerOpen {
                             signature: fp.to_string(),
                             cooldown_remaining_ms,
-                        });
+                            detail: String::new(),
+                        };
                     }
                 }
                 // Only now, so that the store's text does not change the failure signature.

@@ -32,13 +32,15 @@ pub enum SwarmError {
 
     /// The failure-fingerprint circuit breaker is open for the supplied
     /// signature; spawns/retries that would carry this signature are
-    /// suppressed until the cooldown elapses.
+    /// suppressed until the cooldown elapses. `detail` is empty, or says what
+    /// else went wrong with the launch that opened the breaker.
     #[error(
-        "SWARM_BREAKER_OPEN: signature={signature} cooldown_remaining_ms={cooldown_remaining_ms}"
+        "SWARM_BREAKER_OPEN: signature={signature} cooldown_remaining_ms={cooldown_remaining_ms}{detail}"
     )]
     BreakerOpen {
         signature: String,
         cooldown_remaining_ms: u128,
+        detail: String,
     },
 
     #[error("SWARM_UNKNOWN_INSTANCE: {0}")]

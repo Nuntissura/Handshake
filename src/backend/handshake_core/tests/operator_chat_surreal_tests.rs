@@ -1256,6 +1256,10 @@ async fn operator_chat_surreal_failed_restart_counts_in_the_breaker() {
         matches!(tripped, SwarmError::BreakerOpen { .. }),
         "{tripped}"
     );
+    assert!(
+        tripped.to_string().contains("its failed lane was not recorded"),
+        "{tripped}"
+    );
     let calls = harness.probe.factory_calls.load(Ordering::SeqCst);
     let suppressed = spawn(restart)
         .await
@@ -1263,6 +1267,10 @@ async fn operator_chat_surreal_failed_restart_counts_in_the_breaker() {
     assert!(
         matches!(suppressed, SwarmError::BreakerOpen { .. }),
         "{suppressed}"
+    );
+    assert!(
+        !suppressed.to_string().contains("its failed lane was not recorded"),
+        "a refused start has no lane: {suppressed}"
     );
     assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), calls);
 

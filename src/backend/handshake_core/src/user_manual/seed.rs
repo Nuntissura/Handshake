@@ -4048,7 +4048,7 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  whose Flight Recorder id is `SwarmFrEventId::SpawnRejected` = \
                  `FR-EVT-SWARM-SPAWN-REJECTED`. The `reason` strings are a closed set:\n\n\
                  - `breaker_open` — paired with `SwarmError::BreakerOpen { signature, \
-                 cooldown_remaining_ms }`.\n\
+                 cooldown_remaining_ms, detail }`.\n\
                  - `budget:tokens` — paired with `SwarmError::BudgetExhausted`.\n\
                  - `budget:cost` — paired with `SwarmError::BudgetExhausted`.\n\
                  - `budget:committed_memory` — the reservation would exceed \
@@ -6824,7 +6824,10 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  stays hidden while one of the caller's own messages in that run is damaged. `error_code` finds the code of a lane \
                  or recovery event. When none in the run has it, it finds the context handoffs whose \
                  `reason_code` is equal; the answer then leaves out the other handoffs of the run and \
-                 does not list the reason code in `error_codes`. `lookup_kind` names the kind of the requested value; \
+                 does not list the reason code in `error_codes`. `error_codes` also lists the failure \
+                 code of the run and of its messages, which `error_code` does not search. An empty \
+                 value, or an `event_ledger_seq` that is not a whole number, answers 400 \
+                 `bad_request`, whatever is stored. `lookup_kind` names the kind of the requested value; \
                  `lookup_ref` repeats that value and does not prove that a matching row exists. \
                  The trace route returns `lookup_kind` `trace_span` \
                  with the span id, or the trace id when no span was given. A missing run alone does \

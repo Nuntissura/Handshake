@@ -5226,6 +5226,7 @@ impl ModelLaneStore {
             crdt_update_ref: message.crdt_update_ref.clone(), crdt_base_snapshot_ref: message.crdt_base_snapshot_ref.clone(),
             crdt_state_vector: message.crdt_state_vector.clone(), crdt_proposal_ref: message.crdt_proposal_ref.clone(),
             crdt_stale_base_ref: message.crdt_stale_base_ref.clone(), binding: message.crdt_authority_binding.clone(),
+            failstate_code: message.failstate_code.clone(),
         };
         if !model_lane_message_has_crdt_authority(&message.inner) && input.binding.is_none() { return Ok(()); }
         let provider = self.promotion_provider(transaction).await?;
@@ -8615,6 +8616,9 @@ impl ModelLaneStore {
     }
     async fn navigation_selected(&self, route_id: &str, selector: crate::storage::surreal::NavigationReadSelector) -> ModelLaneResult<ModelLaneNavigationProjection> {
         let scope = self.surreal_read_scope("navigate ModelLane")?;
+        let requested_ref = selector.lookup_ref.clone();
+        let selector = checked_navigation_selector(selector)?;
+        let number_rewritten = selector.lookup_ref != requested_ref;
         let provider = self.provider().await?.clone();
         let store = self.clone(); let route_id = route_id.to_owned(); let selected = selector.clone();
         let result = provider.with_navigation_read_transaction(scope.clone(), selector, move |memory_packs| async move {
@@ -8642,6 +8646,11 @@ impl ModelLaneStore {
         // same constant absence as a nonexistent navigation target.
         match result {
             Err(ModelLaneError::Surreal(SurrealStorageError::NavigationScopeAbsent)) => Err(ModelLaneError::NotFound("navigation target".into())),
+            // The answer repeats the number as the caller wrote it.
+            Ok(mut projection) if number_rewritten => {
+                projection.lookup_ref = requested_ref;
+                Ok(projection)
+            }
             other => other,
         }
     }
@@ -8678,6 +8687,8 @@ impl ModelLaneStore {
             rows.extend(provider.navigation_scalar_rows(scope, *kind, selector.run_id.as_deref()).await?);
         }
         let mut micro_task_ids = BTreeMap::new();
+        // The codes that runs and messages store. They are shown in the answer; `error_code` does not search them.
+        let mut failstate_codes = BTreeMap::new();
         let mut authorized_run_memory_packs = BTreeMap::new();
         let mut validated_rows = Vec::with_capacity(rows.len());
         for row in rows {
@@ -8687,6 +8698,9 @@ impl ModelLaneStore {
                 };
                 if input.run_id != row.run_id || row.aggregate_id != row.run_id {
                     return Err(crdt_authority_denied("navigation memory pack run input differs from canonical identity"));
+                }
+                if let Some(code) = input.failstate_code {
+                    failstate_codes.insert((row.record_kind.clone(), row.aggregate_id.clone()), code);
                 }
                 let key = (input.run_id, input.source_event_id, input.source_event_seq);
                 if let Some(memory_pack) = memory_packs.remove(&key) {
@@ -8747,6 +8761,9 @@ impl ModelLaneStore {
                 Ok(()) => {
                     if input.binding.as_ref().is_some_and(|binding| binding.document_id == selector.lookup_ref) {
                         document_witnesses.insert((row.record_kind.clone(), row.aggregate_id.clone()));
+                    }
+                    if let Some(code) = input.failstate_code {
+                        failstate_codes.insert((row.record_kind.clone(), row.aggregate_id.clone()), code);
                     }
                 },
                 Err(ModelLaneError::AuthorityDenied(_)) => { omitted_messages.insert(row.aggregate_id.clone()); },
@@ -8876,7 +8893,7 @@ impl ModelLaneStore {
         for (row, receipt) in visible.into_iter().filter(|(row, _)| row.run_id == run_id) {
             let error_code = if matches!(row.record_kind.as_str(), "lane" | "recovery_event") {
                 self.navigation_error_code(&row, scope).await?.flatten()
-            } else { None };
+            } else { failstate_codes.remove(&(row.record_kind.clone(), row.aggregate_id.clone())) };
             let memory_pack = if row.record_kind == "run" {
                 authorized_run_memory_packs.remove(&(row.run_id.clone(), receipt.event_id.clone(), receipt.event_seq))
             } else { None };
@@ -10301,7 +10318,11 @@ impl ModelLaneStore {
                 if crate::storage::surreal::retry::is_unique_index_violation(&error.to_string()).as_deref()
                     == Some(CLOUD_LANE_NAME_INDEX) =>
             {
-                tracing::warn!("a cloud launch denial is not stored: another run has the denial of this lane name");
+                tracing::warn!(
+                    run_id = %denied_run_id,
+                    lane_id = %denied_lane_id,
+                    "a cloud launch denial is not stored: another run has the denial of this lane name"
+                );
             }
             published => published?,
         }
@@ -15961,6 +15982,32 @@ pub use handshake_model_lane_navigation::{
     ModelLaneNavigationMemoryPack, ModelLaneNavigationMessage, ModelLaneNavigationProjection,
     ModelLaneNavigationRun, ModelLaneNavigationScalar, ModelLaneNavigationSource,
 };
+
+/// Refuses a request that no stored record can answer, before anything is read: an empty value, or a sequence number
+/// that is no number. The database compares the number in its plain form.
+fn checked_navigation_selector(
+    mut selector: crate::storage::surreal::NavigationReadSelector,
+) -> ModelLaneResult<crate::storage::surreal::NavigationReadSelector> {
+    let values = [
+        (selector.lookup_kind.as_str(), Some(&selector.lookup_ref)),
+        ("run_id", selector.run_id.as_ref()),
+        ("span_id", selector.span_id.as_ref()),
+        ("behavior_id", selector.behavior_id.as_ref()),
+        ("tier", selector.tier.as_ref()),
+        ("micro_task_id", selector.micro_task_id.as_ref()),
+        ("artifact_ref", selector.artifact_ref.as_ref()),
+        ("context_bundle_id", selector.context_bundle_id.as_ref()),
+    ];
+    if let Some((name, _)) = values.iter().find(|(_, value)| value.is_some_and(|value| value.trim().is_empty())) {
+        return Err(ModelLaneError::InvalidInput(format!("{name} must not be empty")));
+    }
+    if selector.lookup_kind == "event_ledger_seq" {
+        let number: i64 = selector.lookup_ref.parse()
+            .map_err(|error| ModelLaneError::InvalidInput(format!("event_ledger_seq must be i64: {error}")))?;
+        selector.lookup_ref = number.to_string();
+    }
+    Ok(selector)
+}
 
 fn navigation_selector(kind: &str, value: &str) -> crate::storage::surreal::NavigationReadSelector {
     crate::storage::surreal::NavigationReadSelector { lookup_kind: kind.into(), lookup_ref: value.into(),

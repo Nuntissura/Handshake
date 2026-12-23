@@ -13540,12 +13540,13 @@ mod tests {
         async fn inputs(storage: &SurrealStorage) -> Result<BTreeMap<String, Json>, SurrealStorageError> {
             let rows: Vec<Json> = storage.with_admin_operation(|database| Box::pin(async move {
                 let mut response = database.query(
-                    "SELECT record_kind, navigation_source_input AS input FROM model_lane_authority;",
+                    "SELECT record_kind, aggregate_id, navigation_source_input AS input FROM model_lane_authority;",
                 ).await?;
                 Ok(response.take(0)?)
             })).await?;
             Ok(rows.into_iter().map(|row| (
-                row["record_kind"].as_str().expect("record kind").to_owned(), row["input"].clone(),
+                if row["aggregate_id"] == "run-2" { "run without a code" }
+                else { row["record_kind"].as_str().expect("record kind") }.to_owned(), row["input"].clone(),
             )).collect())
         }
 
@@ -13571,7 +13572,9 @@ mod tests {
             ("payload_json", json!({ "summary": "retained" })),
         ].map(|(name, value)| (name.to_owned(), value)));
         for (index, (record_kind, aggregate_id, record_json)) in [
-            ("run", "run-1", json!({ "run_id": "run-1", "memory_pack_ref": "pack-1", "memory_pack_hash": "c".repeat(64) }).to_string()),
+            // Revision 172 derives the code of a run too.
+            ("run", "run-1", json!({ "run_id": "run-1", "memory_pack_ref": "pack-1", "memory_pack_hash": "c".repeat(64),
+                "failstate_code": "HSK-2" }).to_string()),
             ("lane", "lane-1", json!({ "lane_id": "lane-1", "run_id": "run-1", "session_id": "session-1",
                 "model_session_id": "model-1", "trace_id": "trace-1", "kind": "local", "failstate_code": null }).to_string()),
             // First with a record whose derivation under revision 172 raises an error.
@@ -13579,6 +13582,8 @@ mod tests {
             ("context_handoff", "handoff-1", context.to_string()),
             ("context_artifact", "binding-1", artifact.to_string()),
             ("recovery_event", "recovery-1", json!({ "error_code": "HSK-1" }).to_string()),
+            ("run", "run-2", json!({ "run_id": "run-2", "memory_pack_ref": "pack-1", "memory_pack_hash": "c".repeat(64),
+                "failstate_code": null }).to_string()),
         ].into_iter().enumerate() {
             let event_seq = i64::try_from(index).expect("small index") + 1;
             import_row(&storage, RetainedRow {
@@ -13605,7 +13610,7 @@ mod tests {
         derive_under_171(&storage).await?;
         let (rows, ledger) = canonical(&storage).await?;
         let stored = inputs(&storage).await?;
-        assert_eq!((rows.len(), ledger.len(), stored.len()), (6, 6, 6));
+        assert_eq!((rows.len(), ledger.len(), stored.len()), (7, 7, 7));
         for kind in ["context_handoff", "context_artifact"] {
             assert_eq!(stored[kind]["inputs"].as_array().map(Vec::len), Some(1), "revision 171 shape of {kind}");
         }
@@ -13619,6 +13624,8 @@ mod tests {
         expected.insert("context_handoff".to_owned(), json!({
             "source_kind": "context_sources", "run_id": "run-1", "kind": "context_handoff", "context": context }));
         expected.get_mut("context_artifact").and_then(Json::as_object_mut).expect("artifact input").remove("inputs");
+        expected.get_mut("run").and_then(Json::as_object_mut).expect("run input")
+            .insert("failstate_code".to_owned(), json!("HSK-2"));
         assert_eq!(refreshed, expected);
         let underived: Vec<String> = storage.with_admin_operation(|database| Box::pin(async move {
             let mut response = database.query(
