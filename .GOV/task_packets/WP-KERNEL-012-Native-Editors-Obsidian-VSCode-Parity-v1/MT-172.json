@@ -46164,5 +46164,21 @@
       "patch 69 with tests, reviews, then the pin list is extended"
     ],
     "expected_schema_changes": "The list of 22 definitions grows; it is written anew from the approved design, never from a measured value."
+  },
+  "host_lead_20261223_patches_61a_62_63_65_committed": {
+    "recorded_at_utc": "2026-12-23T02:43:55.612883+00:00",
+    "committer": "af7b957f013b5deab",
+    "verified_by": "host lead: order, parents, trees and clean checkout",
+    "commits": {
+      "61a": "308d1fd4c0952fa6bb9caaebbab9e788839a3b60",
+      "62a": "a30b574fb529d84056f55f7e7f7c845b383e1877",
+      "62b": "f6aea86090f7edbe5a536cd35bd63209a7c600b0",
+      "63": "84ac10f99de81548517299dc4b7afe9938e131eb",
+      "62c": "a5129370073e1d41f017dadff4ab592d1ecb7f20",
+      "65": "2a1712c43d4c8e2533493c30ae962ddd11820a82"
+    },
+    "head": "2a1712c43d4c8e2533493c30ae962ddd11820a82",
+    "tree": "2f1c2f4d1201b44cd5b1ece5d417408298da6686",
+    "state": "Not pushed, compiled or run; not the final head."
   }
 }
