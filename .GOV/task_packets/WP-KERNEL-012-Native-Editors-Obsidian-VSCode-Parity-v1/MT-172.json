@@ -55098,5 +55098,18 @@
       "the chat calls the check",
       "local answer failed, then cloud without a receipt"
     ]
+  },
+  "host_lead_20261223_patch_178b_v2": {
+    "recorded_at_utc": "2026-12-23T07:42:02.634822+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "967d89376811462e50e55f279500853754f7823a209da3e3cdb30a237cda8504",
+    "tree": "5c27167c3f07bd4b51a037ec035915979798b8c9",
+    "superseded": "178b without v2",
+    "difference": "read by the host lead",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "a37e1919321a7c901"
+    ],
+    "177": "goes to aae5c5a0251ecda21"
   }
 }
