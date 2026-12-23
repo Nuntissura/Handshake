@@ -54074,5 +54074,38 @@
     },
     "rule": "if 98efa4d0 refused a damaged receipt here, the gap is a loss that blocks and is not turned into a limit",
     "open": "proof from the source of 98efa4d0"
+  },
+  "host_lead_20261223_reviews_fifty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T07:21:01.079732+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "ACCEPT": [
+        "140i-2-v4",
+        "151-v3",
+        "144-v3"
+      ]
+    },
+    "both_reviewers_have_accepted": [
+      "140i-2-v4",
+      "151-v3",
+      "144-v3"
+    ],
+    "findings": [
+      "164 must be in before the diagnostics harness runs",
+      "the unused copy of the lineage step in tests/swarm_lane_diagnostics_surreal_tests.rs states the old rule: named in the closeout, outside the paths",
+      "no log warning when the run receipt itself is damaged",
+      "up to 11 more queries per diagnostics read, cost not measured"
+    ],
+    "miss_named_by_the_reviewer": "140i-2-v3 was accepted although the method count test would have failed",
+    "not_proven_without_a_run": [
+      "144: the wp_id refusal comes before the factory",
+      "144: the 403 test reaches the scope check"
+    ],
+    "release_8": {
+      "patches": 22,
+      "last": "144-v3",
+      "end_tree": "81a884aed264f77ea5d158b294bc8634f0ce9bb7",
+      "state": "NOT RELEASED"
+    }
   }
 }
