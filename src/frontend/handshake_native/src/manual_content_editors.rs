@@ -1011,14 +1011,18 @@ their normal lifecycle before the reset applies. Models inspect layout.reset.dia
 layout.reset.cancel or layout.reset.confirm and inspect the resulting panes again. A pane that says 'This \
 page has no content in this version yet.' has no function behind it.\n\n\
 When something waits for you, a line at the top of the window says how many things (waiting-items.count) and \
-shows one row for each. It appears only with an open workspace, and Handshake looks again every 30 seconds. \
-A job that was interrupted has \"Start again\" (waiting-items.job.<job id>.start-again); what it had already \
-done may be done a second time. Work that waits in Operator Chat has \"Look at the work\" \
-(waiting-items.work.<execution id>.<stage id>.open), which opens it there. \"Show all in the tab Jobs\" \
-(waiting-items.show-jobs) opens the tab Jobs. It shows the same rows, or \"Nothing waits for you.\", and below \
-them \"Stopped, cannot go on here\": jobs that cannot be continued from this window, each with the reason. \
-After \"Start again\" the row says the state of the job that was read; \"Close\" removes the row. Ids and codes \
-are under \"Details\" of each row.\n\n\
+shows one row for each; \"At least\" before the number means that not every request was looked at or could be \
+read. It appears only with an open workspace, and Handshake looks again every 30 seconds. A job that was \
+interrupted has \"Start again\" (waiting-items.job.<job id>.start-again); what it had already done may be done \
+a second time. \"Not now\" (waiting-items.job.<job id>.not-now) sets the job aside: it no longer counts and \
+stands under \"Stopped\" in the tab Jobs, where it can still be started again. This is forgotten when \
+Handshake closes or you sign in again. When something has only stopped, the line says so \
+(waiting-items.stopped) until you have seen it in the tab Jobs. Work that waits in Operator Chat has \"Look \
+at the work\" (waiting-items.work.<execution id>.<stage id>.open), which opens it there. \"Show in the tab \
+Jobs\" (waiting-items.show-jobs) opens the tab Jobs. It shows the same rows, or \"Nothing waits for you.\", and \
+below them \"Stopped\": jobs that you set aside, and jobs and work that cannot be continued from this window, \
+each with the reason. After \"Start again\" the row says the state of the job that was read; \"Close\" removes \
+the row. Ids and codes are under \"Details\" of each row.\n\n\
 Operator Chat shows at the top the work that waits for an answer, one card at a time (operator-chat.waiting; \
 operator-chat.waiting.next goes to the next one). A card shows which model made the work, what was asked and \
 the work itself. If only the beginning is shown, \"Show the whole text\" (operator-chat.waiting.whole) loads \
