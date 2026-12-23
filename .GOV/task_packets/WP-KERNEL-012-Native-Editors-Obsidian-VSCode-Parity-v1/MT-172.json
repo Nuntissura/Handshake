@@ -48446,5 +48446,30 @@
     "content": "two expected values, Cancelled to Failed, nothing else; read by the host lead",
     "author_reading": "the first ending wins, so neither test can end as Cancelled; no other wrong lane end found in the file",
     "reviewer": "af19d44964f4edc04"
+  },
+  "host_lead_20261223_patch_86_approach": {
+    "recorded_at_utc": "2026-12-23T04:13:54.019814+00:00",
+    "refines": "host_lead_20261223_patch_86_scope",
+    "author": "aae5c5a0251ecda21",
+    "decision": "GO for the approach",
+    "approach": [
+      "one new function fn::wp012_model_lane_launch_event gives the event of the first receipt: the own event of the lane at version 1; at version 2 the causation_id of the ending receipt, once that receipt is checked against the lane row; any other version gives NONE",
+      "fn::wp012_profile_checkpoint_runtime and fn::wp012_engine_profile_session compare with that event; canonical_record_identity does not change",
+      "fn::wp012_model_lane_lane_create_receipt also serves profile_session_write, create and update with fs.write",
+      "event engine_profile_session_origin_guard refuses every write on an ended lane except to COMPLETED, FAILED or CANCELLED",
+      "boot recovery passes over a profile run whose admission is staged, consumed, abandoned, failed, cancelled or expired, with run id and status in the log; runtime_attached, a missing or an unreadable state goes the present way and stays an error",
+      "fn::wp012_profile_admission_state_access also serves recovery_execute, for reading only"
+    ],
+    "definitions": "one new function (entry Added), four changed functions, one changed event, all five with an entry already; no DEFINE FIELD and no table",
+    "evidence_question": "The first receipt need not be read again, on condition that the write rule of an ending receipt compares causation_id with the event the lane had before the change. The author names the place. If it does not, the first receipt is read.",
+    "compared_by_host_lead": "98efa4d0 started from stored checkpoints, so a run without one was passed over; today an ordinary run without a checkpoint is passed over too, only a profile run raised an error",
+    "conditions": [
+      "probe 11 for the new function in rule and event as signed-in user, with a forged causation_id, a foreign receipt, version 3, and the nesting depth",
+      "tests by a672583dc5aa3fd19"
+    ],
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ]
   }
 }
