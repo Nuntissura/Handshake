@@ -397,6 +397,124 @@ impl AuthenticatedModelLaneFixture {
         })
     }
 
+    /// Logs this person out and in again, by the steps that the product runs after it has checked the password:
+    /// the session ends, and a new credential is exchanged for a new session on the same channel. The person, the
+    /// rights and the workspace stay; the session id and the token are new.
+    pub async fn log_in_again(&self) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        let identity = &self.identity;
+        let ended = self.storage.authenticate_local_session(&identity.session_token, &identity.channel_binding_hash).await?;
+        self.storage.logout_local_account(&ended).await?;
+        let credential = self.storage.provision_session_credential(
+            &crate::storage::surreal::resource_authority::ProvisionedIdentity {
+                account_id: identity.account_id.clone(), principal_id: identity.principal_id.clone(),
+                access_space_id: identity.access_space_id.clone(),
+            }, std::time::Duration::from_secs(60)).await?;
+        let session = self.storage.exchange_session_credential(&identity.account_id, &identity.principal_id,
+            &identity.access_space_id, &credential.token, &identity.channel_binding_hash,
+            std::time::Duration::from_secs(3600)).await?;
+        self.signed_in_as(session, identity.actor_id.clone())
+    }
+
+    /// Another person of the same account and access space, signed in on the same channel, without any right on a
+    /// resource. [`Self::grant_to`] gives single rights.
+    pub async fn colleague(&self, label: &str) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        // `create` uses one key for the account, the first person and the access space; the actor id keeps it.
+        let account_key = self.identity.actor_id.as_str();
+        let key = format!("{account_key}-{label}");
+        let person = self.storage.provision_principal(
+            account_key, &key, "human_account", &key, "Operator",
+            &AUTHENTICATED_FIXTURE_OWNER_CAPABILITIES.map(str::to_owned), account_key,
+            Some(&self.identity.channel_binding_hash), std::time::Duration::from_secs(3600)).await?;
+        self.signed_in_as(person.session, key)
+    }
+
+    /// Gives `other` the `actions` on a resource that this login may read. Returns the id of the grant.
+    pub async fn grant_to(
+        &self,
+        other: &Self,
+        kind: crate::storage::surreal::resource_authority::ResourceKind,
+        external_resource_id: &str,
+        actions: &[crate::storage::surreal::resource_authority::ResourceAction],
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<String> {
+        use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction, ResourceGrantSpec};
+        let resource = self.storage.authorize_protected_resource(AuthorizationRequest {
+            session_token: self.identity.session_token.clone(),
+            channel_binding_hash: Some(self.identity.channel_binding_hash.clone()),
+            capability_id: "fs.read".to_owned(), resource_kind: kind,
+            external_resource_id: external_resource_id.to_owned(), action: ResourceAction::Read,
+        }).await?.resource_id;
+        let mut capability_ids = vec!["fs.read".to_owned()];
+        if actions.iter().any(|action| !matches!(action, ResourceAction::Read)) {
+            capability_ids.push("fs.write".to_owned());
+        }
+        Ok(self.storage.grant_resource(&self.identity.account_id, &self.identity.access_space_id, ResourceGrantSpec {
+            principal_id: other.identity.principal_id.clone(), resource_id: resource, actions: actions.to_vec(),
+            capability_ids, expires_at: None, delegation_chain: Vec::new(),
+        }).await?.grant_id)
+    }
+
+    /// Withdraws the right by which this login reads a resource.
+    pub async fn give_up(
+        &self,
+        kind: crate::storage::surreal::resource_authority::ResourceKind,
+        external_resource_id: &str,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        use crate::storage::surreal::resource_authority::{AuthorizationRequest, ResourceAction};
+        let grant = self.storage.authorize_protected_resource(AuthorizationRequest {
+            session_token: self.identity.session_token.clone(),
+            channel_binding_hash: Some(self.identity.channel_binding_hash.clone()),
+            capability_id: "fs.read".to_owned(), resource_kind: kind,
+            external_resource_id: external_resource_id.to_owned(), action: ResourceAction::Read,
+        }).await?.grant_id;
+        Ok(self.storage.revoke_grant(&grant).await?)
+    }
+
+    /// Searches the workspace as the Loom route does. Returns the found blocks with their number of edges, in the
+    /// order of their ids.
+    pub async fn search_loom(&self, query: &str)
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<Vec<(String, i64)>> {
+        use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        let store = crate::storage::surreal::SurrealLoomSearchStore::new(self.storage.clone());
+        let request = crate::storage::LoomSearchV2Request { query: query.to_owned(), limit: 25, ..Default::default() };
+        let workspace = self.identity.workspace_id.clone();
+        let found = self.operation(ResourceKind::Workspace, &workspace, ResourceAction::Read, "fs.read").await?
+            .run(crate::storage::surreal::event_ledger::with_loom_session_receipt(
+                crate::kernel::KernelActor::Operator(self.identity.actor_id.clone()), workspace.clone(),
+                async { store.search(&self.identity.exact, &request).await.map_err(ModelLaneError::from) },
+            )).await?;
+        let mut hits = found.response.hits.into_iter()
+            .map(|hit| (hit.block.block_id, hit.edge_degree)).collect::<Vec<_>>();
+        hits.sort();
+        Ok(hits)
+    }
+
+    fn signed_in_as(
+        &self,
+        session: crate::storage::surreal::resource_authority::IssuedSession,
+        actor_id: String,
+    ) -> crate::swarm_orchestration::model_lane::ModelLaneResult<Self> {
+        use crate::swarm_orchestration::model_lane::ModelLaneError;
+        use crate::swarm_orchestration::resource_scope::{
+            ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution,
+        };
+        let uuid = |value: &str| uuid::Uuid::parse_str(value).map_err(|_|
+            ModelLaneError::AuthorityDenied("authenticated fixture identity is not a UUID".into()));
+        let mut scope = self.identity.scope.clone();
+        scope.actor_principal_id = ActorPrincipalId::from_uuid(uuid(&session.principal_id)?);
+        scope.authenticated_session = Some(AuthenticatedSessionRef::from_uuid(uuid(&session.session_id)?));
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).map_err(|_|
+            ModelLaneError::AuthorityDenied("authenticated fixture scope is incomplete".into()))?;
+        Self::register_active(&self.storage, &scope)?;
+        Ok(Self {
+            storage: self.storage.clone(), lifecycle: self.lifecycle.clone(), capabilities: self.capabilities.clone(),
+            identity: AuthenticatedModelLaneIdentity {
+                scope, exact, session_token: session.token, principal_id: session.principal_id,
+                session_id: session.session_id, actor_id, ..self.identity.clone()
+            },
+        })
+    }
+
     /// Runs `operation` with the configured registry in scope, as the product router does for a
     /// request, and with no signed-in user: a mounted route brings in its own caller.
     pub async fn with_configured_registry<T>(

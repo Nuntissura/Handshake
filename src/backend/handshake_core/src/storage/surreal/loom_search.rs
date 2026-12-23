@@ -193,7 +193,6 @@ struct StoredIndexMutation {
 struct SearchRowsBindings {
     owner_account_id: String,
     actor_principal_id: String,
-    authenticated_session_id: String,
     access_space_id: String,
     workspace_id: RecordId,
     query_embedding: Option<Vec<f32>>,
@@ -462,6 +461,8 @@ RETURN $rows;
 COMMIT TRANSACTION;
 "#;
 
+/// The source may come from an earlier login of the same person. The receipt and the index row that this writes
+/// name the present login.
 const REINDEX_QUERY: &str = r#"
 BEGIN TRANSACTION;
 LET $source = (SELECT block_id, content_type, content_hash,
@@ -470,7 +471,6 @@ LET $source = (SELECT block_id, content_type, content_hash,
 FROM $block_record
 WHERE owner_account_id = $content.owner_account_id
   AND actor_principal_id = $content.actor_principal_id
-  AND authenticated_session_id = $content.authenticated_session_id
   AND access_space_id = $content.access_space_id
   AND workspace_id = $content.workspace_id
 LIMIT 2);
@@ -549,6 +549,8 @@ IF array::len($source) != 1 {
 COMMIT TRANSACTION;
 "#;
 
+/// Finds what this person indexed in this access space and workspace, in every login. A row agrees with its own
+/// receipt, the login included. The block may name another login: an edit in a later login writes only the index.
 const SEARCH_ROWS_QUERY: &str = r#"
 SELECT
     record::id(block_id) AS block_id,
@@ -588,13 +590,11 @@ SELECT
 FROM loom_block_search_index
 WHERE owner_account_id = $owner_account_id
   AND actor_principal_id = $actor_principal_id
-  AND authenticated_session_id = $authenticated_session_id
   AND access_space_id = $access_space_id
   AND workspace_id = $workspace_id
   AND lifecycle_state = 'active'
   AND block_id.owner_account_id = $owner_account_id
   AND block_id.actor_principal_id = $actor_principal_id
-  AND block_id.authenticated_session_id = $authenticated_session_id
   AND block_id.access_space_id = $access_space_id
   AND block_id.workspace_id = $workspace_id
   AND index_event_id.event_type = 'KNOWLEDGE_LOOM_BLOCK_INDEXED'
@@ -603,11 +603,13 @@ WHERE owner_account_id = $owner_account_id
   AND index_event_id.payload.mutation_fingerprint = mutation_fingerprint
   AND index_event_id.owner_account_id = $owner_account_id
   AND index_event_id.actor_principal_id = $actor_principal_id
-  AND index_event_id.authenticated_session_id = $authenticated_session_id
+  AND index_event_id.authenticated_session_id = authenticated_session_id
   AND index_event_id.access_space_id = $access_space_id
   AND index_event_id.workspace_id = record::id($workspace_id);
 "#;
 
+/// The search receipt names the receipt of every edge that it counts, so an edge without one is left out. The
+/// edges that a document writes for its links have none.
 const SEARCH_EDGES_QUERY: &str = r#"
 SELECT edge_id, record::id(event_ledger_event_id) AS event_ledger_event_id,
        record::id(source_block_id) AS source_block_id,
@@ -615,14 +617,13 @@ SELECT edge_id, record::id(event_ledger_event_id) AS event_ledger_event_id,
        edge_type
 FROM loom_edges
 WHERE workspace_id = $workspace_id
+  AND event_ledger_event_id != NONE
   AND source_block_id.owner_account_id = $owner_account_id
   AND source_block_id.actor_principal_id = $actor_principal_id
-  AND source_block_id.authenticated_session_id = $authenticated_session_id
   AND source_block_id.access_space_id = $access_space_id
   AND source_block_id.workspace_id = $workspace_id
   AND target_block_id.owner_account_id = $owner_account_id
   AND target_block_id.actor_principal_id = $actor_principal_id
-  AND target_block_id.authenticated_session_id = $authenticated_session_id
   AND target_block_id.access_space_id = $access_space_id
   AND target_block_id.workspace_id = $workspace_id;
 "#;
@@ -942,7 +943,6 @@ impl SurrealLoomSearchStore {
                             SearchRowsBindings {
                                 owner_account_id: exact.owner_account_id,
                                 actor_principal_id: exact.actor_principal_id,
-                                authenticated_session_id: exact.authenticated_session_id,
                                 access_space_id: exact.access_space_id,
                                 workspace_id: exact.workspace_id,
                                 query_embedding,
@@ -964,7 +964,6 @@ impl SurrealLoomSearchStore {
                             SearchRowsBindings {
                                 owner_account_id: edge_scope.owner_account_id,
                                 actor_principal_id: edge_scope.actor_principal_id,
-                                authenticated_session_id: edge_scope.authenticated_session_id,
                                 access_space_id: edge_scope.access_space_id,
                                 workspace_id: edge_scope.workspace_id,
                                 query_embedding: None,
@@ -2016,5 +2015,217 @@ mod reindex_unattributed_index_row_tests {
             std::panic::resume_unwind(panic.into_panic());
         }
         removed.expect("remove the SC-4 reindex store");
+    }
+}
+
+#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
+mod search_after_a_new_login_tests {
+    //! A person finds and re-indexes in a new login what the same person indexed in an earlier one. Blocks, edge,
+    //! edit, index rows and searches come from the production operations as the signed-in person. One test also runs
+    //! the search queries as the database owner, who sees every row, so that only the conditions of a query decide.
+    use super::super::event_ledger::with_loom_session_receipt;
+    use super::super::resource_authority::{ResourceAction, ResourceKind};
+    use super::super::SurrealDatabase;
+    use super::*;
+    use crate::storage::{
+        Database, LoomBlockUpdate, LoomEdgeCreatedBy, LoomEdgeType, NewLoomEdge, WriteContext,
+    };
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture as Login;
+    use std::future::Future;
+
+    /// Runs `operation` as a Loom route does: signed in, on one authorized resource, with the session receipt.
+    async fn act<T>(
+        login: &Login, kind: ResourceKind, id: &str, action: ResourceAction,
+        operation: impl Future<Output = StorageResult<T>>,
+    ) -> StorageResult<T> {
+        let capability = if matches!(action, ResourceAction::Read) { "fs.read" } else { "fs.write" };
+        login.operation(kind, id, action, capability).await.expect("the login holds this right")
+            .run(Box::pin(with_loom_session_receipt(
+                KernelActor::Operator(login.identity.actor_id.clone()), login.identity.workspace_id.clone(),
+                async { Ok(operation.await) },
+            ))).await.expect("the operation runs signed in")
+    }
+
+    async fn note(login: &Login, title: &str) -> String {
+        login.operation(ResourceKind::Workspace, &login.identity.workspace_id, ResourceAction::Create, "fs.write")
+            .await.expect("the login may create in the workspace")
+            .create_loom_note(title).await.expect("the note is created and indexed")
+    }
+
+    async fn link(login: &Login, source: &str, target: &str) {
+        let workspace = login.identity.workspace_id.as_str();
+        let database = SurrealDatabase::new(login.storage.clone());
+        let context = WriteContext::human(Some(login.identity.actor_id.clone()));
+        act(login, ResourceKind::Workspace, workspace, ResourceAction::Create, database.create_loom_edge(&context, NewLoomEdge {
+            edge_id: None, workspace_id: workspace.to_owned(), source_block_id: source.to_owned(),
+            target_block_id: target.to_owned(), edge_type: LoomEdgeType::Mention, created_by: LoomEdgeCreatedBy::User,
+            crdt_site_id: None, source_anchor: None,
+        })).await.expect("the edge is created");
+    }
+
+    async fn search(login: &Login, query: &str) -> Vec<(String, i64)> {
+        login.search_loom(query).await.expect("the search runs")
+    }
+
+    async fn read_block(login: &Login, block: &str) -> StorageResult<LoomBlock> {
+        let database = SurrealDatabase::new(login.storage.clone());
+        let workspace = login.identity.workspace_id.as_str();
+        act(login, ResourceKind::Workspace, workspace, ResourceAction::Read, database.get_loom_block(workspace, block)).await
+    }
+
+    /// Re-indexes `block` on the resource and with the action that the login may use.
+    async fn reindex(login: &Login, kind: ResourceKind, id: &str, action: ResourceAction, block: &LoomBlock)
+        -> StorageResult<SurrealLoomIndexMutation> {
+        let store = SurrealLoomSearchStore::new(login.storage.clone());
+        act(login, kind, id, action, store.reindex_block(&login.identity.exact, block, None, None)).await
+    }
+
+    #[derive(SurrealValue)]
+    struct RowKey { index_record: RecordId, other_login: String }
+
+    #[derive(Debug, PartialEq, SurrealValue)]
+    struct StoredLogins { row: String, receipt: String, receipt_id: String }
+
+    fn row_key(block: &str) -> RowKey {
+        RowKey {
+            index_record: RecordId::new("loom_block_search_index", block.to_owned()),
+            other_login: uuid::Uuid::now_v7().to_string(),
+        }
+    }
+
+    /// The login that the index row names, the one that its receipt names, and the receipt itself.
+    async fn stored_logins(storage: &SurrealStorage, block: &str) -> StoredLogins {
+        let key = row_key(block);
+        let mut rows = storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_values::<StoredLogins, _>("SELECT authenticated_session_id AS row, \
+                index_event_id.authenticated_session_id AS receipt, record::id(index_event_id) AS receipt_id \
+                FROM $index_record;", key).await
+        })).await.expect("the database owner reads the index row");
+        assert_eq!(rows.len(), 1, "one index row");
+        rows.remove(0)
+    }
+
+    /// How many index rows and edges the two search queries give the database owner for these three.
+    async fn queried(storage: &SurrealStorage, exact: &ExactResourceScopeAttribution) -> (usize, usize) {
+        let bindings = || {
+            let bound = exact_scope_bindings(exact);
+            SearchRowsBindings {
+                owner_account_id: bound.owner_account_id, actor_principal_id: bound.actor_principal_id,
+                access_space_id: bound.access_space_id, workspace_id: bound.workspace_id,
+                query_embedding: None, query_embedding_model: None,
+            }
+        };
+        let (rows, edges) = (bindings(), bindings());
+        storage.with_data_operation(move |database| Box::pin(async move {
+            Ok((database.query_values::<SearchIndexRow, _>(SEARCH_ROWS_QUERY, rows).await?.len(),
+                database.query_values::<EdgeRow, _>(SEARCH_EDGES_QUERY, edges).await?.len()))
+        })).await.expect("the search queries run as the database owner")
+    }
+
+    /// Red at the state before this change: the search of the second login found nothing, and its re-index of the
+    /// edited block ended at 'Loom source is absent, unattributed, or outside exact scope'. The refusal of the ended
+    /// login held before as well.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_login_finds_edits_and_reindexes_the_blocks_of_the_earlier_one() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let first = Box::pin(Login::create(&storage, "loom-new-login", &[])).await.expect("signed-in owner");
+        let (harbour, bridge) = (note(&first, "alpha harbour").await, note(&first, "alpha bridge").await);
+        link(&first, &harbour, &bridge).await;
+        let mut both = vec![(harbour.clone(), 1), (bridge.clone(), 1)];
+        both.sort();
+        assert_eq!(search(&first, "alpha").await, both, "the login that wrote them");
+
+        let second = Box::pin(first.log_in_again()).await.expect("logout and login");
+        assert_ne!(second.identity.session_id, first.identity.session_id);
+        assert!(first.operation(ResourceKind::Workspace, &first.identity.workspace_id, ResourceAction::Read, "fs.read")
+            .await.is_err(), "the ended login is refused");
+        assert_eq!(search(&second, "alpha").await, both, "blocks and edge of the earlier login");
+
+        // An edit as the route does it: the title with its index row, then the re-index.
+        let database = SurrealDatabase::new(storage.clone());
+        let context = WriteContext::human(Some(second.identity.actor_id.clone()));
+        let edited = act(&second, ResourceKind::LoomBlock, &harbour, ResourceAction::Update, database.update_loom_block(
+            &context, &second.identity.workspace_id, &harbour,
+            LoomBlockUpdate { title: Some("alpha lantern".to_owned()), ..Default::default() },
+        )).await.expect("the second login edits the block");
+        let unchanged = read_block(&second, &bridge).await.expect("the second login reads the other block");
+        for block in [&edited, &unchanged] {
+            let indexed = reindex(&second, ResourceKind::LoomBlock, &block.block_id, ResourceAction::Update, block).await
+                .expect("the second login re-indexes a block of the first");
+            let session = second.identity.session_id.clone();
+            assert_eq!(stored_logins(&storage, &block.block_id).await,
+                StoredLogins { row: session.clone(), receipt: session, receipt_id: indexed.index_event_id },
+                "the present login wrote row and receipt");
+        }
+        assert_eq!(search(&second, "lantern").await, [(harbour.clone(), 1)], "the edited block, once");
+        assert_eq!(search(&second, "alpha").await, both);
+
+        let third = Box::pin(second.log_in_again()).await.expect("logout and login");
+        assert_eq!(search(&third, "lantern").await, [(harbour, 1)], "a block of the first login, indexed in the second");
+        drop((first, second, third, database, storage));
+        backend.close_and_remove().await.expect("remove the store");
+    }
+
+    /// The positive control is red at the state before this change. The refusals held before as well. They go red
+    /// without the condition on the person, the access space or the account, or if a row no longer had to agree with the
+    /// login of its receipt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nobody_else_finds_or_reindexes_the_blocks_of_an_earlier_login() {
+        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
+        let storage = backend.storage.clone();
+        let first = Box::pin(Login::create(&storage, "loom-other-person", &[])).await.expect("signed-in owner");
+        let (harbour, bridge) = (note(&first, "alpha harbour").await, note(&first, "alpha bridge").await);
+        link(&first, &harbour, &bridge).await;
+        let owner = Box::pin(first.log_in_again()).await.expect("logout and login");
+        assert_eq!(search(&owner, "alpha").await.len(), 2, "positive control: a new login of the same person");
+
+        // Another person of the same account and access space may read the workspace and both blocks.
+        let reader = Box::pin(owner.colleague("reader")).await.expect("second person");
+        let workspace = owner.identity.workspace_id.clone();
+        for (kind, id) in [(ResourceKind::Workspace, &workspace), (ResourceKind::LoomBlock, &harbour),
+            (ResourceKind::LoomBlock, &bridge)] {
+            owner.grant_to(&reader, kind, id, &[ResourceAction::Read]).await.expect("read right");
+        }
+        let block = read_block(&reader, &harbour).await.expect("positive control: the reader opens the block");
+        assert!(search(&reader, "alpha").await.is_empty(), "the search shows a person only what that person indexed");
+        let before = stored_logins(&storage, &harbour).await;
+        let refused = reindex(&reader, ResourceKind::Workspace, &workspace, ResourceAction::Read, &block).await
+            .expect_err("a reader must not re-index").to_string();
+        assert!(refused.contains("MT-016 Loom source is absent, unattributed, or outside exact scope"), "{refused}");
+        assert_eq!(stored_logins(&storage, &harbour).await, before, "the refusal wrote nothing");
+
+        // The database owner sees every row, so here the queries alone refuse.
+        let own = &owner.identity.exact;
+        assert_eq!(queried(&storage, own).await, (2, 1), "positive control");
+        let mint = uuid::Uuid::now_v7;
+        for (label, other) in [
+            ("account", ExactResourceScopeAttribution {
+                owner_account_id: crate::swarm_orchestration::resource_scope::OwnerAccountId::from_uuid(mint()), ..own.clone() }),
+            ("person", ExactResourceScopeAttribution {
+                actor_principal_id: crate::swarm_orchestration::resource_scope::ActorPrincipalId::from_uuid(mint()), ..own.clone() }),
+            ("access space", ExactResourceScopeAttribution {
+                access_space_id: crate::swarm_orchestration::resource_scope::AccessSpaceRef::from_uuid(mint()), ..own.clone() }),
+        ] {
+            assert_eq!(queried(&storage, &other).await, (0, 0), "another {label}");
+        }
+
+        // A row that names another login than its receipt.
+        let key = row_key(&bridge);
+        storage.with_data_operation(move |database| Box::pin(async move {
+            database.query_bound("UPDATE $index_record SET authenticated_session_id = $other_login;", key).await
+        })).await.expect("the database owner damages one row");
+        let after = search(&owner, "alpha").await;
+        assert_eq!(after, [(harbour.clone(), 1)], "only the row that agrees with its receipt");
+
+        // The right on the remaining block ends.
+        owner.give_up(ResourceKind::LoomBlock, &harbour).await.expect("the right is withdrawn");
+        assert!(search(&owner, "alpha").await.is_empty(), "a withdrawn right ends the search result");
+        let refused = reindex(&owner, ResourceKind::Workspace, &workspace, ResourceAction::Create, &block).await
+            .expect_err("a withdrawn right ends the re-index").to_string();
+        assert!(refused.contains("MT-016 Loom source is absent, unattributed, or outside exact scope"), "{refused}");
+        assert_eq!(stored_logins(&storage, &harbour).await, before, "the refusal wrote nothing");
+        drop((first, owner, reader, storage));
+        backend.close_and_remove().await.expect("remove the store");
     }
 }
