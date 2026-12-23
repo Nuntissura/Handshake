@@ -55552,5 +55552,46 @@
     "why": "content and hash come in the same request, so a comparison proves nothing more; the stored hash always describes what was launched and no caller breaks",
     "wire_contract": "unchanged for requests, the answer also returns the hash",
     "limit": "the native app shows no consent screen: a person does not see the content before the launch, neither for one lane nor for several; found by a672583dc5aa3fd19 by source reading"
+  },
+  "host_lead_20261223_reviews_seventy_sixth_round": {
+    "recorded_at_utc": "2026-12-23T07:51:39.838297+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "175-v2": "ACCEPT WITH CONDITIONS",
+      "176": "ACCEPT WITH CONDITIONS",
+      "177": "ACCEPT WITH CONDITIONS",
+      "177b": "ACCEPT with 177",
+      "171-v2": "ACCEPT WITH CONDITIONS"
+    },
+    "conditions": "the live tests named in each verdict",
+    "both_reviewers_have_accepted": [
+      "171-v2",
+      "172",
+      "175-v2",
+      "176"
+    ],
+    "177": "stays back for 177-v2, a6addd25ecae27ab8 found a panic in its new test that af19d44964f4edc04 did not name",
+    "limits": [
+      "175-v2: with a routing original set the gap stays silent",
+      "176: an event left by an older build without its update cannot be used after a new login",
+      "171-v2: a folder of a living older Handshake can block the clean-up of one-time commands"
+    ],
+    "unverified": "whether the Rust reader returns a handoff with an empty artifact list"
+  },
+  "host_lead_20261223_decision_191a": {
+    "recorded_at_utc": "2026-12-23T07:51:39.838297+00:00",
+    "finding": "under recovery_checkpoint_record the database lets the writer read no messages, so the design sheet was wrong to say that no schema change is needed",
+    "by": "ac958711ea80ac78b",
+    "decision": "messages of the same run become readable under this purpose in two places, with the document check of recovery_execute",
+    "not_taken": [
+      "reading under the purpose guarded_message",
+      "checkpoints without message fields"
+    ],
+    "schema_round": [
+      "166-v2",
+      "175-v2",
+      "191a"
+    ],
+    "second_finding": "ordinary message writes take no run fence; no fence is added, the writer must show a consistent snapshot"
   }
 }
