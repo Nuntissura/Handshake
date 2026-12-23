@@ -52808,5 +52808,27 @@
       "147: its test sets an environment variable, run it in its own process"
     ],
     "question": "140d: does the proof limit of 60 s under the registry lock hold up other worktrees"
+  },
+  "host_lead_20261223_patches_forty_second_round": {
+    "recorded_at_utc": "2026-12-23T06:48:06.412554+00:00",
+    "basis": "written, not compiled, not run; reviews open",
+    "143a": "32d84e58ea3690b0c596b5d9c10d0c4957f2eb60257d9f03f6b6b67aada6c1f8",
+    "143b": "9531a52fdd18cce1c660addfd3bcc6988452efa458ed5be4db3f2f24cdcdd30f",
+    "152": "dbb3081646fab701501af1006fad0a8769147f8f4fd1afac19426e1e9e74233e",
+    "137b-v3": "bb5a2f519584234fed19b815d7a6985a8cc70a8793ab46d3ef1c5e54fd381904",
+    "126c-v2": "caa2de97ac52fc7e7f6c0c7780eab76505ac9afe1ac37271f3be91d5371f777d",
+    "147c": "436b31dce1f51c84ecc0e557d32763ee880af222f7e61b900f52846a5048b6e8",
+    "144-v2": "de5503c314b5e0d538499e8760239745814782edd6b94926ecf701c768c5d327",
+    "143_decisions": [
+      "a confirmed rollback after the permit write counts as settled",
+      "a proven commit after the deadline counts as settled with a warning",
+      "a deadline after the permit and before the transaction: judged by af19d44964f4edc04"
+    ],
+    "143c_ordered": "tests only; producer_authority_tests.rs is allowed by execution.allowed_write_paths/331 and operator_decisions_20261127_unblock/hbr_stop_005_waiver",
+    "run_note": "the redemption test writes one entry of its own store into the Windows keychain and removes it; a left-over entry is reported, never deleted by the runner",
+    "152_limits": [
+      "the message of a failed shutdown can come up to 10 s later",
+      "rows written after the flush can be lost at process exit"
+    ]
   }
 }
