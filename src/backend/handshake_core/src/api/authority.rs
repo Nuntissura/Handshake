@@ -1020,6 +1020,16 @@ mod member_enrollment_http_owner {
         _deliveries: Vec<Result<(), Arc<tokio::task::JoinError>>>,
     }
     impl MemberEnrollmentHttpShutdownInventory {
+        /// The finished issues that were refused after their capture.
+        #[cfg(test)]
+        pub(crate) async fn issues_refused_after_capture(&self) -> usize {
+            let mut refused = 0;
+            for issue in &self.issues {
+                let outcome = issue.worker.wait().await;
+                refused += usize::from(matches!(outcome.as_ref(), Err(WorkerFailure::Outcome(IssueFailure::Admission(_)))));
+            }
+            refused
+        }
         pub(crate) async fn drain(&self) -> Arc<MemberEnrollmentHttpShutdownReport> {
             let mut complete = self.healthy;
             let mut issues = Vec::with_capacity(self.issues.len());

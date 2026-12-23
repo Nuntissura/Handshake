@@ -1575,4 +1575,195 @@ fn member_redemption_permit_preserves_four_nested_objects() -> TestResult {
     }))
 }
 
+/// The isolated store of the fixture refuses these writes with an engine error, inside the transaction of the writer.
+async fn refuse_enrollment_writes(storage: &SurrealStorage, condition: &str) -> TestResult {
+    storage.test_admin_query(format!(
+        "DEFINE EVENT mt172_refused_write ON TABLE member_enrollments WHEN {condition} THEN {{ THROW 'HSK-TEST-REFUSED'; }};"
+    )).await.map_err(|error| format!("the refusing event is not defined: {error}"))?.check()?;
+    Ok(())
+}
+
+/// The refusal has to come from `refuse_enrollment_writes`, not from an invitation that ran out in the meantime.
+fn require_test_refusal(refusal: &surrealdb::Error, deadline: tokio::time::Instant) -> TestResult {
+    let category = error_category(refusal);
+    if category.ends_with("schema_code=HSK-TEST-REFUSED") { return Ok(()); }
+    let cause = if tokio::time::Instant::now() >= deadline {
+        "the invitation of 60 seconds ran out, the machine was too slow"
+    } else {
+        "not the refusal of this test"
+    };
+    Err(format!("{cause}: {category}").into())
+}
+
+/// One issue is refused after its capture because of a wrong password, the other one by the store inside the first
+/// transaction of the account controller. Red at the state before 143a: neither drain accepted a refused issue.
+#[test]
+fn issues_refused_after_their_capture_do_not_block_the_shutdown() -> TestResult {
+    run_case(|fixture| Box::pin(async move {
+        let storage = fixture.bootstrap.surreal.clone();
+        let workspace = fixture.workspace.as_ref().unwrap().clone();
+        let (administrator_resource, issuer) = fixture.member_enrollment_issuer(&workspace).await?;
+        refuse_enrollment_writes(&storage, "$event = 'CREATE'").await?;
+        let lifecycle = Arc::new(InvitationLifecycle::new());
+        let runtime = crate::api::authority::MemberEnrollmentHttpRuntime::new(
+            storage.clone(), fixture.bootstrap.capability_registry.clone(), lifecycle.clone(),
+        );
+        let router = fixture.router.clone().layer(axum::Extension(runtime.clone()));
+        let issue = |operation: Uuid, password: &str| json!({
+            "request_id": operation, "account_name": "isolated refused enrollment recipient",
+            "workspace_id": workspace.clone(), "administrator_resource": administrator_resource.clone(),
+            "current_password": password,
+        });
+
+        let operation = Uuid::now_v7();
+        let mut case = MemberPermitCase::new();
+        // The teardown removes the secret if the store does not refuse after all.
+        let vault = OwnedTestInvitation {
+            vault: OsKeychainSecretsVault::new(storage.member_invitation_vault_namespace()
+                .map_err(|_| "the invitation vault has no namespace")?),
+            reference: format!("invitation/identity_enrollment/{}", operation.hyphenated()),
+        };
+        vault.require_absent()?;
+        case.invitation_vault = Some(vault);
+        fixture.member_permit = Some(case);
+        let wrong_password = http(&router, &fixture.channel, "POST", "/authority/member-enrollments",
+            Some(&issuer.session_token), issue(Uuid::now_v7(), "not the password of the owner")).await;
+        let refused = http(&router, &fixture.channel, "POST", "/authority/member-enrollments",
+            Some(&issuer.session_token), issue(operation, PRODUCER_OWNER_PASSWORD)).await;
+        let inventory = runtime.begin_shutdown();
+        let ticket = match inventory.issues.last() {
+            Some(issue) => issue.worker.wait().await.as_ref().as_ref().ok().cloned(),
+            None => None,
+        };
+        fixture.member_permit.as_mut().unwrap().ticket = ticket.clone();
+        assert_eq!((wrong_password?.0, refused?.0), (StatusCode::FORBIDDEN, StatusCode::FORBIDDEN));
+        assert_eq!(inventory.issues.len(), 2);
+        assert_eq!(inventory.issues_refused_after_capture().await, 1, "the wrong password is refused after the capture");
+        let ticket = ticket.ok_or("the other issue did not reach its writer")?;
+        let refusal = ticket.inspect_writer_failure(writer_failure_category).ok_or("the writer was not started")?;
+        assert_eq!(refusal, "writer_stop=unknown account_step=1 account_error=storage schema_code=HSK-TEST-REFUSED");
+        assert!(inventory.drain().await.complete, "refused issues are settled");
+        assert!(lifecycle.drain().await, "a refusal inside the transaction of the account is settled");
+        Ok(())
+    }))
+}
+
+/// Red at the state before 143b for the redemption, and before 143a for the revocation. The proof that a settled
+/// redemption releases its client is the assertion on `canonical_client()`. The invitation lives 60 seconds, so a very
+/// slow machine can let it run out; the store then answers HSK-INVITATION-DENIED, and the failure text shows it.
+#[test]
+fn a_redemption_and_a_revocation_that_were_rolled_back_do_not_block_the_shutdown() -> TestResult {
+    #[derive(surrealdb::types::SurrealValue)]
+    struct Status { status: String }
+
+    run_case(|fixture| Box::pin(async move {
+        fixture.member_permit = Some(MemberPermitCase::new());
+        let storage = fixture.bootstrap.surreal.clone();
+        let registry = fixture.bootstrap.capability_registry.clone();
+        let workspace = fixture.workspace.as_ref().unwrap().clone();
+        let (administrator_resource, issuer) = fixture.member_enrollment_issuer(&workspace).await?;
+        let case = fixture.member_permit.as_mut().unwrap();
+        case.recipient_vault = Some(TestMemberRecipientVaultCustody::new(&storage));
+        let credential = case.recipient_vault.as_mut().unwrap().provision()
+            .await.map_err(|_| "recipient credential provisioning failed")?;
+
+        let operation = Uuid::now_v7();
+        let seed = MemberInvitationIssueSeed::new(&storage, MemberInvitationIssueSelectors {
+            operation_id: operation, account_name: "isolated rolled back recipient".into(),
+            workspace_id: workspace.clone(), administrator_resource: administrator_resource.clone(),
+        }, issuer.clone()).map_err(|_| "issue seed failed")?;
+        let original = storage.capture_member_invitation_submission(seed, registry.clone())
+            .await.map_err(|_| "invitation capture failed")?.original().clone();
+        let deadline = original.original_deadline;
+        let vault = OwnedTestInvitation {
+            vault: OsKeychainSecretsVault::new(original.intent.vault_namespace.clone()),
+            reference: original.intent.vault_reference.clone(),
+        };
+        vault.require_absent()?;
+        case.invitation_vault = Some(vault);
+        case.ticket = Some(storage.admit_original_member_invitation(
+            &case.invitations, registry.clone(), issuer.clone(), original, PRODUCER_OWNER_PASSWORD.into(),
+        ).await.map_err(|_| "invitation admission failed")?);
+        let CustodyObservation::Completed(_) = case.ticket.as_ref().unwrap().drain().await.observation else {
+            return Err("the invitation was not completed".into());
+        };
+        case.delivery = Some(MemberInvitationDeliveryFrame::start(
+            &storage, registry.clone(), issuer.clone(), operation, deadline,
+        ).map_err(|_| "invitation delivery admission failed")?);
+        let delivery = case.delivery.as_ref().unwrap().deliver().await.map_err(|_| "invitation delivery failed")?;
+
+        refuse_enrollment_writes(&storage, "$event = 'UPDATE' AND $after.status IN ['consumed', 'revoked']").await?;
+        let redemptions = Arc::new(MemberRecipientRedemptionRuntime::new(storage.clone(), credential)?);
+        let request = redemptions.begin_operation(operation,
+            zeroize::Zeroizing::new(delivery.recipient_token().to_owned()), format!("isolated-member-{}", Uuid::now_v7()),
+        ).map_err(|_| "the redemption was not admitted")?;
+        drop(delivery);
+        let admitted = request.wait().await;
+        let controller = admitted.as_ref().as_ref().map_err(|_| "the redemption was not prepared")?.clone();
+        let outcome = controller.wait().await;
+        let Err(MemberRecipientFailure::Rollback {
+            original: ResourceAuthorityError::Storage(SurrealStorageError::Database(refusal)), cancel: None,
+        }) = outcome.as_ref() else {
+            return Err("the store did not refuse the redemption inside its transaction with a confirmed rollback".into());
+        };
+        require_test_refusal(refusal, deadline)?;
+        assert!(controller.prepared.canonical_client().is_some(), "the refused redemption still holds its client");
+
+        let original = RecordId::new("member_enrollments", operation.to_string());
+        let permit = RecordId::new("member_enrollment_redemption_permits", request.attempt_id().to_string());
+        let permits = read_member_permits(&storage, original.clone(), permit).await?;
+        let [permit] = permits.as_slice() else { return Err("the permit is not unique".into()); };
+        let permit: MemberPermitReadback = member_recipient_decode(permit.clone())?;
+        assert_eq!(permit.state, "prepared", "the permit was written before the transaction and survives the rollback");
+
+        let controllers = redemptions.begin_shutdown();
+        assert!(matches!(controllers.as_slice(), [only] if Arc::ptr_eq(only, &controller)));
+        assert!(controller.settle_for_shutdown(&outcome), "a confirmed rollback is settled");
+        assert!(controller.prepared.canonical_client().is_none(), "a settled redemption drops its client");
+
+        let revocations = Arc::new(MemberRevocationRuntime::new(storage.clone()));
+        let seed = revocations.begin(registry, MemberRevocationServerInput {
+            request_selector: Uuid::now_v7(), enrollment_operation_id: operation, workspace, administrator_resource,
+            credentials: issuer, password: zeroize::Zeroizing::new(PRODUCER_OWNER_PASSWORD.to_owned()),
+        }).map_err(|_| "the revocation was not admitted")?;
+        let prepared = seed.wait().await;
+        let effect = prepared.as_ref().as_ref().map_err(|_| "the revocation was not prepared")?.clone();
+        let refused = effect.wait().await;
+        let Err(failure @ MemberRevocationFailure::Authority(
+            ResourceAuthorityError::Storage(SurrealStorageError::Database(refusal)),
+        )) = refused.as_ref() else {
+            return Err("the store did not refuse the revocation inside its transaction".into());
+        };
+        require_test_refusal(refusal, deadline)?;
+        assert!(failure.settled_for_shutdown(), "a refusal inside the transaction is settled");
+
+        let response = storage.test_admin_query_bound(
+            "SELECT status FROM $original;".into(), MemberRecipientOriginalBinding { original },
+        ).await?;
+        let rows: Vec<Status> = super::super::decode_query_values(response, 0)?;
+        assert!(matches!(rows.as_slice(), [row] if row.status == "active"), "both transactions left the invitation unchanged");
+        Ok(())
+    }))
+}
+
+/// Goes red if the drain accepts a redemption whose transaction is still held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redemption_that_still_holds_its_transaction_blocks_the_shutdown() -> TestResult {
+    let backend = embedded_test_backend().await?;
+    let settled = backend.storage.with_lease(|client| Box::pin(async move {
+        let transaction = Arc::new(client.clone().begin().await?);
+        let failure = MemberRecipientFailure::RetainedTransaction(transaction.clone());
+        let settled = [
+            MemberRecipientPhase::NothingWritten, MemberRecipientPhase::PermitWritten,
+            MemberRecipientPhase::TransactionUnproven, MemberRecipientPhase::Committed,
+        ].map(|phase| failure.settled_for_shutdown(phase));
+        drop(failure);
+        if let Ok(transaction) = Arc::try_unwrap(transaction) { transaction.cancel().await?; }
+        Ok(settled)
+    })).await?;
+    assert_eq!(settled, [false; 4]);
+    backend.close_and_remove().await?;
+    Ok(())
+}
+
 mod registry_extraction_tests;
