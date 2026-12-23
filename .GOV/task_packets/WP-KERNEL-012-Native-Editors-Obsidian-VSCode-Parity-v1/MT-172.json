@@ -62949,5 +62949,26 @@
     },
     "later": "all files outside the lists go by name into the one final question to the Operator",
     "argument_check": "the four calls the N4 author's own count reported are outside the live .surql files as far as looked up; engine-probe/fn_arguments.py gives 0 wrong on the live files"
+  },
+  "host_lead_20261223_slow_search_variant_d": {
+    "recorded_at_utc": "2026-12-23T12:59:30.053402+00:00",
+    "replaces": "host_lead_20261223_243c_variant_b",
+    "bar": "the largest number of hits the app itself asks for, first and repeated search each under two seconds on this computer",
+    "number": "200, RESOLVER_SEED_LIMIT in the native rich editor; opening a document searches with an empty text and matches every readable indexed block",
+    "estimate_not_measured": "variant B misses the bar for both searches by far; probe 22 has not run",
+    "decision": "variants B, C and D as one patch by ac958711ea80ac78b; reviewers a7712e22ec5e7484e and af19d44964f4edc04",
+    "open_reading": "whether 98efa4d0 stored every match or only the page; only if it stored the page, storing all matches is repaired too"
+  },
+  "host_lead_20261223_read_table_9f43af57": {
+    "recorded_at_utc": "2026-12-23T12:59:30.053402+00:00",
+    "file": "r52/projection/texts-read-9f43af57.tsv",
+    "sha256": "3e3b5e6118d1bd2882f0a7994941c8ffc5e0337ddf85bc9ab5684a743e4410a0",
+    "by": "a7712e22ec5e7484e",
+    "rows": 98,
+    "changed": [
+      "fn::mt120_workspace_delete by 251",
+      "fn::wp012_routing_ack_fence by N4",
+      "fn::wp012_routing_record_access by N4"
+    ]
   }
 }
