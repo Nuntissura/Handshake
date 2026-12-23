@@ -57755,5 +57755,23 @@
     },
     "question_to_the_reviewers": "teardown without an identity gives success as soon as any row of the person exists; may that row still be active, so that an open binding is reported as ended",
     "plan": "worktree_vm_registry_surreal_tests needs test-utils and surreal-test-support"
+  },
+  "host_lead_20261223_rows_312_and_304_settled": {
+    "recorded_at_utc": "2026-12-23T08:46:58.334831+00:00",
+    "by": "af19d44964f4edc04, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-3-v2.tsv",
+    "sha256": "8477ea38bfa5e1e085263f5350ca665e34233a1394e50cf3c47c39ab3b5de1c1",
+    "312": "no loss: provider key fields offer no SetValue and the action is refused before it is queued, tests exist; the account password field accepts it on purpose since 9ccbcef5",
+    "304": "the name of an agent is a label and proves nobody, recorded as deliberate in attribution.rs; no extra rights; whether it must be proven goes to the Operator list for MT-175",
+    "corrects": "the earlier judgement that a model could write provider keys"
+  },
+  "host_lead_20261223_lost_database_rules_v3": {
+    "recorded_at_utc": "2026-12-23T08:46:58.334831+00:00",
+    "by": "af19d44964f4edc04",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/lost-database-rules-v3.tsv",
+    "sha256": "2601f93e005c47b7ab9516799fd1d7894eea2897dea392a292f060fd272656e5",
+    "rows": 369,
+    "decision": "rows 308, 363 and 364 are called NARROWER as rows 11 and 365: unique per owner instead of over the store",
+    "open": "rows 96 and 97: two cloud lanes of one run write the same artifact_ref and the lookup then fails closed; reach and effect are being read before a judgement"
   }
 }
