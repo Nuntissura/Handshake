@@ -58859,5 +58859,19 @@
       "row 17: an edge with evidence of another person can be returned as saved"
     ],
     "not_covered": "276 of 627 write places had no resolved table name and were read in part; a refused CREATE was searched only where the table forbids all; the files of MT-172 among them are ordered as silent-writes-v2.tsv"
+  },
+  "host_lead_20261223_old_documents_wider": {
+    "recorded_at_utc": "2026-12-23T09:23:02.514972+00:00",
+    "by": "a37e1919321a7c901, source reading only",
+    "successor": "no route and no native action makes or applies Atelier role suggestions on a document of /knowledge/documents; they come only from the job doc_edit, which reads only the old table blocks",
+    "exception_widened": "POST /jobs for doc_summarize and doc_edit belongs to the exception of host_lead_20261223_legacy_documents_routes",
+    "fault": "if the document is named only in job_inputs.doc_id, the job is taken without a check and reads no block, so doc_summarize can end as completed with a summary of nothing; at 98efa4d0 the same call read the real text",
+    "order": "229, author a37e1919321a7c901, reviewers ac958711ea80ac78b and a6addd25ecae27ab8: api/jobs.rs refuses both job kinds when their document cannot be read, also when only job_inputs names it; blocks until repaired, because a job must not report success over an unread document",
+    "saved_views": "placing on a canvas, putting into a folder and linking a saved view worked at no point of 98efa4d0, because no saved view could be stored there; they join the open condition of decision 209",
+    "dropped_requests_v3": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/dropped-requests-v3.tsv",
+      "sha256": "4eaf2dae8e7cb25608eca293efeb34cd23e658a13b88bb2a90a1c9f9ff6a66d5",
+      "corrects": "row 41"
+    }
   }
 }
