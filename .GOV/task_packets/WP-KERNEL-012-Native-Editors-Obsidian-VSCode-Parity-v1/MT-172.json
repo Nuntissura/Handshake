@@ -62470,5 +62470,29 @@
       "every login can read START rows",
       "a 403 of a watcher request signs the person out in the app; watcher requests pass on only a 401"
     ]
+  },
+  "host_lead_20261223_core_check_6_250b_v2": {
+    "recorded_at_utc": "2026-12-23T12:40:32.625073+00:00",
+    "changes": "host_lead_20261223_core_check_6_final_scope: 250b is replaced by 250b-v2 at the same place",
+    "250b_v2": "f5458223f7cf0d3e4dad8313300d75d969cf1ec6ce3718aca657930095751199, reviewer of the difference af19d44964f4edc04",
+    "tree": "bfd59f1ac8f36d56f6d96ba7cfc2bd5de53575e8",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "released": false
+  },
+  "host_lead_20261223_A2a_first_go": {
+    "recorded_at_utc": "2026-12-23T12:40:32.625073+00:00",
+    "sha256": "45aa48bbe5217128a53252abb0da5aa7cf796286447a2cd8e9dbfdee314757b9",
+    "GO": "a7712e22ec5e7484e",
+    "open": "a6b0cac3c7533c6be; probe 21 for grouping, NOT IN and the index of the owner walk",
+    "for_A2b": [
+      "the scan also names record_stop_lossless and commit_with_durable_ack",
+      "an own word for a receipt without a lane that was saved late"
+    ]
+  },
+  "host_lead_20261223_design_101_v4_1": {
+    "recorded_at_utc": "2026-12-23T12:40:32.625073+00:00",
+    "sha256": "34dc5f95eb0f72f035a7ca462396f37079b25c019764fc3307f1a5a0ff0f529b",
+    "replaces": "version 4",
+    "operator_question": "the import of the own crash report writes and retires a key; parts e and h2 wait for the answer, asked when the reviews are finished"
   }
 }
