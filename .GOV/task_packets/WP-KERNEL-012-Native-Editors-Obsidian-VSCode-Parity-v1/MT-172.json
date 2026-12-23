@@ -52416,5 +52416,38 @@
       "140e: the queries use only the first part of their indexes",
       "schema text review on tree f01cb7df: only fn::wp012_model_lane_navigation_source_input differs from the last review, read without a fault"
     ]
+  },
+  "host_lead_20261223_patch_137_v2_received": {
+    "recorded_at_utc": "2026-12-23T06:33:14.182798+00:00",
+    "sha256": "ed291e49aed638c6f0209d83b20f522265d1a93453a6156d842e56e270cc743c",
+    "author": "aae5c5a0251ecda21",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "covers": [
+      "actor from the login",
+      "job only if readable in the authorized workspace",
+      "authorized workspace stored",
+      "refused AI creation of a workspace visible to the person who made it"
+    ],
+    "follow_up_137b": "the body value system counts as no actor named, because the web client sends it in three automatic reports that 98efa4d0 accepted",
+    "limits": [
+      "the recorder event of a diagnostic without a workspace has no owner",
+      "a refused AI creation stores the job id of the request header, also of a foreign job; older behaviour",
+      "capabilities.rs is in no path list, its comment stays"
+    ]
+  },
+  "host_lead_20261223_design_146_probe_2": {
+    "recorded_at_utc": "2026-12-23T06:33:14.182798+00:00",
+    "design": "design-146.md 258b19b4a638e05cd73619b64bfcb38ba00e8228ab19c29fdfa17bcac4bfcd75",
+    "script": "design-146-probe-2.py 23f0270181695341489724ff5eebccb047efcce40f83f51f6606b539932be8c0, read in full and run once by the host lead in a scratch folder",
+    "result": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/folder-lock-probe/design-146-result-2.txt 72bec0f7d0c811eaf2e21eabae558c967760299a4dbca4cfd1b78f0314458285",
+    "shown": [
+      "a handle with attribute rights only does not stop a rename of the folder, one with the right to list or to add files does",
+      "a held child folder protects its parent",
+      "asking for DELETE on a folder is refused while somebody else holds it or stands in it; without DELETE both work"
+    ],
+    "limit": "two governance exports into the same folder at once may mix their files, as at 98efa4d0"
   }
 }
