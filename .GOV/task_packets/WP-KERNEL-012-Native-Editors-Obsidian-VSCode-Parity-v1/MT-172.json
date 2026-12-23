@@ -59113,5 +59113,21 @@
       "ac958711ea80ac78b": "open"
     },
     "limit_229": "a document job stored earlier as stalled or awaiting_user can still be resumed"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T09:29:53.161289+00:00",
+    "basis": "source reading only",
+    "229": {
+      "a6addd25ecae27ab8": "ACCEPTED",
+      "ac958711ea80ac78b": "GO"
+    },
+    "both_reviewers_have_accepted": [
+      "229"
+    ],
+    "214": {
+      "ac958711ea80ac78b": "no conflict with 221 and 221b, as long as the operation is kept without routing sources; no full review",
+      "condition": "a test must drain a session that a routing execution started; an ordinary launch has no routing sources and would pass with a wrong capture too; part of 214b unless 214 has it"
+    },
+    "query_bindings": "the script skipped calls in files with an own method of the same name; closed with a self-test; the run is repeated"
   }
 }
