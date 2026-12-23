@@ -60299,5 +60299,16 @@
       "order 234d",
       "probes 15b, 16b, 17, 18"
     ]
+  },
+  "operator_removal_of_two_stray_copies_20261223": {
+    "recorded_at_utc": "2026-12-23T11:06:29.996422+00:00",
+    "operator_words": "sure, remove them",
+    "question": "delete the two stray copies ac.rs and ml98.rs from the wt-gov-kernel folder",
+    "removed": {
+      "ac.rs": "blob 72c95820f15905dcea533fe07ca9470aa87646d7",
+      "ml98.rs": "blob 2437b2f396b38f8bb7fd649478b729428aabecd7"
+    },
+    "checked": "both contents equal to the blobs in git right before the removal; untracked",
+    "approval": "used up, covers nothing else"
   }
 }
