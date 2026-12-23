@@ -53268,5 +53268,65 @@
       "configured_cli_lane_writes_its_inference_events_to_the_recorder"
     ],
     "143c": "confirmed for the final head"
+  },
+  "host_lead_20261223_compile_check_4_core_release": {
+    "recorded_at_utc": "2026-12-23T07:00:35.261978+00:00",
+    "to": "a668e1b86ce6575e9",
+    "step": "core-check",
+    "label": "DIAGNOSIS",
+    "head": "b25847d52fc0d03b2242177c5099c1487d4f79db",
+    "tree": "9a38d39e48febe85949177c91af2bbcfe488e8b5",
+    "parent": "a26f58efca0f89a40858ff221dafd851e05b0d8f",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "clone": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-clone",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/core-check-2",
+    "scripts": {
+      "core-check.py": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+      "sample.sh": "5d3633530720047175d5b9281f029971604da5b311cb2a4b8146d4ea24ee85ac",
+      "start-sampled.sh": "63d0b840febd653ac59f0791cacadc6eea98ffde40957acd69fb0570add8d3ef",
+      "input.json": "199cc73b4887e7bf811218dd4e1c9aefd8b3079fa6ee347d6ca45679870c0228"
+    },
+    "contains": "commit release 7 plus, reviewed or not, 126c-v2, 137b-v3, 144-v2, 147c, 155, 156, 156b, 140b-v2, 140h-v2, 154, 151, 146-v2, 143a, 143b-v2, 152, 143c, 140i-2 and the lock entry of handshake_companion",
+    "condition": "six D queue readings of at most 2 over at least 300 s",
+    "user_told": true,
+    "changed_input": "new head with the repairs of both errors of check 3"
+  },
+  "host_lead_20261223_patches_forty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T07:00:35.261978+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "basis": "written, not compiled, not run",
+    "order": [
+      "152-v2",
+      "143a-v2",
+      "143b-v2",
+      "143c-v2",
+      "152b"
+    ],
+    "sha256": {
+      "152-v2": "f3bb2df44f38c27dfa361320649f88ed95e47292bd1259d6a1f11018eb6c66ff",
+      "143a-v2": "7f845e7ae78c52bb5003837f4068526ca5a9529c4968d097ee105885cccdeed9",
+      "143c-v2": "19ffca5197ec1f7fa56765623c2bb59e4459618196adf593db5102d0cdc4a45e",
+      "152b": "07d3d21105e1b32a0bdfb1ccd45f775d2acdec0d116f3349c853c1097516a633"
+    },
+    "path_exception": "the cfg(test) module of 143a-v2 inside original_invitation_writer.rs belongs to the recorded exception of 143",
+    "limits": [
+      "a keychain entry that exists but cannot be decoded counts as settled before the put",
+      "a shutdown after a failed enrollment takes up to 180 s, before 135 s",
+      "the model runtime gets no orderly unload in that case",
+      "the row 3 test has 180 s for case and shutdown together and can then hide the real reason"
+    ]
+  },
+  "host_lead_20261223_reviews_fifty_first_round": {
+    "recorded_at_utc": "2026-12-23T07:00:35.261978+00:00",
+    "basis": "source reading only",
+    "a6b0cac3c7533c6be": {
+      "GO": [
+        "155",
+        "144-v2 difference",
+        "137b-v3 difference"
+      ],
+      "compile_reading_of_21_patches": "no certain fault, one doubt: Send of document_index.run in backend_runtime/mod.rs 683 (140b)",
+      "early_warning": "151: the table permission may hide a changed row before Rust compares it"
+    }
   }
 }
