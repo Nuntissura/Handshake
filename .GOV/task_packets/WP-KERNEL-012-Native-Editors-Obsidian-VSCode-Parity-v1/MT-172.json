@@ -62175,5 +62175,17 @@
     "decision_events_only": "within the Operator's yes, because it ends nothing and only completes a receipt; it gets its own sentence in R2-013",
     "recommendation_taken": "the list also shows the number of open earlier runs that it leaves out, if that can be counted without showing anything of them",
     "crash_report": "part of what the Operator was told; if it is not in the list by the PASS, it is named openly"
+  },
+  "host_lead_20261223_probe_19_held": {
+    "recorded_at_utc": "2026-12-23T12:26:18.586831+00:00",
+    "by": "ac958711ea80ac78b, reading",
+    "state": "not released; version main-19.rs 4bb798e6 is not run",
+    "changes_ordered": [
+      "two control lines for the frame with the wrong hash and the frame with the stage verdict",
+      "way 8 with the whole product statement and a record that names its dependency",
+      "one more case for the hole in the draft repair"
+    ],
+    "hole_in_draft_of_N4": "one write that sets the waiting operator and validator stages to in_flight and the execution to succeeded passes the draft; a stricter line and a product test are part of N4 now",
+    "way_8": "in the product no stage follows an operator or validator stage today, so it is a gap without a present case; own patch after N5 and N4"
   }
 }
