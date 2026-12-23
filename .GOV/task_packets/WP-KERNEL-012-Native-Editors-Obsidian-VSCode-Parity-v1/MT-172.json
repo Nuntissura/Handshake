@@ -47519,5 +47519,25 @@
     "origin": "custody condition f96d076e, MT-172's own commit; at 98efa4d0 the function had no caller in src either, so no product path was lost",
     "decision": "OPEN CONDITION for the whole WP, not blocking. Owner UNASSIGNED, MT-225 proposed. To be named to the final validator and to the Operator in plain words: promotion is proven only through the test harness.",
     "consequence": "The promotion tests stay required, because they prove the stored rules, not a way for a user."
+  },
+  "host_lead_20261223_patch_69a_review_a6b0": {
+    "recorded_at_utc": "2026-12-23T03:42:55.156989+00:00",
+    "refines": "host_lead_20261223_patch_69a_received",
+    "reviewer": "a6b0cac3c7533c6be",
+    "verdict": "GO together with 69b, source reading only; the review by af19d44964f4edc04 is still open",
+    "open_check": "a failure between steps 2 and 3 leaves a run that names a lane without a row; recovery and replay of such a run are to be shown by a test. By the rule for 78a a lane without a receipt refuses nothing.",
+    "limits": [
+      "after a failed batch a retry needs a new run, plan and consent id; the manual must say so",
+      "if the owned task panics or the runtime stops, no clean-up runs and the consent stays approved until it expires; a manual revocation remains possible",
+      "a lane whose ending is still running under another party's revocation can be listed with retry_revocation null",
+      "a launch in between can still take the room that was checked"
+    ],
+    "difference_for_a_single_lane": "a SingleLane cloud lane that joins an existing run now also takes the three separate commits; before, its cloud writes were blocked",
+    "callers_to_check_in_69b": [
+      "cloud_model_lane_policy 1347",
+      "model_lane_launch 1513",
+      "ac9_lifecycle 467",
+      "operator_chat_route_tests 287"
+    ]
   }
 }
