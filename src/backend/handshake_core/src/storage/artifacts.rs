@@ -2,6 +2,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -16,6 +18,14 @@ use super::EntityRef;
 const HANDSHAKE_DIR: &str = ".handshake";
 const ARTIFACTS_DIR: &str = "artifacts";
 pub(crate) const ARTIFACT_MANIFEST_FILENAME: &str = "artifact.json";
+/// Lies in `.handshake`. It has no content and stays there: only its open handle is the lock.
+#[cfg(windows)]
+const ARTIFACT_STORE_LOCK: &str = "artifact-store.lock";
+/// How long a write waits for the lock, or for a folder that another write is just giving up.
+#[cfg(windows)]
+const ARTIFACT_STORE_WAIT: Duration = Duration::from_secs(5);
+#[cfg(windows)]
+const ARTIFACT_STORE_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Error)]
 pub enum ArtifactError {
@@ -317,26 +327,28 @@ mod native_artifact_custody {
     use std::io::{Read, Seek, SeekFrom};
     use std::mem::{size_of, ManuallyDrop};
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::FromRawHandle;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::{
-        NtCreateFile, NtSetInformationFile, FileRenameInformation, FILE_CREATE,
-        FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF,
+        NtCreateFile, NtSetInformationFile, FileRenameInformation, FileRenameInformationEx,
+        FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF,
         FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_RENAME_INFORMATION_0,
-        FILE_SYNCHRONOUS_IO_NONALERT,
+        FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS, FILE_SYNCHRONOUS_IO_NONALERT,
     };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, HANDLE, OBJ_CASE_INSENSITIVE, STATUS_OBJECT_NAME_COLLISION,
-        STATUS_OBJECT_NAME_NOT_FOUND, UNICODE_STRING,
+        CloseHandle, GetLastError, RtlNtStatusToDosError, ERROR_DIR_NOT_EMPTY,
+        ERROR_SHARING_VIOLATION, HANDLE, OBJ_CASE_INSENSITIVE, STATUS_DELETE_PENDING,
+        STATUS_FILE_IS_A_DIRECTORY, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER,
+        STATUS_NOT_SUPPORTED, STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_NOT_FOUND,
+        STATUS_SHARING_VIOLATION, UNICODE_STRING,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FlushFileBuffers, GetFileInformationByHandleEx, SetFileInformationByHandle,
-        FileAttributeTagInfo, FileDispositionInfo, FileIdInfo, FileRenameInfo, DELETE,
+        FileAttributeTagInfo, FileDispositionInfo, FileIdInfo, FileStandardInfo, DELETE,
         FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_ATTRIBUTE_TAG_INFO, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES,
-        FILE_RENAME_INFO, FILE_RENAME_INFO_0,
-        FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_DATA,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+        FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_WRITE_DATA,
         OPEN_EXISTING, SYNCHRONIZE,
     };
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
@@ -345,7 +357,8 @@ mod native_artifact_custody {
     struct Held {
         raw: usize,
         relative: PathBuf,
-        identity: Option<(u64, [u8; 16])>,
+        identity: (u64, [u8; 16]),
+        folder: bool,
         created: bool,
         delete_pending: bool,
     }
@@ -357,8 +370,11 @@ mod native_artifact_custody {
         intended: Vec<PathBuf>,
         root: Option<PathBuf>,
         root_index: Option<usize>,
+        /// The lock of the artifact store while this operation publishes or removes.
+        lock: Option<OwnedHandle>,
+        /// This operation created something, so a rollback has something to clean up.
+        wrote: bool,
         close_failed: bool,
-        acquisition_uncertain: bool,
         legacy_uncertain: bool,
         legacy_owned: bool,
     }
@@ -371,11 +387,116 @@ mod native_artifact_custody {
         failure(format!("{operation}: win32={}", unsafe { GetLastError() }))
     }
 
+    /// A taken name and a missing object reach the caller as I/O errors of that kind.
+    fn nt_error(operation: &str, status: i32) -> ArtifactError {
+        let code = unsafe { RtlNtStatusToDosError(status) };
+        let kind = io::Error::from_raw_os_error(code as i32).kind();
+        match kind {
+            io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound =>
+                ArtifactError::Io(io::Error::new(kind, format!("{operation}: win32={code}"))),
+            _ => failure(format!("{operation}: win32={code} status={status:#x}")),
+        }
+    }
+
+    fn still_in_use(path: &Path) -> ArtifactError {
+        failure(format!("{} is still in use by another artifact write or another program after {} seconds",
+            path.display(), ARTIFACT_STORE_WAIT.as_secs()))
+    }
+
+    /// Another holder that asks for deletion, or an object that is just being removed.
+    fn in_use(status: i32) -> bool {
+        matches!(status, STATUS_SHARING_VIOLATION | STATUS_DELETE_PENDING)
+    }
+
+    /// One step of a bounded wait; false when the time is over.
+    fn wait_step(deadline: Instant) -> bool {
+        if Instant::now() >= deadline { return false; }
+        // A cancelled upload may have left handles behind.
+        let _ = recover_retained_legacy_physical_inventories();
+        std::thread::sleep(ARTIFACT_STORE_POLL);
+        true
+    }
+
+    fn open_folder(path: &Path, access: u32) -> Result<HANDLE, u32> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let handle = unsafe { CreateFileW(wide.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut()) };
+        if handle.is_null() || handle as isize == -1 {
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(handle)
+    }
+
+    /// Marks the object for deletion when its handle closes, or takes the mark back.
+    fn set_delete(handle: HANDLE, delete: bool) -> Result<(), u32> {
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: delete };
+        if unsafe { SetFileInformationByHandle(handle, FileDispositionInfo,
+            (&disposition as *const FILE_DISPOSITION_INFO).cast(), size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
+            return Err(unsafe { GetLastError() });
+        }
+        Ok(())
+    }
+
+    /// Renames within the folder of the object, through its own handle: a simple name and no
+    /// RootDirectory, so no folder is opened again. Without `replace` a taken name is refused.
+    /// With `replace` the old file stays until the new one has its name; readers that share
+    /// deletion do not stop it. File systems without that form get the plain replacement.
+    fn nt_rename(handle: HANDLE, name: &OsStr, replace: bool) -> Result<i32, ArtifactError> {
+        let wide: Vec<u16> = name.encode_wide().collect();
+        if wide.is_empty() || wide.contains(&0) { return Err(failure("invalid publication name")); }
+        let name_bytes = wide.len().checked_mul(2).and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| failure("publication name too long"))?;
+        let buffer_bytes = size_of::<FILE_RENAME_INFORMATION>().checked_add(name_bytes as usize)
+            .ok_or_else(|| failure("publication buffer too large"))?;
+        let buffer_length = u32::try_from(buffer_bytes).map_err(|_| failure("publication buffer too large"))?;
+        // Aligned storage includes the variable UTF-16 name tail.
+        let mut buffer = vec![0u64; buffer_bytes.div_ceil(size_of::<u64>())];
+        let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+        let rename = |flags: u32, class: i32| {
+            let mut status = IO_STATUS_BLOCK::default();
+            unsafe {
+                std::ptr::write(info, FILE_RENAME_INFORMATION {
+                    Anonymous: FILE_RENAME_INFORMATION_0 { Flags: flags },
+                    RootDirectory: std::ptr::null_mut(),
+                    FileNameLength: name_bytes,
+                    FileName: [0],
+                });
+                std::ptr::copy_nonoverlapping(wide.as_ptr(),
+                    std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(), wide.len());
+                NtSetInformationFile(handle, &mut status, info.cast(), buffer_length, class)
+            }
+        };
+        if replace {
+            let status = rename(FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS, FileRenameInformationEx);
+            if !matches!(status, STATUS_INVALID_PARAMETER | STATUS_NOT_SUPPORTED | STATUS_INVALID_INFO_CLASS) {
+                return Ok(status);
+            }
+        }
+        // In this form the first byte is ReplaceIfExists.
+        Ok(rename(u32::from(replace), FileRenameInformation))
+    }
+
+    /// The `.handshake` folder of the artifact store that `relative` lies in.
+    fn store_folder(relative: &Path) -> Option<&Path> {
+        relative.ancestors()
+            .find(|path| path.file_name().is_some_and(|name| name == ARTIFACTS_DIR)
+                && path.parent().and_then(Path::file_name).is_some_and(|name| name == HANDSHAKE_DIR))
+            .and_then(Path::parent)
+    }
+
+    /// The folder of one artifact, or a folder in it. `.handshake`, `artifacts` and the layers
+    /// are shared by all writers and are never removed.
+    fn is_artifact_folder(relative: &Path) -> bool {
+        relative.is_relative() && store_folder(relative)
+            .and_then(|store| relative.strip_prefix(store).ok())
+            .is_some_and(|rest| rest.components().count() >= 3)
+    }
+
     impl Custody {
         pub(super) fn new() -> Self {
-            Self { held: Vec::new(), intended: Vec::new(), root: None,
-                root_index: None, close_failed: false, acquisition_uncertain: false, legacy_uncertain: false,
-                legacy_owned: false }
+            Self { held: Vec::new(), intended: Vec::new(), root: None, root_index: None, lock: None,
+                wrote: false, close_failed: false, legacy_uncertain: false, legacy_owned: false }
         }
 
         pub(super) fn new_legacy() -> Self {
@@ -384,13 +505,17 @@ mod native_artifact_custody {
             custody
         }
 
-        fn identity(raw: usize) -> Result<(u64, [u8; 16]), ArtifactError> {
+        fn attributes(raw: usize) -> Result<u32, ArtifactError> {
             let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
             if unsafe { GetFileInformationByHandleEx(raw as HANDLE, FileAttributeTagInfo,
                 (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(), size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32) } == 0 {
                 return Err(win_error("query reparse identity"));
             }
-            if tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            Ok(tag.FileAttributes)
+        }
+
+        fn identity(raw: usize) -> Result<(u64, [u8; 16]), ArtifactError> {
+            if Self::attributes(raw)? & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 return Err(failure("reparse object is not admitted for artifact custody"));
             }
             let mut id = FILE_ID_INFO::default();
@@ -403,21 +528,34 @@ mod native_artifact_custody {
 
         fn verify(&self, index: usize) -> Result<(), ArtifactError> {
             let entry = &self.held[index];
-            let expected = entry.identity.ok_or_else(|| failure("acquired identity unresolved"))?;
-            if Self::identity(entry.raw)? != expected {
+            if Self::identity(entry.raw)? != entry.identity {
                 return Err(failure("held filesystem identity changed"));
             }
             Ok(())
         }
 
-        fn retain(&mut self, raw: usize, relative: PathBuf, created: bool) -> Result<usize, ArtifactError> {
-            let index = self.held.len();
-            self.held.push(Held { raw, relative, identity: None, created, delete_pending: false });
-            let identity = Self::identity(raw)?;
-            self.held[index].identity = Some(identity);
-            Ok(index)
+        /// Holds an opened object. A link, or an object without identity, is closed again.
+        fn retain(&mut self, handle: HANDLE, relative: PathBuf, folder: bool, created: bool) -> Result<usize, ArtifactError> {
+            let identity = match Self::identity(handle as usize) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    if unsafe { CloseHandle(handle) } == 0 { self.close_failed = true; }
+                    return Err(failure(format!("{}: {error}", relative.display())));
+                }
+            };
+            self.wrote |= created;
+            self.held.push(Held { raw: handle as usize, relative, identity, folder, created, delete_pending: false });
+            Ok(self.held.len() - 1)
         }
 
+        fn absolute(&self, relative: &Path) -> Result<PathBuf, ArtifactError> {
+            Ok(self.root.as_ref().ok_or_else(|| failure("root not acquired"))?.join(relative))
+        }
+
+        /// Holds the root and its parents. Everybody may list the root, stand in it and write in
+        /// it, but not rename or remove it. The root handle has a real right, because Windows
+        /// leaves a handle with attribute rights only out of the sharing check. Writers exclude
+        /// each other through [`Self::with_store_lock`], not through this folder.
         pub(super) fn acquire(&mut self, root: &Path) -> Result<(), ArtifactError> {
             if self.legacy_uncertain { return Err(failure("legacy physical custody is frozen for reconciliation")); }
             if self.close_failed { return Err(failure("native close outcome requires reconciliation")); }
@@ -429,94 +567,207 @@ mod native_artifact_custody {
                 return Err(failure("managed root must be absolute without traversal"));
             }
             self.root = Some(root.to_path_buf());
+            let deadline = Instant::now() + ARTIFACT_STORE_WAIT;
             let mut ancestors: Vec<_> = root.ancestors().collect();
             ancestors.reverse();
             for path in ancestors {
                 self.intended.push(path.to_path_buf());
-                let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-                // All ancestors exclude DELETE; the managed root is also the common
-                // exclusive gate. An opener cannot replace this gate while it is held.
-                let share = if path == root { 0 } else { FILE_SHARE_READ | FILE_SHARE_WRITE };
-                let access = FILE_READ_ATTRIBUTES | SYNCHRONIZE
-                    | if path == root { FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY } else { 0 };
-                self.acquisition_uncertain = true;
-                let handle = unsafe { CreateFileW(wide.as_ptr(), access, share, std::ptr::null(),
-                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-                    std::ptr::null_mut()) };
-                if handle.is_null() || handle as isize == -1 {
-                    self.acquisition_uncertain = false;
-                    return Err(win_error("open anchored artifact root"));
-                }
-                let index = self.retain(handle as usize, path.to_path_buf(), false)?;
-                self.acquisition_uncertain = false;
+                let attributes = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+                let opened = if path == root {
+                    loop {
+                        match open_folder(path, attributes | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY) {
+                            Err(ERROR_SHARING_VIOLATION) if wait_step(deadline) => {}
+                            Err(ERROR_SHARING_VIOLATION) => return Err(still_in_use(path)),
+                            opened => break opened,
+                        }
+                    }
+                } else {
+                    // Without the list right the held folder below protects this one.
+                    open_folder(path, attributes | FILE_LIST_DIRECTORY).or_else(|_| open_folder(path, attributes))
+                };
+                let handle = opened.map_err(|code| failure(format!("open {}: win32={code}", path.display())))?;
+                let index = self.retain(handle, path.to_path_buf(), true, false)?;
                 if path == root { self.root_index = Some(index); }
             }
             Ok(())
         }
 
+        /// Opens or creates one object relative to the held handle of its folder, and holds it.
+        /// Folders are shared for reading and writing, never for deletion, and are never opened
+        /// here with the right to delete them: any number of writers can hold them together.
+        /// Files share nothing.
         fn open_relative(&mut self, relative: &Path, directory: bool, disposition: u32) -> Result<usize, ArtifactError> {
             if relative.as_os_str().is_empty() {
                 return self.root_index.ok_or_else(|| failure("root not acquired"));
             }
-            if let Some(index) = self.held.iter().position(|item| item.relative == relative) {
-                self.verify(index)?;
-                if disposition == FILE_CREATE {
-                    return Err(failure("write-once artifact target already held"));
+            // A creation must fail on a taken name, also on one that is held here.
+            if disposition != FILE_CREATE {
+                if let Some(index) = self.held.iter().position(|item| item.folder == directory && item.relative == relative) {
+                    self.verify(index)?;
+                    return Ok(index);
                 }
-                return Ok(index);
+            }
+            if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+                return Err(failure("non-relative artifact component"));
             }
             let parent = relative.parent().unwrap_or_else(|| Path::new(""));
             let parent_index = self.open_relative(parent, true, if disposition == FILE_OPEN { FILE_OPEN } else { FILE_OPEN_IF })?;
             self.verify(parent_index)?;
+            let parent_raw = self.held[parent_index].raw as HANDLE;
             let name = relative.file_name().ok_or_else(|| failure("missing relative component"))?;
-            if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
-                return Err(failure("non-relative artifact component"));
+            let units = name.encode_wide().count();
+            if units > usize::from(u16::MAX / 2) || name.encode_wide().any(|unit| unit == 0) {
+                return Err(failure("invalid native artifact name"));
             }
             self.intended.push(relative.to_path_buf());
-            let mut wide: Vec<u16> = name.encode_wide().collect();
-            let length = wide.len().checked_mul(2).and_then(|n| u16::try_from(n).ok())
-                .ok_or_else(|| failure("native artifact name too long"))?;
-            let mut name = UNICODE_STRING { Length: length, MaximumLength: length, Buffer: wide.as_mut_ptr() };
-            let attributes = OBJECT_ATTRIBUTES {
-                Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
-                RootDirectory: self.held[parent_index].raw as HANDLE,
-                ObjectName: &mut name,
-                Attributes: OBJ_CASE_INSENSITIVE,
-                SecurityDescriptor: std::ptr::null(),
-                SecurityQualityOfService: std::ptr::null(),
+            let (access, share, kind) = if directory {
+                (FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_DIRECTORY_FILE)
+            } else {
+                (DELETE | FILE_READ_DATA | FILE_WRITE_DATA, 0, FILE_NON_DIRECTORY_FILE)
             };
-            let mut status = IO_STATUS_BLOCK::default();
-            let mut handle: HANDLE = std::ptr::null_mut();
-            let options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
-                | if directory { FILE_DIRECTORY_FILE } else { FILE_NON_DIRECTORY_FILE };
-            let access = FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE
-                | if directory { FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY } else { FILE_READ_DATA | FILE_WRITE_DATA };
-            self.acquisition_uncertain = true;
-            let result = unsafe { NtCreateFile(&mut handle, access, &attributes, &mut status,
-                std::ptr::null(), 0, if directory { FILE_SHARE_READ | FILE_SHARE_WRITE } else { 0 },
-                disposition, options, std::ptr::null(), 0) };
-            // Keep every returned handle, including a failed/incomplete acquisition.
-            let acquired = if !handle.is_null() && handle as isize != -1 {
-                Some(self.retain(handle as usize, relative.to_path_buf(),
-                    result >= 0 && status.Information == FILE_CREATED as usize)?)
-            } else { None };
-            if result < 0 {
-                self.acquisition_uncertain = false;
-                return Err(failure(format!("anchored native open status={result}")));
+            let deadline = Instant::now() + ARTIFACT_STORE_WAIT;
+            loop {
+                let (status, handle, information) = Self::nt_open_child(parent_raw, name,
+                    FILE_READ_ATTRIBUTES | SYNCHRONIZE | access, share, disposition,
+                    kind | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+                if status >= 0 {
+                    return self.retain(handle, relative.to_path_buf(), directory, information == FILE_CREATED as usize);
+                }
+                // The rollback of another write asks for deletion for a moment. When it has
+                // removed the folder, the next step creates it again.
+                if directory && in_use(status) {
+                    if wait_step(deadline) { continue; }
+                    return Err(still_in_use(&self.absolute(relative)?));
+                }
+                return Err(nt_error(&format!("open {}", relative.display()), status));
             }
-            let index = acquired.ok_or_else(|| failure("native open succeeded without a handle"))?;
-            self.acquisition_uncertain = false;
-            Ok(index)
         }
 
-        fn write_created(&mut self, relative: &Path, bytes: &[u8]) -> Result<(), ArtifactError> {
+        /// Runs `operation` while this process holds the lock of the store that `folder` lies in.
+        /// The lock is the open handle of a file that nobody else can open meanwhile; the system
+        /// ends it with the process. A folder outside a store has no lock.
+        fn with_store_lock<T>(&mut self, folder: &Path,
+            operation: impl FnOnce(&mut Self) -> Result<T, ArtifactError>) -> Result<T, ArtifactError> {
+            if let Some(store) = store_folder(folder) {
+                let lock = self.open_store_lock(store)?;
+                self.lock = Some(lock);
+            }
+            let outcome = operation(self);
+            self.lock = None;
+            outcome
+        }
+
+        fn open_store_lock(&mut self, store: &Path) -> Result<OwnedHandle, ArtifactError> {
+            let folder = self.open_relative(store, true, FILE_OPEN_IF)?;
+            let folder_raw = self.held[folder].raw as HANDLE;
+            let path = self.absolute(&store.join(ARTIFACT_STORE_LOCK))?;
+            let foreign = || failure(format!("{} is not the lock file of the artifact store", path.display()));
+            let deadline = Instant::now() + ARTIFACT_STORE_WAIT;
+            loop {
+                let (status, handle, _) = Self::nt_open_child(folder_raw, OsStr::new(ARTIFACT_STORE_LOCK),
+                    FILE_READ_ATTRIBUTES | SYNCHRONIZE | FILE_READ_DATA, 0, FILE_OPEN_IF,
+                    FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+                if status >= 0 {
+                    let lock = unsafe { OwnedHandle::from_raw_handle(handle) };
+                    let mut standard = FILE_STANDARD_INFO::default();
+                    if unsafe { GetFileInformationByHandleEx(handle, FileStandardInfo,
+                        (&mut standard as *mut FILE_STANDARD_INFO).cast(), size_of::<FILE_STANDARD_INFO>() as u32) } == 0 {
+                        return Err(win_error("query the lock file of the artifact store"));
+                    }
+                    if standard.NumberOfLinks != 1
+                        || Self::attributes(handle as usize)? & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                        return Err(foreign());
+                    }
+                    return Ok(lock);
+                }
+                if status == STATUS_FILE_IS_A_DIRECTORY { return Err(foreign()); }
+                if !in_use(status) {
+                    return Err(nt_error(&format!("open {}", path.display()), status));
+                }
+                if !wait_step(deadline) { return Err(still_in_use(&path)); }
+            }
+        }
+
+        fn require_absent(&self, relative: &Path) -> Result<(), ArtifactError> {
+            match fs::symlink_metadata(self.absolute(relative)?) {
+                Ok(_) => Err(ArtifactError::Io(io::Error::new(io::ErrorKind::AlreadyExists,
+                    format!("{} already exists", relative.display())))),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(ArtifactError::Io(error)),
+            }
+        }
+
+        fn write_created(&mut self, relative: &Path, bytes: &[u8]) -> Result<usize, ArtifactError> {
             let index = self.open_relative(relative, false, FILE_CREATE)?;
-            self.verify(index)?;
             if !self.held[index].created { return Err(failure("artifact create attribution missing")); }
             let mut file = ManuallyDrop::new(unsafe { fs::File::from_raw_handle(self.held[index].raw as _) });
             file.write_all(bytes)?;
             file.sync_all()?;
+            self.verify(index)?;
+            Ok(index)
+        }
+
+        fn write_temp(&mut self, folder: &Path, bytes: &[u8]) -> Result<usize, ArtifactError> {
+            self.write_created(&folder.join(format!(".hsk_tmp_{}", Uuid::now_v7())), bytes)
+        }
+
+        /// Gives a held temporary file its final name in the same folder.
+        fn publish_temp(&mut self, index: usize, target: &Path, replace: bool) -> Result<(), ArtifactError> {
+            if self.held[index].relative.parent() != target.parent() || !self.held[index].created {
+                return Err(failure("publication must stay in the folder of its own temporary file"));
+            }
+            self.verify(index)?;
+            self.intended.push(target.to_path_buf());
+            let name = target.file_name().ok_or_else(|| failure("missing publication filename"))?;
+            let status = nt_rename(self.held[index].raw as HANDLE, name, replace)?;
+            if status < 0 {
+                return Err(nt_error(&format!("publish {}", target.display()), status));
+            }
+            self.held[index].relative = target.to_path_buf();
             self.verify(index)
+        }
+
+        pub(super) fn create_folder(&mut self, folder: &Path) -> Result<(), ArtifactError> {
+            self.open_relative(folder, true, FILE_OPEN_IF).map(|_| ())
+        }
+
+        /// One file: temporary file, sync, rename. It is closed as soon as it has its name; the
+        /// folders on the way to it stay held.
+        pub(super) fn write_file(&mut self, target: &Path, bytes: &[u8], overwrite: bool) -> Result<(), ArtifactError> {
+            let index = self.write_temp(target.parent().unwrap_or_else(|| Path::new("")), bytes)?;
+            if overwrite && fs::symlink_metadata(self.absolute(target)?).is_ok_and(|found| found.is_dir()) {
+                return Err(ArtifactError::Io(io::Error::new(io::ErrorKind::AlreadyExists,
+                    "target path exists and is a directory")));
+            }
+            self.publish_temp(index, target, overwrite)?;
+            self.close_last(false)
+        }
+
+        /// A whole artifact. Its files stay open and closed to everybody else until the custody
+        /// closes, so nobody can change the payload before the manifest names its hash.
+        pub(super) fn write_artifact(&mut self, folder: &Path, files: &[(PathBuf, &[u8])], manifest: &[u8])
+            -> Result<(), ArtifactError> {
+            let mut written = Vec::with_capacity(files.len());
+            for (relative, bytes) in files {
+                let target = folder.join(relative);
+                let index = self.write_temp(target.parent().unwrap_or(folder), bytes)?;
+                written.push((index, target));
+            }
+            self.publish_artifact(folder, &written, manifest)
+        }
+
+        fn publish_artifact(&mut self, folder: &Path, written: &[(usize, PathBuf)], manifest: &[u8])
+            -> Result<(), ArtifactError> {
+            let manifest_path = folder.join(ARTIFACT_MANIFEST_FILENAME);
+            self.with_store_lock(folder, |custody| {
+                for (_, target) in written { custody.require_absent(target)?; }
+                custody.require_absent(&manifest_path)?;
+                for (index, target) in written { custody.publish_temp(*index, target, false)?; }
+                #[cfg(test)]
+                custody.fire_publication_hook(super::publication_test_hook::Phase::PayloadPublished, folder, folder);
+                let index = custody.write_temp(folder, manifest)?;
+                custody.publish_temp(index, &manifest_path, false)
+            })
         }
 
         fn read_bytes(&mut self, relative: &Path) -> Result<Vec<u8>, ArtifactError> {
@@ -530,69 +781,91 @@ mod native_artifact_custody {
             Ok(bytes)
         }
 
-        pub(super) fn legacy_create_stream_file(&mut self, relative: &Path) -> Result<(), ArtifactError> {
+        pub(super) fn legacy_create_stream_file(&mut self, folder: &Path, temp: &Path) -> Result<(), ArtifactError> {
             if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
-            self.open_relative(relative, false, FILE_CREATE)?;
-            Ok(())
+            self.create_folder(folder)?;
+            self.require_absent(&folder.join("payload"))?;
+            self.open_relative(temp, false, FILE_CREATE).map(|_| ())
         }
 
-        pub(super) fn legacy_write_stream_manifest(&mut self, relative: &Path, bytes: &[u8]) -> Result<(), ArtifactError> {
-            if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
-            self.write_created(relative, bytes)
-        }
-
-        pub(super) fn legacy_write_stream_chunk(&mut self, relative: &Path, bytes: &[u8], sync: bool)
-            -> Result<(), ArtifactError> {
+        fn legacy_stream_file(&self, relative: &Path) -> Result<usize, ArtifactError> {
             if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
             let index = self.held.iter().position(|entry| entry.relative == relative)
                 .ok_or_else(|| failure("streaming file handle not retained"))?;
             self.verify(index)?;
+            Ok(index)
+        }
+
+        pub(super) fn legacy_write_stream_chunk(&mut self, relative: &Path, bytes: &[u8]) -> Result<(), ArtifactError> {
+            let index = self.legacy_stream_file(relative)?;
             let mut file = ManuallyDrop::new(unsafe { fs::File::from_raw_handle(self.held[index].raw as _) });
             file.write_all(bytes)?;
-            if sync { file.sync_all()?; }
             self.verify(index)
         }
 
-        pub(super) fn legacy_publish_stream_file(&mut self, relative: &Path, target: &Path) -> Result<(), ArtifactError> {
-            if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
-            if relative.parent() != target.parent()
-                || target.components().any(|part| !matches!(part, Component::Normal(_))) {
-                return Err(failure("stream publication must remain in its held artifact directory"));
+        pub(super) fn legacy_publish_stream(&mut self, folder: &Path, temp: &Path, manifest: &[u8])
+            -> Result<(), ArtifactError> {
+            let index = self.legacy_stream_file(temp)?;
+            ManuallyDrop::new(unsafe { fs::File::from_raw_handle(self.held[index].raw as _) }).sync_all()?;
+            self.publish_artifact(folder, &[(index, folder.join("payload"))], manifest)
+        }
+
+        /// Removes one artifact, all of it or nothing: every file is opened for deletion first,
+        /// then the manifest is marked before the rest. A link in the folder is removed itself and
+        /// never followed. A folder that somebody else still holds stays, empty.
+        pub(super) fn remove_artifact(&mut self, folder: &Path) -> Result<(), ArtifactError> {
+            match self.open_relative(folder, true, FILE_OPEN) {
+                Err(ArtifactError::Io(error)) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                opened => { opened?; }
             }
-            let index = self.held.iter().position(|entry| entry.relative == relative)
-                .ok_or_else(|| failure("streaming file handle not retained"))?;
-            if !self.held[index].created { return Err(failure("streaming source creation is not owned")); }
-            let parent = self.open_relative(target.parent().ok_or_else(|| failure("missing publication parent"))?, true, FILE_OPEN)?;
-            self.verify(index)?;
-            self.verify(parent)?;
-            let wide: Vec<u16> = target.file_name().ok_or_else(|| failure("missing publication filename"))?
-                .encode_wide().collect();
-            if wide.contains(&0) { return Err(failure("NUL publication filename")); }
-            let name_bytes = wide.len().checked_mul(2).and_then(|value| u32::try_from(value).ok())
-                .ok_or_else(|| failure("publication filename too long"))?;
-            let buffer_bytes = size_of::<FILE_RENAME_INFO>().checked_add(name_bytes as usize)
-                .ok_or_else(|| failure("publication buffer too large"))?;
-            let mut buffer = vec![0u64; buffer_bytes.div_ceil(size_of::<u64>())];
-            let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-            self.intended.push(target.to_path_buf());
-            // Aligned storage includes the variable UTF-16 filename tail. Rename uses
-            // the retained source and parent handles, never a reopened source path.
-            unsafe {
-                std::ptr::write(info, FILE_RENAME_INFO {
-                    Anonymous: FILE_RENAME_INFO_0 { ReplaceIfExists: false },
-                    RootDirectory: self.held[parent].raw as HANDLE,
-                    FileNameLength: name_bytes,
-                    FileName: [0],
-                });
-                std::ptr::copy_nonoverlapping(wide.as_ptr(),
-                    std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(), wide.len());
-                if SetFileInformationByHandle(self.held[index].raw as HANDLE, FileRenameInfo,
-                    info.cast(), u32::try_from(buffer_bytes).map_err(|_| failure("publication buffer too large"))?) == 0 {
-                    return Err(win_error("publish exact owned streaming handle"));
+            self.with_store_lock(folder, |custody| custody.remove_artifact_content(folder))
+        }
+
+        fn remove_artifact_content(&mut self, folder: &Path) -> Result<(), ArtifactError> {
+            let manifest_path = folder.join(ARTIFACT_MANIFEST_FILENAME);
+            let mut files: Vec<OwnedHandle> = Vec::new();
+            let mut folders = vec![folder.to_path_buf()];
+            let mut next = 0;
+            while let Some(current) = folders.get(next).cloned() {
+                next += 1;
+                let index = self.open_relative(&current, true, FILE_OPEN)?;
+                let parent = self.held[index].raw as HANDLE;
+                // The held folders cannot be renamed, so this path is the folder of the handle.
+                for entry in fs::read_dir(self.absolute(&current)?)? {
+                    let entry = entry?;
+                    let kind = entry.file_type()?;
+                    let name = entry.file_name();
+                    let relative = current.join(&name);
+                    if kind.is_dir() {
+                        folders.push(relative);
+                        continue;
+                    }
+                    let only_files = if kind.is_symlink() { 0 } else { FILE_NON_DIRECTORY_FILE };
+                    let (status, handle, _) = Self::nt_open_child(parent, &name,
+                        FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE, 0, FILE_OPEN,
+                        only_files | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+                    if status < 0 {
+                        return Err(nt_error(&format!("open {} for removal", relative.display()), status));
+                    }
+                    let file = unsafe { OwnedHandle::from_raw_handle(handle) };
+                    if kind.is_symlink() && Self::attributes(handle as usize)? & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+                        return Err(failure(format!("{} changed during removal", relative.display())));
+                    }
+                    if relative == manifest_path { files.insert(0, file); } else { files.push(file); }
                 }
             }
-            self.held[index].relative = target.to_path_buf();
-            self.verify(index)
+            for (index, file) in files.iter().enumerate() {
+                if let Err(code) = set_delete(file.as_raw_handle(), true) {
+                    for marked in &files[..index] { let _ = set_delete(marked.as_raw_handle(), false); }
+                    return Err(failure(format!("remove a file of {}: win32={code}", folder.display())));
+                }
+            }
+            drop(files);
+            // Parents were opened before their children.
+            while self.held.last().is_some_and(|entry| entry.folder && entry.relative.starts_with(folder)) {
+                self.close_last(true)?;
+            }
+            Ok(())
         }
 
         /// Caller validates `name` (one non-empty component without NUL).
@@ -664,41 +937,23 @@ mod native_artifact_custody {
             outcome
         }
 
-        /// Rollback before publication: delete every operation-created object at and below the
-        /// held temp directory through its exact handle, children first (LIFO).
+        /// Removes the held temporary folder of an export and everything that is held below it,
+        /// children first.
         fn discard_publication_temp(&mut self, temp_index: usize) -> Result<(), ArtifactError> {
             while self.held.len() > temp_index {
-                let index = self.held.len() - 1;
-                if let Err(error) = self.verify(index) {
-                    self.close_failed = true;
-                    return Err(error);
-                }
-                if self.held[index].created && !self.held[index].delete_pending {
-                    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-                    if unsafe { SetFileInformationByHandle(self.held[index].raw as HANDLE, FileDispositionInfo,
-                        (&disposition as *const FILE_DISPOSITION_INFO).cast(), size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
-                        self.close_failed = true;
-                        return Err(win_error("delete exact publication temp object"));
-                    }
-                    self.held[index].delete_pending = true;
-                }
-                if unsafe { CloseHandle(self.held[index].raw as HANDLE) } == 0 {
-                    self.close_failed = true;
-                    return Err(win_error("close publication temp object"));
-                }
-                self.held.pop();
+                self.close_last(true)?;
             }
             Ok(())
         }
 
         /// LocalFile materialize as ONE whole-directory publication (Master Spec 2.3.10.10:
-        /// write temp + fsync + rename). Under the gate on `parent`, every entry is created
-        /// write-once in an operation-created sibling temp directory that this inventory holds
-        /// with share 0 (outside rename-into, replace and directory rename are refused), entry
-        /// handles are fsynced and closed (NTFS refuses a directory rename while a handle below
-        /// it is open), and the held temp directory is renamed to `final_name` by its exact
-        /// handle. The rename passes a simple name with no RootDirectory, so the I/O manager does
-        /// not reopen the share-0 gate (MT-172 r07 batch-01/exporter/probe_parent_gate.out).
+        /// write temp + fsync + rename). `parent` is held but shared for reading and writing, so
+        /// several exports into it can run together. Every entry is created write-once in an
+        /// operation-created sibling temp directory that this inventory holds with share 0
+        /// (outside rename-into, replace and directory rename are refused), entry handles are
+        /// fsynced and closed (NTFS refuses a directory rename while a handle below it is open),
+        /// and the held temp directory is renamed to `final_name` by its exact handle, never
+        /// replacing a target that appeared meanwhile.
         pub(super) fn legacy_publish_dir(&mut self, parent: &Path, final_name: &OsStr,
             entries: &[(PathBuf, &[u8])]) -> Result<(), ArtifactError> {
             if !self.legacy_owned { return Err(failure("Parent inventory is not a legacy streaming flight")); }
@@ -715,21 +970,13 @@ mod native_artifact_custody {
             let temp = parent.join(&temp_name);
             let target = parent.join(final_name);
             self.intended.push(temp.clone());
-            self.acquisition_uncertain = true;
             let (result, handle, information) = Self::nt_open_child(parent_raw, &temp_name,
                 FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, 0, FILE_CREATE,
                 FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
-            // Keep every returned handle, including a failed/incomplete acquisition.
-            let acquired = if !handle.is_null() && handle as isize != -1 {
-                Some(self.retain(handle as usize, temp.clone(),
-                    result >= 0 && information == FILE_CREATED as usize)?)
-            } else { None };
             if result < 0 {
-                self.acquisition_uncertain = false;
-                return Err(failure(format!("create publication temp directory status={result:#x}")));
+                return Err(nt_error("create publication temp directory", result));
             }
-            let temp_index = acquired.ok_or_else(|| failure("native open succeeded without a handle"))?;
-            self.acquisition_uncertain = false;
+            let temp_index = self.retain(handle, temp.clone(), true, information == FILE_CREATED as usize)?;
             if !self.held[temp_index].created {
                 return Err(failure("publication temp directory creation is not owned"));
             }
@@ -750,56 +997,28 @@ mod native_artifact_custody {
                 return Err(error);
             }
             while self.held.len() > temp_index + 1 {
-                let index = self.held.len() - 1;
-                if !self.held[index].relative.starts_with(&temp) {
-                    return Err(failure("publication entry escaped its temp directory"));
-                }
-                if let Err(error) = self.verify(index) {
-                    self.close_failed = true;
-                    return Err(error);
-                }
-                if unsafe { CloseHandle(self.held[index].raw as HANDLE) } == 0 {
-                    self.close_failed = true;
-                    return Err(win_error("close fsynced publication entry"));
-                }
-                self.held.pop();
+                self.close_last(false)?;
             }
             self.verify(temp_index)?;
             #[cfg(test)]
             self.fire_publication_hook(super::publication_test_hook::Phase::BeforePublish, &temp, &target);
-            let wide: Vec<u16> = final_name.encode_wide().collect();
-            let name_bytes = wide.len().checked_mul(2).and_then(|value| u32::try_from(value).ok())
-                .ok_or_else(|| failure("publication directory name too long"))?;
-            let buffer_bytes = size_of::<FILE_RENAME_INFORMATION>().checked_add(name_bytes as usize)
-                .ok_or_else(|| failure("publication buffer too large"))?;
-            let buffer_length = u32::try_from(buffer_bytes).map_err(|_| failure("publication buffer too large"))?;
-            let mut buffer = vec![0u64; buffer_bytes.div_ceil(size_of::<u64>())];
-            let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
             self.intended.push(target.clone());
-            let mut status = IO_STATUS_BLOCK::default();
-            // Simple name + NULL RootDirectory: rename within the held parent without reopening
-            // it; ReplaceIfExists=false never replaces a concurrently created target.
-            let result = unsafe {
-                std::ptr::write(info, FILE_RENAME_INFORMATION {
-                    Anonymous: FILE_RENAME_INFORMATION_0 { ReplaceIfExists: false },
-                    RootDirectory: std::ptr::null_mut(),
-                    FileNameLength: name_bytes,
-                    FileName: [0],
-                });
-                std::ptr::copy_nonoverlapping(wide.as_ptr(),
-                    std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(), wide.len());
-                NtSetInformationFile(self.held[temp_index].raw as HANDLE, &mut status, info.cast(),
-                    buffer_length, FileRenameInformation)
-            };
+            let result = nt_rename(self.held[temp_index].raw as HANDLE, final_name, false)?;
             if result < 0 {
-                // Entries are already closed; the held temp directory is preserved (fail closed,
-                // no partial export directory) for reconciliation.
-                return Err(if result == STATUS_OBJECT_NAME_COLLISION {
+                let error = if result == STATUS_OBJECT_NAME_COLLISION {
                     ArtifactError::Io(io::Error::new(io::ErrorKind::AlreadyExists,
                         "export directory appeared during publication"))
                 } else {
                     failure(format!("publish whole export directory status={result:#x}"))
-                });
+                };
+                // The temporary folder was closed to everybody else, so its files are our own.
+                let reopened = entries.iter().try_for_each(|(relative, _)|
+                    self.open_relative(&temp.join(relative), false, FILE_OPEN).map(|_| ()));
+                if let Err(cleanup) = reopened.and_then(|()| self.discard_publication_temp(temp_index)) {
+                    tracing::warn!(target: "handshake_core::artifacts", error = %cleanup, folder = %temp.display(),
+                        "the temporary folder of a refused export stays");
+                }
+                return Err(error);
             }
             self.held[temp_index].relative = target.clone();
             self.verify(temp_index)?;
@@ -808,24 +1027,19 @@ mod native_artifact_custody {
             Ok(())
         }
 
-        fn artifact_relative(layer: ArtifactLayer, id: Uuid) -> PathBuf {
+        pub(super) fn artifact_relative(layer: ArtifactLayer, id: Uuid) -> PathBuf {
             PathBuf::from(HANDSHAKE_DIR).join(ARTIFACTS_DIR).join(layer.as_str()).join(id.to_string())
         }
 
+        /// The lock of the store is free again when this returns. The files and folders stay held
+        /// until the decision of the database, so a rollback removes exactly its own files.
         pub(super) fn persist(&mut self, root: &Path, manifest: &ArtifactManifest, payload: &[u8])
             -> Result<PersistedFileArtifact, ArtifactError> {
             self.acquire(root)?;
-            if manifest.content_hash != sha256_hex(payload) || manifest.size_bytes != payload.len() as u64 {
-                return Err(ArtifactError::ContentHashMismatch);
-            }
-            if (matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
-                || matches!(manifest.classification, ArtifactClassification::High))
-                && manifest.retention_ttl_days.is_none() {
-                return Err(ArtifactError::MissingRetentionTtlDays { artifact_id: manifest.artifact_id, kind: manifest.kind });
-            }
-            let relative = Self::artifact_relative(manifest.layer, manifest.artifact_id);
-            self.write_created(&relative.join("payload"), payload)?;
-            self.write_created(&relative.join(ARTIFACT_MANIFEST_FILENAME), &serde_json::to_vec_pretty(manifest)?)?;
+            check_payload_hash(manifest, payload)?;
+            check_retention(manifest)?;
+            self.write_artifact(&Self::artifact_relative(manifest.layer, manifest.artifact_id),
+                &[(PathBuf::from("payload"), payload)], &serde_json::to_vec_pretty(manifest)?)?;
             let observed = self.read(root, manifest.layer, manifest.artifact_id)?;
             if serde_json::to_vec(observed.manifest())? != serde_json::to_vec(manifest)? {
                 return Err(ArtifactError::ManifestBindingMismatch);
@@ -858,36 +1072,75 @@ mod native_artifact_custody {
             self.close_resources(committed)
         }
 
-        pub(super) fn close_legacy_preserving(&mut self) -> Result<(), ArtifactError> {
+        /// With `keep` false the files that this operation created and still holds are removed.
+        pub(super) fn close_legacy(&mut self, keep: bool) -> Result<(), ArtifactError> {
             if !self.legacy_owned { return Err(failure("Parent inventory cannot use legacy physical release")); }
-            self.close_resources(true)
+            self.close_resources(keep)
         }
 
         fn close_resources(&mut self, committed: bool) -> Result<(), ArtifactError> {
+            self.lock = None;
             if self.close_failed { return Err(failure("native close outcome requires reconciliation")); }
-            if self.acquisition_uncertain { return Err(failure("native acquisition outcome requires reconciliation")); }
-            while let Some(index) = self.held.len().checked_sub(1) {
-                if let Err(error) = self.verify(index) {
-                    self.close_failed = true;
-                    return Err(error);
-                }
-                if !committed && self.held[index].created && !self.held[index].delete_pending {
-                    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-                    if unsafe { SetFileInformationByHandle(self.held[index].raw as HANDLE, FileDispositionInfo,
-                        (&disposition as *const FILE_DISPOSITION_INFO).cast(), size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
-                        self.close_failed = true;
-                        return Err(win_error("delete exact operation-created object"));
-                    }
-                    self.held[index].delete_pending = true;
-                }
-                if unsafe { CloseHandle(self.held[index].raw as HANDLE) } == 0 {
-                    self.close_failed = true;
-                    return Err(win_error("close owned artifact handle"));
-                }
-                self.held.pop();
+            let rollback = !committed && self.wrote;
+            while let Some(entry) = self.held.last() {
+                let own = if entry.folder { is_artifact_folder(&entry.relative) } else { entry.created };
+                self.close_last(rollback && own)?;
             }
             self.root_index = None;
             Ok(())
+        }
+
+        /// Closes the handle that was opened last, so children before their folder. `remove`
+        /// deletes a file through this handle. A folder goes only if it is empty and nobody else
+        /// holds it.
+        fn close_last(&mut self, remove: bool) -> Result<(), ArtifactError> {
+            let Some(index) = self.held.len().checked_sub(1) else { return Ok(()); };
+            if let Err(error) = self.verify(index) {
+                self.close_failed = true;
+                return Err(error);
+            }
+            let raw = self.held[index].raw as HANDLE;
+            if remove && !self.held[index].folder && !self.held[index].delete_pending {
+                if let Err(code) = set_delete(raw, true) {
+                    self.close_failed = true;
+                    return Err(failure(format!("delete exact operation-created object: win32={code}")));
+                }
+                self.held[index].delete_pending = true;
+            }
+            if unsafe { CloseHandle(raw) } == 0 {
+                self.close_failed = true;
+                return Err(win_error("close owned artifact handle"));
+            }
+            if let Some(entry) = self.held.pop() {
+                if remove && entry.folder {
+                    if let Err(error) = self.remove_empty_folder(&entry) {
+                        tracing::warn!(target: "handshake_core::artifacts", %error, "an empty folder stays");
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        /// Asks for the right to delete only for this moment. A folder that is not empty, that
+        /// somebody else holds, or that is gone is an ordinary result.
+        fn remove_empty_folder(&self, entry: &Held) -> Result<(), ArtifactError> {
+            let parent = entry.relative.parent().unwrap_or_else(|| Path::new(""));
+            let parent_index = if parent.as_os_str().is_empty() { self.root_index }
+                else { self.held.iter().position(|item| item.folder && item.relative == parent) };
+            let (Some(parent_index), Some(name)) = (parent_index, entry.relative.file_name()) else {
+                return Err(failure("the parent of the folder is not held"));
+            };
+            let (status, handle, _) = Self::nt_open_child(self.held[parent_index].raw as HANDLE, name,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN,
+                FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+            if in_use(status) || status == STATUS_OBJECT_NAME_NOT_FOUND { return Ok(()); }
+            if status < 0 { return Err(nt_error(&format!("open {} for removal", entry.relative.display()), status)); }
+            let folder = unsafe { OwnedHandle::from_raw_handle(handle) };
+            if Self::identity(handle as usize)? != entry.identity { return Ok(()); }
+            match set_delete(folder.as_raw_handle(), true) {
+                Ok(()) | Err(ERROR_DIR_NOT_EMPTY) => Ok(()),
+                Err(code) => Err(failure(format!("remove {}: win32={code}", entry.relative.display()))),
+            }
         }
 
         pub(super) fn freeze_uncertainty(&mut self) {
@@ -1105,6 +1358,7 @@ fn ensure_safe_rel_path(rel_path: &str) -> Result<(), ArtifactError> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 fn ensure_root_escape_blocked(root: &Path, target_path: &Path) -> Result<(), ArtifactError> {
     let root = fs::canonicalize(root)?;
     let parent = target_path
@@ -1123,7 +1377,10 @@ fn ensure_root_escape_blocked(root: &Path, target_path: &Path) -> Result<(), Art
 }
 
 /// Atomic file write (temp + fsync + publication) with best-effort parent dir fsync.
-/// Write-once publication uses a hard link so a concurrent winner is never replaced.
+/// Write-once publication uses a hard link so a concurrent winner is never replaced. With
+/// `overwrite` the rename replaces the old file in one step. Windows writes through
+/// `native_artifact_custody` instead.
+#[cfg(not(windows))]
 fn write_file_atomic_inner(
     root: &Path,
     target_path: &Path,
@@ -1149,15 +1406,12 @@ fn write_file_atomic_inner(
     tmp_file.sync_all()?;
     drop(tmp_file);
 
-    if overwrite && target_path.exists() {
-        if target_path.is_dir() {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(ArtifactError::Io(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "target path exists and is a directory",
-            )));
-        }
-        fs::remove_file(target_path)?;
+    if overwrite && target_path.is_dir() {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(ArtifactError::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "target path exists and is a directory",
+        )));
     }
 
     let publication = if overwrite {
@@ -1244,44 +1498,48 @@ pub fn compute_entries_index(
     Ok((canonical_bundle_index(index), total_size))
 }
 
-/// LocalFile materialize: writes a set of files into `export_root` (directory), enforcing
-/// traversal-safe relative paths and atomic per-file writes.
-fn materialize_local_dir_inner(
-    export_root: &Path,
-    entries: &[ArtifactWriteEntry],
-    overwrite: bool,
-) -> Result<Vec<String>, ArtifactError> {
-    if !export_root.is_absolute() {
-        return Err(ArtifactError::InvalidRelPath {
-            path: export_root.to_string_lossy().to_string(),
-        });
-    }
-    fs::create_dir_all(export_root)?;
-    if !export_root.is_dir() {
-        return Err(ArtifactError::Io(io::Error::new(
-            io::ErrorKind::NotADirectory,
-            "export_root is not a directory",
-        )));
-    }
-    let export_root_canon = fs::canonicalize(export_root)?;
-
-    let mut materialized_paths: Vec<String> = Vec::with_capacity(entries.len());
+/// The files of a folder export or a folder artifact: safe relative paths in their given order.
+fn folder_files(entries: &[ArtifactWriteEntry]) -> Result<Vec<(PathBuf, &[u8])>, ArtifactError> {
+    let mut files = Vec::with_capacity(entries.len());
     for entry in entries {
         let rel = normalize_rel_path(&entry.rel_path);
         ensure_safe_rel_path(&rel)?;
         if rel.contains(':') {
             return Err(ArtifactError::PathTraversalBlocked { path: rel });
         }
-
-        let target_path = export_root_canon.join(Path::new(&rel));
-        write_file_atomic_inner(&export_root_canon, &target_path, &entry.bytes, overwrite)?;
-        materialized_paths.push(rel);
+        let path: PathBuf = Path::new(&rel)
+            .components()
+            .filter(|part| matches!(part, Component::Normal(_)))
+            .collect();
+        if path.as_os_str().is_empty() {
+            return Err(ArtifactError::InvalidRelPath { path: rel });
+        }
+        files.push((path, entry.bytes.as_slice()));
     }
-
-    materialized_paths.sort();
-    Ok(materialized_paths)
+    Ok(files)
 }
 
+fn check_retention(manifest: &ArtifactManifest) -> Result<(), ArtifactError> {
+    if (matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
+        || matches!(manifest.classification, ArtifactClassification::High))
+        && manifest.retention_ttl_days.is_none()
+    {
+        return Err(ArtifactError::MissingRetentionTtlDays {
+            artifact_id: manifest.artifact_id,
+            kind: manifest.kind,
+        });
+    }
+    Ok(())
+}
+
+fn check_payload_hash(manifest: &ArtifactManifest, payload: &[u8]) -> Result<(), ArtifactError> {
+    if manifest.content_hash != sha256_hex(payload) || manifest.size_bytes != payload.len() as u64 {
+        return Err(ArtifactError::ContentHashMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
 fn write_artifact_manifest_atomic_inner(
     artifact_root: &Path,
     manifest: &ArtifactManifest,
@@ -1289,39 +1547,6 @@ fn write_artifact_manifest_atomic_inner(
     let manifest_path = artifact_root.join(ARTIFACT_MANIFEST_FILENAME);
     let bytes = serde_json::to_vec_pretty(manifest)?;
     write_file_atomic_inner(artifact_root, &manifest_path, &bytes, false)
-}
-
-fn write_file_artifact_inner(
-    workspace_root: &Path,
-    manifest: &ArtifactManifest,
-    payload_bytes: &[u8],
-) -> Result<(), ArtifactError> {
-    if matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
-        || matches!(manifest.classification, ArtifactClassification::High)
-    {
-        if manifest.retention_ttl_days.is_none() {
-            return Err(ArtifactError::MissingRetentionTtlDays {
-                artifact_id: manifest.artifact_id,
-                kind: manifest.kind,
-            });
-        }
-    }
-
-    let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
-    fs::create_dir_all(&artifact_root)?;
-
-    // Validate hash fields match payload.
-    if manifest.content_hash != sha256_hex(payload_bytes) {
-        return Err(ArtifactError::ContentHashMismatch);
-    }
-    if manifest.size_bytes != payload_bytes.len() as u64 {
-        return Err(ArtifactError::ContentHashMismatch);
-    }
-
-    let payload_path = artifact_root.join("payload");
-    write_file_atomic_inner(&artifact_root, &payload_path, payload_bytes, false)?;
-    write_artifact_manifest_atomic_inner(&artifact_root, manifest)?;
-    Ok(())
 }
 
 /// Inputs for a streaming single-file artifact write whose content hash and size are NOT known
@@ -1482,114 +1707,45 @@ where
     Ok(manifest)
 }
 
-/// Remove one artifact (payload + manifest + its directory). This is the compensating action a
-/// caller takes when the catalog write that should have referenced a freshly written artifact
-/// fails or dedups to an existing row. It attempts to remove the unreferenced payload;
-/// cleanup errors propagate to the caller. Refuses anything outside the artifact store root.
-fn remove_file_artifact_inner(
-    workspace_root: &Path,
-    layer: ArtifactLayer,
-    artifact_id: Uuid,
-) -> Result<(), ArtifactError> {
-    let store_root = fs::canonicalize(artifact_store_root(workspace_root))?;
-    let artifact_root = artifact_root_dir(workspace_root, layer, artifact_id);
-    if !artifact_root.exists() {
-        return Ok(());
+/// `target_path` below `root`, with links in both resolved as far as they exist.
+#[cfg(windows)]
+fn target_below_root(root: &Path, target_path: &Path) -> Result<PathBuf, ArtifactError> {
+    let escape = || ArtifactError::RootEscape { path: target_path.to_string_lossy().into_owned() };
+    let root = fs::canonicalize(root)?;
+    let mut missing = vec![target_path.file_name().ok_or_else(escape)?];
+    let mut existing = target_path.parent().ok_or_else(escape)?;
+    while !existing.exists() {
+        missing.push(existing.file_name().ok_or_else(escape)?);
+        existing = existing.parent().ok_or_else(escape)?;
     }
-    let artifact_root_canon = fs::canonicalize(&artifact_root)?;
-    if !artifact_root_canon.starts_with(&store_root) {
-        return Err(ArtifactError::RootEscape {
-            path: artifact_root_canon.to_string_lossy().to_string(),
-        });
-    }
-    fs::remove_dir_all(&artifact_root_canon)?;
-    Ok(())
+    let mut below = fs::canonicalize(existing)?.strip_prefix(&root).map_err(|_| escape())?.to_path_buf();
+    below.extend(missing.into_iter().rev());
+    Ok(below)
 }
 
-fn write_dir_artifact_inner(
-    workspace_root: &Path,
-    manifest: &ArtifactManifest,
-    entries: &[ArtifactWriteEntry],
-) -> Result<(), ArtifactError> {
-    if matches!(manifest.kind, ArtifactPayloadKind::PromptPayload)
-        || matches!(manifest.classification, ArtifactClassification::High)
-    {
-        if manifest.retention_ttl_days.is_none() {
-            return Err(ArtifactError::MissingRetentionTtlDays {
-                artifact_id: manifest.artifact_id,
-                kind: manifest.kind,
-            });
-        }
-    }
-
-    let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
-    let payload_root = artifact_root.join("payload");
-    fs::create_dir_all(&payload_root)?;
-
-    // Validate hash fields match entries (structural hashing).
-    let (index, total_size) = compute_entries_index(entries, &manifest.hash_exclude_paths)?;
-    let index_json = bundle_index_json(&index)?;
-    let computed = bundle_index_content_hash(&index_json);
-    if manifest.content_hash != computed || manifest.size_bytes != total_size {
-        return Err(ArtifactError::ContentHashMismatch);
-    }
-
-    // Deterministic write order: lexicographic by normalized rel_path.
-    let mut write_entries: Vec<ArtifactWriteEntry> = entries.to_vec();
-    write_entries
-        .sort_by(|a, b| normalize_rel_path(&a.rel_path).cmp(&normalize_rel_path(&b.rel_path)));
-
-    for entry in &write_entries {
-        let rel = normalize_rel_path(&entry.rel_path);
-        ensure_safe_rel_path(&rel)?;
-        let target_path = payload_root.join(Path::new(&rel));
-        write_file_atomic_inner(&payload_root, &target_path, &entry.bytes, false)?;
-    }
-
-    write_artifact_manifest_atomic_inner(&artifact_root, manifest)?;
-    Ok(())
-}
-
-fn common_artifact_gate_root(root: &Path) -> Result<PathBuf, ArtifactError> {
+/// The existing folder that a write holds as its root, and the path of `root` below it. Inside an
+/// artifact store the root is the workspace, so every folder from there on is checked and held.
+/// The path below is not resolved: a link in it is refused.
+#[cfg(windows)]
+fn custody_root(root: &Path) -> Result<(PathBuf, PathBuf), ArtifactError> {
+    let invalid = || ArtifactError::InvalidRelPath { path: root.to_string_lossy().into_owned() };
     let absolute = if root.is_absolute() { root.to_path_buf() } else { std::env::current_dir()?.join(root) };
-    let root = absolute.as_path();
-    let mut selected = root;
-    for ancestor in root.ancestors() {
+    let mut selected = absolute.as_path();
+    for ancestor in absolute.ancestors() {
         if ancestor.file_name().is_some_and(|name| name == ARTIFACTS_DIR) {
             if let Some(handshake) = ancestor.parent() {
                 if handshake.file_name().is_some_and(|name| name == HANDSHAKE_DIR) {
-                    selected = handshake.parent().ok_or_else(|| ArtifactError::InvalidRelPath {
-                        path: root.to_string_lossy().into_owned(),
-                    })?;
+                    selected = handshake.parent().ok_or_else(invalid)?;
                     break;
                 }
             }
         }
     }
     while !selected.exists() {
-        selected = selected.parent().ok_or_else(|| ArtifactError::InvalidRelPath {
-            path: root.to_string_lossy().into_owned(),
-        })?;
+        selected = selected.parent().ok_or_else(invalid)?;
     }
-    Ok(fs::canonicalize(selected)?)
-}
-
-#[cfg(windows)]
-fn legacy_target_root(root: &Path) -> Result<PathBuf, ArtifactError> {
-    let absolute = if root.is_absolute() { root.to_path_buf() } else { std::env::current_dir()?.join(root) };
-    let mut existing = absolute.as_path();
-    let mut missing = Vec::new();
-    while !existing.exists() {
-        missing.push(existing.file_name().ok_or_else(|| ArtifactError::InvalidRelPath {
-            path: root.to_string_lossy().into_owned(),
-        })?.to_os_string());
-        existing = existing.parent().ok_or_else(|| ArtifactError::InvalidRelPath {
-            path: root.to_string_lossy().into_owned(),
-        })?;
-    }
-    let mut target = fs::canonicalize(existing)?;
-    for name in missing.into_iter().rev() { target.push(name); }
-    Ok(target)
+    let below = absolute.strip_prefix(selected).map_err(|_| invalid())?.to_path_buf();
+    Ok((fs::canonicalize(selected)?, below))
 }
 
 #[cfg(windows)]
@@ -1621,9 +1777,12 @@ struct LegacyArtifactPhysicalFlight {
 
 #[cfg(windows)]
 impl LegacyArtifactPhysicalFlight {
-    fn acquire(root: &Path) -> Result<Self, ArtifactError> {
-        // Recovery is preserve-all physical release, never a Parent terminal.
+    /// Resolves the root of the write. No handle is open yet; [`Self::acquire`] or the first
+    /// worker of an upload takes them.
+    fn prepare(root: &Path) -> Result<(Self, PathBuf), ArtifactError> {
+        // Recovery is a physical release, never a Parent terminal.
         let _ = recover_retained_legacy_physical_inventories();
+        let (root, target_relative) = custody_root(root)?;
         let inventory = Arc::new(LegacyPhysicalResources {
             native: Mutex::new(native_artifact_custody::Custody::new_legacy()),
             frames: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -1634,45 +1793,65 @@ impl LegacyArtifactPhysicalFlight {
         let frame = Arc::clone(&inventory.frames).try_acquire_owned().map_err(|_| {
             ArtifactError::PublicationCustody("legacy frame lease unavailable".into())
         })?;
+        // Strong retention precedes the first native acquisition.
         retained_legacy_physical_inventories().lock().map_err(|_| {
             ArtifactError::PublicationCustody("legacy physical inventory retention poisoned".into())
         })?.push(Arc::clone(&inventory));
-        // Strong retention precedes resolution and the first native acquisition.
-        let mut flight = Self { inventory, _frame: frame, physically_closed: false, target_relative: PathBuf::new() };
-        let target = legacy_target_root(root)?;
-        let root = common_artifact_gate_root(root)?;
-        flight.target_relative = target.strip_prefix(&root).map_err(|_| {
-            ArtifactError::PublicationCustody("legacy target escaped its physical anchor".into())
-        })?.to_path_buf();
-        flight.inventory.native.lock().map_err(|_| {
-            ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())
-        })?.acquire(&root)?;
+        Ok((Self { inventory, _frame: frame, physically_closed: false, target_relative }, root))
+    }
+
+    fn acquire(root: &Path) -> Result<Self, ArtifactError> {
+        let (mut flight, root) = Self::prepare(root)?;
+        let acquired = match flight.inventory.native.lock() {
+            Ok(mut native) => native.acquire(&root),
+            Err(_) => Err(ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())),
+        };
+        flight.settle(acquired)?;
         Ok(flight)
     }
 
+    /// After a failure: releases everything and reports that failure.
+    fn settle(&mut self, outcome: Result<(), ArtifactError>) -> Result<(), ArtifactError> {
+        if outcome.is_err() { return self.finish(outcome); }
+        outcome
+    }
+
+    /// Ends the write: a failed one removes its own files, and every handle is closed. The first
+    /// error is the one that is reported.
     fn finish<T>(&mut self, outcome: Result<T, ArtifactError>) -> Result<T, ArtifactError> {
-        let value = outcome?;
+        match (self.close(outcome.is_ok()), outcome) {
+            (Ok(()), outcome) => outcome,
+            (Err(close), Ok(_)) => Err(close),
+            (Err(close), Err(error)) => {
+                tracing::warn!(target: "handshake_core::artifacts", error = %close,
+                    "the handles of a failed artifact write are not released yet");
+                Err(error)
+            }
+        }
+    }
+
+    fn close(&mut self, keep: bool) -> Result<(), ArtifactError> {
         self.inventory.admission_frozen.store(true, std::sync::atomic::Ordering::SeqCst);
         if !observe_legacy_workers(&self.inventory)? {
             return Err(ArtifactError::PublicationCustody("legacy I/O has not settled".into()));
         }
         self.inventory.native.lock().map_err(|_| {
             ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())
-        })?.close_legacy_preserving()?;
+        })?.close_legacy(keep)?;
         self.physically_closed = true;
         retained_legacy_physical_inventories().lock().map_err(|_| {
             ArtifactError::PublicationCustody("legacy physical inventory retention poisoned".into())
         })?.retain(|entry| !Arc::ptr_eq(entry, &self.inventory));
-        Ok(value)
+        Ok(())
     }
 }
 
 #[cfg(windows)]
 impl Drop for LegacyArtifactPhysicalFlight {
     fn drop(&mut self) {
-        if !self.physically_closed {
-            // Drop is not I/O settlement. Keep handles and inventory; do not close/delete.
-            self.inventory.admission_frozen.store(true, std::sync::atomic::Ordering::SeqCst);
+        // A cancelled upload. While one of its workers still runs, the inventory stays and the next
+        // artifact operation releases it.
+        if !self.physically_closed && self.close(false).is_err() {
             if let Ok(mut inventory) = self.inventory.native.try_lock() {
                 inventory.freeze_uncertainty();
             }
@@ -1716,7 +1895,8 @@ fn recover_retained_legacy_physical_inventories() -> Result<usize, ArtifactError
         }
         let Ok(mut native) = inventory.native.try_lock() else { continue; };
         native.freeze_uncertainty();
-        if let Err(error) = native.close_legacy_preserving() {
+        // Nobody received the result of this write, so its files go.
+        if let Err(error) = native.close_legacy(false) {
             first_error.get_or_insert(error);
             continue;
         }
@@ -1777,6 +1957,7 @@ async fn run_legacy_blocking_io(
             Ok(Err(ArtifactError::Io(error))) => Some(ArtifactError::Io(
                 error.raw_os_error().map(io::Error::from_raw_os_error)
                     .unwrap_or_else(|| io::Error::new(error.kind(), error.to_string())))),
+            Ok(Err(ArtifactError::PublicationCustody(message))) => Some(ArtifactError::PublicationCustody(message.clone())),
             Ok(Err(error)) => Some(ArtifactError::PublicationCustody(error.to_string())),
             Err(error) => Some(ArtifactError::PublicationCustody(format!("legacy I/O worker terminated: {error}"))),
         };
@@ -1786,37 +1967,81 @@ async fn run_legacy_blocking_io(
     }).await
 }
 
-fn with_common_artifact_gate<T>(
+/// Runs one write with its root held. `operation` gets the path of `root` below the held root.
+#[cfg(windows)]
+fn with_artifact_custody<T>(
     root: &Path,
-    operation: impl FnOnce() -> Result<T, ArtifactError>,
+    operation: impl FnOnce(&mut native_artifact_custody::Custody, &Path) -> Result<T, ArtifactError>,
 ) -> Result<T, ArtifactError> {
-    #[cfg(windows)]
-    let mut gate = LegacyArtifactPhysicalFlight::acquire(root)?;
-    #[cfg(not(windows))]
-    let _ = root;
-    let outcome = operation();
-    #[cfg(windows)]
-    return gate.finish(outcome);
-    #[cfg(not(windows))]
-    outcome
+    let mut flight = LegacyArtifactPhysicalFlight::acquire(root)?;
+    let outcome = match flight.inventory.native.lock() {
+        Ok(mut native) => operation(&mut native, &flight.target_relative),
+        Err(_) => Err(ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())),
+    };
+    flight.finish(outcome)
 }
 
+/// Writes one file below `root`: temporary file, sync, rename. With `overwrite` the old file stays
+/// until the new one takes its name.
 pub fn write_file_atomic(root: &Path, target_path: &Path, bytes: &[u8], overwrite: bool)
     -> Result<(), ArtifactError> {
-    with_common_artifact_gate(root, || write_file_atomic_inner(root, target_path, bytes, overwrite))
+    #[cfg(windows)]
+    {
+        with_artifact_custody(root, |native, folder|
+            native.write_file(&folder.join(target_below_root(root, target_path)?), bytes, overwrite))
+    }
+    #[cfg(not(windows))]
+    {
+        write_file_atomic_inner(root, target_path, bytes, overwrite)
+    }
 }
 
-pub fn materialize_local_dir(root: &Path, entries: &[ArtifactWriteEntry], overwrite: bool)
+/// LocalFile materialize: writes a set of files into `export_root`, which may already hold other
+/// files. Paths are traversal-safe and each file is published atomically. On Windows every folder
+/// on the way to a file is opened relative to its parent, refused if it is a link, and held.
+pub fn materialize_local_dir(export_root: &Path, entries: &[ArtifactWriteEntry], overwrite: bool)
     -> Result<Vec<String>, ArtifactError> {
-    with_common_artifact_gate(root, || materialize_local_dir_inner(root, entries, overwrite))
+    if !export_root.is_absolute() {
+        return Err(ArtifactError::InvalidRelPath {
+            path: export_root.to_string_lossy().to_string(),
+        });
+    }
+    if export_root.exists() && !export_root.is_dir() {
+        return Err(ArtifactError::Io(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "export_root is not a directory",
+        )));
+    }
+    let files = folder_files(entries)?;
+    #[cfg(windows)]
+    with_artifact_custody(export_root, |native, folder| {
+        native.create_folder(folder)?;
+        for (relative, bytes) in &files {
+            native.write_file(&folder.join(relative), bytes, overwrite)?;
+        }
+        Ok(())
+    })?;
+    #[cfg(not(windows))]
+    {
+        fs::create_dir_all(export_root)?;
+        let export_root = fs::canonicalize(export_root)?;
+        for (relative, bytes) in &files {
+            write_file_atomic_inner(&export_root, &export_root.join(relative), bytes, overwrite)?;
+        }
+    }
+    let mut materialized_paths: Vec<String> =
+        entries.iter().map(|entry| normalize_rel_path(&entry.rel_path)).collect();
+    materialized_paths.sort();
+    Ok(materialized_paths)
 }
 
 /// LocalFile materialize of a whole export directory as ONE publication (Master Spec
 /// 2.3.10.10: atomic write temp + fsync + rename; traversal-safe). All entries are written
 /// into a sibling temp directory of `export_root` and appear only through one directory
-/// rename. On Windows the common gate is held on the PARENT of `export_root`
-/// (`common_artifact_gate_root`) for the whole operation. `export_root` must be absent or an
-/// empty directory (replaced); anything else fails closed with `AlreadyExists`.
+/// rename. On Windows the parent of `export_root` is held for the whole operation, but shared:
+/// others can still write in it, also another export. Only the temp directory is closed to them.
+/// `export_root` must be absent or an empty directory (replaced); anything else fails closed
+/// with `AlreadyExists`.
 pub fn materialize_local_dir_published(export_root: &Path, entries: &[ArtifactWriteEntry])
     -> Result<Vec<String>, ArtifactError> {
     let invalid = || ArtifactError::InvalidRelPath { path: export_root.to_string_lossy().into_owned() };
@@ -1851,12 +2076,7 @@ pub fn materialize_local_dir_published(export_root: &Path, entries: &[ArtifactWr
 #[cfg(windows)]
 fn publish_dir(parent: &Path, final_name: &std::ffi::OsStr, entries: &[(PathBuf, &[u8])])
     -> Result<(), ArtifactError> {
-    let mut flight = LegacyArtifactPhysicalFlight::acquire(parent)?;
-    let outcome = match flight.inventory.native.lock() {
-        Ok(mut native) => native.legacy_publish_dir(&flight.target_relative, final_name, entries),
-        Err(_) => Err(ArtifactError::PublicationCustody("legacy physical inventory poisoned".into())),
-    };
-    flight.finish(outcome)
+    with_artifact_custody(parent, |native, folder| native.legacy_publish_dir(folder, final_name, entries))
 }
 
 #[cfg(not(windows))]
@@ -1889,7 +2109,7 @@ fn publish_dir(parent: &Path, final_name: &std::ffi::OsStr, entries: &[(PathBuf,
     Ok(())
 }
 
-/// Test seam: observe whole-directory publication phases while the gate is held.
+/// Test seam: observe the phases of a publication while its handles are held.
 #[cfg(all(test, windows))]
 pub(crate) mod publication_test_hook {
     use std::cell::RefCell;
@@ -1897,6 +2117,8 @@ pub(crate) mod publication_test_hook {
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Phase {
+        /// An artifact has its payload and not yet its manifest.
+        PayloadPublished,
         EntriesWritten,
         BeforePublish,
         AfterPublish,
@@ -1956,10 +2178,12 @@ pub(crate) mod whole_directory_publication_tests {
         path
     }
 
-    /// Writer without custody (new handles, no gate) acting at every publication phase.
+    /// Writer without custody (new handles) acting at every phase of a folder publication. It may
+    /// write into the parent, which is only shared, and removes that file again.
     pub(crate) fn outside_writer(observed: &Observed, outside_dir: PathBuf) -> publication_test_hook::Installed {
         let sink = Rc::clone(observed);
         publication_test_hook::install(move |phase, paths| {
+            if phase == Phase::PayloadPublished { return; }
             let record = |row: &'static str, code: Option<i32>| sink.borrow_mut().push((phase, row, code));
             let dir = if phase == Phase::AfterPublish { &paths.final_dir } else { &paths.temp };
             record("rename_file_into_export_dir",
@@ -1968,8 +2192,10 @@ pub(crate) mod whole_directory_publication_tests {
                 os_code(fs::rename(outside_source(&outside_dir), dir.join("jobs.json"))));
             record("rename_export_dir",
                 os_code(fs::rename(dir, outside_dir.join(format!("stolen-{}", Uuid::now_v7())))));
+            let in_parent = paths.parent.join("outside.json");
             record("rename_file_into_parent",
-                os_code(fs::rename(outside_source(&outside_dir), paths.parent.join("outside.json"))));
+                os_code(fs::rename(outside_source(&outside_dir), &in_parent)));
+            let _ = fs::remove_file(&in_parent);
             if phase == Phase::EntriesWritten {
                 record("open_held_entry_for_write",
                     os_code(fs::OpenOptions::new().write(true).open(dir.join("jobs.json"))));
@@ -1983,6 +2209,10 @@ pub(crate) mod whole_directory_publication_tests {
             assert!(observed.iter().any(|(seen, _, _)| *seen == phase), "publication phase {phase:?} not reached");
         }
         for (phase, row, code) in observed.iter() {
+            if *row == "rename_file_into_parent" {
+                assert_eq!(*code, None, "the parent stays usable for others during {phase:?}");
+                continue;
+            }
             assert_eq!(*code, Some(32), "outside {row} during {phase:?} must be refused with ERROR_SHARING_VIOLATION");
         }
     }
@@ -2020,10 +2250,580 @@ pub(crate) mod whole_directory_publication_tests {
         let error = materialize_local_dir_published(&export_root, &entries).expect_err("non-empty target refused");
         assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::AlreadyExists), "{error:?}");
         assert_eq!(fs::read(export_root.join("old.json")).expect("old content intact"), b"old");
-        // The failed flight keeps its gate on the parent until the next acquisition recovers it
-        // (preserve-all release), so only the refused export directory itself is listed here.
         let listing: Vec<_> = fs::read_dir(&export_root).expect("export dir").map(|entry| entry.expect("entry").file_name()).collect();
         assert_eq!(listing, vec![std::ffi::OsString::from("old.json")], "refused export directory untouched");
+        let parent_listing: Vec<_> = fs::read_dir(base.path()).expect("parent").map(|entry| entry.expect("entry").file_name()).collect();
+        assert_eq!(parent_listing, vec![std::ffi::OsString::from("bundle")], "no temp dir in the parent");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod artifact_store_tests {
+    use super::publication_test_hook::{self, Phase};
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CHILD_LOCK: &str = "HANDSHAKE_TEST_CHILD_LOCK";
+    const CHILD_READY: &str = "child is ready";
+
+    fn workspace(base: &tempfile::TempDir) -> PathBuf {
+        let root = fs::canonicalize(base.path()).expect("base").join("workspace");
+        fs::create_dir_all(&root).expect("workspace");
+        root
+    }
+
+    fn manifest(id: Uuid, payload: &[u8]) -> ArtifactManifest {
+        ArtifactManifest {
+            artifact_id: id,
+            layer: ArtifactLayer::L1,
+            kind: ArtifactPayloadKind::File,
+            mime: "application/octet-stream".into(),
+            filename_hint: None,
+            created_at: Utc::now(),
+            created_by_job_id: None,
+            source_entity_refs: Vec::new(),
+            source_artifact_refs: Vec::new(),
+            content_hash: sha256_hex(payload),
+            size_bytes: payload.len() as u64,
+            classification: ArtifactClassification::Low,
+            exportable: true,
+            retention_ttl_days: None,
+            pinned: None,
+            hash_basis: None,
+            hash_exclude_paths: Vec::new(),
+        }
+    }
+
+    fn spec(id: Uuid) -> StreamingFileArtifactSpec {
+        StreamingFileArtifactSpec {
+            artifact_id: id,
+            layer: ArtifactLayer::L1,
+            mime: "application/octet-stream".into(),
+            filename_hint: None,
+            created_by_job_id: None,
+            source_entity_refs: Vec::new(),
+            source_artifact_refs: Vec::new(),
+            classification: ArtifactClassification::Low,
+            exportable: true,
+            retention_ttl_days: None,
+            pinned: None,
+            max_bytes: 64,
+        }
+    }
+
+    fn folder(root: &Path, id: Uuid) -> PathBuf {
+        artifact_root_dir(root, ArtifactLayer::L1, id)
+    }
+
+    fn write(root: &Path, payload: &[u8]) -> Result<Uuid, ArtifactError> {
+        let id = Uuid::now_v7();
+        write_file_artifact(root, &manifest(id, payload), payload).map(|()| id)
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .expect("folder")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_complete(root: &Path, id: Uuid, payload: &[u8]) {
+        assert_eq!(read_file_artifact(root, ArtifactLayer::L1, id).expect("artifact"), payload);
+        assert_eq!(names(&folder(root, id)), ["artifact.json", "payload"]);
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime")
+    }
+
+    /// An upload on its own thread. It is past its first step, so its temporary file is open.
+    struct Upload {
+        chunks: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+        done: std::thread::JoinHandle<Result<ArtifactManifest, ArtifactError>>,
+    }
+
+    impl Upload {
+        fn start(root: &Path, id: Uuid) -> Self {
+            let (chunks, receiver) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+            let (entered, started) = mpsc::channel();
+            let root = root.to_path_buf();
+            let done = std::thread::spawn(move || {
+                let stream = futures_util::stream::unfold((receiver, Some(entered)), |(mut receiver, entered)| async move {
+                    if let Some(entered) = entered { let _ = entered.send(()); }
+                    receiver.recv().await.map(|chunk| (Ok::<_, io::Error>(chunk), (receiver, None)))
+                });
+                runtime().block_on(write_file_artifact_streaming(&root, spec(id), Box::pin(stream)))
+            });
+            if started.recv_timeout(Duration::from_secs(30)).is_err() {
+                panic!("the upload did not start: {:?}", done.join());
+            }
+            Self { chunks, done }
+        }
+
+        fn finish(self, payload: &[u8]) -> Result<ArtifactManifest, ArtifactError> {
+            self.chunks.send(payload.to_vec()).expect("chunk");
+            self.fail()
+        }
+
+        /// Without a chunk the upload ends as an empty one, which is refused.
+        fn fail(self) -> Result<ArtifactManifest, ArtifactError> {
+            drop(self.chunks);
+            self.done.join().expect("upload thread")
+        }
+    }
+
+    /// Another process, started from this test program. It stands in `folder`, and holds the lock
+    /// file if there is one.
+    struct OtherProcess(Child);
+
+    impl OtherProcess {
+        fn start(folder: &Path, lock: Option<&Path>) -> Self {
+            let mut command = Command::new(std::env::current_exe().expect("test program"));
+            command
+                .args(["storage::artifacts::artifact_store_tests::other_process", "--exact", "--ignored", "--nocapture"])
+                .current_dir(plain(folder))
+                .env(CHILD_LOCK, lock.map(Path::as_os_str).unwrap_or_default())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW);
+            let mut child = Self(command.spawn().expect("other process"));
+            let output = child.0.stdout.take().expect("output");
+            let ready = BufReader::new(output).lines().map_while(Result::ok).any(|line| line.contains(CHILD_READY));
+            assert!(ready, "the other process ended early");
+            child
+        }
+    }
+
+    impl Drop for OtherProcess {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    #[ignore = "the other process of the tests in this module"]
+    fn other_process() {
+        let Some(lock) = std::env::var_os(CHILD_LOCK) else { return; };
+        let _lock = (!lock.is_empty()).then(|| {
+            fs::OpenOptions::new().read(true).share_mode(0).open(&lock).expect("lock")
+        });
+        println!("{CHILD_READY}");
+        // Ends with the parent, also when that one is killed.
+        let _ = io::stdin().read_line(&mut String::new());
+    }
+
+    /// Other programs do not all know the verbatim form of a path.
+    fn plain(path: &Path) -> String {
+        path.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\")
+    }
+
+    fn link_folder(link: &Path, target: &Path) {
+        let output = Command::new("cmd")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(plain(link))
+            .arg(plain(target))
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .expect("mklink");
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    fn resources(root: &Path) -> ArtifactPublicationResources {
+        ArtifactPublicationResources::new(Uuid::now_v7(), root.to_path_buf())
+    }
+
+    fn close(resources: &ArtifactPublicationResources, committed: bool) {
+        resources.inventory.lock().expect("inventory").native.close(committed).expect("close");
+    }
+
+    #[test]
+    fn writes_succeed_while_another_process_stands_in_the_workspace() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write(&root, b"first").expect("creates the store");
+        for place in [root.clone(), artifact_store_root(&root)] {
+            let _other = OtherProcess::start(&place, None);
+            let id = write(&root, b"buffered").expect("buffered write");
+            assert_complete(&root, id, b"buffered");
+            let id = Uuid::now_v7();
+            Upload::start(&root, id).finish(b"upload").expect("upload");
+            assert_complete(&root, id, b"upload");
+            let id = Uuid::now_v7();
+            let owner = resources(&root);
+            owner.persist_file_artifact_owned(&manifest(id, b"persisted"), b"persisted").expect("persist");
+            // The files are still held, the lock is not.
+            write(&root, b"meanwhile").expect("write before the decision of the database");
+            close(&owner, true);
+            assert_complete(&root, id, b"persisted");
+        }
+    }
+
+    #[test]
+    fn two_uploads_that_both_create_the_store_succeed() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+        let first = Upload::start(&root, one);
+        let second = Upload::start(&root, two);
+        let during = write(&root, b"during").expect("a buffered write during the uploads");
+        second.finish(b"two").expect("second upload");
+        first.finish(b"one").expect("first upload");
+        assert_complete(&root, one, b"one");
+        assert_complete(&root, two, b"two");
+        assert_complete(&root, during, b"during");
+        assert_eq!(names(&root.join(HANDSHAKE_DIR)), [ARTIFACT_STORE_LOCK, ARTIFACTS_DIR]);
+    }
+
+    #[test]
+    fn a_rollback_leaves_the_folders_of_a_running_write() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+        let first = Upload::start(&root, one);
+        let second = Upload::start(&root, two);
+        let error = first.fail().expect_err("an empty upload");
+        assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::InvalidData), "{error:?}");
+        assert!(!folder(&root, one).exists());
+        second.finish(b"two").expect("second upload");
+        assert_complete(&root, two, b"two");
+
+        let owner = resources(&root);
+        let id = Uuid::now_v7();
+        owner.persist_file_artifact_owned(&manifest(id, b"rolled back"), b"rolled back").expect("persist");
+        close(&owner, false);
+        assert_eq!(names(&artifact_store_root(&root).join("L1")), [two.to_string()]);
+    }
+
+    #[test]
+    fn a_rollback_does_not_disturb_a_second_writer_of_the_same_artifact() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let id = Uuid::now_v7();
+        let first = Upload::start(&root, id);
+        let second = Upload::start(&root, id);
+        first.fail().expect_err("an empty upload");
+        second.finish(b"second").expect("the second writer keeps its folder");
+        assert_complete(&root, id, b"second");
+
+        // The rollback asks for deletion of the folder while the other writer opens it.
+        for _ in 0..40 {
+            let id = Uuid::now_v7();
+            let failing = Upload::start(&root, id);
+            let writer = {
+                let root = root.clone();
+                std::thread::spawn(move || write_file_artifact(&root, &manifest(id, b"kept"), b"kept"))
+            };
+            failing.fail().expect_err("an empty upload");
+            writer.join().expect("writer").expect("the other write succeeds");
+            assert_complete(&root, id, b"kept");
+        }
+    }
+
+    #[test]
+    fn a_link_in_the_store_is_refused() {
+        let base = tempfile::tempdir().expect("tempdir");
+        for depth in 1..=4 {
+            let root = workspace(&base).join(depth.to_string());
+            let outside = base.path().join(format!("outside-{depth}"));
+            fs::create_dir_all(&outside).expect("outside");
+            let id = Uuid::now_v7();
+            let link: PathBuf = [HANDSHAKE_DIR, ARTIFACTS_DIR, "L1", &id.to_string()].iter().take(depth).collect();
+            let link = root.join(link);
+            fs::create_dir_all(link.parent().expect("parent")).expect("folders above the link");
+            link_folder(&link, &outside);
+            write_file_artifact(&root, &manifest(id, b"buffered"), b"buffered").expect_err("buffered write");
+            runtime()
+                .block_on(write_file_artifact_streaming(&root, spec(id),
+                    futures_util::stream::iter([Ok::<_, io::Error>(b"upload".to_vec())])))
+                .expect_err("upload");
+            remove_file_artifact(&root, ArtifactLayer::L1, id).expect_err("removal");
+            assert!(names(&outside).is_empty(), "nothing went through the link at depth {depth}");
+        }
+    }
+
+    #[test]
+    fn a_foreign_object_in_place_of_the_lock_is_an_error_at_once() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let outside = base.path().join("outside");
+        fs::create_dir_all(&outside).expect("outside");
+        fs::write(outside.join("file"), b"foreign").expect("foreign file");
+        let handshake = root.join(HANDSHAKE_DIR);
+        fs::create_dir_all(&handshake).expect("store");
+        let lock = handshake.join(ARTIFACT_STORE_LOCK);
+        let refused = || {
+            let started = Instant::now();
+            let error = write(&root, b"payload").expect_err("no lock");
+            assert!(error.to_string().contains("is not the lock file of the artifact store"), "{error}");
+            assert!(started.elapsed() < ARTIFACT_STORE_WAIT);
+        };
+        fs::create_dir(&lock).expect("folder");
+        refused();
+        fs::remove_dir(&lock).expect("remove folder");
+        link_folder(&lock, &outside);
+        refused();
+        fs::remove_dir(&lock).expect("remove link");
+        fs::hard_link(outside.join("file"), &lock).expect("second name");
+        refused();
+        fs::remove_file(&lock).expect("remove second name");
+        assert_eq!(fs::read(outside.join("file")).expect("foreign file"), b"foreign");
+        write(&root, b"payload").expect("the next write creates the lock");
+    }
+
+    #[test]
+    fn a_write_waits_for_the_lock_of_another_process() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write(&root, b"first").expect("creates the lock");
+        let lock = root.join(HANDSHAKE_DIR).join(ARTIFACT_STORE_LOCK);
+        let other = OtherProcess::start(&root, Some(&lock));
+        let writer = {
+            let root = root.clone();
+            std::thread::spawn(move || write(&root, b"second"))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!writer.is_finished(), "the write waits");
+        drop(other);
+        writer.join().expect("writer").expect("the write goes on after the other process ended");
+    }
+
+    #[test]
+    fn a_lock_that_stays_taken_is_named_in_the_error() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write(&root, b"first").expect("creates the lock");
+        let lock = root.join(HANDSHAKE_DIR).join(ARTIFACT_STORE_LOCK);
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&lock).expect("hold the lock");
+        let started = Instant::now();
+        let id = Uuid::now_v7();
+        let error = write_file_artifact(&root, &manifest(id, b"second"), b"second").expect_err("the lock stays taken");
+        assert!(started.elapsed() >= ARTIFACT_STORE_WAIT);
+        assert!(error.to_string().contains(ARTIFACT_STORE_LOCK) && error.to_string().contains("still in use"), "{error}");
+        assert!(!folder(&root, id).exists());
+        drop(held);
+        write(&root, b"third").expect("the next write succeeds");
+    }
+
+    #[test]
+    fn no_folder_on_the_way_can_be_renamed_during_an_upload() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let id = Uuid::now_v7();
+        let upload = Upload::start(&root, id);
+        for path in folder(&root, id).ancestors().take(5) {
+            fs::rename(path, base.path().join("stolen")).expect_err("a held folder");
+        }
+        fs::write(root.join("notes.txt"), b"mine").expect("others still write in the workspace");
+        upload.finish(b"upload").expect("upload");
+        assert_complete(&root, id, b"upload");
+    }
+
+    #[test]
+    fn a_payload_cannot_be_changed_before_its_manifest() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let foreign = base.path().join("foreign");
+        fs::write(&foreign, b"foreign").expect("foreign file");
+        let (reached, phases) = mpsc::channel();
+        let hook = publication_test_hook::install(move |phase, paths| {
+            assert_eq!(phase, Phase::PayloadPublished);
+            let payload = paths.final_dir.join("payload");
+            fs::OpenOptions::new().write(true).open(&payload).expect_err("write");
+            fs::rename(&foreign, &payload).expect_err("replace");
+            fs::remove_file(&payload).expect_err("remove");
+            fs::rename(&paths.final_dir, paths.parent.join("stolen")).expect_err("rename the folder");
+            reached.send(()).expect("phase");
+        });
+        let id = write(&root, b"payload").expect("write");
+        drop(hook);
+        assert_eq!(phases.try_iter().count(), 1);
+        assert_complete(&root, id, b"payload");
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_nothing_behind() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let id = Uuid::now_v7();
+        let error = write_file_artifact(&root, &manifest(id, b"other"), b"payload").expect_err("wrong hash");
+        assert!(matches!(error, ArtifactError::ContentHashMismatch), "{error:?}");
+        let error = Upload::start(&root, id).finish(&[7; 65]).expect_err("too large");
+        assert!(matches!(error, ArtifactError::SizeLimitExceeded { .. }), "{error:?}");
+        assert!(!folder(&root, id).exists());
+
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let signal = Arc::clone(&entered);
+        let never = futures_util::stream::poll_fn(move |_| {
+            signal.notify_one();
+            std::task::Poll::<Option<Result<Vec<u8>, io::Error>>>::Pending
+        });
+        runtime().block_on(async {
+            tokio::select! {
+                _ = entered.notified() => {}
+                result = write_file_artifact_streaming(&root, spec(id), never) => panic!("{result:?}"),
+            }
+        });
+        assert!(!folder(&root, id).exists(), "a cancelled upload removes its file");
+        assert!(names(&artifact_store_root(&root).join("L1")).is_empty());
+        let started = Instant::now();
+        write_file_artifact(&root, &manifest(id, b"payload"), b"payload").expect("the same id is free");
+        assert!(started.elapsed() < ARTIFACT_STORE_WAIT);
+        let error = write_file_artifact(&root, &manifest(id, b"again"), b"again").expect_err("write-once");
+        assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::AlreadyExists), "{error:?}");
+        assert_complete(&root, id, b"payload");
+        fs::rename(&root, base.path().join("moved")).expect("no handle is left in the workspace");
+    }
+
+    fn pack(text: &str) -> Vec<ArtifactWriteEntry> {
+        ["AGENTS.md", "docs/START.md"]
+            .map(|path| ArtifactWriteEntry { rel_path: path.into(), bytes: text.as_bytes().to_vec() })
+            .into()
+    }
+
+    /// The governance pack has files directly in its export folder and exports into a filled one.
+    #[test]
+    fn an_export_into_a_filled_folder_replaces_only_its_own_files() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let export_root = base.path().join("outer").join("pack");
+        assert_eq!(materialize_local_dir(&export_root, &pack("one"), false).expect("first export"), ["AGENTS.md", "docs/START.md"]);
+        fs::write(export_root.join("own.txt"), b"own").expect("a file of the user");
+        let error = materialize_local_dir(&export_root, &pack("two"), false).expect_err("nothing is replaced");
+        assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::AlreadyExists), "{error:?}");
+        assert_eq!(fs::read(export_root.join("AGENTS.md")).expect("AGENTS.md"), b"one");
+
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(export_root.join("AGENTS.md")).expect("hold");
+        materialize_local_dir(&export_root, &pack("two"), true).expect_err("the old file is in use");
+        drop(held);
+        assert_eq!(fs::read(export_root.join("AGENTS.md")).expect("the old file stays"), b"one");
+
+        // An ordinary reader does not stop the replacement.
+        let reader = fs::File::open(export_root.join("AGENTS.md")).expect("reader");
+        materialize_local_dir(&export_root, &pack("three"), true).expect("export again");
+        drop(reader);
+        for name in ["AGENTS.md", "docs/START.md"] {
+            assert_eq!(fs::read(export_root.join(name)).expect(name), b"three");
+        }
+        assert_eq!(fs::read(export_root.join("own.txt")).expect("own.txt"), b"own");
+        assert_eq!(names(&export_root), ["AGENTS.md", "docs", "own.txt"], "no store and no temporary file");
+    }
+
+    #[test]
+    fn an_export_does_not_follow_a_linked_folder() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let export_root = base.path().join("pack");
+        let outside = base.path().join("outside");
+        fs::create_dir_all(&export_root).expect("export folder");
+        fs::create_dir_all(&outside).expect("outside");
+        link_folder(&export_root.join("docs"), &outside);
+        for overwrite in [false, true] {
+            materialize_local_dir(&export_root, &pack("text"), overwrite).expect_err("the linked folder");
+            assert!(names(&outside).is_empty());
+            fs::remove_file(export_root.join("AGENTS.md")).expect("the file before the link");
+        }
+    }
+
+    #[test]
+    fn two_exports_into_one_parent_run_together() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let parent = base.path().to_path_buf();
+        let second = Arc::new(Mutex::new(None));
+        let hook = {
+            let (parent, second) = (parent.clone(), Arc::clone(&second));
+            publication_test_hook::install(move |phase, _| {
+                if phase == Phase::BeforePublish {
+                    let parent = parent.clone();
+                    let result = std::thread::spawn(move || materialize_local_dir_published(&parent.join("two"), &pack("two")))
+                        .join().expect("second export");
+                    *second.lock().expect("result") = Some(result.is_ok());
+                }
+            })
+        };
+        materialize_local_dir_published(&parent.join("one"), &pack("one")).expect("first export");
+        drop(hook);
+        assert_eq!(*second.lock().expect("result"), Some(true));
+        assert_eq!(names(&parent), ["one", "two"]);
+    }
+
+    #[test]
+    fn an_export_whose_target_appears_meanwhile_leaves_no_temporary_folder() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let hook = publication_test_hook::install(|phase, paths| {
+            if phase == Phase::BeforePublish { fs::create_dir(&paths.final_dir).expect("target appears"); }
+        });
+        let error = materialize_local_dir_published(&base.path().join("pack"), &pack("text")).expect_err("target exists");
+        drop(hook);
+        assert!(matches!(&error, ArtifactError::Io(inner) if inner.kind() == io::ErrorKind::AlreadyExists), "{error:?}");
+        assert_eq!(names(base.path()), ["pack"]);
+        assert!(names(&base.path().join("pack")).is_empty());
+    }
+
+    #[test]
+    fn a_single_file_is_written_and_replaced_directly_in_its_root() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        write_file_atomic(&root, &root.join("report.json"), b"one", false).expect("new file");
+        write_file_atomic(&root, &root.join("report.json"), b"two", true).expect("replaced file");
+        write_file_atomic(&root, &root.join("deep/er/file"), b"deep", true).expect("new folders");
+        assert_eq!(fs::read(root.join("report.json")).expect("report"), b"two");
+        let error = write_file_atomic(&root, &base.path().join("outside.json"), b"x", true).expect_err("outside");
+        assert!(matches!(error, ArtifactError::RootEscape { .. }), "{error:?}");
+        assert_eq!(names(&root), ["deep", "report.json"], "no store outside of artifact writes");
+    }
+
+    #[test]
+    fn a_folder_artifact_is_complete_and_refuses_a_link() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let entries = pack("text");
+        let (index, size) = compute_entries_index(&entries, &[]).expect("index");
+        let folder_manifest = |id| ArtifactManifest {
+            content_hash: bundle_index_content_hash(&bundle_index_json(&index).expect("index json")),
+            size_bytes: size,
+            ..manifest(id, b"")
+        };
+        let id = Uuid::now_v7();
+        write_dir_artifact(&root, &folder_manifest(id), &entries).expect("folder artifact");
+        assert_eq!(names(&folder(&root, id)), ["artifact.json", "payload"]);
+        assert_eq!(fs::read(folder(&root, id).join("payload/docs/START.md")).expect("nested file"), b"text");
+
+        let (id, outside) = (Uuid::now_v7(), base.path().join("outside"));
+        fs::create_dir_all(&outside).expect("outside");
+        fs::create_dir_all(folder(&root, id).join("payload")).expect("payload folder");
+        link_folder(&folder(&root, id).join("payload/docs"), &outside);
+        write_dir_artifact(&root, &folder_manifest(id), &entries).expect_err("the linked folder");
+        assert!(names(&outside).is_empty());
+        assert!(!folder(&root, id).join(ARTIFACT_MANIFEST_FILENAME).exists());
+    }
+
+    #[test]
+    fn a_removal_takes_everything_or_nothing_and_follows_no_link() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let root = workspace(&base);
+        let id = write(&root, b"payload").expect("write");
+        let outside = base.path().join("outside");
+        fs::create_dir_all(&outside).expect("outside");
+        fs::write(outside.join("file"), b"foreign").expect("foreign file");
+        fs::create_dir(folder(&root, id).join("nested")).expect("nested folder");
+        link_folder(&folder(&root, id).join("nested/link"), &outside);
+
+        let reader = fs::File::open(folder(&root, id).join("payload")).expect("reader");
+        remove_file_artifact(&root, ArtifactLayer::L1, id).expect_err("a file is in use");
+        drop(reader);
+        assert_eq!(names(&folder(&root, id)), ["artifact.json", "nested", "payload"]);
+
+        remove_file_artifact(&root, ArtifactLayer::L1, id).expect("removal");
+        assert!(!folder(&root, id).exists());
+        assert_eq!(fs::read(outside.join("file")).expect("foreign file"), b"foreign");
+        remove_file_artifact(&root, ArtifactLayer::L1, id).expect("a missing artifact is no error");
     }
 }
 
@@ -2032,6 +2832,7 @@ async fn write_file_artifact_streaming_owned_legacy<S, B, E>(
     spec: StreamingFileArtifactSpec,
     mut stream: S,
     flight: &LegacyArtifactPhysicalFlight,
+    custody_root: PathBuf,
 ) -> Result<ArtifactManifest, ArtifactError>
 where
     S: futures_util::Stream<Item = Result<B, E>> + Unpin,
@@ -2046,11 +2847,14 @@ where
     if spec.max_bytes == 0 {
         return Err(ArtifactError::SizeLimitExceeded { limit_bytes: 0, observed_bytes: 0 });
     }
-    let relative_root = flight.target_relative.join(HANDSHAKE_DIR).join(ARTIFACTS_DIR)
-        .join(spec.layer.as_str()).join(spec.artifact_id.to_string());
+    let relative_root = flight.target_relative
+        .join(native_artifact_custody::Custody::artifact_relative(spec.layer, spec.artifact_id));
     let temp = relative_root.join(format!(".hsk_tmp_{}", Uuid::now_v7()));
-    let open_temp = temp.clone();
-    run_legacy_blocking_io(flight, move |native| native.legacy_create_stream_file(&open_temp)).await?;
+    let (folder, open_temp) = (relative_root.clone(), temp.clone());
+    run_legacy_blocking_io(flight, move |native| {
+        native.acquire(&custody_root)?;
+        native.legacy_create_stream_file(&folder, &open_temp)
+    }).await?;
     let mut hasher = Sha256::new();
     let mut observed = 0u64;
     while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
@@ -2064,7 +2868,7 @@ where
         let owned_bytes = bytes.to_vec();
         let write_temp = temp.clone();
         run_legacy_blocking_io(flight, move |native| {
-            native.legacy_write_stream_chunk(&write_temp, &owned_bytes, false)
+            native.legacy_write_stream_chunk(&write_temp, &owned_bytes)
         }).await?;
         observed = next;
     }
@@ -2091,12 +2895,8 @@ where
         hash_exclude_paths: Vec::new(),
     };
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
-    let payload = relative_root.join("payload");
-    let manifest_path = relative_root.join(ARTIFACT_MANIFEST_FILENAME);
     run_legacy_blocking_io(flight, move |native| {
-        native.legacy_write_stream_chunk(&temp, &[], true)?;
-        native.legacy_publish_stream_file(&temp, &payload)?;
-        native.legacy_write_stream_manifest(&manifest_path, &manifest_bytes)
+        native.legacy_publish_stream(&relative_root, &temp, &manifest_bytes)
     }).await?;
     Ok(manifest)
 }
@@ -2110,35 +2910,116 @@ where
     E: std::fmt::Display,
 {
     #[cfg(windows)]
-    let mut gate = LegacyArtifactPhysicalFlight::acquire(root)?;
-    #[cfg(windows)]
-    let outcome = write_file_artifact_streaming_owned_legacy(spec, stream, &gate).await;
+    {
+        let (mut flight, custody_root) = LegacyArtifactPhysicalFlight::prepare(root)?;
+        let outcome = write_file_artifact_streaming_owned_legacy(spec, stream, &flight, custody_root).await;
+        flight.finish(outcome)
+    }
     #[cfg(not(windows))]
-    let outcome = write_file_artifact_streaming_inner(root, spec, stream).await;
+    {
+        write_file_artifact_streaming_inner(root, spec, stream).await
+    }
+}
+
+/// Writes the manifest of an artifact whose payload already lies in `artifact_root`.
+pub fn write_artifact_manifest_atomic(artifact_root: &Path, manifest: &ArtifactManifest)
+    -> Result<(), ArtifactError> {
+    fs::metadata(artifact_root)?;
     #[cfg(windows)]
-    return gate.finish(outcome);
+    {
+        let bytes = serde_json::to_vec_pretty(manifest)?;
+        with_artifact_custody(artifact_root, |native, folder| native.write_artifact(folder, &[], &bytes))
+    }
     #[cfg(not(windows))]
-    outcome
+    {
+        write_artifact_manifest_atomic_inner(artifact_root, manifest)
+    }
 }
 
-pub fn write_artifact_manifest_atomic(root: &Path, manifest: &ArtifactManifest)
+/// Write-once: a payload or manifest that exists is never replaced.
+pub fn write_file_artifact(workspace_root: &Path, manifest: &ArtifactManifest, payload: &[u8])
     -> Result<(), ArtifactError> {
-    with_common_artifact_gate(root, || write_artifact_manifest_atomic_inner(root, manifest))
+    check_retention(manifest)?;
+    check_payload_hash(manifest, payload)?;
+    #[cfg(windows)]
+    {
+        let bytes = serde_json::to_vec_pretty(manifest)?;
+        with_artifact_custody(workspace_root, |native, workspace| {
+            let folder = workspace.join(native_artifact_custody::Custody::artifact_relative(manifest.layer, manifest.artifact_id));
+            native.write_artifact(&folder, &[(PathBuf::from("payload"), payload)], &bytes)
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
+        fs::create_dir_all(&artifact_root)?;
+        write_file_atomic_inner(&artifact_root, &artifact_root.join("payload"), payload, false)?;
+        write_artifact_manifest_atomic_inner(&artifact_root, manifest)
+    }
 }
 
-pub fn write_file_artifact(root: &Path, manifest: &ArtifactManifest, payload: &[u8])
+/// Remove one artifact (payload + manifest + its directory). This is the compensating action a
+/// caller takes when the catalog write that should have referenced a freshly written artifact
+/// fails or dedups to an existing row. It attempts to remove the unreferenced payload;
+/// cleanup errors propagate to the caller. Refuses anything outside the artifact store root.
+/// On Windows a file that is in use stops the removal before anything is removed.
+pub fn remove_file_artifact(workspace_root: &Path, layer: ArtifactLayer, artifact_id: Uuid)
     -> Result<(), ArtifactError> {
-    with_common_artifact_gate(root, || write_file_artifact_inner(root, manifest, payload))
+    #[cfg(windows)]
+    {
+        with_artifact_custody(workspace_root, |native, workspace|
+            native.remove_artifact(&workspace.join(native_artifact_custody::Custody::artifact_relative(layer, artifact_id))))
+    }
+    #[cfg(not(windows))]
+    {
+        let store_root = fs::canonicalize(artifact_store_root(workspace_root))?;
+        let artifact_root = artifact_root_dir(workspace_root, layer, artifact_id);
+        if !artifact_root.exists() {
+            return Ok(());
+        }
+        let artifact_root_canon = fs::canonicalize(&artifact_root)?;
+        if !artifact_root_canon.starts_with(&store_root) {
+            return Err(ArtifactError::RootEscape {
+                path: artifact_root_canon.to_string_lossy().to_string(),
+            });
+        }
+        fs::remove_dir_all(&artifact_root_canon)?;
+        Ok(())
+    }
 }
 
-pub fn remove_file_artifact(root: &Path, layer: ArtifactLayer, id: Uuid)
+pub fn write_dir_artifact(workspace_root: &Path, manifest: &ArtifactManifest, entries: &[ArtifactWriteEntry])
     -> Result<(), ArtifactError> {
-    with_common_artifact_gate(root, || remove_file_artifact_inner(root, layer, id))
-}
-
-pub fn write_dir_artifact(root: &Path, manifest: &ArtifactManifest, entries: &[ArtifactWriteEntry])
-    -> Result<(), ArtifactError> {
-    with_common_artifact_gate(root, || write_dir_artifact_inner(root, manifest, entries))
+    check_retention(manifest)?;
+    // Validate hash fields match entries (structural hashing).
+    let (index, total_size) = compute_entries_index(entries, &manifest.hash_exclude_paths)?;
+    let index_json = bundle_index_json(&index)?;
+    if manifest.content_hash != bundle_index_content_hash(&index_json) || manifest.size_bytes != total_size {
+        return Err(ArtifactError::ContentHashMismatch);
+    }
+    // Deterministic write order: lexicographic by relative path.
+    let mut files = folder_files(entries)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    #[cfg(windows)]
+    {
+        for file in &mut files { file.0 = Path::new("payload").join(&file.0); }
+        let bytes = serde_json::to_vec_pretty(manifest)?;
+        with_artifact_custody(workspace_root, |native, workspace| {
+            let folder = workspace.join(native_artifact_custody::Custody::artifact_relative(manifest.layer, manifest.artifact_id));
+            native.create_folder(&folder.join("payload"))?;
+            native.write_artifact(&folder, &files, &bytes)
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let artifact_root = artifact_root_dir(workspace_root, manifest.layer, manifest.artifact_id);
+        let payload_root = artifact_root.join("payload");
+        fs::create_dir_all(&payload_root)?;
+        for (relative, bytes) in &files {
+            write_file_atomic_inner(&payload_root, &payload_root.join(relative), bytes, false)?;
+        }
+        write_artifact_manifest_atomic_inner(&artifact_root, manifest)
+    }
 }
 
 pub fn read_artifact_manifest(
