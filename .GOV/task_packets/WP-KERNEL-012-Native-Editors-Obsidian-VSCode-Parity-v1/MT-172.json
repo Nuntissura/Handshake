@@ -47816,5 +47816,38 @@
   "host_lead_20261223_64_v2_moved": {
     "recorded_at_utc": "2026-12-23T03:53:26.193881+00:00",
     "decision": "64-v2 goes from aae5c5a0 to a672583d, so that the manual runs beside patch 82. aae5c5a0 keeps probe 9, 82 and 61c part 2."
+  },
+  "host_lead_20261223_patches_83_79_received": {
+    "recorded_at_utc": "2026-12-23T03:53:51.621248+00:00",
+    "refines": "host_lead_20261223_routing_success_tests",
+    "author": "af7b957f013b5deab",
+    "base_tree": "6e893e4c26f38c25308f042351a665254bc8de0e",
+    "patches": [
+      {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/83-routing-success-tests.patch",
+        "sha256": "fabcb3bfbb565a82fe03819b941247bc52941ec31dcd6615aa520efc5ae2206b",
+        "tree": "f2741fd161b89f87369f389482e798b93d01c2c2"
+      },
+      {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/79-crdt-persistence-tests-mounted.patch",
+        "sha256": "ecfdb7b05db73a20857ad7b99210e708153aafba8dd413c6c2e93f18e5374ef7",
+        "tree": "110470aa149bf7701c4d9d83a24ed93399dbf3e6"
+      }
+    ],
+    "verified_by": "host lead, hashes and trees",
+    "limits": [
+      "83 uses plain text answers; Codex output stays an open condition",
+      "79: the file itself does not prove the atomic write race, and its reopen test does not really reopen the store"
+    ],
+    "reviewer": "a7712e22ec5e7484e",
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_predecessor_hash_stays": {
+    "recorded_at_utc": "2026-12-23T03:53:51.621248+00:00",
+    "refines": "host_lead_20261223_hash_patch_order",
+    "finding": "PREDECESSOR_GENERATED_SURREALQL_SHA256 is derived from the frozen file schema_pre_mt109.surql and equals its pin at ec118fb3, 3b166b85 and 4286b449. It does not move with schema.surql; the comment at schema.rs 4849 to 4855 is outdated.",
+    "by": "af7b957f013b5deab, computed offline",
+    "decision": "81 = the hash line, its comment, and the correction of that outdated comment; nothing else",
+    "work_moved": "61c part 2 goes from aae5c5a0 to af7b957f"
   }
 }
