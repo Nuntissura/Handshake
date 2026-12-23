@@ -891,7 +891,7 @@ struct PalmistryRecoverRequest {
     current_session_id: Uuid,
     launch_nonce: Uuid,
     summary: RecoveredSurvivorSummary,
-    /// The watcher that wrote the report. Without it only the older import works.
+    /// The watcher that wrote the report. The older import does not ask for it.
     #[serde(default)]
     source_process_uuid: Option<Uuid>,
     proof: String,
@@ -2105,8 +2105,10 @@ impl RecoveryError {
         Self::refused(StatusCode::CONFLICT, "HSK-409-WATCHER-RECOVERY-PENDING", reason, detail)
     }
 
+    /// The app sets a report aside for good on this word, so a file that could not be read does not get it.
     fn invalid_report(error: PalmistryLaunchError) -> Self {
-        Self { error, reason: Some("report_invalid") }
+        let reason = (error.status == StatusCode::BAD_REQUEST).then_some("report_invalid");
+        Self { error, reason }
     }
 
     /// Without an answer of the store nobody knows, so that is no refusal.
@@ -2164,17 +2166,18 @@ fn recovery_importer(
     Ok((launch.clone(), signing_secret.clone()))
 }
 
-async fn recover_survivor(
+/// Serves only an app with a connected watcher. For any other it ends before anything is read or done.
+async fn recover_own_report(
     State(state): State<PalmistryLaunchState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<PalmistryRecoverRequest>,
 ) -> Result<Json<serde_json::Value>, RecoveryError> {
     let (launch, signing_secret) = recovery_importer(&state, &request)?;
-    authenticate_native_launch(peer_addr, &launch)?;
     if launch.mode != PalmistryLaunchMode::AdoptExisting {
-        return recover_legacy_survivor(state, request).await;
+        return Err(RecoveryError::not_available());
     }
+    authenticate_native_launch(peer_addr, &launch)?;
     let authentication = adoption_credentials(&state, &headers).await?;
     import_own_report(
         &state,
@@ -2345,13 +2348,6 @@ fn report_names_its_run(
         && report["host_scope_id"].as_str().is_some_and(|host| host_scope_id == Some(host))
 }
 
-/// The older import never touches a watcher with a custodian: it would stop it and retire it without a login.
-async fn refuse_registered_watcher(state: &PalmistryLaunchState, process_uuid: Uuid) -> Result<(), RecoveryError> {
-    let registered = state.palmistry_store.is_registered_watcher(process_uuid).await
-        .map_err(|error| PalmistryLaunchError::unavailable(error.to_string()))?;
-    if registered { Err(RecoveryError::not_available()) } else { Ok(()) }
-}
-
 fn survivor_event(
     summary: &RecoveredSurvivorSummary,
     source_launch_nonce: Uuid,
@@ -2383,12 +2379,29 @@ fn survivor_event(
     event
 }
 
-/// The import for a watcher that this backend started itself.
-async fn recover_legacy_survivor(
-    state: PalmistryLaunchState,
-    request: PalmistryRecoverRequest,
-) -> Result<Json<serde_json::Value>, RecoveryError> {
-    let (_, signing_secret) = recovery_importer(&state, &request)?;
+async fn recover_survivor(
+    State(state): State<PalmistryLaunchState>,
+    Json(request): Json<PalmistryRecoverRequest>,
+) -> Result<Json<serde_json::Value>, PalmistryLaunchError> {
+    let signing_secret = {
+        let active = state.active.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(LaunchSlot::Active {
+            request: launch,
+            signing_secret,
+            ..
+        }) = active.get(&request.current_session_id)
+        else {
+            return Err(PalmistryLaunchError::bad_request(
+                "recovery importer is not bound to an active Palmistry session",
+            ));
+        };
+        if launch.launch_nonce != request.launch_nonce {
+            return Err(PalmistryLaunchError::bad_request(
+                "recovery importer nonce mismatch",
+            ));
+        }
+        signing_secret.clone()
+    };
     validate_summary(&request.summary)?;
     verify_recovery_proof(&request, signing_secret.as_bytes())?;
     let filter = EventFilter {
@@ -2444,7 +2457,6 @@ async fn recover_legacy_survivor(
                     "durable recovery event is missing its exact source launch identity",
                 )
             })?;
-        refuse_registered_watcher(&state, source_process_uuid).await?;
         let source_shutdown_signal = {
             let active = state.active.lock().unwrap_or_else(|e| e.into_inner());
             match active.get(&request.summary.source_session_id) {
@@ -2488,10 +2500,8 @@ async fn recover_legacy_survivor(
     let [source_verifier] = source_verifiers.as_slice() else {
         return Err(PalmistryLaunchError::bad_request(
             "source Palmistry verifier is missing or ambiguous",
-        )
-        .into());
+        ));
     };
-    refuse_registered_watcher(&state, source_verifier.process_uuid).await?;
     verify_durable_watcher_identity(&state, source_verifier).await?;
     let source_survivor_dir = diagnostics_root().join("survivors");
     let durable_summary = read_survivor_summary(
@@ -2503,14 +2513,31 @@ async fn recover_legacy_survivor(
     if durable_summary != request.summary {
         return Err(PalmistryLaunchError::bad_request(
             "recovery summary does not match the durable Palmistry survivor artifact",
-        )
-        .into());
+        ));
     }
-    let event = survivor_event(
-        &request.summary,
-        source_verifier.launch_nonce,
-        source_verifier.process_uuid,
-    );
+    let payload = json!({
+        "diagnostic_id": "palmistry.survivor_recovered",
+        "type": "palmistry.survivor_recovered",
+        "record_id": request.summary.record_id,
+        "kind": request.summary.kind,
+        "observed_at_unix_ms": request.summary.observed_at_unix_ms,
+        "parent_pid": request.summary.parent_pid,
+        "parent_exit_code": request.summary.parent_exit_code,
+        "heartbeat_stale_ms": request.summary.heartbeat_stale_ms,
+        "os_hung_window_confirmed": request.summary.os_hung_window_confirmed,
+        "minidump_status": request.summary.minidump_status,
+        "source_launch_nonce": source_verifier.launch_nonce,
+        "source_process_uuid": source_verifier.process_uuid,
+        "verified_recovery_summary_sha256": recovery_summary_digest(&request.summary),
+    });
+    let mut event = FlightRecorderEvent::new(
+        FlightRecorderEventType::Diagnostic,
+        FlightRecorderActor::System,
+        request.summary.source_session_id,
+        payload,
+    )
+    .with_actor_id("palmistry");
+    event.event_id = request.summary.record_id;
     state
         .recorder
         .record_event(event)
@@ -2819,24 +2846,20 @@ fn read_survivor_report(
     // Caller-authenticated timestamp plus record id form the writer's exact durable filename;
     // recovery never performs an attacker-amplifiable full-directory scan.
     let path = survivor_dir.join(format!("survivor-{observed_at_unix_ms}-{record_id}.json"));
-    if is_symlink_or_reparse(&path)
-        .map_err(|error| PalmistryLaunchError::bad_request(error.to_string()))?
-    {
+    // A file that cannot be read now says nothing about its content.
+    let unreadable = |error: std::io::Error| PalmistryLaunchError::unavailable(error.to_string());
+    if is_symlink_or_reparse(&path).map_err(unreadable)? {
         return Err(PalmistryLaunchError::bad_request(
             "Palmistry survivor artifact may not be a symlink or reparse point",
         ));
     }
-    if fs::metadata(&path)
-        .map_err(|error| PalmistryLaunchError::bad_request(error.to_string()))?
-        .len()
-        > 2 * 1024 * 1024
-    {
+    if fs::metadata(&path).map_err(unreadable)?.len() > 2 * 1024 * 1024 {
         return Err(PalmistryLaunchError::bad_request(
             "Palmistry survivor artifact exceeds the 2 MiB bound",
         ));
     }
     let mut value: serde_json::Value = serde_json::from_slice(
-        &fs::read(&path).map_err(|error| PalmistryLaunchError::bad_request(error.to_string()))?,
+        &fs::read(&path).map_err(unreadable)?,
     )
     .map_err(|error| PalmistryLaunchError::bad_request(error.to_string()))?;
     if value.get("schema_id").and_then(|value| value.as_str()) != Some("hsk.palmistry.survivor@1") {
@@ -4731,7 +4754,7 @@ fn timestamp_is_fresh(now_unix_ms: u64, observed_at_unix_ms: u64) -> bool {
 pub fn receipt_routes(state: PalmistryLaunchState) -> Router {
     Router::new()
         .route("/internal-diagnostics/argus/action-receipt", post(record_argus_receipt))
-        .route("/internal-diagnostics/palmistry/recover", post(recover_survivor))
+        .route("/internal-diagnostics/palmistry/recover", post(recover_own_report))
         .with_state(state)
 }
 
@@ -5379,8 +5402,7 @@ mod tests {
         mac.update(&recovery_proof_bytes(&request));
         request.proof = hex::encode(mac.finalize().into_bytes());
 
-        let Json(answer) =
-            recover_legacy_survivor(state.clone(), request).await.expect("import the report again");
+        let Json(answer) = recover_survivor(State(state.clone()), Json(request)).await.expect("import the report again");
         assert_eq!(answer, json!({ "imported": true, "idempotent": true, "cleanup_pending": false }));
         assert!(root.join(format!("shutdown-{source}.signal")).is_file(), "the watcher was first asked to stop");
         assert_eq!(*killer.0.lock().expect("killed processes"), [process], "the watcher process is reclaimed once");
@@ -8059,6 +8081,11 @@ mod adoption_lock_tests {
             };
             assert!(taken(&watcher.report(KEY, json!({}))), "the report of the watcher");
             assert!(!taken(&watcher.report([8; 32], json!({}))), "signed with another key");
+            let missing = RecoveryError::invalid_report(
+                read_survivor_report(folder.path(), &watcher.verifier.clone().into(), 1, Uuid::now_v7())
+                    .expect_err("there is no such file"),
+            );
+            assert_eq!((missing.error.status, missing.reason), (StatusCode::SERVICE_UNAVAILABLE, None));
             for change in [
                 json!({ "process_uuid": Uuid::now_v7() }), json!({ "parent_creation_time_100ns": 6 }),
                 json!({ "host_scope_id": "another-computer" }), json!({ "session_id": Uuid::now_v7() }),

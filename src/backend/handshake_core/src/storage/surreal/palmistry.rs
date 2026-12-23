@@ -1423,7 +1423,7 @@ fn validate_watcher_native_evidence(input: &PalmistryWatcherAdoptionInput) -> Re
 }
 
 // The import of the signed report of a watcher that has a custodian. Every statement of this section runs under the
-// login of the person who asks, except `is_registered_watcher`, which says so.
+// login of the person who asks.
 
 /// A stored watcher as far as the import of its report needs it.
 #[derive(Clone, Debug)]
@@ -1497,11 +1497,6 @@ struct RecoverableWatcherBindings {
     process_uuid: Uuid,
     diagnostic_session_id: Uuid,
     workspace_id: String,
-}
-
-#[derive(SurrealValue)]
-struct RegisteredWatcherBindings {
-    process_uuid: Uuid,
 }
 
 #[derive(Clone, SurrealValue)]
@@ -1642,19 +1637,6 @@ impl SurrealPalmistryStore {
             })),
             _ => Err(SurrealPalmistryError::CorruptAuthority),
         }
-    }
-
-    /// Runs as the program, not under a login: the older way of an import, which asks this, has none. It answers only
-    /// yes or no. The report of a watcher with a custodian never goes that way.
-    pub(crate) async fn is_registered_watcher(&self, process_uuid: Uuid) -> Result<bool, SurrealPalmistryError> {
-        self.ensure_initialized().await?;
-        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_values::<Uuid, _>(
-                "SELECT VALUE process_uuid FROM palmistry_watcher_custodian WHERE process_uuid = $process_uuid LIMIT 1;",
-                RegisteredWatcherBindings { process_uuid },
-            ).await
-        })).await?;
-        Ok(!rows.is_empty())
     }
 }
 
