@@ -56325,5 +56325,18 @@
   "host_lead_20261223_patch_198_origin": {
     "recorded_at_utc": "2026-12-23T08:10:15.333855+00:00",
     "origin": "the function came first with 791e6663, so a fault in newer code and not a loss"
+  },
+  "host_lead_20261223_patch_186_v2": {
+    "recorded_at_utc": "2026-12-23T08:10:56.134928+00:00",
+    "author": "a672583dc5aa3fd19",
+    "sha256": "d4741b88bd61311e8400a889a785beecb36e9c61fb9ab8f0c1e1399ee2a4a525",
+    "replaces": "186, 186b is contained",
+    "reviewers": [
+      "a2539380c15b9591e",
+      "af19d44964f4edc04"
+    ],
+    "state": "difference to 186 not reviewed, not compiled, not run",
+    "content": "the stored summary says that a launch of several cloud lanes sends no prompt; the manual names what stays the caller's words",
+    "combined_tree_with_all_written_patches": "e918599313df9ed0805c41181a84fe447e227ca8"
   }
 }
