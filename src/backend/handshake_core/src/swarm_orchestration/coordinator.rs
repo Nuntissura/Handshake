@@ -3458,6 +3458,37 @@ impl SwarmCoordinator {
         }
     }
 
+    /// Whether the store holds a durable STOP of exactly this process in the session's own scope.
+    /// A failed or late read is only logged and counts as no, so the caller keeps its own error.
+    async fn process_is_durably_closed(
+        &self,
+        instance_id: ModelInstanceId,
+        process_uuid: Uuid,
+    ) -> bool {
+        let Some(store) = self.inner.model_lane_store.as_ref() else {
+            return false;
+        };
+        let bound = self.inner.config.teardown_timeout;
+        let error = match tokio::time::timeout(
+            bound,
+            store.cleanup_process_is_durably_closed(process_uuid),
+        )
+        .await
+        {
+            Ok(Ok(closed)) => return closed,
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => format!("the read exceeded {bound:?}"),
+        };
+        tracing::warn!(
+            target: "handshake_core::swarm_orchestration",
+            %instance_id,
+            %process_uuid,
+            %error,
+            "could not read whether the process of a pending cleanup is already closed"
+        );
+        false
+    }
+
     fn emit_spawn_rejected(&self, instance_id: ModelInstanceId, reason: &str) -> SwarmResult<()> {
         self.emit_event(SwarmEvent::SpawnRejected {
             instance_id,
@@ -9782,16 +9813,35 @@ impl SwarmCoordinator {
             ).await;
             if let Err(err) = stop_result {
                 let mut detail = err.to_string();
-                if let Err(receipt_err) = self
+                // The store may hold a STOP of this process although none was acknowledged here: that
+                // of a reclaimer whose answer was given up on, or this session's own STOP whose
+                // acknowledgement was lost. A new attempt can then be refused every time, and only
+                // the stored row can end the cleanup. A revocation needs the acknowledgement of its
+                // own STOP.
+                let process_uuid = process_record_id.as_uuid();
+                let closed = receipt_owner.authority.is_none()
+                    && Box::pin(self.process_is_durably_closed(instance_id, process_uuid)).await;
+                if closed {
+                    detail = format!(
+                        "this session's own STOP was not acknowledged ({detail}); the store already holds a durable STOP of process {process_uuid}"
+                    );
+                }
+                let receipt = self
                     .record_cleanup_receipt(
                         &receipt_owner,
                         OwnedCleanupReceipt::TeardownSucceeded(Some(&detail)),
                     )
-                    .await
-                {
+                    .await;
+                if let Err(receipt_err) = &receipt {
                     detail = format!("{detail}; its cleanup receipt also failed: {receipt_err}");
                 }
-                return Err(SwarmError::LedgerFailed(detail));
+                // The receipt records that a stored STOP without an acknowledgement ended the
+                // process, and the cleanup does not go on when that write fails. While the lane save
+                // is undecided no receipt is written; that is only logged and the cleanup goes on.
+                if !closed || receipt.is_err() {
+                    return Err(SwarmError::LedgerFailed(detail));
+                }
+                self.trace_terminate(instance_id, || "stop_already_durable".to_string());
             }
             let mut registry = self.inner.registry.lock().expect("registry poisoned");
             let handle = registry
@@ -10031,6 +10081,18 @@ impl SwarmCoordinator {
                 self.trace_terminate(instance_id, || {
                     "cleanup_receipt_withheld_lane_save_undecided".to_string()
                 });
+                // Only this phase carries a process ledger error. The others may quote the runtime.
+                let ledger_error = match &phase {
+                    OwnedCleanupReceipt::TeardownSucceeded(error) => *error,
+                    _ => None,
+                };
+                tracing::warn!(
+                    target: "handshake_core::swarm_orchestration",
+                    %instance_id,
+                    %process_uuid,
+                    ledger_error,
+                    "no cleanup receipt is written while the lane save of this session is undecided"
+                );
                 return Ok(());
             }
             let write = async {

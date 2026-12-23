@@ -28,8 +28,11 @@ use handshake_core::model_runtime::{
     Score, SteeringHookHandle, TokenStream,
 };
 use handshake_core::process_ledger::{
-    LedgerBatcher, LedgerBatcherConfig, NoopOverflowSink, ProcessEngineKind,
-    ProcessOwnershipRecordId, ProcessStart, ReclaimResourceScope,
+    KillError, LedgerBatcher, LedgerBatcherConfig, LedgerDrainJoinOutcome, LedgerEventKind,
+    NoopOverflowSink, ProcessEngineKind, ProcessLedgerError, ProcessOwnershipRecordId,
+    ProcessStart, ProcessStop, ReclaimKillOperationStatus, ReclaimResourceScope, ScopedKillOutcome,
+    ScopedReclaim, ScopedReclaimStopReservation, ScopedReclaimStopWriter, ScopedReclaimTrigger,
+    ScopedSandboxKill,
 };
 use handshake_core::storage::surreal::resource_authority::{
     AuthorizationRequest, ResourceAction, ResourceAuthorityError, ResourceKind,
@@ -108,6 +111,7 @@ enum RuntimeMode {
 }
 
 const FACTORY_FAILURE: &str = "deterministic factory failure";
+const TEARDOWN_FAILURE: &str = "deterministic teardown failure";
 
 #[derive(Default)]
 struct LaunchProbe {
@@ -118,8 +122,13 @@ struct LaunchProbe {
     factory_calls: AtomicUsize,
     /// While set, no teardown finishes.
     teardown_blocked: Arc<AtomicBool>,
+    /// How many of the next teardowns fail.
+    teardown_failures: Arc<AtomicUsize>,
+    teardown_calls: Arc<AtomicUsize>,
     /// While set, the factory starts nothing and fails.
     create_fails: AtomicBool,
+    /// While set, a sandbox adapter owns every started process, so the reclaimer may take it.
+    sandboxed: AtomicBool,
 }
 
 impl LaunchProbe {
@@ -181,13 +190,19 @@ impl ModelSessionFactory for ProofFactory {
             Some(ProviderKind::ExternalCompat) => ProcessEngineKind::ExternalCompat,
             Some(ProviderKind::Local) | None => request.runtime_binding.process_engine_kind(),
         };
-        let start = ProcessStart::new(engine, request.owner_role.clone(), request.owner_wp.clone())
+        let (owner_role, owner_wp) = (request.owner_role.clone(), request.owner_wp.clone());
+        let mut start = ProcessStart::new(engine, owner_role, owner_wp)
             .with_process_uuid(process_id.as_uuid())
             .with_os_pid(os_pid)
             .with_parent_session_id(request.parent_session_id.clone())
             .with_wp_id(request.wp_id.clone().unwrap_or_else(|| WP_ID.to_owned()))
             .with_mt_id(request.mt_id.clone().unwrap_or_else(|| MT_ID.to_owned()))
             .with_metadata_jsonb(process_scope_metadata(&self.process_scope));
+        if self.probe.sandboxed.load(Ordering::SeqCst) {
+            start = start
+                .with_sandbox_adapter_id("operator-chat-proof-adapter")
+                .with_sandbox_internal_id(process_id.as_uuid().to_string());
+        }
         self.ledger
             .record_start(start)
             .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
@@ -195,11 +210,21 @@ impl ModelSessionFactory for ProofFactory {
         let model_id = ModelId::new_v7();
         let runtime = Arc::new(ProofRuntime::new(self.mode));
         let teardown_blocked = self.probe.teardown_blocked.clone();
+        let teardown_failures = self.probe.teardown_failures.clone();
+        let teardown_calls = self.probe.teardown_calls.clone();
         let teardown: SessionTeardown = Arc::new(move || {
             let teardown_blocked = teardown_blocked.clone();
+            let teardown_failures = teardown_failures.clone();
+            teardown_calls.fetch_add(1, Ordering::SeqCst);
             Box::pin(async move {
                 while teardown_blocked.load(Ordering::SeqCst) {
                     tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let fails = teardown_failures
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+                    .is_ok();
+                if fails {
+                    return Err(SwarmError::LedgerFailed(TEARDOWN_FAILURE.to_owned()));
                 }
                 Ok(())
             })
@@ -2925,6 +2950,537 @@ async fn operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery()
     drop(process_store);
     drop(create);
     drop(read);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The process end that a reclaimer needs; nothing really runs behind these sessions.
+struct AcceptingKill;
+
+#[async_trait]
+impl ScopedSandboxKill for AcceptingKill {
+    async fn kill(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        _kill_operation_uuid: Uuid,
+    ) -> Result<(), KillError> {
+        Ok(())
+    }
+
+    async fn kill_operation_status(
+        &self,
+        _resource_scope: &ReclaimResourceScope,
+        _process_uuid: Uuid,
+        _kill_operation_uuid: Uuid,
+    ) -> Result<ReclaimKillOperationStatus, KillError> {
+        Ok(ReclaimKillOperationStatus::Succeeded)
+    }
+}
+
+/// What becomes of the reclaimer's STOP before its acknowledgement times out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LateStop {
+    /// The real writer stores it; only the answer comes too late.
+    Stored,
+    /// It never reaches the writer, so the row stays claimed and open.
+    Lost,
+}
+
+struct LateStopWriter {
+    ledger: LedgerBatcher,
+    late: LateStop,
+}
+
+struct LateStopReservation {
+    writer: Box<dyn ScopedReclaimStopReservation>,
+    late: LateStop,
+}
+
+impl ScopedReclaimStopWriter for LateStopWriter {
+    fn reserve_reclaim_stop(
+        &self,
+    ) -> Result<Box<dyn ScopedReclaimStopReservation>, ProcessLedgerError> {
+        Ok(Box::new(LateStopReservation {
+            writer: self.ledger.reserve_reclaim_stop()?,
+            late: self.late,
+        }))
+    }
+}
+
+#[async_trait]
+impl ScopedReclaimStopReservation for LateStopReservation {
+    async fn persist(
+        self: Box<Self>,
+        stop: ProcessStop,
+        timeout: Duration,
+    ) -> Result<(), ProcessLedgerError> {
+        let LateStopReservation { writer, late } = *self;
+        let process_uuid = stop.process_uuid;
+        if late == LateStop::Stored {
+            writer.persist(stop, Duration::from_secs(30)).await?;
+        }
+        Err(ProcessLedgerError::DurabilityAckTimeout {
+            event_kind: LedgerEventKind::Stop.as_str().to_owned(),
+            process_uuid,
+            timeout_ms: timeout.as_millis(),
+        })
+    }
+}
+
+/// Room for one session. Its teardown fails once, and the reclaimer that takes over gets no
+/// acknowledgement of its STOP in time, so the cancelled session stays pending. The process row is
+/// written under `row_scope`.
+async fn pending_after_late_reclaim(
+    fixture: &AuthenticatedModelLaneFixture,
+    create: &AuthenticatedModelLaneTestOperation,
+    row_scope: &ReclaimResourceScope,
+    process_store: &Arc<SurrealProcessLedgerStore>,
+    late: LateStop,
+) -> (DurableServiceHarness, ModelInstanceId, Uuid) {
+    let harness = build_service_durable_configured(
+        // A slow disk must not use up the bounded wait for the reclaimer.
+        SwarmConfig::new(RunBudget::defaulted(1)).with_teardown_timeout(Duration::from_secs(60)),
+        fixture.store(),
+        row_scope.clone(),
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+    harness.probe.sandboxed.store(true, Ordering::SeqCst);
+    harness.probe.teardown_failures.store(1, Ordering::SeqCst);
+    // Every clone of a coordinator shares its reclaimer.
+    drop(
+        SwarmCoordinator::clone(&harness.coordinator).with_process_reclaimer(Arc::new(
+            ScopedReclaim::new(
+                process_store.clone(),
+                Arc::new(AcceptingKill),
+                Arc::new(LateStopWriter {
+                    ledger: harness.ledger.clone(),
+                    late,
+                }),
+            ),
+        )),
+    );
+    let (instance_id, _, _) = spawn_idle(fixture, create, &harness, "owner-late-reclaim").await;
+    let process_uuid = harness.probe.process_uuid().expect("started process");
+    // The reclaimer finds only a stored START.
+    wait_for!(
+        "the START is stored",
+        process_store
+            .inspect_ownership_by_process_uuid(row_scope, process_uuid)
+            .await
+            .expect("inspect the started process")
+            .is_some()
+    );
+    let refused = cancel_under(
+        fixture,
+        create,
+        &harness.coordinator,
+        instance_id,
+        "operator-cancel-late-reclaim",
+    )
+    .await
+    .expect_err("neither the teardown nor the reclaimer proved the end")
+    .to_string();
+    assert!(refused.contains(TEARDOWN_FAILURE), "{refused}");
+    assert!(
+        refused.contains("did not prove kill plus durable STOP"),
+        "{refused}"
+    );
+    assert_eq!(harness.coordinator.live_session_count(), 1);
+    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 1);
+    (harness, instance_id, process_uuid)
+}
+
+/// Closes the process row in `scope` as a later pass of the reclaimer does.
+async fn reclaim_again(
+    harness: &DurableServiceHarness,
+    process_store: &Arc<SurrealProcessLedgerStore>,
+    scope: &ReclaimResourceScope,
+    process_uuid: Uuid,
+) {
+    let report = ScopedReclaim::new(
+        process_store.clone(),
+        Arc::new(AcceptingKill),
+        Arc::new(harness.ledger.clone()),
+    )
+    .run_process(
+        scope,
+        "operator-chat-parent",
+        process_uuid,
+        ScopedReclaimTrigger::OperatorCancel,
+    )
+    .await
+    .expect("the reclaimer runs");
+    assert_eq!(report.processes_reclaimed.len(), 1);
+    assert_eq!(
+        report.processes_reclaimed[0].kill_result,
+        ScopedKillOutcome::Killed
+    );
+}
+
+async fn stored_stop_reason(
+    process_store: &SurrealProcessLedgerStore,
+    scope: &ReclaimResourceScope,
+    process_uuid: Uuid,
+) -> (bool, Option<String>) {
+    let process = process_store
+        .inspect_ownership_by_process_uuid(scope, process_uuid)
+        .await
+        .expect("inspect the process")
+        .expect("the process has a ledger row");
+    (process.stopped_at.is_some(), process.stop_reason)
+}
+
+/// Retries the cleanup, which must stay pending with the refusal of its own STOP and nothing else.
+async fn assert_retry_stays_pending(
+    store: &ModelLaneStore,
+    harness: &DurableServiceHarness,
+    instance_id: ModelInstanceId,
+) {
+    let refused = harness
+        .coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect_err("the cleanup stays pending")
+        .to_string();
+    let pending = cleanup_receipt(store, instance_id).await;
+    assert_eq!(pending.status, "teardown_succeeded");
+    let error = pending.last_error.expect("the receipt keeps the refusal");
+    assert!(
+        error.contains("PROCESS_LEDGER_DURABILITY_REJECTED")
+            && error.contains("PROCESS_LEDGER_STOP_IDENTITY_CONFLICT"),
+        "{error}"
+    );
+    assert!(!error.contains("already holds a durable STOP"), "{error}");
+    assert!(refused.contains(&error), "{refused}");
+    assert_eq!(harness.coordinator.live_session_count(), 1);
+    assert!(endings_of(harness, instance_id).is_empty());
+    // The failed teardown and the one that succeeded. No retry runs it again.
+    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 2);
+}
+
+/// Every version of the session's cleanup receipt, from the EventLedger.
+async fn cleanup_receipt_versions(
+    storage: &SurrealStorage,
+    instance_id: ModelInstanceId,
+    process_uuid: Uuid,
+) -> Vec<Value> {
+    let inspector = storage.test_inspector();
+    let table = inspector
+        .table_selector("kernel_event_ledger")
+        .await
+        .expect("select canonical EventLedger");
+    let rows = inspector
+        .project(
+            &table,
+            &[table.field("payload").expect("payload field")],
+            RowFilter::FieldEquals {
+                field: table.field("aggregate_id").expect("aggregate_id field"),
+                value: ScalarValue::from(format!("session-cleanup:{instance_id}:{process_uuid}")),
+            },
+        )
+        .await
+        .expect("read the cleanup receipt events");
+    rows.iter()
+        .map(|row| {
+            let receipt = row.values["payload"]["event_payload_json"]
+                .as_str()
+                .expect("receipt payload");
+            serde_json::from_str(receipt).expect("receipt JSON")
+        })
+        .collect()
+}
+
+/// The session is gone, each of its end events was sent once and its receipt was completed once.
+async fn assert_ended_once(
+    storage: &SurrealStorage,
+    store: &ModelLaneStore,
+    harness: &DurableServiceHarness,
+    instance_id: ModelInstanceId,
+    process_uuid: Uuid,
+) {
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+    assert_eq!(harness.probe.teardown_calls.load(Ordering::SeqCst), 2);
+    assert!(
+        matches!(
+            endings_of(harness, instance_id).as_slice(),
+            [SwarmEvent::SessionCancelled { .. }]
+        ),
+        "{:?}",
+        endings_of(harness, instance_id)
+    );
+    let evictions = harness
+        .sink
+        .events()
+        .into_iter()
+        .filter(|event| {
+            matches!(event, SwarmEvent::ResourceEvicted { instance_id: evicted, .. }
+                if *evicted == instance_id)
+        })
+        .count();
+    assert_eq!(evictions, 1);
+    assert_eq!(cleanup_receipt(store, instance_id).await.status, "completed");
+    let versions = cleanup_receipt_versions(storage, instance_id, process_uuid).await;
+    let completed = versions
+        .iter()
+        .filter(|receipt| receipt["status"] == json!("completed"))
+        .count();
+    assert_eq!(completed, 1, "{versions:?}");
+    // The receipt history says that the stored STOP is not the acknowledged STOP of this session.
+    assert!(
+        versions.iter().any(|receipt| {
+            receipt["status"] == json!("teardown_succeeded")
+                && receipt["last_error"].as_str().is_some_and(|error| {
+                    error.starts_with("this session's own STOP was not acknowledged")
+                        && error.contains("PROCESS_LEDGER_STOP_IDENTITY_CONFLICT")
+                        && error.contains("already holds a durable STOP")
+                })
+        }),
+        "{versions:?}"
+    );
+}
+
+/// Closes the writer. It reports the refused STOP of exactly this process, and nothing else failed.
+async fn close_after_refused_stop(harness: &mut DurableServiceHarness, process_uuid: Uuid) {
+    let outcome = handshake_core::process_ledger::drain_and_join_ledger_writer(
+        &harness.ledger,
+        harness.writer_join.take().expect("spawned ledger writer"),
+        Duration::from_secs(10),
+    )
+    .await;
+    assert!(
+        matches!(
+            &outcome,
+            LedgerDrainJoinOutcome::WriterError(ProcessLedgerError::StopIdentityConflict {
+                process_uuid: refused,
+                ..
+            }) if *refused == process_uuid
+        ),
+        "{outcome:?}"
+    );
+}
+
+/// The reclaimer stored the STOP, but its answer came too late. The store refuses the session's own
+/// STOP for good, so the stored one must end the session and free its slot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cleanup_accepts_the_stop_of_a_late_reclaimer() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("late-reclaim").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let (mut harness, instance_id, process_uuid) = pending_after_late_reclaim(
+        &fixture,
+        &create,
+        &process_scope,
+        &process_store,
+        LateStop::Stored,
+    )
+    .await;
+    let reclaimed = (true, Some("reclaim".to_owned()));
+    assert_eq!(
+        stored_stop_reason(&process_store, &process_scope, process_uuid).await,
+        reclaimed
+    );
+
+    harness
+        .coordinator
+        .retry_pending_session_cleanups()
+        .await
+        .expect("the stored STOP ends the session");
+    assert_ended_once(&storage, &store, &harness, instance_id, process_uuid).await;
+    assert_eq!(
+        stored_stop_reason(&process_store, &process_scope, process_uuid).await,
+        reclaimed,
+        "the stored STOP is unchanged"
+    );
+    // There is room for one session only.
+    let (second, _, _) = spawn_idle(&fixture, &create, &harness, "owner-after-reclaim").await;
+    assert_ne!(second, instance_id);
+    cancel_under(
+        &fixture,
+        &create,
+        &harness.coordinator,
+        second,
+        "operator-cancel-second",
+    )
+    .await
+    .expect("the second session ends normally");
+    assert_eq!(harness.coordinator.live_session_count(), 0);
+
+    close_after_refused_stop(&mut harness, process_uuid).await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The reclaimer claimed the process and its STOP was lost. The row is open, so nothing has ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cleanup_stays_pending_while_the_claimed_process_is_open() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("claimed-open").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let (mut harness, instance_id, process_uuid) = pending_after_late_reclaim(
+        &fixture,
+        &create,
+        &process_scope,
+        &process_store,
+        LateStop::Lost,
+    )
+    .await;
+    assert_retry_stays_pending(&store, &harness, instance_id).await;
+    assert_eq!(
+        stored_stop_reason(&process_store, &process_scope, process_uuid).await,
+        (false, Some("kill_succeeded_pending_stop".to_owned()))
+    );
+
+    close_after_refused_stop(&mut harness, process_uuid).await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The process row differs from the session in one field of the scope and is closed there. That STOP
+/// ends nothing here, whichever field it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cleanup_ignores_a_stop_in_another_scope() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("foreign-stop").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let changes: [(&str, fn(&mut ReclaimResourceScope)); 5] = [
+        ("account", |scope| scope.account_uuid = Uuid::now_v7()),
+        ("actor", |scope| scope.actor_uuid = Uuid::now_v7()),
+        ("session", |scope| scope.session_uuid = Uuid::now_v7()),
+        ("workspace", |scope| scope.workspace_id.push_str("-other")),
+        ("access space", |scope| {
+            scope.access_space_uuid = Uuid::now_v7()
+        }),
+    ];
+    for (field, change) in changes {
+        println!("the process row differs in: {field}");
+        let mut other_scope = process_scope.clone();
+        change(&mut other_scope);
+        assert_ne!(other_scope, process_scope, "{field}");
+        let (mut harness, instance_id, process_uuid) = pending_after_late_reclaim(
+            &fixture,
+            &create,
+            &other_scope,
+            &process_store,
+            LateStop::Stored,
+        )
+        .await;
+        reclaim_again(&harness, &process_store, &other_scope, process_uuid).await;
+        assert_eq!(
+            stored_stop_reason(&process_store, &other_scope, process_uuid).await,
+            (true, Some("reclaim".to_owned())),
+            "{field}"
+        );
+        assert_retry_stays_pending(&store, &harness, instance_id).await;
+
+        // The next case needs the checkout that this pending session holds.
+        close_after_refused_stop(&mut harness, process_uuid).await;
+        drop(harness);
+    }
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// The row is closed, but a second row with the same process makes the store refuse the read. The
+/// session keeps the refusal of its own STOP as its error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cleanup_stays_pending_when_the_closure_read_fails() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("closure-read").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let (mut harness, instance_id, process_uuid) = pending_after_late_reclaim(
+        &fixture,
+        &create,
+        &process_scope,
+        &process_store,
+        LateStop::Stored,
+    )
+    .await;
+    assert_eq!(
+        stored_stop_reason(&process_store, &process_scope, process_uuid).await,
+        (true, Some("reclaim".to_owned()))
+    );
+    process_store
+        .test_duplicate_inspection_identity(&process_scope, process_uuid)
+        .await
+        .expect("store the second row");
+    assert_retry_stays_pending(&store, &harness, instance_id).await;
+
+    close_after_refused_stop(&mut harness, process_uuid).await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
+}
+
+/// A cleanup that was refused several times ends as soon as the reclaimer closes the process. The
+/// teardown is not run again, and each end event exists once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_surreal_cleanup_ends_once_after_repeated_refusals() {
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope("repeated-refusal").await;
+    let store = fixture.store();
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let (mut harness, instance_id, process_uuid) = pending_after_late_reclaim(
+        &fixture,
+        &create,
+        &process_scope,
+        &process_store,
+        LateStop::Lost,
+    )
+    .await;
+    assert_retry_stays_pending(&store, &harness, instance_id).await;
+    assert_retry_stays_pending(&store, &harness, instance_id).await;
+    reclaim_again(&harness, &process_store, &process_scope, process_uuid).await;
+    // The second pass finds nothing left to do.
+    for _ in 0..2 {
+        harness
+            .coordinator
+            .retry_pending_session_cleanups()
+            .await
+            .expect("the stored STOP ends the session");
+        assert_ended_once(&storage, &store, &harness, instance_id, process_uuid).await;
+    }
+
+    close_after_refused_stop(&mut harness, process_uuid).await;
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
     drop(fixture);
     cleanup_scope(isolated, storage).await;
 }
