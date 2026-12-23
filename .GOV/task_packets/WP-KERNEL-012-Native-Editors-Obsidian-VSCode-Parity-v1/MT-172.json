@@ -61625,5 +61625,28 @@
     "code": "corrects host_lead_20261223_247_v2_ordered: a lane whose end was recorded before the interruption keeps that end and its code; every other lane closed by the clean-up ends as failed with CX-MM-013; module 04 gets a line for 013",
     "fence": "af19d44964f4edc04: a live fence is checked in the table rule from stored rows, not only in Rust; reclaim is an exact match, reclaim_ claims stay refused",
     "outside_mt_172": "CX-MM-003 and CX-MM-008 mean one thing in the spec and another in the product, 010, 011, 012 and 014 are missing in the spec; the same at 98efa4d0; whole-WP condition, owner UNASSIGNED"
+  },
+  "host_lead_20261223_patch_247_v2": {
+    "recorded_at_utc": "2026-12-23T12:04:34.826775+00:00",
+    "sha256": "d86a7fcad1e4ed726920174ae073e2c1cc07d7ed618cf2a5e907ec9989f0b8a4",
+    "difference": "247-to-247-v2.diff c82b99c48adbe61bc23b8915e3dfe605877ccff1887bd4e5a5307ce85b9d9bde",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a7712e22ec5e7484e"
+    ],
+    "to_check": "a recorded end keeps its end and code, see host_lead_20261223_seen_dead_table, which came after the order"
+  },
+  "host_lead_20261223_default_store_history": {
+    "recorded_at_utc": "2026-12-23T12:04:34.826775+00:00",
+    "by": "a3a61f433a76b1283 from Git history only, the folder was not opened",
+    "finding": "every branch with a Surreal store wrote revision 157 at that time. A complete store of feat/WP-KERNEL-012 of 2026-08-27 is recognised and would be upgraded, the upgrade from exactly these pins is unproven; an incomplete one, or one of feat/WP-1-Multi-Model of 2026-08-31, is refused and stays unchanged. Which case it is cannot be told from the date",
+    "rule": "no test, probe or build of this work uses the default folder; nobody starts a new build on it before a copy exists; the copy is the Operator's decision"
+  },
+  "host_lead_20261223_early_input_61": {
+    "recorded_at_utc": "2026-12-23T12:04:34.826775+00:00",
+    "input_sha256": "821793872898b1085567c9ee66c8fdbed1e400fdcbede122b64520b50b878665",
+    "cases": 61,
+    "seconds": 52140,
+    "state": "not released"
   }
 }
