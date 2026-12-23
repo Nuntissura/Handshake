@@ -3992,7 +3992,7 @@ fn memory_proposal_review_buttons(
     use crate::fems::memory_proposal::{
         ProposalReviewDecision, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID,
     };
-    let approve = if approved_recovery { "Complete commit" } else { "Approve" };
+    let approve = if approved_recovery { "Store it now" } else { "Approve" };
     let mut decision = None;
     ui.horizontal(|ui| {
         for (label, author_id, enabled, choice) in [
@@ -4012,7 +4012,9 @@ fn memory_proposal_review_buttons(
                 && ui.input(|input| {
                     input.accesskit_action_requests(button.id, egui::accesskit::Action::Click).next().is_some()
                 });
-            if button.clicked() || accesskit {
+            // The next proposal can take this place at once; a double click must not decide on it unread.
+            let repeated = button.double_clicked() || button.triple_clicked();
+            if (button.clicked() && !repeated) || accesskit {
                 decision = Some(choice);
             }
         }
@@ -7116,6 +7118,19 @@ impl ModelSessionLaunchDialogState {
         !self.workspace_folder.trim().is_empty()
             && !self.model_id.trim().is_empty()
             && !self.wrapper.trim().is_empty()
+    }
+
+    /// What still has to be filled in, one thing at a time.
+    fn missing(&self) -> Option<&'static str> {
+        if self.workspace_folder.trim().is_empty() {
+            Some("Fill in the workspace folder.")
+        } else if self.model_id.trim().is_empty() {
+            Some("Fill in the model.")
+        } else if self.wrapper.trim().is_empty() {
+            Some("Fill in the wrapper. The usual one is repo-folder-wrapper-v1.")
+        } else {
+            None
+        }
     }
 }
 
@@ -25284,7 +25299,8 @@ impl HandshakeApp {
                     if dialog.provider == backend_client::ModelSessionProvider::Cloud {
                         ui.add_space(6.0);
                         let note = ui.label(
-                            "A cloud model started here will stop, because this window cannot ask for your permission.",
+                            "A cloud model started here will stop, because this window cannot ask for your permission. \
+                             Use Operator Chat for a cloud model.",
                         );
                         crate::accessibility::emit_interactive_node(
                             ui.ctx(), note.id, "model-session-launch.cloud-note");
@@ -25320,8 +25336,11 @@ impl HandshakeApp {
                         }
                     });
                     ui.add_space(6.0);
-                    let status_response =
-                        ui.add(egui::Label::new(Self::plain_model_session_status(&status)).wrap());
+                    let plain = dialog
+                        .missing()
+                        .filter(|_| status == MODEL_SESSION_CHOOSE_STATUS)
+                        .map_or_else(|| Self::plain_model_session_status(&status), str::to_owned);
+                    let status_response = ui.add(egui::Label::new(plain).wrap());
                     Self::name_launch_node(
                         ui.ctx(),
                         status_response.id,
@@ -38380,13 +38399,22 @@ impl HandshakeApp {
             .map(|(_, value)| value.split(';').next().unwrap_or("unknown"));
         let plain = match job_state {
             Some("queued") => "The job was created and is waiting to start.",
-            Some(state) => return format!("The job was created. Its state is {state}."),
+            Some("running") => "The job was created and is running.",
+            Some("completed") => "The job was created and is done.",
+            Some("completed_with_issues") => "The job was created and is done, with issues.",
+            Some("failed" | "poisoned") => "The job was created and failed.",
+            Some("cancelled") => "The job was created and then cancelled.",
+            Some("awaiting_user") =>
+                "The job was created, but it stopped and waits for a person. You find it in the tab Jobs.",
+            Some("stalled" | "awaiting_validation") =>
+                "The job was created, but it stopped. You find it in the tab Jobs.",
+            Some(_) => "The job was created. Its state is not known.",
             None if text == MODEL_SESSION_READY_STATUS => "Ready to launch.",
-            None if text == MODEL_SESSION_CHOOSE_STATUS => "Choose a folder, a model and a wrapper.",
+            None if text == MODEL_SESSION_CHOOSE_STATUS => "Not everything is filled in yet.",
             None if text.contains("POST /jobs pending") || text.contains("POST /jobs already pending") =>
                 "The job is being created.",
             None if text.contains("POST /jobs failed") =>
-                "It is not confirmed that the job was created. Look at Jobs before you launch again.",
+                "It is not confirmed that the job was created. If you launch again, it can run twice.",
             None if text.contains("POST /jobs not issued") => "The job was not created. Nothing was started.",
             None if text.contains("WorkspaceRootBound") => "The workspace folder is set. You can launch now.",
             None if text.contains("recovery=FILE > Open Workspace") =>
