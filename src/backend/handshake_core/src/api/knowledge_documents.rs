@@ -1865,7 +1865,7 @@ async fn list_backlinks(
     // Wikilinks authored as `[[Title]]` store their human title as the
     // target, while structured hsLink nodes store the stable document id.
     // Both forms are inbound references to this document.
-    let titles: HashMap<String, String> = db
+    let titles: std::collections::HashMap<String, String> = db
         .list_knowledge_rich_documents(&document.workspace_id, None, None)
         .await
         .map_err(storage_error)?
