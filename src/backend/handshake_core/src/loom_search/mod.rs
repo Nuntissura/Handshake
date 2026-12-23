@@ -269,3 +269,246 @@ pub async fn search(
     }
     Ok(response)
 }
+
+#[cfg(all(test, feature = "test-utils"))]
+mod tests {
+    use std::{
+        path::PathBuf,
+        sync::{Arc, Mutex},
+    };
+
+    use chrono::Utc;
+    use surrealdb::types::{RecordId, SurrealValue};
+
+    use super::*;
+    use crate::flight_recorder::{EventFilter, RecorderError};
+    use crate::llm::{CompletionRequest, CompletionResponse, EmbeddingResponse, ModelProfile};
+    use crate::model_runtime::{
+        BaseModelTag, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
+        ModelRuntimeRole, OperatorId, ProviderKind, RoleBoundModelRegistration, RuntimeBinding,
+    };
+    use crate::storage::{LoomBlockContentType, LoomBlockDerived, PreviewStatus};
+    use crate::swarm_orchestration::resource_scope::{
+        AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, OwnerAccountId, WorkspaceScopeRef,
+    };
+
+    const ACTUAL_DIM: usize = 896;
+
+    /// Registered with the right dimension, but every answer has another one.
+    struct WrongDimensionClient {
+        profile: ModelProfile,
+        catalog: Arc<ModelCatalog>,
+        embedded_with: Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl LlmClient for WrongDimensionClient {
+        async fn completion(&self, _: CompletionRequest) -> Result<CompletionResponse, LlmError> {
+            panic!("search and reindex must not ask for a completion")
+        }
+
+        async fn embedding(&self, req: EmbeddingRequest) -> Result<EmbeddingResponse, LlmError> {
+            self.embedded_with.lock().unwrap().push(req.model_id.clone());
+            Ok(EmbeddingResponse {
+                vector: vec![0.5; ACTUAL_DIM],
+                model_id: req.model_id,
+                latency_ms: 0,
+            })
+        }
+
+        fn profile(&self) -> &ModelProfile {
+            &self.profile
+        }
+
+        fn model_catalog(&self) -> Option<Arc<ModelCatalog>> {
+            Some(self.catalog.clone())
+        }
+    }
+
+    #[derive(Default)]
+    struct CapturingRecorder(Mutex<Vec<FlightRecorderEvent>>);
+
+    #[async_trait::async_trait]
+    impl FlightRecorder for CapturingRecorder {
+        async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
+            self.0.lock().unwrap().push(event);
+            Ok(())
+        }
+
+        async fn enforce_retention(&self) -> Result<u64, RecorderError> {
+            Ok(0)
+        }
+
+        async fn list_events(
+            &self,
+            _filter: EventFilter,
+        ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+    }
+
+    #[derive(Debug, SurrealValue)]
+    struct IndexRecord {
+        record: RecordId,
+    }
+
+    async fn index_has_no_vector(store: &SurrealLoomSearchStore, block_id: &str) -> Vec<bool> {
+        let record = RecordId::new("loom_block_search_index", block_id.to_owned());
+        store
+            .storage()
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .query_values::<bool, _>(
+                            "SELECT VALUE (embedding = NONE AND embedding_model = NONE) FROM $record;",
+                            IndexRecord { record },
+                        )
+                        .await
+                })
+            })
+            .await
+            .expect("read the index projection")
+    }
+
+    #[tokio::test]
+    async fn mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search() {
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("isolated embedded database");
+        let store = SurrealLoomSearchStore::open(backend.storage.clone())
+            .await
+            .expect("open the search store");
+        let scope = ExactResourceScopeAttribution {
+            owner_account_id: OwnerAccountId::mint(),
+            actor_principal_id: ActorPrincipalId::mint(),
+            authenticated_session_id: AuthenticatedSessionRef::mint(),
+            access_space_id: AccessSpaceRef::mint(),
+            workspace_id: WorkspaceScopeRef::new("WS-MT014-DIM").expect("valid workspace"),
+        };
+        store
+            .ensure_workspace_fixture(scope.workspace_id.as_str())
+            .await
+            .expect("store the workspace");
+
+        let model_id = ModelId::new_v7();
+        let registration = ModelRegistration {
+            model_id,
+            artifact_path: PathBuf::from("fixtures/mt014/wrong-dimension.safetensors"),
+            sha256: [0x14; 32],
+            runtime_binding: RuntimeBinding::Candle,
+            declared_capabilities: ModelCapabilities {
+                supports_embedding: true,
+                embedding_dimension: Some(LOOM_SEARCH_EMBEDDING_DIM),
+                ..ModelCapabilities::default()
+            },
+            base_model_tag: BaseModelTag::new("mt014-wrong-dimension"),
+            registered_at_utc: Utc::now(),
+            registered_by: OperatorId::new("mt014-test"),
+            provider: ProviderKind::Local,
+        };
+        let mut registry = ModelRegistry::default();
+        registry.register(registration.clone()).expect("register the model");
+        registry.mark_loaded(model_id).expect("mark the model loaded");
+        let selection = store
+            .register_embedding_model(
+                &scope,
+                &RoleBoundModelRegistration {
+                    registration,
+                    runtime_role: ModelRuntimeRole::Embedding,
+                },
+            )
+            .await
+            .expect("select the embedding model");
+        let client = WrongDimensionClient {
+            profile: ModelProfile::new(model_id.to_string(), 4_096),
+            catalog: ModelCatalog::from_registry_with_roles(
+                Arc::new(registry),
+                [(model_id, ModelRuntimeRole::Embedding)].into_iter().collect(),
+            ),
+            embedded_with: Mutex::new(Vec::new()),
+        };
+        let recorder = CapturingRecorder::default();
+
+        let text = "degraded needle";
+        let block = LoomBlock {
+            block_id: "BLOCK-MT014-DIM".to_owned(),
+            workspace_id: scope.workspace_id.as_str().to_owned(),
+            content_type: LoomBlockContentType::Note,
+            document_id: None,
+            asset_id: None,
+            title: Some(text.to_owned()),
+            original_filename: None,
+            content_hash: Some("hash-mt014-dim".to_owned()),
+            pinned: false,
+            favorite: false,
+            pin_order: None,
+            journal_date: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            imported_at: None,
+            derived: LoomBlockDerived {
+                full_text_index: Some(text.to_owned()),
+                preview_status: PreviewStatus::None,
+                ..LoomBlockDerived::default()
+            },
+        };
+        store.upsert_block_fixture(&scope, &block).await.expect("store the block");
+        store
+            .reindex_block(&scope, &block, Some(&selection), Some(vec![0.25; LOOM_SEARCH_EMBEDDING_DIM]))
+            .await
+            .expect("index the block with a valid vector first");
+        assert_eq!(index_has_no_vector(&store, &block.block_id).await, [false]);
+
+        let embedded = reindex_block(&store, &client, &recorder, &scope, &block)
+            .await
+            .expect("a wrong dimension must not fail the reindex");
+        assert!(!embedded, "no vector was written");
+        assert_eq!(
+            index_has_no_vector(&store, &block.block_id).await,
+            [true],
+            "neither the wrong vector nor the old one stays in the index"
+        );
+
+        let response = search(
+            &store,
+            &client,
+            &recorder,
+            &scope,
+            LoomSearchV2Request {
+                query: "needle".to_owned(),
+                limit: 20,
+                ..LoomSearchV2Request::default()
+            },
+        )
+        .await
+        .expect("a wrong dimension must not fail the search");
+        assert!(!response.semantic_available);
+        assert_eq!(
+            response.semantic_unavailable_reason,
+            Some(SemanticUnavailableReason::DimMismatch {
+                expected: LOOM_SEARCH_EMBEDDING_DIM,
+                actual: ACTUAL_DIM,
+            })
+        );
+        let hits = response.hits.iter().map(|hit| hit.block.block_id.as_str()).collect::<Vec<_>>();
+        assert_eq!(hits, [block.block_id.as_str()], "the keyword search still finds the block");
+
+        assert_eq!(
+            *client.embedded_with.lock().unwrap(),
+            [model_id.to_string(), model_id.to_string()],
+            "both calls asked the selected model"
+        );
+        let events = recorder.0.lock().unwrap().clone();
+        assert_eq!(events.len(), 2, "each degrade is reported once");
+        for (event, surface) in events.iter().zip(["reindex", "search"]) {
+            assert_eq!(event.payload["fr_event"], LOOM_SEMANTIC_DEGRADED_FR_EVENT);
+            assert_eq!(event.payload["reason"], "embedding_dim_mismatch");
+            assert_eq!(event.payload["surface"], surface);
+            assert_eq!(event.payload["workspace_id"], scope.workspace_id.as_str());
+            assert_eq!(event.payload["expected_dim"], LOOM_SEARCH_EMBEDDING_DIM);
+            assert_eq!(event.payload["actual_dim"], ACTUAL_DIM);
+        }
+        drop(store);
+        backend.close_and_remove().await.expect("close and remove the database");
+    }
+}

@@ -3460,6 +3460,64 @@ async fn concurrent_cancel_and_cleanup_retry_have_one_owner_one_teardown_and_one
     );
 }
 
+/// The cancellation is held in its teardown, before the session's STOP is stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_being_cancelled_starts_no_further_generation() {
+    let (ledger, _drain_handle) = ledger_pair();
+    let factory = Arc::new(ControllableFactory::new(
+        FactoryBehavior::Succeed,
+        Duration::from_millis(1),
+        ledger.clone(),
+    ));
+    factory.hold_teardown.store(true, Ordering::SeqCst);
+    let coordinator = Arc::new(SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+        SwarmConfig::new(RunBudget::defaulted(1)),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger,
+    ));
+    let instance_id = instance(92);
+    coordinator.spawn_session(spawn_req(instance_id)).await.unwrap();
+
+    let cancelling = {
+        let coordinator = coordinator.clone();
+        tokio::spawn(async move {
+            coordinator.cancel_session(instance_id, "generation_fence_probe").await
+        })
+    };
+    for _ in 0..200 {
+        if factory.teardown_invocations.load(Ordering::SeqCst) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(factory.teardown_invocations.load(Ordering::SeqCst), 1);
+    assert_eq!(coordinator.session_state(instance_id), Some(ModelSessionState::Cancelling));
+
+    let refused = coordinator
+        .generate_session(instance_id, managed_generate_request(1))
+        .err()
+        .expect("a session being cancelled must not start a generation");
+    assert!(
+        matches!(&refused, SwarmError::LedgerFailed(message)
+            if message.contains("must be Ready before generation; got Cancelling")),
+        "{refused:?}"
+    );
+    assert_eq!(factory.llm_stream_calls.load(Ordering::SeqCst), 0, "the model was not called");
+    assert_eq!(
+        coordinator.session_state(instance_id),
+        Some(ModelSessionState::Cancelling),
+        "the refusal leaves the cancellation as it is"
+    );
+
+    factory.hold_teardown.store(false, Ordering::SeqCst);
+    cancelling
+        .await
+        .expect("join the cancellation")
+        .expect("the cancellation completes");
+    assert_eq!(coordinator.session_state(instance_id), None);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cleanup_retry_skips_busy_owner_and_completes_other_pending_session() {
     let (ledger, drain_handle) = LedgerBatcher::manual_for_tests(

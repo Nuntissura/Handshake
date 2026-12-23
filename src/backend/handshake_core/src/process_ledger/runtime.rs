@@ -399,3 +399,22 @@ pub async fn production_process_sandbox_registry_async(
     ));
     Ok(Arc::new(registry))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs the real availability probes of the adapters; whether one is available does not matter here.
+    #[tokio::test]
+    async fn production_registry_contains_each_host_process_owner() {
+        let registry = production_process_sandbox_registry_async()
+            .await
+            .expect("build the production registry");
+        for adapter_id in [
+            HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
+            crate::sandbox::palmistry_watcher::PALMISTRY_WATCHER_ADAPTER_ID,
+        ] {
+            assert!(registry.get(&AdapterId::new(adapter_id)).is_some(), "{adapter_id} is missing");
+        }
+    }
+}

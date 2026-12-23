@@ -1321,4 +1321,104 @@ mod tests {
         assert!(excerpt.len() <= 170);
         assert!(excerpt.to_lowercase().contains("needle"));
     }
+
+    use crate::user_manual::USER_MANUAL_VERSION;
+
+    fn mt022_fixture_page(slug: &str, variant: &str) -> NewUserManualPage {
+        NewUserManualPage {
+            slug: slug.to_owned(),
+            title: format!("Predecessor-bound manual {variant}"),
+            page_kind: "surface_guide",
+            audience: "model",
+            spec_anchors: vec![format!("MT-022-AC9-{variant}")],
+            sections: vec![NewManualSection {
+                section_kind: "purpose",
+                title: "Purpose".to_owned(),
+                body_md: format!("Product-global UserManual transition {variant}."),
+                body_json: None,
+            }],
+            anchors: Vec::new(),
+        }
+    }
+
+    async fn page_receipt_count(db: &SurrealDatabase, slug: &str) -> usize {
+        db.list_kernel_events_for_aggregate("user_manual_entry", slug)
+            .await
+            .expect("list page receipts")
+            .iter()
+            .filter(|event| event.event_type == KernelEventType::KnowledgeUserManualEntryRecorded)
+            .count()
+    }
+
+    /// The second A of A -> B -> A keeps its content, its receipt and its idempotency after the
+    /// database was closed and opened again.
+    #[tokio::test]
+    async fn mt022_second_a_and_its_receipt_survive_reopen() {
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("isolated embedded database");
+        let db = SurrealDatabase::new(backend.storage.clone());
+        let store = UserManualStore::new(&db);
+        let slug = "fixture-predecessor-bound-reopen";
+        let page_a = mt022_fixture_page(slug, "A");
+        let page_b = mt022_fixture_page(slug, "B");
+        let (page_id, _) = store
+            .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+            .await
+            .expect("commit first A");
+        let mut receipts = Vec::new();
+        for page in [&page_b, &page_a] {
+            receipts.push(
+                store
+                    .get_page_by_slug(slug)
+                    .await
+                    .expect("read page")
+                    .expect("page exists")
+                    .0
+                    .ledger_event_id
+                    .expect("page has a receipt"),
+            );
+            assert_eq!(
+                store
+                    .upsert_page(page, USER_MANUAL_VERSION, "current")
+                    .await
+                    .expect("commit transition"),
+                (page_id.clone(), true)
+            );
+        }
+        let before = store
+            .get_page_by_slug(slug)
+            .await
+            .expect("read second A")
+            .expect("second A exists")
+            .0;
+        let second_a_receipt = before.ledger_event_id.clone().expect("second A has a receipt");
+        assert!(!receipts.contains(&second_a_receipt), "the second A has a receipt of its own");
+        assert_eq!(page_receipt_count(&db, slug).await, 3);
+        drop(db);
+
+        let reopened = SurrealDatabase::new(
+            backend.reopen_storage().await.expect("reopen the same database"),
+        );
+        let store = UserManualStore::new(&reopened);
+        let persisted = store
+            .get_page_by_slug(slug)
+            .await
+            .expect("read A after reopen")
+            .expect("A survives reopen")
+            .0;
+        assert_eq!(persisted.page_id, page_id);
+        assert_eq!(persisted.content_hash, page_a.content_hash());
+        assert_eq!(persisted.ledger_event_id, Some(second_a_receipt));
+        assert_eq!(
+            store
+                .upsert_page(&page_a, USER_MANUAL_VERSION, "current")
+                .await
+                .expect("retry A after reopen"),
+            (page_id, false)
+        );
+        assert_eq!(page_receipt_count(&reopened, slug).await, 3, "the retry adds no receipt");
+        drop(reopened);
+        backend.close_and_remove().await.expect("close and remove the database");
+    }
 }

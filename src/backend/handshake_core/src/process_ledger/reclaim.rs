@@ -3711,5 +3711,17 @@ mod tests {
                 "the kill identity must be read with {predicate}"
             );
         }
+        let statement =
+            LOAD_PRODUCTION_KILL_IDENTITY.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            statement.ends_with(
+                "FROM ONLY $record WHERE owner_account_id = $owner_account_id \
+                 AND actor_principal_id = $actor_principal_id \
+                 AND authenticated_session_id = $authenticated_session_id \
+                 AND access_space_id = $access_space_id \
+                 AND workspace_id = $workspace_id;"
+            ),
+            "all five conditions must hold together: {statement}"
+        );
     }
 }

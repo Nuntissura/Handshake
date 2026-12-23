@@ -1769,7 +1769,11 @@ mod tests {
         let adapter_id = AdapterId::new("test");
         for (mode, requested) in [
             (AttachedNetworkMode::DenyAll, NetPolicy::HostInherited),
+            (AttachedNetworkMode::DenyAll, NetPolicy::LoopbackOnly),
+            (AttachedNetworkMode::DenyAll, NetPolicy::Allowlist(Vec::new())),
             (AttachedNetworkMode::OutboundInternetClient, NetPolicy::DenyAll),
+            (AttachedNetworkMode::OutboundInternetClient, NetPolicy::LoopbackOnly),
+            (AttachedNetworkMode::OutboundInternetClient, NetPolicy::Allowlist(Vec::new())),
         ] {
             let error = validate_attached_network_contract(&adapter_id, mode, &requested)
                 .expect_err("an effective mode must not be reported as another requested policy");
@@ -1820,6 +1824,24 @@ mod tests {
             .iter()
             .any(|(key, _)| key.eq_ignore_ascii_case("PATH")));
         assert_eq!(exact.len(), 6, "no other ambient entries may leak");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn exact_environment_preserves_explicit_system_root() {
+        let adapter_id = AdapterId::new("test");
+        let exact = exact_attached_env(
+            &adapter_id,
+            &BTreeMap::from([("systemroot".to_string(), "X:\\Windows".to_string())]),
+        )
+        .expect("construct exact Windows environment");
+        let explicit = exact
+            .iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case("SystemRoot"))
+            .collect::<Vec<_>>();
+        assert_eq!(explicit.len(), 1);
+        assert_eq!(explicit[0].1, OsString::from("X:\\Windows"));
+        assert_eq!(exact.len(), 5, "only the other bootstrap entries are added");
     }
 
     #[test]

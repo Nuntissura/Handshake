@@ -7502,4 +7502,24 @@ done
         assert_eq!(config.probe_timeout_ms(), 15_000);
         assert_eq!(config.balloon().size_mib(), None);
     }
+
+    #[tokio::test]
+    async fn orphan_discovery_probe_failure_is_an_error_not_an_empty_success() {
+        let mut adapter = CloudHypervisorAdapter::new_for_test();
+        adapter.config.wsl_exe = std::env::temp_dir().join(format!(
+            "hsk-missing-wsl-{}-{}.exe",
+            std::process::id(),
+            Uuid::now_v7().simple()
+        ));
+        let error = adapter
+            .discover_orphan_vm_dirs()
+            .await
+            .expect_err("a WSL launch failure must fail orphan discovery closed");
+        match error {
+            SandboxAdapterError::AdapterUnavailable { reason, .. } => {
+                assert!(reason.contains("failed to spawn"));
+            }
+            other => panic!("expected typed AdapterUnavailable, got {other:?}"),
+        }
+    }
 }

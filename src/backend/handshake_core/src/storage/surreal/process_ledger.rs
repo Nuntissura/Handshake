@@ -5332,4 +5332,94 @@ mod tests {
         );
         storage.shutdown().await.expect("shutdown test store");
     }
+
+    #[tokio::test]
+    async fn expired_kill_claim_is_claimable_again() {
+        let (_directory, storage, store) = open_test_store().await;
+        let process_uuid = Uuid::now_v7();
+        let session_id = format!("session-{}", Uuid::now_v7());
+        let start = scoped_start(process_uuid)
+            .with_parent_session_id(session_id.clone())
+            .with_sandbox_adapter_id("reclaim-test-adapter")
+            .with_sandbox_internal_id(process_uuid.to_string());
+        let values = exact_scope(&start.metadata_jsonb).expect("test metadata has exact scope");
+        let scope = ReclaimResourceScope::try_from_stored(
+            &values[0], &values[1], &values[2], &values[4], &values[3],
+        )
+        .expect("typed test scope");
+        store
+            .write_batch(vec![LedgerEvent::Start(start)])
+            .await
+            .expect("seed reclaimable START");
+
+        let first = store
+            .active_process_for_session(&scope, &session_id, process_uuid)
+            .await
+            .expect("first claim query")
+            .expect("open row is claimable");
+        store
+            .mark_reclaim_kill_started(&first, &first.reclaim_claim)
+            .await
+            .expect("persist kill start");
+        assert!(
+            store
+                .active_process_for_session(&scope, &session_id, process_uuid)
+                .await
+                .expect("claim query under a live lease")
+                .is_none(),
+            "a live lease excludes a second claim"
+        );
+
+        // A minute passes: the lease of 30 seconds ends, and the claim stays well-formed.
+        let aged_rows = storage
+            .with_data_operation(|database| {
+                Box::pin(async move {
+                    database
+                        .execute_returning(
+                            "UPDATE $record SET \
+                                 reclaim_claimed_at_unix_ms = reclaim_claimed_at_unix_ms - 60000, \
+                                 reclaim_lease_expires_at_unix_ms = reclaim_lease_expires_at_unix_ms - 60000, \
+                                 metadata.reclaim_claim.claimed_at_unix_ms = metadata.reclaim_claim.claimed_at_unix_ms - 60000, \
+                                 metadata.reclaim_claim.lease_expires_at_unix_ms = metadata.reclaim_claim.lease_expires_at_unix_ms - 60000 \
+                             WHERE owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id AND workspace_id = $workspace_id RETURN AFTER;",
+                            TamperBindings {
+                                record: RecordId::new(
+                                    PROCESS_LEDGER_TABLE_NAME,
+                                    process_uuid.to_string(),
+                                ),
+                                owner_account_id: values[0].clone(),
+                                actor_principal_id: values[1].clone(),
+                                authenticated_session_id: values[2].clone(),
+                                access_space_id: values[3].clone(),
+                                workspace_id: values[4].clone(),
+                            },
+                        )
+                        .await
+                })
+            })
+            .await
+            .expect("age the claim");
+        assert_eq!(aged_rows, 1, "exactly one claim must age");
+
+        let retried = store
+            .active_process_for_session(&scope, &session_id, process_uuid)
+            .await
+            .expect("claim query after the lease")
+            .expect("an expired kill claim is claimable again");
+        assert_eq!(
+            retried.reclaim_claim.kill_operation_uuid, first.reclaim_claim.kill_operation_uuid,
+            "the retry continues the same kill operation"
+        );
+        assert_eq!(retried.reclaim_claim.generation, first.reclaim_claim.generation + 1);
+        assert_ne!(retried.reclaim_claim.claimant_uuid, first.reclaim_claim.claimant_uuid);
+        store
+            .mark_reclaim_kill_started(&retried, &retried.reclaim_claim)
+            .await
+            .expect("persist retried kill start");
+        store
+            .renew_reclaim_claim(&retried, &retried.reclaim_claim)
+            .await
+            .expect("renew the retried kill claim");
+        storage.shutdown().await.expect("shutdown test store");
+    }
 }

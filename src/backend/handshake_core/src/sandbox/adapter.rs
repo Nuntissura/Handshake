@@ -653,3 +653,73 @@ pub trait SandboxAdapter: Send + Sync {
 
     fn capabilities(&self) -> AdapterCapabilities;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec_owning(ephemeral_root: PathBuf) -> AttachedProcessSpec {
+        AttachedProcessSpec {
+            executable_path: PathBuf::new(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            binds: Vec::new(),
+            network_mode: AttachedNetworkMode::DenyAll,
+            trust_class: TrustClass::Reviewed,
+            required_capabilities: BTreeSet::new(),
+            requested_isolation_tier: IsolationTier::Tier1Container,
+            requested_net_policy: NetPolicy::DenyAll,
+            resource_limits: crate::sandbox::ResourceLimits::default(),
+            startup_timeout_ms: 1_000,
+            ephemeral_cleanup_paths: vec![ephemeral_root],
+            execution_policy_ref: "execution-policy://test/default-attached-cleanup".to_string(),
+            resolved_execution_policy: None,
+            swarm_id: None,
+            worktree_id: None,
+            checkout_lease_id: None,
+            checkout_lease_owner_generation: None,
+            checkout_lease_canonical_working_dir: None,
+        }
+    }
+
+    /// This adapter keeps the trait's default attached methods. No process is started.
+    #[tokio::test]
+    async fn default_attached_methods_reclaim_ephemeral_path_on_unsupported_spawn() {
+        let adapter = crate::sandbox::WindowsNativeJailAdapter::unavailable_for_current_host();
+        let directory = tempfile::tempdir().expect("create test directory");
+        let owned_root = |name: &str| {
+            let root = directory.path().join(name);
+            std::fs::create_dir(&root).expect("create owned root");
+            std::fs::write(root.join("owned.txt"), b"owned").expect("populate owned root");
+            root
+        };
+
+        let root = owned_root("direct");
+        assert!(adapter.spawn_attached(spec_owning(root.clone())).await.is_err());
+        assert!(!root.exists(), "an unsupported spawn must remove the owned root");
+
+        let root = owned_root("valid-stdio");
+        assert!(adapter
+            .spawn_attached_with_stdio(
+                spec_owning(root.clone()),
+                AttachedStdioContract::null_stdin_piped_output(),
+            )
+            .await
+            .is_err());
+        assert!(!root.exists(), "valid stdio before an unsupported spawn must remove the owned root");
+
+        let root = owned_root("refused-stdio");
+        assert!(adapter
+            .spawn_attached_with_stdio(
+                spec_owning(root.clone()),
+                AttachedStdioContract {
+                    stdin: AttachedStdioMode::Pipe,
+                    ..AttachedStdioContract::null_stdin_piped_output()
+                },
+            )
+            .await
+            .is_err());
+        assert!(!root.exists(), "a refused stdio contract must remove the owned root");
+    }
+}

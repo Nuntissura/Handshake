@@ -22,7 +22,7 @@ use handshake_core::{
             self, ModelRuntimeRegistryApiState,
             ModelRuntimeRegistryProjection, ModelRuntimeRegistryRowState,
             MODEL_RUNTIME_CONTROL_INVALID_CODE, MODEL_RUNTIME_CONTROL_REJECTED_CODE,
-            MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE,
+            MODEL_RUNTIME_REGISTRY_INTEGRITY_ERROR_CODE, MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE,
             MODEL_RUNTIME_REGISTRY_PROJECTION_SCHEMA_ID,
             MODEL_RUNTIME_SELECTION_REJECTED_CODE,
         },
@@ -762,7 +762,8 @@ fixture
 /// the product's ledger writer and store. Its process id, runtime owner, role, WP and adapter are made up.
 /// It matches the third branch of `fn::wp012_model_registry_process_read`. The START row that the app
 /// writes for its own in-process load (`llm/embedded_ledger.rs`, first branch) is not covered here.
-/// Everything is read over HTTP as a signed-in user.
+/// Everything is read over HTTP as a signed-in user. At the end its receipt is damaged in three ways, and
+/// the owner gets an integrity error each time.
 #[tokio::test]
 async fn component_owned_process_row_is_read_over_http_by_its_owner_only() {
     use handshake_core::{
@@ -923,6 +924,76 @@ async fn component_owned_process_row_is_read_over_http_by_its_owner_only() {
     assert!(body.contains(MODEL_RUNTIME_REGISTRY_UNAVAILABLE_CODE), "{body}");
     assert!(!body.contains(&process_id.to_string()), "the answer names the process id");
     assert!(!body.contains(&current_hash), "the answer names the artifact hash");
+    server.abort();
+    let _ = server.await;
+
+    // The owner's row with a broken receipt: the read is authorized and reports the damage, and neither
+    // the row nor its receipt is shown.
+    let (base_url, server) =
+        start_server(fixture.api_state(), Some(fixture.exact_scope.clone()), fixture.storage.clone()).await;
+    let url = format!("{base_url}/model-runtime/process-ownership/{process_id}");
+    let assert_damaged = |response: reqwest::Response, case: &'static str| {
+        let hidden = [process_id.to_string(), current_hash.clone(), "receipt".to_owned()];
+        async move {
+            let (status, code, detail) = error_body(response).await;
+            assert_eq!(status, reqwest::StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+            assert_eq!(code, MODEL_RUNTIME_REGISTRY_INTEGRITY_ERROR_CODE, "{case}");
+            assert_eq!(detail, "the model runtime registry failed a consistency check", "{case}");
+            assert!(hidden.iter().all(|value| !detail.contains(value)), "{case}: {detail}");
+        }
+    };
+
+    fixture
+        .ledger_store
+        .test_set_inspection_event_link(
+            &fixture.process_scope,
+            process_id,
+            Some(RecordId::new(
+                "kernel_event_ledger",
+                format!("process-lifecycle-{}-start", fixture.models.target_id),
+            )),
+        )
+        .await
+        .expect("link the receipt of another process");
+    let response = http.get(&url).send().await.expect("GET with a tampered receipt link");
+    assert_damaged(response, "tampered link").await;
+
+    fixture
+        .ledger_store
+        .test_set_inspection_event_link(&fixture.process_scope, process_id, None)
+        .await
+        .expect("remove the receipt link");
+    let response = http.get(&url).send().await.expect("GET without a receipt link");
+    assert_damaged(response, "missing link").await;
+
+    fixture
+        .ledger_store
+        .test_set_inspection_event_link(
+            &fixture.process_scope,
+            process_id,
+            Some(RecordId::new(
+                "kernel_event_ledger",
+                format!("process-lifecycle-{process_id}-start"),
+            )),
+        )
+        .await
+        .expect("restore the receipt link");
+    let response = http.get(&url).send().await.expect("GET with the restored receipt link");
+    assert_eq!(response.status(), reqwest::StatusCode::OK, "the link was the only damage");
+
+    let foreign_scope = process_scope(&exact_scope("WS-FOREIGN-RECEIPT"));
+    fixture
+        .ledger_store
+        .test_move_inspection_receipt_to_scope(
+            &fixture.process_scope,
+            process_id,
+            LedgerEventKind::Start,
+            &foreign_scope,
+        )
+        .await
+        .expect("move the receipt to another scope");
+    let response = http.get(&url).send().await.expect("GET with a foreign receipt");
+    assert_damaged(response, "foreign receipt").await;
     server.abort();
     let _ = server.await;
     fixture.close().await;
