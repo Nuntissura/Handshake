@@ -48503,5 +48503,35 @@
     "recorded_at_utc": "2026-12-23T04:14:46.628973+00:00",
     "reason": "Twice a behaviour is missing that the product had before (the boot call and the lifecycle loop), and here the tests were written to the new behaviour, so no test run would have shown it.",
     "ordered": "af19d44964f4edc04 compares, for f96d076e, 3fca9514, 34fb6f34 and the other MT-172 integration commits, every product caller before and after: route handlers, service functions, start and shutdown. Each replaced or dropped call without a recorded reason goes into a table."
+  },
+  "host_lead_20261223_parent_session_of_a_chat": {
+    "recorded_at_utc": "2026-12-23T04:15:16.527841+00:00",
+    "found_by": "a7712e22ec5e7484e, source reading at 001e2953; lineage rule and native app looked up by the host lead",
+    "unreadable_parent": {
+      "finding": "A local chat with an engine profile stores a model session that names its parent. If the signed-in user may not read the row of the parent, the database counts it as missing, and the turn fails after the model has been loaded; the answer names no reason.",
+      "origin": "3fca9514, MT-172; at 98efa4d0 local chat wrote no model session",
+      "decision": "BLOCKING. Patch 89: read the parent as the signed-in user in launch_session_for_scope, directly after resolve_operator_chat_lineage and only with an engine profile; if it is not found, 400 invalid_owner_session with the code parent_session_not_registered, before anything is stored or loaded. The author proves that the read runs with the rights of the user.",
+      "author": "aae5c5a0251ecda21, after 86, together with 85",
+      "reviewers": [
+        "a7712e22ec5e7484e",
+        "af19d44964f4edc04"
+      ],
+      "diagnosis": "does not hold up the early diagnosis"
+    },
+    "open_conditions": [
+      {
+        "finding": "With the native app alone nobody can start a chat of any kind, by reading. A chat needs an active owner session that itself has a parent. The app starts only sessions without a parent, and no code in the product creates a child; only an outside client that posts /jobs with a parent does. After a restart of the backend the list is empty.",
+        "origin": "the same at 98efa4d0",
+        "owner": "UNASSIGNED, whole work packet",
+        "note": "accepting a session without a parent changes a rule that the manual describes, so it needs a decision and no quiet repair; the native app is outside the allowed paths of MT-172",
+        "operator": "told in plain words on 2026-12-23"
+      },
+      {
+        "finding": "The list of sessions is not filtered by account or workspace: another account on the same backend sees ids, roles and models.",
+        "origin": "the same at 98efa4d0",
+        "owner": "UNASSIGNED, whole work packet"
+      }
+    ],
+    "limit_of_the_tests": "chat-profile and chat-profile-failure store a readable parent themselves and call the service directly; green, they prove neither the lineage step of the route nor a start from the app"
   }
 }
