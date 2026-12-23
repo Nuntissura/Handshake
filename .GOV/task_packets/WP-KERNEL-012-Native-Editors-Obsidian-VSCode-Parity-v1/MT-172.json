@@ -63959,5 +63959,25 @@
     ],
     "path_exception": "granted in host_lead_20261223_252e_v2_and_exceptions",
     "state": "accepted by reading, not compiled, not run"
+  },
+  "host_lead_20261223_release_20_committed": {
+    "recorded_at_utc": "2026-12-23T13:38:09.739238+00:00",
+    "head": "e2a733c572bcbff740e93bc84bc9a34ac0a94272",
+    "tree": "8fab9d41ef3348a9eaa95557e024717ad8eaae1d",
+    "commits": 15,
+    "by": "af7b957f013b5deab",
+    "checked_by_host_lead": "head, tree, clean status, 161 commits after a26f58ef, the published head is an ancestor",
+    "pushed": "no",
+    "state": "compile-checked in two parts, no test has run"
+  },
+  "host_lead_20261223_f1_c1_and_b1_code_go": {
+    "recorded_at_utc": "2026-12-23T13:38:09.739238+00:00",
+    "by": "a7712e22ec5e7484e, by reading",
+    "GO": [
+      "101-f1-c1 ea8be906",
+      "B1 3b7736b5: its four reads run as the signed-in person; the one count with the rights of the program takes all five ids from the login and gives out only a number"
+    ],
+    "rights_reviews_open": "both with af19d44964f4edc04",
+    "for_the_round": "B1 calls a function for each row; the time in a store with many old open lanes is unknown; a timeout ends as an error, not as a wrong list"
   }
 }
