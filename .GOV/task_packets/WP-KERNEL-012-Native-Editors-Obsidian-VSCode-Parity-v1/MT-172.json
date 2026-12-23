@@ -54228,5 +54228,23 @@
     "recorded_at_utc": "2026-12-23T07:23:29.447770+00:00",
     "question": "may the host lead restart WSL (wsl --shutdown), which ends everything running in Ubuntu",
     "state": "ASKED IN CHAT, NOT ANSWERED; nobody restarts WSL before a yes of the Operator"
+  },
+  "host_lead_20261223_review_140i_3": {
+    "recorded_at_utc": "2026-12-23T07:23:50.870849+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": "ACCEPT with findings",
+    "decision": "140i-3-v2, because the patch would let an unreadable foreign process stop the cleanup before our own program is signalled",
+    "ordered": [
+      "signal what was found, then unknown",
+      "the search must meet its own process",
+      "the same check in the folder listing of Cloud Hypervisor",
+      "the dependence on the attached mode of gVisor in the comment, checked by the live test in 167",
+      "exit 76 in the list of unknown exits"
+    ],
+    "limits": [
+      "hidepid=2 hides processes completely",
+      "HANDSHAKE_GVISOR_DISTRO changed between two starts: the search looks in the wrong distro"
+    ],
+    "assumption_not_proven": "the gVisor sandbox process ends when runsc do ends; the reviewer read the public source, not the installed version"
   }
 }
