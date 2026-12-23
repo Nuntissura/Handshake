@@ -45563,5 +45563,57 @@
       "no planned end-to-end test that a parent's secret is absent in the child"
     ],
     "not_planned": "Rows C2, C7, C16, C20, C25 and part of C19 rest on tests outside the plan; a668e1b86ce6575e9 plans or lists each with a reason."
+  },
+  "host_lead_20261223_patch_56_lifecycle_review": {
+    "recorded_at_utc": "2026-12-23T02:22:49.642471+00:00",
+    "refines": "host_lead_20261223_patch_56_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO, no must-fix",
+    "corrections_ordered_as_56_v2": [
+      "the comment: true also covers the own STOP whose acknowledgement was lost, and with an undecided lane save no receipt is written; log when it is withheld",
+      "the foreign scope test once per scope field"
+    ],
+    "open_condition": "retry_orphan_cleanup resends in the same way; it never calls the reclaimer and an identical STOP is accepted; owner UNASSIGNED.",
+    "limits": [
+      "no test for a read timeout or a missing store",
+      "a failed retry can wait one more teardown_timeout"
+    ]
+  },
+  "host_lead_20261223_geniex_session_stop": {
+    "recorded_at_utc": "2026-12-23T02:22:49.642471+00:00",
+    "found_by": "a6b0cac3c7533c6be",
+    "checked_by": "host lead, source reading only; not reproduced",
+    "finding": "The GenieX teardown stores the STOP itself, without exit code and with reason genie-x-session-closed. The coordinator then writes its own STOP, gets AlreadyStopped and accepts only Recorded, so each coordinator-ended GenieX session stays pending and keeps its slot and memory.",
+    "origin": "Strict check in coordinator.rs from 34fb6f34, GenieX teardown in production_factory.rs since 3fca9514 (Phase 2 checkpoint); both files in both MT-172 path lists.",
+    "decision": "Repaired in MT-172 as patch 62: MT-172's own coordinator cleanup and the factory do not fit together, and the repair is small.",
+    "limits": [
+      "the teardown of a published session does not write the STOP; an unpublished one still needs its own",
+      "the exit code demand of the closure read is not loosened",
+      "AlreadyStopped is not accepted blindly",
+      "a test through the coordinator, red without the repair"
+    ],
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "a6b0cac3c7533c6be",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_unrecorded_commits_second_reading": {
+    "recorded_at_utc": "2026-12-23T02:22:49.642471+00:00",
+    "refines": "host_lead_20261223_unrecorded_commits_read",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "result": "No check weakened in the ten commits beyond the two relaxed tests already marked; the moved checks are not less guarded in the code.",
+    "relaxed_tests": {
+      "26b970c5": "fine, all ten queries bind five fields",
+      "b776cbbf": "fine",
+      "15415cd6": "open condition: handlers of the definition-only routes need another planned test; none found for /jobs/:id/resume"
+    },
+    "missing_proof": "No test tries a forbidden write to password_verifier or credential_revision; ordered as patch 63, tests only, author af7b957f013b5deab.",
+    "gui_tests_without_a_row": [
+      "run_menu_opens_swarm_lane_diagnostics",
+      "swarm_lane_diagnostics_setting_persists",
+      "typing_diagnostics_filters_to_swarm_lane_diagnostics_and_runs"
+    ],
+    "limit": "The long manual texts of 96fc81f6 and f0bf35a1 were read only in part."
   }
 }
