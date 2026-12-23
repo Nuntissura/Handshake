@@ -1444,7 +1444,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         SurfaceGroup::OperatorChat,
         "POST",
         "/operator-chat/launch",
-        "Launch an operator chat lane through the sanctioned OperatorChatLaunchService.",
+        "Launch an operator chat lane through the sanctioned OperatorChatLaunchService. At present only a local model with an engine profile starts; every other selection is refused before anything is started.",
         "JSON ordinary launch inputs with owner_session_id, working_dir, prompt and lane/model/provider context; local profile launch also carries top-level engine_profile with full canonical snapshot/fingerprint. Requires the signed-in session that the workspace is mounted for.",
         "JSON launched run/lane payload echoing engine_profile for profile launches; genuine same-run admission/audit precede factory effects. 503 launch_not_wired or fail-closed launch error envelope."
     ),

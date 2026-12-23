@@ -3592,8 +3592,8 @@ fn page_cloud_model_access() -> NewUserManualPage {
                 "safety",
                 "Consent boundary + failure modes",
                 "- Saving a BYOK key creates NO ConsentReceipt and NO ConsentGate approval. Configuring \
-                 access is not consenting to a cloud send: the FIRST cloud lane launch still hits the \
-                 fail-closed per-session consent gate (see [[model-lane-cloud-projection-consent]]).\n\
+                 access is not consenting to a cloud send: a cloud lane launch still needs its own \
+                 consent (see [[model-lane-cloud-projection-consent]]).\n\
                  - The key round-trips OUT of the keychain only for the cloud backend to use it as the \
                  provider's Authorization bearer token; it appears nowhere else.\n\
                  - 400 `empty_api_key` — a blank key is rejected and not stored.\n\
@@ -3779,8 +3779,8 @@ fn page_wp1_orchestration_console() -> NewUserManualPage {
                  `workspace_activation_required`. The stream ends within \
                  about 1 second after logout, a revocation or an unmount, and about 6, at most about 11 \
                  seconds after the session expires; nothing published after that is delivered.\n\n\
-                 `-N` disables buffering so events print as they arrive. Trigger any WP-1 lane launch \
-                 (e.g. `POST /operator-chat/launch`) and watch `model_lane_launch` / `model_lane_status` \
+                 `-N` disables buffering so events print as they arrive. Launch a local model with an \
+                 engine profile (`POST /operator-chat/launch`) and watch `model_lane_launch` / `model_lane_status` \
                  / `model_invocation` entries stream in. The native shell tails the SAME endpoint into \
                  the live console pane (reusing the debug-console widget with a category filter and \
                  auto-follow). Global lag counts are deliberately suppressed because they could \
@@ -4437,8 +4437,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  work, and waits for worker-owned generate/score/embed guards; only after every \
                  actual thread or blocking task exits does `EmbeddedModelProcess::shutdown` emit \
                  STOP. The synchronous `shutdown` seam requests cancellation but never claims \
-                 STOP. Dropping an unquiesced client also emits no STOP and leaves START open for \
-                 liveness reconciliation. The pre-reserved STOP cannot be lost to later queue \
+                 STOP. Dropping an unquiesced client also emits no STOP and leaves START open; \
+                 no later pass closes it. The pre-reserved STOP cannot be lost to later queue \
                  saturation, and concurrent shutdown callers serialize on the same permit. The \
                  binary wires `axum::serve(...).with_graceful_ \
                  shutdown(...)` on Ctrl-C/SIGTERM, gives accepted connections at most 30 seconds \
@@ -4460,7 +4460,7 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  reserved STOP permits are \
                  relinquished, the writer drains the open START evidence, and the process exits \
                  nonzero without explicitly releasing the OS lease. OS process death then releases \
-                 the lease and the next boot reconciles the surviving START. The durable graceful STOP \
+                 the lease; the embedded START stays open and no later boot closes it. The durable graceful STOP \
                  reason is `llm-client-shutdown`; no more specific shutdown-trigger attribution is \
                  persisted. Candle and llama.cpp token streams use a bounded 64-slot channel: \
                  nonterminal data may occupy at most 63 slots, preserving one slot for a terminal \
@@ -4696,8 +4696,8 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                   `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,candle-runtime-engine\" --test candle_e2e_smoke mt013_real_candle_default_load_emits_process_ledger_start_stop -- --ignored --exact --nocapture` \
                   with `HANDSHAKE_TEST_CANDLE_MODEL_DIR` pointing at real Candle weights and output \
                   containing `[MT-013_REAL_CANDLE_LEDGER_DUMP]` with matching START/STOP rows. The \
-                  deterministic suite exercises real embedded SurrealDB/EventLedger for the orphan-reconcile \
-                  leg; the live Candle command fails loudly when the real model directory is absent; \
+                  deterministic suite exercises real embedded SurrealDB/EventLedger for the START, STOP \
+                  and exact-scope claim legs; the live Candle command fails loudly when the real model directory is absent; \
                   there is no embedded SurrealDB or mock fallback.",
             ),
         ],
@@ -4797,8 +4797,10 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                 "What this surface is",
                 "Open RUN > Open Operator Chat to reach the native operator chat/launch pane \
                  (PaneType::OperatorChatLaunch). The stable menu action is `menu.models.operator-chat`. \
-                 Pick a model lane (LOCAL / BYOK cloud / official CLI / SUBAGENT), choose the session's \
-                 folder/worktree, type a prompt, and launch an interactive lane session. \
+                 The picker lists the model lanes LOCAL / BYOK cloud / official CLI / SUBAGENT. Choose a \
+                 model, the session's folder/worktree and a prompt, then launch. At present \
+                 `POST /operator-chat/launch` starts only a local model with an engine profile; every other \
+                 selection is refused before anything is started. \
                  The persisted Settings > Swarm default remains an open requirement. \
                  The selected lane is structured as \
                  `lane_kind` + `model_id`, with \
@@ -4848,8 +4850,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  `SpawnRequest.working_dir -> CliBridgeConfig.working_dir` so the CLI subprocess \
                  truly runs in that directory. \
                  6. Process-backed launch resolves ONLY through `SwarmCoordinator::spawn_session` \
-                 (never a frontend/app-src/direct-endpoint/terminal authority). SUBAGENT launch \
-                 resolves through `SwarmCoordinator::launch_operator_subagent_model_lane`, \
+                 (never a frontend/app-src/direct-endpoint/terminal authority). In the launch \
+                 service, a SUBAGENT launch resolves through `SwarmCoordinator::launch_operator_subagent_model_lane`, \
                  normalizes via the Dexterity registry, and persists a no-OS ModelLaneRun/ModelLane; \
                  a missing ModelLaneStore fails closed. \
                  The operator's own prompt is persisted as a HUMAN_OPERATOR ModelLane message \
@@ -4923,8 +4925,9 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  the launched runtime (`SwarmCoordinator::session_runtime`) and re-homes its REAL \
                  stdout through `capture_cli_stream`, so the persisted messages originate from the \
                  launched session's output. The pane then fetches those rows via \
-                 `GET /operator-chat/transcript/:run_id` and RENDERS them. SUBAGENT launches persist \
-                 the operator prompt and a ready subagent lane, but do not fabricate model stdout. \
+                 `GET /operator-chat/transcript/:run_id` and RENDERS them. A SUBAGENT launch in the \
+                 service persists the operator prompt and a ready subagent lane, but does not fabricate model \
+                 stdout. \
                  Each control carries a \
                  stable AccessKit author_id (`operator-chat.surface`, `operator-chat.picker.model`, \
                  `operator-chat.session.<session_id>` for each real governed session row, \
@@ -4945,7 +4948,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  down and returns a LedgerFailed error (the route surfaces `launch_failed_closed`); \
                  no partial lane authority is created. The SHIPPED route is wired to a live \
                  `SwarmCoordinator` + `ModelLaneStore` from `AppState` (via \
-                 `build_operator_chat_launch_service`), so a real launch runs; a deployment with no \
+                 `build_operator_chat_launch_service`), so the launch of a local \
+                 model with an engine profile runs; a deployment with no \
                  launch service wired returns `503 launch_not_wired` (and the transcript route \
                  `503 transcript_not_wired`); routing without the production coordinator returns \
                  `503 routing_not_wired`. Invalid launch inputs and routing authority/context \
@@ -4957,7 +4961,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  durable selection audit write fails; keep the selection unchanged, restore the \
                  run's ModelLane store path, \
                  and retry `POST /operator-chat/selection` before launch so selection evidence is \
-                 never silently skipped. The official-CLI lane selects a provider-specific \
+                 never silently skipped. In the launch service, the official-CLI lane selects a provider-specific \
                  `CliBridgeConfig` from `cli_provider` and fails closed with `ProviderNotConfigured` \
                  until the matching provider executable/config is available; ordinary Local chat requires a \
                  full Engine Profile before inventory validation and follows the immutable-profile \
@@ -5058,6 +5062,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                     "partial_application_signal": "fully_applied == false with max_concurrent above requested",
                     "session_headers": ["x-hsk-session-token", "x-hsk-channel-binding-token"],
                     "refused_caller": "403 HSK-403-PROTECTED-RESOURCE, before the limit is read or changed",
+                    "no_workspace_mounted": {"status": 503, "code": "workspace_activation_required"},
                     "unavailable": "503 routing_not_wired"
                 }),
             ),
@@ -5333,7 +5338,10 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  again, within the attempt limit; a repeated Official CLI stage uses the subscription \
                  again. A cloud lane is launched only once, because one \
                  consent covers one launch: a recovered cloud stage whose lane was already stored is \
-                 stored as Failed before anything is generated. A \
+                 stored as Failed before anything is generated. A BYOK cloud model cannot run as a stage of a \
+                 routed workflow at present: the stage is refused before the provider is called and is stored \
+                 as Failed. An Official CLI model can run as the cloud stage, and a local model as a local \
+                 stage. The request must still carry a `cloud_consent_receipt_ref` for the cloud stage. A \
                  third expired attempt is still stored as Failed, which can start the cloud stage. \
                  Routing recovery preserves the canonical lane_id: \
                  `dispatch_ready_routing_stages` sets \
@@ -6061,7 +6069,10 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  authority. When the run already exists, create or replay the redacted cloud \
                  payload through ArtifactStore/ContextBundle first, then record a ProjectionPlan, \
                  record a matching ConsentReceipt, attach their refs to the cloud lane, and call \
-                 `SwarmCoordinator::spawn_session`. operator-chat cloud launches precompute \
+                 `SwarmCoordinator::spawn_session`. At present `POST /operator-chat/launch` starts only a \
+                 local model with an engine profile; every other selection is refused before anything is \
+                 started. The operator-chat cloud steps below describe the service behind that route: \
+                 operator-chat cloud launches precompute \
                  deterministic ArtifactStore refs (`cloud-input.json` and \
                  `cloud-projection-payload.json`) in the ProjectionPlan before cloud consent \
                  preflight; after `spawn_session` records the ModelLaneRun, \
@@ -6149,7 +6160,8 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  compare its immutable exact scope \
                  with the durable `ModelLaneStore`, and refuse a missing, incomplete, or mismatched \
                  scope before recording a ProjectionPlan, ConsentReceipt, lane, denial, or provider \
-                 side effect. Production HTTP launch consumption is therefore fail-closed: a \
+                 side effect. With a matching scope, `/operator-chat/launch` still refuses a cloud \
+                 selection at present. Production HTTP launch consumption is therefore fail-closed: a \
                  system or legacy-unscoped store cannot grant, revoke, or consume cloud authority \
                  through these routes. The lower `ModelLaneStore::record_prepared_launch` and \
                  `record_lane` boundaries independently reject every cloud write without complete \
@@ -7658,7 +7670,7 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "503 MODEL_RUNTIME_REGISTRY_UNAVAILABLE (embedded SurrealDB authority unavailable)".into(),
         ],
         SurfaceGroup::OperatorChat => vec![
-            "400 bad_request (invalid operator chat launch selection)".into(),
+            "400 bad_request (invalid operator chat launch selection, or a selection that this route does not start at present)".into(),
             "503 launch_not_wired / transcript_not_wired / routing_not_wired (live coordinator or ModelLaneStore absent)"
                 .into(),
             "500 launch_failed_closed / model_lane_error / recorder_error (fail-closed authority path)"
@@ -7757,7 +7769,7 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
             "If launch_not_wired appears, wire a live OperatorChatLaunchService before retrying POST /operator-chat/launch.".into(),
             "If transcript_not_wired appears, use ModelLane navigation/EventLedger refs until the ModelLaneStore-backed transcript route is wired.".into(),
             "If selection audit fails, inspect the ModelCatalog recorder path before trusting the picker state.".into(),
-            "On 403 HSK-403-PROTECTED-RESOURCE, sign in and use the session the workspace is mounted for; the refusal never tells whether a run or owner session exists.".into(),
+            "On 403 HSK-403-PROTECTED-RESOURCE, sign in and use the session the workspace is mounted for; the refusal never tells whether a run or owner session exists. 503 workspace_activation_required means that no workspace is mounted; activate one, or retry while a change is in progress.".into(),
         ],
         SurfaceGroup::ModelLaneCloudConsent => vec![
             "Reload the canonical ProjectionPlan and ConsentReceipt before retrying a failed grant-launch.".into(),
@@ -9199,7 +9211,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
     let embedded_model_ledger_tool_hash = sha256_hex(
         &serde_json::to_string(&json!({
             "id": "embedded_model_ledger_tests",
-            "name": "Embedded model ProcessOwnershipLedger START/STOP + orphan-reconcile proof",
+            "name": "Embedded model ProcessOwnershipLedger START/STOP proof",
             "status": "wired",
             "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests",
             "manual_version": USER_MANUAL_VERSION,
@@ -9209,7 +9221,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
     tools.push(UserManualToolEntry {
         tool_id: "embedded_model_ledger_tests".into(),
         page_id: None,
-        name: "Embedded model ProcessOwnershipLedger START/STOP + orphan-reconcile proof".into(),
+        name: "Embedded model ProcessOwnershipLedger START/STOP proof".into(),
         status: "wired".into(),
         ipc_channel: None,
         tauri_command: None,
@@ -9251,7 +9263,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
         ],
         recovery_steps: vec![
             "If the STOP row is missing after Ctrl-C/SIGTERM, confirm Axum completed its connection drain, the exact runtime worker barriers reached idle, and the process-ledger drain completed before embedded-store shutdown and final OS-lease release. Connection-drain or quiescence timeout intentionally leaves START open rather than reporting a graceful STOP; no later boot closes it.".into(),
-            "If an orphan persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
+            "If an orphan row that names a parent_session_id persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
             "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open with their claim released and no STOP written; the periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) is not auto-closed by any pass; inspect it through the exact-scope ownership inspection API and close it manually only after confirming the owning backend process is gone. Never rewrite terminal columns by hand.".into(),
         ],
         origin: "wp1_mt013_embedded_model".into(),
