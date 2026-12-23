@@ -64522,5 +64522,19 @@
       "A2b-c1: a6addd25ecae27ab8",
       "A3: a6b0cac3c7533c6be"
     ]
+  },
+  "host_lead_20261223_b1b_c1": {
+    "recorded_at_utc": "2026-12-23T13:54:02.887740+00:00",
+    "patch": "r52/patches/B1b-c1-the-list-of-cut-off-runs-says-what-is-known-of-the-crash-report.patch baeaba9f93660993ad371b21861ed38eb12b0e8271ed6e2a9cb5e8cc51a6fc11",
+    "by": "aae5c5a0251ecda21",
+    "takes_the_place_of": "B1b e2f8a97b",
+    "replayed_by_the_host_lead": "on a0e8a0e704e7a3498ec07ac50ead4cdc8a3a9c3f gives 50a3c6b0470523ebf4322d0e4e55f1f7d7eedac9; restore EQUAL, 0 wrong; no schema text",
+    "order": "the open_because patch of a3a61f433a76b1283 goes behind it",
+    "reviews_open": [
+      "ac958711ea80ac78b (code)",
+      "af19d44964f4edc04 (rights, with the question on the id of the import row under R2-013 (c))"
+    ],
+    "form_of_the_import_row_fixed_for_the_rust_part_of_101_e": "payload.summary with record_id and kind as text and observed_at_unix_ms as a number",
+    "state": "not compiled, not run"
   }
 }
