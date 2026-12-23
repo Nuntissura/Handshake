@@ -1015,6 +1015,22 @@ fn adoption_authority_error(
         _ => PalmistryLaunchError::receipt_permission_denied(),
     }
 }
+/// As [`adoption_authority_error`], for the look at a stored admission.
+fn adoption_inspection_error(error: crate::storage::surreal::SurrealPalmistryError) -> PalmistryLaunchError {
+    use crate::storage::surreal::{resource_authority::ResourceAuthorityError, SurrealPalmistryError};
+    match error {
+        SurrealPalmistryError::Storage(error) => adoption_authority_error(ResourceAuthorityError::Storage(error)),
+        SurrealPalmistryError::Authority(error) => adoption_authority_error(error),
+        _ => PalmistryLaunchError::receipt_permission_denied(),
+    }
+}
+/// What is stored about the operation, for a caller who only reads.
+async fn inspect_adoption_for_reader(
+    state: &PalmistryLaunchState, authority: &Arc<PalmistryWatcherAdoptionAuthority>, operation_id: Uuid,
+) -> Result<WatcherAdmissionInspection, PalmistryLaunchError> {
+    state.receipt_storage.inspect_watcher_admission(authority, operation_id, WatcherAdmissionPurpose::Adopt)
+        .await.map_err(adoption_inspection_error)
+}
 /// The rights of this caller for this watcher. Holds the authority publication lock as long as it lives.
 async fn capture_adoption_authority(
     state: &PalmistryLaunchState, authentication: &AdoptionCallerAuthentication,
@@ -1115,9 +1131,7 @@ async fn read_owned_watcher_adoption(
     {
         return Err(PalmistryLaunchError::receipt_permission_denied());
     }
-    let inspection = state.receipt_storage.inspect_watcher_admission(
-        &authority, operation_id, WatcherAdmissionPurpose::Adopt,
-    ).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
+    let inspection = inspect_adoption_for_reader(state, &authority, operation_id).await?;
     *owner.readback.lock().unwrap_or_else(|e| e.into_inner()) = Some(inspection);
     let response = owned_adoption_response(&owner);
     // The answer can carry the sealed secret: no logout finishes before it is built.
@@ -1154,9 +1168,7 @@ async fn prepare_owned_watcher_adoption(
     }
     let authority = capture_adoption_authority(state, &authentication, operation_id, watcher_id).await?;
     if intent == AdoptionIntent::Read {
-        let inspection = state.receipt_storage.inspect_watcher_admission(
-            &authority, operation_id, WatcherAdmissionPurpose::Adopt,
-        ).await.map_err(|_| PalmistryLaunchError::receipt_permission_denied())?;
+        let inspection = inspect_adoption_for_reader(state, &authority, operation_id).await?;
         let mut response = uncertain_adoption_value(&request);
         if let WatcherAdmissionInspection::ExistingReadOnly(result) = inspection {
             if let Some(receipt) = adoption_outcome_receipt(&result) {
@@ -6204,5 +6216,354 @@ mod adoption_lock_tests {
         }
         let refused = adoption_authority_error(ResourceAuthorityError::Denied { decision_id: "test".to_owned() });
         assert_eq!((refused.status, refused.code), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
+    }
+
+    // The tests below look at the stored rows of an admission. Rows that no product path can write yet are written
+    // here on the connection of the owner of the database, in the database of the test.
+
+    /// A permit for a watcher, with only the parts of its manifest that the inspection reads.
+    #[derive(surrealdb::types::SurrealValue)]
+    struct StoredPermit {
+        operation_id: Uuid,
+        purpose: String,
+        state: String,
+        expires_at: chrono::DateTime<chrono::Utc>,
+        manifest_hash: String,
+        watcher: Uuid,
+        owner_account_id: String,
+        actor_principal_id: String,
+        authenticated_session_id: String,
+        access_space_id: String,
+        workspace_id: String,
+        watcher_resource: String,
+        workspace_resource: surrealdb::types::RecordId,
+        grant_id: String,
+        login_id: String,
+    }
+
+    impl Case {
+        fn authority(&self, operation: &Operation) -> Arc<PalmistryWatcherAdoptionAuthority> {
+            operation.owner.holders.lock().unwrap().authority.clone().expect("the captured rights")
+        }
+
+        async fn admin(&self, statement: String) {
+            self.storage.test_admin_query(statement).await.expect("send as owner of the database")
+                .check().expect("done as owner of the database");
+        }
+
+        /// Makes this the only stored permit. It names the watcher of the operation.
+        async fn only_permit(
+            &self, operation: &Operation, permit_operation: Uuid, purpose: &str, state: &str, valid_minutes: i64,
+        ) {
+            self.admin("DELETE palmistry_watcher_operation_permit;".to_owned()).await;
+            self.add_permit(operation, permit_operation, purpose, state, valid_minutes).await;
+        }
+
+        async fn add_permit(
+            &self, operation: &Operation, permit_operation: Uuid, purpose: &str, state: &str, valid_minutes: i64,
+        ) {
+            let authority = self.authority(operation);
+            let (login, exact) = (authority.record_user_scope(), authority.exact_scope());
+            let permit = StoredPermit {
+                operation_id: permit_operation, purpose: purpose.to_owned(), state: state.to_owned(),
+                expires_at: chrono::Utc::now() + chrono::Duration::minutes(valid_minutes),
+                manifest_hash: "0".repeat(64), watcher: authority.watcher_id(),
+                owner_account_id: exact.owner_account_id.to_string(),
+                actor_principal_id: exact.actor_principal_id.to_string(),
+                authenticated_session_id: exact.authenticated_session_id.to_string(),
+                access_space_id: exact.access_space_id.to_string(),
+                workspace_id: exact.workspace_id.as_str().to_owned(),
+                watcher_resource: login.resource_id, workspace_resource: authority.workspace_parent().id.clone(),
+                grant_id: login.grant_id.expect("the grant of the operation"), login_id: login.session_id,
+            };
+            self.storage.test_admin_query_bound(
+                "CREATE palmistry_watcher_operation_permit CONTENT { \
+                    operation_id: $operation_id, purpose: $purpose, state: $state, \
+                    a_access: 'palmistry_watcher_admission', \
+                    a_auth: type::record('authenticated_sessions', $login_id), a_token_id: 'test', \
+                    a_jti: $purpose + <string>$operation_id, key_version: 'test', \
+                    expires_at: $expires_at, manifest_hash: $manifest_hash, \
+                    manifest: { purpose: $purpose, operation_id: <string>$operation_id, \
+                                verifier: { process_uuid: <string>$watcher } }, \
+                    owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, \
+                    authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, \
+                    workspace_id: $workspace_id, \
+                    authority_resource_id: type::record('protected_resources', $watcher_resource), \
+                    authority_parent_resource_id: $workspace_resource, \
+                    authority_grant_id: type::record('resource_grants', $grant_id), \
+                    authority_session_id: type::record('authenticated_sessions', $login_id), \
+                    authority_capability_id: 'diagnostics.watcher.adopt_existing', authority_action: 'reconcile', \
+                    grant_version: 1 };".to_owned(),
+                permit,
+            ).await.expect("send the permit").check().expect("the permit is stored");
+        }
+
+        /// `None`: nothing stands in the way of the operation. Otherwise the reason why it is uncertain.
+        async fn obstacle(&self, operation: &Operation) -> Option<String> {
+            match self.storage.inspect_watcher_admission(
+                &self.authority(operation), operation.id, WatcherAdmissionPurpose::Adopt,
+            ).await.expect("the look at the admission") {
+                WatcherAdmissionInspection::NoPriorRelevantAdmission => None,
+                WatcherAdmissionInspection::ExistingReadOnly(
+                    crate::storage::surreal::PalmistryWatcherAdoptionResult::Uncertain { diagnostic, .. },
+                ) => Some(diagnostic),
+                WatcherAdmissionInspection::ExistingReadOnly(_) => panic!("no adoption is stored here"),
+            }
+        }
+
+        /// The types of the stored events about the verifier of a watcher.
+        async fn verifier_events(&self) -> Vec<String> {
+            let mut answer = self.storage.test_admin_query(
+                "SELECT VALUE event_type FROM kernel_event_ledger \
+                 WHERE aggregate_type = 'palmistry_watcher_verifier';".to_owned(),
+            ).await.expect("read the EventLedger");
+            answer.take::<Vec<String>>(0).expect("the types of the events")
+        }
+    }
+
+    /// Red when the inspection counts the finished registration of a watcher as an earlier adoption. Every other
+    /// permit of the watcher still stands in the way, also one of the past.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_only_a_finished_registration_does_not_stand_in_the_way_of_an_adoption() {
+        let case = Case::open("adoption-permit-purpose").await;
+        let operation = case.begin().await;
+        assert_eq!(case.obstacle(&operation).await, None, "nothing is stored");
+        let other = Uuid::now_v7();
+
+        case.only_permit(&operation, other, "register", "finalized", 5).await;
+        assert_eq!(case.obstacle(&operation).await, None, "a finished registration");
+        case.only_permit(&operation, other, "register", "finalized", -5).await;
+        assert_eq!(case.obstacle(&operation).await, None, "a finished registration of the past");
+
+        for (permit_operation, purpose, state, valid_minutes) in [
+            (other, "register", "issued", 5),
+            (other, "register", "issued", -5),
+            (other, "register", "consuming", 5),
+            (other, "adopt", "issued", 5),
+            (other, "adopt", "issued", -5),
+            (other, "adopt", "consuming", 5),
+            (other, "adopt", "finalized", 5),
+            (operation.id, "register", "finalized", 5),
+            (operation.id, "adopt", "issued", 5),
+        ] {
+            case.only_permit(&operation, permit_operation, purpose, state, valid_minutes).await;
+            assert_eq!(
+                case.obstacle(&operation).await.as_deref(),
+                Some("canonical admission graph is incomplete or conflicts with this operation"),
+                "{purpose} {state}, {valid_minutes} minutes, own operation: {}", permit_operation == operation.id,
+            );
+        }
+
+        // The later look at an own finished permit: the registration does not make it ambiguous. Its adoption is
+        // missing here, so the look goes on to the next check and ends there.
+        case.only_permit(&operation, operation.id, "adopt", "finalized", 5).await;
+        case.add_permit(&operation, other, "register", "finalized", 5).await;
+        assert_eq!(
+            case.obstacle(&operation).await.as_deref(),
+            Some("canonical admission graph is incomplete or conflicts with this operation"),
+        );
+        // Two permits of adoptions stay ambiguous.
+        case.add_permit(&operation, Uuid::now_v7(), "adopt", "finalized", 5).await;
+        assert_eq!(
+            case.obstacle(&operation).await.as_deref(),
+            Some("canonical admission manifest is missing or ambiguous"),
+        );
+        drop(operation);
+        case.close().await;
+    }
+
+    #[derive(Clone, surrealdb::types::SurrealValue)]
+    struct StoredCustodian {
+        custodian_registration_id: String,
+        process_uuid: Uuid,
+        session_id: Uuid,
+        launch_nonce: Uuid,
+        parent_pid: i64,
+        watcher_pid: i64,
+        parent_creation_time_100ns: i64,
+        watcher_creation_time_100ns: i64,
+        executable_sha256: String,
+        verifying_key_hex: String,
+        original_started_at: String,
+        original_start_hash: String,
+        owner_account_id: String,
+        actor_principal_id: String,
+        authenticated_session_id: String,
+        access_space_id: String,
+        workspace_id: String,
+        authority_resource_id: String,
+        authority_parent_resource_id: surrealdb::types::RecordId,
+    }
+
+    /// Red when the adoption takes a custodian of an earlier login of the same person. A whole adoption needs a real
+    /// watcher and its private login, so this runs the one line of the adoption that looks for the custodian, taken
+    /// from the source.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_an_adoption_takes_only_a_custodian_of_the_same_login() {
+        let source = include_str!("../storage/surreal/palmistry.rs");
+        let mut lines = source.lines().filter(|line| line.starts_with("LET $custodians = "));
+        let look = lines.next().expect("the adoption looks for the custodian");
+        assert!(lines.next().is_none(), "one place looks for the custodian");
+        let look = format!(
+            "LET $resource = type::record('protected_resources', $authority_resource_id); {look} \
+             RETURN array::len($custodians);",
+        );
+
+        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
+        let storage = isolated.storage().clone();
+        let custodian = StoredCustodian {
+            custodian_registration_id: "custodian-of-the-test".to_owned(),
+            process_uuid: Uuid::now_v7(), session_id: Uuid::now_v7(), launch_nonce: Uuid::now_v7(),
+            parent_pid: 42, watcher_pid: 43, parent_creation_time_100ns: 1, watcher_creation_time_100ns: 2,
+            executable_sha256: "11".repeat(32), verifying_key_hex: "22".repeat(32),
+            original_started_at: "2026-01-01T00:00:00Z".to_owned(), original_start_hash: "33".repeat(32),
+            owner_account_id: "account".to_owned(), actor_principal_id: "person".to_owned(),
+            authenticated_session_id: "first login".to_owned(), access_space_id: "space".to_owned(),
+            workspace_id: "workspace".to_owned(), authority_resource_id: "watcher".to_owned(),
+            authority_parent_resource_id: surrealdb::types::RecordId::new("protected_resources", "workspace"),
+        };
+        storage.test_admin_query_bound(
+            "CREATE type::record('palmistry_watcher_custodian', $custodian_registration_id) CONTENT { \
+                registration_operation_id: rand::uuid::v7(), process_uuid: $process_uuid, \
+                diagnostic_session_id: $session_id, launch_nonce: $launch_nonce, \
+                parent_pid: $parent_pid, watcher_pid: $watcher_pid, \
+                parent_creation_time_100ns: $parent_creation_time_100ns, \
+                watcher_creation_time_100ns: $watcher_creation_time_100ns, \
+                executable_sha256: $executable_sha256, verifying_key_hex: $verifying_key_hex, \
+                original_started_at: type::datetime($original_started_at), original_start_hash: $original_start_hash, \
+                verifier_record_id: 'verifier', owner_account_id: $owner_account_id, \
+                actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, \
+                access_space_id: $access_space_id, workspace_id: $workspace_id, \
+                authority_resource_id: type::record('protected_resources', $authority_resource_id), \
+                authority_parent_resource_id: $authority_parent_resource_id, \
+                original_start: {}, signed_native_registration_evidence: {} };".to_owned(),
+            custodian.clone(),
+        ).await.expect("send the custodian").check().expect("the custodian is stored");
+
+        for (login, found) in [("first login", 1_i64), ("second login", 0)] {
+            let mut asked = custodian.clone();
+            asked.authenticated_session_id = login.to_owned();
+            let mut answer = storage.test_admin_query_bound(look.clone(), asked).await.expect("look for the custodian");
+            assert_eq!(answer.take::<Option<i64>>(2).expect("the number of custodians"), Some(found), "{login}");
+        }
+        drop(storage);
+        isolated.cleanup().await.expect("remove the database");
+    }
+
+    /// Red when `register` and `retire_exact` answer success for a row that the rules of the database refused, or
+    /// for one that is not there any more.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_refused_write_of_a_watcher_verifier_is_an_error() {
+        const NOT_STORED: &str = "HSK-403-PALMISTRY-VERIFIER-NOT-STORED";
+        const NOT_RETIRED: &str = "HSK-403-PALMISTRY-VERIFIER-NOT-RETIRED";
+        let case = Case::open("adoption-verifier-readback").await;
+        let operation = case.begin().await;
+        let store = case.state.palmistry_store.clone();
+        let login = case.authority(&operation).record_user_scope();
+        let watcher = operation.request.adopt_existing.as_ref().expect("the watcher of the request").process_uuid;
+        let verifier = SurrealPalmistryVerifier {
+            session_id: Uuid::now_v7(), launch_nonce: Uuid::now_v7(), parent_pid: 42, watcher_pid: 43,
+            watcher_creation_time_100ns: 44, process_uuid: watcher,
+            executable_sha256: "11".repeat(32), verifying_key_hex: "22".repeat(32),
+        };
+        let (session, nonce) = (verifier.session_id, verifier.launch_nonce);
+        // The first use installs the tables, so it comes before their rules are changed.
+        assert!(store.active_for_session(session).await.expect("read the verifier").is_empty());
+        let scope = &case.fixture.identity.exact;
+        case.admin(format!(
+            "CREATE type::record('kernel_process_lifecycle', '{watcher}') SET process_uuid = u'{watcher}', \
+                engine_kind = 'helper_subprocess', owner_role = 'handshake-native', \
+                started_at = time::now(), stopped_at = time::now(), metadata = {{ \
+                    owner_account_id: '{}', actor_principal_id: '{}', authenticated_session_id: '{}', \
+                    access_space_id: '{}', workspace_id: '{}' }};",
+            scope.owner_account_id, scope.actor_principal_id, scope.authenticated_session_id, scope.access_space_id,
+            scope.workspace_id.as_str(),
+        )).await;
+        // Here the login may write the event and read the process. The rules of the verifier itself stay as they are.
+        case.admin("ALTER TABLE kernel_event_ledger PERMISSIONS FULL; \
+                    ALTER TABLE kernel_process_lifecycle PERMISSIONS FULL;".to_owned()).await;
+
+        let refused = case.storage.with_record_user_scope(login.clone(), store.register(verifier.clone()))
+            .await.expect_err("the rules refuse the verifier").to_string();
+        assert!(refused.contains(NOT_STORED), "{refused}");
+        assert!(case.verifier_events().await.is_empty(), "no event stays without its verifier");
+        assert!(store.active_for_session(session).await.expect("read the verifier").is_empty());
+
+        // Outside a login, as the launch of the backend does it.
+        store.register(verifier.clone()).await.expect("the verifier is stored");
+        store.register(verifier.clone()).await.expect("the same again");
+        assert_eq!(store.active_for_session(session).await.expect("read the verifier"), [verifier.clone()]);
+
+        let refused = case.storage.with_record_user_scope(login, store.retire_exact(session, nonce, watcher))
+            .await.expect_err("the rules refuse the retirement").to_string();
+        assert!(refused.contains(NOT_RETIRED), "{refused}");
+        assert_eq!(case.verifier_events().await, ["PALMISTRY_WATCHER_VERIFIER_RECORDED"], "no event of a retirement");
+        assert_eq!(store.active_for_session(session).await.expect("read the verifier"), [verifier.clone()]);
+
+        for attempt in ["the retirement", "the same again"] {
+            assert!(store.retire_exact(session, nonce, watcher).await.expect(attempt), "{attempt}");
+        }
+        assert!(store.active_for_session(session).await.expect("read the verifier").is_empty());
+        store.register(verifier.clone()).await.expect("the registration of a retired verifier was applied");
+
+        // The event alone proves nothing.
+        case.admin(format!(
+            "UPDATE palmistry_durable_verifier SET retired_at = NONE WHERE process_uuid = u'{watcher}';",
+        )).await;
+        let missing = store.retire_exact(session, nonce, watcher).await.expect_err("it is active").to_string();
+        assert!(missing.contains(NOT_RETIRED), "{missing}");
+        case.admin(format!("DELETE palmistry_durable_verifier WHERE process_uuid = u'{watcher}';")).await;
+        let missing = store.register(verifier).await.expect_err("it is not there").to_string();
+        assert!(missing.contains(NOT_STORED), "{missing}");
+        drop(operation);
+        drop(store);
+        case.close().await;
+    }
+
+    /// Red when a look at the admission that got no answer in time is reported as a missing right.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mt172_a_slow_look_at_an_admission_is_not_a_missing_right() {
+        let case = Case::open("adoption-slow-look").await;
+        let operation = case.begin().await;
+        case.only_permit(&operation, Uuid::now_v7(), "adopt", "issued", 5).await;
+        spawn_adoption_worker(&operation.owner, async { Ok(()) });
+        assert!(worker_ended(&operation).await, "the worker ends");
+        assert_eq!(case.read(&operation, &operation.authentication).await, Ok(StatusCode::ACCEPTED));
+
+        // From here a look at the stored permit takes longer than the request may.
+        case.admin("ALTER TABLE palmistry_watcher_operation_permit \
+                    PERMISSIONS FOR select WHERE sleep(8s) = NONE;".to_owned()).await;
+        let answer = SurrealStorage::with_operation_deadline(
+            Instant::now() + Duration::from_secs(5), case.read(&operation, &operation.authentication),
+        ).await;
+        assert_eq!(answer, Err((StatusCode::SERVICE_UNAVAILABLE, "PALMISTRY_LAUNCH_UNAVAILABLE")));
+        assert!(!case.storage.authority_publication_lock_is_held(), "the read has ended");
+        drop(operation);
+        case.close().await;
+    }
+
+    /// Both forms in which the storage reports that it has no answer, and everything else as a missing right.
+    #[test]
+    fn mt172_a_look_without_an_answer_is_unavailable_and_a_refusal_stays_a_refusal() {
+        use crate::storage::surreal::{
+            resource_authority::ResourceAuthorityError, SurrealPalmistryError, SurrealStorageError,
+        };
+        let late = || SurrealStorageError::StatementTimeout { waited_ms: 1 };
+        for error in [
+            SurrealPalmistryError::Storage(late()),
+            SurrealPalmistryError::Storage(SurrealStorageError::Closed),
+            SurrealPalmistryError::Authority(ResourceAuthorityError::Storage(late())),
+        ] {
+            let answer = adoption_inspection_error(error);
+            assert_eq!((answer.status, answer.code), (StatusCode::SERVICE_UNAVAILABLE, "PALMISTRY_LAUNCH_UNAVAILABLE"));
+        }
+        for error in [
+            SurrealPalmistryError::PermissionDenied,
+            SurrealPalmistryError::CorruptAuthority,
+            SurrealPalmistryError::Authority(ResourceAuthorityError::Denied { decision_id: "test".to_owned() }),
+        ] {
+            let answer = adoption_inspection_error(error);
+            assert_eq!((answer.status, answer.code), (StatusCode::FORBIDDEN, "HSK-403-PROTECTED-RESOURCE"));
+        }
     }
 }
