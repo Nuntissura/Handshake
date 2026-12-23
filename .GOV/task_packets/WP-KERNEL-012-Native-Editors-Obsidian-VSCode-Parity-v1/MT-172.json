@@ -43053,5 +43053,26 @@
     "found_beside": "The parent reads child-ready.json as soon as it exists, while the child may still be writing it: a possible false red. Ordered from a672583d with patch 36: write under a second name, then rename; and show the child's stdout when it ends early.",
     "file_owner": "runtime_child.rs and runtime_chaos.rs are written only by a672583d from here on.",
     "state": "To be reviewed together with patch 36, not committed, not compiled, not run."
+  },
+  "host_lead_20261223_patch_29_29b_release": {
+    "recorded_at_utc": "2026-12-23T00:29:05.560681+00:00",
+    "refines": "host_lead_20261223_patches_29b_33_received",
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": "GO for 29 + 29b, no must-fix",
+    "authority_conditions": "The changes af19d449 required in host_lead_20261223_patch_29_authority_review are contained in 29b.",
+    "commit_release": {
+      "committer": "af7b957f013b5deab",
+      "base": "995b45d0199ec388e7a76790491924a8a7957101",
+      "order": [
+        "29, tree 78232713bdf12ec1e307d767ff981ef72f4cc0ba",
+        "29b, tree c5058b434a2f0149d1ad03d04ca5f2db25a4f7e2"
+      ]
+    },
+    "limits": [
+      "the raw read proves that the read rule exists as a whole; if only the scope comparison or only the workspace grant check were lost it stays green",
+      "the race test does not force the two saves to overlap",
+      "the expected field error depends on the engine version: an update can turn it red, not falsely green",
+      "the ledger rule for settings receipts does not compare the stamped account, person and access space; the final check of the save does"
+    ]
   }
 }
