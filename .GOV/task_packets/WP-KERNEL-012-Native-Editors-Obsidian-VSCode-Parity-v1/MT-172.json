@@ -55593,5 +55593,16 @@
       "191a"
     ],
     "second_finding": "ordinary message writes take no run fence; no fence is added, the writer must show a consistent snapshot"
+  },
+  "host_lead_20261223_patch_177_v2": {
+    "recorded_at_utc": "2026-12-23T07:51:56.118395+00:00",
+    "author": "aae5c5a0251ecda21",
+    "sha256": "4e4a64a42348dff47bdf439c3312f0060da1ee961e9b9da1e9989be0767cc3aa",
+    "superseded": "177",
+    "difference": "the call in the new unit test and the header, product code unchanged",
+    "af19d44964f4edc04": "ACCEPT WITH CONDITIONS (live test); names its own miss on 177",
+    "177b": "ACCEPT with 177-v2",
+    "open": "a6addd25ecae27ab8",
+    "open_row": "a marked row whose adapter later says running and whose new kill fails keeps its mark, and a query that fails after that writes the STOP; the same before 177, closing it needs a separate statement on a pending row"
   }
 }
