@@ -9,7 +9,7 @@ use handshake_core::capabilities::CapabilityRegistry;
 use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
 use handshake_core::flight_recorder::{EventFilter, FlightRecorderEventType};
 use handshake_core::llm::{
-    CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
+    CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, ModelTier, TokenUsage,
 };
 use handshake_core::model_runtime::{
     BaseModelTag, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
@@ -21,7 +21,7 @@ use handshake_core::role_mailbox::{
 use handshake_core::runtime_governance::RuntimeGovernancePaths;
 use handshake_core::storage::{
     tests::{embedded_test_backend, EmbeddedTestBackend},
-    AccessMode, AiJobListFilter, Database, JobKind, JobMetrics, JobState, NewAiJob, SafetyMode,
+    AccessMode, AiJob, AiJobListFilter, Database, JobKind, JobMetrics, JobState, NewAiJob, SafetyMode,
     StorageError,
 };
 use handshake_core::workflows::locus::{
@@ -95,14 +95,17 @@ const SECOND_MODEL: &str = "019b4b1e-0000-7000-8000-000000000002";
 const FIRST_ARTIFACT: [u8; 32] = [1; 32];
 const SECOND_ARTIFACT: [u8; 32] = [2; 32];
 
-fn loaded_models() -> Arc<ModelCatalog> {
+fn loaded_models(first_file: PathBuf, second_file: PathBuf) -> Arc<ModelCatalog> {
     let mut registry = ModelRegistry::default();
-    for (id, sha256) in [(FIRST_MODEL, FIRST_ARTIFACT), (SECOND_MODEL, SECOND_ARTIFACT)] {
+    for (id, sha256, artifact_path) in [
+        (FIRST_MODEL, FIRST_ARTIFACT, first_file),
+        (SECOND_MODEL, SECOND_ARTIFACT, second_file),
+    ] {
         let model_id = ModelId::from(Uuid::parse_str(id).expect("model id"));
         registry
             .register(ModelRegistration {
                 model_id,
-                artifact_path: PathBuf::from("fixtures/models/micro-task.gguf"),
+                artifact_path,
                 sha256,
                 runtime_binding: RuntimeBinding::LlamaCpp,
                 declared_capabilities: ModelCapabilities::default(),
@@ -130,7 +133,22 @@ impl QueuedLlmClient {
     }
 
     fn with_loaded_models(mut self) -> Self {
-        self.catalog = Some(loaded_models());
+        let file = PathBuf::from("fixtures/models/micro-task.gguf");
+        self.catalog = Some(loaded_models(file.clone(), file));
+        self
+    }
+
+    /// Both test models are loaded, with files of these lengths, and the first one is selected.
+    fn with_first_model_selected(mut self, dir: &Path, lengths: [usize; 2]) -> Self {
+        let [first, second] = [("first.gguf", lengths[0]), ("second.gguf", lengths[1])].map(
+            |(name, length)| {
+                let file = dir.join(name);
+                std::fs::write(&file, vec![0u8; length]).expect("write model file");
+                file
+            },
+        );
+        self.catalog = Some(loaded_models(first, second));
+        self.profile.model_id = FIRST_MODEL.to_string();
         self
     }
 
@@ -3633,12 +3651,12 @@ async fn micro_task_executor_takes_only_models_that_are_loaded_in_this_run(
     // Name, chain, model calls, and the expected refusal.
     let cases = [
         (
-            "the default chain",
+            "the default chain, but the selected model is not loaded",
             None,
             0,
             refused(
                 "model_not_available",
-                "model_not_loaded: qwen2.5-coder:7b is not loaded in this run",
+                "model_not_loaded: queued-test-model is not loaded in this run",
             ),
         ),
         (
@@ -3722,6 +3740,122 @@ async fn micro_task_executor_takes_only_models_that_are_loaded_in_this_run(
             assert_eq!(swaps[0].target_model_id, SECOND_MODEL, "{name}");
         }
     }
+    Ok(())
+}
+
+/// Starts a micro task job that names no chain and allows one attempt for each step.
+async fn start_default_chain_job(state: &AppState) -> Result<AiJob, Box<dyn std::error::Error>> {
+    let job = state
+        .storage
+        .create_ai_job(NewAiJob {
+            trace_id: Uuid::now_v7(),
+            job_kind: JobKind::MicroTaskExecution,
+            protocol_id: "micro_task_executor_v1".to_string(),
+            profile_id: "micro_task_executor_v1".to_string(),
+            capability_profile_id: "Coder".to_string(),
+            access_mode: AccessMode::AnalysisOnly,
+            safety_mode: SafetyMode::Normal,
+            entity_refs: Vec::new(),
+            planned_operations: Vec::new(),
+            status_reason: "queued".to_string(),
+            metrics: JobMetrics::zero(),
+            job_inputs: Some(json!({
+                "wp_id": "WP-TEST",
+                "wp_scope": default_wp_scope(vec!["exit 0".to_string()]),
+                "execution_policy": {
+                    "max_iterations_per_mt": 1,
+                    "enable_distillation": false,
+                    "cloud_escalation_allowed": true,
+                },
+            })),
+        })
+        .await?;
+    let job_id = job.job_id.to_string();
+    start_workflow_for_job(state, job, None).await?;
+    Ok(state.storage.get_ai_job(&job_id).await?)
+}
+
+fn two_failures_and_a_success() -> Vec<String> {
+    vec![
+        "still working".to_string(),
+        "still working".to_string(),
+        "done <mt_complete>yes</mt_complete>".to_string(),
+    ]
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_reaches_a_larger_local_model_after_two_failures(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let dir = tempdir()?;
+    let llm = Arc::new(
+        QueuedLlmClient::new(two_failures_and_a_success())
+            .with_first_model_selected(dir.path(), [2, 3]),
+    );
+    let llm_client: Arc<dyn LlmClient> = llm.clone();
+    let Some(state) = setup_state(llm_client).await? else {
+        return Ok(());
+    };
+
+    let job = start_default_chain_job(&state).await?;
+
+    assert!(matches!(job.state, JobState::Completed), "{}", job.status_reason);
+    assert!(llm.responses.lock().expect("queued llm mutex poisoned").is_empty());
+    let swaps = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
+    assert_eq!(swaps.len(), 1);
+    assert_eq!(swaps[0].current_model_id, FIRST_MODEL);
+    assert_eq!(swaps[0].target_model_id, SECOND_MODEL);
+    Ok(())
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_without_a_larger_model_ends_at_the_person(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let dir = tempdir()?;
+    let llm = Arc::new(
+        QueuedLlmClient::new(two_failures_and_a_success())
+            .with_first_model_selected(dir.path(), [3, 2]),
+    );
+    let llm_client: Arc<dyn LlmClient> = llm.clone();
+    let Some(state) = setup_state(llm_client).await? else {
+        return Ok(());
+    };
+
+    let job = start_default_chain_job(&state).await?;
+
+    assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
+    assert_eq!(job.status_reason, "paused_hard_gate");
+    assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 1);
+    assert!(llm.swap_calls.lock().expect("swap_calls mutex poisoned").is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn micro_task_default_chain_asks_for_consent_before_the_cloud_step(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let mut llm = QueuedLlmClient::new(two_failures_and_a_success());
+    llm.profile = ModelProfile::new("configured-cloud-model".to_string(), 4096)
+        .with_tier(ModelTier::Cloud);
+    let llm = Arc::new(llm);
+    let llm_client: Arc<dyn LlmClient> = llm.clone();
+    let Some(state) = setup_state(llm_client).await? else {
+        return Ok(());
+    };
+
+    let job = start_default_chain_job(&state).await?;
+    assert_eq!(job.status_reason, "paused_hard_gate");
+
+    // The person resumes the job. The cloud step then waits for consent and calls nothing.
+    let job_id = job.job_id.to_string();
+    start_workflow_for_job(&state, job, None).await?;
+    let job = state.storage.get_ai_job(&job_id).await?;
+    assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
+    assert_eq!(job.status_reason, "paused_cloud_consent");
+    let outputs = job.job_outputs.expect("job outputs");
+    assert_eq!(outputs["requested_model_id"], json!("configured-cloud-model"));
+    assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 3);
     Ok(())
 }
 

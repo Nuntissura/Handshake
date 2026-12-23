@@ -13186,7 +13186,8 @@ struct ExecutionPolicy {
     pub max_duration_ms: u64,
     #[serde(default = "default_automation_level")]
     pub automation_level: AutomationLevel,
-    #[serde(default = "default_escalation_chain")]
+    /// Empty here when the job names no chain; the run then takes `default_escalation_chain`.
+    #[serde(default)]
     pub escalation_chain: Vec<EscalationLevel>,
     #[serde(default)]
     pub cloud_escalation_allowed: bool,
@@ -13211,7 +13212,7 @@ impl Default for ExecutionPolicy {
             max_total_iterations: default_max_total_iterations(),
             max_duration_ms: default_max_duration_ms(),
             automation_level: default_automation_level(),
-            escalation_chain: default_escalation_chain(),
+            escalation_chain: Vec::new(),
             cloud_escalation_allowed: false,
             context_pack_policy: ContextPackPolicy::default(),
             drop_back_strategy: DropBackStrategy::default(),
@@ -13337,57 +13338,87 @@ fn default_enable_distillation() -> bool {
     true
 }
 
-fn default_escalation_chain() -> Vec<EscalationLevel> {
-    vec![
-        EscalationLevel {
-            level: 0,
-            model_id: "qwen2.5-coder:7b".to_string(),
+/// The chain of a job that names none, from what the app has at this start or resume: the selected
+/// model, every larger loaded local model, the stop where a person decides, and then the cloud model
+/// if the model client is one. That step asks for consent before its call.
+fn default_escalation_chain(llm_client: &dyn crate::llm::LlmClient) -> Vec<EscalationLevel> {
+    let selected = llm_client.selected_model_id();
+    let is_cloud = matches!(llm_client.profile().model_tier, ModelTier::Cloud);
+    let mut steps = Vec::new();
+    if !is_cloud {
+        let catalog = llm_client.model_catalog();
+        let mut models = larger_loaded_models(catalog.as_deref(), &selected);
+        let largest = models.pop();
+        models.insert(0, selected.clone());
+        for model_id in models {
+            steps.push((model_id.clone(), LoraSelector::Auto));
+            steps.push((model_id, LoraSelector::Alternate));
+        }
+        steps.extend(largest.map(|model_id| (model_id, LoraSelector::None)));
+    }
+    steps.push(("HARD_GATE".to_string(), LoraSelector::None));
+    if is_cloud {
+        steps.push((selected, LoraSelector::None));
+    }
+    let stop = steps.len() - 1 - usize::from(is_cloud);
+    (0u32..)
+        .zip(steps)
+        .map(|(level, (model_id, lora_selector))| EscalationLevel {
+            level,
+            model_id,
             lora_id: None,
-            lora_selector: Some(LoraSelector::Auto),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 1,
-            model_id: "qwen2.5-coder:7b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Alternate),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 2,
-            model_id: "qwen2.5-coder:13b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Auto),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 3,
-            model_id: "qwen2.5-coder:13b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::Alternate),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 4,
-            model_id: "qwen2.5-coder:32b".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::None),
-            is_cloud: false,
-            is_hard_gate: false,
-        },
-        EscalationLevel {
-            level: 5,
-            model_id: "HARD_GATE".to_string(),
-            lora_id: None,
-            lora_selector: Some(LoraSelector::None),
-            is_cloud: false,
-            is_hard_gate: true,
-        },
-    ]
+            lora_selector: Some(lora_selector),
+            is_cloud: level as usize > stop,
+            is_hard_gate: level as usize == stop,
+        })
+        .collect()
+}
+
+/// The loaded local models that write answers and are larger than the selected one, smallest first.
+/// The catalogue holds no size, so the length of the model file is the measure.
+fn larger_loaded_models(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    selected_model_id: &str,
+) -> Vec<String> {
+    let size = |entry: &crate::model_runtime::ModelCatalogEntry| {
+        fs::metadata(&entry.artifact_path)
+            .map(|file| file.len())
+            .map_err(|error| {
+                tracing::warn!(
+                    target: "handshake_core::workflows",
+                    model_id = %entry.model_id,
+                    error = %error,
+                    "size of a loaded model is unknown; it is not used as a larger model"
+                );
+            })
+            .ok()
+    };
+    let Some(catalog) = catalog else {
+        return Vec::new();
+    };
+    let Some(selected_size) = catalog.entry(selected_model_id).as_ref().and_then(size) else {
+        return Vec::new();
+    };
+    let mut larger: Vec<_> = catalog
+        .list()
+        .into_iter()
+        .filter(|entry| entry.ready && entry.default_selectable)
+        .filter_map(|entry| Some((size(&entry)?, entry.artifact_sha256, entry.model_id)))
+        .filter(|(bytes, _, _)| *bytes > selected_size)
+        .collect();
+    larger.sort();
+    larger.dedup_by(|next, kept| next.1 == kept.1);
+    larger.into_iter().map(|(_, _, model_id)| model_id).collect()
+}
+
+/// The level at which a job with the default chain goes on. The chain can be another one than at the
+/// last run; a level that is gone becomes the stop. The resume of a paused job is the decision of a
+/// person, so it goes past the stop if a step follows.
+fn resumed_default_level(chain: &[EscalationLevel], level: u32, was_paused: bool) -> u32 {
+    let stop = chain.iter().position(|step| step.is_hard_gate).unwrap_or(0);
+    let level = Some(level as usize).filter(|level| *level < chain.len()).unwrap_or(stop);
+    let passes = was_paused && level == stop && level + 1 < chain.len();
+    (level + usize::from(passes)) as u32
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17840,6 +17871,9 @@ async fn run_micro_task_executor_v1(
         ));
     }
 
+    let names_a_chain = raw_inputs
+        .pointer("/execution_policy/escalation_chain")
+        .is_some();
     let inputs: MicroTaskExecutorInputs = serde_json::from_value(raw_inputs).map_err(|e| {
         WorkflowError::Terminal(format!("invalid micro_task_executor_v1 inputs: {e}"))
     })?;
@@ -17850,7 +17884,11 @@ async fn run_micro_task_executor_v1(
         policy.cloud_escalation_allowed = false;
     }
     let model_catalog = state.llm_client.model_catalog();
-    resolve_micro_task_model_names(model_catalog.as_deref(), &mut policy.escalation_chain);
+    if names_a_chain {
+        resolve_micro_task_model_names(model_catalog.as_deref(), &mut policy.escalation_chain);
+    } else {
+        policy.escalation_chain = default_escalation_chain(state.llm_client.as_ref());
+    }
     let cloud_policy = CloudEscalationPolicy::from_env();
     let cloud_governance_locked = cloud_policy.governance_mode == RuntimeGovernanceMode::Locked;
     let locus_session_id = resolve_job_session_id(state, job, inputs.session_id.as_deref()).await;
@@ -17963,6 +18001,15 @@ async fn run_micro_task_executor_v1(
             })),
             error_message: None,
         });
+    }
+
+    if loaded_existing_state && !names_a_chain {
+        progress.current_state.active_model_level = resumed_default_level(
+            &policy.escalation_chain,
+            progress.current_state.active_model_level,
+            progress.status == ProgressStatus::Paused,
+        );
+        progress.policy.escalation_chain = policy.escalation_chain.clone();
     }
 
     if loaded_existing_state && progress.status == ProgressStatus::Paused {
@@ -18329,7 +18376,9 @@ async fn run_micro_task_executor_v1(
             if !continuing_active_mt {
                 progress.current_state.active_model_level = 0;
             }
-            let mut needs_locus_start = !matches!(current_mt_status, MTStatus::InProgress);
+            // A chain without a local model stops before its first step, so nothing is started yet.
+            let mut needs_locus_start = !matches!(current_mt_status, MTStatus::InProgress)
+                || progress.micro_tasks[mt_progress_index].iterations.is_empty();
 
             progress.micro_tasks[mt_progress_index].status = MTStatus::InProgress;
             progress.current_state.active_mt = Some(mt_id.clone());
