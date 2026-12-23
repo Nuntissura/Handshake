@@ -64103,5 +64103,17 @@
     "decision": "b-v2 stays; the schema part of e writes that line. b and the schema of e are committed one after the other in one release; nothing is compiled, probed or run on b without e",
     "test_that_shows_it": "mt172_the_rows_of_a_watcher_are_read_only_by_its_own_login",
     "for_the_reviewers": "judge that line on the patch of e"
+  },
+  "host_lead_20261223_routes_behind_the_guard_read": {
+    "recorded_at_utc": "2026-12-23T13:42:03.281644+00:00",
+    "by": "ac958711ea80ac78b, source only, 10 routes on 171820273cc366ddd1ec682a09d04c621e4bfef7",
+    "table": "r52/closeout-drafts/mounted-routes-login-check-1.tsv 05744a2b98bfe9d59249f6faa36b110c4e023b7cc8bf1b52f2ea5e1bf441274c",
+    "finding": "GET /operator-chat/models lists every session of the running program that has not ended, with session id, parent, job, role, model and state, also those of other workspaces and persons; no chat text. The host lead confirmed in the code that enumerate_inventory filters by nothing",
+    "corrects": "host_lead_20261223_routes_without_session, which says active sessions of the open workspace",
+    "why_on_the_fixed_list": "it shows data of other workspaces and persons through a route that MT-172 mounted",
+    "repair": "patch 265: the scoped route keeps only sessions that the caller may read and whose job belongs to the open workspace; no schema change; by a6b0cac3c7533c6be; reviewers ac958711ea80ac78b and af19d44964f4edc04",
+    "decision": "sessions of other persons in the same workspace follow the rule of GET /jobs, no extra condition",
+    "all_other_routes": "under the login, limited by their own filter, or no store read; earlier chats are repaired by 259b",
+    "not_here": "GET /kernel/dcc_projection stays with MT-154"
   }
 }
