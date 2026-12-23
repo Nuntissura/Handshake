@@ -1362,6 +1362,7 @@ fn assert_constant_launch_denial(
 
 /// The delegated caller: an agent to which the Owner gave Create and Read on the workspace. Its genuine credentials
 /// authorize Create, and each kind of chat still fails closed before spawn with zero factory calls and no writes.
+/// A person whose account is not the Owner gets the same denial for a command-line chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn delegation_branch_launch_with_valid_parent_authority_fails_closed_before_spawn() {
     let mut harness = Ac9Harness::create("delegation-valid-parent", artifact_workspace("delegation-valid-parent")).await;
@@ -1411,6 +1412,26 @@ async fn delegation_branch_launch_with_valid_parent_authority_fails_closed_befor
             assert_eq!(delegation_witness_rows(&storage).await, before,
                 "a denied {:?} launch writes no model-lane authority or EventLedger row", selection.lane_kind);
         }
+
+        // The account becomes a Member. The person keeps the grant and the capability to create in the workspace.
+        let mut changed = storage.test_admin_query(format!(
+            "UPDATE type::record('local_accounts', '{}') SET account_role = 'Member' RETURN VALUE account_role;",
+            owner.identity.account_id)).await.expect("send the change of the role").check().expect("change the role");
+        assert_eq!(changed.take::<Vec<String>>(0).expect("the stored role"), ["Member"]);
+        let member = crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
+            owner.identity.session_token.clone(), owner.identity.channel_binding_hash.clone(),
+        );
+        let decision = storage.authorize_protected_resource(
+            member.workspace_creation_request(&owner.identity.workspace_id),
+        ).await.expect("the Member may create in the workspace");
+        assert_eq!(decision.actor_kind, "operator");
+        let before = delegation_witness_rows(&storage).await;
+        let (result, create_calls) = delegation_launch(owner.store(), &owner.identity.exact, harness.bootstrap(),
+            member, &delegation_cli_selection("member")).await;
+        assert_constant_launch_denial(&result);
+        assert_eq!(create_calls, 0, "no factory create for a Member");
+        assert_eq!(delegation_witness_rows(&storage).await, before,
+            "a denied launch of a Member writes no model-lane authority or EventLedger row");
     })).await;
 }
 

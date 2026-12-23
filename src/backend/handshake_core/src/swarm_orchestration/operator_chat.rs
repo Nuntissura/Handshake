@@ -4350,8 +4350,15 @@ impl OperatorChatLaunchService {
             // DX-172-OPCHAT-CAPTURE-PURPOSE-01: a start on behalf of somebody needs an issued delegated child identity
             // (2.3.13.12.6), which does not exist yet. The stored actor kind of every spawned agent and of every
             // delegated session is 'agent'.
-            if launch_authority == AuthenticatedLaunchAuthority::PersonCreate && decision.actor_kind != "operator" {
-                return Err(denied());
+            if launch_authority == AuthenticatedLaunchAuthority::PersonCreate {
+                if decision.actor_kind != "operator" {
+                    return Err(denied());
+                }
+                // A command-line tool works with the files and the sign-ins of the Windows user, so the right to create
+                // is not enough: the database confirms that the caller is the Owner.
+                bootstrap.surreal.authorize_validator_delegation_parent(
+                    &bootstrap.capability_registry, authentication, request_scope,
+                ).await.map_err(|_| denied())?;
             }
             let record_user = crate::storage::surreal::resource_authority::RecordUserScope {
                 grant_id: Some(decision.grant_id), workspace_id: Some(request_scope.workspace_id.to_string()),
@@ -6946,7 +6953,7 @@ impl OperatorChatLaunchService {
 enum AuthenticatedLaunchAuthority {
     /// A local model with an engine profile: every holder of the grant, also an agent under its own grant.
     ProfileCreate { local_execution: bool },
-    /// One cloud model, a command-line tool or a helper agent: only a signed-in person.
+    /// One cloud model, a command-line tool or a helper agent: only the Owner, signed in as a person.
     PersonCreate,
 }
 
