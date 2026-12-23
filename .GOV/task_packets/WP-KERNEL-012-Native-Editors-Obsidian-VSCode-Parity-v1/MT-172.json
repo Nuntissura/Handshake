@@ -56526,5 +56526,57 @@
     "ordered": "a3a61f433a76b1283 finds since when, the owner by contract and how a quiet test would show it",
     "earlier_logins": "open process rows of earlier logins are closed by the restart pass; their queue sessions stay unfinished and are named",
     "condition_for_the_writers_half": "the hold of 193 must then also cover records with another complete scope"
+  },
+  "host_lead_20261223_reviews_eighty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T08:15:48.251617+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "176b-v2": "ACCEPT",
+      "186-v2": "ACCEPT",
+      "200": "ACCEPT",
+      "193": "ACCEPT WITH CONDITIONS"
+    },
+    "both_reviewers_have_accepted": [
+      "176b-v2",
+      "186-v2",
+      "200"
+    ],
+    "193": "not to be taken as it is: an old incomplete checkpoint would hold a healthy session at every start; 193-v2 ordered from a3a61f433a76b1283 with the counted age of the checkpoint, exact wording and a longer scan entry"
+  },
+  "host_lead_20261223_patches_189_and_190": {
+    "recorded_at_utc": "2026-12-23T08:15:48.251617+00:00",
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a37e1919321a7c901"
+    ],
+    "189": "69c795160724fefac472f792d93b1bd16562de30168da41c2b1ab57b9b1118c0",
+    "190": "b203f7c18e581d30c2c8b8e7dba33a18b7e708bcf6d754a7137b5f4bb742624a",
+    "190_limit": "unproven until a machine with KVM runs it",
+    "state": "tests only, not compiled, not run"
+  },
+  "host_lead_20261223_operator_list_draft_12": {
+    "recorded_at_utc": "2026-12-23T08:15:48.251617+00:00",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-12.txt",
+    "sha256": "42105ff62cc7b4491c19c848dd1bd450de8ffc5f4bcc5d91523f2bd5ed6201da",
+    "open": "102 commits that touch a listed file are listed as facts without a judgement"
+  },
+  "host_lead_20261223_path_exception_binding_tests": {
+    "recorded_at_utc": "2026-12-23T08:15:48.251617+00:00",
+    "file": "src/backend/handshake_core/tests/llm_client_local_routing_tests/binding_tests.rs",
+    "reason": "module file of tests/llm_client_local_routing_tests.rs, which is in both path lists, but not named itself; 181b changes it",
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+  },
+  "host_lead_20261223_commit_release_10_rebuild": {
+    "recorded_at_utc": "2026-12-23T08:15:48.251617+00:00",
+    "replaces": "the prepared r10v2, which was never released",
+    "adds": [
+      "176b-v2",
+      "186-v2",
+      "181b",
+      "200"
+    ],
+    "checked_by_host_lead": "all four apply on de5a64e0ae0865ee9645dc833702a3b31aa66ce5, end tree 4fa378dec1a19d022894f420ac9a9e005fadebe9",
+    "also": "the messages of 178 and 178b-v2 name their path exception"
   }
 }
