@@ -1034,8 +1034,8 @@ async fn mt194_search_is_bounded_and_literal() {
     ensure_seeded(&backend.db).await.expect("seed");
     let store = UserManualStore::new(&backend.db);
 
-    let hits = store.search("SurrealDB", 25).await.expect("search");
-    assert!(!hits.is_empty(), "seeded corpus mentions SurrealDB");
+    let hits = store.search("embedded SurrealDB", 25).await.expect("search");
+    assert!(!hits.is_empty(), "seeded corpus mentions the embedded SurrealDB");
     assert!(hits.len() <= 25);
 
     let nonsense = store
