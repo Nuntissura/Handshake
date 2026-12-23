@@ -491,7 +491,7 @@ fn account_routes(
         .route("/authority/setup", get(setup_status).post(setup_owner))
         .route("/authority/login", post(login_owner))
         .route("/authority/session", get(current_session).post(session_operation))
-        .route("/authority/workspaces/{workspace_id}/activation/{operation_id}", get(workspace_activation_observation))
+        .route("/authority/workspaces/:workspace_id/activation/:operation_id", get(workspace_activation_observation))
         .route("/authority/logout", post(logout))
         ;
     #[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
