@@ -1449,7 +1449,8 @@ async fn launch_session(
 }
 
 /// Whether `caller` may read the stored model session. The database checks the parent of a new
-/// profile session with the same rights, but only after the model has been loaded.
+/// profile session with the same rights, but only after the model has been loaded; for the other
+/// chats nothing else checks it.
 #[cfg(feature = "runtime-full")]
 async fn model_session_is_readable(
     surreal: &crate::storage::surreal::SurrealStorage,
@@ -1615,7 +1616,7 @@ async fn launch_session_for_scope(
         .await
         .map_err(invalid_owner)?;
     #[cfg(feature = "runtime-full")]
-    if let (Some(_), Some((bootstrap, _, caller))) = (&request.engine_profile, &authentication) {
+    if let Some((bootstrap, _, caller)) = &authentication {
         if !model_session_is_readable(&bootstrap.surreal, caller.clone(), &lineage.parent_session_id)
             .await?
         {

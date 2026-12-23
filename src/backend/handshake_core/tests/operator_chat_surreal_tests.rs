@@ -19,7 +19,10 @@ use handshake_core::flight_recorder::{
 };
 use handshake_core::model_runtime::activity::{RuntimeActivityKind, RuntimeActivityTracker};
 use handshake_core::model_runtime::catalog::ModelCatalog;
-use handshake_core::model_runtime::cloud::CliKind;
+use handshake_core::model_runtime::cloud::{
+    ByokProvider, CliBridgeAuthStatus, CliBridgeAuthStatusProbe, CliBridgeProvider, CliKind,
+    InMemoryAccessRegistry,
+};
 use handshake_core::model_runtime::registry::RuntimeBinding as RuntimeAdapterBinding;
 use handshake_core::model_runtime::{
     BaseModelTag, CancellationToken, Embedding, EngineProfileMutationRequestV1,
@@ -6697,7 +6700,16 @@ async fn register_work_profile(
     }
 }
 
-/// The chat routes as the product mounts them for the login of `fixture`.
+struct LoggedInCli;
+
+impl CliBridgeAuthStatusProbe for LoggedInCli {
+    fn auth_status(&self, _provider: CliBridgeProvider) -> CliBridgeAuthStatus {
+        CliBridgeAuthStatus::LoggedIn
+    }
+}
+
+/// The chat routes as the product mounts them for the login of `fixture`, with an Anthropic key and a
+/// signed-in Codex tool.
 fn mounted_chat(
     storage: &SurrealStorage,
     fixture: &AuthenticatedModelLaneFixture,
@@ -6705,12 +6717,17 @@ fn mounted_chat(
     registry: Arc<SessionRegistry>,
     service: Arc<OperatorChatLaunchService>,
 ) -> axum::Router {
+    let cloud = InMemoryAccessRegistry::new();
+    cloud.set_configured(ByokProvider::Anthropic, true);
     handshake_core::api::operator_chat::scoped_routes(
         handshake_core::api::operator_chat::OperatorChatState::production()
             .with_account_bootstrap(handshake_core::AccountBootstrapState::from(
                 &profile_app_state(storage, fixture),
             ))
             .with_catalog(catalog)
+            .with_cloud_registry(Arc::new(cloud))
+            .with_cli_bridge_auth_probe(Arc::new(LoggedInCli))
+            .with_cli_bridge_launchable_providers(["codex".to_owned()])
             .with_session_registry(registry)
             .with_launch_service(service),
     )
@@ -6724,8 +6741,8 @@ fn mounted_chat(
 }
 
 /// The parent of a chat can be active while the signed-in user may not read its row. The launch
-/// route then refuses a chat with an engine profile before it stores or loads anything. With a
-/// parent of the user's own workspace the same request completes.
+/// route then refuses a chat before it stores or loads anything. With a parent of the user's own
+/// workspace the same request completes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before_loading() {
     let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
@@ -6797,12 +6814,22 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
         before.push(table_count(&storage, table).await);
     }
 
-    let (status, refused) = launch("foreign-child").await;
-    assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{refused}");
-    assert_eq!(
-        refused,
-        json!({"error": "invalid_owner_session", "code": "parent_session_not_registered"})
-    );
+    let without_profile = send_as_owner(
+        &router,
+        &fixture,
+        binding.token(),
+        "POST",
+        "/operator-chat/launch",
+        route_launch(&without_profile_chats()[1], "foreign-child"),
+    )
+    .await;
+    for (status, refused) in [launch("foreign-child").await, without_profile] {
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(
+            refused,
+            json!({"error": "invalid_owner_session", "code": "parent_session_not_registered"})
+        );
+    }
     assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 0);
     for (table, before) in tables.into_iter().zip(before) {
         assert_eq!(table_count(&storage, table).await, before, "{table}");
@@ -6833,8 +6860,8 @@ async fn operator_chat_surreal_profile_route_refuses_an_unreadable_parent_before
 /// With a launch service `POST /operator-chat/launch` starts a real chat for the signed-in owner, never
 /// `503 launch_not_wired`, and `GET /operator-chat/transcript/:run_id` returns its stored rows.
 ///
-/// The route starts only a local model with an engine profile today; it refuses command-line chats until
-/// MT-224. `operator_chat_capture_tests` proves the transcript route for the rows of a command-line chat.
+/// This is a local model with an engine profile;
+/// `operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_for_a_person` starts the other kinds.
 /// The proof runtime stands in for the native worker.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn operator_chat_launch_route_performs_real_launch_when_wired() {
@@ -7197,6 +7224,161 @@ fn the_purpose_of_an_earlier_chat_read_stands_only_in_rules_for_reading() {
             && summary_rule.ends_with("FOR create, update, delete NONE;"),
         "{summary_rule}"
     );
+}
+
+/// The kinds of chat without an engine profile: one cloud model, a command-line tool and a helper agent.
+fn without_profile_chats() -> [Value; 3] {
+    [
+        json!({"lane_kind": "cloud", "model_id": "claude-sonnet-4", "cloud_provider": "anthropic"}),
+        json!({"lane_kind": "cli", "model_id": "gpt-5-codex", "cli_provider": "codex"}),
+        json!({"lane_kind": "subagent", "model_id": "subagent://operator-chat/coder"}),
+    ]
+}
+
+/// The body of `POST /operator-chat/launch` that starts `chat` under the session `owner`.
+fn route_launch(chat: &Value, owner: &str) -> Value {
+    let mut body = chat.clone();
+    body["working_dir"] = json!(env!("CARGO_MANIFEST_DIR"));
+    body["prompt"] = json!("audit the repo");
+    body["owner_session_id"] = json!(owner);
+    body["work_packet_id"] = json!(WP_ID);
+    body["micro_task_id"] = json!(MT_ID);
+    body
+}
+
+/// A signed-in person starts a chat with one cloud model, a command-line tool and a helper agent over the route.
+/// The prompt is stored, and the answer of the two that have a model turn; the start of a helper agent only stores
+/// its lane and the prompt. The start of the cloud chat stores the person's own consent; without a consent the same
+/// person gets no cloud session. The proof runtime stands in for the provider and for the tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_chat_launch_route_starts_cloud_command_line_and_helper_chats_for_a_person() {
+    let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
+        .lock()
+        .await;
+    let binding = account_session_support::NativeBindingEnv::install();
+    let channel_binding_hash = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(binding.token().as_bytes()))
+    };
+    let (isolated, storage, process_scope, process_store, fixture) =
+        open_authenticated_scope_bound("route-person", Some(&channel_binding_hash)).await;
+    let registry = Arc::new(SessionRegistry::new(SessionSchedulerConfig::default()));
+    for (session_id, parent) in [
+        ("parent-route", None),
+        ("operator-route", Some("parent-route")),
+    ] {
+        registry
+            .upsert_session(create_job_session(&storage, &fixture, session_id, parent).await)
+            .await;
+    }
+    let store = fixture.store();
+    let mut harness = build_service_durable(
+        store.clone(),
+        process_scope,
+        RuntimeMode::Complete,
+        ModelCatalog::empty(),
+        process_store.clone(),
+    );
+
+    let create = fixture
+        .workspace_create()
+        .await
+        .expect("authorize canonical workspace Create");
+    let without_consent = harness
+        .service
+        .build_spawn_request(&selection(
+            OperatorChatLaneKind::Cloud,
+            "claude-sonnet-4",
+            "operator-route",
+        ))
+        .expect("build a cloud spawn request");
+    let before = launch_authority_counts(&storage).await;
+    let refused = create
+        .run_with_configured_registry(fixture.capabilities.clone(), async {
+            Ok(harness.coordinator.spawn_session(without_consent).await)
+        })
+        .await
+        .expect("authenticate Workspace Create")
+        .expect_err("a cloud session without a consent is refused");
+    assert!(
+        refused.to_string().contains("cloud consent preflight failed"),
+        "{refused}"
+    );
+    assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(launch_authority_counts(&storage).await, before);
+
+    let router = mounted_chat(
+        &storage,
+        &fixture,
+        ModelCatalog::empty(),
+        registry,
+        harness.service.clone(),
+    );
+    let mut starts = 0;
+    for chat in without_profile_chats() {
+        let (status, launched) = send_as_owner(
+            &router,
+            &fixture,
+            binding.token(),
+            "POST",
+            "/operator-chat/launch",
+            route_launch(&chat, "operator-route"),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{chat}: {launched}");
+        let run_id = launched["run_id"].as_str().expect("run_id");
+        let has_a_turn = chat["lane_kind"] != json!("subagent");
+        starts += usize::from(has_a_turn);
+        assert_eq!(harness.probe.factory_calls.load(Ordering::SeqCst), starts, "{chat}");
+
+        let (status, transcript) = send_as_owner(
+            &router,
+            &fixture,
+            binding.token(),
+            "GET",
+            &format!("/operator-chat/transcript/{run_id}"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{chat}: {transcript}");
+        let rows = transcript["rows"].as_array().expect("rows array");
+        assert_eq!(rows.len(), 1 + usize::from(has_a_turn), "{chat}: {transcript}");
+        assert_eq!(rows[0]["role"], json!("operator"), "{chat}");
+        assert_eq!(rows[0]["text"], json!("audit the repo"), "{chat}");
+        if let Some(answer) = rows.get(1) {
+            assert_ne!(answer["role"], json!("operator"), "{chat}");
+            let answered = answer["text"].as_str().expect("answer text");
+            assert!(answered.contains("audit the repo"), "{chat}: {answered}");
+        }
+
+        let read = fixture
+            .workspace_read()
+            .await
+            .expect("authorize canonical workspace Read");
+        let consents = read
+            .run(store.replay_cloud_consent_authority(run_id))
+            .await
+            .expect("replay the consents of the run")
+            .consent_receipts;
+        if chat["lane_kind"] == json!("cloud") {
+            let [consent] = consents.as_slice() else {
+                panic!("one consent expected: {consents:?}");
+            };
+            assert_eq!(consent.approver, AccountBoundAuthority::from_access(store.access()));
+            assert_eq!(consent.consent_scope, ModelLaneCloudConsentScope::SingleLane);
+        } else {
+            assert!(consents.is_empty(), "{chat}: {consents:?}");
+        }
+    }
+
+    flush_durable(&mut harness, "route launch process lifecycles").await;
+    drop(router);
+    drop(harness);
+    drop(store);
+    drop(process_store);
+    drop(create);
+    drop(fixture);
+    cleanup_scope(isolated, storage).await;
 }
 
 fn registry_session(

@@ -4139,9 +4139,14 @@ impl OperatorChatLaunchService {
             || store.access().exact_read_scope() != Some(request_scope)
         { return Err(denied()); }
         store.access().authorize_exact_request(request_scope).map_err(|_| denied())?;
-        let profile_authority = profile_launch_authority(selection.engine_profile.as_ref().map(|snapshot| matches!(snapshot.profile.engine,
-            handshake_dexterity::Engine::GenieXQairt | handshake_dexterity::Engine::GenieXLlamaCpp)));
-        if let ProfileLaunchAuthority::HumanCreate { local_execution } = profile_authority {
+        let launch_authority = authenticated_launch_authority(selection.lane_kind,
+            selection.engine_profile.as_ref().map(|snapshot| matches!(snapshot.profile.engine,
+                handshake_dexterity::Engine::GenieXQairt | handshake_dexterity::Engine::GenieXLlamaCpp)));
+        // Every start runs under the caller's own record-user with Create on the workspace; nothing runs as root
+        // (Master Spec 2.3.13.12.4).
+        if let Some(launch_authority) = launch_authority {
+            let local_execution =
+                launch_authority == AuthenticatedLaunchAuthority::ProfileCreate { local_execution: true };
             let authorization = authentication.workspace_creation_request(request_scope.workspace_id.as_str());
             let session_token = authorization.session_token.clone();
             let channel_binding_hash = authorization.channel_binding_hash.clone();
@@ -4173,6 +4178,12 @@ impl OperatorChatLaunchService {
                 || decision.grant_id.is_empty() || decision.resource_id.is_empty()
                 || !bootstrap.capability_registry.profile_can(&decision.capability_profile_id, "fs.write").unwrap_or(false)
             { return Err(denied()); }
+            // DX-172-OPCHAT-CAPTURE-PURPOSE-01: a start on behalf of somebody needs an issued delegated child identity
+            // (2.3.13.12.6), which does not exist yet. The stored actor kind of every spawned agent and of every
+            // delegated session is 'agent'.
+            if launch_authority == AuthenticatedLaunchAuthority::PersonCreate && decision.actor_kind != "operator" {
+                return Err(denied());
+            }
             let record_user = crate::storage::surreal::resource_authority::RecordUserScope {
                 grant_id: Some(decision.grant_id), workspace_id: Some(request_scope.workspace_id.to_string()),
                 session_token, channel_binding_hash, resource_id: decision.resource_id, session_id: decision.session_id,
@@ -4195,13 +4206,6 @@ impl OperatorChatLaunchService {
                 }, self.launch_for_scope(selection, Some(request_scope), invocation_authority),
             )).await;
         }
-        // DX-172-OPCHAT-CAPTURE-PURPOSE-01: a Delegation-branch launch has no issued delegated
-        // child record-user yet (Master Spec 2.3.13.12.6), and running it without a record-user
-        // would execute protected flows as root (2.3.13.12.4). It therefore fails closed with
-        // the constant denial before any factory call or spawn.
-        bootstrap.surreal.authorize_validator_delegation_parent(
-            &bootstrap.capability_registry, authentication, request_scope,
-        ).await.map_err(|_| denied())?;
         Err(denied())
     }
 
@@ -6737,30 +6741,41 @@ impl OperatorChatLaunchService {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ProfileLaunchAuthority {
-    Delegation,
-    HumanCreate { local_execution: bool },
+/// Who may start a chat over the authenticated route. Both need Create on the workspace.
+#[cfg(feature = "runtime-full")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuthenticatedLaunchAuthority {
+    /// A local model with an engine profile: every holder of the grant, also an agent under its own grant.
+    ProfileCreate { local_execution: bool },
+    /// One cloud model, a command-line tool or a helper agent: only a signed-in person.
+    PersonCreate,
 }
 
-fn profile_launch_authority(engine_is_genie_x: Option<bool>) -> ProfileLaunchAuthority {
-    match engine_is_genie_x {
-        Some(local_execution) => ProfileLaunchAuthority::HumanCreate { local_execution },
-        None => ProfileLaunchAuthority::Delegation,
+/// `engine_is_genie_x` is `None` without an engine profile. A local model without one has no authority.
+#[cfg(feature = "runtime-full")]
+fn authenticated_launch_authority(
+    lane_kind: OperatorChatLaneKind,
+    engine_is_genie_x: Option<bool>,
+) -> Option<AuthenticatedLaunchAuthority> {
+    match lane_kind {
+        OperatorChatLaneKind::Local => engine_is_genie_x
+            .map(|local_execution| AuthenticatedLaunchAuthority::ProfileCreate { local_execution }),
+        OperatorChatLaneKind::Cloud | OperatorChatLaneKind::Cli | OperatorChatLaneKind::Subagent =>
+            Some(AuthenticatedLaunchAuthority::PersonCreate),
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime-full"))]
 mod profile_launch_authority_tests {
-    use super::{profile_launch_authority, ProfileLaunchAuthority};
+    use super::{authenticated_launch_authority, AuthenticatedLaunchAuthority, OperatorChatLaneKind};
 
     #[test]
     fn human_profile_creation_does_not_depend_on_genie_x_supplier_requirements() {
-        assert_eq!(profile_launch_authority(Some(false)),
-            ProfileLaunchAuthority::HumanCreate { local_execution: false });
-        assert_eq!(profile_launch_authority(Some(true)),
-            ProfileLaunchAuthority::HumanCreate { local_execution: true });
-        assert_eq!(profile_launch_authority(None), ProfileLaunchAuthority::Delegation);
+        for local_execution in [false, true] {
+            assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, Some(local_execution)),
+                Some(AuthenticatedLaunchAuthority::ProfileCreate { local_execution }));
+        }
+        assert_eq!(authenticated_launch_authority(OperatorChatLaneKind::Local, None), None);
     }
 }
 fn initial_local_execution_revision_request(

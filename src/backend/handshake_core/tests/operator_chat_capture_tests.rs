@@ -2045,8 +2045,8 @@ mod validator_designation_route {
     }
 
     /// `LoopbackCliSpawner` stands in for the Codex process; the bridge, the capture, the store and the
-    /// route are the product's. The chat starts at the service, because `POST /operator-chat/launch`
-    /// refuses command-line chats until MT-224.
+    /// route are the product's. The chat starts at the service; `operator_chat_surreal_tests` starts one through
+    /// `POST /operator-chat/launch`.
     async fn transcript_route_body() {
         let _binding_guard = account_session_support::NATIVE_BINDING_ENV_LOCK
             .lock()
