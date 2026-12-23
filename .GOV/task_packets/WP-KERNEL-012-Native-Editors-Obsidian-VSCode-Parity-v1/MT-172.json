@@ -61808,5 +61808,31 @@
     "finding": "session_actor of api/authority.rs calls every login an operator, so a login of an agent or system principal is refused on every account receipt, for the classification routes although they admit an agent with a model lease",
     "since": "9538d2fc of 2026-09-23, MT-154, before 34fb6f34; no product way that creates such a login was found by a37e1919321a7c901, its callers were not all checked",
     "weight": "whole-WP condition, owner proposed MT-154, UNASSIGNED"
+  },
+  "host_lead_20261223_review_a6b0_of_design_101_v3": {
+    "recorded_at_utc": "2026-12-23T12:14:02.273994+00:00",
+    "sha256": "5902ab77a6ac539f02f8c82484ec8d53272b6dd3c62a74b24170abb7b89e6c4f",
+    "verdict": "contract side: d0 GO without the sentence on registration; b GO after one select branch and three sentences; e not yet; d1, d2, g, r, f1 nothing raised; clauses 041 to 043 accepted beside R2-013",
+    "decisions": {
+      "defect_13_adoption": "may be repaired as in 4.1, with its fourth condition (no open admission of this watcher); still waits for af19d44964f4edc04",
+      "registration": "a lost register permit is hidden from the ordinary login, which may not be taken as absence; repaired in part b by a select branch of its own",
+      "import": "the custodian of another login counts only after the STOP of exactly that process, in the statement and in the rule; the earlier grant never helps",
+      "order_of_the_import": "transaction first, then the Flight Recorder event, the acknowledgement last",
+      "secret": "a failed random source or row write denies the admission and leaves the start alone; a sentence that a generated secret is no missing configuration; the manual says that removing an operator value does not revoke it",
+      "retirement": "inside the import as the signed-in person; the act without a login and the 30-day case go; clause 043 changes with it",
+      "S6": "the test of the reserved key through every branch stays"
+    },
+    "order": "design-101-v4.md by abdb3223ddf00424f after 252 and the reviews of af19d44964f4edc04 and a7712e22ec5e7484e"
+  },
+  "host_lead_20261223_234i2_first_go": {
+    "recorded_at_utc": "2026-12-23T12:14:02.273994+00:00",
+    "go": [
+      "a7712e22ec5e7484e"
+    ],
+    "open": [
+      "aae5c5a0251ecda21",
+      "probe 20"
+    ],
+    "files_outside": "by this review knowledge.rs, wiki_store.rs and fems_memory.rs hold nothing beyond the reads"
   }
 }
