@@ -62523,5 +62523,17 @@
     "expected": "SAME 1961",
     "reviewer_of_the_difference": "a6addd25ecae27ab8",
     "released": false
+  },
+  "host_lead_20261223_stored_answer_not_found_again": {
+    "recorded_at_utc": "2026-12-23T12:43:05.363886+00:00",
+    "by": "aae5c5a0251ecda21, reading of the native chat",
+    "finding": "an answer that 250 stores after the window was closed can be read only by the same login; after closing the app or signing out the same person cannot read it, and the native chat has no list of runs; every failed launch shows the same line",
+    "basis": "model_lane_schema.surql, fn::wp012_model_lane_original_operation compares the session; protection R2-010, loosened so far only for cut-off runs",
+    "asked_operator": "May Handshake let you read your own earlier chats in the same workspace after you sign in again?",
+    "recommendation": "yes, reading only, same person and same workspace, nothing continued, no consent of the earlier login used; second schema round",
+    "answer": null,
+    "consequence_of_yes": "a further sentence in R2-013 and a read rule; the screen in the app belongs to MT-212",
+    "consequence_of_no": "named limit, the manual says so",
+    "patch_257": "ordered from aae5c5a0251ecda21: stable codes for the ends of a launch in api/operator_chat.rs"
   }
 }
