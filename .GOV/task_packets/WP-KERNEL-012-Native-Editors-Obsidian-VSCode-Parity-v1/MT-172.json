@@ -58802,5 +58802,37 @@
       "abdb3223ddf00424f": "open"
     },
     "replayed": "220-v3, 221, 221b, 222a-v2, 222b, 222c, 222d-v2, 225, 224 on e5095ddd give 2e03739176ec386a48cdde0c1c345192fdf8ec4c"
+  },
+  "host_lead_20261223_patch_226": {
+    "recorded_at_utc": "2026-12-23T09:21:19.679515+00:00",
+    "author": "aae5c5a0251ecda21",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/226-a-routing-commit-checks-the-run-of-its-claim-and-new-receipts-name-no-event.patch",
+    "sha256": "3c8423697f51b346dbb30de058e3d2cbb59c9e1aebd504d5570ac8127f185d91",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a672583dc5aa3fd19"
+    ],
+    "checked_by_host_lead": "on 2e03739176ec386a48cdde0c1c345192fdf8ec4c it gives 0105a3c1cbce4bd8653ce2fcc53952dea9000efd; the function is the same text at 98efa4d0 and today",
+    "corrects": "host_lead_20261223_routing_commit_two_missing_checks: nothing was lost; 98efa4d0 had the same gap, so both tests could not pass there either. It still blocks, because both required tests keep their assertions",
+    "later_revisions": "a caller in the crate could put an invented pointer into a later receipt; the rows stay right, no product path does it, no product code reads the field from a receipt; same at 98efa4d0. Named limit, no patch 227"
+  },
+  "host_lead_20261223_reviews_hundred_twentieth_round": {
+    "recorded_at_utc": "2026-12-23T09:21:19.679515+00:00",
+    "basis": "source reading only",
+    "abdb3223ddf00424f": {
+      "222a-v2": "accepted",
+      "222d-v2": "accepted",
+      "220-v3": "accepted",
+      "225": "accepted; its header says 'as before', but the limit is new in this function"
+    },
+    "both_reviewers_have_accepted": [
+      "220-v3",
+      "222a-v2",
+      "222b",
+      "222c",
+      "222d-v2",
+      "225"
+    ],
+    "unverified": "whether the start of the real program stays below 120 s on a loaded machine"
   }
 }
