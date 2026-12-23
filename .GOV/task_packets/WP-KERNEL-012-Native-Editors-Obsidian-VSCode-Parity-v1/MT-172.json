@@ -45668,5 +45668,19 @@
     ],
     "limit": "Not a B7 and no proof for the final head; no test runs; app/src-tauri is not compiled.",
     "c2": "The check uses its own clone, so the freeze of c2 ends; nobody writes in check-f2cb32af until it has ended."
+  },
+  "host_lead_20261223_commit_release_58_60": {
+    "recorded_at_utc": "2026-12-23T02:24:35.707025+00:00",
+    "committer": "af7b957f013b5deab",
+    "base_head": "ad048915b027f4a0a0e8248ab94d8fb2df6862b4",
+    "order": [
+      "58 3766d3f54388777c5bb5e38eaa3a3190d3191a5aef51c90107a1af380346b995",
+      "60-v2 54e82691c2223b566d8ba5689c8ec88a3d413e929205b82976bf2212b5bc068a"
+    ],
+    "expected_trees": [
+      "5fcd17e42f35424f04ebcb26ff3254349b0ebe1a",
+      "b139f3abcf88396ff524aaf9a32acbb6c63faa87"
+    ],
+    "reviews": "host_lead_20261223_patch_58_authority_review, host_lead_20261223_patches_58_60_reviewed"
   }
 }
