@@ -44076,5 +44076,21 @@
     "what": "The test consent is valid for 12 hours from the run instead of until 2027-01-01, in two test files.",
     "verified": "hash, tree and changed lines read by the host",
     "state": "In review with a6b0cac3c7533c6be; not committed, not compiled, not run."
+  },
+  "host_lead_20261223_failed_byok_launch_checked": {
+    "recorded_at_utc": "2026-12-23T01:13:36.408064+00:00",
+    "refines": "host_lead_20261223_failed_byok_launch_not_stored",
+    "reviewer": "af19d44964f4edc04, tried to refute, source and git only; not run",
+    "verdict": "NOT REFUTED; the ordinary cloud launch over an own API key reaches it",
+    "corrections": [
+      "single-run consent is not unaffected: the database refuses it earlier, the known WP-level item",
+      "the binding is enforced in cloud_model_lane_schema.surql:225-227 as well as in Rust",
+      "the record 'provider_call_attempted=false' is true; the denial itself is false, because the consent was valid"
+    ],
+    "origin": "34fb6f34; ensure_cloud_target_binding, validate_cloud_launch_pair and the placeholder id are unchanged since. No later MT-172 commit caused it.",
+    "boundary": "Strictly read it does not block; it blocks under the wider reading of AC1 used for the ledger fault, because a durable audit row states a false denial and the failed launch leaves no run or lane.",
+    "decision": "Provisionally blocking only while patch 48 stays small and Rust only. If it needs a schema change or a softer consent check, it becomes an open item with an owner and does not hold MT-172.",
+    "repair": "BYOK only: the failed run and lane carry the planned session id and the consented model id, as in preflight. Consent checks in Rust and in the database stay unchanged. The host's earlier requirement of a narrow exception in the check is withdrawn.",
+    "side_finding": "The key of a denial is run, lane and scope, so a false denial can block a later true one for the same lane; by reading only."
   }
 }
