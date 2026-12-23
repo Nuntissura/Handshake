@@ -428,6 +428,92 @@ async fn mt264_graph_blend_facets_and_edges() {
     );
 }
 
+/// A hub with two links and two leaves with one link each. "harbour" finds all three, "quarry" only the first leaf.
+async fn linked_notes(store: &LoomFixture) -> [String; 3] {
+    let ws = store.scope.workspace_id.as_str().to_owned();
+    let hub = make_block(store, &store.scope, &ws, "Harbour", "mast").await.block_id;
+    let quarry = make_block(store, &store.scope, &ws, "Harbour lamp", "quarry").await.block_id;
+    let rope = make_block(store, &store.scope, &ws, "Harbour rope", "mast").await.block_id;
+    for leaf in [&quarry, &rope] {
+        store.create_edge(NewLoomEdge {
+            edge_id: None, workspace_id: ws.clone(), source_block_id: leaf.clone(), target_block_id: hub.clone(),
+            edge_type: LoomEdgeType::Mention, created_by: LoomEdgeCreatedBy::User, crdt_site_id: None, source_anchor: None,
+        }).await;
+    }
+    [hub, quarry, rope]
+}
+
+/// The number of search receipts, traces, result sets and stored hits, read as the database owner.
+async fn stored_searches(store: &LoomFixture) -> [u64; 4] {
+    use handshake_core::storage::surreal::RowFilter;
+    let inspector = store.state.surreal.test_inspector();
+    let mut counts = [0; 4];
+    for (count, name) in counts.iter_mut().zip(
+        ["kernel_event_ledger", "knowledge_retrieval_traces", "loom_search_result_sets", "loom_search_results"]) {
+        let table = inspector.table_selector(name).await.expect("a table of the schema");
+        let filter = if name == "kernel_event_ledger" {
+            RowFilter::FieldEquals {
+                field: table.field("source_component").expect("the source of an event"),
+                value: "loom_search::surreal_search".into(),
+            }
+        } else {
+            RowFilter::All
+        };
+        *count = inspector.row_count(&table, filter).await.expect("count the rows");
+    }
+    counts
+}
+
+/// Red before this change: the search answered 200 with the score null and stored a receipt, but not the hit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_search_whose_score_is_not_finite_is_refused_and_stores_nothing() {
+    use reqwest::{Method, StatusCode};
+    let store = embedded_store_or_return!();
+    linked_notes(&store).await;
+    let search = format!("/workspaces/{}/loom/search-v2", store.scope.workspace_id.as_str());
+    let before = stored_searches(&store).await;
+    // Twice this number is more than a float can hold, and the hub has two links.
+    for graph_boost in [1e308, -1e308] {
+        let answer = store.send_as(&store.account, Method::POST, &search,
+            json!({"query": "harbour", "graph_boost": graph_boost})).await;
+        assert_eq!(answer, (StatusCode::BAD_REQUEST, json!({"error": "HSK-400-LOOM-VALIDATION"})), "{graph_boost}");
+        assert_eq!(stored_searches(&store).await, before, "{graph_boost}: nothing is stored");
+    }
+
+    let found = store.request(Method::POST, &search, json!({"query": "harbour", "graph_boost": 1.0})).await;
+    assert_eq!(found["total"], 3, "positive control: {found}");
+    let [receipts, traces, sets, hits] = before;
+    assert_eq!(stored_searches(&store).await, [receipts + 1, traces + 1, sets + 1, hits + 3], "positive control");
+}
+
+/// Goes red if a large graph_boost were refused by its value alone, or if a large score could not be stored and compared.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_search_with_a_large_finite_score_is_answered_and_stored() {
+    use reqwest::Method;
+    let store = embedded_store_or_return!();
+    let [hub, quarry, _] = linked_notes(&store).await;
+    let search = format!("/workspaces/{}/loom/search-v2", store.scope.workspace_id.as_str());
+    let [receipts, traces, sets, hits] = stored_searches(&store).await;
+    let first = |found: &Value| (
+        found["hits"][0]["block"]["block_id"].as_str().expect("hit id").to_owned(),
+        found["hits"][0]["score"].as_f64().expect("a finite score"),
+    );
+
+    let query = json!({"query": "harbour", "graph_boost": 8e307});
+    let found = store.request(Method::POST, &search, query.clone()).await;
+    let (block, score) = first(&found);
+    assert!(block == hub && score > 1.5e308 && found["total"] == 3, "two links: {found}");
+    assert_eq!(stored_searches(&store).await, [receipts + 1, traces + 1, sets + 1, hits + 3], "all hits are stored");
+    assert_eq!(store.request(Method::POST, &search, query).await, found, "the same search again");
+    assert_eq!(stored_searches(&store).await, [receipts + 1, traces + 1, sets + 1, hits + 3], "it is recorded once");
+
+    // With this value the hub would be refused, but this search finds only a leaf, which has one link.
+    let found = store.request(Method::POST, &search, json!({"query": "quarry", "graph_boost": 1e308})).await;
+    let (block, score) = first(&found);
+    assert!(block == quarry && score > 9e307 && found["total"] == 1, "one link: {found}");
+    assert_eq!(stored_searches(&store).await, [receipts + 2, traces + 2, sets + 2, hits + 4], "this hit too");
+}
+
 /// Reindex consistency: edit -> reflected, delete -> GONE (negative proof).
 #[tokio::test]
 async fn mt264_reindex_consistency_edit_and_delete() {

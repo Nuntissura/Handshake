@@ -1414,6 +1414,10 @@ fn score_rows(
             + trgm_sim * 0.20
             + vector_sim * 0.35
             + edge_degree as f64 * request.graph_boost;
+        // The receipt is JSON, which has no infinite number, so the hit could never match it. Nothing is stored yet.
+        if !score.is_finite() {
+            return Err(StorageError::Validation("Loom search score must be finite"));
+        }
         contributors.insert(format!("index:{}", row.block_id), json!({
             "kind": "index", "block_id": row.block_id,
             "index_event_id": row.index_event_id, "index_fingerprint": row.mutation_fingerprint,
