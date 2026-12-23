@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    future::Future,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
@@ -9,6 +10,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use tokio::process::Command as TokioCommand;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::sandbox::wsl2_podman::wsl_detection::default_wsl_exe;
@@ -47,6 +49,8 @@ const DEFAULT_WORK_DIR: &str = "/home/ilja_smets/handshake-sandbox";
 const DEFAULT_COMMAND_TIMEOUT_MS: u64 = 60_000;
 /// Probe commands are quick; keep them well under the exec timeout.
 const PROBE_TIMEOUT_MS: u64 = 20_000;
+/// How long a kill waits for the execs that it told to stop.
+const EXEC_STOP_LIMIT: Duration = Duration::from_secs(5);
 
 /// Configuration for [`GvisorAdapter`].
 ///
@@ -165,12 +169,47 @@ fn env_bool(key: &str, default: bool) -> bool {
 
 /// Per-handle bookkeeping for the ephemeral-sandbox model. Each `exec` runs a
 /// brand-new `runsc do` sandbox, so we only need to remember the last status,
-/// the last exit code, and a kill flag.
+/// the last exit code, the execs that run now, and whether a kill was asked for.
 #[derive(Debug)]
 struct HandleState {
     status: ProcessStatus,
     exit_code: Option<i32>,
+    /// A kill was asked for. `status` says `Killed` only once the end is proven.
     killed: bool,
+    running_execs: usize,
+    /// Tells the running execs to return.
+    stop_execs: watch::Sender<bool>,
+}
+
+impl HandleState {
+    /// The status of a handle that has no program in `/proc`.
+    fn without_program(&self) -> ProcessStatus {
+        match &self.status {
+            // The program of this exec only starts, or its end is not reported yet.
+            _ if self.running_execs > 0 => ProcessStatus::Running,
+            ProcessStatus::Killed { .. } => self.status.clone(),
+            _ if self.killed => ProcessStatus::Ended,
+            status => status.clone(),
+        }
+    }
+}
+
+/// Counts one exec for as long as its future lives.
+struct RunningExec {
+    handles: Arc<Mutex<HashMap<Uuid, HandleState>>>,
+    handle_id: Uuid,
+}
+
+impl Drop for RunningExec {
+    fn drop(&mut self) {
+        let mut handles = self
+            .handles
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(state) = handles.get_mut(&self.handle_id) {
+            state.running_execs -= 1;
+        }
+    }
 }
 
 impl Default for HandleState {
@@ -181,6 +220,8 @@ impl Default for HandleState {
             status: ProcessStatus::Running,
             exit_code: None,
             killed: false,
+            running_execs: 0,
+            stop_execs: watch::channel(false).0,
         }
     }
 }
@@ -231,6 +272,137 @@ impl GvisorAdapter {
             });
         }
         Ok(())
+    }
+
+    fn with_state<T>(
+        &self,
+        handle: &ProcessHandle,
+        action: impl FnOnce(&mut HandleState) -> T,
+    ) -> Result<T, SandboxAdapterError> {
+        self.handles
+            .lock()
+            .map_err(|error| unavailable(format!("handle registry poisoned: {error}")))?
+            .get_mut(&handle.id)
+            .map(action)
+            .ok_or(SandboxAdapterError::ProcessHandleStale {
+                process_id: handle.id,
+            })
+    }
+
+    /// Runs one exec. Once a kill was asked for it returns an error, never an
+    /// ordinary exit, and it does not wait for a host command that hangs.
+    async fn run_exec(
+        &self,
+        handle: &ProcessHandle,
+        command: impl Future<Output = Result<CliOutput, SandboxAdapterError>> + Send,
+    ) -> Result<CliOutput, SandboxAdapterError> {
+        let stop = self.with_state(handle, |state| {
+            if state.killed {
+                return None;
+            }
+            state.running_execs += 1;
+            Some(state.stop_execs.subscribe())
+        })?;
+        let Some(mut stop) = stop else {
+            return Err(spawn_failed(
+                "handle was killed; spawn a fresh handle before exec",
+            ));
+        };
+        let _running = RunningExec {
+            handles: Arc::clone(&self.handles),
+            handle_id: handle.id,
+        };
+        let stopped = async {
+            let _ = stop.wait_for(|stop| *stop).await;
+        };
+        let result = tokio::select! {
+            result = command => result,
+            () = stopped => Err(exec_killed()),
+        };
+        let exit_code = result.as_ref().ok().map(|output| output.exit_code);
+        let killed = self.with_state(handle, |state| {
+            if let (false, Some(code)) = (state.killed, exit_code) {
+                state.status = ProcessStatus::Exited { code };
+                state.exit_code = Some(code);
+            }
+            state.killed
+        })?;
+        if killed {
+            Err(exec_killed())
+        } else {
+            result
+        }
+    }
+
+    /// Kills one handle of this adapter. `end_programs` ends the programs of the
+    /// sandbox and returns `Ok` only when none is left.
+    async fn kill_with<E>(
+        &self,
+        handle: &ProcessHandle,
+        signal: Signal,
+        end_programs: impl FnOnce() -> E + Send,
+    ) -> Result<(), SandboxAdapterError>
+    where
+        E: Future<Output = Result<RestartCleanupOutcome, SandboxAdapterError>> + Send,
+    {
+        // From here on no exec starts. The running ones drop their host command
+        // first, so that none of them starts a program behind the search.
+        self.with_state(handle, |state| {
+            state.killed = true;
+            state.stop_execs.send_replace(true);
+        })?;
+        let limit = Instant::now() + EXEC_STOP_LIMIT;
+        while self.with_state(handle, |state| state.running_execs)? > 0 {
+            if Instant::now() >= limit {
+                return Err(spawn_failed(format!(
+                    "an exec of {} did not stop after the kill",
+                    handle.sandbox_internal_id
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        end_programs().await?;
+        self.with_state(handle, |state| {
+            state.status = ProcessStatus::Killed { by_signal: signal };
+        })
+    }
+
+    /// Ends every program of one sandbox and proves that none is left.
+    async fn end_sandbox_programs(
+        &self,
+        handle: &ProcessHandle,
+    ) -> Result<RestartCleanupOutcome, SandboxAdapterError> {
+        if handle.adapter_id != AdapterId::new(GVISOR_ADAPTER_ID)
+            || !is_valid_durable_sandbox_id(&handle.sandbox_internal_id)
+        {
+            return Err(SandboxAdapterError::ProcessHandleStale {
+                process_id: handle.id,
+            });
+        }
+        let output = self
+            .run_script(
+                restart_cleanup_script(&handle.sandbox_internal_id),
+                handle.id,
+            )
+            .await?;
+        if output.exit_code != 0 {
+            return Err(spawn_failed(format!(
+                "gVisor cleanup could not prove process absence for {}: {}",
+                handle.sandbox_internal_id,
+                output.stderr_text()
+            )));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stdout.contains("HSK_RESTART_TERMINATED") {
+            Ok(RestartCleanupOutcome::Terminated)
+        } else if stdout.contains("HSK_RESTART_ABSENT") {
+            Ok(RestartCleanupOutcome::AlreadyAbsent)
+        } else {
+            Err(spawn_failed(format!(
+                "gVisor cleanup returned no verified outcome for {}",
+                handle.sandbox_internal_id
+            )))
+        }
     }
 
     /// Run a shell script in the distro, as the user that runs `runsc`.
@@ -318,20 +490,6 @@ impl SandboxAdapter for GvisorAdapter {
         if cmd.argv.is_empty() {
             return Err(spawn_failed("Command.argv must not be empty"));
         }
-        if self
-            .handles
-            .lock()
-            .map(|map| {
-                map.get(&handle.id)
-                    .map(|state| state.killed)
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false)
-        {
-            return Err(spawn_failed(
-                "handle was killed; spawn a fresh handle before exec",
-            ));
-        }
 
         // Join argv into a single shell command line. env overlay entries are
         // prefixed as POSIX `export KEY=VALUE` so they reach the sandboxed
@@ -341,24 +499,15 @@ impl SandboxAdapter for GvisorAdapter {
         let exec_args = self.exec_args(&handle.sandbox_internal_id, &command_line);
 
         let start = Instant::now();
-        let output = run_host_command(
+        let command = run_host_command(
             self.config.wsl_exe(),
             &exec_args,
             cmd.stdin.clone(),
             Some(timeout_ms),
             handle.id,
-        )
-        .await?;
+        );
+        let output = self.run_exec(handle, command).await?;
         let duration_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-
-        if let Ok(mut map) = self.handles.lock() {
-            if let Some(state) = map.get_mut(&handle.id) {
-                state.status = ProcessStatus::Exited {
-                    code: output.exit_code,
-                };
-                state.exit_code = Some(output.exit_code);
-            }
-        }
 
         Ok(ExecResult {
             exit_code: output.exit_code,
@@ -422,58 +571,31 @@ impl SandboxAdapter for GvisorAdapter {
         signal: Signal,
     ) -> Result<(), SandboxAdapterError> {
         self.ensure_handle(handle)?;
-        // Mark the handle killed. Any in-flight `runsc do` child for this handle
-        // is terminated by run_host_command's kill_on_drop once the owning exec
-        // future is dropped; for the ephemeral model there is no long-lived
-        // sandbox to signal between execs.
-        if let Ok(mut map) = self.handles.lock() {
-            if let Some(state) = map.get_mut(&handle.id) {
-                state.killed = true;
-                state.status = ProcessStatus::Killed { by_signal: signal };
-            }
+        // `signal` is only recorded: the programs always get SIGKILL. An error
+        // means that the end is not proven, so no STOP may follow from it.
+        let result = self
+            .kill_with(handle, signal, || self.end_sandbox_programs(handle))
+            .await;
+        if let Err(error) = &result {
+            // Callers may ignore the error, and a repeat still has to end it.
+            tracing::warn!(
+                sandbox = %handle.sandbox_internal_id,
+                %error,
+                "a kill did not prove the end of a gVisor sandbox"
+            );
         }
-        Ok(())
+        result
     }
 
     async fn cleanup_after_restart(
         &self,
         handle: &ProcessHandle,
     ) -> Result<RestartCleanupOutcome, SandboxAdapterError> {
-        if handle.adapter_id != AdapterId::new(GVISOR_ADAPTER_ID)
-            || !is_valid_durable_sandbox_id(&handle.sandbox_internal_id)
-        {
-            return Err(SandboxAdapterError::ProcessHandleStale {
-                process_id: handle.id,
-            });
-        }
-        let output = self
-            .run_script(
-                restart_cleanup_script(&handle.sandbox_internal_id),
-                handle.id,
-            )
-            .await?;
-        if output.exit_code != 0 {
-            return Err(spawn_failed(format!(
-                "gVisor restart cleanup could not prove process absence for {}: {}",
-                handle.sandbox_internal_id,
-                output.stderr_text()
-            )));
-        }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        if stdout.contains("HSK_RESTART_TERMINATED") {
-            Ok(RestartCleanupOutcome::Terminated)
-        } else if stdout.contains("HSK_RESTART_ABSENT") {
-            Ok(RestartCleanupOutcome::AlreadyAbsent)
-        } else {
-            Err(spawn_failed(format!(
-                "gVisor restart cleanup returned no verified outcome for {}",
-                handle.sandbox_internal_id
-            )))
-        }
+        self.end_sandbox_programs(handle).await
     }
 
-    /// Asks `/proc`, also for a handle of this adapter: `kill` only marks such a
-    /// handle, so its memory cannot prove that a running exec has ended.
+    /// Asks `/proc`, also for a handle of this adapter: its memory cannot prove
+    /// that a program has ended whose exec was dropped or whose kill failed.
     async fn detached_status(
         &self,
         identity: &DetachedProcessIdentity,
@@ -497,7 +619,7 @@ impl SandboxAdapter for GvisorAdapter {
             .lock()
             .map_err(|error| unavailable(format!("handle registry poisoned: {error}")))?
             .get(&handle.id)
-            .map(|state| state.status.clone());
+            .map(HandleState::without_program);
         detached_status_from_probe(&handle.sandbox_internal_id, &output, held)
     }
 
@@ -586,8 +708,8 @@ fn is_valid_durable_sandbox_id(value: &str) -> bool {
     })
 }
 
-/// Ends what an earlier boot left of one sandbox. The programs are found through
-/// `/proc`, so the host needs no `pgrep` or `pkill`.
+/// Ends the programs of one sandbox, for a kill and after a restart. They are
+/// found through `/proc`, so the host needs no `pgrep` or `pkill`.
 ///
 /// A program is ours only when its arguments hold `do sh -c` followed by the
 /// marker that [`GvisorAdapter::exec_args`] writes for exactly this id; that is
@@ -910,6 +1032,10 @@ fn spawn_failed(reason: impl ToString) -> SandboxAdapterError {
     }
 }
 
+fn exec_killed() -> SandboxAdapterError {
+    spawn_failed("the exec was ended by a kill of its sandbox")
+}
+
 fn net_policy_failed(reason: impl ToString) -> SandboxAdapterError {
     SandboxAdapterError::NetPolicyApplyFailed {
         adapter_id: AdapterId::new(GVISOR_ADAPTER_ID),
@@ -1079,7 +1205,7 @@ mod tests {
         let (running, ended) = ("HSK_SANDBOX_RUNNING\n", "HSK_SANDBOX_ENDED\n");
         assert_eq!(probe(0, running, None), Some(ProcessStatus::Running));
         assert_eq!(probe(0, ended, None), Some(ProcessStatus::Ended));
-        // The mark of `kill` does not end a running exec.
+        // What the adapter remembers does not end a running program.
         assert_eq!(
             probe(0, running, Some(killed.clone())),
             Some(ProcessStatus::Running)
@@ -1093,6 +1219,160 @@ mod tests {
         for (exit_code, stdout) in [(74, ""), (78, ""), (1, ended), (0, "")] {
             assert_eq!(probe(exit_code, stdout, None), None, "unknown is an error");
         }
+    }
+
+    fn held_adapter() -> (GvisorAdapter, ProcessHandle) {
+        let handle = ProcessHandle::new(
+            AdapterId::new(GVISOR_ADAPTER_ID),
+            None,
+            "hsk-gvisor-0123456789abcdef0123456789abcdef".to_string(),
+        );
+        let state = HandleState::default();
+        let adapter = GvisorAdapter {
+            config: GvisorConfig::default(),
+            handles: Arc::new(Mutex::new(HashMap::from([(handle.id, state)]))),
+        };
+        (adapter, handle)
+    }
+
+    fn exited(exit_code: i32) -> Result<CliOutput, SandboxAdapterError> {
+        Ok(CliOutput {
+            exit_code,
+            stdout: Bytes::new(),
+            stderr: Bytes::new(),
+            duration_ms: 0,
+        })
+    }
+
+    #[tokio::test]
+    async fn kill_succeeds_only_when_no_program_is_left_and_stops_the_exec() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let killed = ProcessStatus::Killed {
+            by_signal: Signal::Term,
+        };
+        let searches = AtomicUsize::new(0);
+        let search = |left: bool| {
+            searches.fetch_add(1, SeqCst);
+            async move {
+                if left {
+                    Err(spawn_failed("still running"))
+                } else {
+                    Ok(RestartCleanupOutcome::AlreadyAbsent)
+                }
+            }
+        };
+
+        // A host command that never returns by itself, and a program that stays.
+        let (adapter, handle) = held_adapter();
+        let exec = adapter.run_exec(&handle, std::future::pending());
+        let kill = adapter.kill_with(&handle, Signal::Term, || {
+            let running = adapter.with_state(&handle, |state| state.running_execs);
+            assert_eq!(running.expect("held"), 0, "the search comes last");
+            search(true)
+        });
+        let (exec, kill) = tokio::join!(exec, kill);
+        let error = exec.expect_err("a killed exec is no exit").to_string();
+        assert!(error.contains("ended by a kill"), "{error}");
+        // A failed proof is an error: the handle is not reported as killed.
+        assert!(kill.is_err(), "a program is left");
+        let status = adapter.status(&handle).await.expect("held");
+        assert_eq!(status, ProcessStatus::Running);
+        let status = adapter.with_state(&handle, |state| state.without_program());
+        assert_eq!(status.expect("held"), ProcessStatus::Ended);
+        let refused = adapter.run_exec(&handle, async { exited(0) }).await;
+        assert!(refused.is_err(), "a failed kill also stops new execs");
+        // An aborted attempt proves nothing. The next one searches again.
+        let aborted = adapter.kill_with(&handle, Signal::Term, std::future::pending);
+        let aborted = tokio::time::timeout(Duration::from_millis(10), aborted).await;
+        assert!(aborted.is_err());
+        let status = adapter.status(&handle).await.expect("held");
+        assert_eq!(status, ProcessStatus::Running);
+        adapter
+            .kill_with(&handle, Signal::Term, || search(false))
+            .await
+            .expect("no program is left");
+        assert_eq!(searches.swap(0, SeqCst), 2);
+        assert_eq!(adapter.status(&handle).await.expect("held"), killed);
+        assert_eq!(adapter.exit_code(&handle).await.expect("held"), None);
+        let refused = adapter.run_exec(&handle, async { exited(0) }).await;
+        assert!(refused.is_err(), "a killed handle runs nothing more");
+
+        // Without a running exec it is one search.
+        let (adapter, handle) = held_adapter();
+        let exec = adapter.run_exec(&handle, async { exited(3) }).await;
+        assert_eq!(exec.expect("ordinary exit").exit_code, 3);
+        let status = adapter.status(&handle).await.expect("held");
+        assert_eq!(status, ProcessStatus::Exited { code: 3 });
+        adapter
+            .kill_with(&handle, Signal::Term, || search(false))
+            .await
+            .expect("nothing runs");
+        assert_eq!(searches.swap(0, SeqCst), 1);
+        assert_eq!(adapter.status(&handle).await.expect("held"), killed);
+
+        // A host command that returns only after the kill was asked for.
+        let (adapter, handle) = held_adapter();
+        let exec = adapter.run_exec(&handle, async {
+            adapter
+                .with_state(&handle, |state| state.killed = true)
+                .expect("held");
+            exited(137)
+        });
+        assert!(
+            exec.await.is_err(),
+            "the end of a killed program is no exit"
+        );
+        assert_eq!(adapter.exit_code(&handle).await.expect("held"), None);
+
+        // After a restart the handle is not held: refused, and nothing is ended.
+        searches.store(0, SeqCst);
+        let stranger = ProcessHandle::new(
+            AdapterId::new(GVISOR_ADAPTER_ID),
+            None,
+            handle.sandbox_internal_id.clone(),
+        );
+        let refused = adapter
+            .kill_with(&stranger, Signal::Kill, || search(false))
+            .await;
+        assert!(matches!(
+            refused,
+            Err(SandboxAdapterError::ProcessHandleStale { .. })
+        ));
+        assert_eq!(searches.load(SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn two_kills_at_once_prove_the_end_each() {
+        for second_proves in [true, false] {
+            let (adapter, handle) = held_adapter();
+            let both_search = tokio::sync::Barrier::new(2);
+            let kill = |proven: bool| {
+                let both_search = &both_search;
+                adapter.kill_with(&handle, Signal::Kill, move || async move {
+                    both_search.wait().await;
+                    if proven {
+                        Ok(RestartCleanupOutcome::Terminated)
+                    } else {
+                        Err(spawn_failed("still running"))
+                    }
+                })
+            };
+            let exec = adapter.run_exec(&handle, std::future::pending());
+            let (exec, first, second) = tokio::join!(exec, kill(true), kill(second_proves));
+            assert!(exec.is_err(), "a killed exec is no exit");
+            first.expect("proven by itself");
+            assert_eq!(second.is_ok(), second_proves, "no kill borrows a proof");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_dropped_exec_no_longer_counts_as_running() {
+        let (adapter, handle) = held_adapter();
+        let exec = adapter.run_exec(&handle, std::future::pending());
+        let dropped = tokio::time::timeout(Duration::from_millis(10), exec).await;
+        assert!(dropped.is_err(), "the command never returns");
+        let running = adapter.with_state(&handle, |state| state.running_execs);
+        assert_eq!(running.expect("held"), 0);
     }
 
     #[test]

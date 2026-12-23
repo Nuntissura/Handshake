@@ -4165,19 +4165,19 @@ const DETACHED_VM_PRELUDE: &str = "\
     refuse_unrecorded_restore() { \
       case \"$name\" in restore-*) ;; *) return 0;; esac; \
       if [ -n \"$pids\" ] || [ -e \"$root\" ]; then return 0; fi; \
-      own=$name; \
+      own=$name; nl=$(printf '\\nx'); nl=${nl%x}; \
       for proc in /proc/[0-9]*; do \
         pid=${proc#/proc/}; \
-        if read_args \"$pid\"; then \
-          case \"$args\" in */restore-*/ch.sock*) ;; *) continue;; esac; \
+        if ! read_args \"$pid\" && ! read_args \"$pid\"; then \
+          [ -r \"/proc/$pid/cmdline\" ] || continue; \
+          echo \"process $pid cannot be read\" >&2; exit 40; \
         fi; \
-        for d in \"${root%/*}\"/restore-*; do \
-          if [ -e \"$d/$pid_file\" ]; then [ ! -e \"$d/$token_file\" ] || continue; \
-          else [ -e \"$d/$token_file\" ] || continue; fi; \
-          name=${d##*/}; names_vm \"$pid\" || continue; \
-          echo \"process $pid runs the VM of $d, which an older build restored without recording its handle; it may be $own. End that VM or the Handshake that started it, then repeat this\" >&2; \
-          exit 45; \
-        done; \
+        d=${args%%/ch.sock*}; d=${d##*\"$nl\"}; \
+        case \"$d\" in \"${root%/*}\"/restore-*) ;; *) continue;; esac; \
+        if [ -e \"$d/$token_file\" ] && [ -e \"$d/$pid_file\" ]; then continue; fi; \
+        name=${d##*/}; names_vm \"$pid\" || continue; \
+        echo \"process $pid runs the VM of $d, which has no complete owner record; an older build may have restored it as $own. End that VM or the Handshake that started it, then repeat this\" >&2; \
+        exit 45; \
       done; \
       name=$own; \
     }; \
@@ -4194,8 +4194,7 @@ fn detached_vm_script(ch_bin: &str, vm_root: &str, action: &str) -> String {
 }
 
 /// `ENDED` is a proven end: the whole of `/proc` was read and no process runs on
-/// this root. A doubt ends the script with an error before that; only a VM that
-/// runs in a restore folder without any owner file is not noticed.
+/// this root. Every doubt ends the script with an error before that.
 fn detached_vm_status_script(ch_bin: &str, vm_root: &str) -> String {
     detached_vm_script(
         ch_bin,
@@ -7981,11 +7980,11 @@ done
                 stored.contains(call),
                 "a stored row may name another root than the older build used"
             );
-            // One owner file alone is the mark of an older build. The folder
-            // counts only while a VM runs on it, so a leftover blocks nothing.
+            // The folder is named by the running VM, so a leftover blocks nothing
+            // and a deleted folder hides no VM. Only both owner files clear it.
             assert!(stored.contains(
-                "if [ -e \"$d/$pid_file\" ]; then [ ! -e \"$d/$token_file\" ] || continue; \
-                 else [ -e \"$d/$token_file\" ] || continue; fi; \
+                "case \"$d\" in \"${root%/*}\"/restore-*) ;; *) continue;; esac; \
+                 if [ -e \"$d/$token_file\" ] && [ -e \"$d/$pid_file\" ]; then continue; fi; \
                  name=${d##*/}; names_vm \"$pid\" || continue; echo "
             ));
             assert!(stored.contains("then repeat this\" >&2; exit 45; "));
