@@ -67893,5 +67893,33 @@
     "outer_sha256": "f36801275813edade2373001a989d1e6dbd1bae5e85abf521f30fcad63dba10d",
     "build_sha256": "3e8ac412e6c37faecf3a278b9143d835dcb00549240f9b3960b08cde84f260ff",
     "reason": "Free space on C: fell by 6,529,433,600 bytes, 29 MB over the planned 6,500,000,000; that number counts all programs. Own files grew by 6,247,209,636 bytes. 313 GB were free at the lowest point and no resource failure was recorded."
+  },
+  "host_lead_20261223_early_look_result": {
+    "recorded_at_utc": "2026-12-23T20:17:17.582892+00:00",
+    "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+    "kind": "early look at steps 1 to 9 of stage a, no proof",
+    "green": [
+      "pin-base-final",
+      "pin-generated-source",
+      "pin-atelier (2)",
+      "pin-loom-literal",
+      "rev171",
+      "rev171-refresh",
+      "bootstrap"
+    ],
+    "red": [
+      {
+        "step": "routing-first-update",
+        "fault": "in the app: authority_purpose of model_lane_context_coordination (model_lane_schema.surql:348) lacks routing_create, routing_transition and run_attachment; a routed run cannot start. Only routing_create was seen failing.",
+        "log_sha256": "0685a5a8386ea16a6d9d0d5e00ea56e3f2c34291aca3586b57f93d23e480b0e5"
+      },
+      {
+        "step": "pin-loom-constant",
+        "fault": "in the test cut-out of the schema: fn::wp012_navigation_receipt_semantics is missing (schema.rs:6168); the full schema has it",
+        "log_sha256": "22a9ec53a6c7eb3974648af5136dbfbf8f1f222bfe42818f89719265c1359f36"
+      }
+    ],
+    "decision": "Both are failed required tests and get repaired in one batch on one new head. No formal step runs on 5979c3aa. The remaining planned tests of the built stage a program run early first, so that all their reds go into the same batch. The production build of 5979c3aa goes on for the trial copy of the Operator and has to be repeated for the new head.",
+    "repair_by": "af7b957f013b5deab"
   }
 }
