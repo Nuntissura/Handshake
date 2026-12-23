@@ -3813,7 +3813,10 @@ async fn micro_task_executor_takes_only_models_that_are_loaded_in_this_run(
 }
 
 /// Starts a micro task job that names no chain and allows one attempt for each step.
-async fn start_default_chain_job(state: &AppState) -> Result<AiJob, Box<dyn std::error::Error>> {
+async fn start_default_chain_job(
+    state: &AppState,
+    cloud_escalation_allowed: bool,
+) -> Result<AiJob, Box<dyn std::error::Error>> {
     let job = state
         .storage
         .create_ai_job(NewAiJob {
@@ -3834,7 +3837,7 @@ async fn start_default_chain_job(state: &AppState) -> Result<AiJob, Box<dyn std:
                 "execution_policy": {
                     "max_iterations_per_mt": 1,
                     "enable_distillation": false,
-                    "cloud_escalation_allowed": true,
+                    "cloud_escalation_allowed": cloud_escalation_allowed,
                 },
             })),
         })
@@ -3866,7 +3869,7 @@ async fn micro_task_default_chain_reaches_a_larger_local_model_after_two_failure
         return Ok(());
     };
 
-    let job = start_default_chain_job(&state).await?;
+    let job = start_default_chain_job(&state, true).await?;
 
     assert!(matches!(job.state, JobState::Completed), "{}", job.status_reason);
     assert!(llm.responses.lock().expect("queued llm mutex poisoned").is_empty());
@@ -3891,7 +3894,7 @@ async fn micro_task_default_chain_without_a_larger_model_ends_at_the_person(
         return Ok(());
     };
 
-    let job = start_default_chain_job(&state).await?;
+    let job = start_default_chain_job(&state, true).await?;
 
     assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
     assert_eq!(job.status_reason, "paused_hard_gate");
@@ -3901,30 +3904,38 @@ async fn micro_task_default_chain_without_a_larger_model_ends_at_the_person(
 }
 
 #[tokio::test]
-async fn micro_task_default_chain_asks_for_consent_before_the_cloud_step(
+async fn micro_task_default_chain_has_a_cloud_step_only_if_the_job_allows_it_and_asks_for_consent(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
-    let mut llm = QueuedLlmClient::new(two_failures_and_a_success());
-    llm.profile = ModelProfile::new("configured-cloud-model".to_string(), 4096)
-        .with_tier(ModelTier::Cloud);
-    let llm = Arc::new(llm);
-    let llm_client: Arc<dyn LlmClient> = llm.clone();
-    let Some(state) = setup_state(llm_client).await? else {
-        return Ok(());
-    };
+    for allowed in [false, true] {
+        let mut llm = QueuedLlmClient::new(two_failures_and_a_success());
+        llm.profile = ModelProfile::new("configured-cloud-model".to_string(), 4096)
+            .with_tier(ModelTier::Cloud);
+        let llm = Arc::new(llm);
+        let llm_client: Arc<dyn LlmClient> = llm.clone();
+        let Some(state) = setup_state(llm_client).await? else {
+            return Ok(());
+        };
 
-    let job = start_default_chain_job(&state).await?;
-    assert_eq!(job.status_reason, "paused_hard_gate");
+        let job = start_default_chain_job(&state, allowed).await?;
+        assert_eq!(job.status_reason, "paused_hard_gate");
 
-    // The person resumes the job. The cloud step then waits for consent and calls nothing.
-    let job_id = job.job_id.to_string();
-    start_workflow_for_job(&state, job, None).await?;
-    let job = state.storage.get_ai_job(&job_id).await?;
-    assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
-    assert_eq!(job.status_reason, "paused_cloud_consent");
-    let outputs = job.job_outputs.expect("job outputs");
-    assert_eq!(outputs["requested_model_id"], json!("configured-cloud-model"));
-    assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 3);
+        // The person resumes the job. Without the permission the chain has no step after the person, so the job
+        // stops there again. With it the cloud step waits for consent. Neither calls the model.
+        let job_id = job.job_id.to_string();
+        start_workflow_for_job(&state, job, None).await?;
+        let job = state.storage.get_ai_job(&job_id).await?;
+        assert!(matches!(job.state, JobState::AwaitingUser), "{}", job.status_reason);
+        let outputs = job.job_outputs.expect("job outputs");
+        if allowed {
+            assert_eq!(job.status_reason, "paused_cloud_consent");
+            assert_eq!(outputs["requested_model_id"], json!("configured-cloud-model"));
+        } else {
+            assert_eq!(job.status_reason, "paused_hard_gate");
+            assert_eq!(outputs["reason"], json!("escalation_exhausted"));
+        }
+        assert_eq!(llm.responses.lock().expect("queued llm mutex poisoned").len(), 3);
+    }
     Ok(())
 }
 

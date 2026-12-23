@@ -13340,8 +13340,11 @@ fn default_enable_distillation() -> bool {
 
 /// The chain of a job that names none, from what the app has at this start or resume: the selected
 /// model, every larger loaded local model, the stop where a person decides, and then the cloud model
-/// if the model client is one. That step asks for consent before its call.
-fn default_escalation_chain(llm_client: &dyn crate::llm::LlmClient) -> Vec<EscalationLevel> {
+/// if the model client is one and `cloud_allowed` holds. That step asks for consent before its call.
+fn default_escalation_chain(
+    llm_client: &dyn crate::llm::LlmClient,
+    cloud_allowed: bool,
+) -> Vec<EscalationLevel> {
     let selected = llm_client.selected_model_id();
     let is_cloud = matches!(llm_client.profile().model_tier, ModelTier::Cloud);
     let mut steps = Vec::new();
@@ -13357,10 +13360,10 @@ fn default_escalation_chain(llm_client: &dyn crate::llm::LlmClient) -> Vec<Escal
         steps.extend(largest.map(|model_id| (model_id, LoraSelector::None)));
     }
     steps.push(("HARD_GATE".to_string(), LoraSelector::None));
-    if is_cloud {
+    let stop = steps.len() - 1;
+    if is_cloud && cloud_allowed {
         steps.push((selected, LoraSelector::None));
     }
-    let stop = steps.len() - 1 - usize::from(is_cloud);
     (0u32..)
         .zip(steps)
         .map(|(level, (model_id, lora_selector))| EscalationLevel {
@@ -17883,14 +17886,17 @@ async fn run_micro_task_executor_v1(
         // Spec Â§11.1.7.3 + Â§2.6.8.12.6.1: cloud escalation must be denied in LOCKED.
         policy.cloud_escalation_allowed = false;
     }
+    let cloud_policy = CloudEscalationPolicy::from_env();
+    let cloud_governance_locked = cloud_policy.governance_mode == RuntimeGovernanceMode::Locked;
     let model_catalog = state.llm_client.model_catalog();
     if names_a_chain {
         resolve_micro_task_model_names(model_catalog.as_deref(), &mut policy.escalation_chain);
     } else {
-        policy.escalation_chain = default_escalation_chain(state.llm_client.as_ref());
+        policy.escalation_chain = default_escalation_chain(
+            state.llm_client.as_ref(),
+            policy.cloud_escalation_allowed && !cloud_governance_locked,
+        );
     }
-    let cloud_policy = CloudEscalationPolicy::from_env();
-    let cloud_governance_locked = cloud_policy.governance_mode == RuntimeGovernanceMode::Locked;
     let locus_session_id = resolve_job_session_id(state, job, inputs.session_id.as_deref()).await;
 
     if job.state == JobState::Cancelled {
