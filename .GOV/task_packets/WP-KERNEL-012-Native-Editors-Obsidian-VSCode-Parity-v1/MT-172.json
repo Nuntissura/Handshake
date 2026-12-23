@@ -62535,5 +62535,40 @@
     "consequence_of_yes": "a further sentence in R2-013 and a read rule; the screen in the app belongs to MT-212",
     "consequence_of_no": "named limit, the manual says so",
     "patch_257": "ordered from aae5c5a0251ecda21: stable codes for the ends of a launch in api/operator_chat.rs"
+  },
+  "host_lead_20261223_core_check_6_n5_v2": {
+    "recorded_at_utc": "2026-12-23T12:44:49.662402+00:00",
+    "changes": "host_lead_20261223_core_check_6_250b_v2: n5 is replaced by n5-v2 at the same place",
+    "n5_v2": "c35b9d2fd645621916e5f3c11a1119ed447ce75d9fe17269ac7f87f209faf94e, reviewers a7712e22ec5e7484e and af19d44964f4edc04",
+    "tree": "01bee9e22169bfaeada656df7646311d31e52313",
+    "checked_by_host_lead": "replayed, restore EQUAL, 0 wrong calls, no double names",
+    "released": false
+  },
+  "host_lead_20261223_af19_on_250b_v2_249_v2_design_101": {
+    "recorded_at_utc": "2026-12-23T12:44:49.662402+00:00",
+    "250b_v2": "accepted",
+    "249_v2": "an official command-line launch cannot hang longer than 300 s plus clean-up, by default 120 s",
+    "design_101_v4_1": "parts 1.2, 4.7, 4.8 and S14 accepted; condition before part e: the read-back demands the retirement row only if retired_at was empty before, otherwise a watcher retired by today's retire_exact could never be imported; four small points",
+    "validator_review_file": "r52/closeout-drafts/review-validator-lane-2-rights-1.md, 81f2446214a183c8a834e2daabe7b894d44610f91b63dcffb3bc11970340a9fc"
+  },
+  "host_lead_20261223_probe_23": {
+    "recorded_at_utc": "2026-12-23T12:44:49.662402+00:00",
+    "author": "ad1ca30f2ac10807d, independent of the author of N4",
+    "reviewer": "ac958711ea80ac78b",
+    "subject": "N4: the holes found in the reviews and every way of the product that must stay open"
+  },
+  "host_lead_20261223_dropped_writes_v2": {
+    "recorded_at_utc": "2026-12-23T12:44:49.662402+00:00",
+    "file": "r52/closeout-drafts/dropped-writes-v2.tsv",
+    "sha256": "72388d1e81b749ee51fb9ece8b1709726e01a591f44547854df4012b9af27686",
+    "silent_limits": [
+      "ai_job_store.rs 373",
+      "memory anchors for a login with memory.propose only",
+      "note counters in shared workspaces",
+      "title anchor on rename and delete",
+      "a refused evidence span of an edge with several persons",
+      "a refused change of another person's model session"
+    ],
+    "palmistry_retire_exact": "no longer silent with 252-v2"
   }
 }
