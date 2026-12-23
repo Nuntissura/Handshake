@@ -46891,5 +46891,49 @@
       "tests: the receipt of an ended lane of another run stays hidden, and a changed body of the ended lane stays hidden"
     ],
     "branch_guard": "the line number of the branch guard comes with patch 67, which is committed last"
+  },
+  "host_lead_20261223_patch_75_received": {
+    "recorded_at_utc": "2026-12-23T03:21:48.040378+00:00",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/75-promotion-reads-its-messages-and-crdt-lease.patch",
+    "sha256": "f0ea8f8db245247e367fc976f2b32a4e42191bcfaa211940846375df5a733900",
+    "base": "c7c986849180c37c2290e205406eaebe3efd5652",
+    "tree": "8c2863d23718d88e34361b0d937a91a461fb5266",
+    "verified_by": "host lead, hash and tree",
+    "changed_definitions": [
+      "fn::wp012_promotion_source_access",
+      "fn::wp012_model_lane_crdt_dependency_access",
+      "fn::wp012_model_lane_crdt_lease_access",
+      "table kernel_event_ledger, create rule"
+    ],
+    "schema_revision171": "no new entry by the author's reading",
+    "corrects": "fn::wp012_model_lane_receipt is not changed by 75",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a6b0cac3c7533c6be"
+    ],
+    "limits_named_by_author": [
+      "the library tests run as root and replace the session and frame checks",
+      "the table rule itself is proven only by the approvals that are stored in the promotion tests",
+      "the initial consumption has no test of its own"
+    ],
+    "state": "in review, not compiled or run"
+  },
+  "host_lead_20261223_patch_78_decisions": {
+    "recorded_at_utc": "2026-12-23T03:21:48.040378+00:00",
+    "refines": "host_lead_20261223_ended_lanes_unreadable",
+    "decisions": [
+      "the list of purposes stands only in fn::wp012_model_lane_lane_create_receipt; cloud_consent_revocation stays excluded in schema.surql",
+      "recovery is refused when a lane has a receipt but no readable row; a planned lane without a receipt was never stored and refuses nothing",
+      "final_promotion_read opens only the lane row, never the receipt of an ended lane; this replaces the frame condition for that receipt, and the row keeps the conditions of the reviewer"
+    ],
+    "to_settle_first": "whether the first receipt of an ended lane is visible under recovery_execute"
+  },
+  "host_lead_20261223_workspace_lease_limit": {
+    "recorded_at_utc": "2026-12-23T03:21:48.040378+00:00",
+    "finding": "A message with a CRDT binding under a workspace lease can be stored, but its lease cannot be read for promotion, source_read, recovery_execute or routing_diagnostics_read.",
+    "origin": "claim and admission 34fb6f34; document condition f96d076e, MT-172's own commit, extended by 8decc695 and 5d18739f",
+    "reach": "by the author's reading no product caller claims a workspace lease, only the public function",
+    "decision": "OPEN: named to the final validator with this origin. a6b0cac3c7533c6be checks independently that no product caller exists; if one exists, it blocks and joins 78."
   }
 }
