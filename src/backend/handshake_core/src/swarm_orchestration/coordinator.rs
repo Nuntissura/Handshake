@@ -782,6 +782,8 @@ pub struct SwarmConfig {
     /// owner_role stamped on process-ledger rows the coordinator writes.
     pub owner_role: String,
     pub provider_invocation_timeout: Duration,
+    /// How long a provider may pause between two items. Until its first item, and for an official CLI, only the
+    /// invocation timeout counts.
     pub provider_idle_timeout: Duration,
     pub teardown_timeout: Duration,
 }
@@ -1308,6 +1310,11 @@ struct ManagedGenerationFinalizer {
     validator_capture: Option<Arc<Mutex<ValidatorInvocationCapture>>>,
     instance_id: ModelInstanceId,
     spawn_generation: u64,
+    /// The token of the session.
+    cancel: crate::model_runtime::CancellationToken,
+    cancel_grace_ends: Option<tokio::time::Instant>,
+    /// The provider has sent its first item.
+    answering: bool,
     finalized: bool,
 }
 
@@ -1389,6 +1396,8 @@ struct ManagedGenerationInvocation {
 }
 
 const MANAGED_GENERATION_CALLER_CLEANUP_DEADLINE: Duration = Duration::from_millis(750);
+/// How long a provider may still send items and its end after its session was cancelled.
+const MANAGED_GENERATION_CANCEL_GRACE: Duration = Duration::from_secs(2);
 const MANAGED_GENERATION_RECONCILIATION_DEADLINE: Duration = Duration::from_secs(5);
 
 impl ManagedGenerationFinalizer {
@@ -1534,9 +1543,13 @@ impl ManagedGenerationFinalizer {
         terminal_result.map(|_| ())
     }
 
-    async fn finish_cancelled(&mut self, reason: String) -> Result<(), String> {
+    /// Returns the end that is recorded. An end that was set earlier stays.
+    async fn finish_cancelled(
+        &mut self,
+        reason: String,
+    ) -> Result<Option<ManagedGenerationDisposition>, String> {
         if self.finalized {
-            return Ok(());
+            return Ok(None);
         }
         self.finalized = true;
         let (state, terminal_result) =
@@ -1557,7 +1570,33 @@ impl ManagedGenerationFinalizer {
                 self.spawn_reconciliation(ModelSessionState::Cancelled, reason);
             }
         }
-        terminal_result.map(|_| ())
+        terminal_result
+    }
+
+    /// Resolves when the grace after a cancel is over. It counts once, from the first wait that sees the cancel.
+    async fn cancel_grace_is_over(&mut self) {
+        self.cancel.cancelled().await;
+        let ends = *self
+            .cancel_grace_ends
+            .get_or_insert_with(|| tokio::time::Instant::now() + MANAGED_GENERATION_CANCEL_GRACE);
+        tokio::time::sleep_until(ends).await;
+    }
+
+    /// Ends a generation that its provider did not end in time, and says what the caller learns: `Cancelled` when
+    /// something else had ended it before, otherwise the reason.
+    async fn finish_overdue(&mut self, reason: &str) -> crate::model_runtime::ModelRuntimeError {
+        use crate::model_runtime::ModelRuntimeError;
+        // Read first, because the clean-up cancels this token too.
+        let cancelled = self.cancel.is_cancelled();
+        match self.finish_cancelled(reason.to_owned()).await {
+            Err(error) => ModelRuntimeError::GenerateError(format!(
+                "{reason}; its end could not be recorded: {error}"
+            )),
+            Ok(Some(end)) if !cancelled && end.error.as_deref() == Some(reason) => {
+                ModelRuntimeError::GenerateError(reason.to_owned())
+            }
+            Ok(_) => ModelRuntimeError::Cancelled,
+        }
     }
 
     fn spawn_reconciliation(&self, terminal: ModelSessionState, reason: String) {
@@ -6445,6 +6484,17 @@ impl SwarmCoordinator {
     ) -> SwarmResult<(TokenStream, Uuid)> {
         use futures::StreamExt as _;
 
+        let (cancel, idle_timeout) = {
+            let registry = self.inner.registry.lock().expect("registry poisoned");
+            let handle = registry
+                .get(&instance_id)
+                .ok_or(SwarmError::UnknownInstance(instance_id))?;
+            // An official CLI sends its first lines before its model thinks, and nothing while it runs a command.
+            // Its process has its own time limit.
+            let idle_timeout = (handle.process_engine_kind != ProcessEngineKind::OfficialCliBridge)
+                .then_some(self.inner.config.provider_idle_timeout);
+            (handle.cancel.clone(), idle_timeout)
+        };
         let trace_id = Uuid::now_v7();
         let stream = self.generate_session_raw_with_context(
             instance_id,
@@ -6463,11 +6513,13 @@ impl SwarmCoordinator {
             validator_capture,
             instance_id,
             spawn_generation,
+            cancel,
+            cancel_grace_ends: None,
+            answering: false,
             finalized: false,
         };
         let invocation_deadline =
             tokio::time::Instant::now() + self.inner.config.provider_invocation_timeout;
-        let idle_timeout = self.inner.config.provider_idle_timeout;
         let stream: TokenStream = Box::pin(futures::stream::unfold(
             (stream, finalizer, invocation_deadline, false),
             move |(mut stream, mut finalizer, invocation_deadline, terminated)| async move {
@@ -6476,28 +6528,32 @@ impl SwarmCoordinator {
                 }
                 let now = tokio::time::Instant::now();
                 let invocation_remaining = invocation_deadline.saturating_duration_since(now);
-                let wait_budget = invocation_remaining.min(idle_timeout);
-                let next = tokio::time::timeout(wait_budget, stream.next()).await;
-                match next {
-                    Err(_) => {
-                        let reason = if tokio::time::Instant::now() >= invocation_deadline {
+                // Before its first item the model may still be loading or thinking, or answer in one piece.
+                let wait_budget = match idle_timeout {
+                    Some(idle_timeout) if finalizer.answering => invocation_remaining.min(idle_timeout),
+                    _ => invocation_remaining,
+                };
+                let next = tokio::select! {
+                    biased;
+                    () = finalizer.cancel_grace_is_over() => {
+                        Err("provider generation did not end after it was cancelled")
+                    }
+                    next = tokio::time::timeout(wait_budget, stream.next()) => next.map_err(|_| {
+                        if tokio::time::Instant::now() >= invocation_deadline {
                             "provider generation invocation deadline elapsed"
                         } else {
                             "provider generation idle deadline elapsed"
-                        };
+                        }
+                    }),
+                };
+                match next {
+                    Err(reason) => {
                         // `finish_cancelled` enters Cancelling, installs durable
                         // cleanup intent, and invokes both cancellation seams
                         // synchronously inside `terminate` before its first
                         // persistence await.
-                        let terminal_result = finalizer.finish_cancelled(reason.to_string()).await;
-                        let stream_error = terminal_result
-                            .err()
-                            .map(crate::model_runtime::ModelRuntimeError::GenerateError)
-                            .unwrap_or(crate::model_runtime::ModelRuntimeError::Cancelled);
-                        Some((
-                            Err(stream_error),
-                            (stream, finalizer, invocation_deadline, true),
-                        ))
+                        let error = finalizer.finish_overdue(reason).await;
+                        Some((Err(error), (stream, finalizer, invocation_deadline, true)))
                     }
                     Ok(Some(Ok(token))) => {
                         if finalizer.validator_capture.is_some() && matches!(token.finish_reason,
@@ -6508,7 +6564,7 @@ impl SwarmCoordinator {
                             let _ = finalizer.capture_validator_token(&token.text);
                             let reason = format!("validator generation has no complete response: {:?}", token.finish_reason);
                             let terminal_result = if token.finish_reason == Some(crate::model_runtime::FinishReason::Cancelled) {
-                                finalizer.finish_cancelled(reason.clone()).await
+                                finalizer.finish_cancelled(reason.clone()).await.map(|_| ())
                             } else {
                                 finalizer.finish_failure(reason.clone()).await
                             };
@@ -6524,6 +6580,7 @@ impl SwarmCoordinator {
                             return Some((Err(crate::model_runtime::ModelRuntimeError::GenerateError(detail)),
                                 (stream, finalizer, invocation_deadline, true)));
                         }
+                        finalizer.answering = true;
                         Some((Ok(token), (stream, finalizer, invocation_deadline, false)))
                     }
                     Ok(Some(Err(error))) => {
@@ -6531,7 +6588,7 @@ impl SwarmCoordinator {
                         let terminal_result =
                             if matches!(&error, crate::model_runtime::ModelRuntimeError::Cancelled)
                             {
-                                finalizer.finish_cancelled(reason).await
+                                finalizer.finish_cancelled(reason).await.map(|_| ())
                             } else {
                                 finalizer.finish_failure(reason).await
                             };

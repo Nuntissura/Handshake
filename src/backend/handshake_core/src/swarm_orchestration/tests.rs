@@ -75,6 +75,8 @@ struct ControllableWorker {
 struct CountingLlmClient {
     inner: Arc<dyn LlmClient>,
     stream_calls: Arc<AtomicUsize>,
+    /// How long the provider waits before its first, second and next item.
+    pauses: Arc<[Duration]>,
 }
 
 struct ProviderErrorLlmClient {
@@ -153,8 +155,20 @@ impl LlmClient for CountingLlmClient {
     }
 
     fn stream_completion(self: Arc<Self>, req: GenerateRequest) -> TokenStream {
+        use futures::StreamExt;
+
         self.stream_calls.fetch_add(1, Ordering::SeqCst);
-        Arc::clone(&self.inner).stream_completion(req)
+        let pauses = Arc::clone(&self.pauses);
+        let items = Arc::clone(&self.inner).stream_completion(req).enumerate();
+        Box::pin(items.then(move |(index, item)| {
+            let pause = pauses.get(index).copied();
+            async move {
+                if let Some(pause) = pause {
+                    tokio::time::sleep(pause).await;
+                }
+                item
+            }
+        }))
     }
 
     fn profile(&self) -> &ModelProfile {
@@ -310,6 +324,7 @@ struct ControllableFactory {
     llm_stream_calls: Arc<AtomicUsize>,
     provider_stream_error: Option<String>,
     provider_terminal_gate: Option<GatedProviderTerminalConfig>,
+    provider_pauses: Arc<[Duration]>,
     output_tokens: std::collections::HashMap<ModelInstanceId, Arc<[String]>>,
     answer: Option<fn(String) -> Result<String, ModelRuntimeError>>,
 }
@@ -333,6 +348,7 @@ impl ControllableFactory {
             llm_stream_calls: Arc::new(AtomicUsize::new(0)),
             provider_stream_error: None,
             provider_terminal_gate: None,
+            provider_pauses: Arc::from(Vec::new()),
             output_tokens: std::collections::HashMap::new(),
             answer: None,
         }
@@ -355,6 +371,11 @@ impl ControllableFactory {
 
     fn with_provider_terminal_gate(mut self, config: GatedProviderTerminalConfig) -> Self {
         self.provider_terminal_gate = Some(config);
+        self
+    }
+
+    fn with_provider_pauses(mut self, pauses: &[Duration]) -> Self {
+        self.provider_pauses = Arc::from(pauses);
         self
     }
 }
@@ -468,6 +489,7 @@ impl ModelSessionFactory for ControllableFactory {
                 let counted_client: Arc<dyn LlmClient> = Arc::new(CountingLlmClient {
                     inner: inner_client,
                     stream_calls: Arc::clone(&self.llm_stream_calls),
+                    pauses: Arc::clone(&self.provider_pauses),
                 });
                 Ok(live.with_llm_client(counted_client))
             }
@@ -854,6 +876,208 @@ async fn managed_generation_provider_error_records_failed_terminal_without_ready
             to: ModelSessionState::Ready,
         } if *id == instance_id
     )));
+}
+
+/// A generation by a provider that waits as given before each of its items and ignores a cancel.
+struct GenerationWithPauses {
+    coordinator: SwarmCoordinator,
+    sink: Arc<RecordingSwarmSink>,
+    instance_id: ModelInstanceId,
+    _drain: PumpedProcessLedgerDrain,
+}
+
+impl GenerationWithPauses {
+    async fn start(
+        request: SpawnRequest,
+        pauses: &[Duration],
+        (invocation, idle): (Duration, Duration),
+    ) -> (Self, TokenStream) {
+        let (ledger, _drain) = ledger_pair();
+        let factory = ControllableFactory::new(
+            FactoryBehavior::Succeed,
+            Duration::from_millis(1),
+            ledger.clone(),
+        )
+        .with_provider_pauses(pauses);
+        let sink = Arc::new(RecordingSwarmSink::new());
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            SwarmConfig::new(RunBudget::defaulted(1).with_concurrency(1))
+                .with_provider_deadlines(invocation, idle),
+            Arc::new(factory),
+            sink.clone(),
+            ledger,
+        );
+        let instance_id = request.instance_id;
+        coordinator
+            .spawn_session(request)
+            .await
+            .expect("spawn managed session");
+        let items = u32::try_from(pauses.len()).expect("a few items");
+        let stream = coordinator
+            .generate_session_managed(instance_id, managed_generate_request(items))
+            .expect("start managed generation");
+        let generation = Self { coordinator, sink, instance_id, _drain };
+        (generation, stream)
+    }
+
+    /// The state of the session after its generation and its clean-up, and the recorded end of the invocation.
+    async fn end(&self) -> (Option<ModelSessionState>, (String, Option<String>)) {
+        let state = || self.coordinator.session_state(self.instance_id);
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !matches!(state(), None | Some(ModelSessionState::Ready)) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the session is ready again or gone");
+        let mut ends = self.sink.events().into_iter().filter_map(|event| match event {
+            SwarmEvent::ModelInvocationFinished { outcome, error, .. } => Some((outcome, error)),
+            _ => None,
+        });
+        let end = ends.next().expect("the end of the invocation is recorded");
+        assert_eq!(ends.next(), None, "and only once");
+        (state(), end)
+    }
+}
+
+/// A model that is still loading or thinking has not paused: the limit between two items does not count yet.
+/// An official CLI sends its first lines before its model thinks, so the limit never counts for it.
+#[tokio::test]
+async fn managed_generation_waits_longer_than_the_idle_limit_for_a_model_that_thinks() {
+    use futures::StreamExt;
+
+    let pause = Duration::from_secs(2);
+    for (request, pauses) in [
+        (spawn_req(instance(411)), [pause, Duration::ZERO]),
+        (
+            spawn_req(instance(412)).with_cloud_provider(ProviderKind::OfficialCli, "claude-sonnet"),
+            [Duration::ZERO, pause],
+        ),
+    ] {
+        let limits = (Duration::from_secs(60), Duration::from_millis(500));
+        let (generation, stream) = GenerationWithPauses::start(request, &pauses, limits).await;
+        let items = stream.collect::<Vec<_>>().await;
+        assert_eq!(items.len(), 2, "{items:?}");
+        assert!(items.iter().all(Result::is_ok), "{items:?}");
+        assert_eq!(
+            generation.end().await,
+            (Some(ModelSessionState::Ready), ("completed".to_owned(), None))
+        );
+    }
+}
+
+/// The caller learns which limit ended the generation: a pause after the first item, or the whole time without one.
+#[tokio::test]
+async fn managed_generation_that_exceeds_a_limit_ends_with_its_reason() {
+    use futures::StreamExt;
+
+    let long = Duration::from_secs(60);
+    for (number, pauses, limits, answered, reason) in [
+        (
+            413,
+            [Duration::ZERO, long],
+            (long, Duration::from_millis(500)),
+            1,
+            "provider generation idle deadline elapsed",
+        ),
+        (
+            414,
+            [long, Duration::ZERO],
+            (Duration::from_secs(1), Duration::from_millis(500)),
+            0,
+            "provider generation invocation deadline elapsed",
+        ),
+    ] {
+        let (generation, stream) =
+            GenerationWithPauses::start(spawn_req(instance(number)), &pauses, limits).await;
+        let mut items = stream.collect::<Vec<_>>().await;
+        let last = items
+            .pop()
+            .expect("the generation reports its end")
+            .expect_err("a generation that was ended is no answer");
+        assert!(last.to_string().contains(reason), "{last}");
+        assert_eq!(items.len(), answered, "{reason}");
+        assert!(items.iter().all(Result::is_ok), "{items:?}");
+        assert_eq!(
+            generation.end().await,
+            (None, ("cancelled".to_owned(), Some(reason.to_owned())))
+        );
+    }
+}
+
+/// A cancel ends the wait although the provider ignores it: before its first item, after it, when the session was only
+/// asked to stop, and while it goes on sending.
+#[tokio::test]
+async fn managed_generation_ends_after_a_cancel_that_its_provider_ignores() {
+    use futures::StreamExt;
+
+    const CANCELLED: &str = "cancelled by the person";
+    const OVERDUE: &str = "provider generation did not end after it was cancelled";
+    let long = Duration::from_secs(60);
+    for (number, pauses, answered, only_asked, reason) in [
+        (415, vec![long], 0..=0, false, CANCELLED),
+        (416, vec![Duration::ZERO, long], 1..=1, false, CANCELLED),
+        (417, vec![long], 0..=0, true, OVERDUE),
+        (418, vec![Duration::from_millis(500); 8], 0..=7, false, CANCELLED),
+    ] {
+        let (generation, stream) =
+            GenerationWithPauses::start(spawn_req(instance(number)), &pauses, (long, long)).await;
+        let cancel = async {
+            if only_asked {
+                generation.coordinator.request_session_stop(generation.instance_id);
+            } else {
+                generation
+                    .coordinator
+                    .cancel_session(generation.instance_id, CANCELLED)
+                    .await
+                    .expect("cancel the session");
+            }
+        };
+        let (items, ()) = tokio::join!(
+            tokio::time::timeout(Duration::from_secs(30), stream.collect::<Vec<_>>()),
+            cancel,
+        );
+        let mut items = items.expect("the wait ends soon after the cancel");
+        let last = items.pop().expect("the generation reports its end");
+        assert!(matches!(last, Err(ModelRuntimeError::Cancelled)), "{number}: {last:?}");
+        assert!(answered.contains(&items.len()), "{number}: {items:?}");
+        assert!(items.iter().all(Result::is_ok), "{number}: {items:?}");
+        assert_eq!(
+            generation.end().await,
+            (None, ("cancelled".to_owned(), Some(reason.to_owned()))),
+            "{number}"
+        );
+    }
+}
+
+/// A limit that runs out after a cancel did not end the generation, so the caller does not get its text.
+#[tokio::test]
+async fn managed_generation_whose_limit_runs_out_after_a_cancel_reports_the_cancel() {
+    use futures::StreamExt;
+
+    let long = Duration::from_secs(60);
+    let (generation, mut stream) = GenerationWithPauses::start(
+        spawn_req(instance(419)),
+        &[Duration::ZERO, long],
+        (long, Duration::from_millis(500)),
+    )
+    .await;
+    stream
+        .next()
+        .await
+        .expect("a first item")
+        .expect("which is no error");
+    generation
+        .coordinator
+        .cancel_session(generation.instance_id, "cancelled by the person")
+        .await
+        .expect("cancel the session");
+    let rest = stream.collect::<Vec<_>>().await;
+    assert!(matches!(rest.as_slice(), [Err(ModelRuntimeError::Cancelled)]), "{rest:?}");
+    assert_eq!(
+        generation.end().await,
+        (None, ("cancelled".to_owned(), Some("cancelled by the person".to_owned())))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
