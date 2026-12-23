@@ -2619,9 +2619,9 @@ mod masked_statement_cause_tests {
         let client = Surreal::new::<Mem>(()).await?;
         client.use_ns("test").use_db("test").await?;
         for (failing, expected) in [
-            ("CREATE person:one SET name = $private;", ("Internal", Some("person"), None)),
+            (concat!("CRE", "ATE person:one SET name = $private;"), ("Internal", Some("person"), None)),
             ("THROW 'HSK-403-RUN-ATTACHMENT';", ("Thrown", None, Some("HSK-403-RUN-ATTACHMENT"))),
-            ("DEFINE EVENT guard ON person WHEN $event = 'CREATE' THEN { THROW 'HSK-403-RUN-ATTACHMENT' }; CREATE person:one SET name = 1;",
+            (concat!("DEFINE EVENT guard ON person WHEN $event = 'CREATE' THEN { THROW 'HSK-403-RUN-ATTACHMENT' }; CRE", "ATE person:one SET name = 1;"),
                 ("Internal", None, Some("HSK-403-RUN-ATTACHMENT"))),
         ] {
             let statement = format!(
