@@ -4,12 +4,17 @@
 //! Recovered from (pre-deletion):
 //! `git show 4f92cc25^:src/backend/handshake_core/tests/kernel_postgres_event_ledger_tests.rs`
 //!
-//! That file's PostgreSQL-only tests (`kernel_event_ledger_migration`,
-//! `kernel_event_ledger_replays_by_aggregate_id_in_sequence_order`,
-//! `kernel_event_ledger_idempotency_rejects_divergent_duplicate`) are not
-//! restored here; they are out of this microtask's scope.
+//! `kernel_event_ledger_migration` is not restored: the tests of this file append
+//! events and claim leases on a real store and fail if the schema lacks those
+//! tables or fields.
+//! `kernel_event_ledger_replays_by_aggregate_id_in_sequence_order` and
+//! `kernel_event_ledger_idempotency_rejects_divergent_duplicate` stand at the end
+//! of this file (MT-172). Other tests show the order of two events of one aggregate
+//! and the refusal of another payload under a used key. These two add that a replay
+//! leaves out a neighbour that shares only the id or only the type, and that a used
+//! key is refused for a difference in each single compared field.
 //!
-//! Four tests are restored onto a real embedded SurrealDB store
+//! Four further tests are restored onto a real embedded SurrealDB store
 //! (`storage::tests::embedded_test_backend` — scoped per-run directory,
 //! `SurrealDatabase::new(storage)` under the hood, same harness
 //! `kernel_end_to_end_tests.rs` already uses for kernel proofs):
@@ -558,6 +563,184 @@ async fn durable_claim_matches_retry_backpressure_and_deadletter_state_table() {
     // MT-150: close through the harness's explicit async teardown (the pattern every sibling
     // suite uses) instead of the Drop path, which shuts the store down from a blocking thread
     // while the current-thread test runtime is parked and cannot drain the engine lease.
+    drop(db);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded test store");
+}
+
+/// The replay of an aggregate holds its own events in the order of the appends, and
+/// no event of a neighbour that shares only the id or only the type.
+///
+/// Not covered: that the order comes from the `ORDER BY` of the query. The index on
+/// type, id and sequence can deliver the same order without it.
+#[tokio::test]
+async fn kernel_event_ledger_replays_by_aggregate_id_in_sequence_order() {
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
+
+    let suffix = Uuid::now_v7();
+    let target_id = format!("aggregate-session-{suffix}");
+    let other_id = format!("aggregate-session-other-{suffix}");
+    let mut target_events = Vec::new();
+    for (ordinal, aggregate_type, aggregate_id) in [
+        (1, "session_run", &target_id),
+        (2, "session_run", &other_id),
+        (3, "kernel_task_run", &target_id),
+        (4, "session_run", &target_id),
+        (5, "session_run", &other_id),
+        (6, "session_run", &target_id),
+    ] {
+        let stored = db
+            .append_kernel_event(
+                NewKernelEvent::builder(
+                    format!("KTR-AGGREGATE-{suffix}"),
+                    format!("SR-AGGREGATE-{suffix}"),
+                    KernelEventType::SessionQueued,
+                    KernelActor::SessionBroker("broker-aggregate-test".to_string()),
+                )
+                .aggregate(aggregate_type, aggregate_id.clone())
+                .idempotency_key(format!("idem-aggregate-{ordinal}-{suffix}"))
+                .payload(json!({"ordinal": ordinal}))
+                .build()
+                .expect("valid aggregate event"),
+            )
+            .await
+            .expect("append aggregate event");
+        if aggregate_type == "session_run" && *aggregate_id == target_id {
+            target_events.push(stored.event_id);
+        }
+    }
+
+    let events = db
+        .list_kernel_events_for_aggregate("session_run", &target_id)
+        .await
+        .expect("aggregate replay");
+    let replayed: Vec<String> = events.iter().map(|event| event.event_id.clone()).collect();
+    assert_eq!(replayed, target_events);
+    assert!(events
+        .windows(2)
+        .all(|pair| pair[0].event_sequence < pair[1].event_sequence));
+
+    drop(db);
+    backend
+        .close_and_remove()
+        .await
+        .expect("close and remove the embedded test store");
+}
+
+/// A used idempotency key is refused when one single field of the event differs. The
+/// first event stays the only stored one.
+#[tokio::test]
+async fn kernel_event_ledger_idempotency_rejects_divergent_duplicate() {
+    let backend = embedded_or_environment_blocked().await;
+    let db = backend.database.clone();
+
+    let suffix = Uuid::now_v7();
+    let session_id = format!("SR-IDEMPOTENCY-{suffix}");
+    let other_id = format!("SR-IDEMPOTENCY-OTHER-{suffix}");
+    let event = |ordinal: i64| {
+        NewKernelEvent::builder(
+            format!("KTR-IDEMPOTENCY-{suffix}"),
+            session_id.clone(),
+            KernelEventType::SessionQueued,
+            KernelActor::SessionBroker("broker-a".to_string()),
+        )
+        .aggregate("session_run", session_id.clone())
+        .idempotency_key(format!("idem-divergent-{suffix}"))
+        .payload(json!({"ordinal": ordinal}))
+        .build()
+        .expect("valid event")
+    };
+    let first = event(1);
+    let changed = |change: &dyn Fn(&mut NewKernelEvent)| {
+        let mut event = first.clone();
+        change(&mut event);
+        event
+    };
+
+    let original = db
+        .append_kernel_event(first.clone())
+        .await
+        .expect("append original event");
+    let repeated = db
+        .append_kernel_event(first.clone())
+        .await
+        .expect("the same event again is a replay");
+    assert_eq!(repeated.event_id, original.event_id);
+
+    for (field, divergent) in [
+        ("payload", event(2)),
+        (
+            "event version",
+            changed(&|event| event.event_version.push_str("-other")),
+        ),
+        (
+            "task",
+            changed(&|event| event.kernel_task_run_id.push_str("-other")),
+        ),
+        (
+            "session",
+            changed(&|event| event.session_run_id = other_id.clone()),
+        ),
+        (
+            "aggregate type",
+            changed(&|event| event.aggregate_type = "kernel_task_run".to_string()),
+        ),
+        (
+            "aggregate id",
+            changed(&|event| event.aggregate_id = other_id.clone()),
+        ),
+        (
+            "event type",
+            changed(&|event| event.event_type = KernelEventType::SessionClaimed),
+        ),
+        (
+            "actor",
+            changed(&|event| event.actor = KernelActor::SessionBroker("broker-b".to_string())),
+        ),
+        (
+            "causation",
+            changed(&|event| event.causation_id = Some("KE-other".to_string())),
+        ),
+        (
+            "correlation",
+            changed(&|event| event.correlation_id = Some("other".to_string())),
+        ),
+        (
+            "source component",
+            changed(&|event| event.source_component.push_str("-other")),
+        ),
+    ] {
+        let refused = db.append_kernel_event(divergent).await;
+        assert!(
+            matches!(
+                refused,
+                Err(StorageError::Conflict(_) | StorageError::ConflictDetails { .. })
+            ),
+            "a used key with another {field} must be a conflict, got {refused:?}"
+        );
+    }
+
+    let stored = db
+        .list_kernel_events_for_aggregate("session_run", &session_id)
+        .await
+        .expect("list events after the refusals");
+    assert_eq!(stored.len(), 1, "a refused event must not be stored");
+    assert_eq!(stored[0].event_id, original.event_id);
+    assert_eq!(stored[0].event_type, KernelEventType::SessionQueued);
+    assert_eq!(stored[0].payload, json!({"ordinal": 1}));
+    for (aggregate_type, aggregate_id) in
+        [("session_run", &other_id), ("kernel_task_run", &session_id)]
+    {
+        let stored = db
+            .list_kernel_events_for_aggregate(aggregate_type, aggregate_id)
+            .await
+            .expect("list events of the refused aggregate");
+        assert!(stored.is_empty(), "a refused event must not be stored");
+    }
+
     drop(db);
     backend
         .close_and_remove()
