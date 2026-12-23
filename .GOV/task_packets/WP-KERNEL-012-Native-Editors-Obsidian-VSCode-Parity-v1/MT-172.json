@@ -65638,5 +65638,23 @@
     "rights": "open, af19d44964f4edc04",
     "measured_by": "probe 25 does not make these writes and gets no extra case; model_lane_promotion_appends_eventledger_and_replays_decision and promotion_covers_every_routing_policy_and_denies_version_and_idempotency_conflicts make them in the test round",
     "order_of_the_round": "both stand among the first steps, so that a fault here shows before the long steps"
+  },
+  "host_lead_20261223_probe_25_sixth_file": {
+    "recorded_at_utc": "2026-12-23T14:41:48.666405+00:00",
+    "file": "r52/engine-probe/proposed-25c-step-times/final-a58ac09c/main-25.rs 60ce687e95bb4da15bebbe443ed2e134d60c4df16da94a322edca4f843488b21",
+    "made_from": "a58ac09c2c9123ec3c7ebc73852254c0a7929f1a",
+    "difference_to_c6018ccf": "the split condition of call-depth-b and the comment that names the tree; compared by the host lead",
+    "expects": "SAME 112 DIFFERENT 0",
+    "waits_for": [
+      "GO of a6addd25ecae27ab8 on the difference",
+      "rights of call-depth-b (af19d44964f4edc04)",
+      "the end of the compile checks"
+    ],
+    "never_to_be_run": [
+      "c6018ccf",
+      "542f99ca",
+      "ade0f516"
+    ],
+    "state": "NOT released"
   }
 }
