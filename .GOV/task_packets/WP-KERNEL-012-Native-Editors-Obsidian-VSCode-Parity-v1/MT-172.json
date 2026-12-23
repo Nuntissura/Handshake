@@ -45213,5 +45213,18 @@
       "sha256": "d7152054b2b9f16b1b4995a790182bbd33d43575225ed8e15353d39c73ed88bc",
       "state": "Superseded by v2 if the second mount is possible."
     }
+  },
+  "host_lead_20261223_patch_57_v2_received": {
+    "recorded_at_utc": "2026-12-23T02:10:32.898673+00:00",
+    "refines": "host_lead_20261223_five_files_decision",
+    "author": "a668e1b86ce6575e9",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/57-v2-mount-cancellation-and-executor-tests.patch",
+    "sha256": "8711ab325e8e75f5aa89425f7c93b2312628817b305b9d072a74f59310d90086",
+    "tree_after_55_v2": "0c8474e724ecb1c42bf3c53280bdb38f78c5b167",
+    "content": "Four lines in user_manual_knowledge_surreal_tests.rs: mt_cancel with 27 tests and mt_exec with 10.",
+    "space": "About 0.1 to 0.2 GB; high case of f 217.3 GB; no further mount in f without a new calculation.",
+    "open": "Four of the 37 tests open a store and do not close it themselves; whether the runtime check catches HANDSHAKE_TEST_STORE_CLEANUP_FAILURE is checked in draft 10.",
+    "reviewer": "af19d44964f4edc04",
+    "state": "In review; not committed."
   }
 }
