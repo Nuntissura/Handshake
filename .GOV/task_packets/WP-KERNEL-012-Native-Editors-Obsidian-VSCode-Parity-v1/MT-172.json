@@ -52702,5 +52702,27 @@
     "126c": "one change needed: a pass can report success although a kill failed in the sweep; 126c-v2 ordered with the manual sentence",
     "106b": "GO a37e1919321a7c901 as reported by the author; 106b-v2 ordered with short labels, because AppContainer names of 76 and 68 characters pass the documented limit of 64",
     "question_ordered": "can the product itself build an AppContainer name longer than 64 characters and then fail to delete the profile"
+  },
+  "host_lead_20261223_title_returns_to_an_earlier_text": {
+    "recorded_at_utc": "2026-12-23T06:45:05.448300+00:00",
+    "found_by": "a672583dc5aa3fd19",
+    "basis": "source reading only",
+    "finding": "title A to B and back to A in one login fails with 500 HSK-500-LOOM, because the index receipt of 34fb6f34 has a key from login and text while the lookup uses the new event id (loom_store.rs 1562-1582); at 98efa4d0 and 34fb6f34~1 all edits succeed",
+    "decision": "loss of MT-172, blocks; patch 154 ordered",
+    "path_exception": "src/backend/handshake_core/src/storage/surreal/loom_store.rs: only the receipt lookup in update_loom_block, its caller and tests; goes on the final Operator list",
+    "also_ordered": "a table of all places where 34fb6f34 made a receipt key from content and a person can return to an earlier content"
+  },
+  "host_lead_20261223_patches_forty_first_round": {
+    "recorded_at_utc": "2026-12-23T06:45:05.448300+00:00",
+    "basis": "written, not compiled, not run; reviews open",
+    "136-v3": "c9c03af439c2098eea1d22b8d76af584c121be789fb4c7c69d8f337142d6e164",
+    "140h-v2": "5e0350656bc2d3e5834bd7267458962e92344b919664d121bb6f421923e2aff5",
+    "106b-v2": "bee0b46b7121665b41666e600a89f603d00bda797ed2949e92a1e530e349babd",
+    "appcontainer_names": "names of jails that get grants are at most 58 characters; only the start-up probe could reach 65 with a ten-digit process id; same at 98efa4d0; no change; limits: a failed probe deletion leaves an empty profile, validate_profile_name does not check the length",
+    "151": "the table of receipt contents is accepted: payload.record equals record_json for every writer of the kinds with a record key; the diagnostics read is the place where only this check protects",
+    "compile_errors_so_far": [
+      "api/jobs.rs 448, repaired in 136-v3",
+      "api/operator_chat.rs 1553, private import from 115b-v2, patch 155 ordered from a6addd25ecae27ab8"
+    ]
   }
 }
