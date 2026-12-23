@@ -446,6 +446,11 @@ impl SandboxModelRuntime {
             match exec_result {
                 Ok(result) => {
                     if result.exit_code != 0 {
+                        // A cancel kills the VM, so this exit is the asked-for end.
+                        if req_cancel.is_cancelled() || runtime_cancel.is_cancelled() {
+                            let _ = tx.send(Ok(terminal_token(FinishReason::Cancelled)));
+                            return;
+                        }
                         // HONEST error item — non-zero runner exit (e.g. OOM,
                         // research risk #2) is surfaced, NOT a silent empty
                         // stream. stderr is empty by adapter design, so the exit
@@ -484,6 +489,12 @@ impl SandboxModelRuntime {
                     let _ = tx.send(Ok(terminal_token(finish)));
                 }
                 Err(err) => {
+                    // A cancel kills the VM, so the failed exec is the asked-for end. As an
+                    // error it could make a caller send the prompt to another model.
+                    if req_cancel.is_cancelled() || runtime_cancel.is_cancelled() {
+                        let _ = tx.send(Ok(terminal_token(FinishReason::Cancelled)));
+                        return;
+                    }
                     // HONEST error item — exec/boot failure is never a silent
                     // empty stream.
                     let _ = tx.send(Err(ModelRuntimeError::GenerateError(format!(
@@ -599,8 +610,9 @@ impl ModelRuntime for SandboxModelRuntime {
 
     async fn unload(&mut self, _id: ModelId) -> Result<(), ModelRuntimeError> {
         if let Some(handle) = self.handle.take() {
-            // Best-effort terminate the ephemeral handle; an error here is not
-            // fatal (any in-flight child is reaped by the adapter on drop).
+            // Best-effort terminate the ephemeral handle. An error here is not
+            // fatal, but it means that a VM may still run: dropping its host
+            // command does not end it. A later kill of the handle tries again.
             let _ = self.adapter.kill(&handle, Signal::Term).await;
         }
         Ok(())
@@ -655,9 +667,9 @@ impl ModelRuntime for SandboxModelRuntime {
         token.cancel();
         self.runtime_cancel.cancel();
         // Tear down the in-flight microVM via the adapter so a cancel actually
-        // kills the boxed boot (ephemeral children are also reaped by the
-        // adapter's kill_on_drop). Best-effort, fire-and-forget on a detached
-        // task because `cancel` is a sync trait method.
+        // kills the boxed boot; dropping the host command alone does not end the
+        // VM. Best-effort, fire-and-forget on a detached task because `cancel`
+        // is a sync trait method.
         if let Some(handle) = self.handle.clone() {
             let adapter = Arc::clone(&self.adapter);
             tokio::spawn(async move {
@@ -688,6 +700,10 @@ mod tests {
         NonZeroExit(i32),
         /// The boot/exec itself fails (adapter error).
         ExecError,
+        /// Runs until a kill, which ends the exec with an adapter error.
+        ErrorAfterKill,
+        /// Runs until a kill, after which the runner exits with this code.
+        ExitAfterKill(i32),
     }
 
     /// Records of what the fake adapter observed, so tests assert the exact
@@ -707,6 +723,7 @@ mod tests {
     struct FakeSandboxAdapter {
         script: ExecScript,
         obs: Arc<Mutex<FakeObservations>>,
+        killed: tokio::sync::Notify,
     }
 
     impl FakeSandboxAdapter {
@@ -715,6 +732,7 @@ mod tests {
             let adapter = Arc::new(Self {
                 script,
                 obs: obs.clone(),
+                killed: tokio::sync::Notify::new(),
             });
             (adapter, obs)
         }
@@ -754,6 +772,22 @@ mod tests {
                     adapter_id: AdapterId::new("cloud_hypervisor"),
                     reason: "fake exec fault injection".to_string(),
                 }),
+                ExecScript::ErrorAfterKill => {
+                    self.killed.notified().await;
+                    Err(SandboxAdapterError::SpawnFailed {
+                        adapter_id: AdapterId::new("cloud_hypervisor"),
+                        reason: "the exec was ended by a kill of its sandbox".to_string(),
+                    })
+                }
+                ExecScript::ExitAfterKill(code) => {
+                    self.killed.notified().await;
+                    Ok(ExecResult {
+                        exit_code: *code,
+                        stdout: Bytes::new(),
+                        stderr: Bytes::new(),
+                        duration_ms: 3,
+                    })
+                }
             }
         }
 
@@ -786,6 +820,7 @@ mod tests {
             _signal: Signal,
         ) -> Result<(), SandboxAdapterError> {
             self.obs.lock().unwrap().kill_called = true;
+            self.killed.notify_one();
             Ok(())
         }
 
@@ -1154,6 +1189,51 @@ mod tests {
             "cancel() must call adapter.kill"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Test: a kill ends a running exec. After a cancel that is `Cancelled` and
+    /// no error item; without a cancel the same end stays an error.
+    #[tokio::test]
+    async fn killed_exec_is_cancelled_only_after_a_cancel() {
+        for script in [ExecScript::ErrorAfterKill, ExecScript::ExitAfterKill(137)] {
+            for cancelled in ["runtime", "request", "nothing"] {
+                let (rt, obs, dir) = loaded(script.clone()).await;
+                let req = gen_req(rt.model_id(), "p", 8);
+                let stream = rt.generate(req.clone());
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while obs.lock().unwrap().last_command.is_none() {
+                    assert!(std::time::Instant::now() < deadline, "the exec starts");
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                if cancelled == "runtime" {
+                    // Kills the handle by itself.
+                    rt.cancel(CancellationToken::new());
+                } else {
+                    if cancelled == "request" {
+                        req.cancel.cancel();
+                    }
+                    rt.adapter()
+                        .kill(rt.handle().expect("loaded"), Signal::Kill)
+                        .await
+                        .expect("the fake kill succeeds");
+                }
+                let items = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    stream.collect::<Vec<_>>(),
+                )
+                .await
+                .expect("the stream ends after the kill");
+                assert_eq!(items.len(), 1, "one end, cancelled: {cancelled}");
+                match &items[0] {
+                    Ok(token) => {
+                        assert_ne!(cancelled, "nothing", "a kill without a cancel is an error");
+                        assert_eq!(token.finish_reason, Some(FinishReason::Cancelled));
+                    }
+                    Err(error) => assert_eq!(cancelled, "nothing", "{error}"),
+                }
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
     }
 
     /// Test: generate before load surfaces an honest error item (never empty).
