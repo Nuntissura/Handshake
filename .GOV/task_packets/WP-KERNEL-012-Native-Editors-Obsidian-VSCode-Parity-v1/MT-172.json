@@ -44178,5 +44178,36 @@
       "the known red producer order test keeps owner UNASSIGNED and goes to the Operator list"
     ],
     "discipline": "The order of the late low-risk library steps is a plan rule that no script enforces; the host keeps to it when releasing."
+  },
+  "host_lead_20261223_patch_43_received": {
+    "recorded_at_utc": "2026-12-23T01:22:47.857840+00:00",
+    "refines": "host_lead_20261223_open_routes_second_reading",
+    "author": "aae5c5a0251ecda21",
+    "files": {
+      "43": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/43-mounted-caller-check.patch",
+        "sha256": "2a2ff8ca4f85e50a346ea29b3caa947cf202578f6ed68ae5b133d0b80a656b38",
+        "tree_after_47": "970cc04539febb0e014a69e0a429cecbe3a08c22"
+      },
+      "43b": {
+        "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/43b-manual-mounted-caller-check.patch",
+        "sha256": "400e50a3b4160a8687c2a76132ef4ff800018d036aaaeab3e48496badd2ef673",
+        "tree_after_47": "c5fa54dd618ac63ea8609c1128317a8ecc344c06"
+      }
+    },
+    "written_on_tree": "70fd99dc3b48a2a486ff7d3dd46eb09b96f8cf9f",
+    "verified": "hashes, trees and the check in authority.rs, operator_chat.rs and backend_runtime/mod.rs read by the host; not compiled, not run",
+    "what": "One check in front of all seven entry points before path and body are parsed; constant 403; the console stream ends after logout or revocation in about 1 s, after expiry in about 6 to 11 s, at unmount or shutdown at once.",
+    "limits_by_author": [
+      "if only the workspace grant expires while the session stays valid, an open stream does not notice; withdrawing it is noticed",
+      "entries replayed on connect are not checked one by one",
+      "launch writes two authorization audit rows instead of one"
+    ],
+    "side_finding": "The native selection_request sends no run_id, which the route requires, so that call fails with 422 today by reading. Owner of the native client, final list.",
+    "reviewers": {
+      "authority": "af19d44964f4edc04",
+      "behaviour": "a7712e22ec5e7484e"
+    },
+    "state": "In review; not committed."
   }
 }
