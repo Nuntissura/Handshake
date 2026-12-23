@@ -1148,6 +1148,37 @@ fn other_work_never_takes_the_place_of_the_shown_work_by_itself() {
 }
 
 #[test]
+fn the_second_half_of_a_double_click_approves_nothing() {
+    let click_at = |harness: &mut Harness<'_, HandshakeApp>, place: egui::Pos2| {
+        harness.drag_at(place);
+        harness.drop_at(place);
+        harness.run_steps(5);
+    };
+    let place_of = |harness: &mut Harness<'_, HandshakeApp>, author_id: &str| {
+        node_by_author(harness, author_id).scroll_to_me();
+        harness.run_steps(5);
+        node_by_author(harness, author_id).rect().center()
+    };
+    let backend = Arc::new(CardBackend::default());
+    let beginning = "a".repeat(20_000);
+    backend.list(vec![card("operator", &beginning, true, serde_json::Value::Null)]);
+    *backend.whole.lock().unwrap() = Some(card("operator", &format!("{beginning}b"), false, serde_json::Value::Null));
+    let mut harness = card_harness(&backend);
+    // All clicks from here on are one quick series, however long the frames of this test are.
+    harness.ctx.options_mut(|options| options.input_options.max_double_click_delay = 1000.0);
+    let place = place_of(&mut harness, WAITING_WHOLE_AUTHOR_ID);
+    click_at(&mut harness, place);
+    assert!(is_shown(&harness, WAITING_APPROVE_AUTHOR_ID), "the whole text has arrived");
+    click_at(&mut harness, place);
+    assert!(backend.sent.lock().unwrap().is_empty(), "a second click at the same place");
+
+    // Whether "Approve" stands exactly there depends on the text and the font, so one more click goes straight to it.
+    let place = place_of(&mut harness, WAITING_APPROVE_AUTHOR_ID);
+    click_at(&mut harness, place);
+    assert!(backend.sent.lock().unwrap().is_empty(), "a click of the same series on the button");
+}
+
+#[test]
 fn a_review_is_started_with_the_points_of_the_person_and_its_recommendation_is_told() {
     let backend = Arc::new(CardBackend::default());
     for (recommendation, status, told) in [
