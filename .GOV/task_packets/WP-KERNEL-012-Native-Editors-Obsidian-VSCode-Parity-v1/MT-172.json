@@ -65508,5 +65508,26 @@
       "a37e1919321a7c901 (codes against the app)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_depth_of_the_other_writes": {
+    "recorded_at_utc": "2026-12-23T14:36:49.917881+00:00",
+    "by": "ac958711ea80ac78b, by reading and counting with the values the product binds; corrects the open bounds of host_lead_20261223_code_review_depth_and_A2a_c2",
+    "with_the_patch_for_a_person": {
+      "coordination gate": 63,
+      "cloud consent revocation": "63; end of a lane whose failed end cannot be verified 98; clean-up receipt at most 104",
+      "recovery event": "at most 79",
+      "recovery checkpoint": 78
+    },
+    "delegated_login": "cannot make any of the four writes, it has no update right",
+    "tests": "existing tests of the round make each real write; no split and no new test",
+    "open": "final promotion decision, 109 for a person and 118 delegated, being traced",
+    "recover_runs_at_boot": "no product caller, as in the published head; stays with MT-174 as recorded"
+  },
+  "host_lead_20261223_101_d2_c2_ordered": {
+    "recorded_at_utc": "2026-12-23T14:36:49.917881+00:00",
+    "finding": "abdb3223ddf00424f, by reading: after a change of workspace from A to B and back under the same sign-in the watcher runs on, but it can never be connected again until a restart, because the adoption is remembered for the whole program and the slot for one activation",
+    "decision": "repair, because changing the workspace is everyday use and the watcher is an item of the fixed finish line; this backend means the present activation in condition 7 of design 4.3",
+    "other_counts_of_open_rows": "none takes an adopted watcher for a leftover after d2-c1",
+    "app": "needs no further patch for d2 (a37e1919321a7c901)"
   }
 }
