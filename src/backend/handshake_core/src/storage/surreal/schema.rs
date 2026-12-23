@@ -18209,6 +18209,80 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn current_production_bootstrap_rejects_a_tampered_catalog_without_repairing_it() {
+        async fn catalog(storage: &SurrealStorage) -> (String, Vec<String>) {
+            storage
+                .with_admin_operation(|database| {
+                    Box::pin(async move {
+                        let observed = read_schema_catalog(&database).await?;
+                        Ok((observed.info_fingerprint_sha256, observed.table_names))
+                    })
+                })
+                .await
+                .expect("read the production catalog")
+        }
+
+        for (label, tamper_query, verdict, extra_table) in [
+            (
+                "extra table",
+                "DEFINE TABLE wp012_production_catalog_rogue SCHEMAFULL PERMISSIONS NONE;",
+                "HANDSHAKE_SURREAL_PRODUCTION_TABLE_SET_MISMATCH",
+                Some("wp012_production_catalog_rogue"),
+            ),
+            (
+                "module field assertion",
+                "DEFINE FIELD OVERWRITE generation ON TABLE workspace_settings_authority TYPE int ASSERT $value >= 0;",
+                "HANDSHAKE_SURREAL_PRODUCTION_CATALOG_MISMATCH",
+                None,
+            ),
+        ] {
+            let directory = tempfile::tempdir().expect("temporary Surreal directory");
+            let storage = open_test_storage(&directory)
+                .await
+                .expect("open fresh store");
+            super::super::bootstrap_production_schemas(&storage)
+                .await
+                .expect("bootstrap production schemas");
+            let untouched = super::super::bootstrap_production_schemas(&storage)
+                .await
+                .expect("the untouched current production catalog is accepted");
+            assert_eq!(untouched.outcome, SchemaBootstrapOutcome::ReusedExactCurrent);
+            let (exact_fingerprint, exact_tables) = catalog(&storage).await;
+
+            storage
+                .with_admin_operation(|database| {
+                    Box::pin(async move {
+                        database.query(tamper_query).await?;
+                        Ok(())
+                    })
+                })
+                .await
+                .unwrap_or_else(|error| panic!("apply {label} tamper: {error}"));
+            let tampered = catalog(&storage).await;
+            assert_ne!(tampered.0, exact_fingerprint, "{label} must change the catalog");
+            let mut expected_tables = exact_tables;
+            expected_tables.extend(extra_table.map(str::to_owned));
+            expected_tables.sort();
+            assert_eq!(tampered.1, expected_tables, "{label} table set");
+
+            let error = match super::super::bootstrap_production_schemas(&storage).await {
+                Ok(_) => panic!("{label} tamper must be rejected"),
+                Err(error) => error,
+            };
+            assert!(
+                error.to_string().contains(verdict),
+                "unexpected {label} verdict: {error}"
+            );
+            assert_eq!(
+                catalog(&storage).await,
+                tampered,
+                "a refused bootstrap must not repair the {label} tamper"
+            );
+            storage.shutdown().await.expect("close store");
+        }
+    }
+
+    #[tokio::test]
     async fn native_json_fields_round_trip_real_domain_serialization_and_reject_wrong_shapes() {
         let directory = tempfile::tempdir().expect("temporary Surreal directory");
         let storage = open_test_storage(&directory)

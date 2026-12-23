@@ -720,6 +720,110 @@ async fn model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_
     }
 }
 
+/// Two runs of one scope, each with its own genuine roles. The first decision of run A is refused with the
+/// role evidence of run B and with evidence that does not exist. A refusal stores nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_promotion_refuses_foreign_and_unknown_role_evidence_without_new_rows() {
+    use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;
+
+    /// Records with the roles that `role_run` holds and leaves the authority refs of `input` as they are.
+    async fn record_with_roles_of(store: &AuthenticatedPromotionStore, role_run: &str,
+        input: NewModelLanePromotionDecision) -> ModelLaneResult<ModelLanePromotionDecisionRecord> {
+        let authorities = store.authorities.lock().await;
+        let runtime = authorities[role_run].runtime.as_ref().expect("live original role runtime");
+        let operation = store.operation(ResourceAction::Create).await?;
+        let decision: PromotionDecisionFuture<'_> = Box::pin(runtime.record_promotion_decision(
+            &store.bootstrap, store.authorization.clone(), Uuid::now_v7(), input));
+        operation.run_with_configured_registry(store.bootstrap.capability_registry.clone(), decision).await
+    }
+    /// Decisions, role consumptions and messages with their EventLedger rows.
+    async fn stored_rows(inspector: &SurrealTestInspector) -> serde_json::Value {
+        json!({
+            "settlement": promotion_settlement_sets(inspector).await,
+            "messages": canonical_rows(inspector, "model_lane_authority", "record_kind", "message").await,
+            "message_events": canonical_rows(inspector, "kernel_event_ledger", "aggregate_type", "message").await,
+            "authority_rows": table_count(inspector, "model_lane_authority").await,
+        })
+    }
+
+    let (run_a, run_b) = ("run-mt004-role-evidence-a", "run-mt004-role-evidence-b");
+    let mut harness = Harness::create("role-evidence").await;
+    let result = std::panic::AssertUnwindSafe(Box::pin(async {
+        let store = &*harness.store;
+        let seeded = AC9_DESIGNATION_PROBE
+            .scope((), Box::pin(seed_authority(store, "role-evidence-a", true))).await;
+        AC9_DESIGNATION_PROBE.scope((), Box::pin(seed_authority(store, "role-evidence-b", true))).await;
+        let (refs_a, refs_b) = {
+            let held = store.authorities.lock().await;
+            let refs = |run: &str| {
+                let selectors = &held[run].selectors;
+                (selectors.operator.evidence_ref.as_str().to_owned(),
+                    selectors.validator.evidence_ref.as_str().to_owned())
+            };
+            (refs(run_a), refs(run_b))
+        };
+        assert_ne!(refs_a.0, refs_b.0, "each run has its own Operator evidence");
+        assert_ne!(refs_a.1, refs_b.1, "each run has its own Validator evidence");
+
+        let inspector = harness.storage.test_inspector();
+        let before = stored_rows(&inspector).await;
+        for rows in ["messages", "message_events"] {
+            assert!(!before[rows].as_array().expect("complete canonical rows").is_empty(), "{rows} are compared");
+        }
+        for family in ["model_lane_authority/promotion_decision", "kernel_event_ledger/promotion_decision"] {
+            assert_eq!(before["settlement"][family], json!([]), "no decision exists yet");
+        }
+        let before_a = store.replay_run(run_a).await.expect("run A before the refusals");
+        let before_b = store.replay_run(run_b).await.expect("run B before the refusals");
+
+        let with_refs = |operator: &str, validator: &str| {
+            let mut input = sample_decision("role-evidence-a", "decision-role-evidence", "idem-role-evidence",
+                seeded.proposal_version);
+            input.operator_authority_ref = Some(operator.into());
+            input.validator_authority_ref = Some(validator.into());
+            input
+        };
+        let unknown = format!("eventledger://role-authority/{}", Uuid::now_v7());
+        let foreign_roles = "final promotion does not bind both canonical role expectations";
+        // Raised inside the transaction, after it has written the consumption of the role evidence.
+        let foreign_reference = "approved final promotion differs from its canonical role bindings";
+        for (label, role_run, operator, validator, expected) in [
+            ("the roles of run B", run_b, &refs_b.0, &refs_b.1, foreign_roles),
+            ("the evidence refs of run B", run_a, &refs_b.0, &refs_b.1, foreign_reference),
+            ("an unknown Operator evidence ref", run_a, &unknown, &refs_a.1, foreign_reference),
+            ("an unknown Validator evidence ref", run_a, &refs_a.0, &unknown, foreign_reference),
+        ] {
+            let refused = record_with_roles_of(store, role_run, with_refs(operator, validator)).await;
+            assert!(matches!(&refused, Err(ModelLaneError::AuthorityDenied(reason)) if reason == expected),
+                "{label}: {refused:?}");
+            assert_eq!(stored_rows(&inspector).await, before, "{label} must leave no row");
+            assert_eq!(store.replay_run(run_a).await.expect("run A after a refusal"), before_a, "{label}");
+            assert_eq!(store.replay_run(run_b).await.expect("run B after a refusal"), before_b, "{label}");
+        }
+
+        let approved = record_with_roles_of(store, run_a, with_refs(&refs_a.0, &refs_a.1)).await
+            .expect("the same decision with its own role evidence");
+        assert_eq!(approved.outcome, ModelLanePromotionOutcome::Approved);
+        let after = stored_rows(&inspector).await;
+        for family in ["model_lane_authority/promotion_decision", "kernel_event_ledger/promotion_decision",
+            "model_lane_authority/role_evidence_consumption", "kernel_event_ledger/role_evidence_consumption"] {
+            let count = |rows: &serde_json::Value| rows["settlement"][family].as_array().expect("row set").len();
+            assert_eq!(count(&after), count(&before) + 1, "only the approved decision adds a {family} row");
+        }
+        assert_eq!(store.replay_promotion_decisions(run_a).await.expect("decisions of run A"), vec![approved]);
+        assert_eq!(store.replay_run(run_b).await.expect("run B after the approval"), before_b);
+    })).catch_unwind().await;
+    let roles = std::panic::AssertUnwindSafe(async {
+        harness.store.drain_roles().await.expect("role runtimes drain under Create");
+    }).catch_unwind().await;
+    let cleanup = std::panic::AssertUnwindSafe(finish_cleanup(roles, harness.cleanup())).catch_unwind().await;
+    if result.is_err() || cleanup.is_err() {
+        std::panic::resume_unwind(Box::new(PromotionFixtureFailure {
+            primary: result.err(), cleanup: cleanup.err(),
+        }));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_same_scope_cross_run_input_is_a_durable_typed_denial() {
     use handshake_core::test_harness::ac9_role_authority::AC9_DESIGNATION_PROBE;

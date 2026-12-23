@@ -81,6 +81,8 @@ mod crdt_proof;
 mod crdt_proposal;
 #[path = "mt_executor_integration_tests.rs"]
 mod mt_exec;
+#[path = "knowledge_ingestion_hardening_tests.rs"]
+mod ingestion_hardening;
 
 use handshake_core::storage::surreal::{
     bootstrap_production_schemas, RowFilter, SurrealUserManualKnowledgeStore,
