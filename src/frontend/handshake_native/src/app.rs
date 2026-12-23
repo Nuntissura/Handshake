@@ -4013,7 +4013,7 @@ fn memory_proposal_review_buttons(
                     input.accesskit_action_requests(button.id, egui::accesskit::Action::Click).next().is_some()
                 });
             // The next proposal can take this place at once; a double click must not decide on it unread.
-            let repeated = button.double_clicked() || button.triple_clicked();
+            let repeated = crate::accessibility::is_repeated_click(ui.ctx());
             if (button.clicked() && !repeated) || accesskit {
                 decision = Some(choice);
             }
@@ -20622,18 +20622,18 @@ impl HandshakeApp {
                 ),
             )),
         );
+        self.waiting_items = crate::waiting_items::WaitingItems::new(
+            base_url, handle.clone(), self.local_account.context.clone(),
+        );
         let operator_chat = crate::operator_chat_pane::OperatorChatLaunchPaneFactory::with_client(
             Arc::new(
                 crate::backend_client::OperatorChatClient::new(base_url, handle.clone())
                     .with_authenticated_context(self.local_account.context.clone()),
             ),
-        );
+        ).with_waiting_list(Arc::new(self.waiting_items.clone()));
         self.operator_chat_inventory_refresh = self.local_account.context.as_ref()
             .and_then(|account| operator_chat.inventory_refresh_handle(account.clone()));
         self.factories.insert(PaneType::OperatorChatLaunch, Box::new(operator_chat));
-        self.waiting_items = crate::waiting_items::WaitingItems::new(
-            base_url, handle.clone(), self.local_account.context.clone(),
-        );
         self.factories.insert(PaneType::Jobs, Box::new(self.waiting_items.clone()));
         self.workspace_activation.invalidate();
         self.refresh_mcp_durability_binding(base_url);

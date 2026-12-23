@@ -59,8 +59,8 @@ pub use knowledge_action_registry::{
 };
 pub use layout_projection::{capture_raw_input, project_live_layout_memory};
 pub use live::{
-    emit_chrome_node, emit_interactive_node, emit_pane_node, ChromeWidget, STATUS_BAR_NODE_ID,
-    TITLE_BAR_NODE_ID,
+    emit_chrome_node, emit_interactive_node, emit_pane_node, is_repeated_click, ChromeWidget,
+    STATUS_BAR_NODE_ID, TITLE_BAR_NODE_ID,
 };
 pub use popup_projection::{
     apply_open_popup_projection, open_popup_projection, project_open_popup, OpenPopupProjection,

@@ -1,9 +1,12 @@
-//! What waits for the person: the line at the top of the window and the tab "Jobs".
+//! What waits for the person: one line at the top of the window, and the tab "Jobs" with a row for each.
 //!
 //! Three lists of stopped jobs (`GET /jobs`) and the work that waits in Operator Chat
 //! (`GET /operator-chat/routing/waiting`) are read at most every 30 seconds and after each answer. The
 //! number at the top counts only what the person can act on. Everything else that waits stands in the tab
-//! "Jobs" under "Stopped, cannot go on here", so that nothing that waits is hidden.
+//! "Jobs" under "Stopped", so that nothing that waits is hidden; the line tells it until the tab was seen.
+//! What was set aside or seen is kept in memory only.
+//!
+//! This is the only reader of the list of waiting work: the pane of Operator Chat takes it from here.
 //!
 //! The only act of this file is `POST /jobs/:id/resume`, for a job that was interrupted. What it did is
 //! never assumed: the job is read again afterwards and its state is shown.
@@ -17,15 +20,17 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::backend_client::{shared_http_client, AccountContext, HttpMethod, RequestSpec};
-use crate::operator_chat_pane::{WaitingPage, WaitingWork};
+use crate::operator_chat_pane::{WaitingList, WaitingPage, WaitingWork};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 
 const ASK_EVERY: Duration = Duration::from_secs(30);
+const NOT_READ: &str = "Not everything that waits could be read.";
 /// The states in which a job does nothing until somebody acts.
 const STOPPED_STATES: [&str; 3] = ["stalled", "awaiting_user", "awaiting_validation"];
 /// The most jobs that one answer of `GET /jobs` holds.
 const JOBS_IN_ONE_ANSWER: usize = 200;
-/// One page of the waiting work looks at 60 requests at most, also those that were answered before.
+/// One page of the waiting work looks at 60 requests at most, also those that were answered before. The
+/// pages after the first are read only while the tab "Jobs" is open.
 const PAGES_IN_ONE_ROUND: usize = 10;
 
 /// Status and body of an answer; a body that is not JSON comes as a text. `Err` when there was no answer.
@@ -77,6 +82,7 @@ struct Job {
     state: String,
     status_reason: String,
     error_message: Option<String>,
+    job_inputs: Option<Value>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -103,19 +109,69 @@ impl Job {
             "workflow_run" => "Workflow",
             _ => "Job",
         };
-        format!("{name} of {}", local_time(self.created_at))
+        let title = format!("{name} of {}", local_time(self.created_at));
+        match self.what_runs(|text| shorten(&one_line(text), 160)) {
+            Some(what) => format!("{title}: {what}"),
+            None => title,
+        }
     }
 
-    /// Whether the person can go on with it from here: the resume route takes it, and starting it again is
-    /// no approval that the person could not see. A micro task run can stop at such questions.
+    /// What "Start again" runs, with each text as `show` gives it. The person must see it before the click,
+    /// because another sign-in can have made the job. `None` when the stored input does not tell it in
+    /// words that a person can judge.
+    fn what_runs(&self, show: impl Fn(&str) -> String) -> Option<String> {
+        let inputs = self.job_inputs.as_ref()?;
+        let text = |name: &str| inputs[name].as_str().filter(|text| !text.trim().is_empty());
+        let texts = |name: &str| inputs[name].as_array().into_iter().flatten().filter_map(Value::as_str);
+        match self.job_kind.as_str() {
+            "terminal_exec" => {
+                let mut command = text("program")?.to_owned();
+                for argument in texts("args") {
+                    if argument.is_empty() || argument.contains(char::is_whitespace) {
+                        command.push_str(&format!(" \"{argument}\""));
+                    } else {
+                        command.push_str(&format!(" {argument}"));
+                    }
+                }
+                let folder = text("cwd").map(|folder| format!(" in the folder {}", show(folder)));
+                Some(show(&command) + &folder.unwrap_or_default())
+            }
+            "model_run" => {
+                let model = show(text("model_id")?);
+                let prompt = text("prompt").map(|prompt| format!(" with the text: {}", show(prompt)));
+                Some(format!("model {model}{}", prompt.unwrap_or_default()))
+            }
+            "media_downloader" => {
+                let sources = texts("sources").collect::<Vec<_>>().join(", ");
+                (!sources.is_empty()).then(|| show(&sources))
+            }
+            _ => None,
+        }
+    }
+
+    fn input_is_set(&self, name: &str) -> bool {
+        self.job_inputs.as_ref().is_some_and(|inputs| match &inputs[name] {
+            Value::Null => false,
+            Value::Object(entries) => !entries.is_empty(),
+            _ => true,
+        })
+    }
+
+    /// Whether the person can go on with it from here: the resume route takes it, the row says what runs,
+    /// and starting it again is no approval that the person could not see. A micro task run can stop at such
+    /// questions.
     fn can_start_again(&self) -> bool {
-        self.state == "stalled" && self.job_kind != "micro_task_execution"
+        self.state == "stalled" && self.what_runs(str::to_owned).is_some()
     }
 
     fn why_it_stands(&self) -> &'static str {
+        if self.can_start_again() && self.job_kind == "model_run" && self.input_is_set("cloud_escalation_bundle") {
+            return "It was interrupted. Start it again from the beginning? Its text is sent to the cloud provider \
+                    again.";
+        }
         if self.can_start_again() {
-            return "It was interrupted: Handshake closed or changed the workspace while it ran. Start it again \
-                    from the beginning? What it had already done may be done a second time.";
+            return "It was interrupted. Start it again from the beginning? What it had already done may be done a \
+                    second time.";
         }
         match (self.state.as_str(), self.job_kind.as_str(), self.status_reason.as_str()) {
             ("awaiting_user", "model_run", "paused_cloud_consent") => {
@@ -127,16 +183,24 @@ impl Job {
                 "It proposes changes to the memory that a person must review first. Handshake has no screen for \
                  this review yet, so it cannot be decided here. The changes are not applied."
             }
+            ("stalled", ..) => {
+                "It was interrupted. Handshake cannot show here what it would do, so it cannot be started again here."
+            }
             _ => "This job waits. Handshake has no screen for it yet.",
         }
     }
 
+    fn key(&self) -> String {
+        format!("job.{}", self.job_id)
+    }
+
     fn row(&self) -> Row {
         Row {
-            key: format!("job.{}", self.job_id),
+            key: self.key(),
             text: format!("{}. {}", self.title(), self.why_it_stands()),
             act: self.can_start_again().then(|| Act::StartAgain(self.clone())),
             close: None,
+            not_now: false,
             details: self.details(),
         }
     }
@@ -148,8 +212,28 @@ impl Job {
             format!("Last change {}", local_time(self.updated_at)),
         ];
         lines.extend(self.error_message.iter().map(|error| format!("Message: {error}")));
+        if self.state == "stalled" {
+            lines.push("Handshake closed or changed the workspace while it ran.".to_owned());
+        }
+        lines.extend(self.what_runs(str::to_owned).map(|what| format!("It runs: {what}")));
+        if self.input_is_set("env_overrides") {
+            // Neither names nor values: they can be secrets.
+            lines.push("It also sets environment values.".to_owned());
+        }
         lines
     }
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn shorten(text: &str, most: usize) -> String {
+    let mut short = text.chars().take(most).collect::<String>();
+    if short.len() < text.len() {
+        short.push('…');
+    }
+    short
 }
 
 fn local_time(at: DateTime<Utc>) -> String {
@@ -161,21 +245,30 @@ fn local_time(at: DateTime<Utc>) -> String {
 fn work_row(work: &WaitingWork) -> Option<(Row, bool)> {
     let validator = work.validator.as_ref().map(|validator| validator.state.as_str());
     let (text, can_act) = match (work.lease_has_ended, work.waits_for.as_str(), validator) {
-        (true, ..) => ("The time for an answer has passed. The run can only be ended.", false),
+        (true, "operator", _) => (
+            "Handshake was restarted or interrupted, so this work can no longer be approved. Open it to copy the \
+             text, then end the run.",
+            false,
+        ),
+        (true, ..) => (
+            "Handshake was restarted or interrupted, so this work can no longer be reviewed. Open it to copy the \
+             text, then end the run.",
+            false,
+        ),
         (false, "operator", _) => ("A model finished its work and asks for your approval.", true),
         (false, _, Some("ready")) => {
             ("A model finished its work. The review by the validator starts when you ask for it.", true)
         }
         (false, _, Some("busy")) => return None,
-        (false, ..) => ("The validator of this work is gone. The run can only be ended.", false),
+        (false, ..) => (
+            "The validator of this work is gone, so it can no longer be reviewed. Open it to copy the text, then \
+             end the run.",
+            false,
+        ),
     };
     let request = work.request.text.as_deref().unwrap_or_default();
-    let words = request.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut asked = words.chars().take(120).collect::<String>();
-    if asked.len() < words.len() {
-        asked.push('…');
-    }
-    let asked = if asked.is_empty() { asked } else { format!(" You asked: {asked}") };
+    let words = one_line(request);
+    let asked = if words.is_empty() { words } else { format!(" You asked: {}", shorten(&words, 120)) };
     let row = Row {
         key: format!("work.{}.{}", work.execution_id, work.stage_id),
         text: format!("Operator Chat. {text}{asked}"),
@@ -184,6 +277,7 @@ fn work_row(work: &WaitingWork) -> Option<(Row, bool)> {
             stage_id: work.stage_id.clone(),
         })),
         close: None,
+        not_now: false,
         details: vec![format!("Execution {}, stage {}", work.execution_id, work.stage_id)],
     };
     Some((row, can_act))
@@ -216,6 +310,8 @@ struct StartedAgain {
     phase: Phase,
     /// Why the start was refused or has no answer yet, for "Details".
     trouble: Option<String>,
+    /// The start got no answer, so a job that still stands may be about to start.
+    unanswered: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -224,7 +320,7 @@ enum Phase {
     Asked,
     /// `job` was read after the click.
     Read,
-    /// The job could not be read after the click.
+    /// The job could not be read after the click, or what was read does not tell whether it starts.
     Unclear,
 }
 
@@ -237,10 +333,30 @@ struct State {
     next_round: Option<Instant>,
     open_requests: usize,
     jobs: [Read<Vec<Job>>; 3],
-    /// All pages of one round; `next` is set when even they did not reach the oldest request.
-    work: Read<WaitingPage>,
+    /// The pages that were read; `next` is set when they did not reach the oldest request.
+    work: Read<Arc<WaitingPage>>,
+    work_pages: usize,
+    /// Somebody answered since `work` was asked for.
+    work_outdated: bool,
+    /// A read of the work is on its way. Its answer is dropped when `work_epoch` has changed.
+    work_asked: bool,
+    work_epoch: u64,
+    next_work: Option<Instant>,
+    /// The tab "Jobs" was drawn since the last poll, and before it.
+    tab_drawn: bool,
+    tab_open: bool,
     started: Vec<StartedAgain>,
+    /// The keys of the jobs that the person does not want to start now.
+    set_aside: HashSet<String>,
+    /// What the person saw in the tab: the keys of stopped things, and the note about unreadable ones.
+    seen: HashSet<String>,
     open: Option<Open>,
+}
+
+impl State {
+    fn started(&mut self, job_id: &str) -> Option<&mut StartedAgain> {
+        self.started.iter_mut().find(|started| started.job.job_id == job_id)
+    }
 }
 
 /// A place of the app that a click asked for. The app opens it in its next frame.
@@ -263,6 +379,8 @@ struct Row {
     act: Option<Act>,
     /// Set for the result of a click: the job whose row can be closed.
     close: Option<String>,
+    /// The row can be set aside.
+    not_now: bool,
     details: Vec<String>,
 }
 
@@ -271,8 +389,15 @@ struct View {
     /// What the person can act on, and the results of clicks.
     rows: Vec<Row>,
     stopped: Vec<Row>,
-    /// What is not known.
+    /// How many of `stopped` the person has not seen yet.
+    new_stopped: usize,
+    /// What is not known, for the tab.
     notes: Vec<String>,
+    /// The one note that the line shows too, until it was seen in the tab.
+    unreadable: Option<String>,
+    unreadable_is_new: bool,
+    /// More things may wait than are listed.
+    more: bool,
     failures: Vec<String>,
     /// Every list was read at least once.
     loaded: bool,
@@ -288,6 +413,8 @@ impl View {
 enum Click {
     Act(Act),
     Close(String),
+    /// Sets the row with this key aside.
+    NotNow(String),
 }
 
 /// The waiting things of one sign-in. Clones share the same state.
@@ -319,8 +446,14 @@ impl WaitingItems {
         RequestSpec { method: HttpMethod::Get, url, body: None }
     }
 
-    /// Sends a request; `done` gets the answer, unless the workspace changed in the meantime.
-    fn ask(&self, request: RequestSpec, done: impl FnOnce(&Self, Answer) + Send + 'static) {
+    /// Sends a request. `read` takes the answer apart without the lock; `done` stores the result under the
+    /// same lock that found the workspace unchanged. After a change of the workspace nothing is stored.
+    fn ask<T: 'static>(
+        &self,
+        request: RequestSpec,
+        read: fn(Answer) -> T,
+        done: impl FnOnce(MutexGuard<'_, State>, &Self, T) + Send + 'static,
+    ) {
         let Some(backend) = &self.backend else { return };
         let epoch = {
             let mut state = self.lock();
@@ -329,79 +462,117 @@ impl WaitingItems {
         };
         let items = self.clone();
         backend.send(request, Box::new(move |answer| {
-            {
-                let mut state = items.lock();
-                if state.epoch != epoch {
-                    return;
-                }
-                state.open_requests -= 1;
+            let result = read(answer);
+            let mut state = items.lock();
+            if state.epoch != epoch {
+                return;
             }
-            done(&items, answer);
-            let frame = items.lock().frame.clone();
+            state.open_requests -= 1;
+            let frame = state.frame.clone();
+            done(state, &items, result);
             if let Some(frame) = frame {
                 frame.request_repaint();
             }
         }));
     }
 
-    /// Reads everything again when it is time. Only for the open workspace of a signed-in person.
+    /// Reads everything again when it is time. Only for the open workspace of a signed-in person, once in
+    /// each frame.
     pub(crate) fn poll(&self, ctx: &egui::Context, workspace_id: &str) {
         if self.backend.is_none() || workspace_id.is_empty() {
             return;
         }
-        let moving = {
+        let now = Instant::now();
+        let (read_jobs, work) = {
             let mut state = self.lock();
             if state.workspace != workspace_id {
                 *state = State {
                     workspace: workspace_id.to_owned(),
                     epoch: state.epoch + 1,
+                    work_epoch: state.work_epoch + 1,
+                    set_aside: std::mem::take(&mut state.set_aside),
+                    seen: std::mem::take(&mut state.seen),
                     ..State::default()
                 };
             }
             state.frame = Some(ctx.clone());
-            if state.open_requests > 0 {
-                return;
+            state.tab_open = std::mem::take(&mut state.tab_drawn);
+            let due = |at: Option<Instant>| !at.is_some_and(|at| at > now);
+            let read_jobs = state.open_requests == 0 && due(state.next_round);
+            if read_jobs {
+                state.next_round = Some(now + ASK_EVERY);
             }
-            let now = Instant::now();
-            if let Some(at) = state.next_round.filter(|at| *at > now) {
+            let work = if state.work_asked {
+                None
+            } else if due(state.next_work) {
+                state.next_work = Some(now + ASK_EVERY);
+                Some((WaitingPage::default(), 1))
+            } else {
+                // The tab was opened after the first page was read.
+                let further = state.tab_open && !state.work_outdated && state.work_pages < PAGES_IN_ONE_ROUND;
+                let found = state.work.value.as_ref().filter(|found| further && found.next.is_some());
+                found.map(|found| (WaitingPage::clone(found), state.work_pages + 1))
+            };
+            let work = work.map(|(found, page)| (found, page, state.work_epoch));
+            state.work_asked |= work.is_some();
+            if let Some(at) = [state.next_round, state.next_work].into_iter().flatten().filter(|at| *at > now).min() {
                 ctx.request_repaint_after(at - now);
-                return;
             }
-            state.next_round = Some(now + ASK_EVERY);
-            state.started.iter()
-                .filter(|started| {
-                    started.phase != Phase::Read || matches!(started.job.state.as_str(), "queued" | "running")
-                })
-                .map(|started| started.job.job_id.clone())
-                .collect::<Vec<_>>()
+            (read_jobs, work)
         };
+        if let Some((found, page, epoch)) = work {
+            self.read_work(found, page, epoch);
+        }
+        if read_jobs {
+            self.read_jobs(workspace_id);
+        }
+    }
+
+    fn read_jobs(&self, workspace_id: &str) {
         for (list, job_state) in STOPPED_STATES.into_iter().enumerate() {
             let request = self.get("/jobs", &[("status", job_state), ("wsid", workspace_id)]);
-            self.ask(request, move |items, answer| items.lock().jobs[list].store(read_as(answer)));
+            self.ask(request, read_as::<Vec<Job>>, move |mut state, _, jobs| state.jobs[list].store(jobs));
         }
-        self.read_work(WaitingPage::default(), 1);
+        let moving = self.lock().started.iter()
+            .filter(|started| {
+                started.phase != Phase::Read || matches!(started.job.state.as_str(), "queued" | "running")
+            })
+            .map(|started| started.job.job_id.clone())
+            .collect::<Vec<_>>();
         for job_id in moving {
             self.read_started(job_id);
         }
     }
 
-    /// Reads the page after `found`, and the ones behind it.
-    fn read_work(&self, mut found: WaitingPage, page: usize) {
+    /// Reads the page after `found`, and the ones behind it while the tab "Jobs" is open.
+    fn read_work(&self, mut found: WaitingPage, page: usize, epoch: u64) {
         let before = found.next.map(|next| next.to_string());
         let mut query = vec![("limit", "20")];
         query.extend(before.as_deref().map(|before| ("before", before)));
         let request = self.get("/operator-chat/routing/waiting", &query);
-        self.ask(request, move |items, answer| {
-            let result = read_as::<WaitingPage>(answer).map(|answer| {
+        self.ask(request, read_as::<WaitingPage>, move |mut state, items, answer| {
+            if state.work_epoch != epoch {
+                return;
+            }
+            let result = answer.map(|answer| {
                 found.waiting.extend(answer.waiting);
                 found.unreadable.extend(answer.unreadable);
                 found.next = answer.next;
                 found
             });
-            match result {
-                Ok(found) if found.next.is_some() && page < PAGES_IN_ONE_ROUND => items.read_work(found, page + 1),
-                result => items.lock().work.store(result),
-            }
+            let further = match result {
+                Ok(found) if found.next.is_some() && state.tab_open && page < PAGES_IN_ONE_ROUND => found,
+                result => {
+                    // After a failure the next round begins with the first page again.
+                    state.work_pages = if result.is_ok() { page } else { PAGES_IN_ONE_ROUND };
+                    state.work_outdated &= result.is_err();
+                    state.work.store(result.map(Arc::new));
+                    state.work_asked = false;
+                    return;
+                }
+            };
+            drop(state);
+            items.read_work(further, page + 1, epoch);
         });
     }
 
@@ -410,7 +581,11 @@ impl WaitingItems {
         {
             let mut state = self.lock();
             state.started.retain(|started| started.job.job_id != job_id);
-            state.started.push(StartedAgain { job, phase: Phase::Asked, trouble: None });
+            // When it stops once more, that is news.
+            let key = job.key();
+            state.set_aside.remove(&key);
+            state.seen.remove(&key);
+            state.started.push(StartedAgain { job, phase: Phase::Asked, trouble: None, unanswered: false });
         }
         let request = RequestSpec {
             method: HttpMethod::Post,
@@ -419,40 +594,41 @@ impl WaitingItems {
         };
         // The answer comes when the job has ended, which can be after the time limit of this request. The
         // job goes on without the request, so only its own state tells what happened.
-        self.ask(request, move |items, answer| {
+        self.ask(request, |answer| answer, move |mut state, items, answer| {
+            let unanswered = answer.is_err();
             let trouble = match answer {
                 Ok((200..=299, _)) => None,
                 Ok((status, body)) => Some(format!("Answer to the start: status {status}: {body}")),
                 Err(error) => Some(format!("No answer to the start yet: {error}")),
             };
-            items.change_started(&job_id, |started| started.trouble = trouble);
+            if let Some(started) = state.started(&job_id) {
+                started.unanswered = unanswered;
+                started.trouble = trouble;
+            }
+            // Without an answer the job gets time to start before it is read a second time.
+            state.next_round = unanswered.then(|| Instant::now() + ASK_EVERY);
+            drop(state);
             items.read_started(job_id);
-            items.lock().next_round = None;
         });
     }
 
     fn read_started(&self, job_id: String) {
         let request = self.get(&format!("/jobs/{job_id}"), &[]);
-        self.ask(request, move |items, answer| {
-            let result = read_as::<Job>(answer);
-            items.change_started(&job_id, |started| match result {
+        self.ask(request, read_as::<Job>, move |mut state, _, result| {
+            let Some(started) = state.started(&job_id) else { return };
+            match result {
                 Ok(job) => {
+                    // The read right after the time limit can be too early to tell.
+                    let too_early = started.unanswered && started.phase == Phase::Asked && job.state == "stalled";
                     started.job = job;
-                    started.phase = Phase::Read;
+                    started.phase = if too_early { Phase::Unclear } else { Phase::Read };
                 }
                 Err(error) => {
                     started.phase = Phase::Unclear;
                     started.trouble = Some(format!("The job could not be read: {error}"));
                 }
-            });
+            }
         });
-    }
-
-    fn change_started(&self, job_id: &str, change: impl FnOnce(&mut StartedAgain)) {
-        let mut state = self.lock();
-        if let Some(started) = state.started.iter_mut().find(|started| started.job.job_id == job_id) {
-            change(started);
-        }
     }
 
     /// The place that a click asked for, once.
@@ -464,66 +640,90 @@ impl WaitingItems {
         let state = self.lock();
         let mut view = View { loaded: state.work.value.is_some(), ..View::default() };
         view.failures.extend(state.work.failure.clone());
-        view.rows.extend(state.started.iter().map(started_row));
-        let mut seen = state.started.iter().map(|started| started.job.job_id.as_str()).collect::<HashSet<_>>();
+        let mut jobs = state.started.iter()
+            .map(|started| (&started.job, started_row(started), true))
+            .collect::<Vec<_>>();
+        let mut known = state.started.iter().map(|started| started.job.job_id.as_str()).collect::<HashSet<_>>();
         if let Some(page) = &state.work.value {
             for (row, can_act) in page.waiting.iter().filter_map(work_row) {
                 let list = if can_act { &mut view.rows } else { &mut view.stopped };
                 list.push(row);
             }
-            match page.unreadable.len() {
-                0 => {}
-                1 => view.notes.push("One item of Operator Chat cannot be read. It may wait for you.".to_owned()),
-                many => view.notes.push(format!("{many} items of Operator Chat cannot be read. They may wait for you.")),
-            }
+            view.unreadable = match page.unreadable.len() {
+                0 => None,
+                1 => Some("One item of Operator Chat cannot be read. It may wait for you.".to_owned()),
+                many => Some(format!("{many} items of Operator Chat cannot be read. They may wait for you.")),
+            };
+            view.unreadable_is_new = view.unreadable.as_ref().is_some_and(|note| !state.seen.contains(note));
+            view.more = page.next.is_some() || view.unreadable.is_some();
             if page.next.is_some() {
-                view.notes.push("The oldest requests of Operator Chat were not looked at.".to_owned());
+                view.notes.push(if state.work_pages < PAGES_IN_ONE_ROUND {
+                    "Handshake is still looking at older requests of Operator Chat.".to_owned()
+                } else {
+                    "The oldest requests of Operator Chat were not looked at.".to_owned()
+                });
             }
         }
         for read in &state.jobs {
             view.loaded &= read.value.is_some();
             view.failures.extend(read.failure.clone());
-            let jobs = read.value.as_deref().unwrap_or_default();
-            if jobs.len() >= JOBS_IN_ONE_ANSWER {
+            let list = read.value.as_deref().unwrap_or_default();
+            if list.len() >= JOBS_IN_ONE_ANSWER {
                 view.notes.push(format!("There may be more stopped jobs: only the newest {JOBS_IN_ONE_ANSWER} are read."));
             }
-            for job in jobs {
-                if seen.insert(&job.job_id) {
-                    let list = if job.can_start_again() { &mut view.rows } else { &mut view.stopped };
-                    list.push(job.row());
+            for job in list {
+                if known.insert(&job.job_id) {
+                    let mut row = job.row();
+                    let waits = job.can_start_again() && !state.set_aside.contains(&row.key);
+                    row.not_now = waits;
+                    jobs.push((job, row, waits));
                 }
             }
         }
+        // By age alone: a job keeps its place when it is started again, so that no other button comes under
+        // the pointer.
+        jobs.sort_by(|(a, ..), (b, ..)| (b.created_at, &b.job_id).cmp(&(a.created_at, &a.job_id)));
+        for (_, row, waits) in jobs {
+            let list = if waits { &mut view.rows } else { &mut view.stopped };
+            list.push(row);
+        }
+        view.new_stopped = view.stopped.iter().filter(|row| !state.seen.contains(&row.key)).count();
         view
     }
 
-    /// The line at the top of the window. It is there only when something waits for the person, may wait, or
-    /// the result of a click is still shown.
+    /// The line at the top of the window; the rows stand in the tab. It is there only when something waits
+    /// for the person, something stopped that the person has not seen in the tab, or a list could not be read.
     pub(crate) fn show_line(&self, ctx: &egui::Context, allow_actions: bool) {
         let view = self.view();
-        if view.rows.is_empty() && view.notes.is_empty() {
+        let number = view.number();
+        if number == 0 && view.new_stopped == 0 && !view.unreadable_is_new && view.failures.is_empty() {
             return;
         }
-        let mut clicked = None;
+        let mut show_jobs = false;
         egui::TopBottomPanel::top("handshake_waiting_items").show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let number = view.number();
-                    if number > 0 {
-                        let words = if number == 1 { "thing waits" } else { "things wait" };
-                        let count = ui.strong(format!("{number} {words} for you"));
-                        crate::accessibility::emit_interactive_node(ctx, count.id, "waiting-items.count");
-                    }
-                    if button(ui, "Show all in the tab Jobs", "waiting-items.show-jobs") {
-                        clicked = Some(Click::Act(Act::Open(Open::Jobs)));
-                    }
-                });
-                show_notes(ui, &view);
-                show_rows(ui, "waiting-items.", &view.rows, &mut clicked);
+            ui.horizontal_wrapped(|ui| {
+                if number > 0 {
+                    let at_least = if view.more { "At least " } else { "" };
+                    let words = if number == 1 { "thing waits" } else { "things wait" };
+                    let count = ui.strong(format!("{at_least}{number} {words} for you."));
+                    crate::accessibility::emit_interactive_node(ctx, count.id, "waiting-items.count");
+                }
+                if view.new_stopped > 0 {
+                    let words = if view.new_stopped == 1 { "job has" } else { "jobs have" };
+                    let stopped = ui.label(format!("{} {words} stopped.", view.new_stopped));
+                    crate::accessibility::emit_interactive_node(ctx, stopped.id, "waiting-items.stopped");
+                }
+                if let Some(note) = view.unreadable.as_ref().filter(|_| view.unreadable_is_new) {
+                    ui.label(note);
+                }
+                if !view.failures.is_empty() {
+                    ui.label(NOT_READ);
+                }
+                show_jobs = button(ui, "Show all in the tab Jobs", "waiting-items.show-jobs");
             });
         });
-        if let Some(clicked) = clicked.filter(|_| allow_actions) {
-            self.apply(ctx, clicked);
+        if show_jobs && allow_actions {
+            self.apply(ctx, Click::Act(Act::Open(Open::Jobs)));
         }
     }
 
@@ -533,10 +733,20 @@ impl WaitingItems {
             return;
         }
         let view = self.view();
+        {
+            // The person sees everything that stopped from here on.
+            let mut state = self.lock();
+            state.tab_drawn = true;
+            state.seen.extend(view.stopped.iter().map(|row| row.key.clone()).chain(view.unreadable.clone()));
+        }
+        if view.new_stopped > 0 || view.unreadable_is_new {
+            // The line at the top was drawn before.
+            ui.ctx().request_repaint();
+        }
         let mut clicked = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             if !view.failures.is_empty() {
-                ui.label("Not everything that waits could be read. Handshake asks again every 30 seconds.");
+                ui.label(format!("{NOT_READ} Handshake asks again every 30 seconds."));
                 details_fold(ui, &format!("{prefix}failures.details"), |ui| {
                     for failure in &view.failures {
                         ui.label(failure);
@@ -544,14 +754,16 @@ impl WaitingItems {
                 });
             } else if !view.loaded {
                 ui.label("Handshake is looking for what waits.");
-            } else if view.number() == 0 && view.notes.is_empty() {
+            } else if view.number() == 0 && !view.more && view.notes.is_empty() {
                 ui.label("Nothing waits for you.");
             }
-            show_notes(ui, &view);
+            for note in view.unreadable.iter().chain(&view.notes) {
+                ui.label(note);
+            }
             show_rows(ui, prefix, &view.rows, &mut clicked);
             if !view.stopped.is_empty() {
                 ui.add_space(8.0);
-                ui.strong("Stopped, cannot go on here");
+                ui.strong("Stopped");
                 show_rows(ui, prefix, &view.stopped, &mut clicked);
             }
         });
@@ -565,6 +777,12 @@ impl WaitingItems {
             Click::Act(Act::StartAgain(job)) => self.start_again(job),
             Click::Act(Act::Open(open)) => self.lock().open = Some(open),
             Click::Close(job_id) => self.lock().started.retain(|started| started.job.job_id != job_id),
+            Click::NotNow(key) => {
+                let mut state = self.lock();
+                state.started.retain(|started| started.job.key() != key);
+                state.seen.insert(key.clone());
+                state.set_aside.insert(key);
+            }
         }
         ctx.request_repaint();
     }
@@ -575,14 +793,14 @@ fn started_row(started: &StartedAgain) -> Row {
     let job = &started.job;
     let text = match (started.phase, job.state.as_str()) {
         (Phase::Asked, _) => "Handshake was asked to start it again.",
-        (Phase::Unclear, _) => "It is not clear whether it started again. Handshake looks again every 30 seconds.",
+        (Phase::Unclear, _) => "It is not known yet whether it started. Handshake looks again every 30 seconds.",
         (Phase::Read, "queued") => "It is in the queue and starts by itself.",
         (Phase::Read, "running") => "It runs again.",
         (Phase::Read, "completed") => "It ran again and is done.",
         (Phase::Read, "completed_with_issues") => "It ran again and is done, with issues.",
         (Phase::Read, "cancelled") => "It was cancelled.",
-        (Phase::Read, "failed" | "poisoned") => "It ran again and failed. The reason is under Details.",
-        (Phase::Read, "stalled") => "It did not start. Try it again. The reason is under Details.",
+        (Phase::Read, "failed" | "poisoned") => "It failed. The reason is under Details.",
+        (Phase::Read, "stalled") if !started.unanswered => "It did not start. Try it again. The reason is under Details.",
         (Phase::Read, _) => job.why_it_stands(),
     };
     let mut row = job.row();
@@ -590,27 +808,24 @@ fn started_row(started: &StartedAgain) -> Row {
     if started.phase != Phase::Read {
         row.act = None;
     }
-    row.close = (started.phase != Phase::Asked).then(|| job.job_id.clone());
+    row.not_now = row.act.is_some();
+    row.close = (started.phase != Phase::Asked && !row.not_now).then(|| job.job_id.clone());
     row.details.extend(started.trouble.clone());
     row
 }
 
+/// The second click of a double click does nothing: after the first one another row can stand there.
 fn button(ui: &mut egui::Ui, text: &str, author_id: &str) -> bool {
     let button = ui.button(text);
     crate::accessibility::emit_interactive_node(ui.ctx(), button.id, author_id);
-    if button.clicked() {
+    let clicked = button.clicked() && !crate::accessibility::is_repeated_click(ui.ctx());
+    if clicked {
         crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author_id);
     }
-    button.clicked()
+    clicked
 }
 
-fn show_notes(ui: &mut egui::Ui, view: &View) {
-    for note in &view.notes {
-        ui.label(note);
-    }
-}
-
-/// One text with its buttons for each row. `prefix` keeps the author ids of the places apart.
+/// One text with its buttons for each row. `prefix` keeps the author ids of two open tabs apart.
 fn show_rows(ui: &mut egui::Ui, prefix: &str, rows: &[Row], clicked: &mut Option<Click>) {
     for row in rows {
         let author = |part: &str| format!("{prefix}{}.{part}", row.key);
@@ -626,6 +841,9 @@ fn show_rows(ui: &mut egui::Ui, prefix: &str, rows: &[Row], clicked: &mut Option
                     if button(ui, text, &author(part)) {
                         *clicked = Some(Click::Act(act.clone()));
                     }
+                }
+                if row.not_now && button(ui, "Not now", &author("not-now")) {
+                    *clicked = Some(Click::NotNow(row.key.clone()));
                 }
                 if let Some(job_id) = &row.close {
                     if button(ui, "Close", &author("close")) {
@@ -662,6 +880,31 @@ pub(crate) fn details_fold(
     }
 }
 
+impl WaitingList for WaitingItems {
+    /// `None` until the first read and after `read_waiting_work_again`. A new list is a new `Arc`.
+    fn waiting_work(&self) -> (Option<Arc<WaitingPage>>, bool) {
+        let state = self.lock();
+        let work = state.work.value.clone().filter(|_| !state.work_outdated);
+        (work, state.work.failure.is_some())
+    }
+
+    /// What `waiting_work` gives afterwards was asked for after this call. The jobs are not read.
+    fn read_waiting_work_again(&self) {
+        let frame = {
+            let mut state = self.lock();
+            state.work_outdated = true;
+            state.work.failure = None;
+            state.work_asked = false;
+            state.work_epoch += 1;
+            state.next_work = None;
+            state.frame.clone()
+        };
+        if let Some(frame) = frame {
+            frame.request_repaint();
+        }
+    }
+}
+
 /// The tab "Jobs".
 impl PaneFactory for WaitingItems {
     fn pane_type(&self) -> PaneType {
@@ -676,6 +919,11 @@ impl PaneFactory for WaitingItems {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operator_chat_pane::{
+        LaunchCell, ModelsCell, OperatorChatBackend, OperatorChatLaunchPaneFactory, OperatorChatLaunchSelection,
+        OperatorChatModelInventory, OperatorChatRoutingAction, RoutingCell, SelectionCell, TranscriptCell,
+    };
+    use crate::pane_registry::{DirtyState, LockState, PaneAuthority, PaneRecord};
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
     use serde_json::json;
@@ -710,6 +958,8 @@ mod tests {
     fn job(id: &str, kind: &str, state: &str, reason: &str) -> Value {
         json!({
             "job_id": id, "job_kind": kind, "state": state, "status_reason": reason, "error_message": null,
+            "job_inputs": { "program": "cargo", "args": ["check"], "cwd": "D:/project",
+                "env_overrides": { "API_KEY": "secret-value" } },
             "created_at": "2026-12-23T14:02:11Z", "updated_at": "2026-12-23T14:03:11Z",
         })
     }
@@ -732,7 +982,7 @@ mod tests {
         }
     }
 
-    /// The line at the top and the tab "Jobs", or the line alone.
+    /// The line at the top with the tab "Jobs", or alone.
     fn screen(items: &WaitingItems, with_tab: bool) -> Harness<'static> {
         let items = items.clone();
         let mut harness = Harness::builder().with_size(egui::vec2(1280.0, 720.0)).build(move |ctx| {
@@ -748,21 +998,31 @@ mod tests {
 
     #[test]
     fn an_interrupted_job_is_started_again_by_one_request_and_then_read() {
+        const NEWER: &str = "018f0000-0000-7000-8000-000000000002";
         let (items, backend) = items(|request| {
             if request.url.contains("status=stalled") {
-                json!([job(JOB, "terminal_exec", "stalled", "stalled")])
+                json!([
+                    job(JOB, "terminal_exec", "stalled", "stalled"),
+                    job(NEWER, "terminal_exec", "stalled", "stalled"),
+                ])
             } else if request.url.ends_with(JOB) {
                 job(JOB, "terminal_exec", "running", "running")
             } else {
                 nothing(request)
             }
         });
-        let mut harness = screen(&items, false);
-        harness.get_by_label("1 thing waits for you");
-        harness.get_by_label_contains("Start it again from the beginning?");
+        let mut harness = screen(&items, true);
+        harness.get_by_label("2 things wait for you.");
+        let what = ": cargo check in the folder D:/project. It was interrupted.";
+        assert_eq!(harness.query_all_by_label_contains(what).count(), 2, "what runs is shown before the click");
+        for row in items.view().rows {
+            let told = format!("{} {}", row.text, row.details.join(" "));
+            assert!(told.contains("It also sets environment values."));
+            assert!(!told.contains("API_KEY") && !told.contains("secret-value"));
+        }
         backend.sent.lock().unwrap().clear();
 
-        harness.get_by_label("Start again").click();
+        harness.get_all_by_label("Start again").last().unwrap().click();
         harness.run();
         let sent = backend.sent.lock().unwrap().clone();
         let request = |method, path: String| RequestSpec { method, url: format!("{BASE}{path}"), body: None };
@@ -770,8 +1030,8 @@ mod tests {
         assert_eq!(sent[1], request(HttpMethod::Get, format!("/jobs/{JOB}")));
         assert_eq!(sent.iter().filter(|request| request.method == HttpMethod::Post).count(), 1);
         harness.get_by_label_contains("It runs again.");
-        assert!(harness.query_by_label("Start again").is_none());
-        assert!(harness.query_by_label("1 thing waits for you").is_none(), "nothing is left to act on");
+        harness.get_by_label("1 thing waits for you.");
+        harness.get_by_label("Start again");
     }
 
     #[test]
@@ -784,15 +1044,59 @@ mod tests {
                 nothing(request)
             }
         });
-        let mut harness = screen(&items, false);
-        harness.get_by_label("1 thing waits for you");
+        let mut harness = screen(&items, true);
+        harness.get_by_label("1 thing waits for you.");
         harness.get_by_label_contains("asks for your approval. You asked: Write a short text.");
-        harness.get_by_label("Look at the work").click();
+        harness.get_all_by_label("Look at the work").next().unwrap().click();
         harness.run();
         assert_eq!(items.take_open(), Some(Open::Work {
             execution_id: "execution-1".to_owned(),
             stage_id: "operator-decision".to_owned(),
         }));
+    }
+
+    /// Operator Chat without models, runs or earlier chats.
+    struct EmptyChat;
+
+    impl OperatorChatBackend for EmptyChat {
+        fn fetch_models(&self, cell: ModelsCell) {
+            *cell.lock().unwrap() = Some(Ok(OperatorChatModelInventory::default()));
+        }
+        fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
+        fn launch(&self, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: LaunchCell) {}
+        fn fetch_transcript(&self, _: &str, _: TranscriptCell) {}
+        fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
+    }
+
+    #[test]
+    fn the_line_the_tab_and_operator_chat_share_one_request_in_a_round() {
+        let (items, backend) = items(|request| {
+            if request.url.contains("/routing/waiting") {
+                json!({ "waiting": [work("execution-1", false)], "unreadable": [], "next": null })
+            } else {
+                nothing(request)
+            }
+        });
+        let chat = OperatorChatLaunchPaneFactory::with_backend(Arc::new(EmptyChat))
+            .with_waiting_list(Arc::new(items.clone()));
+        let record = PaneRecord::new(
+            Arc::from("chat"), PaneType::OperatorChatLaunch, "workspace-1", None, LockState::Unlocked,
+            DirtyState::Clean, PaneAuthority::Human,
+        );
+        let mut harness = Harness::builder().with_size(egui::vec2(1280.0, 720.0)).build(move |ctx| {
+            items.poll(ctx, "workspace-1");
+            items.show_line(ctx, true);
+            egui::SidePanel::right("chat").exact_width(640.0).show(ctx, |ui| {
+                chat.render(ui, &PaneRenderContext { record: &record, egui_id: egui::Id::new("chat") });
+            });
+            egui::CentralPanel::default().show(ctx, |ui| items.show_pane(ui, "jobs-pane.test."));
+        });
+        harness.run();
+        assert_eq!(harness.query_all_by_label("Look at the work").count(), 1);
+        harness.get_by_label("1 thing waits for you.");
+        assert!(harness.query_all_by_label_contains("This work waits for your approval.").count() > 0);
+        let sent = backend.sent.lock().unwrap();
+        assert_eq!(sent.iter().filter(|request| request.url.contains("/routing/waiting")).count(), 1);
     }
 
     #[test]
@@ -811,12 +1115,36 @@ mod tests {
             }
         });
         let harness = screen(&items, true);
-        assert!(harness.query_by_label("Show all in the tab Jobs").is_none(), "there is no line at the top");
         harness.get_by_label("Nothing waits for you.");
-        harness.get_by_label("Stopped, cannot go on here");
+        harness.get_by_label("Stopped");
         harness.get_by_label_contains("Choose a cloud model in Operator Chat instead");
         harness.get_by_label_contains("it cannot be decided here");
         assert_eq!(harness.query_all_by_label_contains("Handshake has no screen for it yet.").count(), 2);
         assert!(harness.query_by_label("Start again").is_none());
+    }
+
+    #[test]
+    fn a_job_can_be_set_aside_and_a_stopped_job_is_told_until_it_was_seen() {
+        let (items, _) = items(|request| {
+            if request.url.contains("status=stalled") {
+                json!([job(JOB, "terminal_exec", "stalled", "stalled")])
+            } else if request.url.contains("status=awaiting_user") {
+                json!([job("job-cloud", "model_run", "awaiting_user", "paused_cloud_consent")])
+            } else {
+                nothing(request)
+            }
+        });
+        let mut line = screen(&items, false);
+        line.get_by_label("1 thing waits for you.");
+        line.get_by_label("1 job has stopped.");
+
+        let mut tab = screen(&items, true);
+        tab.get_by_label("Not now").click();
+        tab.run();
+        tab.get_by_label("Nothing waits for you.");
+        tab.get_by_label("Start again");
+        assert!(tab.query_by_label("Not now").is_none());
+        line.run();
+        assert!(line.query_by_label("Show all in the tab Jobs").is_none(), "everything was seen, so there is no line");
     }
 }

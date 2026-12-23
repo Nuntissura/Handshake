@@ -1817,10 +1817,11 @@ fn labelled_button(ui: &mut egui::Ui, author_id: &str, label: &str) -> bool {
     author_button(ui, author_id, label, egui::Button::new(label))
 }
 
-/// The one main button of a card.
+/// The one main button of a card. It ignores a repeated click: its place can be the one of another button a
+/// moment before, for example of "Show the whole text".
 fn main_button(ui: &mut egui::Ui, author_id: &str, label: &str) -> bool {
     let button = egui::Button::new(egui::RichText::new(label).strong()).fill(ui.visuals().selection.bg_fill);
-    author_button(ui, author_id, label, button)
+    author_button(ui, author_id, label, button) && !crate::accessibility::is_repeated_click(ui.ctx())
 }
 
 fn author_button(ui: &mut egui::Ui, author_id: &str, label: &str, button: egui::Button<'_>) -> bool {
@@ -2066,7 +2067,9 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
             if card_button(ui, WAITING_REFUSE_BACK_AUTHOR_ID, "Go back") {
                 waiting.refusing = false;
             }
-            if labelled_button(ui, WAITING_REFUSE_CONFIRM_AUTHOR_ID, "End the run") {
+            if labelled_button(ui, WAITING_REFUSE_CONFIRM_AUTHOR_ID, "End the run")
+                && !crate::accessibility::is_repeated_click(ui.ctx())
+            {
                 let reason = if for_validator || work.lease_has_ended { "ended in Operator Chat" } else { "refused in Operator Chat" };
                 step = Some((WaitingAct::Refuse, serde_json::json!({
                     "execution_id": work.execution_id, "reason": reason,
@@ -2089,12 +2092,7 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
         }
         ui.horizontal(|ui| {
             if let Some(approval) = approval {
-                // This place can be the one of "Show the whole text" a moment before, so a double click must not approve.
-                let is_repeated = ui.input(|input| {
-                    input.pointer.button_double_clicked(egui::PointerButton::Primary)
-                        || input.pointer.button_triple_clicked(egui::PointerButton::Primary)
-                });
-                if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") && !is_repeated {
+                if main_button(ui, WAITING_APPROVE_AUTHOR_ID, "Approve") {
                     step = Some((WaitingAct::Approve, approval, WAITING_APPROVE_AUTHOR_ID));
                 }
                 let parts = work.work.text.as_deref().map_or(1, parts_of);
@@ -2107,7 +2105,10 @@ fn waiting_card(ui: &mut egui::Ui, work: &WaitingWork, waiting: &mut WaitingCard
                 (false, true) => "End this run",
                 (false, false) => "Refuse and end this run",
             };
-            if card_button(ui, WAITING_REFUSE_AUTHOR_ID, refuse) {
+            if labelled_button(ui, WAITING_REFUSE_AUTHOR_ID, refuse)
+                && !crate::accessibility::is_repeated_click(ui.ctx())
+            {
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), WAITING_REFUSE_AUTHOR_ID);
                 waiting.refusing = true;
             }
         });

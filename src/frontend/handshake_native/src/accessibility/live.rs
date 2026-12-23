@@ -148,3 +148,13 @@ pub fn emit_interactive_node(ctx: &egui::Context, widget_id: egui::Id, author_id
         node.set_author_id(author_id.to_owned());
     });
 }
+
+/// Whether the pointer click of this frame is the second half of a double click or the third of a triple
+/// click. A button that starts, answers or ends something ignores it, because after the first click another
+/// button can stand in the same place. A click through AccessKit is never a repeated one.
+pub fn is_repeated_click(ctx: &egui::Context) -> bool {
+    ctx.input(|input| {
+        input.pointer.button_double_clicked(egui::PointerButton::Primary)
+            || input.pointer.button_triple_clicked(egui::PointerButton::Primary)
+    })
+}
