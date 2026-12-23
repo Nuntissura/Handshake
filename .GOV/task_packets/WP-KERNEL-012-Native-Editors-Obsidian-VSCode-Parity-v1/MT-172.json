@@ -65375,5 +65375,13 @@
       "af19d44964f4edc04 (rights)"
     ],
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_rights_depth_and_A2a_c2": {
+    "recorded_at_utc": "2026-12-23T14:31:08.020306+00:00",
+    "by": "af19d44964f4edc04, by reading",
+    "call_depth_repair": "ACCEPT, as handed on by its author a2539380c15b9591e: none of the three dropped checks has to go back in, nothing refused before is accepted now and the other way round",
+    "A2a_c2": "ACCEPT, as handed on by its author a3a61f433a76b1283",
+    "still_open": "ac958711ea80ac78b for both (code, and the count of the levels)",
+    "one_line_for_later": "statements of the product that MT-172 did not change were not read for the condition an index loses; owner: the MT of each file, after MT-172"
   }
 }
