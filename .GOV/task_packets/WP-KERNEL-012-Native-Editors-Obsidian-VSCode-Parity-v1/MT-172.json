@@ -53751,5 +53751,33 @@
     "end_tree": "20f7a7c68b34125c073920eacfbf9631215101a8",
     "restore_check": "EQUAL",
     "waits_for": "both verdicts on 152c-v2 and the result of compile check 4"
+  },
+  "host_lead_20261223_start_rows_without_a_session_decided": {
+    "recorded_at_utc": "2026-12-23T07:13:46.101637+00:00",
+    "read_by": "ad1ca30f2ac10807d",
+    "decision": "NO_LOSS, no patch in MT-172; open condition, owner UNASSIGNED",
+    "checked_by_host_lead": "reclaim_pidless_embedded_orphans stands in no source file at 97a22310, 00caecea or 98efa4d0; ef2d165c removed the call before 98efa4d0",
+    "rows": [
+      "embedded models (llm/embedded_ledger.rs 295)",
+      "configured GenieX adapter, new since 3fca9514, not at 98efa4d0"
+    ],
+    "effect": "the ledger shows a model as running that has ended; no later start is blocked",
+    "repair_for_later": [
+      "storage/surreal/process_ledger.rs 3681: also rows without a session",
+      "process_ledger/reclaim.rs 3138-3151: accept the two markers, only without a PID",
+      "correct seed.rs and the comment of 152c-v2",
+      "tests for dead and living owner"
+    ],
+    "for_the_final_validator": "named, above all the GenieX row, because it is new code"
+  },
+  "host_lead_20261223_patch_160_received": {
+    "recorded_at_utc": "2026-12-23T07:13:46.101637+00:00",
+    "sha256": "b79e2b44a3b729c49ede043b9db93bd7d36823e3d90dc00294e2bc86f60e848e",
+    "reviewers": [
+      "a6addd25ecae27ab8",
+      "a37e1919321a7c901"
+    ],
+    "what": "separate shutdown limit of 240 s in two tests; the limits of the cases stay",
+    "run_note": "row 3: the outer limit must be longer than 1320 s"
   }
 }
