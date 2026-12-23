@@ -672,7 +672,10 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
                  Restart recovery of ModelLane runs does not read across owners. The `ModelLaneStore` method \
                  `recover_restartable_runs_at_boot` needs a signed-in caller with \
                  `model_lane.recovery.execute` on the workspace and recovers only runs whose five \
-                 scope fields equal the caller's. Handshake does not call it when it starts. \
+                 scope fields equal the caller's. It fails with the first run that is damaged. \
+                 `recover_runs_at_boot` has the same conditions and answers for every run on its own: \
+                 recovered, nothing to restart, without a checkpoint, never attached, or failed with its \
+                 reason. Handshake does not call either of them when it starts. \
                  `SystemScopeAuthority::boot_recovery`, with the reason \
                  `SYSTEM_SCOPE_BOOT_RESTART_RECOVERY`, names a recovery across owners, but no \
                  product code uses it, and a `ModelLaneStore` that holds it is refused because it \

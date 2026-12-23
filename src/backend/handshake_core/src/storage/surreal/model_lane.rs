@@ -771,6 +771,15 @@ impl RecoveryRunProof {
     }
 }
 
+/// The runs of the exact scope that recovery has to look at.
+#[derive(Debug, SurrealValue)]
+pub(crate) struct RecoveryRunCandidates {
+    /// Every run id of a run row or a run receipt, in order.
+    pub(crate) candidates: Vec<String>,
+    /// Those whose row and receipts fit together.
+    pub(crate) intact: Vec<String>,
+}
+
 const RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY: &str = r####"BEGIN TRANSACTION;
 LET $discovery_scope = { owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id };
 IF $wp012_original_purpose != 'recovery_execute' OR $wp012_original_subject_kind != 'workspace'
@@ -785,55 +794,46 @@ IF $wp012_original_purpose != 'recovery_execute' OR $wp012_original_subject_kind
         OR array::len(array::distinct(array::map($receipts, |$row| $row.event_id))) != array::len($receipts) {
         THROW 'model-lane recovery discovery denied';
     };
-    FOR $row IN $projections {
-        IF !type::is_string($row.physical_id) OR string::trim($row.physical_id) = ''
-            OR !type::is_string($row.run_id) OR string::trim($row.run_id) = '' OR $row.aggregate_id != $row.run_id
-            OR !type::is_string($row.event_id) OR string::trim($row.event_id) = ''
-            OR !type::is_int($row.event_seq) OR !type::is_int($row.event_stream_version) OR !type::is_int($row.transaction_seq)
-            OR $row.event_seq < 1 OR $row.event_stream_version < 1 OR $row.transaction_seq != $row.event_seq {
-            THROW 'model-lane recovery discovery denied';
-        };
-    };
-    FOR $event IN $receipts {
-        IF !type::is_string($event.physical_id) OR $event.physical_id != $event.event_id
-            OR !type::is_string($event.aggregate_id) OR string::trim($event.aggregate_id) = ''
-            OR $event.kernel_task_run_id != $event.aggregate_id OR $event.event_version != 'kernel_event_v1'
-            OR !type::is_int($event.event_sequence) OR $event.event_sequence < 1 OR $event.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
-            OR $event.actor_kind != 'principal' OR $event.actor_id != $actor_principal_id OR $event.wsids != [$workspace_id] {
-            THROW 'model-lane recovery discovery denied';
-        };
+    -- A row or receipt without a run id belongs to no run, so nothing can be said about any of them.
+    IF array::len(array::filter($projections, |$row| !type::is_string($row.run_id) OR string::trim($row.run_id) = '')) != 0
+        OR array::len(array::filter($receipts, |$event| !type::is_string($event.aggregate_id) OR string::trim($event.aggregate_id) = '')) != 0 {
+        THROW 'model-lane recovery discovery denied';
     };
     LET $candidates = array::distinct(array::concat(array::map($projections, |$row| $row.run_id), array::map($receipts, |$row| $row.aggregate_id)));
-    FOR $candidate IN $candidates {
+    -- One run whose row does not fit its receipts must not hide the others: it is only missing from $intact.
+    LET $intact = array::filter($candidates, |$candidate| {
         LET $key = crypto::sha256(array::join(['handshake.model-lane.authority.v1', 'run', $candidate,
             $owner_account_id, $actor_principal_id, $authenticated_session_id, $access_space_id, $workspace_id], '\u0000'));
-        LET $rows = array::filter($projections, |$row| $row.physical_id = $key AND $row.record_kind = 'run' AND $row.aggregate_id = $candidate AND $row.run_id = $candidate);
-        LET $events = array::filter($receipts, |$event| $event.aggregate_id = $candidate AND $event.kernel_task_run_id = $candidate);
-        LET $all_rows = array::filter($projections, |$row| $row.run_id = $candidate OR $row.aggregate_id = $candidate);
-        IF array::len($rows) != 1 OR array::len($all_rows) != 1 OR array::len($events) = 0 { THROW 'model-lane recovery discovery denied'; };
-        LET $row = $rows[0];
+        LET $rows = array::filter($projections, |$row| $row.run_id = $candidate OR $row.aggregate_id = $candidate);
+        LET $events = array::filter($receipts, |$event| $event.aggregate_id = $candidate OR $event.kernel_task_run_id = $candidate);
         LET $roots = array::filter($events, |$event| $event.event_type = 'MODEL_LANE_AUTHORITY_RECORDED');
+        IF array::len($rows) != 1 OR array::len($events) = 0 OR array::len($roots) != 1 { RETURN false; };
+        LET $row = $rows[0];
+        IF $row.physical_id != $key OR $row.record_kind != 'run' OR $row.aggregate_id != $candidate OR $row.run_id != $candidate
+            OR !type::is_string($row.event_id) OR string::trim($row.event_id) = ''
+            OR !type::is_int($row.event_seq) OR !type::is_int($row.event_stream_version) OR !type::is_int($row.transaction_seq)
+            OR $row.event_seq < 1 OR $row.transaction_seq != $row.event_seq
+            OR $row.event_stream_version != array::len($events) { RETURN false; };
         LET $tip = array::filter($events, |$event| $event.event_id = $row.event_id);
-        IF array::len($roots) != 1 OR array::len($tip) != 1
-            OR $row.event_seq != $tip[0].event_sequence OR $row.transaction_seq != $tip[0].event_sequence
-            OR $row.event_stream_version != array::len($events) { THROW 'model-lane recovery discovery denied'; };
-        FOR $event IN $events {
+        IF array::len($tip) != 1 OR $row.event_seq != $tip[0].event_sequence { RETURN false; };
+        LET $broken = array::filter($events, |$event| {
+            IF !type::is_string($event.physical_id) OR $event.physical_id != $event.event_id
+                OR $event.aggregate_id != $candidate OR $event.kernel_task_run_id != $candidate OR $event.event_version != 'kernel_event_v1'
+                OR !type::is_int($event.event_sequence) OR $event.event_sequence < 1 OR $event.event_type NOT IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_AUTHORITY_REPLACED']
+                OR $event.actor_kind != 'principal' OR $event.actor_id != $actor_principal_id OR $event.wsids != [$workspace_id] { RETURN true; };
             LET $children = array::filter($events, |$next| $next.causation_id = $event.event_id);
-            IF array::len($children) > 1 OR ($event.event_id = $row.event_id AND array::len($children) != 0)
-                OR ($event.event_id != $row.event_id AND array::len($children) != 1) { THROW 'model-lane recovery discovery denied'; };
-            IF $event.event_type = 'MODEL_LANE_AUTHORITY_RECORDED' {
-                IF $event.causation_id != NONE { THROW 'model-lane recovery discovery denied'; };
-            } ELSE {
-                IF !type::is_string($event.causation_id) OR string::trim($event.causation_id) = ''
-                    OR $event.causation_id = $event.event_id { THROW 'model-lane recovery discovery denied'; };
-                LET $previous = array::filter($events, |$prior| $prior.event_id = $event.causation_id);
-                IF array::len($previous) != 1 OR $previous[0].event_sequence >= $event.event_sequence { THROW 'model-lane recovery discovery denied'; };
-            };
-        };
-    };
+            IF array::len($children) != (IF $event.event_id = $row.event_id { 0 } ELSE { 1 }) { RETURN true; };
+            IF $event.event_type = 'MODEL_LANE_AUTHORITY_RECORDED' { RETURN $event.causation_id != NONE; };
+            IF !type::is_string($event.causation_id) OR string::trim($event.causation_id) = ''
+                OR $event.causation_id = $event.event_id { RETURN true; };
+            LET $previous = array::filter($events, |$prior| $prior.event_id = $event.causation_id);
+            RETURN array::len($previous) != 1 OR $previous[0].event_sequence >= $event.event_sequence;
+        });
+        RETURN array::len($broken) = 0;
+    });
     IF !fn::wp012_model_lane_original_operation($discovery_scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { THROW 'model-lane recovery discovery denied'; };
     LET $wp012_recovery_discovery_only = false;
-    RETURN array::sort($candidates);
+    RETURN { candidates: array::sort($candidates), intact: $intact };
 };
 COMMIT TRANSACTION;
 "####;
@@ -4068,6 +4068,11 @@ struct RunEventBindings {
     coordination_purpose: Option<String>,
     subject_kind: Option<String>,
     subject_id: Option<String>,
+}
+
+#[derive(Debug, SurrealValue)]
+struct StoredReceiptCause {
+    causation_id: Option<String>,
 }
 
 /// Where one receipt of a run stands, without its content.
@@ -10931,6 +10936,43 @@ COMMIT TRANSACTION;
         self.validated_event_payload(kind, record, scope).await.map(|_| ())
     }
 
+    /// The event that the receipt of this row names as its cause. The caller validates the event link first.
+    pub(crate) async fn receipt_cause(
+        &self,
+        kind: ModelLaneRecordKind,
+        record: &SurrealModelLaneRecord,
+        scope: &ModelLaneScope,
+    ) -> Result<Option<String>, SurrealStorageError> {
+        validate_scope(scope)?;
+        let bindings = EventLinkBindings {
+            event_id: record.event_id.clone(),
+            record_kind: kind.as_str().to_owned(),
+            aggregate_id: record.aggregate_id.clone(),
+            run_id: record.run_id.clone(),
+            event_ledger_stream_id: declared_event_stream(kind, &record.record_json)?,
+            owner_account_id: scope.owner_account_id.clone(),
+            actor_principal_id: scope.actor_principal_id.clone(),
+            authenticated_session_id: scope.authenticated_session_id.clone(),
+            access_space_id: scope.access_space_id.clone(),
+            workspace_id: scope.workspace_id.clone(),
+        };
+        let mut causes = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values::<StoredReceiptCause, _>(
+                "SELECT event_ledger_event_id.causation_id AS causation_id FROM model_lane_authority
+                 WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id AND run_id = $run_id
+                   AND event_id = $event_id AND owner_account_id = $owner_account_id
+                   AND actor_principal_id = $actor_principal_id
+                   AND authenticated_session_id = $authenticated_session_id
+                   AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 2;",
+                bindings,
+            ).await
+        })).await?;
+        match (causes.pop(), causes.is_empty()) {
+            (Some(cause), true) => Ok(cause.causation_id),
+            _ => Err(SurrealStorageError::InvalidModelLaneRecord { reason: "the row of a receipt is not unique" }),
+        }
+    }
+
     /// The Create grant that the stored event of this lane row is bound to. The caller validates the event
     /// link first.
     pub(crate) async fn lane_event_grant(
@@ -11066,22 +11108,25 @@ COMMIT TRANSACTION;
 
     // These IDs are internal candidates, never authorization or recovery results.
     // Pointer/session reference integrity and all business data stay behind each run fence.
-    pub(crate) async fn discover_recovery_run_identity_candidates(&self, scope: &ModelLaneScope) -> Result<Vec<String>, SurrealStorageError> {
+    pub(crate) async fn discover_recovery_run_identity_candidates(&self, scope: &ModelLaneScope) -> Result<RecoveryRunCandidates, SurrealStorageError> {
         self.revalidate_recovery_discovery_authority(scope).await?;
         let bindings = scoped_bindings(ModelLaneRecordKind::Run, "", "", "", scope);
-        let candidates = self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_values_at::<String, _>(RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY, bindings, 2).await
+        let mut found = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values_at::<RecoveryRunCandidates, _>(RECOVERY_RUN_IDENTITY_DISCOVERY_QUERY, bindings, 2).await
         })).await?;
         self.revalidate_recovery_discovery_authority(scope).await?;
-        if candidates.windows(2).any(|pair| pair[0] >= pair[1]) || candidates.iter().any(|id| id.trim().is_empty()) {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery discovery denied" });
+        let denied = SurrealStorageError::InvalidModelLaneRecord { reason: "model-lane recovery discovery denied" };
+        let (Some(runs), true) = (found.pop(), found.is_empty()) else { return Err(denied) };
+        if runs.candidates.windows(2).any(|pair| pair[0] >= pair[1]) || runs.candidates.iter().any(|id| id.trim().is_empty())
+            || runs.intact.iter().any(|id| !runs.candidates.contains(id)) {
+            return Err(denied);
         }
-        Ok(candidates)
+        Ok(runs)
     }
 
     #[cfg(all(feature = "surreal-test-support", feature = "test-utils"))]
     pub(crate) async fn recovery_discovery_read_proof_for_test(&self, scope: &ModelLaneScope) -> Result<Value, SurrealStorageError> {
-        let candidates = self.discover_recovery_run_identity_candidates(scope).await?;
+        let candidates = self.discover_recovery_run_identity_candidates(scope).await?.candidates;
         let mut result = serde_json::Map::new();
         result.insert("candidate_count".to_owned(), serde_json::json!(candidates.len()));
         let mut controls = None;

@@ -10033,9 +10033,48 @@ impl ModelLaneStore {
     /// Recover latest restartable/reclaimable checkpoints inside the store's
     /// exact five-field resource scope. Process-level cross-scope discovery is
     /// owned by the capability-gated ProcessLedger stale-session source.
+    /// Recovers every run that can restart, or fails with the first run that does not allow it.
+    /// [`Self::recover_runs_at_boot`] answers for each run on its own.
     pub async fn recover_restartable_runs_at_boot(
         &self,
     ) -> ModelLaneResult<Vec<ModelLaneRecoveredRun>> {
+        let mut restartable = Vec::new();
+        for (run_id, decision) in self.boot_recovery_decisions().await? {
+            if matches!(decision?, BootRecoveryDecision::Recover) {
+                restartable.push(run_id);
+            }
+        }
+        let mut recovered = Vec::with_capacity(restartable.len());
+        for run_id in restartable {
+            recovered.push(self.recover_run_after_restart(&run_id).await?);
+        }
+        Ok(recovered)
+    }
+
+    /// One result for every run of the caller's scope, ordered by run id. A run that is damaged or refused
+    /// hides no other, and a run without a checkpoint is named. An error means that the runs could not be
+    /// listed at all: the caller has no right to do this, or a stored run row or receipt names no run.
+    pub async fn recover_runs_at_boot(&self) -> ModelLaneResult<Vec<ModelLaneBootRecovery>> {
+        let decisions = self.boot_recovery_decisions().await?;
+        let mut results = Vec::with_capacity(decisions.len());
+        for (run_id, decision) in decisions {
+            let outcome = match decision {
+                Ok(BootRecoveryDecision::Recover) => match self.recover_run_after_restart(&run_id).await {
+                    Ok(recovered) => ModelLaneBootOutcome::Recovered(Box::new(recovered)),
+                    Err(error) => ModelLaneBootOutcome::Failed(error),
+                },
+                Ok(BootRecoveryDecision::NothingToRestart) => ModelLaneBootOutcome::NothingToRestart,
+                Ok(BootRecoveryDecision::WithoutCheckpoint) => ModelLaneBootOutcome::WithoutCheckpoint,
+                Ok(BootRecoveryDecision::NeverAttached) => ModelLaneBootOutcome::NeverAttached,
+                Err(error) => ModelLaneBootOutcome::Failed(error),
+            };
+            results.push(ModelLaneBootRecovery { run_id, outcome });
+        }
+        Ok(results)
+    }
+
+    /// What the start has to do with each run. Nothing is recovered yet.
+    async fn boot_recovery_decisions(&self) -> ModelLaneResult<Vec<(String, ModelLaneResult<BootRecoveryDecision>)>> {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
         let scope = self.surreal_write_scope("recover restartable ModelLane runs at boot")?;
         let original = crate::storage::surreal::current_record_user_scope()
@@ -10058,14 +10097,20 @@ impl ModelLaneStore {
             crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute,
             provider.discover_recovery_run_identity_candidates(&scope),
         ).await?;
-        let mut latest = BTreeMap::<String, ModelLaneRecoveryCheckpointRecord>::new();
-        for run_id in discovered_runs {
+        let mut decisions = Vec::with_capacity(discovered_runs.candidates.len());
+        for run_id in discovered_runs.candidates {
+            if !discovered_runs.intact.contains(&run_id) {
+                decisions.push((run_id, Err(SurrealStorageError::InvalidModelLaneRecord {
+                    reason: "the stored run does not fit its receipts",
+                }.into())));
+                continue;
+            }
             let checkpoint_scope = self.surreal_write_scope("select canonical boot recovery checkpoint")?;
             let reader = provider.clone();
             let selected_run = run_id.clone();
-            let checkpoints = provider.with_context_bundle_transaction(
+            let decision = provider.with_context_bundle_transaction(
                 crate::storage::surreal::ContextCoordinationPurpose::RecoveryExecute,
-                run_id, Vec::new(), checkpoint_scope.clone(),
+                run_id.clone(), Vec::new(), checkpoint_scope.clone(),
                 move || async move {
                     let row = reader.get(SurrealRecordKind::Run, &selected_run, &checkpoint_scope)
                         .await?.ok_or_else(|| ModelLaneError::AuthorityDenied(
@@ -10077,7 +10122,7 @@ impl ModelLaneStore {
                         if let Some(status) = reader.unattached_profile_admission_status(&selected_run, &checkpoint_scope).await? {
                             tracing::warn!(run_id = %selected_run, admission_status = %status,
                                 "boot recovery passed over a profile run: its launch admission never reached runtime_attached");
-                            return Ok(Vec::new());
+                            return Ok(BootRecoveryDecision::NeverAttached);
                         }
                     }
                     reader.run_event_high_watermark(&selected_run, &run.event_ledger_stream_id, &checkpoint_scope)
@@ -10088,38 +10133,27 @@ impl ModelLaneStore {
                         &row, &run.event_ledger_stream_id, &checkpoint_scope).await?;
                     let rows = reader.recovery_checkpoints_from_ledger(
                         &selected_run, &run.event_ledger_stream_id, &proof, &checkpoint_scope).await?;
-                    let mut checkpoints = Vec::with_capacity(rows.len());
+                    let mut latest: Option<ModelLaneRecoveryCheckpointRecord> = None;
                     for row in rows {
                         let checkpoint = surreal_recovery_checkpoint_record(row)?;
-                        if checkpoint.event_ledger_stream_id == run.event_ledger_stream_id {
-                            checkpoints.push(checkpoint);
+                        if checkpoint.event_ledger_stream_id == run.event_ledger_stream_id
+                            && latest.as_ref().is_none_or(|latest| latest.event_ledger_seq < checkpoint.event_ledger_seq)
+                        {
+                            latest = Some(checkpoint);
                         }
                     }
-                    Ok::<_, ModelLaneError>(checkpoints)
+                    Ok::<_, ModelLaneError>(match latest.map(|checkpoint| checkpoint.inner.recovery_state) {
+                        None => BootRecoveryDecision::WithoutCheckpoint,
+                        Some(ModelLaneRecoveryState::Restartable | ModelLaneRecoveryState::Reclaimable) => {
+                            BootRecoveryDecision::Recover
+                        }
+                        Some(_) => BootRecoveryDecision::NothingToRestart,
+                    })
                 },
-            ).await?;
-            for checkpoint in checkpoints {
-                let replace = latest.get(&checkpoint.run_id).map_or(true, |current| {
-                    current.event_ledger_seq < checkpoint.event_ledger_seq
-                });
-                if replace {
-                    latest.insert(checkpoint.run_id.clone(), checkpoint);
-                }
-            }
+            ).await;
+            decisions.push((run_id, decision));
         }
-        let run_ids: Vec<String> = latest
-            .into_values()
-            .filter(|checkpoint| {
-                checkpoint.recovery_state == ModelLaneRecoveryState::Restartable
-                    || checkpoint.recovery_state == ModelLaneRecoveryState::Reclaimable
-            })
-            .map(|checkpoint| checkpoint.run_id.clone())
-            .collect();
-        let mut recovered = Vec::with_capacity(run_ids.len());
-        for run_id in run_ids {
-            recovered.push(self.recover_run_after_restart(&run_id).await?);
-        }
-        Ok(recovered)
+        Ok(decisions)
     }
 
     pub async fn recover_run_after_restart(
@@ -12557,7 +12591,16 @@ async fn validate_recovery_payload_refs_surreal(
         let mut payload_authorized = false;
         for row in rows {
             provider.validate_event_link(SurrealRecordKind::ContextArtifact, &row, scope).await?;
-            if row.run_id != checkpoint.run_id || row.event_seq > payload_bound {
+            if row.run_id != checkpoint.run_id {
+                continue;
+            }
+            // Event numbers are given out before the commit. A message can thus have a number below the bound and
+            // its payload, stored in the same transaction, one above it. The receipt of that payload names the
+            // message as its cause; a payload that was added later names none and stays refused.
+            if row.event_seq > payload_bound
+                && provider.receipt_cause(SurrealRecordKind::ContextArtifact, &row, scope).await?.as_deref()
+                    != Some(message.event_ledger_event_id.as_str())
+            {
                 continue;
             }
             let artifact = surreal_context_bundle_artifact_record(row)?;
@@ -16025,6 +16068,33 @@ pub struct ModelLaneCloudConsentDenialRecord {
     pub lane_id: String,
     pub reason_code: String,
     pub failure_kind: String,
+}
+
+/// What a restart found out about one run.
+#[derive(Debug)]
+pub struct ModelLaneBootRecovery {
+    pub run_id: String,
+    pub outcome: ModelLaneBootOutcome,
+}
+
+#[derive(Debug)]
+pub enum ModelLaneBootOutcome {
+    Recovered(Box<ModelLaneRecoveredRun>),
+    /// Its latest checkpoint says that nothing of it can restart.
+    NothingToRestart,
+    /// It has no checkpoint, so it cannot be recovered.
+    WithoutCheckpoint,
+    /// A profile run whose launch never reached a running lane.
+    NeverAttached,
+    /// It is damaged, or its recovery was refused.
+    Failed(ModelLaneError),
+}
+
+enum BootRecoveryDecision {
+    Recover,
+    NothingToRestart,
+    WithoutCheckpoint,
+    NeverAttached,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

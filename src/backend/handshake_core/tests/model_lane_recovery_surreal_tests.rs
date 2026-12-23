@@ -4389,6 +4389,72 @@ async fn a_captured_checkpoint_says_where_the_run_stands_once_per_lane_version()
     harness.cleanup().await;
 }
 
+/// Red when a damaged run hides another run or is left out itself, or when a run without a checkpoint is not named.
+#[tokio::test]
+async fn the_start_answers_for_every_run_on_its_own() {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneBootOutcome;
+    let harness = Harness::create("boot-each-run").await;
+    let posture = harness.posture("boot-each-run").await;
+    let (source_run, source) = harness.posture_run(&posture).await;
+    harness.capture(&posture.run_id, &posture.lane_id).await.expect("checkpoint of the healthy run");
+    let second = async |name: &str| {
+        let lane_id = format!("lane-{name}");
+        let run = harness.second_run(&source_run, name, &[lane_id.as_str()]).await;
+        let lane = harness.launch(&run, &source, &lane_id, &ModelId::new_v7()).await;
+        (run.run_id, lane)
+    };
+    let (damaged_lane, lane) = second("boot-damaged-lane").await;
+    harness.capture(&damaged_lane, &lane.lane_id).await.expect("checkpoint before the damage");
+    harness.set_payload_hash(&lane.event_ledger_event_id, &"0".repeat(64)).await;
+    let (damaged_run, lane) = second("boot-damaged-run").await;
+    harness.capture(&damaged_run, &lane.lane_id).await.expect("checkpoint before the damage");
+    let stored = harness.read(harness.store.replay_run(&damaged_run)).await.expect("the run before the damage").run;
+    harness.storage.test_set_receipt_principal(&stored.event_ledger_event_id, &uuid::Uuid::now_v7().to_string())
+        .await.expect("take the receipt of the run away from its owner");
+    let (ended, lane) = second("boot-ended").await;
+    harness.end_lane(&lane.lane_id, ModelLaneStatus::Completed).await;
+    harness.capture(&ended, &lane.lane_id).await.expect("checkpoint of the end");
+    let (without, _) = second("boot-without-checkpoint").await;
+
+    let results = harness.recover(harness.store.recover_runs_at_boot()).await.expect("answer for every run");
+    let mut expected = vec![&posture.run_id, &damaged_lane, &damaged_run, &ended, &without];
+    expected.sort();
+    assert_eq!(results.iter().map(|result| &result.run_id).collect::<Vec<_>>(), expected);
+    let outcome = |run_id: &str| &results.iter().find(|result| result.run_id == run_id).expect("its result").outcome;
+    assert!(matches!(outcome(&posture.run_id), ModelLaneBootOutcome::Recovered(run) if run.replay.run.run_id == posture.run_id),
+        "{:?}", outcome(&posture.run_id));
+    for run_id in [&damaged_lane, &damaged_run] {
+        assert!(matches!(outcome(run_id), ModelLaneBootOutcome::Failed(_)), "{run_id}: {:?}", outcome(run_id));
+    }
+    assert!(matches!(outcome(&ended), ModelLaneBootOutcome::NothingToRestart), "{:?}", outcome(&ended));
+    assert!(matches!(outcome(&without), ModelLaneBootOutcome::WithoutCheckpoint), "{:?}", outcome(&without));
+    assert!(harness.recover(harness.store.recover_restartable_runs_at_boot()).await.is_err());
+    harness.cleanup().await;
+}
+
+/// Red when a run is refused because a message has a number up to the end that the checkpoint names and its payload,
+/// stored in the same transaction, a number above it. A payload that is added later is refused in
+/// `recovery_rejects_late_payload_repair_until_new_checkpoint_covers_actual_witness`.
+#[tokio::test]
+async fn a_payload_stored_with_its_message_is_accepted_above_the_checkpoint() {
+    let harness = Harness::create("payload-above-checkpoint").await;
+    let posture = harness.posture("payload-above-checkpoint").await;
+    let (message, payload) = ordinary_payload_case(&posture, "above");
+    let message = harness.create_record(harness.store.record_message_with_payload_binding(message, payload))
+        .await.expect("message and payload in one transaction");
+    assert!(harness.head(&posture.run_id).await > message.event_ledger_seq, "the payload has the later number");
+    let captured = harness.capture(&posture.run_id, &posture.lane_id).await.expect("checkpoint");
+    // Only two writers at the same moment can leave such a checkpoint, so the store owner sets its number.
+    harness.storage.test_rewrite_model_lane_record("recovery_checkpoint", &captured.checkpoint_id, |record| {
+        record["last_event_ledger_seq"] = json!(message.event_ledger_seq);
+        record["cloud_consent_denial_membership"]["last_event_ledger_seq"] = json!(message.event_ledger_seq);
+    }).await.expect("move the end that the checkpoint names");
+    let recovered = harness.recover(harness.store.recover_run_after_restart(&posture.run_id)).await.expect("recover the run");
+    assert_eq!(recovered.checkpoint.last_event_ledger_seq, message.event_ledger_seq);
+    assert_eq!(recovered.replay.messages, vec![message]);
+    harness.cleanup().await;
+}
+
 /// Red when a checkpoint is stored although a message of the run is no JSON or may not be read, so that an older
 /// message would stand as the last one, or although the lane names no task board.
 #[tokio::test]
