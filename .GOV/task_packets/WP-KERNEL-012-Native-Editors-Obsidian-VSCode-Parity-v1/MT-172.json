@@ -66173,5 +66173,23 @@
       "RocksDB as store"
     ],
     "follows": "the schema text is settled at a58ac09c; the number patch 4650/943 is ordered from af7b957f013b5deab, review ad1ca30f2ac10807d"
+  },
+  "host_lead_20261223_pictures_of_the_app": {
+    "recorded_at_utc": "2026-12-23T15:13:14.311044+00:00",
+    "for": "operator_direction_20261223_clear_screens",
+    "facts_by": "a668e1b86ce6575e9, by reading: argus.screenshot returns the next drawn frame of the app without mouse, keyboard or focus; HANDSHAKE_NATIVE_TEST=1 must be set, the existing test driver does not set it",
+    "decisions": [
+      "sizes 1280 x 800 and 800 x 600",
+      "real programs with an own data folder for every place that a new installation can reach",
+      "cards of waiting work, the review card, rows of the tab Jobs and cut-off runs from screenshot_harness.rs with the real pane code and the answers of the screen tests, named test-data",
+      "no fixture that serves routes, no cloud call, no real account",
+      "the user is told before the first window opens"
+    ],
+    "limit": "work that waits for approval cannot be made from the screens of a new workspace (OI224-12), so its card is not seen with real work in MT-172",
+    "judged_by": [
+      "the host lead",
+      "a7712e22ec5e7484e, separately"
+    ],
+    "script": "r52/pictures by a668e1b86ce6575e9, review ad1ca30f2ac10807d, own release after the native build"
   }
 }
