@@ -60962,5 +60962,29 @@
       "the login of the runner lives 300 s and nobody renews it",
       "the first review turns any text into a receipt, so an unfavourable text could open a promotion"
     ]
+  },
+  "host_lead_20261223_row_8_corrected": {
+    "recorded_at_utc": "2026-12-23T11:37:54.311143+00:00",
+    "corrects": "host_lead_20261223_row_8_and_cleanup_fault",
+    "by": "a6addd25ecae27ab8, clauses read; spec line read by host lead",
+    "corrections": [
+      "showing comes from spec v02.230 module 04 line 1690 (recovery_state, failstate_code, reason_ref, recovery_hint_ref) and the gui_obligation of WP-1 MT-007, not from AC-4, 7, 8, 10",
+      "AC-5 and AC-6 also touch the clean-up: crashed, cancelled, expired, active and never started lanes told apart with durable typed receipts",
+      "the clauses name no new sign-in; the gap after a new sign-in comes from WP012-P2-AUTH-R2-011, so with a no to showing an exception by name is possible; my sentence to the Operator that MT-172 could then not pass went too far for the showing"
+    ],
+    "still_holds": "without a yes to closing the clean-up closes nothing after a crash, and that part stays in MT-172 by the Operator's decision"
+  },
+  "host_lead_20261223_review_a6addd_of_cleanup_design_2": {
+    "recorded_at_utc": "2026-12-23T11:37:54.311143+00:00",
+    "verdict": "not ready to build",
+    "for_version_3": [
+      "branch in the event and a reading rule for a marked end",
+      "a named list of accepted STOP reasons, because some real STOPs carry no exit code",
+      "sibling check by session, instance and parent process, not by the shared parent session",
+      "no match of none with none for a missing parent",
+      "list of lane statuses that count as open; a cloud lane ends only from ready at version 1",
+      "fill failstate_code, reason_ref and recovery_hint_ref"
+    ],
+    "table_steps_a_rule_refuses": "40 samples, main statement holds in all; six actor labels wrong, results right"
   }
 }
