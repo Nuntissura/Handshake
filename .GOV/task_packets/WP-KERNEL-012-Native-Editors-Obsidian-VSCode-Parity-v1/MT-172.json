@@ -59129,5 +59129,43 @@
       "condition": "a test must drain a session that a routing execution started; an ordinary launch has no routing sources and would pass with a wrong capture too; part of 214b unless 214 has it"
     },
     "query_bindings": "the script skipped calls in files with an own method of the same name; closed with a self-test; the run is repeated"
+  },
+  "host_lead_20261223_patches_222e_v2_and_222f": {
+    "recorded_at_utc": "2026-12-23T09:30:17.355805+00:00",
+    "author": "a6b0cac3c7533c6be",
+    "reviewers": [
+      "a672583dc5aa3fd19",
+      "abdb3223ddf00424f"
+    ],
+    "222e-v2": {
+      "sha256": "75a073c0c479d2794b5a1132ccca2472fc58a7ee86c914dcdd2f27eb0d643212",
+      "replaces": "222e, same change on a new base"
+    },
+    "222f": {
+      "sha256": "97a8883d7b6d8549915c08a13be6710b263515b385c8d170825cc961aa78c52a",
+      "new_selector": "mt172_the_manual_names_the_loom_workspace_and_the_models_of_routing_stages"
+    },
+    "checked_by_host_lead": "on 74e047c589bcbc288043f186f4c663f6beef6b26 both and then 229 apply and give f61410245f4bb248a2fb4dc9bf80c15b78f3dd5c",
+    "table": {
+      "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/demanded-runs-to-do.tsv",
+      "sha256": "1f6256accebf0e35b75643dfac4675142e83cf47fb537f7706a760e1f1b42f52",
+      "meaning": "DONE means written, not proven"
+    },
+    "D163": "closed for source by host_lead_20261222_schema_frozen_2; no test names the refusal",
+    "D182": "named limit: the event rule returns only false, so no test can name its refusal from the source",
+    "D368": "the manual omits the two diagnostics routes in the list of routes with the constant 403; text goes into 81 after a6b0cac3c7533c6be has settled their answer without a mounted workspace",
+    "222g": "not needed"
+  },
+  "host_lead_20261223_reviews_hundred_twenty_fifth_round": {
+    "recorded_at_utc": "2026-12-23T09:30:17.355805+00:00",
+    "basis": "source reading only",
+    "214": {
+      "a2539380c15b9591e": "ACCEPT",
+      "af19d44964f4edc04": "open"
+    },
+    "limits_214": [
+      "the session token of a login that has ended stays in memory until its handle goes; the database refuses it at every use",
+      "the test with an expiring session or grant needs its launch within 20 s"
+    ]
   }
 }
