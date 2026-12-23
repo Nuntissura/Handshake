@@ -58522,5 +58522,20 @@
       "223"
     ],
     "216_for_members": "no test navigates as an enrolled member; the smallest one is described and goes into 222"
+  },
+  "host_lead_20261223_patch_221": {
+    "recorded_at_utc": "2026-12-23T09:13:09.196750+00:00",
+    "author": "ac958711ea80ac78b",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/221-role-operation-releases-the-authority-lock.patch",
+    "sha256": "c3cab8150b96da66c7a2f4974737e03e474ed30d47140bb6396fdf7c129e3768",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a2539380c15b9591e"
+    ],
+    "checked_by_host_lead": "on 87d911b75e7aae9b5de2dae3d0da8f17c54364d7 it gives fb6e9e1eaa8f7e41cfd9f1132f3a80176398a432",
+    "covers": "refused and failed role operations, engine and commit errors, write conflicts, workspace activation",
+    "exception": "the tests of this lock may stand as a module in resource_authority.rs, one small test in validator_sessions.rs",
+    "changed_behaviour": "a validator designation whose request has gone is carried to its end, bounded by its original deadline",
+    "order_221b": "WorkspaceArtifactPublication keeps entry and lock when its one recheck does not settle it or when it failed before the transaction began; a product path reaches it (api/jobs.rs, capability registry extraction); same rules as 221, a patch of its own, same reviewers"
   }
 }
