@@ -49058,5 +49058,37 @@
     "source_sha256": "f33279d13b5cfd478e52cbefc0bf523b07b25800895b4282a27ac1e2326fc7a2",
     "author": "aae5c5a0251ecda21",
     "state": "with a668e1b86ce6575e9 for the second reading; NOT released"
+  },
+  "host_lead_20261223_design_91_94_review": {
+    "recorded_at_utc": "2026-12-23T04:37:36.798670+00:00",
+    "refines": "host_lead_20261223_patches_91_94_approach",
+    "a6b0cac3c7533c6be": {
+      "94": "GO",
+      "91": "GO for the draft with two changes"
+    },
+    "af19d44964f4edc04": {
+      "94": "GO",
+      "91": "GO as an approach after four changes"
+    },
+    "changes_ordered": [
+      "the upper bound on event_seq goes from fn::wp012_cloud_checkpoint_dependency_read too, or a refusal that came last is still left out without an error",
+      "a cloud_lane row without a stored lane is no reason to refuse; it is stored in its own transaction before the lane, and a stop between the two would block every later checkpoint of the run. That row serves for the document check."
+    ],
+    "changes_of_af19d44964f4edc04": [
+      "no fence proof for this run: false; a proof that fails its check: error",
+      "only the stored lane counts, a cloud_lane row alone does not refuse (same point as the other reviewer)",
+      "a denial with another stream than its run is accepted if receipt, record and authority row name the same stream; the comparison with the stream of the checkpoint goes, also in Rust",
+      "the stored lane is searched without the five scope fields; a lane under another scope is an error, none at all needs the proof from the denial"
+    ],
+    "reviewers_differ": "a6b0cac3c7533c6be found no product caller for the denial with another stream and proposed an exception; af19d44964f4edc04 names the path (swarm_orchestration/model_lane.rs 10425-10492 and 10158-10167). 98efa4d0 returned such a denial, so the host lead orders the repair and no exception."
+  },
+  "host_lead_20261223_manual_freshness_lost": {
+    "recorded_at_utc": "2026-12-23T04:37:36.798670+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading",
+    "rule": 1,
+    "finding": "98efa4d0 compared the hash and the page, tool and feature counts of the stored manual version; the head compares only the hash, so a wrong count is reported as fresh.",
+    "decision": "BLOCKING; patch 99 brings back the three comparisons and the test metadata_only_same_version_drift_is_stale_and_resync_heals_it",
+    "author": "ad1ca30f2ac10807d",
+    "reviewer": "a6b0cac3c7533c6be"
   }
 }
