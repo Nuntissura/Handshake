@@ -65410,5 +65410,23 @@
     "independent_count_of_the_depth": "126 before N4, 130 combined, 75 after the patch; the author has 128, 132 and 78; highest write of a person after the patch 88 against 89",
     "decision": "no change of ROUTING_COMMIT_QUERY now; decided on the time per commit that probe 25 prints, and only if a time limit of the product or a contract breaks",
     "verdict_of_ac958711ea80ac78b": "not received yet"
+  },
+  "host_lead_20261223_code_review_depth_and_A2a_c2": {
+    "recorded_at_utc": "2026-12-23T14:33:11.920112+00:00",
+    "by": "ac958711ea80ac78b, by reading and own counting; nothing compiled or run",
+    "call_depth_repair_8c4e17ca": "ACCEPT, no fault; levels of the operator's success 126 before N4, 130 combined, 75 with the patch, highest listed write 88, delegated 97, limit 120",
+    "A2a_c2_3111af8c": "ACCEPT, no fault; cause confirmed in the engine source",
+    "reads_of_the_ledger": "no real read path near the limit found",
+    "both_reviews_complete": "with the rights reviews of af19d44964f4edc04 both patches have code and rights accepted",
+    "open_bounds_of_other_writes_UNVERIFIED_as_real_paths": {
+      "update of a coordination gate": "125, delegated 134",
+      "cloud consent revocation": "113, delegated 122",
+      "recovery checkpoint": "115, delegated 124",
+      "recovery lane": "110, delegated 119",
+      "final promotion decision": "108, delegated 117"
+    },
+    "ordered": "ac958711ea80ac78b traces the first four to a route and a login, and to a test of the round that makes the write",
+    "probe_25": "waits now only for the GO of a6addd25ecae27ab8 and the end of the compile checks",
+    "state": "not compiled, not run"
   }
 }
