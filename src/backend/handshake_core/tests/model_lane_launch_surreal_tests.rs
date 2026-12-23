@@ -49,8 +49,8 @@ use handshake_core::swarm_orchestration::model_lane::{
     DexterityLaunchAdapterRegistry, DexterityLaunchAdapterRequest, DexterityLaunchContract,
     DexterityNormalizedLaunch, ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope,
     ModelLaneCloudExportPosture, ModelLaneCloudProjectionPlanStatus, ModelLaneCloudRetentionPolicy,
-    ModelLaneError, ModelLaneNavigationLookup, ModelLaneRecord, ModelLaneRunRecord,
-    ModelLaneStatus, ModelLaneStore, NewModelLaneCloudConsentReceipt,
+    ModelLaneError, ModelLaneNavigationLookup, ModelLaneRecord, ModelLaneRecoveryFailureKind,
+    ModelLaneRecoveryState, ModelLaneRunRecord, ModelLaneStatus, ModelLaneStore, NewModelLaneCloudConsentReceipt,
     NewModelLaneCloudProjectionPlan, RuntimeBinding,
 };
 use handshake_core::swarm_orchestration::production_factory::{
@@ -1124,6 +1124,225 @@ async fn model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority(
     drop(read);
     drop(auth);
     harness.cleanup().await;
+}
+
+// ---------------------------------------------------------------------------
+// MT-003 acceptance: a first launch whose factory fails
+// ---------------------------------------------------------------------------
+
+/// A first launch has no stored run, so the coordinator stores the run together with its failed lane
+/// (`ModelLaneStore::record_prepared_launch`). Both have to say why the launch failed, no process and no session
+/// may be left, and a later recovery has nothing to start.
+#[test]
+fn model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane() {
+    large_stack_support::run_on_large_stack(
+        "model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane_body,
+    );
+}
+
+async fn model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane_body() {
+    use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
+    use handshake_core::storage::surreal::{
+        resource_authority::{ResourceAction, ResourceKind},
+        SurrealProcessLedgerStore,
+    };
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own store of the failed first launch");
+    let storage = isolated.storage().clone();
+    let fixture = AuthenticatedModelLaneFixture::create(
+        &storage,
+        "failed-first-launch",
+        &["model_lane.recovery.execute"],
+    )
+    .await
+    .expect("signed-in account that may also recover");
+    let store = fixture.store();
+    let create = fixture.workspace_create().await.expect("authorize Workspace Create");
+    let read = fixture.workspace_read().await.expect("authorize Workspace Read");
+    let recover = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &fixture.identity.workspace_id,
+            ResourceAction::Update,
+            "model_lane.recovery.execute",
+        )
+        .await
+        .expect("authorize the recovery");
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        Arc::new(SurrealProcessLedgerStore::new(storage.clone())),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let creates = Arc::new(AtomicUsize::new(0));
+    let compensations = Arc::new(AtomicUsize::new(0));
+    let coordinator = SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        Arc::new(FailingFactory {
+            creates: creates.clone(),
+            compensations: compensations.clone(),
+        }),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger.clone(),
+        store.clone(),
+    );
+
+    let adapters = [
+        DexterityLaunchAdapterKind::LocalModelRuntime,
+        DexterityLaunchAdapterKind::OfficialCliBridge,
+    ];
+    let mut stored = Vec::new();
+    for (idx, adapter_kind) in adapters.into_iter().enumerate() {
+        let launch = DexterityLaunchAdapterRegistry::standard()
+            .normalize(launch_request(adapter_kind.clone(), idx, ModelLaneStatus::Ready))
+            .expect("the launch normalizes");
+        let (run_id, lane_id) = (launch.run_id.clone(), launch.lane_id.clone());
+        let spawn = spawn_request_for_adapter(
+            adapter_kind.clone(),
+            idx,
+            spawn_contract_from_normalized(&launch),
+        );
+        let instance_id = spawn.instance_id;
+        let error = create
+            .run_with_configured_registry(fixture.capabilities.clone(), async {
+                Ok(coordinator.spawn_session(spawn).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect_err("the factory refuses the launch");
+        // The exact text: the coordinator appends to it when it could not store the failed lane.
+        assert!(
+            matches!(&error, SwarmError::FactoryFailed(text) if text == FAILING_FACTORY_TEXT),
+            "adapter {adapter_kind:?}: {error:?}"
+        );
+        assert_eq!(
+            (creates.load(Ordering::SeqCst), compensations.load(Ordering::SeqCst)),
+            (idx + 1, idx + 1),
+            "adapter {adapter_kind:?}: one attempt and one compensation"
+        );
+        assert!(coordinator.session_runtime(instance_id).is_none());
+        assert_eq!(
+            (coordinator.live_session_count(), coordinator.slot_occupancy()),
+            (0, 0),
+            "adapter {adapter_kind:?}: no session and no slot is left"
+        );
+
+        let replay = read
+            .run(store.replay_run(&run_id))
+            .await
+            .expect("the run of the failed launch is stored");
+        let reason = format!("reason://dexterity/{run_id}/{lane_id}/factory_failed");
+        assert_eq!(replay.run.run_id, run_id);
+        assert_eq!(replay.run.lane_ids, vec![lane_id.clone()]);
+        assert_eq!(replay.run.recovery_state, ModelLaneRecoveryState::Reclaimable);
+        assert_eq!(replay.run.failstate_code.as_deref(), Some("factory_failed"));
+        assert_eq!(replay.run.reason_ref.as_deref(), Some(reason.as_str()));
+        assert!(replay.messages.is_empty());
+        let [lane] = replay.lanes.as_slice() else {
+            panic!("adapter {adapter_kind:?}: one lane, found {}", replay.lanes.len());
+        };
+        assert_eq!((&lane.lane_id, &lane.run_id), (&lane_id, &run_id));
+        assert_eq!(lane.status, ModelLaneStatus::Failed);
+        assert_eq!(lane.recovery_state, ModelLaneRecoveryState::Reclaimable);
+        assert_eq!(lane.restart_generation, 0);
+        assert_eq!(lane.failstate_code.as_deref(), Some("factory_failed"));
+        assert_eq!(lane.reason_ref.as_deref(), Some(reason.as_str()));
+        assert_eq!(
+            lane.startup_failure_ref,
+            Some(format!("startup-failure://dexterity/{run_id}/{lane_id}/factory_failed"))
+        );
+        assert_eq!(lane.process_ownership_ref, None);
+        assert_eq!(
+            lane.no_os_process_reason_ref,
+            Some(format!("no-os-process://factory-create-failed/{lane_id}"))
+        );
+        assert_eq!(lane.session_id, format!("swarm-session:{instance_id}"));
+        assert_eq!(lane.model_session_id, format!("failed-model-session:{instance_id}"));
+        let receipts = read
+            .run(store.test_scoped_authority_receipts(&run_id, 16))
+            .await
+            .expect("receipts of the failed launch");
+        assert_eq!(
+            receipts
+                .iter()
+                .map(|receipt| (receipt.record_kind.as_str(), receipt.aggregate_id.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("run", run_id.as_str()), ("lane", lane_id.as_str())]
+        );
+        stored.push((run_id, replay, receipts));
+    }
+
+    let recovered = recover
+        .run_with_configured_registry(
+            fixture.capabilities.clone(),
+            store.recover_restartable_runs_at_boot(),
+        )
+        .await
+        .expect("the owner may recover");
+    assert!(recovered.is_empty(), "no failed launch is recovered at boot");
+    for (run_id, replay, receipts) in &stored {
+        let refused = recover
+            .run_with_configured_registry(
+                fixture.capabilities.clone(),
+                store.recover_run_after_restart(run_id),
+            )
+            .await
+            .expect_err("a failed first launch has no checkpoint to recover from");
+        assert!(
+            matches!(&refused, ModelLaneError::NotFound(text)
+                if text.contains(ModelLaneRecoveryFailureKind::MissingCheckpoint.as_str())),
+            "{refused:?}"
+        );
+        assert_eq!(
+            &read.run(store.replay_run(run_id)).await.expect("the run after the recovery"),
+            replay
+        );
+        assert_eq!(
+            &read
+                .run(store.test_scoped_authority_receipts(run_id, 16))
+                .await
+                .expect("receipts after the recovery"),
+            receipts
+        );
+    }
+    assert_eq!(creates.load(Ordering::SeqCst), stored.len(), "the recovery starts nothing");
+    assert_eq!((coordinator.live_session_count(), coordinator.slot_occupancy()), (0, 0));
+
+    // Everything the coordinator sent to the process ledger is written before the rows are counted.
+    drop(coordinator);
+    assert!(matches!(
+        drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(5)).await,
+        LedgerDrainJoinOutcome::Flushed | LedgerDrainJoinOutcome::AlreadyDrained,
+    ));
+    let inspector = storage.test_inspector();
+    let processes = inspector
+        .table_selector("kernel_process_lifecycle")
+        .await
+        .expect("process lifecycle table");
+    assert_eq!(
+        inspector
+            .row_count(&processes, RowFilter::All)
+            .await
+            .expect("count the processes"),
+        0,
+        "a launch that failed in the factory records no process"
+    );
+    drop(inspector);
+    drop(ledger);
+    drop(create);
+    drop(read);
+    drop(recover);
+    drop(store);
+    drop(fixture);
+    drop(storage);
+    isolated
+        .cleanup()
+        .await
+        .expect("clean the store of the failed first launch");
 }
 
 // ---------------------------------------------------------------------------
@@ -3147,6 +3366,27 @@ impl ModelSessionFactory for CountingFactory {
         Err(SwarmError::FactoryFailed(
             "CountingFactory must not be reached by a fail-closed launch preflight".into(),
         ))
+    }
+}
+
+const FAILING_FACTORY_TEXT: &str = "the test factory refuses this launch";
+
+/// Fails every launch before a runtime or a process exists, and counts the attempts and compensations.
+struct FailingFactory {
+    creates: Arc<AtomicUsize>,
+    compensations: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl ModelSessionFactory for FailingFactory {
+    async fn create(&self, _request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+        self.creates.fetch_add(1, Ordering::SeqCst);
+        Err(SwarmError::FactoryFailed(FAILING_FACTORY_TEXT.into()))
+    }
+
+    async fn cancel_pending_create(&self, _request: &SpawnRequest) -> Result<(), SwarmError> {
+        self.compensations.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 }
 
