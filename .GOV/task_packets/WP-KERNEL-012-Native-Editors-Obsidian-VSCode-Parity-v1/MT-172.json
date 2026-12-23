@@ -60091,5 +60091,48 @@
     },
     "not_changed": "about 30 reads served by record_kind only; probe 18 measures them first",
     "lost_event_indexes_of_98efa4d0": "not needed by any statement, no loss (by reading)"
+  },
+  "host_lead_20261223_stray_file_x_destroyed": {
+    "recorded_at_utc": "2026-12-23T10:24:11.775799+00:00",
+    "what": "Handshake Worktrees/x, 245704 bytes, is gone; host_lead_20261223_patches_73b_59c_review said it stays until the Operator approves its removal",
+    "cause": "by its own report a leftover command of a7712e22ec5e7484e at 11:22:21 local time wrote to and deleted that path in a read-only order; no approval",
+    "checked_by_me": "the file is absent; the only version of operator_chat.rs with 245704 bytes in our history is blob 61adbaac5e122d9e04e4edb219ed7ce284f0a4c6 (commit 623e88c0), so the content is most likely kept there; equality of the content cannot be proven any more",
+    "not_recreated": true,
+    "also_gone": "the empty wt-gov-kernel/x of 11:07:53, cause unknown",
+    "still_there": [
+      "ac.rs",
+      "ml98.rs",
+      "refund-claim-20261021.md"
+    ],
+    "rule": "no rm and no redirection to a path outside the own scratch folder, only full paths, sent to all agents that are working"
+  },
+  "host_lead_20261223_patch_238_and_239": {
+    "recorded_at_utc": "2026-12-23T10:24:11.775799+00:00",
+    "patch_238": {
+      "author": "a3a61f433a76b1283",
+      "sha256": "6b11fdbcd677d35853863fe0b9abd3a293120e73e8b1574325c57f29caac798c",
+      "tree_on_236": "907fe94cde2bd4b269b514945354a5a477916134",
+      "withdrawn": "950d6534 with the 403 step",
+      "reviewers": [
+        "a37e1919321a7c901",
+        "a7712e22ec5e7484e"
+      ]
+    },
+    "patch_239": {
+      "author": "a6b0cac3c7533c6be",
+      "sha256": "b5e136056b7f485d7e5263cb2301fe850900ba79001d51ba56e7773ae734c434",
+      "tree_on_235": "5f742d0cf5fe682f0e519d6287fa9f7dcc67641f",
+      "content": "GET /operator-chat/models lists the running sessions of the own login with run and runner; routing/authority gets the guard for its three rights; an unreadable task snapshot answers 400",
+      "named_limits": [
+        "launch_plan_hash is stored unchecked and the answer says so",
+        "a readable snapshot with other operations answers 500",
+        "the operation id stays taken after a snapshot error"
+      ],
+      "reviewers": [
+        "a37e1919321a7c901",
+        "af19d44964f4edc04"
+      ]
+    },
+    "own_workspace_of_a_member": "by reading it needs three changes: the role rule, the flight recorder grant, and a right to see the own workspace row; for the Operator and MT-187, nothing is changed in MT-172"
   }
 }
