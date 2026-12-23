@@ -43532,5 +43532,30 @@
     "origin": "The log route dates from December 2025 by the author's reading; not an MT-172 change.",
     "relation": "Patch 33 makes opening a workspace possible in the native app, which is also the condition for this route to answer.",
     "status": "OPEN CONDITION FOR THE WHOLE WORK PACKET, owner UNASSIGNED. Not repaired in MT-172: neither its change nor its paths."
+  },
+  "host_lead_20261223_local_start_without_scope": {
+    "recorded_at_utc": "2026-12-23T00:51:30.693084+00:00",
+    "found_by": "a6b0cac3c7533c6be, code read by the host; not run",
+    "finding": "record_start in production_factory.rs (local Candle and LlamaCpp, lines 2040 and 2099) writes no resource scope into the START metadata. exact_scope in storage/surreal/process_ledger.rs refuses such a START as ProcessLedgerError::Store. flush_batch clears a batch only for an identity conflict, so this batch is kept and tried again, and rows of other sessions in the same batch stay unwritten.",
+    "by_the_reviewer": "The writer then cannot drain at shutdown either. Effect to be settled by a run.",
+    "origin": "exact_scope came with 34fb6f34 (2026-10-11), which the records count as MT-172 work for the startup claim.",
+    "provisional_decision": "Treated as blocking MT-172, durability protection of AC1, until an independent reviewer settles origin and reach. Analysis and design ordered as patch 41."
+  },
+  "host_lead_20261223_closeout_drafts_2": {
+    "recorded_at_utc": "2026-12-23T00:51:30.693084+00:00",
+    "author": "af7b957f013b5deab",
+    "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts",
+    "at_head": "ea89ae02f3c66f88d4b3be2f1643f6bab29c29cc",
+    "sha256": {
+      "b1-final-draft-2.json": "8473c26f3bc33e1d46f29c33ec8800e57110470644458cf5105994f6d45c80ad",
+      "b2-final-draft-2.json": "bf55710ae463e7a17f2cce4b9ef4236c904c813c8cf199356e432cf2f22acc2c",
+      "b6-final-draft-2.json": "ad113c0c1259c1c84d22ffa4aa6b8ae5059226f367c922884ce237ac59a9cad9"
+    },
+    "state": "Drafts, verdict null, not reviewed.",
+    "decisions": [
+      "the four llm_default_boot_resolution_tests selectors, the tripwire library test and from_env_defaults_are_disk_agnostic are run on the final head instead of reusing old results",
+      "producer_authority_tests.rs: the waiver WP012-MT172-PROTECTED-BINDINGS-WAIVER-20261127 lists the file but does not mention this repair; patch 39-v2 is a host decision under the delegation of 2026-12-21 and is listed as such for the Operator"
+    ],
+    "compile_state": "No product test run found on any head after e801596a. 9fdfdb62 is the last compiled head, and only for the library and five test targets."
   }
 }
