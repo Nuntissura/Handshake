@@ -652,8 +652,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/workspaces/:workspace_id/loom/journals/:journal_date",
         "Open or create the daily journal block for one ISO date.",
-        "workspace_id + journal_date path params.",
-        "JSON journal block projection."
+        "workspace_id + journal_date path params; the date is exactly YYYY-MM-DD, otherwise 400 HSK-400-LOOM-JOURNAL-DATE.",
+        "JSON Loom block row; opening the same date again returns the same block."
     ),
     surface!(
         "loom.blocks.transclusion",
@@ -662,7 +662,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/workspaces/:workspace_id/loom/blocks/:block_id/transclusion",
         "Resolve a Loom block to its source rich document for non-copying transclusion.",
         "workspace_id + block_id path params.",
-        "JSON source-document transclusion projection."
+        "JSON {block_id, workspace_id, source_document_id, source_doc_version, content_json, resolved, unresolved_reason}; resolved false carries source_rich_document_missing; 404 when the block is absent."
     ),
     surface!(
         "loom.assets.tiers.list",
@@ -671,7 +671,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/workspaces/:workspace_id/assets/:asset_id/tiers",
         "Inspect the persisted media-cache tier state for an asset.",
         "workspace_id + asset_id path params.",
-        "JSON tier-state rows."
+        "JSON {tiers: [{tier, status, tier_asset_id, content_hash, failure_reason, attempt_count}]}; tier is thumb, preview, poster or full; status is pending, ready or failed; 404 when the asset is absent."
     ),
     surface!(
         "loom.assets.tiers.retry",
@@ -679,8 +679,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/assets/:asset_id/tiers/:tier/retry",
         "Retry one failed media-cache tier operation.",
-        "workspace_id + asset_id + tier path params.",
-        "JSON updated tier/retry state."
+        "workspace_id + asset_id + tier path params; tier is thumb, preview, poster or full, otherwise 400 invalid_tier.",
+        "JSON {tier, status, attempt_count, requeued}; the tier is pending again and a preview job is queued; 404 loom_block_not_found when no Loom block owns the asset."
     ),
     surface!(
         "loom.collections.create",
@@ -688,8 +688,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/collections",
         "Create a persisted Loom media collection.",
-        "workspace_id path param; JSON collection input.",
-        "JSON created collection."
+        "workspace_id path param; JSON {title?, asset_ids?}; the order of asset_ids is the order of the members.",
+        "JSON {collection_id, title, members} with the member asset ids in their stored order."
     ),
     surface!(
         "loom.collections.get",
@@ -698,7 +698,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/workspaces/:workspace_id/loom/collections/:collection_id",
         "Load one persisted Loom media collection.",
         "workspace_id + collection_id path params.",
-        "JSON collection with its ordered source list."
+        "JSON {collection_id, title, members} with the member asset ids in their stored order; 404 when absent."
     ),
     surface!(
         "loom.collections.order",
@@ -706,8 +706,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/workspaces/:workspace_id/loom/collections/:collection_id/order",
         "Persist the exact item order for a Loom media collection.",
-        "workspace_id + collection_id path params; JSON ordered ids.",
-        "JSON updated collection order."
+        "workspace_id + collection_id path params; JSON {asset_ids} in the wanted order.",
+        "JSON {collection_id, title, members} with the member asset ids in their stored order; 404 when absent."
     ),
     surface!(
         "loom.search.v2",
@@ -715,8 +715,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/search-v2",
         "Run embedded-SurrealDB-native graph-blended hybrid Loom search.",
-        "workspace_id path param; JSON query, optional content type, graph boost, and limit.",
-        "JSON ranked hits, facets, and semantic-availability state."
+        "workspace_id path param; JSON {query, content_type?, tag_ids?, graph_boost?, limit?, offset?}; limit absent or 0 means 20, above 1000 is 400 HSK-400-LOOM-VALIDATION.",
+        "JSON ranked hits with a score per search kind and highlights, content_type_facets, total, semantic_available and semantic_unavailable_reason; without an embedding model the search runs on keywords and trigrams."
     ),
     surface!(
         "loom.quick_switcher.recents.list",
@@ -724,8 +724,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/workspaces/:workspace_id/loom/quick-switcher/recents",
         "List the workspace's persisted Quick Switcher recents.",
-        "workspace_id path param.",
-        "JSON recent navigation targets."
+        "workspace_id path param; optional limit query param, default 20, kept within 1 and 100.",
+        "JSON recent navigation targets, most recent first."
     ),
     surface!(
         "loom.quick_switcher.recents.record",
@@ -733,7 +733,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/quick-switcher/recents",
         "Record one Quick Switcher navigation target.",
-        "workspace_id path param; JSON recent-target input.",
+        "workspace_id path param; JSON {result_kind, source_kind, ref_id, title, excerpt?, metadata?}.",
         "JSON persisted recent entry."
     ),
     surface!(
@@ -742,8 +742,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/ai-jobs",
         "Run a Loom AI proposal job such as auto-tag, auto-caption, or link-suggest.",
-        "workspace_id path param; JSON job request.",
-        "JSON job and pending suggestion state."
+        "workspace_id path param; JSON {kind, block_ids, tag_candidates?} with kind auto_tag, auto_caption or link_suggest; optional x-hsk-actor-kind and x-hsk-actor-id headers. Empty block_ids is 400 HSK-400-LOOM-AI-NO-BLOCKS, a bad actor id 400 HSK-400-LOOM-AI-ACTOR.",
+        "JSON {job_id, kind, suggestions}, every suggestion pending; one missing block fails the whole job; 409 HSK-409-LOOM-AI-NO-MODEL without a usable model, then nothing is stored."
     ),
     surface!(
         "loom.ai.jobs.accept_all",
@@ -751,8 +751,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/ai-jobs/:job_id/accept-all",
         "Promote every still-pending suggestion from one Loom AI job.",
-        "workspace_id + job_id path params.",
-        "JSON promotion results."
+        "workspace_id + job_id path params; optional JSON {kind} limits it to one kind. The reviewer is the signed-in session.",
+        "JSON {promoted, denied, skipped}; each suggestion is reviewed like a single accept."
     ),
     surface!(
         "loom.ai.suggestions.list",
@@ -760,7 +760,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "GET",
         "/workspaces/:workspace_id/loom/ai-suggestions",
         "List Loom AI suggestions and their proposal state.",
-        "workspace_id path param; optional filters.",
+        "workspace_id path param; optional job_id and state query params; state is pending, accepted or rejected.",
         "JSON suggestion rows."
     ),
     surface!(
@@ -769,8 +769,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/ai-suggestions/:suggestion_id/accept",
         "Confirm and promote one pending Loom AI suggestion.",
-        "workspace_id + suggestion_id path params.",
-        "JSON accepted suggestion state."
+        "workspace_id + suggestion_id path params; optional JSON {reason}. The reviewer is the signed-in session.",
+        "JSON accepted suggestion row; 403 HSK-403-LOOM-AI-PROMOTION-DENIED, 409 HSK-409-LOOM-AI-NOT-PENDING, 404 loom_ai_suggestion_not_found."
     ),
     surface!(
         "loom.ai.suggestions.reject",
@@ -778,8 +778,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/ai-suggestions/:suggestion_id/reject",
         "Reject one pending Loom AI suggestion without promotion.",
-        "workspace_id + suggestion_id path params.",
-        "JSON rejected suggestion state."
+        "workspace_id + suggestion_id path params; optional JSON {reason}. The reviewer is the signed-in session.",
+        "JSON rejected suggestion row; 409 HSK-409-LOOM-AI-NOT-PENDING, 404 loom_ai_suggestion_not_found."
     ),
     surface!(
         "loom.canvas.boards.create",
@@ -787,7 +787,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/canvas-boards",
         "Create a persisted Loom CanvasBoard.",
-        "workspace_id path param; JSON board input.",
+        "workspace_id path param; JSON {title?, board_state?}; board_state is {schema_id: hsk.loom_canvas_board@1, pan_x, pan_y, zoom} with finite numbers and zoom above 0, by default 0, 0 and 1.",
         "JSON created board."
     ),
     surface!(
@@ -797,7 +797,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/workspaces/:workspace_id/loom/canvas-boards/:block_id",
         "Load one CanvasBoard and its persisted view state.",
         "workspace_id + board block_id path params.",
-        "JSON CanvasBoard view."
+        "JSON {board, placements, visual_edges}; 404 when absent."
     ),
     surface!(
         "loom.canvas.boards.viewport",
@@ -805,7 +805,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PUT",
         "/workspaces/:workspace_id/loom/canvas-boards/:block_id/viewport",
         "Persist CanvasBoard viewport state.",
-        "workspace_id + board block_id path params; JSON {board_state, expected_event_ledger_event_id} using the exact current board revision.",
+        "workspace_id + board block_id path params; JSON {board_state, expected_event_ledger_event_id} using the exact current board revision; board_state is {schema_id: hsk.loom_canvas_board@1, pan_x, pan_y, zoom} with finite numbers and zoom above 0.",
         "JSON updated board state with a new EventLedger revision; 409 when the expected revision is stale."
     ),
     surface!(
@@ -814,7 +814,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/canvas-boards/:block_id/placements",
         "Place an existing Loom block on a CanvasBoard.",
-        "workspace_id + board block_id path params; JSON placement input.",
+        "workspace_id + board block_id path params; JSON {placed_block_id, x, y, w, h, z_index?, group_id?}. The placement refers to the block and copies nothing; the caller must be allowed to read that block.",
         "JSON created placement."
     ),
     surface!(
@@ -823,8 +823,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/canvas-boards/:block_id/cards",
         "Create a card and place it on a CanvasBoard.",
-        "workspace_id + board block_id path params; JSON card input.",
-        "JSON created card placement."
+        "workspace_id + board block_id path params; JSON {title, body?, x, y, w, h, z_index?, stage_provenance?}; a damaged stage_provenance is 400 invalid_canvas_stage_provenance.",
+        "JSON {block, rich_document_id, placement, created_by_request}; the card is a real note block with its own rich document."
     ),
     surface!(
         "loom.canvas.stage_cards.compensate",
@@ -841,7 +841,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "PATCH",
         "/workspaces/:workspace_id/loom/canvas-placements/:placement_id",
         "Persist a CanvasBoard placement update.",
-        "workspace_id + placement_id path params; JSON placement patch.",
+        "workspace_id + placement_id path params; JSON with any of {x, y, w, h, z_index, group_id, clear_group}; clear_group true takes the placement out of its group.",
         "JSON updated placement."
     ),
     surface!(
@@ -859,8 +859,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/canvas-boards/:block_id/visual-edges",
         "Create a visual-only edge on a CanvasBoard.",
-        "workspace_id + board block_id path params; JSON edge input.",
-        "JSON created visual edge."
+        "workspace_id + board block_id path params; JSON {from_placement_id, to_placement_id, label?}.",
+        "JSON created visual edge; it exists only on the board and is no Loom edge."
     ),
     surface!(
         "loom.canvas.visual_edges.delete",
@@ -904,8 +904,8 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/workspaces/:workspace_id/loom/views/definitions/:block_id/results",
         "Execute a saved Block Collection View against the authoritative Loom query backend.",
-        "workspace_id + block_id path params; required JSON body (use {} for defaults, or {limit, offset}).",
-        "JSON typed table, Kanban, or calendar result projection."
+        "workspace_id + block_id path params; required JSON body (use {} for defaults, or {limit, offset}); limit is 100 by default and at most 500.",
+        "JSON {kind, groups, total_returned} for a table, Kanban or calendar view."
     ),
     surface!(
         "loom.blocks.pin_order",
@@ -1428,7 +1428,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "/operator-chat/models",
         "List the backend-owned operator-chat picker inventory and governed owner-session choices.",
         "Requires the signed-in session that the workspace is mounted for.",
-        "JSON inventory_source, sessions, local, active_engine_profile, cloud_byok, cloud_cli_bridge, subagents, and excluded rows; local profile rows retain engine_profile snapshot/fingerprint and backend readiness; active labels a candidate, not acceptance."
+        "JSON inventory_source, sessions, local, active_engine_profile, cloud_byok, cloud_cli_bridge, subagents, excluded rows and notes; local profile rows retain engine_profile snapshot/fingerprint and backend readiness; active labels a candidate, not acceptance. chat_requires_engine_profile true on a local row: a chat needs a profile for it first. notes: engine_profiles_unavailable (no profile could be read) or engine_profile_damaged (a damaged one is left out)."
     ),
     surface!(
         "operator_chat.selection.record",
@@ -1879,7 +1879,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
 pub struct AccessPoint {
     pub access_point_id: &'static str,
     /// `editor` | `notes_loom` | `retrieval_debug` | `diagnostics` |
-    /// `command_palette`.
+    /// `command_palette` | `native_top_menu` | `native_user_manual`.
     pub host_surface: &'static str,
     /// `panel` | `command` | `deep_link`.
     pub entry_kind: &'static str,
@@ -1969,6 +1969,33 @@ const ACCESS_POINTS: &[AccessPoint] = &[
         stable_element_id: "hs-usermanual-palette-search",
         note: "Palette command 'UserManual: Search' calls /usermanual/search?q=.",
     },
+    AccessPoint {
+        access_point_id: "ap.native.help_menu.open_manual",
+        host_surface: "native_top_menu",
+        entry_kind: "command",
+        target_page_slug: "manual-toc",
+        ui_wiring_route: "/usermanual/pages",
+        stable_element_id: "menu.help.user-manual",
+        note: "Native app, menu HELP: Open User Manual.",
+    },
+    AccessPoint {
+        access_point_id: "ap.native.operator_menu.open_manual",
+        host_surface: "native_top_menu",
+        entry_kind: "command",
+        target_page_slug: "manual-toc",
+        ui_wiring_route: "/usermanual/pages",
+        stable_element_id: "menu.operator.user-manual",
+        note: "Native app, operator menu: Open User Manual.",
+    },
+    AccessPoint {
+        access_point_id: "ap.native.manual_pane",
+        host_surface: "native_user_manual",
+        entry_kind: "panel",
+        target_page_slug: "manual-toc",
+        ui_wiring_route: "/usermanual/pages",
+        stable_element_id: "user-manual.surface",
+        note: "Native manual pane that both menu entries open: lists, reads and searches the pages.",
+    },
 ];
 
 /// Substitute `:params` in a registered route with plausible probe values so
@@ -2029,11 +2056,24 @@ mod tests {
             assert!(ids.insert(ap.access_point_id), "dup {}", ap.access_point_id);
             assert!(matches!(
                 ap.host_surface,
-                "editor" | "notes_loom" | "retrieval_debug" | "diagnostics" | "command_palette"
+                "editor"
+                    | "notes_loom"
+                    | "retrieval_debug"
+                    | "diagnostics"
+                    | "command_palette"
+                    | "native_top_menu"
+                    | "native_user_manual"
             ));
             assert!(matches!(ap.entry_kind, "panel" | "command" | "deep_link"));
             assert!(ap.ui_wiring_route.starts_with("/usermanual/"));
-            assert!(ap.stable_element_id.starts_with("hs-usermanual-"));
+            match ap.host_surface {
+                "native_top_menu" => assert!(matches!(
+                    ap.stable_element_id,
+                    "menu.help.user-manual" | "menu.operator.user-manual"
+                )),
+                "native_user_manual" => assert_eq!(ap.stable_element_id, "user-manual.surface"),
+                _ => assert!(ap.stable_element_id.starts_with("hs-usermanual-")),
+            }
         }
         // Every host surface named by the MT-200 contract is present.
         let hosts: BTreeSet<_> = user_manual_access_points()
@@ -2046,6 +2086,8 @@ mod tests {
             "retrieval_debug",
             "diagnostics",
             "command_palette",
+            "native_top_menu",
+            "native_user_manual",
         ] {
             assert!(hosts.contains(host), "missing access point host {host}");
         }

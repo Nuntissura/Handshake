@@ -356,7 +356,7 @@ impl CompiledSurfaceAnchor {
             Self::DexterityNormalize => "DexterityLaunchAdapterRegistry::normalize",
             Self::OfficialCliLiveSpawn => "LiveCliSpawner::spawn",
             Self::OfficialCliAttachedSandbox => {
-                "HandshakeNativeSandboxAdapter::spawn_attached_with_stdio"
+                "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio"
             }
             Self::ModelLaneRecordMessage => "ModelLaneStore::record_message",
             Self::ModelLaneRecordTerminal => "ModelLaneStore::record_lane_terminal_status",
@@ -404,7 +404,7 @@ impl CompiledSurfaceAnchor {
             }
             Self::OfficialCliAttachedSandbox => {
                 let _ =
-                    <HandshakeNativeSandboxAdapter as SandboxAdapter>::spawn_attached_with_stdio;
+                    <HandshakeNativeSandboxAdapter as SandboxAdapter>::spawn_attached_owned_with_stdio;
             }
             Self::ModelLaneRecordMessage => {
                 let _ = ModelLaneStore::record_message;
@@ -978,8 +978,8 @@ enum ManualNamedSymbol {
     FlightRecorderSwarmSinkNew,
     /// `GuardedCliChild::terminate_and_collect`
     GuardedCliChildTerminateAndCollect,
-    /// `HandshakeNativeSandboxAdapter::spawn_attached_with_stdio`
-    HandshakeNativeSandboxAdapterSpawnAttachedWithStdio,
+    /// `HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio`
+    HandshakeNativeSandboxAdapterSpawnAttachedOwnedWithStdio,
     /// `IsolationTier::Tier3Microvm`
     IsolationTierTier3Microvm,
     /// `KernelEventType::ModelRuntimeSelectionRecorded`
@@ -1230,7 +1230,7 @@ impl ManualNamedSymbol {
         Self::FlightRecorderEventTypeLlmInference,
         Self::FlightRecorderSwarmSinkNew,
         Self::GuardedCliChildTerminateAndCollect,
-        Self::HandshakeNativeSandboxAdapterSpawnAttachedWithStdio,
+        Self::HandshakeNativeSandboxAdapterSpawnAttachedOwnedWithStdio,
         Self::IsolationTierTier3Microvm,
         Self::KernelEventTypeModelRuntimeSelectionRecorded,
         Self::KillOutcomeFailed,
@@ -1381,8 +1381,8 @@ impl ManualNamedSymbol {
             Self::FlightRecorderEventTypeLlmInference => "FlightRecorderEventType::LlmInference",
             Self::FlightRecorderSwarmSinkNew => "FlightRecorderSwarmSink::new",
             Self::GuardedCliChildTerminateAndCollect => "GuardedCliChild::terminate_and_collect",
-            Self::HandshakeNativeSandboxAdapterSpawnAttachedWithStdio => {
-                "HandshakeNativeSandboxAdapter::spawn_attached_with_stdio"
+            Self::HandshakeNativeSandboxAdapterSpawnAttachedOwnedWithStdio => {
+                "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio"
             }
             Self::IsolationTierTier3Microvm => "IsolationTier::Tier3Microvm",
             Self::KernelEventTypeModelRuntimeSelectionRecorded => {
@@ -1574,7 +1574,7 @@ impl ManualNamedSymbol {
             Self::GuardedCliChildTerminateAndCollect => ManualNamedSymbolProof::DeclaredNotNameableHere(
                 "module-private struct GuardedCliChild inside model_runtime::cloud::official_cli_bridge; not nameable from user_manual. Verified by inspection at src/model_runtime/cloud/official_cli_bridge.rs.",
             ),
-            Self::HandshakeNativeSandboxAdapterSpawnAttachedWithStdio => ManualNamedSymbolProof::CompileAnchored,
+            Self::HandshakeNativeSandboxAdapterSpawnAttachedOwnedWithStdio => ManualNamedSymbolProof::CompileAnchored,
             Self::IsolationTierTier3Microvm => ManualNamedSymbolProof::CompileAnchored,
             Self::KernelEventTypeModelRuntimeSelectionRecorded => ManualNamedSymbolProof::CompileAnchored,
             Self::KillOutcomeFailed => ManualNamedSymbolProof::CompileAnchored,
@@ -1832,8 +1832,8 @@ impl ManualNamedSymbol {
             Self::GuardedCliChildTerminateAndCollect => {
                 // Declared-with-reason; see `proof()`.
             }
-            Self::HandshakeNativeSandboxAdapterSpawnAttachedWithStdio => {
-                let _ = <crate::sandbox::HandshakeNativeSandboxAdapter as crate::sandbox::SandboxAdapter>::spawn_attached_with_stdio;
+            Self::HandshakeNativeSandboxAdapterSpawnAttachedOwnedWithStdio => {
+                let _ = <crate::sandbox::HandshakeNativeSandboxAdapter as crate::sandbox::SandboxAdapter>::spawn_attached_owned_with_stdio;
             }
             Self::IsolationTierTier3Microvm => {
                 let _ = |value: &crate::sandbox::IsolationTier| {
@@ -3781,7 +3781,7 @@ pub fn model_lane_behavior_coverage_matrix(
             behavior_id: "wp1.model_lane.official_cli_attached_sandbox",
             schema_id: Some("hsk.model_lane@1"),
             event_family: "process_ownership_lifecycle",
-            runtime_surface_id: "HandshakeNativeSandboxAdapter::spawn_attached_with_stdio",
+            runtime_surface_id: "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio",
             user_manual_slug: "model-lane-launch-adapters",
             tool_id: "official_cli_attached_lifecycle_tests",
             eventledger_flight_recorder_path:

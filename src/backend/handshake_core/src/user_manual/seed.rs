@@ -4612,13 +4612,17 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  Session-scoped process reclaim reserves a lossless STOP queue permit before kill, \
                  renews a UUIDv7-plus-generation fenced claim during slow termination, and reports \
                  STOP only after embedded SurrealDB store acknowledgement. A post-kill write failure remains \
-                 `kill_succeeded_pending_stop`; a retry first asks the adapter again. When the process \
-                 still runs, the retry kills it under the same `kill_operation_uuid`, and without a \
-                 successful kill it writes no STOP. In every other case, also when the adapter cannot \
-                 answer, it persists STOP without killing again. Stale \
+                 `kill_succeeded_pending_stop`; a retry first asks the adapter again. Only `succeeded` \
+                 confirms the end and lets the retry persist STOP. After `in_progress` or `failed` the \
+                 retry kills again under the same `kill_operation_uuid`, and without a successful kill \
+                 it writes no STOP. After `not_started` or `unknown` it writes no STOP either, and the \
+                 row waits for a later pass. When the question itself fails, the recorded kill stands \
+                 and STOP is persisted without killing again. Stale \
                  claimant tokens cannot renew, release, or finalize a newer claim. Before kill, the \
-                 claimant durably enters `reclaim_kill_in_progress`; that phase is never lease-taken \
-                 over, so a second backend cannot double-kill a blocked process. The stable \
+                 claimant durably enters `reclaim_kill_in_progress` and renews its lease while the kill \
+                 runs; no other backend takes the row during that lease. When the lease has run out, \
+                 for example after a crash, a later pass takes the row and kills again under the same \
+                 operation. The stable \
                  `kill_operation_uuid` is the sandbox adapter idempotency key across retries. If the \
                  backend crashes during that phase, run the bounded session recovery sweep: adapter \
                  `succeeded` evidence advances to pending STOP without another kill; `failed` or \
@@ -4865,6 +4869,95 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
     }
 }
 
+/// The file behind `HANDSHAKE_GENIEX_CONFIG_PATH`, as `backend_runtime/genie_x.rs` reads it.
+fn genie_x_configuration_section() -> NewManualSection {
+    let policy = json!({
+        "policy_id": "my-policy",
+        "revision": 1,
+        "owner_account_id": "<account id>",
+        "access_space_id": "<access space id>",
+        "workspace_id": "<workspace id>",
+        "work_profile_id": "<selected Work Profile>",
+        "work_profile_version": 1,
+        "role_id": "<selected role>",
+        "capability_profile_ref": "<as in the role route>",
+        "model_ref": "<engine profile id>",
+        "engine_id": "genie_x_llama_cpp",
+        "artifact_id": "my-local-model",
+        "artifact_sha256": "<content_sha256 of the model>",
+        "trust_class": "reviewed",
+        "isolation_tier": "tier1_container",
+        "required_capabilities": ["win32_native_fidelity", "high_stdio_throughput"],
+        "requested_net_policy": "deny_all",
+        "effective_attached_network_mode": "deny_all",
+        "resource_limits": {"memory_bytes": 8589934592u64, "cpu_cores": 4, "timeout_ms": 600000},
+        "startup_timeout_ms": 60000
+    });
+    section_with_json(
+        "inputs_outputs",
+        "Register a GenieX model for local chat",
+        "`HANDSHAKE_GENIEX_CONFIG_PATH` names a JSON file and is the only way to register a \
+         GenieX model. The backend reads the file each time a workspace is activated. The body of \
+         this section shows the format; every field is required except `local_execution_policies`, \
+         and an unknown field is refused.\n\n\
+         Paths may be absolute or relative to the folder of the file. The folder in `data` holds \
+         the GenieX model store with its folder `models`. `selector` is the name of the model in \
+         that store, a colon and the quantization. `model_id` is a name of your choice, unique in \
+         the file. `files` lists every file of the model that its geniex.json names, and \
+         geniex.json itself, with exact size and SHA-256 in lower case. `environment` may be empty; \
+         a TMP, TEMP or TMPDIR in it must be an existing absolute folder outside the program, \
+         working and data folders. The file holds 1 to 32 models and is at most 1 MiB. \
+         `max_workers` is 1 to 32, `chunk_bytes` at most 65536, `admission_bytes` at most \
+         `max_in_flight_bytes`, and no limit may be 0.\n\n\
+         Two kinds of language model are accepted. Engine genie_x_llama_cpp takes a GGUF model in \
+         Q4_0 on the devices cpu and npu; its `content_sha256` is the SHA-256 of the main model \
+         file. Engine genie_x_qairt takes a compiled QAIRT bundle with genie_config.json, only on \
+         the device npu; its `content_sha256` is the SHA-256 of the canonical JSON \
+         {files, schema}, where schema is handshake.geniex.qairt-bundle@1 and files is the list of \
+         this file with forward slashes. Every other kind is refused.\n\n\
+         A mistake in the file does not leave out one model: the workspace does not become \
+         active, and the log says `configured GenieX startup failed`. Correct the file, or remove \
+         the variable, and start again.\n\n\
+         Then make a profile in Settings > Engine Profiles with the same model ID, SHA-256, \
+         engine and device. Local chat needs such a profile. A launch also needs exactly one \
+         entry in `local_execution_policies` for the account, access space and workspace, the selected Work \
+         Profile with its version and role, and the engine profile; the role route has \
+         `provider_ref` = `local_runtime` and the ID of the engine profile as `model_ref`. Without \
+         that entry the launch is refused. Its memory and time limits may not exceed `admission_bytes`, \
+         `spawn_timeout_ms` and `operation_timeout_ms`. Engine profiles exist only for the two GenieX engines: \
+         models on the `llama_cpp` and `candle` engines have none at present, so no local chat \
+         starts with them.",
+        json!({
+            "schema": "handshake.geniex.host-configuration@1",
+            "executable": "bin/geniex.exe",
+            "executable_sha256": "<64 lower-case hex digits>",
+            "cwd": "bin",
+            "data": "store",
+            "environment": {},
+            "models": [{
+                "model_id": "my-local-model",
+                "selector": "<name in the store>:Q4_0",
+                "engine": "genie_x_llama_cpp",
+                "devices": ["cpu"],
+                "content_sha256": "<64 lower-case hex digits>",
+                "files": {
+                    "geniex.json": {"bytes": 1234, "sha256": "<64 lower-case hex digits>"},
+                    "<model file>.gguf": {"bytes": 1234567, "sha256": "<64 lower-case hex digits>"}
+                }
+            }],
+            "local_execution_policies": [policy],
+            "max_workers": 1,
+            "max_in_flight_bytes": 8589934592u64,
+            "admission_bytes": 8589934592u64,
+            "spawn_timeout_ms": 60000,
+            "operation_timeout_ms": 600000,
+            "chunk_bytes": 65536,
+            "stdout_bytes": 16777216,
+            "stderr_bytes": 1048576
+        }),
+    )
+}
+
 fn page_operator_chat_launch() -> NewUserManualPage {
     NewUserManualPage {
         slug: "operator-chat-launch".into(),
@@ -4899,7 +4992,8 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  picker inventory: it returns local, BYOK, official-CLI, subagent, excluded, and \
                  governed session rows without exposing secret key material. A local model without an \
                  engine profile is listed with `chat_requires_engine_profile = true`: a chat with it is \
-                 refused, but when it is `ready` a routing stage can run it. `notes` names what the list had \
+                 refused, but when it is `ready` a routing stage can run it. A GenieX model runs only with a \
+                 profile, so without one it is never `ready`. `notes` names what the list had \
                  to leave out: `engine_profiles_unavailable` when no engine profile could be read, \
                  `engine_profile_damaged` when a damaged one is missing.\n\n\
                  The model list, the selection, the launch, the transcript and both concurrency routes \
@@ -4909,6 +5003,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  session or body it names; while none is, every caller gets 503 with code \
                  `workspace_activation_required`.",
             ),
+            genie_x_configuration_section(),
             section(
                 "workflows",
                 "Pick a model + folder, launch, and watch the transcript",
@@ -5286,7 +5381,7 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  `SwarmCoordinator::spawn_session`, `ModelRuntime`, `CloudLane/BYOK`, \
                  `CliBridge`, `Operator`, `SubagentManager`, and `ValidatorRunner`. Official CLI \
                  process lifecycle authority is compile-anchored at `LiveCliSpawner::spawn` and \
-                 `HandshakeNativeSandboxAdapter::spawn_attached_with_stdio`; every terminal path \
+                 `HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio`; every terminal path \
                  converges on `GuardedCliChild::terminate_and_collect`. Models \
                  propose edits and messages; Handshake performs deterministic validation, \
                  embedded SurrealDB storage, EventLedger append, replay, promotion, and recovery.",
@@ -8171,7 +8266,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "status": "wired",
             "runtime_anchors": [
                 "LiveCliSpawner::spawn",
-                "HandshakeNativeSandboxAdapter::spawn_attached_with_stdio",
+                "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio",
                 "GuardedCliChild::terminate_and_collect"
             ],
             "exact_commands": [
@@ -8203,11 +8298,11 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             "LiveCliSpawner configuration pinned to HandshakeNativeSandboxAdapter; test-utils feature enabled."
                 .into(),
         expected_output:
-            "LiveCliSpawner::spawn delegates OS-process creation to HandshakeNativeSandboxAdapter::spawn_attached_with_stdio. All terminal paths—success, failure, timeout, cancellation, and unwind—converge on GuardedCliChild::terminate_and_collect; ProcessOwnershipLedger STOP is recorded only after termination and reap succeed. An unreaped termination leaves the durable START open with no fabricated STOP so reconciliation can recover it."
+            "LiveCliSpawner::spawn delegates OS-process creation to HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio. All terminal paths—success, failure, timeout, cancellation, and unwind—converge on GuardedCliChild::terminate_and_collect; ProcessOwnershipLedger STOP is recorded only after termination and reap succeed. An unreaped termination leaves the durable START open with no fabricated STOP so reconciliation can recover it."
                 .into(),
         schema_fields: vec![
             "LiveCliSpawner::spawn".into(),
-            "HandshakeNativeSandboxAdapter::spawn_attached_with_stdio".into(),
+            "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio".into(),
             "GuardedCliChild::terminate_and_collect".into(),
             "ProcessOwnershipLedger START".into(),
             "ProcessOwnershipLedger STOP".into(),

@@ -339,7 +339,8 @@ async fn scoped_enumerate_models(
 }
 
 /// Puts the engine profiles in front of the loaded models. A model without a profile stays in the
-/// list: a routing stage can run it, only a chat cannot. A profile that cannot be read is a note.
+/// list: a routing stage can run it, only a chat cannot. GenieX runs nothing without a profile, so
+/// its models are not ready then, also when no profile could be read. That is a note as well.
 fn add_engine_profiles(
     inventory: &mut OperatorChatModelInventory,
     catalog: Option<&ModelCatalog>,
@@ -348,11 +349,17 @@ fn add_engine_profiles(
         crate::model_runtime::EngineProfileError,
     >,
 ) {
+    let without_profile = |local: &mut Vec<OperatorChatModelRow>| {
+        for row in local {
+            row.ready &= row.runtime_binding != "genie_x";
+        }
+    };
     let registry = match profiles {
         Ok(registry) => registry,
         Err(error) => {
             tracing::warn!(target: "handshake_core", %error, "model list without engine profiles");
             inventory.notes.push("engine_profiles_unavailable");
+            without_profile(&mut inventory.local);
             return;
         }
     };
@@ -386,10 +393,7 @@ fn add_engine_profiles(
         profiled.extend(entry.map(|entry| entry.model_id));
     }
     inventory.local.retain(|row| !profiled.contains(&row.model_id));
-    for row in &mut inventory.local {
-        // GenieX runs nothing without a profile, in a routing stage either.
-        row.ready &= row.runtime_binding != "genie_x";
-    }
+    without_profile(&mut inventory.local);
     rows.append(&mut inventory.local);
     inventory.local = rows;
 }
@@ -1622,7 +1626,7 @@ mod client_safety_tests {
         let mut unread = loaded();
         add_engine_profiles(&mut unread, Some(&catalog), Err(EngineProfileError::StorageUnavailable));
         assert_eq!(state(&unread), BTreeMap::from([
-            (candle, (true, true)), (with_profile, (true, true)), (without_profile, (true, true)),
+            (candle, (true, true)), (with_profile, (false, true)), (without_profile, (false, true)),
         ]));
         assert_eq!(unread.notes, ["engine_profiles_unavailable"]);
         assert_eq!(unread.cloud_byok.len(), 1, "the cloud models stay listed");

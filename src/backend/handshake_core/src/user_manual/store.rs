@@ -1311,17 +1311,22 @@ fn links_to(anchors: &[UserManualAnchor], slug: &str) -> bool {
 struct ManualMatcher<'q> {
     query: &'q str,
     needle: String,
-    hits: Vec<ManualSearchHit>,
+    pages: Vec<ManualSearchHit>,
+    sections: Vec<ManualSearchHit>,
+    tools: Vec<ManualSearchHit>,
 }
 
 impl<'q> ManualMatcher<'q> {
     /// `None` when there is nothing to search for.
     fn new(query: &'q str) -> Option<Self> {
-        let needle = query.trim().to_lowercase();
+        let query = query.trim();
+        let needle = query.to_lowercase();
         (!needle.is_empty()).then(|| Self {
             query,
             needle,
-            hits: Vec::new(),
+            pages: Vec::new(),
+            sections: Vec::new(),
+            tools: Vec::new(),
         })
     }
 
@@ -1331,7 +1336,7 @@ impl<'q> ManualMatcher<'q> {
 
     fn match_page(&mut self, page: &UserManualPage, sections: &[UserManualSection]) {
         if self.matches(&page.slug) || self.matches(&page.title) {
-            self.hits.push(ManualSearchHit {
+            self.pages.push(ManualSearchHit {
                 result_kind: "page".to_owned(),
                 result_ref: page.slug.clone(),
                 page_slug: Some(page.slug.clone()),
@@ -1341,7 +1346,7 @@ impl<'q> ManualMatcher<'q> {
         }
         for section in sections {
             if self.matches(&section.title) || self.matches(&section.body_md) {
-                self.hits.push(ManualSearchHit {
+                self.sections.push(ManualSearchHit {
                     result_kind: "section".to_owned(),
                     result_ref: page.slug.clone(),
                     page_slug: Some(page.slug.clone()),
@@ -1359,7 +1364,7 @@ impl<'q> ManualMatcher<'q> {
                 || self.matches(&tool.description)
                 || self.matches(tool.http_route.as_deref().unwrap_or(""))
             {
-                self.hits.push(ManualSearchHit {
+                self.tools.push(ManualSearchHit {
                     result_kind: "tool".to_owned(),
                     result_ref: tool.tool_id.clone(),
                     page_slug: None,
@@ -1370,9 +1375,13 @@ impl<'q> ManualMatcher<'q> {
         }
     }
 
-    fn into_hits(mut self, limit: i64) -> Vec<ManualSearchHit> {
-        self.hits.truncate(limit.clamp(1, LIST_CAP) as usize);
-        self.hits
+    /// Pages named by the query first, then sections, then tools; a small limit cuts the end.
+    fn into_hits(self, limit: i64) -> Vec<ManualSearchHit> {
+        let mut hits = self.pages;
+        hits.extend(self.sections);
+        hits.extend(self.tools);
+        hits.truncate(limit.clamp(1, LIST_CAP) as usize);
+        hits
     }
 }
 
@@ -1642,6 +1651,49 @@ mod tests {
         let excerpt = excerpt_around(&body, "NEEDLE");
         assert!(excerpt.len() <= 170);
         assert!(excerpt.to_lowercase().contains("needle"));
+    }
+
+    #[test]
+    fn search_puts_page_titles_first_and_trims_the_query() {
+        let page = |slug: &str, title: &str| UserManualPage {
+            page_id: slug.to_owned(),
+            slug: slug.to_owned(),
+            title: title.to_owned(),
+            page_kind: "purpose".to_owned(),
+            audience: "model".to_owned(),
+            body: Value::Null,
+            content_hash: String::new(),
+            manual_version: String::new(),
+            source_kind: String::new(),
+            spec_anchors: Vec::new(),
+            status: "current".to_owned(),
+            superseded_by_slug: None,
+            ledger_event_id: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let section = UserManualSection {
+            section_id: "section".to_owned(),
+            page_id: "first".to_owned(),
+            position: 0,
+            section_kind: "purpose".to_owned(),
+            title: "Body".to_owned(),
+            body_md: "x".repeat(400) + " needle here",
+            body_json: None,
+        };
+        let search = |limit| {
+            let mut matcher = ManualMatcher::new("  Needle ").expect("a query");
+            matcher.match_page(&page("first", "First"), std::slice::from_ref(&section));
+            matcher.match_page(&page("second", "The needle"), &[]);
+            matcher.into_hits(limit)
+        };
+        let hits = search(1);
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].result_kind.as_str(), hits[0].result_ref.as_str()), ("page", "second"));
+        let hits = search(10);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[1].result_kind, "section");
+        assert!(hits[1].excerpt.contains("needle"), "the excerpt shows the match");
     }
 
     use crate::user_manual::USER_MANUAL_VERSION;

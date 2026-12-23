@@ -1922,10 +1922,15 @@ async fn mt200_access_points_resolve_proof(backend: &ManualTestBackend) {
             "access point {} targets a missing page {}",
             row["access_point_id"], row["target_page_slug"]
         );
-        assert!(row["stable_element_id"]
-            .as_str()
-            .unwrap()
-            .starts_with("hs-usermanual-"));
+        let element = row["stable_element_id"].as_str().unwrap();
+        match row["host_surface"].as_str().unwrap() {
+            "native_top_menu" => assert!(matches!(
+                element,
+                "menu.help.user-manual" | "menu.operator.user-manual"
+            )),
+            "native_user_manual" => assert_eq!(element, "user-manual.surface"),
+            _ => assert!(element.starts_with("hs-usermanual-")),
+        }
         hosts.insert(row["host_surface"].as_str().unwrap().to_string());
     }
     for host in [
@@ -1934,6 +1939,8 @@ async fn mt200_access_points_resolve_proof(backend: &ManualTestBackend) {
         "retrieval_debug",
         "diagnostics",
         "command_palette",
+        "native_top_menu",
+        "native_user_manual",
     ] {
         assert!(hosts.contains(host), "missing host surface {host}");
     }
