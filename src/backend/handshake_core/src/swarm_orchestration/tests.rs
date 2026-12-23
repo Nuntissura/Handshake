@@ -4738,10 +4738,13 @@ mod lane_restart {
     use super::*;
     use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
     use crate::storage::surreal::{
-        ModelLaneRecordKind, ModelLaneScope, SurrealModelLaneStore, TestFieldMutation, TestMutationValue,
+        ModelLaneRecordKind, ModelLaneScope, RowFilter, SurrealModelLaneStore, SurrealStorageError, TestFieldMutation,
+        TestMutationValue,
     };
+    use crate::swarm_orchestration::coordinator::{routing_launch_generation, RoutingRunFailure};
     use crate::swarm_orchestration::model_lane::{
-        build_failed_launch_records, build_successful_launch_records, lane_restart_model_tests::engine_profile,
+        build_failed_launch_records, build_successful_launch_records, dexterity_spawn_model_session_id,
+        lane_restart_model_tests::engine_profile,
         revocation_purpose_tests::{projection, receipt}, DexterityLaunchContract, LaunchAuthority, ModelLaneError,
         ModelLaneKind, ModelLaneProviderKind,
         ModelLaneRecord, ModelLaneResult, ModelLaneRoutingPolicy, ModelLaneRunRecord, ModelLaneStatus,
@@ -5130,6 +5133,139 @@ mod lane_restart {
         // The ending above came through the same transaction. The restart changes what an accepted local one changes.
         assert_eq!(changed_fields(&first, &second), RESTARTED_FIELDS);
         launches.assert_refused("a cloud lane", 2, second, &ended).await;
+        launches.cleanup().await;
+    }
+
+    fn anthropic_request() -> SpawnRequest {
+        spawn_req(instance(51))
+            .with_cloud_provider(ProviderKind::ByokCloud, "claude-3-5-haiku")
+            .with_byok_cloud_provider(crate::swarm_orchestration::ByokCloudProvider::Anthropic)
+    }
+
+    /// A stored run and the consent to one launch of its cloud lane. The consent names what the preflight of
+    /// that launch asks for; no failed lane exists yet.
+    async fn consented_launch(label: &str, request: SpawnRequest) -> Launches {
+        let mut launches = Launches::of(label, request).await;
+        let planned = launches.launch(0);
+        assert_eq!(planned.model_session_id, dexterity_spawn_model_session_id(&launches.request));
+        let contract = launches.request.dexterity_launch.as_ref().expect("launch contract");
+        assert_eq!(planned.model_id.as_ref(), contract.candidate_model_ids.first());
+        launches.authority.record_consent_for(&planned).await.expect("store the consent to the planned launch");
+        launches
+    }
+
+    /// The kinds of all cloud authority rows of the run, read as root.
+    async fn cloud_rows(launches: &Launches) -> Vec<String> {
+        let inspector = launches.authority.storage.test_inspector();
+        let table = inspector.table_selector("model_lane_cloud_authority").await.expect("cloud authority table");
+        let of_run = RowFilter::FieldEquals {
+            field: table.field("run_id").expect("run id field"), value: launches.run.run_id.as_str().into(),
+        };
+        let rows = inspector.project(&table, &[table.field("kind").expect("kind field")], of_run).await.expect("cloud rows");
+        let mut kinds = rows.iter().map(|row| row.values["kind"].as_str().expect("row kind").to_owned()).collect::<Vec<_>>();
+        kinds.sort();
+        kinds
+    }
+
+    #[tokio::test]
+    async fn a_failed_openai_launch_on_an_existing_run_uses_up_its_consent() {
+        Box::pin(fail_a_cloud_launch_on_an_existing_run("failed-openai-run", cloud_request())).await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_anthropic_launch_on_an_existing_run_uses_up_its_consent() {
+        Box::pin(fail_a_cloud_launch_on_an_existing_run("failed-anthropic-run", anthropic_request())).await;
+    }
+
+    /// The coordinator stores the failed lane under the consent. The stored lane then ends the use of that
+    /// consent: neither the routing stage nor a direct second start gets past it.
+    async fn fail_a_cloud_launch_on_an_existing_run(label: &str, request: SpawnRequest) {
+        let launches = consented_launch(label, request).await;
+        let contract = launches.request.dexterity_launch.clone().expect("launch contract");
+        let (ledger, _drain) = ledger_pair();
+        let factory = ControllableFactory::new(FactoryBehavior::AlwaysFail, Duration::from_millis(1), ledger.clone());
+        let failure = factory.fail_message.clone();
+        let coordinator = SwarmCoordinator::new_with_model_lane_store(SwarmConfig::new(RunBudget::defaulted(8)),
+            Arc::new(factory), Arc::new(RecordingSwarmSink::new()), ledger, launches.store.clone());
+        let error = signed_in(&launches.authority, ResourceAction::Create, Box::pin(async {
+            Ok(coordinator.spawn_session_for_existing_run(launches.request.clone(), launches.run.clone()).await)
+        })).await.expect("sign in for the launch").expect_err("the factory fails");
+        // The exact text: the coordinator appends to it when it could not store the failed lane.
+        assert!(matches!(&error, SwarmError::FactoryFailed(text) if *text == failure), "{error:?}");
+        assert_eq!(coordinator.live_session_count(), 0);
+
+        let lanes = launches.lanes().await;
+        let [stored] = lanes.as_slice() else { panic!("one lane, found {}", lanes.len()) };
+        assert_eq!((&stored.lane_id, &stored.status, stored.restart_generation),
+            (&contract.lane_id, &ModelLaneStatus::Failed, 0));
+        assert_eq!(stored.model_session_id, dexterity_spawn_model_session_id(&launches.request));
+        assert_eq!(stored.model_id.as_ref(), contract.candidate_model_ids.first());
+        assert_eq!((stored.failstate_code.as_deref(), stored.process_ownership_ref.as_deref()), (Some("factory_failed"), None));
+        assert!(stored.startup_failure_ref.is_some() && stored.no_os_process_reason_ref.is_some());
+        assert_eq!(cloud_rows(&launches).await, ["cloud_lane", "consent_receipt", "projection_plan"], "one lane and no denial");
+
+        // What a routing stage reads before it launches, and what it makes of it.
+        let routed = signed_in(&launches.authority, ResourceAction::Update,
+            launches.store.routing_stage_lane(&contract.run_id, &contract.lane_id)).await
+            .expect("the stage reads its lane").expect("the failed lane is stored");
+        assert_eq!(&routed.lane, stored);
+        let refused = routing_launch_generation(Some((&routed.lane.status, routed.cloud, routed.lane.restart_generation)));
+        assert!(matches!(&refused, Err(RoutingRunFailure::Definite(text))
+            if text.contains("one consent covers one launch, and generation 0 is stored as failed")), "{refused:?}");
+        // The same session and model, so the consent itself would still allow this start.
+        let mut again = launches.request.clone();
+        again.dexterity_launch.as_mut().expect("launch contract").restart_generation = 1;
+        let started = build_successful_launch_records(&again, &launches.live).expect("launch records").1;
+        launches.assert_refused("a second start under the same consent", 1, started, stored).await;
+        assert!(build_failed_launch_records(&again, &SwarmError::FactoryFailed("no runtime".into())).is_err(),
+            "a cloud lane has no failed restart");
+
+        let consent = contract.consent_receipt_ref.as_deref().expect("consent of the cloud lane");
+        let cancelled = signed_in(&launches.authority, ResourceAction::Update, Box::pin(async {
+            Ok(coordinator.revoke_cloud_consent_receipt(consent, "operator-action://failed-launch", "no longer needed").await)
+        })).await.expect("sign in for the revocation").expect("the consent of a failed lane can be revoked");
+        assert!(cancelled.is_empty(), "the lane had ended before: {cancelled:?}");
+        assert_eq!(launches.lanes().await, [stored.clone()], "the lane stays failed");
+        assert_eq!(cloud_rows(&launches).await, ["cloud_lane", "consent_receipt", "consent_revocation", "projection_plan"]);
+        drop(coordinator);
+        launches.cleanup().await;
+    }
+
+    /// A failed lane gets no exception from the consent check, in the writer or in the database alone.
+    #[tokio::test]
+    async fn a_failed_cloud_lane_needs_the_session_and_the_model_of_its_consent() {
+        let launches = consented_launch("failed-cloud-identity", cloud_request()).await;
+        let (run, failed) = build_failed_launch_records(&launches.request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("failed launch records");
+        let in_session = |session: String| altered(&failed, |lane| {
+            lane.locus_binding.as_mut().expect("lane locus").model_session_id = session.clone();
+            lane.model_session_id = session;
+        });
+        let instance_id = launches.request.instance_id;
+        for (label, field, lane) in [
+            ("the placeholder of a local lane", "ProjectionPlan.model_session_id must match lane.model_session_id",
+                in_session(format!("failed-model-session:{instance_id}"))),
+            ("another session", "ProjectionPlan.model_session_id must match lane.model_session_id",
+                in_session(format!("swarm-session:{}#9", ModelId::new_v7()))),
+            ("the planned id instead of the model", "ProjectionPlan.requested_model_id must match lane.model_id",
+                altered(&failed, |lane| lane.model_id = Some(instance_id.model_id.to_string()))),
+            ("another model", "ProjectionPlan.requested_model_id must match lane.model_id",
+                altered(&failed, |lane| lane.model_id = Some("model://dexterity/byok_cloud/other".into()))),
+        ] {
+            let writer = signed_in(&launches.authority, ResourceAction::Create,
+                launches.store.record_existing_run_launch(&launches.run, (run.clone(), lane.clone()), None)).await;
+            assert!(matches!(&writer, Err(ModelLaneError::InvalidInput(text)) if text == field), "{label}: {writer:?}");
+            let database = signed_in(&launches.authority, ResourceAction::Create,
+                launches.store.test_record_cloud_lane_without_launch_check(lane)).await;
+            assert!(matches!(&database, Err(ModelLaneError::Surreal(SurrealStorageError::InvalidCloudModelLaneRecord {
+                reason: "authority write returned no unique row" }))), "{label}: {database:?}");
+            assert_eq!(cloud_rows(&launches).await, ["consent_receipt", "projection_plan"], "{label}");
+            assert!(launches.lanes().await.is_empty(), "{label}");
+        }
+        // The unaltered lane passes the same database rule, so each refusal above comes from its one change.
+        signed_in(&launches.authority, ResourceAction::Create,
+            launches.store.test_record_cloud_lane_without_launch_check(failed)).await.expect("the consented failed lane");
+        assert_eq!(cloud_rows(&launches).await, ["cloud_lane", "consent_receipt", "projection_plan"]);
         launches.cleanup().await;
     }
 

@@ -408,7 +408,7 @@ fn routing_origin_claim(
 
 /// Why a stage did not get the stored records that its launch needs.
 #[derive(Debug, PartialEq, Eq)]
-enum RoutingRunFailure {
+pub(super) enum RoutingRunFailure {
     Definite(String),
     /// Delayed or unknown: the stage must be stored neither as `Failed` nor as `Cancelled`.
     Unsettled(String),
@@ -451,7 +451,7 @@ where
 
 /// The restart generation for the launch of a stage, from its stored lane: status, whether it is a
 /// cloud lane, and generation. The attempt does not give it: an attempt can end before its lane is stored.
-fn routing_launch_generation(
+pub(super) fn routing_launch_generation(
     stored: Option<(&ModelLaneStatus, bool, i64)>,
 ) -> Result<i64, RoutingRunFailure> {
     let Some((status, cloud, generation)) = stored else {

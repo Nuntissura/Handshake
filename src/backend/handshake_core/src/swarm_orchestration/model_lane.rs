@@ -13921,7 +13921,7 @@ impl DexterityLaunchContract {
             memory_pack_hash: self.memory_pack_hash.clone(),
             determinism_mode: self.determinism_mode.clone(),
             budget_summary_ref: self.budget_summary_ref.clone(),
-            selected_model_id: Some(request.instance_id.model_id.to_string()),
+            selected_model_id: Some(failed_model_id(request)),
             candidate_model_ids,
             procedural_review_status: self.procedural_review_status.clone(),
             truncation_warning_ref: self.truncation_warning_ref.clone(),
@@ -14043,7 +14043,7 @@ impl DexterityLaunchContract {
             kind: mapped.kind,
             role: self.role.clone(),
             backend: self.backend.clone(),
-            model_id: Some(request.instance_id.model_id.to_string()),
+            model_id: Some(failed_model_id(request)),
             session_id: runtime_session_id(request),
             model_session_id: model_session_id.clone(),
             adapter_id: self.adapter_id.clone(),
@@ -16179,7 +16179,8 @@ pub fn build_successful_launch_records(
     ))
 }
 
-pub fn build_failed_launch_records(
+/// The records of a launch whose factory failed. Only the factory error branch of the coordinator stores them.
+pub(crate) fn build_failed_launch_records(
     request: &SpawnRequest,
     err: &SwarmError,
 ) -> ModelLaneResult<(NewModelLaneRun, NewModelLane)> {
@@ -16189,6 +16190,11 @@ pub fn build_failed_launch_records(
             "Dexterity failed launch recording requires SpawnRequest::dexterity_launch".into(),
         )
     })?;
+    if request.provider == Some(ProviderKind::ByokCloud) && contract.restart_generation != 0 {
+        return Err(ModelLaneError::InvalidInput(
+            "a BYOK cloud lane has no restart whose failure could be recorded".into(),
+        ));
+    }
     let failure_code = err.class().as_str();
     let reason_ref = format!(
         "reason://dexterity/{}/{}/{}",
@@ -16303,8 +16309,26 @@ fn runtime_session_id(request: &SpawnRequest) -> String {
     dexterity_spawn_model_session_id(request)
 }
 
+/// The model session of a launch whose factory failed. A BYOK lane keeps the planned session, because its
+/// consent names that one and the lane is stored, and later revoked, only under exactly this consent.
 fn failed_model_session_id(request: &SpawnRequest) -> String {
+    if request.provider == Some(ProviderKind::ByokCloud) {
+        return runtime_session_id(request);
+    }
     format!("failed-model-session:{}", request.instance_id)
+}
+
+/// The model of a launch whose factory failed: for BYOK the consented one, derived as in
+/// `preflight_cloud_spawn_request`, otherwise the planned one, since nothing was loaded.
+fn failed_model_id(request: &SpawnRequest) -> String {
+    let planned = request.instance_id.model_id.to_string();
+    if request.provider != Some(ProviderKind::ByokCloud) {
+        return planned;
+    }
+    dexterity_candidate_model_ids(request)
+        .into_iter()
+        .next()
+        .unwrap_or(planned)
 }
 
 fn required_request_field(field: &str, value: Option<&str>) -> ModelLaneResult<String> {

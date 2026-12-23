@@ -1345,6 +1345,347 @@ async fn model_lane_first_launch_with_failed_factory_stores_run_and_failed_lane_
         .expect("clean the store of the failed first launch");
 }
 
+/// The same for BYOK, launched by the operator chat, which stores the consent itself. The consent names one
+/// session and one model, so the failed run and lane have to carry both, or the store refuses them and
+/// writes a denial although nobody denied anything.
+#[test]
+fn model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane() {
+    large_stack_support::run_on_large_stack(
+        "model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane",
+        large_stack_support::Flavor::MultiThread { worker_threads: 2 },
+        model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane_body,
+    );
+}
+
+async fn model_lane_first_byok_launch_with_failed_factory_stores_the_consented_lane_body() {
+    use handshake_core::flight_recorder::duckdb::DuckDbFlightRecorder;
+    use handshake_core::process_ledger::{drain_and_join_ledger_writer, LedgerDrainJoinOutcome};
+    use handshake_core::storage::surreal::{
+        resource_authority::{ResourceAction, ResourceKind},
+        SurrealProcessLedgerStore,
+    };
+    use handshake_core::swarm_orchestration::operator_chat::{
+        OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService, OperatorChatSelection,
+    };
+    use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+
+    const REVOKED_BY: &str = "operator-action://failed-byok-launch";
+    const REVOKED_WHY: &str = "the operator withdraws the export";
+
+    let mut isolated = IsolatedSurrealTestStore::create()
+        .await
+        .expect("own store of the failed BYOK launch");
+    let storage = isolated.storage().clone();
+    let fixture = AuthenticatedModelLaneFixture::create(&storage, "failed-byok-launch", &[])
+        .await
+        .expect("signed-in account");
+    let store = fixture.store();
+    let create = fixture.workspace_create().await.expect("authorize Workspace Create");
+    let read = fixture.workspace_read().await.expect("authorize Workspace Read");
+    let update = fixture
+        .operation(
+            ResourceKind::Workspace,
+            &fixture.identity.workspace_id,
+            ResourceAction::Update,
+            "fs.write",
+        )
+        .await
+        .expect("authorize Workspace Update");
+    let (ledger, ledger_writer) = LedgerBatcher::spawn(
+        Arc::new(SurrealProcessLedgerStore::new(storage.clone())),
+        Arc::new(NoopOverflowSink),
+        LedgerBatcherConfig::default(),
+    );
+    let factory = Arc::new(ObservedFailingFactory::default());
+    let coordinator = Arc::new(SwarmCoordinator::new_with_model_lane_store(
+        SwarmConfig::new(RunBudget::defaulted(8)).with_lease_ttl(Duration::from_secs(3600)),
+        factory.clone(),
+        Arc::new(RecordingSwarmSink::new()),
+        ledger.clone(),
+        store.clone(),
+    ));
+    let service = OperatorChatLaunchService::new(
+        coordinator.clone(),
+        None::<Arc<handshake_core::model_runtime::ModelCatalog>>,
+        Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("own test recorder")),
+    );
+    let selection = |provider: &str, model: &str| OperatorChatSelection {
+        engine_profile_session: None,
+        engine_profile: None,
+        lane_kind: OperatorChatLaneKind::Cloud,
+        model_id: model.into(),
+        cloud_provider: Some(provider.into()),
+        cli_provider: None,
+        working_dir: std::env::temp_dir().to_string_lossy().into_owned(),
+        worktree_id: None,
+        prompt: "a launch that never reaches its provider".into(),
+        owner_session: OWNER_SESSION.into(),
+        parent_session_id: "coordinator-session-failed-byok".into(),
+        work_packet_id: Some(WP_ID.into()),
+        micro_task_id: Some(MT_ID.into()),
+    };
+    let inspector = storage.test_inspector();
+
+    for (idx, (provider, model)) in [("openai", "gpt-4o-mini"), ("anthropic", "claude-3-5-haiku")]
+        .into_iter()
+        .enumerate()
+    {
+        let selected = selection(provider, model);
+        let error = create
+            .run_with_configured_registry(fixture.capabilities.clone(), async {
+                Ok(service.launch_scoped(&selected, &fixture.identity.exact).await)
+            })
+            .await
+            .expect("authenticate Workspace Create")
+            .expect_err("the factory refuses the launch");
+        // The exact text: the coordinator appends to it when it could not store the failed lane.
+        assert!(
+            matches!(&error, OperatorChatError::Swarm(SwarmError::FactoryFailed(text))
+                if text == FAILING_FACTORY_TEXT),
+            "{provider}: {error:?}"
+        );
+        let request = factory.last_request();
+        assert_eq!(factory.counts(), (idx + 1, idx + 1), "{provider}: one attempt and one compensation");
+        assert_eq!((coordinator.live_session_count(), coordinator.slot_occupancy()), (0, 0));
+        let contract = request.dexterity_launch.as_ref().expect("launch contract");
+        let (run_id, lane_id) = (&contract.run_id, &contract.lane_id);
+        let consent_id = contract.consent_receipt_ref.clone().expect("consent of the launch");
+
+        // What the operator chat stored before the factory ran.
+        let authority = read
+            .run(store.replay_cloud_consent_authority(run_id))
+            .await
+            .expect("the consent of the launch");
+        let [consent] = authority.consent_receipts.as_slice() else {
+            panic!("{provider}: one consent, found {}", authority.consent_receipts.len());
+        };
+        assert_eq!(consent.consent_receipt_id, consent_id);
+        let session = consent.model_session_id.clone().expect("the consent names a session");
+        let consented_model = consent.requested_model_id.clone().expect("the consent names a model");
+        assert_eq!(session, format!("swarm-session:{}", request.instance_id));
+        assert_eq!(consented_model, format!("model://dexterity/byok_cloud/{model}"));
+
+        let replay = read
+            .run_source_read_with_configured_registry(
+                fixture.capabilities.clone(),
+                store.replay_run(run_id),
+            )
+            .await
+            .expect("the run of the failed launch is stored");
+        assert_eq!(replay.run.selected_model_id.as_deref(), Some(consented_model.as_str()));
+        assert_eq!(replay.run.failstate_code.as_deref(), Some("factory_failed"));
+        assert_eq!(
+            replay.run.locus_binding.as_ref().expect("run locus").model_session_id,
+            session
+        );
+        let [lane] = replay.lanes.as_slice() else {
+            panic!("{provider}: one lane, found {}", replay.lanes.len());
+        };
+        assert_eq!((&lane.lane_id, lane.status.clone()), (lane_id, ModelLaneStatus::Failed));
+        assert_eq!(lane.restart_generation, 0);
+        assert_eq!(lane.model_session_id, session);
+        assert_eq!(lane.model_id.as_deref(), Some(consented_model.as_str()));
+        assert_eq!(
+            lane.locus_binding.as_ref().expect("lane locus").model_session_id,
+            session
+        );
+        assert_eq!(lane.failstate_code.as_deref(), Some("factory_failed"));
+        assert_eq!(
+            lane.startup_failure_ref,
+            Some(format!("startup-failure://dexterity/{run_id}/{lane_id}/factory_failed"))
+        );
+        assert_eq!(lane.process_ownership_ref, None);
+        assert_eq!(
+            lane.no_os_process_reason_ref,
+            Some(format!("no-os-process://factory-create-failed/{lane_id}"))
+        );
+        let lanes = stored_kinds(&inspector, "model_lane_authority", "record_kind", run_id).await;
+        assert_eq!(lanes, ["lane", "run"], "{provider}");
+        assert_eq!(
+            stored_kinds(&inspector, "model_lane_cloud_authority", "kind", run_id).await,
+            ["cloud_lane", "cloud_run", "consent_receipt", "projection_plan"],
+            "{provider}: one binding and no denial"
+        );
+
+        let cancelled = update
+            .run_with_configured_registry(fixture.capabilities.clone(), async {
+                Ok(service
+                    .revoke_single_run_cloud_consent_scoped(
+                        &consent_id,
+                        REVOKED_BY,
+                        REVOKED_WHY,
+                        &fixture.identity.exact,
+                    )
+                    .await)
+            })
+            .await
+            .expect("authenticate Workspace Update")
+            .expect("the consent of a failed lane can be revoked");
+        assert!(cancelled.is_empty(), "{provider}: the lane had ended before: {cancelled:?}");
+        let after = read
+            .run_source_read_with_configured_registry(
+                fixture.capabilities.clone(),
+                store.replay_run(run_id),
+            )
+            .await
+            .expect("the run after the revocation");
+        assert_eq!(after.lanes, replay.lanes, "{provider}: the lane stays failed");
+        assert_eq!(
+            stored_kinds(&inspector, "model_lane_cloud_authority", "kind", run_id).await,
+            ["cloud_lane", "cloud_run", "consent_receipt", "consent_revocation", "projection_plan"],
+            "{provider}"
+        );
+    }
+
+    // A consent that is withdrawn while the factory works is a true denial. The revocation goes to the store:
+    // the one of the coordinator also cancels the pending launch, which then never comes to store a lane.
+    let (entered, release) = factory.hold_next();
+    let selected = selection("openai", "gpt-4o-mini");
+    let launch = create.run_with_configured_registry(fixture.capabilities.clone(), async {
+        Ok(service.launch_scoped(&selected, &fixture.identity.exact).await)
+    });
+    let revoke = async {
+        tokio::time::timeout(Duration::from_secs(60), entered.notified())
+            .await
+            .expect("the launch reaches its factory");
+        let consent_id = factory
+            .last_request()
+            .dexterity_launch
+            .and_then(|contract| contract.consent_receipt_ref)
+            .expect("consent of the held launch");
+        let cancelled = update
+            .run_with_configured_registry(
+                fixture.capabilities.clone(),
+                store.test_commit_cloud_consent_revocation(&consent_id, REVOKED_BY, REVOKED_WHY),
+            )
+            .await
+            .expect("revoke while the factory works");
+        assert!(cancelled.is_empty(), "no lane is stored yet: {cancelled:?}");
+        release.notify_one();
+    };
+    let (launched, ()) = tokio::join!(launch, revoke);
+    let error = launched
+        .expect("authenticate Workspace Create")
+        .expect_err("the factory refuses the held launch");
+    let contract = factory.last_request().dexterity_launch.expect("launch contract");
+    let (run_id, lane_id) = (&contract.run_id, &contract.lane_id);
+    let OperatorChatError::Swarm(SwarmError::FactoryFailed(text)) = &error else {
+        panic!("the factory failure keeps its class: {error:?}");
+    };
+    assert!(
+        text.starts_with(&format!("{FAILING_FACTORY_TEXT}; its failed lane was not recorded: ")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "CX-MM-007 cloud lane launch denied for run_id {run_id} lane_id {lane_id}: final cloud launch insertion fence denied: "
+        )) && text.contains("ConsentReceipt is revoked"),
+        "{text}"
+    );
+    let lanes = stored_kinds(&inspector, "model_lane_authority", "record_kind", run_id).await;
+    assert!(lanes.is_empty(), "a denied launch stores no run and no lane: {lanes:?}");
+    assert_eq!(
+        stored_kinds(&inspector, "model_lane_cloud_authority", "kind", run_id).await,
+        ["consent_denial", "consent_receipt", "consent_revocation", "projection_plan"]
+    );
+    assert_eq!(factory.counts(), (3, 3));
+    assert_eq!((coordinator.live_session_count(), coordinator.slot_occupancy()), (0, 0));
+
+    drop(service);
+    drop(coordinator);
+    assert!(matches!(
+        drain_and_join_ledger_writer(&ledger, ledger_writer, Duration::from_secs(5)).await,
+        LedgerDrainJoinOutcome::Flushed | LedgerDrainJoinOutcome::AlreadyDrained,
+    ));
+    drop(inspector);
+    drop(ledger);
+    drop(create);
+    drop(read);
+    drop(update);
+    drop(store);
+    drop(fixture);
+    drop(storage);
+    isolated
+        .cleanup()
+        .await
+        .expect("clean the store of the failed BYOK launch");
+}
+
+/// The sorted values of `kind_field` in all rows of one run, read as root.
+async fn stored_kinds(
+    inspector: &SurrealTestInspector,
+    table: &str,
+    kind_field: &str,
+    run_id: &str,
+) -> Vec<String> {
+    let table = inspector.table_selector(table).await.expect("stored table");
+    let of_run = RowFilter::FieldEquals {
+        field: table.field("run_id").expect("run id field"),
+        value: run_id.into(),
+    };
+    let mut kinds = inspector
+        .project(&table, &[table.field(kind_field).expect("kind field")], of_run)
+        .await
+        .expect("rows of the run")
+        .iter()
+        .map(|row| row.values[kind_field].as_str().expect("row kind").to_owned())
+        .collect::<Vec<_>>();
+    kinds.sort();
+    kinds
+}
+
+/// Fails every launch like `FailingFactory`, keeps the requests, and can hold one launch before it fails.
+#[derive(Default)]
+struct ObservedFailingFactory {
+    requests: std::sync::Mutex<Vec<SpawnRequest>>,
+    compensations: AtomicUsize,
+    hold: std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+}
+
+impl ObservedFailingFactory {
+    fn last_request(&self) -> SpawnRequest {
+        self.requests
+            .lock()
+            .expect("request probe")
+            .last()
+            .cloned()
+            .expect("the factory was called")
+    }
+
+    /// Attempts and compensations.
+    fn counts(&self) -> (usize, usize) {
+        (
+            self.requests.lock().expect("request probe").len(),
+            self.compensations.load(Ordering::SeqCst),
+        )
+    }
+
+    /// The next launch signals the first value and waits for the second one.
+    fn hold_next(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let pair = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+        *self.hold.lock().expect("hold probe") = Some(pair.clone());
+        pair
+    }
+}
+
+#[async_trait]
+impl ModelSessionFactory for ObservedFailingFactory {
+    async fn create(&self, request: &SpawnRequest) -> Result<LiveSession, SwarmError> {
+        self.requests.lock().expect("request probe").push(request.clone());
+        let held = self.hold.lock().expect("hold probe").take();
+        if let Some((entered, release)) = held {
+            entered.notify_one();
+            release.notified().await;
+        }
+        Err(SwarmError::FactoryFailed(FAILING_FACTORY_TEXT.into()))
+    }
+
+    async fn cancel_pending_create(&self, _request: &SpawnRequest) -> Result<(), SwarmError> {
+        self.compensations.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // MT-003 acceptance: every lane kind carries owner + exact five-field scope
 // ---------------------------------------------------------------------------
