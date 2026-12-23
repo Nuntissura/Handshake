@@ -3018,12 +3018,40 @@ struct PendingModelSwapV0_4 {
     context_compile_rel: PathBuf,
 }
 
-fn model_swap_min_budgets_mb_for_model_id(model_id: &str) -> Option<(u64, u64)> {
-    match model_id {
-        "qwen2.5-coder:7b" => Some((4096, 16384)),
-        "qwen2.5-coder:13b" => Some((8192, 32768)),
-        "qwen2.5-coder:32b" => Some((24576, 65536)),
-        _ => None,
+/// Local model ids are new at every app start. A chain can name a model by its artifact_sha256
+/// instead; that name becomes the id of this run here. Every other name stays as it is.
+fn resolve_micro_task_model_names(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    chain: &mut [EscalationLevel],
+) {
+    let Some(catalog) = catalog else { return };
+    for level in chain.iter_mut().filter(|level| !level.is_cloud) {
+        if let Some(entry) = catalog.entry_for_stable_anchor(&level.model_id) {
+            level.model_id = entry.model_id;
+        }
+    }
+}
+
+/// Why a micro task cannot use this model, or None. A loaded model needs no more memory than it
+/// already has. The need of any other model is unknown, so it is refused and never guessed.
+fn micro_task_model_refusal(
+    catalog: Option<&crate::model_runtime::ModelCatalog>,
+    model_id: &str,
+    is_cloud: bool,
+) -> Option<String> {
+    if is_cloud {
+        return Some(format!(
+            "cloud_model_not_supported: a micro task cannot use the cloud model {model_id}"
+        ));
+    }
+    match catalog.and_then(|catalog| catalog.entry(model_id)) {
+        Some(entry) if entry.ready && entry.default_selectable => None,
+        Some(entry) if entry.ready => Some(format!(
+            "model_not_usable: {model_id} is loaded, but it does not write answers"
+        )),
+        _ => Some(format!(
+            "model_not_loaded: {model_id} is not loaded in this run, so its memory need is unknown"
+        )),
     }
 }
 
@@ -17821,6 +17849,8 @@ async fn run_micro_task_executor_v1(
         // Spec Â§11.1.7.3 + Â§2.6.8.12.6.1: cloud escalation must be denied in LOCKED.
         policy.cloud_escalation_allowed = false;
     }
+    let model_catalog = state.llm_client.model_catalog();
+    resolve_micro_task_model_names(model_catalog.as_deref(), &mut policy.escalation_chain);
     let cloud_policy = CloudEscalationPolicy::from_env();
     let cloud_governance_locked = cloud_policy.governance_mode == RuntimeGovernanceMode::Locked;
     let locus_session_id = resolve_job_session_id(state, job, inputs.session_id.as_deref()).await;
@@ -18922,6 +18952,44 @@ async fn run_micro_task_executor_v1(
 
                 let model_id = level_cfg.model_id.clone();
                 let lora_id = level_cfg.lora_id.clone();
+
+                // Asked before the first call, and again after a resume: a restart of the app
+                // changes the local model ids. Without a local catalogue nothing is known here.
+                let refusal = model_catalog.as_deref().and_then(|catalog| {
+                    micro_task_model_refusal(Some(catalog), &model_id, level_cfg.is_cloud)
+                });
+                if let Some(refusal) = refusal {
+                    progress.status = ProgressStatus::Failed;
+                    progress.updated_at = Utc::now();
+                    write_json_atomic(&repo_root, &progress_abs, &progress)?;
+                    write_json_atomic(&repo_root, &run_ledger_abs, &run_ledger)?;
+                    maybe_submit_locus_unbind_session(
+                        state,
+                        job,
+                        build_locus_unbind_session_params(
+                            inputs.wp_id.as_str(),
+                            mt.mt_id.as_str(),
+                            locus_session_id.as_deref(),
+                            "model_not_available",
+                        ),
+                    )
+                    .await?;
+
+                    return Ok(RunJobOutcome {
+                        state: JobState::Failed,
+                        status_reason: "model_not_available".to_string(),
+                        error_message: Some(format!(
+                            "{refusal}. Name a loaded model in execution_policy.escalation_chain."
+                        )),
+                        output: Some(json!({
+                            "wp_id": inputs.wp_id,
+                            "reason": refusal,
+                            "mt_definitions_ref": mt_definitions_ref,
+                            "progress_artifact_ref": artifact_handle_for_rel(&progress_rel),
+                            "run_ledger_ref": artifact_handle_for_rel(&run_ledger_rel),
+                        })),
+                    });
+                }
 
                 if needs_locus_start {
                     submit_locus_start_mt(
@@ -21016,9 +21084,6 @@ NEED: {{what you need to unblock}}
                         &run_ledger,
                     )?;
 
-                    let (max_vram_mb, max_ram_mb) =
-                        model_swap_min_budgets_mb_for_model_id(to_model.as_str()).unwrap_or((0, 0));
-
                     let mut swap_request = ModelSwapRequestV0_4 {
                         schema_version: MODEL_SWAP_SCHEMA_VERSION_V0_4.to_string(),
                         request_id,
@@ -21027,7 +21092,7 @@ NEED: {{what you need to unblock}}
                         role: ModelSwapRole::Worker,
                         priority: ModelSwapPriority::Normal,
                         reason: "escalation".to_string(),
-                        swap_strategy: ModelSwapStrategy::UnloadReload,
+                        swap_strategy: ModelSwapStrategy::KeepHotSwap,
                         state_persist_refs: vec![
                             rel_path_string(&progress_snapshot_rel),
                             rel_path_string(&run_ledger_snapshot_rel),
@@ -21036,8 +21101,9 @@ NEED: {{what you need to unblock}}
                         ],
                         state_hash: "0".repeat(64),
                         context_compile_ref: context_compile_ref.canonical_id(),
-                        max_vram_mb,
-                        max_ram_mb,
+                        // A swap only goes to a loaded model, so it may load nothing.
+                        max_vram_mb: 0,
+                        max_ram_mb: 0,
                         timeout_ms: swap_policy.swap_timeout_ms,
                         requester: ModelSwapRequesterV0_4 {
                             subsystem: ModelSwapRequesterSubsystem::MtExecutor,
@@ -21153,20 +21219,12 @@ NEED: {{what you need to unblock}}
                         });
                     }
 
-                    let budgets_ok = match model_swap_min_budgets_mb_for_model_id(
+                    if let Some(refusal) = micro_task_model_refusal(
+                        model_catalog.as_deref(),
                         swap_request.target_model_id.as_str(),
+                        to_is_cloud,
                     ) {
-                        Some((min_vram_mb, min_ram_mb)) => {
-                            swap_request.max_vram_mb > 0
-                                && swap_request.max_ram_mb > 0
-                                && swap_request.max_vram_mb >= min_vram_mb
-                                && swap_request.max_ram_mb >= min_ram_mb
-                        }
-                        None => false,
-                    };
-
-                    if !budgets_ok {
-                        let error_summary = "budget_exceeded";
+                        let error_summary = refusal.as_str();
 
                         record_model_swap_event_v0_4(
                             state,

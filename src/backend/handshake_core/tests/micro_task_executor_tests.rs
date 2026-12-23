@@ -11,6 +11,10 @@ use handshake_core::flight_recorder::{EventFilter, FlightRecorderEventType};
 use handshake_core::llm::{
     CompletionRequest, CompletionResponse, LlmClient, LlmError, ModelProfile, TokenUsage,
 };
+use handshake_core::model_runtime::{
+    BaseModelTag, ModelCapabilities, ModelCatalog, ModelId, ModelRegistration, ModelRegistry,
+    OperatorId, ProviderKind, RuntimeBinding,
+};
 use handshake_core::role_mailbox::{
     build_software_delivery_overlay_triage_row, SoftwareDeliveryOverlayTriageRowV1,
 };
@@ -82,6 +86,35 @@ struct QueuedLlmClient {
     swap_calls: Mutex<Vec<ModelSwapRequestV0_4>>,
     swap_delay_ms: u64,
     swap_error: Option<String>,
+    catalog: Option<Arc<ModelCatalog>>,
+}
+
+/// Two local models of the test catalogue. The hash of the artifact is one repeated byte.
+const FIRST_MODEL: &str = "019b4b1e-0000-7000-8000-000000000001";
+const SECOND_MODEL: &str = "019b4b1e-0000-7000-8000-000000000002";
+const FIRST_ARTIFACT: [u8; 32] = [1; 32];
+const SECOND_ARTIFACT: [u8; 32] = [2; 32];
+
+fn loaded_models() -> Arc<ModelCatalog> {
+    let mut registry = ModelRegistry::default();
+    for (id, sha256) in [(FIRST_MODEL, FIRST_ARTIFACT), (SECOND_MODEL, SECOND_ARTIFACT)] {
+        let model_id = ModelId::from(Uuid::parse_str(id).expect("model id"));
+        registry
+            .register(ModelRegistration {
+                model_id,
+                artifact_path: PathBuf::from("fixtures/models/micro-task.gguf"),
+                sha256,
+                runtime_binding: RuntimeBinding::LlamaCpp,
+                declared_capabilities: ModelCapabilities::default(),
+                base_model_tag: BaseModelTag::new(id),
+                registered_at_utc: chrono::Utc::now(),
+                registered_by: OperatorId::new("micro-task-test"),
+                provider: ProviderKind::Local,
+            })
+            .expect("register model");
+        registry.mark_loaded(model_id).expect("mark model loaded");
+    }
+    ModelCatalog::from_registry(Arc::new(registry))
 }
 
 impl QueuedLlmClient {
@@ -92,7 +125,13 @@ impl QueuedLlmClient {
             swap_calls: Mutex::new(Vec::new()),
             swap_delay_ms: 0,
             swap_error: None,
+            catalog: None,
         }
+    }
+
+    fn with_loaded_models(mut self) -> Self {
+        self.catalog = Some(loaded_models());
+        self
     }
 
     fn with_swap_delay_ms(mut self, swap_delay_ms: u64) -> Self {
@@ -204,6 +243,10 @@ impl LlmClient for QueuedLlmClient {
         }
 
         Ok(())
+    }
+
+    fn model_catalog(&self) -> Option<Arc<ModelCatalog>> {
+        self.catalog.clone()
     }
 
     fn profile(&self) -> &ModelProfile {
@@ -2956,10 +2999,13 @@ EVIDENCE:
 async fn micro_task_executor_emits_model_swap_events_on_model_change(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
-    let llm = Arc::new(QueuedLlmClient::new(vec![
-        "still working".to_string(),
-        "done <mt_complete>yes</mt_complete>".to_string(),
-    ]));
+    let llm = Arc::new(
+        QueuedLlmClient::new(vec![
+            "still working".to_string(),
+            "done <mt_complete>yes</mt_complete>".to_string(),
+        ])
+        .with_loaded_models(),
+    );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
     let Some(state) = setup_state(llm_client).await? else {
         return Ok(());
@@ -2987,8 +3033,8 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ]
                 }
             })),
@@ -3003,8 +3049,8 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
 
     let swap_calls = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
     assert_eq!(swap_calls.len(), 1, "swap_model should be invoked once");
-    assert_eq!(swap_calls[0].current_model_id, "qwen2.5-coder:7b");
-    assert_eq!(swap_calls[0].target_model_id, "qwen2.5-coder:13b");
+    assert_eq!(swap_calls[0].current_model_id, FIRST_MODEL);
+    assert_eq!(swap_calls[0].target_model_id, SECOND_MODEL);
 
     let duckdb = state
         .flight_recorder
@@ -3045,11 +3091,11 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
     );
     assert_eq!(
         requested.get("current_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:7b")
+        Some(FIRST_MODEL)
     );
     assert_eq!(
         requested.get("target_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     assert_eq!(
@@ -3121,7 +3167,7 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
     let compile_json: serde_json::Value = serde_json::from_str(&raw_context_compile)?;
     assert_eq!(
         compile_json.get("target_model_id").and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     let context_snapshot_ref = compile_json
@@ -3148,7 +3194,7 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
         context_snapshot_json
             .get("model_id")
             .and_then(|v| v.as_str()),
-        Some("qwen2.5-coder:13b")
+        Some(SECOND_MODEL)
     );
 
     Ok(())
@@ -3158,10 +3204,13 @@ async fn micro_task_executor_emits_model_swap_events_on_model_change(
 async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _test_guard = test_guard();
-    let llm = Arc::new(QueuedLlmClient::new(vec![
-        "still working".to_string(),
-        "done <mt_complete>yes</mt_complete>".to_string(),
-    ]));
+    let llm = Arc::new(
+        QueuedLlmClient::new(vec![
+            "still working".to_string(),
+            "done <mt_complete>yes</mt_complete>".to_string(),
+        ])
+        .with_loaded_models(),
+    );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
     let Some(state) = setup_state(llm_client).await? else {
         return Ok(());
@@ -3189,8 +3238,8 @@ async fn micro_task_executor_emits_model_swap_failed_when_policy_disallows_swaps
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -3292,6 +3341,7 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
             "still working".to_string(),
             "done <mt_complete>yes</mt_complete>".to_string(),
         ])
+        .with_loaded_models()
         .with_swap_error("boom"),
     );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
@@ -3321,8 +3371,8 @@ async fn micro_task_executor_emits_model_swap_runtime_failure_and_rollback_when_
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -3426,6 +3476,7 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
             "still working".to_string(),
             "done <mt_complete>yes</mt_complete>".to_string(),
         ])
+        .with_loaded_models()
         .with_swap_delay_ms(50),
     );
     let llm_client: Arc<dyn LlmClient> = llm.clone();
@@ -3455,8 +3506,8 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
                     "max_total_iterations": 2,
                     "enable_distillation": false,
                     "escalation_chain": [
-                        { "level": 0, "model_id": "qwen2.5-coder:7b", "is_cloud": false, "is_hard_gate": false },
-                        { "level": 1, "model_id": "qwen2.5-coder:13b", "is_cloud": false, "is_hard_gate": false }
+                        { "level": 0, "model_id": FIRST_MODEL, "is_cloud": false, "is_hard_gate": false },
+                        { "level": 1, "model_id": SECOND_MODEL, "is_cloud": false, "is_hard_gate": false }
                     ],
                     "extensions": [
                         {
@@ -3553,6 +3604,111 @@ async fn micro_task_executor_emits_model_swap_timeout_and_rollback_on_runtime_ti
         "swap should not complete on timeout"
     );
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn micro_task_executor_takes_only_models_that_are_loaded_in_this_run(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _test_guard = test_guard();
+    let level = |level: u32, model_id: &str, is_cloud: bool| {
+        json!({ "level": level, "model_id": model_id, "is_cloud": is_cloud, "is_hard_gate": false })
+    };
+    let refused = |reason: &'static str, text: &'static str| Some((reason, text));
+    let first_artifact = hex::encode(FIRST_ARTIFACT);
+    let second_artifact = hex::encode(SECOND_ARTIFACT);
+    // Name, chain, model calls, and the expected refusal.
+    let cases = [
+        (
+            "the default chain",
+            None,
+            0,
+            refused(
+                "model_not_available",
+                "model_not_loaded: qwen2.5-coder:7b is not loaded in this run",
+            ),
+        ),
+        (
+            "a target that is not loaded",
+            Some(json!([level(0, FIRST_MODEL, false), level(1, "not-loaded", false)])),
+            1,
+            refused("model_swap_failed", "model_not_loaded: not-loaded is not loaded"),
+        ),
+        (
+            "a cloud target",
+            Some(json!([level(0, FIRST_MODEL, false), level(1, "some-cloud", true)])),
+            1,
+            refused("model_swap_failed", "cloud_model_not_supported:"),
+        ),
+        (
+            "models named by their artifact",
+            Some(json!([level(0, &first_artifact, false), level(1, &second_artifact, false)])),
+            2,
+            None,
+        ),
+    ];
+    for (name, chain, model_calls, refusal) in cases {
+        let llm = Arc::new(
+            QueuedLlmClient::new(vec![
+                "still working".to_string(),
+                "done <mt_complete>yes</mt_complete>".to_string(),
+            ])
+            .with_loaded_models(),
+        );
+        let llm_client: Arc<dyn LlmClient> = llm.clone();
+        let Some(state) = setup_state(llm_client).await? else {
+            return Ok(());
+        };
+        let mut policy = json!({
+            "max_iterations_per_mt": 1,
+            "max_total_iterations": 2,
+            "enable_distillation": false,
+            "cloud_escalation_allowed": true,
+        });
+        if let Some(chain) = chain {
+            policy["escalation_chain"] = chain;
+        }
+        let job = state
+            .storage
+            .create_ai_job(NewAiJob {
+                trace_id: Uuid::now_v7(),
+                job_kind: JobKind::MicroTaskExecution,
+                protocol_id: "micro_task_executor_v1".to_string(),
+                profile_id: "micro_task_executor_v1".to_string(),
+                capability_profile_id: "Coder".to_string(),
+                access_mode: AccessMode::AnalysisOnly,
+                safety_mode: SafetyMode::Normal,
+                entity_refs: Vec::new(),
+                planned_operations: Vec::new(),
+                status_reason: "queued".to_string(),
+                metrics: JobMetrics::zero(),
+                job_inputs: Some(json!({
+                    "wp_id": "WP-TEST",
+                    "wp_scope": default_wp_scope(vec!["exit 0".to_string()]),
+                    "execution_policy": policy,
+                })),
+            })
+            .await?;
+        let job_id = job.job_id;
+        start_workflow_for_job(&state, job, None).await?;
+
+        let job = state.storage.get_ai_job(&job_id.to_string()).await?;
+        let calls = 2 - llm.responses.lock().expect("queued llm mutex poisoned").len();
+        assert_eq!(calls, model_calls, "{name}");
+        let swaps = llm.swap_calls.lock().expect("swap_calls mutex poisoned");
+        if let Some((status_reason, text)) = refusal {
+            assert!(matches!(job.state, JobState::Failed), "{name}");
+            assert_eq!(job.status_reason, status_reason, "{name}");
+            let error = job.error_message.unwrap_or_default();
+            assert!(error.contains(text), "{name}: {error}");
+            assert!(swaps.is_empty(), "{name}");
+        } else {
+            assert!(matches!(job.state, JobState::Completed), "{name}");
+            assert_eq!(swaps.len(), 1, "{name}");
+            assert_eq!(swaps[0].current_model_id, FIRST_MODEL, "{name}");
+            assert_eq!(swaps[0].target_model_id, SECOND_MODEL, "{name}");
+        }
+    }
     Ok(())
 }
 

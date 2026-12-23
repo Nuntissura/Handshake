@@ -3,7 +3,7 @@ use futures::StreamExt;
 use handshake_core::llm::InvocationDrainOutcome;
 use handshake_core::model_runtime::{
     activity::{RuntimeActivityKind, RuntimeActivityTracker},
-    ModelArtifactComponentIntegrity, ModelArtifactIntegrityReceipt,
+    ModelArtifactComponentIntegrity, ModelArtifactIntegrityReceipt, ModelRuntimeRole,
     RuntimeArtifactIntegrityReceipt, RuntimeExecutionProfile,
 };
 use handshake_core::storage::artifacts::{
@@ -276,6 +276,149 @@ async fn bound_selection_uses_current_profile_and_retains_swap_custody() {
         .unwrap();
     assert_eq!(current.selection_revision, selection.selection_revision + 2);
     assert_eq!(current.artifact_sha256, entries[0].sha256);
+    drop(client);
+    drop(store);
+    store_scope.cleanup().await.unwrap();
+}
+
+/// The request as the micro task executor builds it: no metadata.
+fn micro_task_swap_request(current: &str, target: &str) -> ModelSwapRequestV0_4 {
+    let mut request = ready_model_swap_request(ModelId::new_v7(), ModelId::new_v7(), 0);
+    request.current_model_id = current.to_owned();
+    request.target_model_id = target.to_owned();
+    request.requester.subsystem = ModelSwapRequesterSubsystem::MtExecutor;
+    request.metadata = None;
+    request
+}
+
+#[tokio::test]
+async fn micro_task_swap_leaves_the_default_the_selection_and_other_requests_alone() {
+    let mut store_scope = IsolatedSurrealTestStore::create().await.unwrap();
+    let storage = store_scope.storage().clone();
+    bootstrap_model_registry_schema(&storage).await.unwrap();
+    let scope = exact_local_routing_scope();
+    let store = ModelRegistryStore::new(storage);
+    store.ensure_workspace_for_tests(&scope).await.unwrap();
+    let first = ModelId::new_v7();
+    let second = ModelId::new_v7();
+    let embedding = ModelId::new_v7();
+    let not_loaded = ModelId::new_v7();
+    let (_, entries) = registered(&[first, second]);
+    store
+        .persist_boot_set_and_read_back(&scope, &entries)
+        .await
+        .unwrap();
+    let default = ModelRuntimeSelectionPurpose::ApplicationDefault;
+    store
+        .ensure_active_defaults(&scope, &[(default, entries[0].sha256)])
+        .await
+        .unwrap();
+    let stored = || async {
+        let row = store
+            .list_active_selections(&scope)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|row| row.purpose == default)
+            .unwrap();
+        (row.artifact_sha256, row.selection_revision)
+    };
+    let before = stored().await;
+
+    let mut registry = ModelRegistry::default();
+    for id in [first, second, embedding, not_loaded] {
+        registry
+            .register(registration(id, RuntimeBinding::Candle))
+            .unwrap();
+        if id != not_loaded {
+            registry.mark_loaded(id).unwrap();
+        }
+    }
+    let registry = Arc::new(registry);
+    let roles = HashMap::from([
+        (first, ModelRuntimeRole::Completion),
+        (second, ModelRuntimeRole::Completion),
+        (embedding, ModelRuntimeRole::Embedding),
+        (not_loaded, ModelRuntimeRole::Completion),
+    ]);
+    let release = Arc::new(Notify::new());
+    let runtime = Arc::new(RecordingRuntime::new_blocking(
+        "candle",
+        &["answer"],
+        release.clone(),
+    ));
+    let client = Arc::new(
+        LocalModelRuntimeLlmClient::new(
+            LocalRouter::new(
+                registry.clone(),
+                Arc::new(RecordingRuntime::new("unused llama", &[])),
+                runtime.clone(),
+            ),
+            Arc::new(RecordingFallbackClient::new("unused fallback")),
+            Arc::new(CapturingRecorder::default()),
+            ModelProfile::new(first.to_string(), 8192),
+        )
+        .with_catalog(ModelCatalog::from_registry_with_roles(registry, roles))
+        .with_durable_application_selection(
+            ScopedModelRegistryAuthority::new(store.clone(), scope.clone()),
+            before.1,
+        ),
+    );
+
+    // Somebody else has a running request on the selected model.
+    let other = tokio::spawn({
+        let client = Arc::clone(&client);
+        let request =
+            CompletionRequest::new(uuid::Uuid::now_v7(), "other".into(), first.to_string());
+        async move { client.completion(request).await }
+    });
+    let running = wait_for_runtime_request(&runtime).await;
+
+    let [first, second] = [first, second].map(|id| id.to_string());
+    for (current, target) in [(&first, &second), (&second, &first), (&second, &second)] {
+        client
+            .swap_model(micro_task_swap_request(current, target))
+            .await
+            .expect("a loaded answer model is accepted, whatever the app has selected");
+    }
+    for (target, reason) in [
+        (embedding.to_string(), "is not eligible"),
+        (not_loaded.to_string(), "is not READY"),
+        (ModelId::new_v7().to_string(), "is not in the current catalog"),
+        ("some-cloud-model".to_owned(), "must be a current local UUIDv7"),
+    ] {
+        let error = client
+            .swap_model(micro_task_swap_request(&first, &target))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(reason), "{target}: {error}");
+    }
+    // The other requesters still need the metadata of a stored selection.
+    for subsystem in [
+        ModelSwapRequesterSubsystem::Ui,
+        ModelSwapRequesterSubsystem::Governance,
+        ModelSwapRequesterSubsystem::Orchestrator,
+    ] {
+        let mut request = micro_task_swap_request(&first, &second);
+        request.requester.subsystem = subsystem;
+        let error = client.swap_model(request).await.unwrap_err().to_string();
+        assert!(error.contains("selection_request_id is required"), "{error}");
+    }
+
+    assert_eq!(client.selected_model_id(), first);
+    assert_eq!(stored().await, before);
+    assert_eq!(runtime.cancel_count(), 0);
+    assert!(!running.cancel.is_cancelled());
+    release.notify_one();
+    assert_eq!(other.await.unwrap().unwrap().text, "answer");
+
+    // The task's own request goes to its model while the app keeps the first one.
+    release.notify_one();
+    let request = CompletionRequest::new(uuid::Uuid::now_v7(), "task".into(), second.clone());
+    assert_eq!(client.completion(request).await.unwrap().text, "answer");
+    assert_eq!(runtime.last_request().id.to_string(), second);
+    assert_eq!(client.selected_model_id(), first);
     drop(client);
     drop(store);
     store_scope.cleanup().await.unwrap();

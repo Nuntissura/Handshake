@@ -27,8 +27,8 @@ use crate::{
     },
     model_runtime::{
         CancellationToken, ExplicitModelRuntimeRebind, GenPrompt, GenerateRequest, KvCachePolicy,
-        LoadSpec, ModelCatalog, ModelId, ModelRegistration, ModelRegistry, ModelRuntime,
-        ModelRuntimeAvailability, ModelRuntimeError, ModelRuntimeSelection,
+        LoadSpec, ModelCatalog, ModelCatalogEntry, ModelId, ModelRegistration, ModelRegistry,
+        ModelRuntime, ModelRuntimeAvailability, ModelRuntimeError, ModelRuntimeSelection,
         ModelRuntimeSelectionPurpose, ProviderKind, RuntimeBinding, RuntimeVramResidency,
         SamplingParams, ScopedModelRegistryAuthority,
     },
@@ -982,6 +982,45 @@ impl LocalModelRuntimeLlmClient {
 }
 
 impl LocalModelRuntimeLlmClient {
+    /// The catalogue entry of a loaded local model that writes answers. Changes nothing.
+    fn loaded_answer_model(
+        &self,
+        target_model_id: &str,
+    ) -> Result<ModelCatalogEntry, LlmError> {
+        let model_id =
+            Self::parse_local_model_id(target_model_id)?.ok_or_else(|| {
+                LlmError::ProviderError(
+                    "CX-MM-003: target model must be a current local UUIDv7".to_owned(),
+                )
+            })?;
+        let catalog = self.catalog.as_ref().ok_or_else(|| {
+            LlmError::ProviderError(
+                "CX-MM-003: local model catalog is unavailable for deterministic selection"
+                    .to_owned(),
+            )
+        })?;
+        let target = catalog.entry(target_model_id).ok_or_else(|| {
+            LlmError::ProviderError(format!(
+                "CX-MM-001: target model {} is not in the current catalog",
+                target_model_id
+            ))
+        })?;
+        if !target.ready {
+            return Err(LlmError::ProviderError(format!(
+                "CX-MM-001: target model {} is not READY",
+                target_model_id
+            )));
+        }
+        if !target.default_selectable {
+            return Err(LlmError::ProviderError(format!(
+                "CX-MM-001: target model {} has runtime role {:?} and is not eligible as the default completion model",
+                target_model_id, target.runtime_role
+            )));
+        }
+        self.router.resolve(model_id)?;
+        Ok(target)
+    }
+
     async fn completion_inner(&self, req: CompletionRequest, control: Option<&super::LlmInvocationControl>) -> Result<CompletionResponse, LlmError> {
         let Some(model_id) = Self::parse_local_model_id(&req.model_id)? else {
             // Non-UUIDv7 id: delegate to the wrapped client, which emits its own
@@ -1845,6 +1884,15 @@ impl LlmClient for LocalModelRuntimeLlmClient {
         req.validate().map_err(|error| {
             LlmError::ProviderError(format!("CX-MM-003: invalid model swap request: {error}"))
         })?;
+        // A micro task names its model in every request. Its swap holds for that task only: it asks
+        // whether the model can answer, and leaves the stored default, the selected model and the
+        // running requests of others alone. No HTTP route can set this requester.
+        if matches!(
+            req.requester.subsystem,
+            crate::workflows::ModelSwapRequesterSubsystem::MtExecutor
+        ) {
+            return self.loaded_answer_model(&req.target_model_id).map(|_| ());
+        }
         let _swap_guard = self.model_swap_serial.lock().await;
         let current_model_id = self.selected_model_id();
         if req.current_model_id != current_model_id {
@@ -1853,37 +1901,7 @@ impl LlmClient for LocalModelRuntimeLlmClient {
                 req.current_model_id, current_model_id
             )));
         }
-        let target_model_id =
-            Self::parse_local_model_id(&req.target_model_id)?.ok_or_else(|| {
-                LlmError::ProviderError(
-                    "CX-MM-003: target model must be a current local UUIDv7".to_owned(),
-                )
-            })?;
-        let catalog = self.catalog.as_ref().ok_or_else(|| {
-            LlmError::ProviderError(
-                "CX-MM-003: local model catalog is unavailable for deterministic selection"
-                    .to_owned(),
-            )
-        })?;
-        let target = catalog.entry(&req.target_model_id).ok_or_else(|| {
-            LlmError::ProviderError(format!(
-                "CX-MM-001: target model {} is not in the current catalog",
-                req.target_model_id
-            ))
-        })?;
-        if !target.ready {
-            return Err(LlmError::ProviderError(format!(
-                "CX-MM-001: target model {} is not READY",
-                req.target_model_id
-            )));
-        }
-        if !target.default_selectable {
-            return Err(LlmError::ProviderError(format!(
-                "CX-MM-001: target model {} has runtime role {:?} and is not eligible as the default completion model",
-                req.target_model_id, target.runtime_role
-            )));
-        }
-        self.router.resolve(target_model_id)?;
+        let target = self.loaded_answer_model(&req.target_model_id)?;
 
         let selection_actor = req
             .metadata
