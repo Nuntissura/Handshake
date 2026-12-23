@@ -18253,5 +18253,24 @@
     "state_now": "By reading: eight menus exist (FILE, EDIT, VIEW, GO, RUN, HELP, EDITORS, OPERATOR); the six modules are buttons (module_switcher.rs); Agenda and Mail in left_rail.rs open a placeholder; the drawer card Agenda opens the daily journal; Mail has no screen.",
     "placing": "Present app: small patch by itself, joins the MT-172 build only if approved before the new head is fixed, otherwise the first build after it; no new condition for the MT-172 verdict. Vulkan app: MT-213, from the start.",
     "open": "What Agenda and Mail themselves must do (sources, accounts, sending) is not specified here."
+  },
+  "operator_atelier_castkit_20261223": {
+    "recorded_at": "2026-12-23 local",
+    "recorded_by": "host lead",
+    "operator_words": "lets move CKC to Atelier and rename it just Castkit because atelier will house tons of sub modules in the future all interconnected but different stages of creative workflows or ingestion of media (if the widnows of ckc is opened or multiple it should list them) this",
+    "requirements": [
+      "Atelier is the module; CKC becomes a sub-module inside it and is called CastKit wherever a person reads it.",
+      "Atelier is built to hold many sub-modules: stages of creative work and intake of media, connected with each other.",
+      "The menu lists the open windows of CastKit, also when there are several."
+    ],
+    "host_lead_choices": [
+      "WINDOW menu: ATELIER is a submenu with CastKit as its first entry; it takes the place of CKC. Sub-modules come from one list, so a new one is one entry.",
+      "Open windows stand under their module, for every module and not only CastKit; a click brings that window to the front.",
+      "Only visible names change. Stored values, ids, routes, commands and tables keep their names (CKC, module-ckc, castkit-codex), so saved layouts and data stay valid and no schema change is needed.",
+      "Spelling CastKit, the form used most in the existing contracts.",
+      "INGEST stays a module of its own for now; whether it moves into Atelier is a later choice of the Operator."
+    ],
+    "supersedes_in_part": "operator_menu_bar_20261223, requirement 1: the entry CKC is replaced by Atelier with CastKit.",
+    "placing": "Menu entry with menu-1. Texts on the screens and the list of open windows as a following patch, in this build only if approved in time; no new condition for the MT-172 verdict. Vulkan app: from the start. Owner for the screens: MT-212 (GUI-CKC items) and MT-213."
   }
 }
