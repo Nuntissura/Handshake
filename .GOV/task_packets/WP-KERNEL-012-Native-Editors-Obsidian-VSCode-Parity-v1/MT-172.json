@@ -62721,5 +62721,47 @@
     ],
     "answers": "host_lead_20261223_stored_answer_not_found_again and question Q7 on old chats after a new login",
     "work": "design by aae5c5a0251ecda21 after patch 257, second schema round; the screen in the app belongs to MT-212"
+  },
+  "host_lead_20261223_native_check_result_2": {
+    "recorded_at_utc": "2026-12-23T12:50:52.702738+00:00",
+    "head": "db75afde52d69f90fe6db5db037f0b64b8683152",
+    "tree": "903c59dd4c653fa6a0362188768d0eb3c8395751",
+    "result": "COMPILED, exit 0, 631 s, diagnosis only, no test ran",
+    "not_covered": "the native part of 250n, which came later"
+  },
+  "host_lead_20261223_core_check_6_release": {
+    "recorded_at_utc": "2026-12-23T12:50:52.702738+00:00",
+    "released": true,
+    "once": true,
+    "head": "1f5917f46794a2e97c56b49a3c605262ef748e26",
+    "tree": "ddfd4dca2c078bb21c9807a3610d138bad5476b0",
+    "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --bins --tests --features app-runtime,surreal-test-support,test-utils -j 1 --keep-going",
+    "core_check_py": "bdb009961136abf0858ded48854173fe3fa4ef6a1a417d0b0f224390cfbd9514",
+    "start_sh": "52a8886691f83f7e527f1d7c2397d095016b764898d887551898d28b68b3f61a",
+    "input_json": "0db3f4b02f69d475e9cdfb16d8582219d449f443ae596d1835c06a8523f6c293",
+    "extra_patches": "5392d25dd123817c1e34e66e0213ca6472aba5d6f6e08179676fe46ceb2a0d2b",
+    "runner": "a668e1b86ce6575e9",
+    "kind": "diagnosis, check-only compile, not a B7"
+  },
+  "operator_direction_20261223_only_mt172_work": {
+    "recorded_at_utc": "2026-12-23T12:50:52.702738+00:00",
+    "operator_verbatim": "i feel you are waisting a lot of time and tokens on test and proofs that are not related to the mt",
+    "finding": "the contract supports this: AC1 is reconciliation with the present protections kept, AC2 is the own compile command plus a record of the owner of every consumed acceptance; proof.runtime_acceptance says do not execute all retained commands indiscriminately; reland slice S12 says one test round over six targets; plan draft-11 holds 529 steps and 2505 tests in 24 programs",
+    "rule_from_now": [
+      "work only on the acceptance criteria of MT-172, the three parts the Operator kept in it, and faults MT-172 itself caused",
+      "a finding that belongs to another MT gets one line with its owner and no further reading",
+      "a test is planned only if it proves MT-172's own change or a protection AC1 names; every other one is recorded with its owner, as AC2 asks",
+      "no engine probe if a planned product test answers the same question in time"
+    ],
+    "withdrawn": [
+      "probe 19 v2, its cases go into probe 23",
+      "probe 21a as an own run, its three questions go into 21b",
+      "patch 257 and the page for MT-212",
+      "the table on moved result indexes, probe 20b measures it",
+      "the reading of the whole combined tree, only the places where patches meet",
+      "the comparison of every test of 24 programs",
+      "findings of other tasks in the Operator list"
+    ],
+    "plan": "a6b0cac3c7533c6be sorts the 529 steps by the contract; early diagnosis and the plan are cut to the result before anything runs"
   }
 }
