@@ -48425,5 +48425,26 @@
       "validator lane"
     ],
     "note": "these stay for the full stages or are recorded open conditions"
+  },
+  "host_lead_20261223_commit_82_done": {
+    "recorded_at_utc": "2026-12-23T04:12:11.529920+00:00",
+    "refines": "host_lead_20261223_commit_release_82",
+    "head": "628547e7c0e699b788eaed2769fa61f5af3a9bea",
+    "tree": "eebe606330edd2fb7bda7fe9887105d53c6f1b15",
+    "verified_by": "host lead: head, tree, parent, clean clone; not pushed",
+    "final_review": "a7712e22: GO for the final file a6063150, probe log read",
+    "proof": "source reading and engine probe, not compiled or run in the product"
+  },
+  "host_lead_20261223_patch_87_received": {
+    "recorded_at_utc": "2026-12-23T04:12:11.529920+00:00",
+    "refines": "host_lead_20261223_failed_lane_expectation",
+    "author": "af7b957f013b5deab",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/87-failed-generation-lane-status.patch",
+    "sha256": "184a2a5fbabebb99f8f06c348c2e739fd5ffb2db6030594664603c54339bce0a",
+    "base": "628547e7c0e699b788eaed2769fa61f5af3a9bea",
+    "tree": "ed1b31a1c1fd692f353c09759ca61d26bc373521",
+    "content": "two expected values, Cancelled to Failed, nothing else; read by the host lead",
+    "author_reading": "the first ending wins, so neither test can end as Cancelled; no other wrong lane end found in the file",
+    "reviewer": "af19d44964f4edc04"
   }
 }
