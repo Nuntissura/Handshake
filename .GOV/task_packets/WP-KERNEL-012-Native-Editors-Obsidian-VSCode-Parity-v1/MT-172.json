@@ -59701,5 +59701,59 @@
     "expected": "68 lines, all SAME",
     "judged_by": "the host lead; a difference in part U (ON DELETE UNSET) is a finding about an old fault, not about 232",
     "proves": "engine behaviour only, no product proof"
+  },
+  "host_lead_20261223_release_16": {
+    "recorded_at_utc": "2026-12-23T10:00:26.104281+00:00",
+    "decision": "RELEASED for commit in the test clone r52/c2 only; no push, no build, no test",
+    "executor": "af7b957f013b5deab",
+    "list_sha256": "f2b4709316b17f4e270693d9140c89fa51da5e88332d58b9847f58692db3e193",
+    "script_sha256": "dccc4359ac3a1270f31fd98d6948ef33ef1b3821a4fe7b24c39d864d1812efab",
+    "base": {
+      "head": "3997c102ac51521d84a2421ba59c34f2b0ca1466",
+      "tree": "f02bab38898fee194e53e3928ea4ef938cec2519"
+    },
+    "patches": [
+      "214c 0f9110ce",
+      "214b-v2 84ce37b3",
+      "231 7f77b529"
+    ],
+    "end_tree": "45007e3b83f1717ba4c72d41e2c8bc81200a52b3",
+    "commits_after_a26f58ef": 120,
+    "checked_by_host_lead": "patch, tree and message hashes; script differs from r15commit.py only in names, base and a stricter check for open reviews; restore EQUAL; 2151 calls 0 wrong; query_bindings: no protected name, no variable without a value, one new place read (test closure in swarm_orchestration/tests.rs 7935)",
+    "reviews": "both reviewers of each patch accept; ad1ca30f2ac10807d confirmed its ACCEPT of 231 directly to the host lead",
+    "held_until_now": "c2 was not to be built or tested before 214c; that hold ends with this release"
+  },
+  "host_lead_20261223_pin_tool_r5": {
+    "recorded_at_utc": "2026-12-23T10:00:26.104281+00:00",
+    "tool": "project_pins_r5.py 6f1faa48425e0346d07b0097b0da09239aaf87214f0cb9b6f7ae70005656468c",
+    "reader": "a672583dc5aa3fd19 GO: 26 made-up changes, 42 earlier commits equal to r4, 452 of 455 reference fields like the captured INFO",
+    "limit": "accepts REJECT, CASCADE and UNSET alike; the text review of the schema judges the action",
+    "rehearsal": "ordered on tree ec76f34a4196443247c4d7fac1ba193bc8d34220; no value of it is ever a pin"
+  },
+  "host_lead_20261223_order_235": {
+    "recorded_at_utc": "2026-12-23T10:00:26.104281+00:00",
+    "replaces": "the limit in host_lead_20261223_validator_designation_answers",
+    "finding": "POST /operator-chat/validator-designation is new in MT-172, answers a refused caller with 500, and no test calls it over HTTP; its coverage row names a test that does not exercise it",
+    "order": "patch 235: a proven refusal answers the constant 403, a store fault keeps its own answer; HTTP tests for success, no right, non-Owner, other login, nothing stored on refusal; coverage row corrected",
+    "author": "a6b0cac3c7533c6be",
+    "reviewers": [
+      "a37e1919321a7c901",
+      "af19d44964f4edc04"
+    ]
+  },
+  "host_lead_20261223_order_236_question": {
+    "recorded_at_utc": "2026-12-23T10:00:26.104281+00:00",
+    "finding": "administration_resource_id, which the administrator needs to issue an invitation, is in no answer of a route by the reading of af7b957f013b5deab",
+    "order": "a3a61f433a76b1283 checks by reading whether any product path gives it to the administrator, and if none does writes patch 236 that returns it to the entitled person only",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a37e1919321a7c901"
+    ]
+  },
+  "host_lead_20261223_registry_entries_in_81": {
+    "recorded_at_utc": "2026-12-23T10:00:26.104281+00:00",
+    "decision": "the 11 new entries of DRAFT-4 stand (184 to 195); no entry for /internal-diagnostics/argus/action-receipt, because it cannot succeed while the start route is not mounted (question 1 to the Operator); the 68 Atelier routes and the five preferences routes are open conditions of MT-171, MT-174 and MT-072",
+    "draft_4_sha256": "7082849f5eaac75fd43d6b71258e8d0775641582731c3735298cbd0361f27bc4",
+    "path_list": "draft-15 cf6efbfaa4fb4232d3d619205ec560bc2e4893325902ff9dfee9e2f24dc97a34 is the current list for the Operator"
   }
 }
