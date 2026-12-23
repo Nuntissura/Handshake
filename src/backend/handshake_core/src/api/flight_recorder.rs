@@ -269,8 +269,9 @@ pub(crate) struct RecorderAuthority {
     pub(crate) attribution:
         crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
     /// Every login session of this person in this access space, filled for a read only. They prove
-    /// who caused an event that carries no scope of its own.
-    own_sessions: Vec<RecordId>,
+    /// who caused an event that carries no scope of its own. `Err` is the reason why they could not
+    /// be read; it is for the log and never for an answer.
+    own_sessions: Result<Vec<RecordId>, String>,
 }
 
 impl RecorderAuthority {
@@ -524,7 +525,8 @@ async fn authorize_flight_recorder_request(
         Err(_) => return workspace_denied().into_response(),
     };
     // A login may read only its own current session row, so the backend itself reads the others,
-    // before the scope of the login starts.
+    // before the scope of the login starts. A failure goes on to the handler: the read that needs
+    // the sessions answers for it.
     let own_sessions = if request.method() == Method::GET {
         own_login_sessions(
             &state,
@@ -533,12 +535,9 @@ async fn authorize_flight_recorder_request(
             &authority.access_space_id,
         )
         .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(error = %error, "recorder read continues without events that name no author");
-            Vec::new()
-        })
+        .map_err(|error| error.to_string())
     } else {
-        Vec::new()
+        Ok(Vec::new())
     };
     let record_user_scope = authority.record_user_scope.clone();
     request.extensions_mut().insert(RecorderAuthority {
@@ -611,12 +610,13 @@ struct OwnReceiptBindings {
 const RECORDER_READ_LIMIT: usize = 200;
 
 /// The newest memory events among `candidates` that the caller caused: their receipt is stored
-/// under one of the caller's own login sessions. The login of the request reads the receipts, with
-/// its permissions. Reading goes on until a whole result window is proven or no candidate is left,
-/// so the events of others never displace one of the caller.
+/// under one of `own_sessions`, the login sessions of the caller. The login of the request reads
+/// the receipts, with its permissions. Reading goes on until a whole result window is proven or no
+/// candidate is left, so the events of others never displace one of the caller.
 async fn own_memory_events(
     state: &AppState,
     authority: &RecorderAuthority,
+    own_sessions: &[RecordId],
     candidates: Vec<(Uuid, String)>,
 ) -> Result<Vec<Uuid>, crate::storage::surreal::SurrealStorageError> {
     let mut own = Vec::new();
@@ -624,7 +624,7 @@ async fn own_memory_events(
         let bindings = OwnReceiptBindings {
             keys: page.iter().map(|(_, key)| key.clone()).collect(),
             workspace_id: authority.attribution.workspace_id.as_str().to_owned(),
-            sessions: authority.own_sessions.clone(),
+            sessions: own_sessions.to_vec(),
         };
         let receipts: Vec<String> = state
             .surreal
@@ -2327,7 +2327,7 @@ fn system_event_matches_surface(
 /// the same account and principal recorded in the same access space ([`RecorderAuthority::recorded`]);
 /// the events of another person or space are left out in the same way. A cross-workspace `event_id`
 /// therefore returns an empty list rather than an error, so the route never discloses that a
-/// protected event exists.
+/// protected event exists. A read that fails is an error, never a shorter list.
 async fn list_events(
     State(state): State<AppState>,
     Extension(authority): Extension<RecorderAuthority>,
@@ -2376,28 +2376,26 @@ async fn list_events(
     let mut events = match state.flight_recorder.duckdb_connection() {
         Some(conn) => {
             use crate::flight_recorder::duckdb::DuckDbFlightRecorder as Recorder;
-            // A failure here leaves out the events it was to prove and nothing else. The caller
-            // cannot tell it from a workspace without such events.
-            if !authority.own_sessions.is_empty() {
-                let sessions = session_keys(&authority.own_sessions);
-                match Recorder::events_of_sessions(&conn, internal_filter.clone(), &sessions) {
-                    Ok(own) => own_events.extend(own),
-                    Err(error) => {
-                        tracing::warn!(error = %error, "recorder read continues without events of own requests");
-                    }
-                }
-                let own = match Recorder::memory_event_receipts(&conn, internal_filter.clone()) {
-                    Ok(candidates) => own_memory_events(&state, &authority, candidates)
+            // Each read here proves events of the caller. If one fails, the whole list fails: without
+            // these events it would look like the complete list of a workspace that has none.
+            let own_sessions = authority.own_sessions.as_ref().map_err(|error| {
+                db_error(format!("login sessions of the reader: {error}"))
+            })?;
+            if !own_sessions.is_empty() {
+                let sessions = session_keys(own_sessions);
+                own_events.extend(
+                    Recorder::events_of_sessions(&conn, internal_filter.clone(), &sessions)
+                        .map_err(|error| db_error(format!("events of own requests: {error}")))?,
+                );
+                let candidates = Recorder::memory_event_receipts(&conn, internal_filter.clone())
+                    .map_err(|error| db_error(format!("memory events: {error}")))?;
+                own_events.extend(
+                    own_memory_events(&state, &authority, own_sessions, candidates)
                         .await
-                        .map_err(|error| error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                };
-                match own {
-                    Ok(own) => own_events.extend(own),
-                    Err(error) => {
-                        tracing::warn!(error = %error, "recorder read continues without memory events");
-                    }
-                }
+                        .map_err(|error| {
+                            db_error(format!("receipts of memory events: {error}"))
+                        })?,
+                );
             }
             Recorder::list_events_of_reader(
                 &conn,
@@ -2620,7 +2618,7 @@ mod tests {
             workspace_id: Some(workspace_id.to_owned()),
             attribution: serde_json::from_value(fixture_attribution_json(workspace_id))
                 .expect("handler fixture has explicit resource attribution"),
-            own_sessions: Vec::new(),
+            own_sessions: Ok(Vec::new()),
         }
     }
 
@@ -7439,7 +7437,8 @@ mod tests {
     }
 
     /// Memory events carry no scope. They are shown to the person whose login stored the receipt,
-    /// also after a new login, and to nobody else.
+    /// also after a new login, and to nobody else. A person without any right on memory gets a list
+    /// without them and no error.
     #[tokio::test]
     async fn mounted_recorder_shows_memory_events_only_to_the_person_who_caused_them(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -7464,6 +7463,21 @@ mod tests {
                 mt109_register_recorder_resource(&state, &owner, TEST_WORKSPACE_ID).await?;
             mt109_grant_recorder_resource(&state, &member, &recorder, Mt109RecorderGrantMode::Full)
                 .await?;
+            let without_memory = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "memory-event-no-memory-right",
+                "installation-owner-default-space",
+                &mt109_recorder_capabilities(),
+            )
+            .await?;
+            mt109_grant_recorder_resource(
+                &state,
+                &without_memory,
+                &recorder,
+                Mt109RecorderGrantMode::Full,
+            )
+            .await?;
             // The other person may read the receipts too, so only the author decides here.
             let proposals = state
                 .surreal
@@ -7510,6 +7524,9 @@ mod tests {
                 mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
             let (other_person, _) =
                 mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
+            let (no_memory_right, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &without_memory, &binding)
+                    .await?;
             for (label, token, workspace_id, expected) in [
                 ("first login", &owner.session.token, TEST_WORKSPACE_ID, true),
                 ("second login", &second_login, TEST_WORKSPACE_ID, true),
@@ -7520,6 +7537,12 @@ mod tests {
                     false,
                 ),
                 ("other person", &other_person, TEST_WORKSPACE_ID, false),
+                (
+                    "no right on memory",
+                    &no_memory_right,
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
             ] {
                 let response = http
                     .get(format!(
@@ -7589,24 +7612,106 @@ mod tests {
         .await
     }
 
-    /// When the receipts cannot be read, the memory events are left out and the rest is unchanged.
+    /// The answer of [`recorder_ids_read_by`] for a failed read of the recorder: the fixed code and
+    /// nothing of the cause.
+    const RECORDER_READ_FAILED: &str = "recorder read: 500 Internal Server Error HSK-500-DB";
+
+    /// When the login sessions of the reader cannot be read, the list fails.
     #[tokio::test]
-    async fn unreadable_memory_receipts_leave_the_rest_of_the_recorder_list_unchanged(
+    async fn unreadable_login_sessions_fail_the_recorder_list(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
+            let row = runtime_chat_row(
+                &authority,
+                &runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None),
+            );
+            let own_id = row.event_id.to_string();
+            state.flight_recorder.record_event(row).await?;
+            // A login whose requests recorded nothing without an author is not refused.
+            authority.own_sessions = Ok(vec![RecordId::new(
+                "authenticated_sessions",
+                Uuid::now_v7().to_string(),
+            )]);
+            assert_eq!(
+                recorder_ids_read_by(&state, authority.clone()).await?,
+                [own_id]
+            );
+
+            // The time for the read is over before it starts.
+            let id = Uuid::now_v7().to_string();
+            let read = own_login_sessions(&state, &id, &id, &id);
+            authority.own_sessions =
+                crate::storage::surreal::SurrealStorage::with_operation_deadline(
+                    Instant::now(),
+                    read,
+                )
+                .await
+                .map_err(|error| error.to_string());
+            assert!(authority.own_sessions.is_err());
+            assert_eq!(
+                recorder_ids_read_by(&state, authority).await,
+                Err(RECORDER_READ_FAILED.to_owned())
+            );
+            Ok(())
+        })
+        .await
+    }
+
+    /// When the events of the own requests cannot be read, the list fails.
+    #[tokio::test]
+    async fn unreadable_events_of_own_requests_fail_the_recorder_list(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
+            let row = runtime_chat_row(
+                &authority,
+                &runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None),
+            );
+            let own_id = row.event_id.to_string();
+            state.flight_recorder.record_event(row).await?;
+            state
+                .flight_recorder
+                .duckdb_connection()
+                .ok_or("the DuckDB recorder has a connection")?
+                .lock()
+                .map_err(|_| "recorder lock")?
+                .execute_batch("DROP TABLE event_owners;")?;
+
+            // The rest of the recorder stays readable, so only the missing owners fail the list.
+            assert_eq!(
+                recorder_ids_read_by(&state, authority.clone()).await?,
+                [own_id]
+            );
+            authority.own_sessions = Ok(vec![RecordId::new(
+                "authenticated_sessions",
+                Uuid::now_v7().to_string(),
+            )]);
+            assert_eq!(
+                recorder_ids_read_by(&state, authority).await,
+                Err(RECORDER_READ_FAILED.to_owned())
+            );
+            Ok(())
+        })
+        .await
+    }
+
+    /// When the receipts of memory events cannot be read, the list fails. Without a memory event
+    /// nothing asks for a receipt, and the list is answered.
+    #[tokio::test]
+    async fn unreadable_memory_receipts_fail_the_recorder_list(
     ) -> Result<(), Box<dyn std::error::Error>> {
         run_flight_recorder_test(|state| async move {
             use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
             let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
-            authority.own_sessions = vec![RecordId::new(
+            authority.own_sessions = Ok(vec![RecordId::new(
                 "authenticated_sessions",
                 Uuid::now_v7().to_string(),
-            )];
+            )]);
             let body = runtime_chat_body(Uuid::now_v7(), Uuid::now_v7(), None);
             let row = runtime_chat_row(&authority, &body);
             let own_id = row.event_id.to_string();
             state.flight_recorder.record_event(row).await?;
-            let memory = memory_proposed_event(TEST_WORKSPACE_ID, &Uuid::now_v7().to_string());
-            let candidates = vec![(memory.event_id, "fems-memory-proposal:any".to_owned())];
-            state.flight_recorder.record_event(memory).await?;
 
             // No session has this token, so every read of the store fails.
             let scope = RecordUserScope {
@@ -7619,17 +7724,22 @@ mod tests {
                 capability_id: FR_READ_CAPABILITY.to_owned(),
                 action: ResourceAction::Read,
             };
-            let (receipts, read) = state
+            let without_memory = state
                 .surreal
-                .with_record_user_scope(scope, async {
-                    (
-                        own_memory_events(&state, &authority, candidates).await,
-                        recorder_ids_read_by(&state, authority.clone()).await,
-                    )
-                })
+                .with_record_user_scope(
+                    scope.clone(),
+                    recorder_ids_read_by(&state, authority.clone()),
+                )
                 .await;
-            assert!(receipts.is_err());
-            assert_eq!(read?, [own_id]);
+            assert_eq!(without_memory?, [own_id]);
+
+            let memory = memory_proposed_event(TEST_WORKSPACE_ID, &Uuid::now_v7().to_string());
+            state.flight_recorder.record_event(memory).await?;
+            let with_memory = state
+                .surreal
+                .with_record_user_scope(scope, recorder_ids_read_by(&state, authority))
+                .await;
+            assert_eq!(with_memory, Err(RECORDER_READ_FAILED.to_owned()));
             Ok(())
         })
         .await
@@ -8024,7 +8134,8 @@ mod tests {
             let own = Uuid::now_v7().to_string();
             let foreign = Uuid::now_v7().to_string();
             let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
-            authority.own_sessions = vec![RecordId::new("authenticated_sessions", own.clone())];
+            authority.own_sessions =
+                Ok(vec![RecordId::new("authenticated_sessions", own.clone())]);
             let with_payload = |payload: Value| {
                 let mut event = event_without_author(TEST_WORKSPACE_ID);
                 event.payload = payload;
@@ -8159,7 +8270,8 @@ mod tests {
             let own = Uuid::now_v7().to_string();
             let foreign = Uuid::now_v7().to_string();
             let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
-            authority.own_sessions = vec![RecordId::new("authenticated_sessions", own.clone())];
+            authority.own_sessions =
+                Ok(vec![RecordId::new("authenticated_sessions", own.clone())]);
             let mut event = event_without_author(TEST_WORKSPACE_ID);
             event.timestamp = Utc::now() - chrono::Duration::hours(1);
             let own_id = event.event_id.to_string();
