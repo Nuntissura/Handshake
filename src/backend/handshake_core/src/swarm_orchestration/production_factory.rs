@@ -1562,6 +1562,13 @@ impl ProductionModelSessionFactory {
         self.ledger
             .record_start_lossless(start.clone())
             .map_err(|error| SwarmError::LedgerFailed(error.to_string()))?;
+        // The coordinator compares the supplied START with the recorded one exactly, and the ledger
+        // adds its runtime owner while recording. So the recorded START is handed over, as for a
+        // cloud session.
+        let start = self
+            .ledger
+            .recorded_start(record_id.as_uuid())
+            .unwrap_or(start);
         Ok((record_id, start))
     }
 
@@ -6729,6 +6736,103 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(runner_dir);
     }
 
+    /// The production ledger adds such an owner to every START that it records.
+    fn test_runtime_owner() -> crate::process_ledger::ProcessRuntimeOwner {
+        crate::process_ledger::ProcessRuntimeOwner {
+            runtime_instance_id: uuid::Uuid::now_v7(),
+            host_scope_id: "production-factory-test-host".to_string(),
+            lease_schema_id: crate::process_ledger::EMBEDDED_RUNTIME_INSTANCE_SCHEMA_ID.to_string(),
+            lease_protocol: crate::process_ledger::EMBEDDED_RUNTIME_LOOPBACK_UDP_PROTOCOL
+                .to_string(),
+            lease_address: "127.0.0.1".to_string(),
+            lease_port: 51_235,
+        }
+    }
+
+    /// The rows hold exactly one START and its one STOP with this owner, exit code and reason.
+    fn assert_one_lifecycle(
+        rows: &[LedgerEvent],
+        owner: Option<&crate::process_ledger::ProcessRuntimeOwner>,
+        exit_code: Option<i32>,
+        reason: &str,
+    ) {
+        let [LedgerEvent::Start(start), LedgerEvent::Stop(stop)] = rows else {
+            panic!("one START and then one STOP expected: {rows:?}");
+        };
+        assert_eq!(start.runtime_owner.as_ref(), owner);
+        assert_eq!(stop.process_uuid, start.process_uuid);
+        assert_eq!(stop.runtime_owner.as_ref(), owner);
+        assert_eq!(stop.exit_code, exit_code);
+        assert_eq!(stop.stop_reason.as_deref(), Some(reason));
+    }
+
+    /// Runs a microVM session through the coordinator until its regular end. The microVM and its
+    /// model are fakes; factory, coordinator and ledger writer are the real ones.
+    async fn complete_microvm_session(warm: bool) {
+        let _env_guard = runner_env_lock();
+        let (dir, gguf) = temp_gguf_for_factory();
+        let (runner_dir, runner) = temp_runner_for_factory();
+        let prior_runner = std::env::var_os(SANDBOX_LLAMA_CLI_HOST_PATH_ENV);
+        let prior_warm_agent = std::env::var_os(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV);
+        std::env::remove_var(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV);
+        std::env::set_var(SANDBOX_LLAMA_CLI_HOST_PATH_ENV, &runner);
+        let store = Arc::new(InMemoryStore::default());
+        let (ledger, writer) = spawned_ledger(store.clone());
+        let owner = test_runtime_owner();
+        let ledger = ledger.with_runtime_owner(owner.clone());
+        let registry = if warm {
+            warm_sandbox_registry_with_observed_fake().0
+        } else {
+            sandbox_registry_with_fake()
+        };
+        let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
+            crate::swarm_orchestration::SwarmConfig::new(RunBudget::defaulted(1)),
+            Arc::new(ProductionModelSessionFactory::new(
+                ledger.clone(),
+                CloudLaneFactoryConfig::unconfigured(),
+                Some(registry),
+            )),
+            Arc::new(RecordingSwarmSink::new()),
+            ledger.clone(),
+        );
+        let session = instance(62);
+        let mut request =
+            SpawnRequest::new(session, RuntimeBinding::LlamaCpp, "swarm_prod_test", "p")
+                .with_local_artifact(gguf.to_string_lossy(), "ab".repeat(32))
+                .with_isolation_tier(crate::sandbox::adapter::IsolationTier::Tier3Microvm)
+                .with_worktree(if warm { "wt-warm-session-end" } else { "wt-cold-session-end" })
+                .with_working_dir(dir.to_string_lossy());
+        if warm {
+            request = request.with_warm_vm_execution();
+        }
+        coordinator
+            .spawn_session(request)
+            .await
+            .expect("start the microVM session");
+        coordinator
+            .complete_session(session)
+            .await
+            .expect("the session ends with its STOP");
+        assert_eq!(coordinator.live_session_count(), 0);
+        let rows = drain_spawned(&ledger, writer, store).await;
+        assert_one_lifecycle(&rows, Some(&owner), Some(0), "completed");
+
+        restore_env_var(SANDBOX_LLAMA_CLI_HOST_PATH_ENV, prior_runner);
+        restore_env_var(CLOUD_HYPERVISOR_WARM_AGENT_HOST_PATH_ENV, prior_warm_agent);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(runner_dir);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn cold_microvm_session_ends_on_a_ledger_with_a_runtime_owner() {
+        complete_microvm_session(false).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn warm_microvm_session_ends_on_a_ledger_with_a_runtime_owner() {
+        complete_microvm_session(true).await;
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn tier3_local_llama_without_runner_env_fails_loud() {
         let _env_guard = runner_env_lock();
@@ -8648,6 +8752,8 @@ impl ProductionModelSessionFactory {
             Box::pin(async move { pending.compensate().await })
         });
         let runtime_facade: Arc<dyn ModelRuntime> = Arc::new(facade);
+        // The START with the runtime owner that the ledger added, as for a cloud session.
+        let start = pending.lifecycle.start().clone();
         let live = LiveSession::new(runtime_facade, model_id, CancellationToken::new(),
             teardown, session_id, self.synthetic_pid(request))
             .with_pidless_reserved_ledger(ProcessEngineKind::GenieX, start, pending.lifecycle.clone())
