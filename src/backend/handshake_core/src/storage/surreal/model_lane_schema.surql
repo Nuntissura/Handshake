@@ -5014,8 +5014,9 @@ DEFINE FUNCTION OVERWRITE fn::wp012_promotion_current_body($body: object, $write
         OR $input.trace_id != $body.run.trace_id OR $input.coordinator_session_id != $body.run.coordinator_session_id
         OR $input.owner_session != $body.run.owner_session OR $input.work_packet_id != $body.run.work_packet_id
         OR $input.micro_task_id != $body.run.micro_task_id OR $input.task_board_id != $body.run.task_board_id { RETURN false; };
+    LET $operator_evidence_event_id = string::replace($selectors.operator.evidence_ref, 'eventledger://role-authority/', '');
     LET $operator = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence'
-        AND event_id = string::replace($selectors.operator.evidence_ref, 'eventledger://role-authority/', '') LIMIT 2;
+        AND event_id = $operator_evidence_event_id LIMIT 2;
     LET $validator_event_id = $frame.initial_validator_event_id;
     LET $validator = SELECT * FROM model_lane_authority WHERE record_kind = 'role_evidence'
         AND event_id = $validator_event_id LIMIT 2;

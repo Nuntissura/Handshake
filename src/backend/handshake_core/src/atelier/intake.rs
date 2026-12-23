@@ -1816,8 +1816,9 @@ const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
          IF $it.member != NONE { \
            LET $member_rid = type::record('atelier_collection_item', $it.member.pair_key); \
            IF !record::exists($member_rid) { \
+             LET $member_collection = $it.member.collection_ref; \
              LET $next_order = (array::max((SELECT VALUE sort_order FROM atelier_collection_item \
-                                 WHERE collection_id = $it.member.collection_ref)) ?? -1) + 1; \
+                                 WHERE collection_id = $member_collection)) ?? -1) + 1; \
              CREATE $member_rid CONTENT { collection_id: $it.member.collection_ref, \
                asset_id: $it.member.asset_ref, sort_order: $next_order, \
                source_path_ref: $it.member.source_path_ref, linked_by: $it.member.actor, \
@@ -1832,9 +1833,11 @@ const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
            }; \
          }; \
          IF $it.audit != NONE { \
+           LET $audited_item = $it.item_ref; LET $audited_lane = $it.lane; \
+           LET $audited_reason = $it.audit.reason; \
            IF count(SELECT id FROM atelier_intake_item_rejection_audit \
-                    WHERE item_id = $it.item_ref AND lane = $it.lane \
-                      AND reason = $it.audit.reason) = 0 { \
+                    WHERE item_id = $audited_item AND lane = $audited_lane \
+                      AND reason = $audited_reason) = 0 { \
              CREATE $it.audit.audit_ref CONTENT { audit_id: $it.audit.audit_id, \
                item_id: $it.item_ref, batch_id: $it.batch_ref, lane: $it.lane, \
                reason: $it.audit.reason, source_path_ref: $it.audit.source_path_ref }; \
@@ -1854,8 +1857,9 @@ const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
          }; \
        }; \
        FOR $e IN $events { \
+         LET $classification_event_key = $e.idempotency_key; \
          LET $existing = (SELECT VALUE id FROM kernel_event_ledger \
-           WHERE idempotency_key = $e.idempotency_key LIMIT 1)[0]; \
+           WHERE idempotency_key = $classification_event_key LIMIT 1)[0]; \
          IF $existing IS NONE { \
            CREATE $e.ledger_id CONTENT { \
              event_id: $e.kernel_event_id, event_version: $e.event_version, \
@@ -1868,7 +1872,7 @@ const APPLY_CLASSIFICATIONS_STATEMENT: &str = concat!(
              created_at: $e.created_at }; \
          }; \
          LET $ledger_row = (SELECT event_id, event_sequence FROM kernel_event_ledger \
-           WHERE idempotency_key = $e.idempotency_key LIMIT 1)[0]; \
+           WHERE idempotency_key = $classification_event_key LIMIT 1)[0]; \
          CREATE $e.atelier_id CONTENT { event_id: $e.atelier_event_uuid, \
            event_family: $e.event_family, aggregate_type: $e.kernel_aggregate_type, \
            aggregate_id: $e.kernel_aggregate_id, kernel_event_id: $ledger_row.event_id, \
