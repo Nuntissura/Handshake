@@ -18310,5 +18310,13 @@
       "then split off the remaining parts one by one"
     ],
     "bounds": "Moves code without changing behaviour or features. Not part of the MT-172 head. The plan is prepared by reading only until MT-172 has passed."
+  },
+  "operator_less_code_rebuild_20261224": {
+    "recorded_by": "host lead",
+    "operator_quote": "i also feel we need to remove a lot of testing code and others, i want full functionality of everything described in the master spec and wp but that does not mean we need that much code i think. i rather have it deleted and rebuild then refit. that seems easier and faster",
+    "measured_on": "43c51d6a, line counts by script: handshake_core/src 819408 lines of which about 158312 are test modules; handshake_core/tests 359057 lines in 486 files. About 517000 of 1178000 lines are test code.",
+    "host_lead_reading": "Applies to the backend split after MT-172. Test code is cut down first. Each part is then either moved or deleted and rebuilt smaller, whichever is less work, one part at a time so the app keeps working. Full functionality of Master Spec and WP is the bound; no feature is dropped.",
+    "before_any_deletion": "A list per part of the functions the Master Spec and the contracts require, the part's replacement working, and the Operator's approval of the exact deletion list. Microtask passes that rest on deleted tests need a named replacement check.",
+    "not_started": "Planning by reading only. MT-172 is unchanged."
   }
 }
