@@ -1042,6 +1042,8 @@ impl<'a> UserManualStore<'a> {
         self.rows::<ManualAnchorRecord, _>("SELECT * FROM user_manual_anchors WHERE anchor_kind = $kind ORDER BY anchor_value LIMIT $limit;", Bindings { kind: anchor_kind.to_owned(), limit: LIST_CAP }).await?.into_iter().map(manual_anchor).collect()
     }
 
+    /// Every page that this page links to, and every page that links to it. The database selects the links, so
+    /// other anchors of a page take no place away from them.
     pub async fn page_links(
         &self,
         slug: &str,
@@ -1049,22 +1051,19 @@ impl<'a> UserManualStore<'a> {
         let Some((page, _, _)) = self.get_page_by_slug(slug).await? else {
             return Ok(None);
         };
-        let outbound = linked_slugs(&self.anchors_for(&page.page_id).await?);
-        let mut inbound = Vec::new();
-        let mut after = String::new();
-        loop {
-            let pages = self.pages_after(&after).await?;
-            for candidate in &pages {
-                if links_to(&self.anchors_for(&candidate.page_id).await?, slug) {
-                    inbound.push(candidate.slug.clone());
-                }
-            }
-            match pages.last() {
-                Some(last) if pages.len() == LIST_CAP as usize => after = last.slug.clone(),
-                _ => break,
-            }
+        #[derive(SurrealValue)]
+        struct Outbound {
+            page: RecordId,
         }
+        #[derive(SurrealValue)]
+        struct Inbound {
+            slug: String,
+        }
+        let mut outbound = self.rows::<String, _>("SELECT VALUE anchor_value FROM user_manual_anchors WHERE page_id = $page AND anchor_kind = 'page_link';", Outbound { page: manual_thing("user_manual_pages", &page.page_id) }).await?;
+        outbound.sort();
+        let mut inbound = self.rows::<String, _>("SELECT VALUE page_id.slug FROM user_manual_anchors WHERE anchor_kind = 'page_link' AND anchor_value = $slug;", Inbound { slug: slug.to_owned() }).await?;
         inbound.sort();
+        inbound.dedup();
         Ok(Some((outbound, inbound)))
     }
 
@@ -1825,6 +1824,58 @@ mod tests {
             store.search("filler", LIST_CAP).await.expect("a query with many hits").len(),
             LIST_CAP as usize,
             "the answer keeps its limit"
+        );
+        drop(db);
+        backend.close_and_remove().await.expect("close and remove the database");
+    }
+
+    /// The link of a page stands behind more anchors of another kind than one read returns.
+    #[tokio::test]
+    async fn a_link_behind_many_other_anchors_is_found_from_both_pages() {
+        #[derive(SurrealValue)]
+        struct Bindings {
+            routes: Vec<String>,
+            body: Value,
+            hash: String,
+        }
+        let backend = crate::storage::tests::embedded_test_backend()
+            .await
+            .expect("isolated embedded database");
+        let db = SurrealDatabase::new(backend.storage.clone());
+        let store = UserManualStore::new(&db);
+        store
+            .rows_at::<Value, _>(
+                "FOR $name IN ['source', 'target'] { \
+                    CREATE type::record('user_manual_pages', $name) CONTENT { page_id: $name, slug: $name, title: 'Page', page_kind: 'purpose', audience: 'model', body: $body, content_hash: $hash, manual_version: 'links' }; \
+                }; \
+                FOR $route IN $routes { \
+                    CREATE type::record('user_manual_anchors', $route) CONTENT { anchor_id: $route, page_id: type::record('user_manual_pages', 'source'), anchor_kind: 'http_route', anchor_value: $route, http_method: 'GET' }; \
+                }; \
+                CREATE type::record('user_manual_anchors', 'link') CONTENT { anchor_id: 'link', page_id: type::record('user_manual_pages', 'source'), anchor_kind: 'page_link', anchor_value: 'target' }; \
+                RETURN [];",
+                Bindings {
+                    routes: (0..LIST_CAP).map(|n| format!("route-{n:03}")).collect(),
+                    body: serde_json::json!({}),
+                    hash: "0".repeat(64),
+                },
+                3,
+            )
+            .await
+            .expect("store the rows");
+        let one_read = store.anchors_for("source").await.expect("one read of the anchors");
+        assert_eq!(one_read.len(), LIST_CAP as usize);
+        assert!(
+            one_read.iter().all(|anchor| anchor.anchor_kind == "http_route"),
+            "the link is not among the anchors of one read"
+        );
+
+        assert_eq!(
+            store.page_links("source").await.expect("read the links of the source"),
+            Some((vec!["target".to_owned()], Vec::new()))
+        );
+        assert_eq!(
+            store.page_links("target").await.expect("read the links of the target"),
+            Some((Vec::new(), vec!["source".to_owned()]))
         );
         drop(db);
         backend.close_and_remove().await.expect("close and remove the database");
