@@ -43950,5 +43950,21 @@
       "43 with seven entry points",
       "manual version 2.0.47"
     ]
+  },
+  "host_lead_20261223_patches_42_45_reviewed": {
+    "recorded_at_utc": "2026-12-23T01:07:16.851620+00:00",
+    "refines": [
+      "host_lead_20261223_patch_42_received",
+      "host_lead_20261223_mount_patch_45"
+    ],
+    "reviewer": "a6b0cac3c7533c6be, source reading only",
+    "verdict": {
+      "42": "GO",
+      "45": "GO on condition of one process per exact selector"
+    },
+    "commit_release": "Both released for commit after 37c in the recorded order; 45 on top of 42 gives tree abd93f825cb34e592dee55cf26b0469fc0f998ba.",
+    "rule": "A plain cargo test over the whole target user_manual_knowledge_surreal_tests is no valid proof after 45: mounted files install global log subscribers and change shared environment. Only the runner with one fresh process per exact selector counts.",
+    "watch": "The two continuous_output tests of cloud_official_cli_bridge_tests must end within 15 s, and that includes hashing the larger test executable. A red result there is examined first as a time limit; it is neither discounted nor repeated without a diagnosis.",
+    "limit": "Check 132 proves the refusal and its reason, not a recorder event."
   }
 }
