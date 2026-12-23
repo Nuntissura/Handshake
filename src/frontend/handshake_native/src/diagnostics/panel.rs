@@ -358,6 +358,13 @@ impl DiagnosticsPanel {
     fn palmistry_section(&self, ui: &mut egui::Ui, view: &DiagnosticsView, palette: &HsPalette) {
         let group = ui.scope(|ui| {
             section_heading(ui, "Palmistry (Tier 3 — external watcher)", palette);
+            // Always one sentence about the connection of the watcher, never nothing.
+            let line = ui.label(
+                egui::RichText::new(crate::internal_diagnostics::watcher_line()).color(palette.text),
+            );
+            ui.ctx().accesskit_node_builder(line.id, |node| {
+                node.set_author_id("diagnostics_palmistry_connection".to_owned());
+            });
             if view.palmistry_records.is_empty() {
                 // Honest empty-state (no freeze/crash/child-stall this session, or none forwarded yet).
                 muted_empty(ui, "No freeze/crash/child-stall records.", palette);

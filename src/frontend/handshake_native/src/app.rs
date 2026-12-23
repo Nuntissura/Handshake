@@ -42744,6 +42744,15 @@ impl eframe::App for HandshakeApp {
         self.poll_worksurface_snapshot();
         if let Some(handle) = self.palmistry.as_mut() {
             crate::diagnostics::drain_palmistry_child_watch_commands(handle);
+            if let (Some(provenance), Some(rt)) = (&self.diagnostic_provenance, &self.rt) {
+                let admitted = self.workspace_activation.admitted().filter(|(account, _)| {
+                    account.is_active()
+                        && self.local_account.context.as_ref().is_some_and(|current| Arc::ptr_eq(account, current))
+                });
+                crate::diagnostics::palmistry_launch::advance_watcher_connection(
+                    handle, rt.handle(), provenance, admitted, &self.rich_doc_base_url,
+                );
+            }
         }
 
         // Idle liveness (RISK-004-1 / AC-004-4): egui only repaints on demand, so without this an

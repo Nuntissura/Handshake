@@ -84,6 +84,18 @@ struct AdoptedProvenanceState {
     transport_secret: Zeroizing<[u8; 32]>,
     signing_secret: Mutex<Option<Zeroizing<[u8; 32]>>>,
     active: AtomicBool,
+    line: Mutex<WatcherLine>,
+    receipt_refused: AtomicBool,
+}
+
+impl AdoptedProvenanceState {
+    /// Never "connected" while receipts cannot be signed.
+    fn line(&self) -> WatcherLine {
+        match *lock_unpoisoned(&self.line) {
+            WatcherLine::Connected if !self.active.load(Ordering::Acquire) => WatcherLine::TryingAgain,
+            line => line,
+        }
+    }
 }
 
 impl AdoptedDiagnosticProvenance {
@@ -102,6 +114,8 @@ impl AdoptedDiagnosticProvenance {
             transport_secret: Zeroizing::new(rand::random::<[u8; 32]>()),
             signing_secret: Mutex::new(None),
             active: AtomicBool::new(false),
+            line: Mutex::new(WatcherLine::TryingAgain),
+            receipt_refused: AtomicBool::new(false),
         });
         *current = Arc::downgrade(&state);
         Ok(Self { state })
@@ -140,8 +154,19 @@ impl AdoptedDiagnosticProvenance {
     }
 
     pub fn invalidate(&self) {
-        self.state.active.store(false, Ordering::Release);
+        self.suspend();
         *lock_unpoisoned(&self.state.signing_secret) = None;
+        self.show_watcher_line(WatcherLine::TryingAgain);
+    }
+
+    fn suspend(&self) {
+        self.state.active.store(false, Ordering::Release);
+    }
+
+    pub(crate) fn show_watcher_line(&self, line: WatcherLine) {
+        if std::mem::replace(&mut *lock_unpoisoned(&self.state.line), line) != line {
+            tracing::info!(line = line.text(), "crash watcher");
+        }
     }
 
     pub fn argus_signing_secret_provider(&self) -> Arc<dyn Fn() -> Option<Zeroizing<[u8; 32]>> + Send + Sync> {
@@ -214,6 +239,7 @@ pub enum PalmistryAdoptionStatus {
     Applied,
     AlreadyApplied,
     Uncertain,
+    Reattached,
 }
 
 #[derive(Deserialize)]
@@ -227,18 +253,116 @@ struct PalmistryAdoptionReply {
     diagnostic: Option<String>,
 }
 
-type AdoptionHttpFuture = std::pin::Pin<Box<dyn std::future::Future<
-    Output = Result<(u16, Zeroizing<Vec<u8>>), String>,
-> + Send>>;
-
-struct AdoptionHttpAttempt {
-    future: AdoptionHttpFuture,
-    raw: Option<Result<(u16, Zeroizing<Vec<u8>>), String>>,
-    reply: Option<Result<PalmistryAdoptionReply, String>>,
-    panic_payload: Option<Box<dyn std::any::Any + Send>>,
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum WatcherRegistrationStatus {
+    Registered,
+    AlreadyRegistered,
+    Uncertain,
 }
 
+#[derive(Deserialize)]
+struct WatcherRegistrationReply {
+    adoption_operation_id: Uuid,
+    process_uuid: Uuid,
+    registration_status: WatcherRegistrationStatus,
+}
+
+/// What Settings -> Diagnostics says about the crash watcher. It is always exactly one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WatcherLine {
+    Connected,
+    NoWorkProfile,
+    WorkProfileDoesNotFit,
+    MissingRight,
+    RestartHandshake,
+    TryingAgain,
+}
+
+impl WatcherLine {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Connected => "Crash watching is connected.",
+            Self::NoWorkProfile => "Crash watching is not connected: no work profile.",
+            Self::WorkProfileDoesNotFit => "Crash watching is not connected: the work profile does not fit.",
+            Self::MissingRight => "Crash watching is not connected: missing right.",
+            Self::RestartHandshake => "Crash watching is not connected: restart Handshake.",
+            Self::TryingAgain => "Crash watching is not connected: trying again.",
+        }
+    }
+}
+
+/// The sentence for the user. Without a watcher that this start of the app launched, only a new start helps.
+pub(crate) fn watcher_line() -> &'static str {
+    adopted_provenance().map_or(WatcherLine::RestartHandshake, |state| state.line()).text()
+}
+
+/// The backend refused a receipt because it holds no diagnostics session for this watcher, as after its restart.
+pub(crate) fn check_watcher_connection_now() {
+    if let Some(state) = adopted_provenance() {
+        state.receipt_refused.store(true, Ordering::Release);
+    }
+}
+
+const WATCHER_FIRST_RETRY: Duration = Duration::from_millis(500);
+const WATCHER_LONGEST_RETRY: Duration = Duration::from_secs(60);
+/// How often a standing connection is checked, and how often a missing right is asked for again.
+const WATCHER_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WatcherStep {
+    Register,
+    ReadRegistration,
+    Adopt,
+    ReadAdoption,
+    Reattach,
+}
+
+impl WatcherStep {
+    /// `mode` and `adoption_intent` of the request. No request to the route goes out without them.
+    fn wire(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Register => ("REGISTER_WATCHER", "BEGIN"),
+            Self::ReadRegistration => ("REGISTER_WATCHER", "READ"),
+            Self::Adopt => ("ADOPT_EXISTING", "BEGIN"),
+            Self::ReadAdoption => ("ADOPT_EXISTING", "READ"),
+            Self::Reattach => ("ADOPT_EXISTING", "REATTACH"),
+        }
+    }
+
+    fn registers(self) -> bool {
+        matches!(self, Self::Register | Self::ReadRegistration)
+    }
+
+    /// The step after an answer that settles nothing. `stored` says whether the backend named a finished adoption;
+    /// `None` means that nobody knows what it did. A repeated registration has the same id, so it does nothing twice.
+    /// An adoption begins again only after a read that found nothing: a backend that has once begun an operation
+    /// refuses to reattach it.
+    fn after_open_answer(self, stored: Option<bool>) -> Self {
+        match (self, stored) {
+            (Self::Register, _) => Self::ReadRegistration,
+            (Self::ReadRegistration, _) => Self::Register,
+            (Self::Adopt, _) | (Self::ReadAdoption, None) | (Self::Reattach, Some(_)) => Self::ReadAdoption,
+            (Self::ReadAdoption, Some(false)) => Self::Adopt,
+            (Self::ReadAdoption, Some(true)) | (Self::Reattach, None) => Self::Reattach,
+        }
+    }
+}
+
+enum WatcherAnswer {
+    Registered,
+    Connected(PalmistryLaunchReceipt),
+    Uncertain { stored: bool },
+    Refused { status: u16, code: String },
+    Unknown,
+}
+
+type WatcherHttpOutcome = Option<(u16, Zeroizing<Vec<u8>>)>;
+
+/// The connection of the owned watcher for one login: registration, adoption, and the check that reattaches it after
+/// a restart of the backend. At most one request is on its way at any time.
 pub(crate) struct OwnedPalmistryAdoption {
+    registration_id: Uuid,
     operation_id: Uuid,
     expected_os_creation_time_100ns: u64,
     ready: crate::diagnostics::palmistry_launch::SignedWatcherReady,
@@ -246,8 +370,12 @@ pub(crate) struct OwnedPalmistryAdoption {
     account: Arc<crate::local_account::AuthenticatedContext>,
     url: String,
     original_request: serde_json::Value,
-    request_bytes: Vec<Zeroizing<Vec<u8>>>,
-    attempts: Vec<AdoptionHttpAttempt>,
+    step: WatcherStep,
+    pending: Option<std::sync::mpsc::Receiver<WatcherHttpOutcome>>,
+    /// When the next request is due. `None` while one is on its way, and for good after a refusal that no repetition
+    /// changes.
+    next_at: Option<Instant>,
+    retry: Duration,
 }
 
 impl OwnedPalmistryAdoption {
@@ -286,7 +414,10 @@ impl OwnedPalmistryAdoption {
         {
             return Err("Palmistry adoption request differs from the owned watcher".into());
         }
-        let mut owner = Self {
+        provenance.suspend();
+        provenance.show_watcher_line(WatcherLine::TryingAgain);
+        Ok(Self {
+            registration_id: Uuid::now_v7(),
             operation_id,
             expected_os_creation_time_100ns,
             ready,
@@ -294,165 +425,208 @@ impl OwnedPalmistryAdoption {
             account,
             url: format!("{}{}", backend_base_url.trim_end_matches('/'), PALMISTRY_START_PATH),
             original_request: request,
-            request_bytes: Vec::new(),
-            attempts: Vec::new(),
-        };
-        owner.queue_request("BEGIN")?;
-        owner.provenance.state.active.store(false, Ordering::Release);
-        Ok(owner)
+            step: WatcherStep::Register,
+            pending: None,
+            next_at: Some(Instant::now()),
+            retry: WATCHER_FIRST_RETRY,
+        })
     }
 
-    fn queue_request(&mut self, intent: &str) -> Result<(), String> {
-        if !self.account.is_active() {
-            return Err("Palmistry adoption account is no longer active".into());
+    /// Nothing was registered, and the refusal belongs to the Workspace, so another Workspace may answer otherwise.
+    pub(crate) fn refused_for_its_workspace(&self) -> bool {
+        self.pending.is_none() && self.step.registers()
+            && matches!(self.provenance.state.line(),
+                WatcherLine::NoWorkProfile | WatcherLine::WorkProfileDoesNotFit | WatcherLine::MissingRight)
+    }
+
+    /// Ends the connection for this login.
+    pub(crate) fn stop(&mut self, line: WatcherLine) {
+        self.pending = None;
+        self.next_at = None;
+        self.provenance.suspend();
+        self.provenance.show_watcher_line(line);
+    }
+
+    /// Takes an answer that has arrived and sends the next request when it is due. Never waits.
+    pub(crate) fn advance(&mut self, runtime: &tokio::runtime::Handle, now: Instant) {
+        use std::sync::mpsc::TryRecvError;
+        if let Some(pending) = &self.pending {
+            let outcome = match pending.try_recv() {
+                Ok(outcome) => outcome,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            self.pending = None;
+            let answer = self.read_answer(outcome);
+            self.settle(answer, now);
         }
+        // A refused receipt only brings the check of a standing connection forward: both share the one request.
+        if self.provenance.state.receipt_refused.swap(false, Ordering::AcqRel)
+            && self.provenance.state.line() == WatcherLine::Connected
+        {
+            self.next_at = Some(now);
+        }
+        if self.next_at.is_some_and(|due| due <= now) {
+            self.next_at = None;
+            match self.send(runtime) {
+                Ok(pending) => self.pending = Some(pending),
+                Err(error) => {
+                    tracing::warn!(%error, "the request for the crash watcher could not be sent");
+                    self.settle(WatcherAnswer::Unknown, now);
+                }
+            }
+        }
+    }
+
+    fn send(
+        &self,
+        runtime: &tokio::runtime::Handle,
+    ) -> Result<std::sync::mpsc::Receiver<WatcherHttpOutcome>, String> {
+        let (mode, intent) = self.step.wire();
+        let operation_id = if self.step.registers() { self.registration_id } else { self.operation_id };
         let mut wire = self.original_request.clone();
         let object = wire.as_object_mut().ok_or("Palmistry adoption request is not an object")?;
-        object.insert("mode".into(), serde_json::Value::String("ADOPT_EXISTING".into()));
-        object.insert("adoption_operation_id".into(),
-            serde_json::Value::String(self.operation_id.to_string()));
-        object.insert("adoption_intent".into(), serde_json::Value::String(intent.into()));
-        let body = Zeroizing::new(serde_json::to_vec(&wire)
-            .map_err(|_| "Palmistry adoption request cannot be encoded")?);
+        object.insert("mode".into(), mode.into());
+        object.insert("adoption_operation_id".into(), operation_id.to_string().into());
+        object.insert("adoption_intent".into(), intent.into());
         let client = crate::backend_client::shared_http_client();
         let request = self.account.authorize_builder(
             client.clone(),
-            client.post(&self.url).timeout(Duration::from_secs(8))
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body.to_vec()),
+            client.post(&self.url).timeout(Duration::from_secs(8)).json(&wire),
         )?;
         let account = Arc::clone(&self.account);
-        let future = Box::pin(async move {
-            let mut response = request.send().await
-                .map_err(|_| "Palmistry adoption transport outcome is uncertain")?;
-            let status = response.status();
-            account.observe_status(status);
-            let mut body = Zeroizing::new(Vec::new());
-            while let Some(chunk) = response.chunk().await
-                .map_err(|_| "Palmistry adoption response outcome is uncertain")?
-            {
-                if body.len().saturating_add(chunk.len()) > 64 * 1024 {
-                    return Err("Palmistry adoption response exceeded 64 KiB".into());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        runtime.spawn(async move {
+            let outcome: WatcherHttpOutcome = async {
+                let mut response = request.send().await.ok()?;
+                let status = response.status();
+                // Only a 401 says that the login is over. A 403 concerns the watcher and is shown at its line.
+                if status == reqwest::StatusCode::UNAUTHORIZED {
+                    account.observe_status(status);
                 }
-                body.extend_from_slice(&chunk);
+                let mut body = Zeroizing::new(Vec::<u8>::new());
+                while let Some(chunk) = response.chunk().await.ok()? {
+                    if body.len().saturating_add(chunk.len()) > 64 * 1024 {
+                        return None;
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                Some((status.as_u16(), body))
             }
-            Ok((status.as_u16(), body))
+            .await;
+            let _ = sender.send(outcome);
         });
-        self.request_bytes.push(body);
-        self.attempts.push(AdoptionHttpAttempt {
-            future, raw: None, reply: None, panic_payload: None,
-        });
-        Ok(())
+        Ok(receiver)
     }
 
-    pub(crate) fn prepare_read(
-        &mut self,
-        account: Arc<crate::local_account::AuthenticatedContext>,
-    ) -> Result<(), String> {
-        let last = self.attempts.last().ok_or("Palmistry adoption has no retained request")?;
-        if last.panic_payload.is_some() || last.reply.is_none() {
-            return Err("Palmistry adoption request still has unresolved custody".into());
+    fn read_answer(&self, outcome: WatcherHttpOutcome) -> WatcherAnswer {
+        #[derive(Deserialize)]
+        struct Refusal {
+            error: String,
         }
-        if matches!(last.reply.as_ref(), Some(Ok(reply))
-            if reply.adoption_status != PalmistryAdoptionStatus::Uncertain)
-        {
-            return Err("Palmistry adoption already has a positive response".into());
+        let Some((status, body)) = outcome else {
+            return WatcherAnswer::Unknown;
+        };
+        if !matches!(status, 200 | 202) {
+            let code = serde_json::from_slice::<Refusal>(body.as_slice())
+                .map(|refusal| refusal.error).unwrap_or_default();
+            return WatcherAnswer::Refused { status, code };
         }
-        if account.account_id != self.account.account_id
-            || account.principal_id != self.account.principal_id
-            || account.access_space_id != self.account.access_space_id
-            || !account.is_active()
-        {
-            return Err("Palmistry adoption read changed the current custodian".into());
-        }
-        self.account = account;
-        self.queue_request("READ")
-    }
-
-    pub(crate) fn suspend(&self) {
-        self.provenance.state.active.store(false, Ordering::Release);
-    }
-
-    pub(crate) async fn advance(
-        &mut self,
-        current_account: &Arc<crate::local_account::AuthenticatedContext>,
-    ) -> Result<PalmistryAdoptionStatus, String> {
-        if !Arc::ptr_eq(&self.account, current_account) || !current_account.is_active() {
-            self.suspend();
-            return Err("Palmistry adoption current authentication changed".into());
-        }
-        let operation_id = self.operation_id;
         let watcher_id = self.ready.identity.process_instance_id;
-        let attempt = self.attempts.last_mut().ok_or("Palmistry adoption has no retained request")?;
-        let status = std::future::poll_fn(|cx| {
-            if attempt.reply.is_none() {
-                if attempt.raw.is_none() {
-                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        std::future::Future::poll(attempt.future.as_mut(), cx)
-                    })) {
-                        Ok(std::task::Poll::Pending) => return std::task::Poll::Pending,
-                        Ok(std::task::Poll::Ready(result)) => attempt.raw = Some(result),
-                        Err(payload) => {
-                            attempt.panic_payload = Some(payload);
-                            attempt.reply = Some(Err("Palmistry adoption request panicked; custody is uncertain".into()));
-                        }
+        if self.step.registers() {
+            return match serde_json::from_slice::<WatcherRegistrationReply>(body.as_slice()) {
+                Ok(reply) if reply.adoption_operation_id == self.registration_id
+                    && reply.process_uuid == watcher_id =>
+                {
+                    match (status, reply.registration_status) {
+                        (200, WatcherRegistrationStatus::Registered | WatcherRegistrationStatus::AlreadyRegistered) =>
+                            WatcherAnswer::Registered,
+                        (202, WatcherRegistrationStatus::Uncertain) => WatcherAnswer::Uncertain { stored: false },
+                        _ => WatcherAnswer::Unknown,
                     }
                 }
-                if attempt.reply.is_none() {
-                    let parsed = match attempt.raw.as_ref().expect("retained HTTP outcome") {
-                        Err(error) => Err(error.clone()),
-                        Ok((http_status, body)) => {
-                            serde_json::from_slice::<PalmistryAdoptionReply>(body.as_slice())
-                                .map_err(|_| "Palmistry adoption response is invalid".to_owned())
-                                .and_then(|reply| {
-                                    let positive = reply.adoption_status != PalmistryAdoptionStatus::Uncertain;
-                                    if reply.adoption_operation_id != operation_id
-                                        || reply.process_uuid != watcher_id
-                                        || (positive && (*http_status != 200 || reply.receipt.is_none()))
-                                        || (!positive && (*http_status != 202 || reply.receipt.is_some()))
-                                    {
-                                        Err("Palmistry adoption response identity or outcome mismatch".into())
-                                    } else {
-                                        Ok(reply)
-                                    }
-                                })
-                        }
-                    };
-                    attempt.reply = Some(parsed);
+                _ => WatcherAnswer::Unknown,
+            };
+        }
+        match serde_json::from_slice::<PalmistryAdoptionReply>(body.as_slice()) {
+            Ok(reply) if reply.adoption_operation_id == self.operation_id && reply.process_uuid == watcher_id => {
+                match (status, reply.adoption_status, reply.receipt) {
+                    (202, PalmistryAdoptionStatus::Uncertain, None) => {
+                        tracing::debug!(diagnostic = ?reply.diagnostic, "the adoption of the crash watcher is open");
+                        WatcherAnswer::Uncertain { stored: reply.canonical_receipt.is_some() }
+                    }
+                    (200, PalmistryAdoptionStatus::Applied | PalmistryAdoptionStatus::AlreadyApplied
+                        | PalmistryAdoptionStatus::Reattached, Some(receipt)) => WatcherAnswer::Connected(receipt),
+                    _ => WatcherAnswer::Unknown,
                 }
             }
-            std::task::Poll::Ready(match attempt.reply.as_ref().expect("retained response") {
-                Ok(reply) => Ok(reply.adoption_status),
-                Err(error) => Err(error.clone()),
-            })
-        }).await?;
-        if !Arc::ptr_eq(&self.account, current_account) || !current_account.is_active() {
-            self.suspend();
-            return Err("Palmistry adoption authentication changed before publication".into());
+            _ => WatcherAnswer::Unknown,
         }
-        if status == PalmistryAdoptionStatus::Uncertain {
-            self.suspend();
-            return Ok(status);
-        }
-        Ok(status)
     }
 
-    pub(crate) fn accept_positive(
-        &self,
-        current_account: &Arc<crate::local_account::AuthenticatedContext>,
-    ) -> Result<(), String> {
-        if !Arc::ptr_eq(&self.account, current_account) || !current_account.is_active() {
-            self.suspend();
+    fn settle(&mut self, answer: WatcherAnswer, now: Instant) {
+        let check = now + WATCHER_CHECK_INTERVAL;
+        let later = now + self.retry;
+        self.retry = (self.retry * 2).min(WATCHER_LONGEST_RETRY);
+        let (step, line, next_at) = match answer {
+            WatcherAnswer::Registered => {
+                self.retry = WATCHER_FIRST_RETRY;
+                (WatcherStep::Adopt, WatcherLine::TryingAgain, Some(now))
+            }
+            WatcherAnswer::Connected(receipt) => match self.accept(&receipt) {
+                Ok(()) => {
+                    self.provenance.state.receipt_refused.store(false, Ordering::Release);
+                    (WatcherStep::Reattach, WatcherLine::Connected, Some(check))
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the answer for the crash watcher does not fit");
+                    (self.step, WatcherLine::TryingAgain, Some(later))
+                }
+            },
+            WatcherAnswer::Uncertain { stored } =>
+                (self.step.after_open_answer(Some(stored)), WatcherLine::TryingAgain, Some(later)),
+            WatcherAnswer::Unknown =>
+                (self.step.after_open_answer(None), WatcherLine::TryingAgain, Some(later)),
+            WatcherAnswer::Refused { status, code } => {
+                tracing::warn!(status, %code, step = ?self.step, "the backend refused the crash watcher");
+                match code.as_str() {
+                    "HSK-409-WATCHER-WORK-PROFILE-NONE" => return self.stop(WatcherLine::NoWorkProfile),
+                    "HSK-409-WATCHER-WORK-PROFILE-INVALID" => return self.stop(WatcherLine::WorkProfileDoesNotFit),
+                    // Only a new watcher helps, and the app starts one with itself. A second login in one run of the
+                    // app meets the watcher of the first one here.
+                    "HSK-409-WATCHER-ALREADY-REGISTERED" | "HSK-503-WATCHER-ADMISSION-EXPIRED"
+                    | "HSK-409-WATCHER-NOT-RUNNING" | "HSK-409-WATCHER-RETIRED" =>
+                        return self.stop(WatcherLine::RestartHandshake),
+                    "HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND"
+                        if self.provenance.state.active.load(Ordering::Acquire) =>
+                        (WatcherStep::Reattach, WatcherLine::Connected, Some(check)),
+                    "HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND" | "HSK-409-WATCHER-NOT-ADOPTED" =>
+                        (WatcherStep::ReadAdoption, WatcherLine::TryingAgain, Some(later)),
+                    // The backend did nothing for this id and never will.
+                    "HSK-409-WATCHER-BLOCKED-BY-OTHER-OPERATION" => {
+                        self.operation_id = Uuid::now_v7();
+                        (WatcherStep::Adopt, WatcherLine::TryingAgain, Some(later))
+                    }
+                    _ if status == 403 => {
+                        self.provenance.suspend();
+                        (self.step, WatcherLine::MissingRight, Some(check))
+                    }
+                    _ => (self.step.after_open_answer(None), WatcherLine::TryingAgain, Some(later)),
+                }
+            }
+        };
+        if line == WatcherLine::Connected {
+            self.retry = WATCHER_FIRST_RETRY;
+        }
+        self.step = step;
+        self.next_at = next_at;
+        self.provenance.show_watcher_line(line);
+    }
+
+    fn accept(&self, receipt: &PalmistryLaunchReceipt) -> Result<(), String> {
+        if !self.account.is_active() {
             return Err("Palmistry adoption authentication changed before activation".into());
         }
-        let reply = self.attempts.last().and_then(|attempt| attempt.reply.as_ref())
-            .and_then(|result| result.as_ref().ok())
-            .ok_or("Palmistry adoption positive response is unavailable")?;
-        if reply.adoption_status == PalmistryAdoptionStatus::Uncertain {
-            return Err("Palmistry adoption remains uncertain".into());
-        }
-        let receipt = reply.receipt.as_ref()
-            .ok_or("Palmistry adoption sealed response is missing")?;
         if receipt.os_creation_time_100ns != self.expected_os_creation_time_100ns {
             return Err("Palmistry adoption response differs from the original watcher OS generation".into());
         }
@@ -2325,6 +2499,287 @@ mod tests {
         ));
         assert!(!production.contains("launch_palmistry_with_retry"));
         assert!(!production.contains("let body = response.bytes().await"));
+    }
+
+    /// A backend that gives one answer per request, in this order, and hands the requests back. An answer to a
+    /// request with an operation id repeats that id.
+    fn watcher_backend(
+        answers: Vec<(u16, serde_json::Value)>,
+    ) -> (String, thread::JoinHandle<Vec<(String, serde_json::Value)>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, mut answer) in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut first, mut length) = (String::new(), 0_usize);
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0_u8; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                if answer.get("process_uuid").is_some() {
+                    answer["adoption_operation_id"] = request["adoption_operation_id"].clone();
+                }
+                let answer = answer.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+                     connection: close\r\n\r\n{answer}",
+                    answer.len()
+                )
+                .unwrap();
+                requests.push((first.split(" HTTP/").next().unwrap().to_owned(), request));
+            }
+            requests
+        });
+        (base, served)
+    }
+
+    const WATCHER_ID: Uuid = Uuid::from_u128(3);
+
+    /// Not the process-wide owner, so that these tests can run beside each other.
+    fn watcher_provenance() -> AdoptedDiagnosticProvenance {
+        AdoptedDiagnosticProvenance {
+            state: Arc::new(AdoptedProvenanceState {
+                session_id: Uuid::from_u128(1),
+                launch_nonce: Uuid::from_u128(2),
+                transport_secret: Zeroizing::new([3; 32]),
+                signing_secret: Mutex::new(None),
+                active: AtomicBool::new(false),
+                line: Mutex::new(WatcherLine::TryingAgain),
+                receipt_refused: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    fn watcher_connection(
+        base: &str, provenance: &AdoptedDiagnosticProvenance,
+        account: &Arc<crate::local_account::AuthenticatedContext>,
+    ) -> OwnedPalmistryAdoption {
+        let ready = crate::diagnostics::palmistry_launch::SignedWatcherReady {
+            identity: crate::diagnostics::palmistry_launch::SignedWatcherIdentity {
+                protocol_version: 1,
+                session_id: provenance.session_id(),
+                process_instance_id: WATCHER_ID,
+                parent_pid: std::process::id(),
+                watcher_pid: 43,
+                ring_version: 2,
+                record_size: 120,
+                launch_nonce: provenance.launch_nonce(),
+                runtime_instance_schema_id: "fixture".into(),
+                runtime_instance_id: provenance.session_id(),
+                runtime_host_scope_id: "fixture-host".into(),
+                runtime_lease_protocol: "fixture".into(),
+                runtime_lease_address: std::net::Ipv4Addr::LOCALHOST.into(),
+                runtime_lease_port: 43210,
+                parent_os_creation_time_100ns: 1,
+            },
+            challenge: [5; 32],
+            transport_public_key: provenance.transport_public_key(),
+            public_verifier: [6; 32],
+            signature: [7; 64],
+        };
+        let request = serde_json::json!({
+            "session_id": provenance.session_id(),
+            "launch_nonce": Uuid::from_bytes(provenance.launch_nonce()),
+            "parent_pid": std::process::id(),
+            "transport_public_key": hex::encode(provenance.transport_public_key()),
+            "adopt_existing": {"process_uuid": WATCHER_ID, "watcher_pid": 43, "os_creation_time_100ns": 9},
+        });
+        OwnedPalmistryAdoption::new(
+            Uuid::from_u128(4), ready, provenance.clone(), account.clone(), base, request,
+        )
+        .unwrap()
+    }
+
+    /// The answer of an adoption that stands, with the receipt secret sealed for this app.
+    fn connected_answer(provenance: &AdoptedDiagnosticProvenance, status: &str) -> serde_json::Value {
+        let (session_id, launch_nonce) = (provenance.state.session_id, provenance.state.launch_nonce);
+        let server_secret = [4_u8; 32];
+        let shared = Zeroizing::new(
+            MontgomeryPoint(provenance.transport_public_key()).mul_clamped(server_secret).to_bytes(),
+        );
+        let key = palmistry_transport_key(&shared, session_id, launch_nonce);
+        let mut sealed = vec![7_u8; 32];
+        ChaCha20Poly1305::new_from_slice(key.as_ref())
+            .unwrap()
+            .encrypt_in_place(
+                Nonce::from_slice(&[5; 12]),
+                palmistry_transport_aad(session_id, launch_nonce).as_slice(),
+                &mut sealed,
+            )
+            .unwrap();
+        serde_json::json!({
+            "process_uuid": WATCHER_ID, "adoption_status": status, "canonical_receipt": null,
+            "receipt": {
+                "session_id": session_id, "process_uuid": WATCHER_ID, "os_pid": 43,
+                "sandbox_adapter_id": "palmistry_watcher", "ledger_start_durable": true,
+                "os_creation_time_100ns": 9,
+                "argus_signing_secret_envelope": {
+                    "server_public_key": hex::encode(MontgomeryPoint::mul_base_clamped(server_secret).as_bytes()),
+                    "nonce": hex::encode([5_u8; 12]),
+                    "ciphertext": hex::encode(&sealed),
+                },
+            },
+        })
+    }
+
+    /// Lets the connection work until nothing is on its way.
+    fn work_off(connection: &mut OwnedPalmistryAdoption, runtime: &tokio::runtime::Runtime, now: Instant) {
+        connection.advance(runtime.handle(), now);
+        while connection.pending.is_some() {
+            thread::sleep(Duration::from_millis(2));
+            connection.advance(runtime.handle(), now);
+        }
+    }
+
+    fn refusal(code: &str) -> serde_json::Value {
+        serde_json::json!({"error": code, "detail": "fixture"})
+    }
+
+    #[test]
+    fn a_watcher_is_registered_adopted_checked_once_and_reattached() {
+        let provenance = watcher_provenance();
+        let open = serde_json::json!({
+            "process_uuid": WATCHER_ID, "adoption_status": "UNCERTAIN", "receipt": null, "canonical_receipt": null,
+        });
+        let (base, served) = watcher_backend(vec![
+            (200, serde_json::json!({"process_uuid": WATCHER_ID, "registration_status": "REGISTERED"})),
+            (202, open),
+            (200, connected_answer(&provenance, "APPLIED")),
+            (409, refusal("HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND")),
+            (503, refusal("PALMISTRY_LAUNCH_UNAVAILABLE")),
+            (200, connected_answer(&provenance, "REATTACHED")),
+        ]);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let account = crate::local_account::mock_account_context(&base);
+        let mut connection = watcher_connection(&base, &provenance, &account);
+        let mut now = Instant::now();
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::TryingAgain, "an open adoption is no connection");
+        now += WATCHER_CHECK_INTERVAL;
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::Connected);
+        assert!(provenance.argus_signing_secret_provider()().is_some(), "receipts can be signed");
+
+        // The minute has passed and a receipt was refused: one check, not two.
+        now += WATCHER_CHECK_INTERVAL;
+        provenance.state.receipt_refused.store(true, Ordering::Release);
+        work_off(&mut connection, &runtime, now);
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::Connected, "the connection stands");
+
+        // A refused receipt does not wait for the minute.
+        provenance.state.receipt_refused.store(true, Ordering::Release);
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::TryingAgain);
+        now += WATCHER_FIRST_RETRY;
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line(), WatcherLine::Connected);
+
+        let steps: Vec<_> = served.join().unwrap().into_iter().map(|(first, request)| {
+            assert_eq!(first, "POST /internal-diagnostics/palmistry/start");
+            (request["mode"].as_str().unwrap().to_owned(), request["adoption_intent"].as_str().unwrap().to_owned())
+        }).collect();
+        let expected = [
+            ("REGISTER_WATCHER", "BEGIN"), ("ADOPT_EXISTING", "BEGIN"), ("ADOPT_EXISTING", "READ"),
+            ("ADOPT_EXISTING", "REATTACH"), ("ADOPT_EXISTING", "REATTACH"), ("ADOPT_EXISTING", "REATTACH"),
+        ].map(|(mode, intent)| (mode.to_owned(), intent.to_owned()));
+        assert_eq!(steps, expected);
+    }
+
+    #[test]
+    fn a_missing_work_profile_is_said_and_not_asked_again() {
+        let provenance = watcher_provenance();
+        let (base, served) = watcher_backend(vec![(409, refusal("HSK-409-WATCHER-WORK-PROFILE-NONE"))]);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let account = crate::local_account::mock_account_context(&base);
+        let mut connection = watcher_connection(&base, &provenance, &account);
+        let now = Instant::now();
+        work_off(&mut connection, &runtime, now);
+        assert_eq!(provenance.state.line().text(), "Crash watching is not connected: no work profile.");
+        connection.advance(runtime.handle(), now + Duration::from_secs(24 * 60 * 60));
+        assert!(connection.pending.is_none(), "no further request");
+        assert!(connection.refused_for_its_workspace(), "another Workspace may have a work profile");
+        assert_eq!(served.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_refused_watcher_does_not_end_the_login_but_a_401_does() {
+        let provenance = watcher_provenance();
+        let denied = || (403, refusal("HSK-403-PROTECTED-RESOURCE"));
+        let no_login = || (401, refusal("HSK-401-FR-SESSION"));
+        let (base, served) = watcher_backend(vec![denied(), denied(), denied(), no_login(), no_login()]);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let account = crate::local_account::mock_account_context(&base);
+        let mut login = crate::local_account::AccountUi::default();
+        login.context = Some(account.clone());
+        let ctx = egui::Context::default();
+        let mut frame = || {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                login.show(ctx, &base, "b".repeat(64), Some(runtime.handle()), true)
+            });
+        };
+        let mut connection = watcher_connection(&base, &provenance, &account);
+        let mut now = Instant::now();
+        for step in [WatcherStep::Register, WatcherStep::Adopt, WatcherStep::Reattach] {
+            connection.step = step;
+            work_off(&mut connection, &runtime, now);
+            assert_eq!(provenance.state.line(), WatcherLine::MissingRight, "{step:?}");
+            frame();
+            now += WATCHER_CHECK_INTERVAL;
+        }
+        assert!(account.is_active());
+        work_off(&mut connection, &runtime, now);
+        frame();
+        let requests = served.join().unwrap();
+        let first: Vec<_> = requests.iter().map(|(first, _)| first.as_str()).collect();
+        let start = "POST /internal-diagnostics/palmistry/start";
+        assert_eq!(first, [start, start, start, start, "GET /authority/session"], "only the 401 checks the login");
+    }
+
+    /// The backend still starts a watcher of its own for a request without `mode`. The one builder of such a request
+    /// has no caller, and no other place in the app names the route.
+    #[test]
+    fn no_request_to_the_watcher_route_goes_out_without_a_mode() {
+        fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let source = include_str!("internal_diagnostics.rs").replace("\r\n", "\n");
+        let (production, _) = source.split_once("\n#[cfg(test)]\nmod tests {\n").unwrap();
+        assert_eq!(production.matches(".launch_palmistry(").count(), 1, "only maintain_palmistry calls it");
+        assert!(!production.contains(".maintain_palmistry("));
+        assert_eq!(
+            production.matches("PALMISTRY_START_PATH").count(), 3,
+            "the name, the old builder and the connection, which always writes its mode"
+        );
+        let mut files = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        for file in files.iter().filter(|file| !file.ends_with("src/internal_diagnostics.rs")) {
+            let text = fs::read_to_string(file).unwrap();
+            for name in [".launch_palmistry(", ".maintain_palmistry(", "PALMISTRY_START_PATH", "palmistry/start"] {
+                assert!(!text.contains(name), "{} names {name}", file.display());
+            }
+        }
     }
 
     #[test]

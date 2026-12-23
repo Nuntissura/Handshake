@@ -327,13 +327,25 @@ impl ArgusActionReceiptClient {
         if envelope.proof.len() != 64 || !envelope.proof.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(AppError::Parse("Invalid Argus receipt proof".to_owned()));
         }
-        let value = authenticated_json_expect_success(
+        let account = self.authenticated_context.clone()
+            .ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
+        let response = send_canvas_request(
             &self.client,
-            self.authenticated_context.clone(),
-            "POST",
+            Some(account.clone()),
             self.client.post(format!("{}/internal-diagnostics/argus/action-receipt", self.base_url))
                 .timeout(Duration::from_secs(5)).json(envelope),
         ).await?;
+        let status = response.status();
+        if !status.is_success() {
+            // The words of the backend for a watcher that it does not know, as after its restart.
+            if status == reqwest::StatusCode::BAD_REQUEST && response.text().await.is_ok_and(|text| {
+                text.contains("Argus receipt is not bound to an active diagnostics session")
+            }) {
+                crate::internal_diagnostics::check_watcher_connection_now();
+            }
+            return Err(AppError::Http(format!("POST non-success status {status}")));
+        }
+        let value = canvas_response_json(&account, response).await?;
         let ack: ArgusActionDurabilityAck = serde_json::from_value(value)
             .map_err(|_| AppError::Parse("Invalid Argus durability acknowledgement".to_owned()))?;
         if !ack.durable || ack.event_ledger_event_id.is_empty()
