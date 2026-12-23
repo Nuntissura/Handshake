@@ -49953,5 +49953,13 @@
     "found_by": "a672583dc5aa3fd19; read again by the host lead in tree 746938d0 and at 98efa4d0",
     "finding": "When the clean-up that a revocation started fails, claim_cleanup (coordinator.rs 9301-9307) refuses each caller without the same revocation intent: a normal cancel and also the reaper, which calls terminate_generation without one. After the end of that login nothing was found in this process that ends the session, so its program may run until Handshake ends. At 98efa4d0 the revocation used an ordinary clean-up, which a cancel and the reaper could take over.",
     "decision": "BLOCKING under rule 1. Patch 113, author a672583dc5aa3fd19, design first. The reaper, a cancel by an entitled caller and the shutdown must be able to end the program and write its STOP. The stored end of the cloud lane stays with the revocation, as decided in host_lead_20261223_two_rule_decisions; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be."
+  },
+  "host_lead_20261223_patch_91_v3_ordered": {
+    "recorded_at_utc": "2026-12-23T05:07:41.013349+00:00",
+    "found_by": "a6b0cac3c7533c6be, source reading",
+    "product_text_of_91_v2": "GO of a6b0cac3c7533c6be and a7712e22ec5e7484e; it stays unchanged",
+    "wrong_test": "a_stored_lane_that_was_moved_to_another_workspace_or_run_refuses_checkpoint_and_recovery changes run and workspace of a stored lane as root; the event wp012_run_attachment_update refuses that for the owner of the database too, so the test cannot pass. The GO of a7712e22ec5e7484e had not seen this.",
+    "decision": "91-v3 changes this test only: it asserts the refusal of the change for both fields. What a moved row would do is shown by the probe.",
+    "probe_12b": "replaced by 12c before any run: each case as its own part, missing parts counted, and an accepted control for two refusals in part E; expected SAME 136"
   }
 }
