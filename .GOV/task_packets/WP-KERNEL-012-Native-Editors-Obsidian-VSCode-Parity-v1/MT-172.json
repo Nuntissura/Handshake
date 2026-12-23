@@ -42936,5 +42936,30 @@
       "hole after a refused write in the real store",
       "number after a hard kill at the moment of allocation"
     ]
+  },
+  "host_lead_20261223_next_plan_draft_6_completed": {
+    "recorded_at_utc": "2026-12-23T00:23:23.248002+00:00",
+    "refines": "host_lead_20261223_next_plan_draft_6",
+    "by": "a668e1b86ce6575e9",
+    "hash_prefixes": {
+      "plan": "f9d746316855",
+      "extras": "8cdc453e3265",
+      "stages": "a311b050a7d2",
+      "reviewed": "67e060b527bc",
+      "left_out_targets": "10a4ef007f5c",
+      "tests_14": "5b8e79d00d48",
+      "edit_plan14": "fa0fa81e5509",
+      "check_coverage": "33cf81e0cefd",
+      "simulate": "c4ad584658d5"
+    },
+    "content": "121 plan steps and 139 extra rows, 878 tests, 29 targets, stages a to g. The completeness check still refuses because of 8 open library failures; full simulation not run.",
+    "decisions": [
+      "make-stage.py: the mounted file is matched with its folder below tests/ instead of its bare name, one place; released for writing, needs review by af19d449",
+      "the crash test shows the end of its child's stderr when it fails; tests only, ordered from af7b957f",
+      "the small check may accept src/api/authority.rs as a changed product file only if its whole diff is the one route text of patch 33; with any other product change the full compile check runs",
+      "one release may cover an ordered batch of steps if the runner stops at the first result that is not green and samples before each step; to be designed and reviewed"
+    ],
+    "time_estimate": "Builds about 2.5 h plus about 45 min of checks before stage a; tests about 18 h, range 9 to 29 h, mostly estimated; failures not included.",
+    "space_risk": "Stage g fits only in the low case (0.57 GB room, high case 0.39 GB too much). A solution without deletions is to be proposed; the total after stage d shows which case applies."
   }
 }
