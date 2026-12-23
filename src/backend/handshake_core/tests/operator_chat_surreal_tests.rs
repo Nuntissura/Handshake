@@ -5840,7 +5840,7 @@ async fn profile_turn_with_parent_session(label: &str, mode: RuntimeMode) {
     assert_eq!(checkpoint.lane_status, lane_status);
     assert_eq!(checkpoint.last_event_ledger_seq, head);
     assert_eq!(harness.coordinator.live_session_count(), 0);
-    assert_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
+    assert_session_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
 
     flush_durable(&mut harness, "profile turn process lifecycle").await;
     assert_folder_is_free(&fixture, &create, &store, &process_store, &process_scope).await;
@@ -5872,7 +5872,7 @@ async fn operator_chat_surreal_profile_turn_without_its_caller_ends_and_closes_m
 }
 
 /// The session was torn down once, reported one end, and its process has its STOP.
-async fn assert_ended_once(
+async fn assert_session_ended_once(
     harness: &DurableServiceHarness,
     store: &ModelLaneStore,
     process_store: &SurrealProcessLedgerStore,
@@ -5913,7 +5913,7 @@ async fn assert_folder_is_free(
     assert_eq!(launched.captured_message_count, 1);
     assert_eq!(next.coordinator.live_session_count(), 0);
     let instance_id = next.probe.instance_id().expect("next instance id");
-    assert_ended_once(&next, store, process_store, process_scope, instance_id).await;
+    assert_session_ended_once(&next, store, process_store, process_scope, instance_id).await;
     flush_durable(&mut next, "next process lifecycle").await;
 }
 
@@ -6011,7 +6011,7 @@ async fn operator_chat_surreal_launch_without_its_caller_ends_its_session_once()
 
         assert_eq!(harness.coordinator.live_session_count(), 0, "{stretch}");
         let instance_id = harness.probe.instance_id().expect("launched instance id");
-        assert_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
+        assert_session_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
         let run_id = harness.probe.run_id().expect("launched run id");
         let lane_id = harness.probe.lane_id().expect("launched lane id");
         assert_eq!(
@@ -6083,7 +6083,7 @@ async fn operator_chat_surreal_session_registered_after_its_launch_was_abandoned
     assert_eq!(harness.coordinator.live_session_count(), 0);
     assert_eq!(harness.coordinator.pending_spawn_count_for_test(), 0);
     let instance_id = harness.probe.instance_id().expect("launched instance id");
-    assert_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
+    assert_session_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
     let receipt = cleanup_receipt(&store, instance_id).await;
     assert_eq!(receipt.lane_id, None, "the lane was never saved");
     assert_eq!(receipt.terminal_state, "Cancelled");
@@ -6134,7 +6134,7 @@ async fn operator_chat_surreal_panicking_launch_ends_its_session_once() {
         Arc::strong_count(&harness.coordinator) == idle
     );
     let instance_id = harness.probe.instance_id().expect("launched instance id");
-    assert_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
+    assert_session_ended_once(&harness, &store, &process_store, &process_scope, instance_id).await;
     flush_durable(&mut harness, "panicked process lifecycle").await;
     assert_folder_is_free(&fixture, &create, &store, &process_store, &process_scope).await;
     drop(harness);
