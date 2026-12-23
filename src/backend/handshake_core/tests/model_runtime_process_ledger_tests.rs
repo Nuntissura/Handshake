@@ -304,7 +304,7 @@ impl LedgerFixture {
         let (batcher, drain) = LedgerBatcher::manual_for_tests(
             LedgerBatcherConfig {
                 capacity,
-                batch_size: 8,
+                batch_size: capacity.min(8),
                 flush_interval: Duration::from_millis(100),
             },
             Arc::new(overflow.clone()),

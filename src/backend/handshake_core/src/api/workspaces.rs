@@ -983,11 +983,16 @@ fn map_workspace_settings_error(
         SurrealWorkspaceSettingsError::IncompleteScope
         | SurrealWorkspaceSettingsError::WorkspaceScopeMismatch => protected_workspace_denial(),
         SurrealWorkspaceSettingsError::Validation(_) => bad_request_error(),
-        SurrealWorkspaceSettingsError::StaleGeneration { .. }
-        | SurrealWorkspaceSettingsError::IdempotencyConflict => (
+        SurrealWorkspaceSettingsError::StaleGeneration { .. } => (
             StatusCode::CONFLICT,
             Json(ErrorResponse {
-                error: "workspace_settings_conflict",
+                error: "workspace_settings_stale_generation",
+            }),
+        ),
+        SurrealWorkspaceSettingsError::IdempotencyConflict => (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                error: "workspace_settings_idempotency_conflict",
             }),
         ),
         error => internal_error(error),
@@ -1606,6 +1611,33 @@ async fn dcc_control_plane_snapshot(
         )
     })?;
     Ok(Json(value))
+}
+
+#[cfg(test)]
+mod workspace_settings_error_tests {
+    use super::*;
+
+    /// Red when both conflicts share one code: the caller of a stale generation reads again,
+    /// the caller of a used idempotency key needs a new key.
+    #[test]
+    fn a_stale_generation_and_an_idempotency_conflict_have_their_own_codes() {
+        for (error, code) in [
+            (
+                SurrealWorkspaceSettingsError::StaleGeneration {
+                    expected: 1,
+                    actual: 2,
+                },
+                "workspace_settings_stale_generation",
+            ),
+            (
+                SurrealWorkspaceSettingsError::IdempotencyConflict,
+                "workspace_settings_idempotency_conflict",
+            ),
+        ] {
+            let (status, Json(body)) = map_workspace_settings_error(error);
+            assert_eq!((status, body.error), (StatusCode::CONFLICT, code));
+        }
+    }
 }
 
 #[cfg(all(test, feature = "duckdb-flight-recorder"))]

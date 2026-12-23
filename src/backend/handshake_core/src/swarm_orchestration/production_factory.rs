@@ -3299,6 +3299,7 @@ pub(crate) mod tests {
         let (ledger, drain) = LedgerBatcher::manual_for_tests(
             LedgerBatcherConfig {
                 capacity: 1,
+                batch_size: 1,
                 ..LedgerBatcherConfig::default()
             },
             Arc::new(NoopOverflowSink),

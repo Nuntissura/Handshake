@@ -34,6 +34,8 @@ use super::table::{
 
 pub const FR_EVT_LEDGER_OVERFLOW: &str = "FR_EVT_LEDGER_OVERFLOW";
 const PROCESS_LEDGER_SOURCE_COMPONENT: &str = "process_ledger_writer";
+/// Rows that one line about a retained batch names.
+const FLUSH_FAILURE_SAMPLED_ROWS: usize = 8;
 
 
 /// Upper bound on the writer's in-flight START identity index.
@@ -65,8 +67,8 @@ pub fn is_degraded() -> bool {
 /// Total number of ledger rows that failed to flush to the store process-wide.
 ///
 /// Non-zero means at least one `ProcessStart`/`ProcessStop` row was not durably
-/// recorded; pair with the loud `tracing::error!` emitted at the failure site to
-/// recover the affected row identities.
+/// recorded at its first attempt; the `tracing::error!` at the failure site names every
+/// refused row and a sample of the rows that are retried.
 pub fn flush_failed_row_count() -> u64 {
     GLOBAL_LEDGER_FLUSH_FAILED_ROWS.load(Ordering::SeqCst)
 }
@@ -189,6 +191,12 @@ impl WriterConfig {
             return Err(ProcessLedgerError::InvalidConfig(
                 "batch_size must be greater than zero".to_string(),
             ));
+        }
+        if self.batch_size > self.capacity {
+            return Err(ProcessLedgerError::InvalidConfig(format!(
+                "batch_size {} must not exceed capacity {}",
+                self.batch_size, self.capacity
+            )));
         }
         if self.flush_interval.is_zero() {
             return Err(ProcessLedgerError::InvalidConfig(
@@ -806,7 +814,7 @@ pub struct ProcessLedgerWriter {
     overflow_sink: Arc<dyn ProcessLedgerOverflowSink>,
     degraded: Arc<AtomicBool>,
     overflow_count: Arc<AtomicU64>,
-    flush_failed_rows: Arc<AtomicU64>,
+    flush_failures: Arc<FlushFailures>,
     capacity: usize,
     close_notify: Arc<Notify>,
     recorded_starts: Arc<std::sync::Mutex<HashMap<Uuid, ProcessStart>>>,
@@ -826,13 +834,13 @@ impl ProcessLedgerWriter {
         let degraded = Arc::new(AtomicBool::new(false));
         let overflow_count = Arc::new(AtomicU64::new(0));
         let close_notify = Arc::new(Notify::new());
-        let flush_failed_rows = Arc::new(AtomicU64::new(0));
+        let flush_failures = Arc::new(FlushFailures::default());
         let writer = Self {
             sender,
             overflow_sink: Arc::clone(&overflow_sink),
             degraded: Arc::clone(&degraded),
             overflow_count: Arc::clone(&overflow_count),
-            flush_failed_rows: Arc::clone(&flush_failed_rows),
+            flush_failures: Arc::clone(&flush_failures),
             capacity: config.capacity,
             close_notify: Arc::clone(&close_notify),
             recorded_starts: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -845,7 +853,7 @@ impl ProcessLedgerWriter {
             config,
             degraded,
             overflow_count,
-            flush_failed_rows,
+            flush_failures,
             close_notify,
         ));
         (writer, join)
@@ -857,6 +865,8 @@ impl ProcessLedgerWriter {
     ) -> Result<(Self, ProcessLedgerDrain), ProcessLedgerError> {
         let config = WriterConfig {
             capacity,
+            // The caller gives no batch size, so a small queue lowers the default.
+            batch_size: PROCESS_LEDGER_DEFAULT_BATCH_SIZE.min(capacity),
             ..WriterConfig::default()
         }
         .validate()?;
@@ -870,13 +880,13 @@ impl ProcessLedgerWriter {
         let config = config.validate()?;
         let (sender, receiver) = mpsc::channel(config.capacity);
         let degraded = Arc::new(AtomicBool::new(false));
-        let flush_failed_rows = Arc::new(AtomicU64::new(0));
+        let flush_failures = Arc::new(FlushFailures::default());
         let writer = Self {
             sender,
             overflow_sink,
             degraded: Arc::clone(&degraded),
             overflow_count: Arc::new(AtomicU64::new(0)),
-            flush_failed_rows: Arc::clone(&flush_failed_rows),
+            flush_failures: Arc::clone(&flush_failures),
             capacity: config.capacity,
             close_notify: Arc::new(Notify::new()),
             recorded_starts: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -887,7 +897,7 @@ impl ProcessLedgerWriter {
             receiver: Mutex::new(receiver),
             retained_batch: Mutex::new(Vec::new()),
             degraded,
-            flush_failed_rows,
+            flush_failures,
             batch_size: config.batch_size,
         };
         Ok((writer, drain))
@@ -1043,7 +1053,7 @@ impl ProcessLedgerWriter {
     /// rows were not durably persisted; the loud `tracing::error!` at the
     /// failure site carries the per-row identities.
     pub fn flush_failed_rows(&self) -> u64 {
-        self.flush_failed_rows.load(Ordering::SeqCst)
+        self.flush_failures.rows.load(Ordering::SeqCst)
     }
 
     /// Number of rows this writer refused before the queue. Every one of them reached
@@ -1217,7 +1227,7 @@ pub struct ProcessLedgerDrain {
     receiver: Mutex<Receiver<LedgerWriteRequest>>,
     retained_batch: Mutex<Vec<LedgerWriteRequest>>,
     degraded: Arc<AtomicBool>,
-    flush_failed_rows: Arc<AtomicU64>,
+    flush_failures: Arc<FlushFailures>,
     batch_size: usize,
 }
 
@@ -1264,7 +1274,7 @@ impl ProcessLedgerDrain {
 
     /// Number of ledger rows this drain failed to flush to the store.
     pub fn flush_failed_rows(&self) -> u64 {
-        self.flush_failed_rows.load(Ordering::SeqCst)
+        self.flush_failures.rows.load(Ordering::SeqCst)
     }
 
     /// Flush helper that propagates store errors (preserving the manual-drain
@@ -1280,8 +1290,14 @@ impl ProcessLedgerDrain {
     where
         S: ProcessLedgerStore,
     {
-        flush_past_conflicts(store, batch, &self.degraded, &self.flush_failed_rows, first_conflict)
-            .await
+        flush_past_conflicts(
+            store,
+            batch,
+            &self.degraded,
+            &self.flush_failures,
+            first_conflict,
+        )
+        .await
     }
 }
 
@@ -1406,7 +1422,7 @@ async fn run_writer(
     config: WriterConfig,
     degraded: Arc<AtomicBool>,
     _overflow_count: Arc<AtomicU64>,
-    flush_failed_rows: Arc<AtomicU64>,
+    flush_failures: Arc<FlushFailures>,
     close_notify: Arc<Notify>,
 ) -> Result<(), ProcessLedgerError> {
     let mut ticker = time::interval_at(
@@ -1432,7 +1448,7 @@ async fn run_writer(
             maybe_event = receiver.recv(), if !receiver_drained && batch.len() < config.capacity => {
                 let Some(mut event) = maybe_event else {
                     receiver_drained = true;
-                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
+                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
                     continue;
                 };
                 if rejected_lifecycle_stop(&event) {
@@ -1447,11 +1463,11 @@ async fn run_writer(
                     // The background writer must keep running across transient
                     // store failures. The failed batch stays retained and the
                     // receive branch is disabled once it reaches `capacity`.
-                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
+                    let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
                 }
             }
             _ = ticker.tick() => {
-                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
+                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
             }
             _ = close_notify.notified() => {
                 // WP-1 MT-013 (F1 graceful shutdown): close the receiving half so
@@ -1461,7 +1477,7 @@ async fn run_writer(
                 // succeeds, the receive branch drains that queued STOP before
                 // `recv()` can report the channel fully drained.
                 receiver.close();
-                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failed_rows, &mut terminal_rejection).await;
+                let _ = flush_past_conflicts(&store, &mut batch, &degraded, &flush_failures, &mut terminal_rejection).await;
             }
         }
     }
@@ -1471,35 +1487,77 @@ async fn run_writer(
     }
 }
 
-/// Make a ledger flush/store failure observable instead of silently discarding it.
-///
-/// `flush_batch` passes the rows an identity conflict refused, or the whole batch for
-/// every other failure; those retain the batch for retry. This:
-///   * increments the per-writer and process-wide flush-failure row counters
-///     (surfaceable via `ProcessLedgerWriter::flush_failed_rows` /
-///     `flush_failed_row_count`), and
-///   * logs a loud `tracing::error!` carrying every affected row's identity
-///     (process_uuid, kind, parent_session_id) plus the store error.
-fn record_flush_failure(
-    flush_failed_rows: &AtomicU64,
-    failed: &[LedgerWriteRequest],
-    error: &ProcessLedgerError,
-) {
-    let row_count = failed.len() as u64;
-    flush_failed_rows.fetch_add(row_count, Ordering::SeqCst);
-    GLOBAL_LEDGER_FLUSH_FAILED_ROWS.fetch_add(row_count, Ordering::SeqCst);
+/// Flush failures of one writer or drain.
+#[derive(Debug, Default)]
+struct FlushFailures {
+    /// Failed rows, counted again on every retry.
+    rows: AtomicU64,
+    /// Failed attempts since the last successful write.
+    attempts: AtomicU64,
+}
 
-    for request in failed {
-        let event = &request.event;
+impl FlushFailures {
+    fn count(&self, rows: &[LedgerWriteRequest]) {
+        let row_count = rows.len() as u64;
+        self.rows.fetch_add(row_count, Ordering::SeqCst);
+        GLOBAL_LEDGER_FLUSH_FAILED_ROWS.fetch_add(row_count, Ordering::SeqCst);
+    }
+
+    /// The rows an identity conflict refused leave the batch for good. One line per row,
+    /// because no later attempt names them again.
+    fn record_refused(&self, refused: &[LedgerWriteRequest], error: &ProcessLedgerError) {
+        self.count(refused);
+        for request in refused {
+            let event = &request.event;
+            tracing::error!(
+                target: PROCESS_LEDGER_SOURCE_COMPONENT,
+                event = "ledger_flush_store_failed",
+                process_uuid = %event.process_uuid(),
+                event_kind = event.kind().as_str(),
+                parent_session_id = event.parent_session_id().unwrap_or("unknown-session"),
+                error = %error,
+                "process ledger flush/store failed; row not durably persisted"
+            );
+        }
+    }
+
+    /// The batch stays retained and can be retried several times per second. One line for
+    /// all its rows, at the first and at every power-of-two attempt of an outage; the row
+    /// counters stay exact.
+    fn record_retained(&self, batch: &[LedgerWriteRequest], error: &ProcessLedgerError) {
+        self.count(batch);
+        let failure_attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+        if !failure_attempt.is_power_of_two() {
+            return;
+        }
+        let sample: Vec<String> = batch
+            .iter()
+            .take(FLUSH_FAILURE_SAMPLED_ROWS)
+            .map(|request| {
+                let event = &request.event;
+                format!(
+                    "{}:{}:{}",
+                    event.kind().as_str(),
+                    event.process_uuid(),
+                    event.parent_session_id().unwrap_or("unknown-session")
+                )
+            })
+            .collect();
         tracing::error!(
             target: PROCESS_LEDGER_SOURCE_COMPONENT,
             event = "ledger_flush_store_failed",
-            process_uuid = %event.process_uuid(),
-            event_kind = event.kind().as_str(),
-            parent_session_id = event.parent_session_id().unwrap_or("unknown-session"),
+            failure_attempt,
+            row_count = batch.len(),
+            sampled_rows = ?sample,
+            suppressed_row_count = batch.len() - sample.len(),
             error = %error,
-            "process ledger flush/store failed; row not durably persisted"
+            "process ledger flush/store failed; retained batch will retry"
         );
+    }
+
+    /// The next outage logs its first attempt again.
+    fn written(&self) {
+        self.attempts.store(0, Ordering::SeqCst);
     }
 }
 
@@ -1573,14 +1631,14 @@ async fn flush_past_conflicts<S>(
     store: &Arc<S>,
     batch: &mut Vec<LedgerWriteRequest>,
     degraded: &Arc<AtomicBool>,
-    flush_failed_rows: &AtomicU64,
+    flush_failures: &FlushFailures,
     first_conflict: &mut Option<ProcessLedgerError>,
 ) -> Result<(), ProcessLedgerError>
 where
     S: ProcessLedgerStore + ?Sized,
 {
     while !batch.is_empty() {
-        match flush_batch(store, batch, degraded, flush_failed_rows).await {
+        match flush_batch(store, batch, degraded, flush_failures).await {
             Err(error) if is_identity_conflict(&error) => {
                 first_conflict.get_or_insert(error);
             }
@@ -1595,7 +1653,7 @@ async fn flush_batch<S>(
     store: &Arc<S>,
     batch: &mut Vec<LedgerWriteRequest>,
     degraded: &Arc<AtomicBool>,
-    flush_failed_rows: &AtomicU64,
+    flush_failures: &FlushFailures,
 ) -> Result<(), ProcessLedgerError>
 where
     S: ProcessLedgerStore + ?Sized,
@@ -1613,6 +1671,7 @@ where
                     let _ = ack.send(Ok(()));
                 }
             }
+            flush_failures.written();
             clear_degraded(degraded);
             Ok(())
         }
@@ -1621,12 +1680,12 @@ where
                 // An immutable identity conflict never succeeds on a retry.
                 let mut refused = take_refused_rows(batch, &error);
                 reject_rows(&mut refused, &error);
-                record_flush_failure(flush_failed_rows, &refused, &error);
+                flush_failures.record_refused(&refused, &error);
             } else {
                 if matches!(&error, ProcessLedgerError::ReclaimConflict { .. }) {
                     reject_rows(batch, &error);
                 }
-                record_flush_failure(flush_failed_rows, batch, &error);
+                flush_failures.record_retained(batch, &error);
             }
             mark_degraded(degraded);
             Err(error)
@@ -2035,20 +2094,134 @@ mod surreal_restart_tests {
     #[cfg(feature = "surreal-test-support")]
     use surrealdb::types::Value as SurrealDataValue;
 
+    #[derive(Clone, Default)]
+    struct CapturedLog(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for CapturedLog {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl CapturedLog {
+        fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync {
+            let writer = self.clone();
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .without_time()
+                .with_writer(move || writer.clone())
+                .finish()
+        }
+
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    /// Red when every retry of a retained batch logs a line, when the counter is not set
+    /// back after a successful write, or when a refused row falls under the limit.
+    #[tokio::test]
+    async fn an_outage_logs_its_first_and_power_of_two_attempts_and_every_refused_row() {
+        use tracing::instrument::WithSubscriber;
+        struct OutageStore(std::sync::Mutex<Option<ProcessLedgerError>>);
+        #[async_trait]
+        impl ProcessLedgerStore for OutageStore {
+            async fn write_batch(&self, _: Vec<LedgerEvent>) -> Result<(), ProcessLedgerError> {
+                match &*self.0.lock().unwrap() {
+                    None => Ok(()),
+                    Some(ProcessLedgerError::StartIdentityConflict {
+                        process_uuid,
+                        conflicting_start,
+                    }) => Err(ProcessLedgerError::StartIdentityConflict {
+                        process_uuid: *process_uuid,
+                        conflicting_start: conflicting_start.clone(),
+                    }),
+                    Some(error) => Err(ProcessLedgerError::Store(error.to_string())),
+                }
+            }
+        }
+        let outage = || Some(ProcessLedgerError::Store("disk is full".to_owned()));
+        let start = || ProcessStart::new(ProcessEngineKind::Candle, "outage-fixture", None);
+        let row =
+            |start: ProcessStart| LedgerWriteRequest::unacknowledged(LedgerEvent::Start(start));
+
+        let store = Arc::new(OutageStore(std::sync::Mutex::new(outage())));
+        let mut batch: Vec<_> = (0..10).map(|_| row(start())).collect();
+        let first_uuid = batch[0].event.process_uuid().to_string();
+        let ninth_uuid = batch[8].event.process_uuid().to_string();
+        let degraded = Arc::new(AtomicBool::new(false));
+        let failures = FlushFailures::default();
+        let log = CapturedLog::default();
+        async {
+            for _ in 0..9 {
+                assert!(flush_batch(&store, &mut batch, &degraded, &failures)
+                    .await
+                    .is_err());
+            }
+            let text = log.text();
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.len(), 4, "attempts 1, 2, 4 and 8: {text}");
+            for (line, attempt) in lines.iter().zip([1, 2, 4, 8]) {
+                assert!(
+                    line.contains(&format!("failure_attempt={attempt} ")),
+                    "{line}"
+                );
+                assert!(line.contains(" row_count=10 "), "{line}");
+                assert!(line.contains("suppressed_row_count=2 "), "{line}");
+                assert!(line.contains("disk is full"), "{line}");
+                assert!(line.contains(&first_uuid), "{line}");
+                assert!(!line.contains(&ninth_uuid), "{line}");
+            }
+            assert_eq!(
+                failures.rows.load(Ordering::SeqCst),
+                90,
+                "every failed row is counted"
+            );
+
+            // The attempts of the outage are at 9 here, so no retained batch would log.
+            let refused = [start(), start()];
+            for start in &refused {
+                *store.0.lock().unwrap() = Some(ProcessLedgerError::StartIdentityConflict {
+                    process_uuid: start.process_uuid,
+                    conflicting_start: Box::new(start.clone()),
+                });
+                batch.push(row(start.clone()));
+                assert!(flush_batch(&store, &mut batch, &degraded, &failures)
+                    .await
+                    .is_err());
+                assert_eq!(batch.len(), 10, "only the refused row leaves the batch");
+                assert!(log.text().contains(&start.process_uuid.to_string()));
+            }
+            assert_eq!(log.text().lines().count(), 6);
+
+            *store.0.lock().unwrap() = None;
+            flush_batch(&store, &mut batch, &degraded, &failures)
+                .await
+                .expect("the store is back");
+            *store.0.lock().unwrap() = outage();
+            batch.push(row(start()));
+            assert!(flush_batch(&store, &mut batch, &degraded, &failures)
+                .await
+                .is_err());
+            let text = log.text();
+            assert_eq!(text.lines().count(), 7, "{text}");
+            assert!(
+                text.lines().last().unwrap().contains("failure_attempt=1 "),
+                "{text}"
+            );
+        }
+        .with_subscriber(log.subscriber())
+        .await;
+        clear_degraded(&degraded);
+    }
+
     #[tokio::test]
     async fn permanent_identity_conflicts_reject_ack_while_transient_store_retains_it() {
         use tracing::instrument::WithSubscriber;
-        #[derive(Clone)]
-        struct CapturedLog(Arc<std::sync::Mutex<Vec<u8>>>);
-        impl std::io::Write for CapturedLog {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
         struct RejectStore(u8);
         #[async_trait]
         impl ProcessLedgerStore for RejectStore {
@@ -2093,29 +2266,25 @@ mod surreal_restart_tests {
             )));
             let store = Arc::new(RejectStore(kind));
             let degraded = Arc::new(AtomicBool::new(false));
-            let counter = AtomicU64::new(0);
+            let counter = FlushFailures::default();
             let global_before = flush_failed_row_count();
-            let log = CapturedLog(Arc::new(std::sync::Mutex::new(Vec::new())));
-            let log_writer = log.clone();
-            let subscriber = tracing_subscriber::fmt()
-                .with_ansi(false)
-                .without_time()
-                .with_writer(move || log_writer.clone())
-                .finish();
+            let log = CapturedLog::default();
             assert!(flush_batch(&store, &mut batch, &degraded, &counter)
-                .with_subscriber(subscriber)
+                .with_subscriber(log.subscriber())
                 .await
                 .is_err());
             // An identity conflict refuses only the named row. The unrelated START was
             // expected to fail with it, which lost the rows of other sessions.
             let failed_rows: u64 = if kind < 2 { 1 } else { 2 };
-            assert_eq!(counter.load(Ordering::SeqCst), failed_rows);
+            assert_eq!(counter.rows.load(Ordering::SeqCst), failed_rows);
             assert!(flush_failed_row_count() >= global_before + failed_rows);
-            let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+            let text = log.text();
             assert!(text.contains("ledger_flush_store_failed"));
             assert!(text.contains(&start.process_uuid.to_string()));
             assert_eq!(text.contains(&ordinary.process_uuid.to_string()), kind == 2);
-            assert_eq!(text.matches("ledger_flush_store_failed").count() as u64, failed_rows);
+            // One line: for the refused row, or for the retained batch with its row count.
+            assert_eq!(text.matches("ledger_flush_store_failed").count(), 1);
+            assert_eq!(text.contains(" row_count=2 "), kind == 2);
             if kind == 1 {
                 assert!(text.contains("STOP"));
             } else {
@@ -2164,7 +2333,7 @@ mod surreal_restart_tests {
             Arc::clone(&authority),
         )];
         let degraded = Arc::new(AtomicBool::new(false));
-        let counter = AtomicU64::new(0);
+        let counter = FlushFailures::default();
         let mut first_conflict = None;
         time::timeout(
             Duration::from_secs(10),
@@ -2179,7 +2348,7 @@ mod surreal_restart_tests {
         ));
         assert_eq!(store.0.load(Ordering::SeqCst), 1);
         assert!(batch.is_empty());
-        assert_eq!(counter.load(Ordering::SeqCst), 1);
+        assert_eq!(counter.rows.load(Ordering::SeqCst), 1);
         assert!(!authority.load(Ordering::SeqCst));
         assert!(receiver.await.expect("the waiting owner is told").is_err());
         clear_degraded(&degraded);

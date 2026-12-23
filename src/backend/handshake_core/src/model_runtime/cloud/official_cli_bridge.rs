@@ -5499,6 +5499,7 @@ mod tests {
                 // would fail the next launch.
                 LedgerBatcherConfig {
                     capacity: 2,
+                    batch_size: 2,
                     ..LedgerBatcherConfig::default()
                 },
             );
