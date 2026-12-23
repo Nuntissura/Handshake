@@ -1283,9 +1283,9 @@ async fn prepare_owned_watcher_adoption(
     response
 }
 
-/// Connects the watcher of an adoption that an earlier run of this backend has finished: that run took the secret of the
-/// app with it. It writes nothing to the store. The rights are held until the answer is built, and dropping the request
-/// gives them back.
+/// Connects the watcher of an adoption that an earlier run of this backend, or an earlier activation of a Workspace in
+/// this run, has finished: the secret of the app went with it. It writes nothing to the store. The rights are held until
+/// the answer is built, and dropping the request gives them back.
 async fn reattach_owned_watcher(
     state: &PalmistryLaunchState, authentication: &AdoptionCallerAuthentication, request: &PalmistryLaunchRequest,
 ) -> Result<Response, PalmistryLaunchError> {
@@ -1334,11 +1334,15 @@ fn watcher_not_adopted() -> PalmistryLaunchError {
     watcher_conflict("HSK-409-WATCHER-NOT-ADOPTED", "no finished adoption with this operation id fits this watcher")
 }
 
-/// While this backend knows an admission of the operation, open or ended, only its own result counts.
-fn require_adoption_of_an_earlier_backend(
+/// While the admission is open, or this activation has the operation itself, only the result of that work counts. The
+/// record of the admissions outlives a change of the Workspace and the connection does not, so an ended admission without
+/// its operation is the work of an earlier activation and does not stand in the way.
+fn require_adoption_of_an_earlier_activation(
     state: &PalmistryLaunchState, operation_id: Uuid,
 ) -> Result<(), PalmistryLaunchError> {
-    if state.receipt_storage.watcher_admission_end(operation_id).is_none() {
+    let open = state.receipt_storage.watcher_admission_end(operation_id) == Some(None);
+    let known = state.adoption_operations.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&operation_id);
+    if !open && !known {
         return Ok(());
     }
     Err(watcher_conflict(
@@ -1358,7 +1362,7 @@ async fn capture_reattachment_authority(
     if authority.exact_scope() != &adopt.original_scope {
         return Err(PalmistryLaunchError::receipt_permission_denied());
     }
-    require_adoption_of_an_earlier_backend(state, operation_id)?;
+    require_adoption_of_an_earlier_activation(state, operation_id)?;
     let store = SurrealPalmistryStore::new_exact(state.receipt_storage.clone(), authority.exact_scope().clone());
     match store.watcher_adoption_state(&authority).await.map_err(adoption_inspection_error)? {
         WatcherAdoptionState::Open => Ok(authority),
@@ -1391,7 +1395,7 @@ async fn publish_reattachment(
             return Err(watcher_not_adopted());
         }
         recheck()?;
-        require_adoption_of_an_earlier_backend(state, authority.operation_id())?;
+        require_adoption_of_an_earlier_activation(state, authority.operation_id())?;
         let mut active = state.active.lock().unwrap_or_else(|e| e.into_inner());
         let (receipt, secret) = match active.get(&request.session_id) {
             Some(LaunchSlot::Active { request: earlier, receipt, signing_secret, .. })
@@ -8663,11 +8667,16 @@ mod adoption_lock_tests {
         assert_eq!(crate::process_ledger::ProcessReclaimRuntime::open_row_count(&case.storage, run, &scope).await
             .expect("count the open rows"), 0, "a running watcher does not keep its backend from ending");
 
-        // The backend starts again: the secret of the app is gone, and nothing is stored about the reattachment.
+        // Another Workspace is opened: the connection and the operation are gone, the record of the admission stays.
         let request = adoption.request.clone();
         assert_eq!(case.reattach(&person, &adoption, &request).await, refused("HSK-409-WATCHER-ADOPTED-BY-THIS-BACKEND"));
         case.state.active.lock().unwrap().clear();
         case.state.adoption_operations.lock().unwrap().clear();
+        assert_eq!(case.reattach(&person, &adoption, &request).await, (200, "REATTACHED".to_owned()),
+            "after a change of the workspace");
+
+        // The backend starts again: the secret of the app is gone, and nothing is stored about the reattachment.
+        case.state.active.lock().unwrap().clear();
         case.storage.forget_watcher_admissions();
         let answer = read_stored_watcher_adoption(&case.state, &request, &person.authentication).await.expect("a read");
         let body = axum::body::to_bytes(answer.into_body(), 64 * 1024).await.expect("the answer");
