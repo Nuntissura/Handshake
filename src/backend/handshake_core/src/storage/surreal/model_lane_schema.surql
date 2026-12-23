@@ -3164,14 +3164,15 @@ DEFINE FUNCTION OVERWRITE fn::wp012_cloud_revocation_cleanup_projection($row: ob
 
 DEFINE TABLE OVERWRITE model_lane_authority SCHEMAFULL
     PERMISSIONS FOR select WHERE IF $wp012_recovery_discovery_only = true AND $wp012_original_purpose = 'routing_diagnostics_read' {
-        IF record_kind != 'run' OR $wp012_original_subject_kind != 'workspace'
+        IF record_kind NOT IN ['run', 'lane', 'message', 'lease', 'diagnostic_tier', 'mt_runtime_status'] OR $wp012_original_subject_kind != 'workspace'
             OR $wp012_original_subject_id != workspace_id OR $wp012_original_action != 'read'
             OR $wp012_original_capability != 'diagnostics.read' OR $wp012_routing_original != NONE
             OR !fn::wp012_model_lane_original_operation($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id) { false }
         ELSE {
-            LET $run = encoding::json::decode($this.record_json);
-            LET $binding = $run.crdt_authority_binding;
-            (!type::is_string($run.document_id) OR fn::mt120_document_access($run.document_id, $this.workspace_id, 'read', 'fs.read'))
+            LET $record = encoding::json::decode($this.record_json);
+            LET $body = IF $this.record_kind = 'message' { $record.inner } ELSE { $record };
+            LET $binding = $record.crdt_authority_binding;
+            (!type::is_string($body.document_id) OR fn::mt120_document_access($body.document_id, $this.workspace_id, 'read', 'fs.read'))
                 AND ($binding = NONE OR $binding = NULL OR ($binding.workspace_id = $this.workspace_id
                     AND fn::mt120_document_access($binding.document_id, $this.workspace_id, 'read', 'fs.read')))
         }

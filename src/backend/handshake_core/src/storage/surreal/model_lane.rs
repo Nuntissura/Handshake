@@ -9709,23 +9709,26 @@ COMMIT TRANSACTION;
         })).await
     }
 
-    /// Whether this run has a receipt of `kind` without a readable row.
+    /// Whether this run has a receipt of `kind`, or a row of `kind` in `stored`, without a readable row.
     ///
     /// The table permission hides a row that differs from its receipt, but the first receipt of a record is read by its
     /// own content. So a row is missing here when it was changed, or when only its current record names a document that
     /// this reader may not read. Rows are compared by id: a lane that ended or was started again, and a run that was
     /// extended, keep their first receipt and have one row. Receipts of another owner, login or workspace are not
     /// selected, and a receipt whose own document this reader may not read is hidden together with its row.
-    /// Not noticed: a receipt that was changed itself, and a row that was put back to one of its earlier receipts.
+    /// A receipt that was changed itself is hidden together with its row; only `stored` shows such a row.
+    /// Not noticed: a row that lost its scope or run together with its receipt, a row that was removed together with its
+    /// receipt, and a row that was put back to one of its earlier receipts.
     pub(crate) async fn has_unreadable_record(
         &self,
         kind: ModelLaneRecordKind,
         run_id: &str,
         scope: &ModelLaneScope,
+        stored: &BTreeSet<(String, String)>,
     ) -> Result<bool, SurrealStorageError> {
         validate_scope(scope)?;
         // Receipts first: a record that is stored between the two reads is then extra, never missing.
-        let recorded = self.run_aggregate_ids(
+        let mut recorded = self.run_aggregate_ids(
             "SELECT VALUE aggregate_id FROM kernel_event_ledger
              WHERE source_component = 'model_lane'
                AND event_type IN ['MODEL_LANE_AUTHORITY_RECORDED', 'MODEL_LANE_MESSAGE_RECORDED']
@@ -9735,6 +9738,8 @@ COMMIT TRANSACTION;
                AND access_space_id = $access_space_id AND workspace_id = $workspace_id;",
             kind, run_id, scope,
         ).await?;
+        recorded.extend(stored.iter().filter(|(record_kind, _)| record_kind == kind.as_str())
+            .map(|(_, aggregate_id)| aggregate_id.clone()));
         if recorded.is_empty() {
             return Ok(false);
         }
@@ -9867,17 +9872,10 @@ COMMIT TRANSACTION;
         Ok(())
     }
 
-    // This scalar candidate is never returned to callers. The exact run and receipt must
-    // be reread in the original routing transaction before a projection can be released.
-    pub(crate) async fn latest_diagnostics_candidate(
-        &self, scope: &ModelLaneScope,
-    ) -> Result<Option<(String, i64)>, SurrealStorageError> {
+    /// Authorizes the original diagnostics read again, before a query with `$wp012_recovery_discovery_only`. False if
+    /// `scope` is not the one of the signed-in reader, who then finds nothing.
+    async fn authorize_diagnostics_discovery(&self, scope: &ModelLaneScope) -> Result<bool, SurrealStorageError> {
         use super::resource_authority::{AuthorizationRequest, ResourceAction, ResourceKind};
-        #[derive(Debug, SurrealValue)]
-        struct Candidate {
-            run_id: String,
-            event_seq: i64,
-        }
         validate_scope(scope)?;
         let original = super::current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
         let subject = super::current_model_lane_subject().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
@@ -9922,6 +9920,22 @@ COMMIT TRANSACTION;
         if scope.workspace_id != subject.external_id || scope.owner_account_id != decision.account_id
             || scope.actor_principal_id != decision.principal_id || scope.access_space_id != decision.access_space_id
             || scope.authenticated_session_id != decision.session_id {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    // This scalar candidate is never returned to callers. The exact run and receipt must
+    // be reread in the original routing transaction before a projection can be released.
+    pub(crate) async fn latest_diagnostics_candidate(
+        &self, scope: &ModelLaneScope,
+    ) -> Result<Option<(String, i64)>, SurrealStorageError> {
+        #[derive(Debug, SurrealValue)]
+        struct Candidate {
+            run_id: String,
+            event_seq: i64,
+        }
+        if !self.authorize_diagnostics_discovery(scope).await? {
             return Ok(None);
         }
         let bindings = scoped_bindings(ModelLaneRecordKind::Run, "", "", "", scope);
@@ -9940,6 +9954,39 @@ COMMIT TRANSACTION;
             [row] if !row.run_id.trim().is_empty() && row.event_seq > 0 => Ok(Some((row.run_id.clone(), row.event_seq))),
             _ => Err(SurrealStorageError::InvalidModelLaneRecord { reason: "invalid diagnostics run identity" }),
         }
+    }
+
+    /// Kind and id of every row of one run that the diagnostics read shows, also of a row that the normal read hides
+    /// because it or its receipt was damaged. The caller compares them with the readable rows and returns none of them.
+    /// Read before the routing transaction, in which the table permission does not allow this query.
+    ///
+    /// One query per kind, so that the index on kind and run finds the rows. The table permission is checked for every
+    /// row that the index gives, before the other conditions, and it fails for a record that is no JSON. With
+    /// `record_kind IN [...]` such a record of another run would refuse this one.
+    pub(crate) async fn diagnostics_rows(
+        &self, run_id: &str, scope: &ModelLaneScope,
+    ) -> Result<BTreeSet<(String, String)>, SurrealStorageError> {
+        if !self.authorize_diagnostics_discovery(scope).await? {
+            return Ok(BTreeSet::new());
+        }
+        let mut rows = BTreeSet::new();
+        for kind in [
+            ModelLaneRecordKind::Run, ModelLaneRecordKind::Lane, ModelLaneRecordKind::Message,
+            ModelLaneRecordKind::Lease, ModelLaneRecordKind::DiagnosticTier, ModelLaneRecordKind::MtRuntimeStatus,
+        ] {
+            let bindings = scoped_bindings(kind, "", run_id, "", scope);
+            let ids = self.storage.with_data_operation(|database| Box::pin(async move {
+                database.query_values_at::<String, _>(
+                    "LET $wp012_recovery_discovery_only = true;
+                     SELECT VALUE aggregate_id FROM model_lane_authority
+                     WHERE record_kind = $record_kind AND run_id = $run_id AND owner_account_id = $owner_account_id
+                       AND actor_principal_id = $actor_principal_id AND authenticated_session_id = $authenticated_session_id
+                       AND access_space_id = $access_space_id AND workspace_id = $workspace_id;", bindings, 1,
+                ).await
+            })).await?;
+            rows.extend(ids.into_iter().map(|id| (kind.as_str().to_owned(), id)));
+        }
+        Ok(rows)
     }
 
     pub(crate) async fn list_kind(

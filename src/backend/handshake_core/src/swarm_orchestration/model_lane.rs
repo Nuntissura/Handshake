@@ -8038,15 +8038,21 @@ impl ModelLaneStore {
     ///
     /// The run is decided first and differs: without a readable run row the answer is the one of a run that does not
     /// exist, whatever the reason, and no other record of the run is looked at. Only the log names a damaged run.
+    ///
+    /// `stored` was read before this transaction. A refusal of that read counts only for a readable run, so that a run
+    /// that does not exist or is not readable keeps its answer.
     async fn require_readable_diagnostics(
         provider: &SurrealModelLaneStore, run_id: &str, scope: &SurrealModelLaneScope,
+        stored: Result<BTreeSet<(String, String)>, SurrealStorageError>,
     ) -> ModelLaneResult<()> {
         if provider.get(SurrealRecordKind::Run, run_id, scope).await?.is_none() {
-            if provider.has_unreadable_record(SurrealRecordKind::Run, run_id, scope).await? {
+            let stored = stored.unwrap_or_default();
+            if provider.has_unreadable_record(SurrealRecordKind::Run, run_id, scope, &stored).await? {
                 Self::warn_unreadable_run(run_id);
             }
             return Err(Self::diagnostics_run_not_found(run_id));
         }
+        let stored = stored?;
         for (kind, name) in [
             (SurrealRecordKind::Lane, "lane"),
             (SurrealRecordKind::Message, "message"),
@@ -8054,7 +8060,7 @@ impl ModelLaneStore {
             (SurrealRecordKind::DiagnosticTier, "diagnostic tier"),
             (SurrealRecordKind::MtRuntimeStatus, "MT runtime status"),
         ] {
-            if provider.has_unreadable_record(kind, run_id, scope).await? {
+            if provider.has_unreadable_record(kind, run_id, scope, &stored).await? {
                 return Err(Self::diagnostics_record_unreadable(name, run_id));
             }
         }
@@ -8074,7 +8080,8 @@ impl ModelLaneStore {
     }
 
     /// A message and a lease are only stored for a stored lane of the same run. If one names a lane that is not in the
-    /// list, that lane is hidden, also when its receipt was damaged too and `require_readable_diagnostics` cannot see it.
+    /// list, that lane is hidden, also when its row and its receipt both lost their scope and
+    /// `require_readable_diagnostics` cannot see it.
     /// The lanes that the run plans and the targets of messages are not used: they need not be stored.
     fn require_named_lanes(replay: &ModelLaneReplay, leases: &[ModelLaneLeaseRecord]) -> ModelLaneResult<()> {
         let readable = replay.lanes.iter().map(|lane| lane.lane_id.as_str()).collect::<BTreeSet<_>>();
@@ -8133,16 +8140,19 @@ impl ModelLaneStore {
                 (id, Some(seq))
             }
         };
+        // Rows first: a record that is stored before the transaction reads is then extra, never missing.
+        let stored = with_model_lane_operation(RoutingDiagnosticsRead, provider.diagnostics_rows(&run_id, &scope)).await;
         let store = self.clone();
         let requested = run_id.clone();
         self.with_routing_read_operation("diagnostics.read", RoutingDiagnosticsRead,
             run_id.clone(), String::new(), move || async move {
-                store.diagnostics_projection_source(&run_id, expected_seq).await
+                store.diagnostics_projection_source(&run_id, expected_seq, stored).await
             }).await.map_err(|error| Self::diagnostics_content_error(error, &requested))
     }
 
     async fn diagnostics_projection_source(
         &self, run_id: &str, expected_seq: Option<i64>,
+        stored: Result<BTreeSet<(String, String)>, SurrealStorageError>,
     ) -> ModelLaneResult<ModelLaneDiagnosticsProjection> {
         macro_rules! step {
             ($phase:literal, $result:expr) => {{
@@ -8154,7 +8164,7 @@ impl ModelLaneStore {
         }
         let scope = self.surreal_read_scope("read ModelLane diagnostics")?;
         let provider = self.provider().await?;
-        step!("projection_receipts", Self::require_readable_diagnostics(provider, run_id, &scope).await)?;
+        step!("projection_receipts", Self::require_readable_diagnostics(provider, run_id, &scope, stored).await)?;
         let replay = step!("projection_replay", self.replay_run_source(run_id).await)?;
         if replay.run.run_id != run_id || expected_seq.is_some_and(|seq| replay.run.event_ledger_seq != seq) {
             return Err(ModelLaneError::IntegrityViolation("diagnostics run identity changed".into()));

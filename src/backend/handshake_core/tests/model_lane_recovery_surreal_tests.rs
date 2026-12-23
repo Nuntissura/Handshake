@@ -1615,18 +1615,49 @@ async fn ended_and_restarted_lanes_and_an_extended_run_are_compared_with_their_l
     with_diagnostics_owner("latest-receipts", check_latest_receipts).await;
 }
 
-/// A lane whose receipt was damaged disappears with its receipt, so the comparison with the receipts cannot notice it. A
-/// message or a lease that still names the lane does: both diagnostics reads then refuse and name the kind. Lanes with
-/// both that ended or were started again are no false alarm. Red without `require_named_lanes`: the run answers without
-/// the lane.
+/// A lane whose receipt was damaged disappears with its receipt, so the comparison with the receipts cannot notice it.
+/// Both diagnostics reads still refuse and name the kind if a message or a lease names the lane. Lanes with both that
+/// ended or were started again are no false alarm. Two checks refuse here, the one of the stored rows and
+/// `require_named_lanes`, so the test turns red only without both.
 ///
 /// The store owner changes the hash of the receipt, which the ledger grants to no signed-in user. This test replaces no
-/// old one. Not proven here: a damaged receipt of a lane that no readable message or lease names, or of any other
-/// record, is not noticed. The sender of a message that is bound to a CRDT update is refused earlier, by the check of
-/// that binding, without the name of the kind.
+/// old one. Not proven here: `require_named_lanes` alone.
 #[tokio::test]
 async fn diagnostics_refuse_a_run_whose_message_or_lease_names_a_lane_with_a_damaged_receipt() {
     with_diagnostics_owner("damaged-lane-receipt", check_damaged_lane_receipts).await;
+}
+
+/// A record whose receipt was damaged is hidden together with the receipt. Its row still shows that it exists: both
+/// diagnostics reads refuse the run and name the kind, for each of the kinds that they show, also for a lane that no
+/// message or lease names. The run itself answers like an absent run. A receipt that left the scope of the reader is
+/// refused in the same way. Red without the `stored` rows in `has_unreadable_record`, or if the table permission of
+/// `model_lane_authority` shows only the run to that query.
+///
+/// The store owner damages each receipt, which the ledger grants to no signed-in user. This test replaces the refusal
+/// that the diagnostics read had while the store read as the owner of the database. Not proven here: a record whose row
+/// was removed or lost its scope too, which nothing notices, and what the query shows to other readers.
+#[tokio::test]
+async fn diagnostics_name_the_kind_of_a_record_whose_receipt_was_damaged() {
+    with_diagnostics_owner("damaged-receipts", check_damaged_receipts).await;
+}
+
+/// A message whose document the reader may no longer read is left out without a word, as before: a refusal would tell the
+/// reader that the message exists. Red if the table permission shows such a message to the query of the stored rows.
+#[tokio::test]
+async fn diagnostics_do_not_report_a_message_whose_document_the_reader_may_not_read() {
+    with_diagnostics_owner("unreadable-document", check_unreadable_document).await;
+}
+
+/// A stored record that is no JSON refuses its own run and no other: a healthy run of the same owner and login is still
+/// read, by its id and as the latest one. Red if the query of the stored rows reaches the lanes of other runs, as with
+/// `record_kind IN [...]`, because the table permission fails for such a record.
+///
+/// The store owner changes the row with `OPTION IMPORT`, which runs no event and no field rule; no signed-in user can.
+/// This test replaces no old one. Not proven here: another run whose own run record is no JSON. The query for the latest
+/// run reads every run of the login, so that read fails then, as it did before.
+#[tokio::test]
+async fn an_undecodable_record_refuses_its_own_run_and_no_other() {
+    with_diagnostics_owner("undecodable-record", check_undecodable_record_of_another_run).await;
 }
 
 const TIERS: [ModelLaneDiagnosticTier; 3] = [ModelLaneDiagnosticTier::FlightRecorder,
@@ -1770,6 +1801,112 @@ async fn check_damaged_lane_receipts(harness: Harness<&mut IsolatedSurrealTestSt
         }
         assert_complete(&format!("{}: the restored receipt", lane.lane_id)).await;
     }
+}
+
+async fn check_damaged_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    use handshake_core::swarm_orchestration::model_lane::ModelLaneError::{IntegrityViolation, NotFound};
+    let posture = harness.posture("damaged-receipts").await;
+    let run_id = posture.run_id.as_str();
+    let message = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("message");
+    let held = harness.create_record(harness.store.record_lane_lease(
+        lease(&posture, "lease-damaged-receipts", "2099-01-01T00:00:00Z"))).await.expect("lease");
+    harness.record_tiers(&posture).await;
+    let status = harness.create_record(harness.store.record_mt_runtime_status(mt_status(&posture))).await.expect("MT status");
+    let (run, source) = harness.posture_run(&posture).await;
+    harness.launch(&run, &source, "lane-unnamed", &ModelId::new_v7()).await;
+    let intact = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.expect("the undamaged run");
+    let receipts = harness.store.test_scoped_authority_receipts(run_id, 256).await.expect("receipts as the store owner");
+
+    let absent_id = format!("absent-{run_id}");
+    let absent = match harness.diagnostics(harness.store.diagnostics_projection(&absent_id)).await.map(|_| ()) {
+        Err(NotFound(detail)) => detail.replace(&absent_id, run_id),
+        other => panic!("an absent run is not found: {other:?}"),
+    };
+    let assert_refused = async |kind: &str, name: &str| {
+        let expected = format!("a recorded {name} of this run is not readable or damaged (run {run_id})");
+        for (read, answer) in [
+            ("by run", harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.map(|_| ())),
+            ("latest", harness.diagnostics(harness.store.latest_diagnostics_projection()).await.map(|_| ())),
+        ] {
+            assert!(match &answer {
+                Err(NotFound(detail)) => kind == "run" && *detail == absent,
+                Err(IntegrityViolation(reason)) => kind != "run" && *reason == expected,
+                _ => false,
+            }, "{kind}, {read}: {answer:?}");
+        }
+    };
+    let tier = diagnostic(&posture, ModelLaneDiagnosticTier::Palmistry).diagnostic_status_id;
+    for (kind, id, name) in [
+        ("run", run_id, "run"),
+        ("lane", posture.lane_id.as_str(), "lane"),
+        ("lane", "lane-unnamed", "lane"),
+        ("message", message.message_id.as_str(), "message"),
+        ("lease", held.lease_id.as_str(), "lease"),
+        ("diagnostic_tier", tier.as_str(), "diagnostic tier"),
+        ("mt_runtime_status", status.mt_status_id.as_str(), "MT runtime status"),
+    ] {
+        let receipt = receipts.iter().find(|receipt| receipt.record_kind == kind && receipt.aggregate_id == id)
+            .unwrap_or_else(|| panic!("the receipt of the {kind} {id}"));
+        let hash = harness.set_payload_hash(&receipt.event_id, &"0".repeat(64)).await;
+        assert_ne!(hash, "0".repeat(64), "{kind} {id}: the receipt is changed");
+        assert_refused(kind, name).await;
+        harness.set_payload_hash(&receipt.event_id, &hash).await;
+        assert_eq!(harness.diagnostics(harness.store.diagnostics_projection(run_id)).await
+            .unwrap_or_else(|error| panic!("{kind} {id}: the restored run is read again: {error}")), intact);
+    }
+
+    harness.store.test_corrupt_scoped_authority("lease", &held.lease_id, ModelLaneAuthorityTestCorruption::ReceiptScope)
+        .await.expect("the store owner moves the receipt of the lease out of the scope of the reader");
+    assert_refused("lease", "lease").await;
+}
+
+async fn check_undecodable_record_of_another_run(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    let broken = harness.posture("undecodable-broken").await;
+    harness.record_tiers(&broken).await;
+    let healthy = harness.posture("undecodable-healthy").await;
+    harness.record_tiers(&healthy).await;
+    assert_ne!(broken.run_id, healthy.run_id);
+    assert_ne!(broken.lane_id, healthy.lane_id);
+    harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.expect("the other run before the damage");
+    let intact = harness.diagnostics(harness.store.diagnostics_projection(&healthy.run_id)).await.expect("the healthy run");
+
+    let stored = harness.swap_record("lane", &broken.lane_id, "no JSON").await;
+    assert_ne!(stored, "no JSON", "the record is changed");
+    assert!(harness.diagnostics(harness.store.diagnostics_projection(&broken.run_id)).await.is_err());
+    assert_eq!(harness.diagnostics(harness.store.diagnostics_projection(&healthy.run_id)).await
+        .expect("the healthy run by its id"), intact);
+    assert_eq!(harness.diagnostics(harness.store.latest_diagnostics_projection()).await
+        .expect("the healthy run as the latest one"), intact);
+}
+
+async fn check_unreadable_document(harness: Harness<&mut IsolatedSurrealTestStore>) {
+    let posture = harness.posture("unreadable-document").await;
+    let run_id = posture.run_id.as_str();
+    let bound = harness.create_record(harness.store.record_message(posture.message.clone())).await.expect("bound message");
+    assert!(bound.crdt_authority_binding.is_some());
+    let plain = harness.create_record(harness.store.record_message(
+        message_between(&posture, &posture.lane_id, None, "unbound"))).await.expect("message without a document");
+    harness.record_tiers(&posture).await;
+    let shown = async || {
+        let projection = harness.diagnostics(harness.store.diagnostics_projection(run_id)).await.expect("diagnose the run");
+        let mut ids: Vec<_> = projection.messages.into_iter().map(|message| message.message_id).collect();
+        ids.sort();
+        ids
+    };
+    let mut both = vec![bound.message_id.clone(), plain.message_id.clone()];
+    both.sort();
+    assert_eq!(shown().await, both);
+
+    let document_read = AuthorizationRequest {
+        session_token: harness.session_token.clone(),
+        channel_binding_hash: Some(harness.channel_hash.clone()),
+        capability_id: "fs.read".into(), resource_kind: ResourceKind::RichDocument,
+        external_resource_id: harness.document_id.clone(), action: ResourceAction::Read,
+    };
+    let grant = harness.storage.authorize_protected_resource(document_read.clone()).await.expect("the reader may read the document");
+    harness.storage.revoke_grant(&grant.grant_id).await.expect("revoke the right to read the document");
+    assert!(harness.storage.authorize_protected_resource(document_read).await.is_err(), "no other grant is left");
+    assert_eq!(shown().await, vec![plain.message_id.clone()]);
 }
 
 async fn check_latest_receipts(harness: Harness<&mut IsolatedSurrealTestStore>) {
