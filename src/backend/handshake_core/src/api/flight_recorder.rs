@@ -71,7 +71,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use surrealdb::types::{RecordId, SurrealValue};
+use surrealdb::types::{RecordId, RecordIdKey, SurrealValue};
 use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
@@ -519,7 +519,7 @@ async fn authorize_flight_recorder_request(
         )
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(error = %error, "recorder read continues without memory events");
+            tracing::warn!(error = %error, "recorder read continues without events that name no author");
             Vec::new()
         })
     } else {
@@ -2346,13 +2346,27 @@ async fn list_events(
 
     // The recorder's result window is bounded, so its own query leaves out the events of others. A
     // recorder without that store has only the general filter; the check below holds for both.
-    let mut own_memory = Vec::new();
+    let mut own_events = Vec::new();
     let mut events = match state.flight_recorder.duckdb_connection() {
         Some(conn) => {
             use crate::flight_recorder::duckdb::DuckDbFlightRecorder as Recorder;
-            // A failure here leaves out the memory events and nothing else. The caller cannot tell
-            // it from a workspace without own memory events.
+            // A failure here leaves out the events it was to prove and nothing else. The caller
+            // cannot tell it from a workspace without such events.
             if !authority.own_sessions.is_empty() {
+                let sessions: Vec<String> = authority
+                    .own_sessions
+                    .iter()
+                    .filter_map(|session| match &session.key {
+                        RecordIdKey::String(id) => Some(id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                match Recorder::events_of_sessions(&conn, internal_filter.clone(), &sessions) {
+                    Ok(own) => own_events.extend(own),
+                    Err(error) => {
+                        tracing::warn!(error = %error, "recorder read continues without events of own requests");
+                    }
+                }
                 let own = match Recorder::memory_event_receipts(&conn, internal_filter.clone()) {
                     Ok(candidates) => own_memory_events(&state, &authority, candidates)
                         .await
@@ -2360,7 +2374,7 @@ async fn list_events(
                     Err(error) => Err(error.to_string()),
                 };
                 match own {
-                    Ok(own) => own_memory = own,
+                    Ok(own) => own_events.extend(own),
                     Err(error) => {
                         tracing::warn!(error = %error, "recorder read continues without memory events");
                     }
@@ -2370,13 +2384,13 @@ async fn list_events(
                 &conn,
                 internal_filter,
                 &authority.attribution,
-                &own_memory,
+                &own_events,
             )
         }
         None => state.flight_recorder.list_events(internal_filter).await,
     }
     .map_err(db_error)?;
-    events.retain(|event| authority.recorded(event) || own_memory.contains(&event.event_id));
+    events.retain(|event| authority.recorded(event) || own_events.contains(&event.event_id));
 
     if let Some(actor) = filter.actor {
         // Backward-compatible query contract: canonical lane tokens filter the actor lane; any other
@@ -7751,6 +7765,456 @@ mod tests {
         expected.sort();
         assert_eq!(receipts, expected);
         Ok(())
+    }
+
+    /// The scope of a signed-in request. Recording an event reads nothing with its token.
+    fn request_scope(
+        session_id: &str,
+        authorized_for: &str,
+    ) -> crate::storage::surreal::resource_authority::RecordUserScope {
+        crate::storage::surreal::resource_authority::RecordUserScope {
+            grant_id: None,
+            workspace_id: Some(authorized_for.to_owned()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session_id.to_owned(),
+            capability_id: "fs.write".to_owned(),
+            action: crate::storage::surreal::resource_authority::ResourceAction::Update,
+        }
+    }
+
+    fn event_without_author(workspace_id: &str) -> FlightRecorderEvent {
+        memory_event(
+            FlightRecorderEventType::System,
+            workspace_id,
+            json!({ "type": "event_without_author" }),
+        )
+    }
+
+    fn block_updated_event(block_id: &str) -> FlightRecorderEvent {
+        memory_event(
+            FlightRecorderEventType::LoomBlockUpdated,
+            TEST_WORKSPACE_ID,
+            json!({
+                "type": "loom_block_updated",
+                "block_id": block_id,
+                "fields_changed": ["title"],
+                "updated_by": "user",
+            }),
+        )
+    }
+
+    fn event_owner_rows(state: &AppState) -> Result<i64, Box<dyn std::error::Error>> {
+        let conn = state
+            .flight_recorder
+            .duckdb_connection()
+            .ok_or("the DuckDB recorder has a connection")?;
+        let conn = conn.lock().map_err(|_| "recorder lock")?;
+        Ok(conn.query_row("SELECT count(*) FROM event_owners", [], |row| row.get(0))?)
+    }
+
+    /// Loom events name no author. The person whose request recorded them reads them, also after a
+    /// new login; nobody else does. The block change is authorized for the block, the rest for the
+    /// workspace.
+    #[tokio::test]
+    async fn mounted_recorder_shows_loom_events_only_to_the_person_who_caused_them(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let _env_lock = FR_AUTH_ENV_LOCK.lock().expect("fr auth env lock");
+            let (binding, _binding) = install_native_binding()?;
+            let owner = crate::api::authority::test_principal_for_binding(&state, &binding).await?;
+            let member = mt109_recorder_principal(
+                &state,
+                "installation-owner",
+                "loom-event-other-person",
+                "installation-owner-default-space",
+                &mt109_recorder_capabilities(),
+            )
+            .await?;
+            let app = crate::api::authority::routes(state.clone())
+                .merge(crate::api::workspaces::routes(state.clone()))
+                .merge(crate::api::loom::routes(state.clone()))
+                .merge(routes(state.clone()));
+            let (base, http, server) = serve_test_router(app).await;
+
+            // A workspace of the owner's own: the fixture workspaces grant no Loom write.
+            let response = http
+                .post(format!("{base}/workspaces"))
+                .header("x-hsk-session-token", &owner.session.token)
+                .header("x-hsk-channel-binding-token", &binding)
+                .json(&json!({ "name": "own Loom workspace" }))
+                .send()
+                .await?;
+            assert_eq!(response.status(), StatusCode::CREATED, "own workspace");
+            let workspace: Value = response.json().await?;
+            let workspace = workspace["id"].as_str().ok_or("workspace id")?.to_owned();
+            let recorder = mt109_register_recorder_resource(&state, &owner, &workspace).await?;
+            mt109_grant_recorder_resource(&state, &member, &recorder, Mt109RecorderGrantMode::Full)
+                .await?;
+
+            let blocks = format!("{base}/workspaces/{workspace}/loom/blocks");
+            let folders = format!("{base}/workspaces/{workspace}/loom/folders");
+            let mut block = String::new();
+            for step in ["folder", "create", "update"] {
+                let request = match step {
+                    "folder" => http.post(&folders).json(&json!({ "name": "own folder" })),
+                    "create" => http
+                        .post(&blocks)
+                        .json(&json!({ "content_type": "note", "title": "own block" })),
+                    _ => http
+                        .patch(format!("{blocks}/{block}"))
+                        .json(&json!({ "title": "renamed" })),
+                };
+                let response = request
+                    .header("x-hsk-session-token", &owner.session.token)
+                    .header("x-hsk-channel-binding-token", &binding)
+                    .send()
+                    .await?;
+                assert!(
+                    response.status().is_success(),
+                    "{step}: {}",
+                    response.status()
+                );
+                if step == "create" {
+                    let created: Value = response.json().await?;
+                    block = created["block_id"].as_str().ok_or("block id")?.to_owned();
+                }
+            }
+
+            let (second_login, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &owner, &binding).await?;
+            let (other_person, _) =
+                mt109_exchange_recorder_session(&state, &base, &http, &member, &binding).await?;
+            for (label, token, workspace_id, expected) in [
+                (
+                    "first login",
+                    &owner.session.token,
+                    workspace.as_str(),
+                    true,
+                ),
+                ("second login", &second_login, workspace.as_str(), true),
+                (
+                    "other workspace",
+                    &second_login,
+                    OTHER_TEST_WORKSPACE_ID,
+                    false,
+                ),
+                ("other person", &other_person, workspace.as_str(), false),
+            ] {
+                let response = http
+                    .get(format!("{base}/flight_recorder?wsid={workspace_id}"))
+                    .header("x-hsk-session-token", token)
+                    .header("x-hsk-channel-binding-token", &binding)
+                    .send()
+                    .await?;
+                assert_eq!(response.status(), StatusCode::OK, "{label}");
+                let events: Vec<Value> = response.json().await?;
+                for kind in [
+                    "loom_folder_mutated",
+                    "loom_block_created",
+                    "loom_block_updated",
+                ] {
+                    let found = events
+                        .iter()
+                        .filter(|event| event["payload"]["type"] == kind)
+                        .count();
+                    assert_eq!(found, usize::from(expected), "{label}: {kind}");
+                }
+            }
+            server.abort();
+            Ok(())
+        })
+        .await
+    }
+
+    /// Only the running request decides who caused an event, never the event itself.
+    #[tokio::test]
+    async fn event_without_author_belongs_to_the_request_that_recorded_it(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let own = Uuid::now_v7().to_string();
+            let foreign = Uuid::now_v7().to_string();
+            let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
+            authority.own_sessions = vec![RecordId::new("authenticated_sessions", own.clone())];
+            let with_payload = |payload: Value| {
+                let mut event = event_without_author(TEST_WORKSPACE_ID);
+                event.payload = payload;
+                event
+            };
+            let mut two_workspaces = event_without_author(TEST_WORKSPACE_ID);
+            two_workspaces
+                .wsids
+                .push(OTHER_TEST_WORKSPACE_ID.to_owned());
+            let block = Uuid::now_v7().to_string();
+            let plain = || event_without_author(TEST_WORKSPACE_ID);
+            let mut expected = Vec::new();
+            for (label, event, session, authorized_for, visible) in [
+                ("own request", plain(), Some(&own), TEST_WORKSPACE_ID, true),
+                (
+                    "payload names the workspace",
+                    with_payload(json!({ "workspace_id": TEST_WORKSPACE_ID })),
+                    Some(&own),
+                    TEST_WORKSPACE_ID,
+                    true,
+                ),
+                (
+                    "change of the authorized block",
+                    block_updated_event(&block),
+                    Some(&own),
+                    block.as_str(),
+                    true,
+                ),
+                (
+                    "change of another block",
+                    block_updated_event(&Uuid::now_v7().to_string()),
+                    Some(&own),
+                    block.as_str(),
+                    false,
+                ),
+                (
+                    "foreign request",
+                    plain(),
+                    Some(&foreign),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+                ("no request", plain(), None, TEST_WORKSPACE_ID, false),
+                (
+                    "request for another workspace",
+                    plain(),
+                    Some(&own),
+                    OTHER_TEST_WORKSPACE_ID,
+                    false,
+                ),
+                (
+                    "payload names another workspace",
+                    with_payload(json!({ "workspace_id": OTHER_TEST_WORKSPACE_ID })),
+                    Some(&own),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+                (
+                    "payload claims a session",
+                    with_payload(json!({ "authenticated_session_id": own })),
+                    Some(&own),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+                (
+                    "payload claims a session in a foreign request",
+                    with_payload(json!({ "authenticated_session_id": own })),
+                    Some(&foreign),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+                (
+                    "two workspaces",
+                    two_workspaces,
+                    Some(&own),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+                (
+                    "memory event",
+                    memory_proposed_event(TEST_WORKSPACE_ID, &Uuid::now_v7().to_string()),
+                    Some(&own),
+                    TEST_WORKSPACE_ID,
+                    false,
+                ),
+            ] {
+                let event_id = event.event_id.to_string();
+                let record = state.flight_recorder.record_event(event);
+                match session {
+                    Some(session) => {
+                        state
+                            .surreal
+                            .with_record_user_scope(request_scope(session, authorized_for), record)
+                            .await
+                    }
+                    None => record.await,
+                }
+                .map_err(|error| format!("{label}: {error}"))?;
+                let read = recorder_ids_read_by(&state, authority.clone()).await?;
+                assert_eq!(read.contains(&event_id), visible, "{label}");
+                if visible {
+                    expected.push(event_id);
+                }
+            }
+
+            // Recording a stored event again does not give it another owner.
+            let event = event_without_author(TEST_WORKSPACE_ID);
+            expected.push(event.event_id.to_string());
+            for session in [&own, &foreign] {
+                state
+                    .surreal
+                    .with_record_user_scope(
+                        request_scope(session, TEST_WORKSPACE_ID),
+                        state.flight_recorder.record_event(event.clone()),
+                    )
+                    .await?;
+            }
+            let mut read = recorder_ids_read_by(&state, authority).await?;
+            read.sort();
+            expected.sort();
+            assert_eq!(read, expected);
+            Ok(())
+        })
+        .await
+    }
+
+    /// More than two whole result windows of newer events of others must not hide the own one.
+    #[tokio::test]
+    async fn newer_events_of_other_requests_do_not_hide_the_callers_own(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let own = Uuid::now_v7().to_string();
+            let foreign = Uuid::now_v7().to_string();
+            let mut authority = test_recorder_authority(TEST_WORKSPACE_ID);
+            authority.own_sessions = vec![RecordId::new("authenticated_sessions", own.clone())];
+            let mut event = event_without_author(TEST_WORKSPACE_ID);
+            event.timestamp = Utc::now() - chrono::Duration::hours(1);
+            let own_id = event.event_id.to_string();
+            state
+                .surreal
+                .with_record_user_scope(
+                    request_scope(&own, TEST_WORKSPACE_ID),
+                    state.flight_recorder.record_event(event),
+                )
+                .await?;
+            for index in 0..=2 * RECORDER_READ_LIMIT {
+                let record = state
+                    .flight_recorder
+                    .record_event(event_without_author(TEST_WORKSPACE_ID));
+                if index % 2 == 0 {
+                    record.await?;
+                } else {
+                    state
+                        .surreal
+                        .with_record_user_scope(request_scope(&foreign, TEST_WORKSPACE_ID), record)
+                        .await?;
+                }
+            }
+            assert_eq!(recorder_ids_read_by(&state, authority).await?, [own_id]);
+            Ok(())
+        })
+        .await
+    }
+
+    /// An event is never stored without the owner it should have, and an owner never outlives its
+    /// event.
+    #[tokio::test]
+    async fn event_and_owner_are_stored_and_deleted_together(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let session = Uuid::now_v7().to_string();
+            for workspace_id in [TEST_WORKSPACE_ID, OTHER_TEST_WORKSPACE_ID] {
+                state
+                    .surreal
+                    .with_record_user_scope(
+                        request_scope(&session, workspace_id),
+                        state
+                            .flight_recorder
+                            .record_event(event_without_author(workspace_id)),
+                    )
+                    .await?;
+            }
+            assert_eq!(event_owner_rows(&state)?, 2);
+            state
+                .flight_recorder
+                .delete_workspace_events(TEST_WORKSPACE_ID)
+                .await?;
+            assert_eq!(event_owner_rows(&state)?, 1);
+
+            let conn = state
+                .flight_recorder
+                .duckdb_connection()
+                .ok_or("the DuckDB recorder has a connection")?;
+            conn.lock()
+                .map_err(|_| "recorder lock")?
+                .execute_batch("DROP TABLE event_owners;")?;
+            let event = event_without_author(TEST_WORKSPACE_ID);
+            let refused = event.event_id;
+            let result = state
+                .surreal
+                .with_record_user_scope(
+                    request_scope(&session, TEST_WORKSPACE_ID),
+                    state.flight_recorder.record_event(event),
+                )
+                .await;
+            assert!(result.is_err());
+            // The connection stays usable, and an event without a request needs no owner.
+            let after = event_without_author(TEST_WORKSPACE_ID);
+            let after_id = after.event_id;
+            state.flight_recorder.record_event(after).await?;
+            let stored: Vec<_> = state
+                .flight_recorder
+                .list_events(crate::flight_recorder::EventFilter {
+                    wsid: Some(TEST_WORKSPACE_ID.to_owned()),
+                    ..Default::default()
+                })
+                .await?
+                .into_iter()
+                .map(|event| event.event_id)
+                .collect();
+            assert!(!stored.contains(&refused));
+            assert!(stored.contains(&after_id));
+            Ok(())
+        })
+        .await
+    }
+
+    /// A recorder file of an earlier version has no owner table. Opening it keeps its events, which
+    /// stay without an owner, and new events get one.
+    #[tokio::test]
+    async fn recorder_file_without_owner_table_keeps_its_events(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_flight_recorder_test(|state| async move {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("recorder.duckdb");
+            let session = Uuid::now_v7().to_string();
+            let old = event_without_author(TEST_WORKSPACE_ID);
+            let old_id = old.event_id;
+            {
+                let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
+                recorder.record_event(old).await?;
+                recorder
+                    .connection()
+                    .lock()
+                    .map_err(|_| "recorder lock")?
+                    .execute_batch("DROP TABLE event_owners;")?;
+            }
+            let recorder = DuckDbFlightRecorder::new_on_path(&path, 32)?;
+            let new = event_without_author(TEST_WORKSPACE_ID);
+            let new_id = new.event_id;
+            state
+                .surreal
+                .with_record_user_scope(
+                    request_scope(&session, TEST_WORKSPACE_ID),
+                    recorder.record_event(new),
+                )
+                .await?;
+            let filter = crate::flight_recorder::EventFilter {
+                wsid: Some(TEST_WORKSPACE_ID.to_owned()),
+                ..Default::default()
+            };
+            let stored: Vec<_> = recorder
+                .list_events(filter.clone())
+                .await?
+                .into_iter()
+                .map(|event| event.event_id)
+                .collect();
+            assert_eq!(stored.len(), 2);
+            assert!(stored.contains(&old_id));
+            let owned = DuckDbFlightRecorder::events_of_sessions(
+                &recorder.connection(),
+                filter,
+                &[session],
+            )?;
+            assert_eq!(owned, [new_id]);
+            Ok(())
+        })
+        .await
     }
 
     /// The capability registry must actually carry the MT-109 recorder capabilities, and the
