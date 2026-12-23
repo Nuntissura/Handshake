@@ -21552,6 +21552,39 @@ mod run_input_tests {
                 if message == "candidate_model_ids must contain at least one model id"
         ));
     }
+
+    /// The cloud provider decides which consent and which key a start uses, so it is never guessed.
+    #[test]
+    fn a_byok_launch_contract_names_its_provider_or_is_refused() {
+        let instance = ModelInstanceId::new(ModelId::new_v7(), 1);
+        let cloud = || SpawnRequest::new(instance, Adapter::Candle, "lane-cloud", "parent-session")
+            .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o");
+        let attach = |request| DexterityLaunchContract::attach_to_spawn_request(request, "WP-KERNEL-012", "MT-172");
+        assert!(matches!(
+            attach(cloud()),
+            Err(ModelLaneError::InvalidInput(message))
+                if message == "BYOK cloud Dexterity launch requires byok_cloud_provider"
+        ));
+
+        for (provider, backend, adapter) in [
+            (ByokCloudProvider::OpenAi, "cloud_lane_openai", "openai_byok"),
+            (ByokCloudProvider::Anthropic, "cloud_lane_anthropic", "anthropic_byok"),
+        ] {
+            let request = attach(cloud().with_byok_cloud_provider(provider)).expect("cloud launch contract");
+            assert_eq!(request.wp_id.as_deref(), Some("WP-KERNEL-012"));
+            assert_eq!(request.mt_id.as_deref(), Some("MT-172"));
+            let contract = request.dexterity_launch.expect("the contract is attached");
+            assert_eq!((contract.backend.as_str(), contract.adapter_id.as_str()), (backend, adapter));
+            assert!(contract.projection_plan_ref.is_some_and(|plan| plan.ends_with(&contract.lane_id)));
+            assert!(contract.consent_receipt_ref.is_some_and(|consent| consent.ends_with(&contract.lane_id)));
+        }
+
+        let local = SpawnRequest::new(instance, Adapter::Candle, "lane-local", "parent-session");
+        let contract = attach(local).expect("local launch contract").dexterity_launch.expect("the contract is attached");
+        assert_eq!((contract.backend.as_str(), contract.adapter_id.as_str()), ("model_runtime", "model_runtime"));
+        assert_eq!(contract.capability_token_ids, ["capability://dexterity/local-generate"]);
+        assert_eq!((contract.projection_plan_ref, contract.consent_receipt_ref), (None, None));
+    }
 }
 
 #[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
