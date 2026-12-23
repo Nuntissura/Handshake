@@ -7545,15 +7545,12 @@ impl ModelLaneStore {
     ) -> ModelLaneResult<ModelLaneRecord> {
         require_token("lane_id", lane_id)?;
         require_token("terminal_reason", reason)?;
-        if !matches!(
-            status,
-            ModelLaneStatus::Completed | ModelLaneStatus::Failed | ModelLaneStatus::Cancelled
-        ) {
+        let Some(end) = LaneEnd::of_status(&status) else {
             return Err(ModelLaneError::InvalidInput(format!(
                 "terminal lane update requires completed, failed, or cancelled status; got {}",
                 status.as_str()
             )));
-        }
+        };
 
         let scope = self.surreal_write_scope("record ModelLane terminal status")?;
         let provider = self.provider().await?;
@@ -7597,51 +7594,9 @@ impl ModelLaneStore {
             )));
         }
 
-        let mut lane = existing.inner.clone();
-        lane.status = status.clone();
-        lane.recovery_state = recovery_for_status(&status);
-        lane.failstate_code = match status {
-            ModelLaneStatus::Completed => None,
-            ModelLaneStatus::Failed => Some("failed".into()),
-            ModelLaneStatus::Cancelled => Some("cancelled".into()),
-            _ => unreachable!("terminal status validated above"),
-        };
-        if status == ModelLaneStatus::Failed && lane.startup_failure_ref.is_none() {
-            lane.startup_failure_ref = Some(format!("terminal-failure://dexterity/{lane_id}"));
-        }
-        lane.reason_ref = Some(format!(
-            "terminal-reason://dexterity/{lane_id}/{}",
-            status.as_str()
-        ));
-        lane.recovery_hint_ref = Some("usermanual://model-lane-launch-adapters#recovery".into());
-        lane.last_runtime_status_ref = Some(format!(
-            "runtime-status://dexterity/{lane_id}/{}",
-            status.as_str()
-        ));
-        let event_id = format!("evt-model-lane-{}", Uuid::now_v7());
-        lane.last_recovery_event_ref = Some(event_id.clone());
-        validate_lane(&lane)?;
-        let stored_lane = SurrealStoredModelLane {
-            inner: lane.clone(),
-            model_stable_anchor: original.model_stable_anchor,
-        };
-        let payload = json!({
-            "schema_id": "hsk.model_lane_terminal@1",
-            "dexterity_kernel": "Dexterity",
-            "owner_account_id": &scope.owner_account_id,
-            "actor_principal_id": &scope.actor_principal_id,
-            "authenticated_session_id": &scope.authenticated_session_id,
-            "access_space_id": &scope.access_space_id,
-            "workspace_id": &scope.workspace_id,
-            "lane_id": &lane.lane_id,
-            "run_id": &lane.run_id,
-            "status": status.as_str(),
-            // A cloud reason can carry raw provider text, so the ledger keeps only the ending itself.
-            "reason": if cloud { status.as_str() } else { reason },
-            "previous_event_ledger_event_id": &existing.event_ledger_event_id,
-            "previous_event_ledger_seq": existing.event_ledger_seq,
-            "record": &stored_lane,
-        });
+        let EndedLane { stored: stored_lane, event_id, payload } =
+            EndedLane::build(&existing, original.model_stable_anchor, &scope, end, reason)?;
+        let mut lane = stored_lane.inner.clone();
         #[cfg(feature = "surreal-test-support")]
         self.terminal_commit_test_control.before_commit().await?;
         self.access.require_lifecycle_active()?;
@@ -11924,6 +11879,188 @@ struct SurrealStoredModelLane {
     inner: NewModelLane,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_stable_anchor: Option<String>,
+}
+
+/// How a lane ended. A crash is stored as `failed` with a code of its own, so that it can be told from other failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LaneEnd {
+    Completed,
+    Failed,
+    Cancelled,
+    Crashed,
+}
+
+impl LaneEnd {
+    /// `None` for the status of a lane that has not ended.
+    fn of_status(status: &ModelLaneStatus) -> Option<Self> {
+        match status {
+            ModelLaneStatus::Completed => Some(Self::Completed),
+            ModelLaneStatus::Failed => Some(Self::Failed),
+            ModelLaneStatus::Cancelled => Some(Self::Cancelled),
+            ModelLaneStatus::Planned
+            | ModelLaneStatus::Ready
+            | ModelLaneStatus::Running
+            | ModelLaneStatus::Waiting
+            | ModelLaneStatus::Reclaimable => None,
+        }
+    }
+
+    fn status(self) -> ModelLaneStatus {
+        match self {
+            Self::Completed => ModelLaneStatus::Completed,
+            Self::Failed | Self::Crashed => ModelLaneStatus::Failed,
+            Self::Cancelled => ModelLaneStatus::Cancelled,
+        }
+    }
+
+    fn failstate_code(self) -> Option<&'static str> {
+        match self {
+            Self::Completed => None,
+            Self::Failed => Some("failed"),
+            Self::Cancelled => Some("cancelled"),
+            Self::Crashed => Some(ModelLaneRecoveryFailureKind::CrashedProcess.code()),
+        }
+    }
+
+    /// The last part of `reason_ref`.
+    fn reason_word(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Crashed => "crashed",
+        }
+    }
+}
+
+/// An ended lane as it is stored, with the id and the payload of its ledger event. The database compares the payload
+/// as a whole, so every end is built here.
+struct EndedLane {
+    stored: SurrealStoredModelLane,
+    event_id: String,
+    payload: Value,
+}
+
+impl EndedLane {
+    fn build(
+        existing: &ModelLaneRecord,
+        model_stable_anchor: Option<String>,
+        scope: &SurrealModelLaneScope,
+        end: LaneEnd,
+        reason: &str,
+    ) -> ModelLaneResult<Self> {
+        let status = end.status();
+        let mut lane = existing.inner.clone();
+        let lane_id = &existing.inner.lane_id;
+        lane.recovery_state = recovery_for_status(&status);
+        lane.failstate_code = end.failstate_code().map(str::to_owned);
+        if status == ModelLaneStatus::Failed && lane.startup_failure_ref.is_none() {
+            lane.startup_failure_ref = Some(format!("terminal-failure://dexterity/{lane_id}"));
+        }
+        lane.reason_ref = Some(format!("terminal-reason://dexterity/{lane_id}/{}", end.reason_word()));
+        lane.recovery_hint_ref = Some("usermanual://model-lane-launch-adapters#recovery".into());
+        lane.last_runtime_status_ref =
+            Some(format!("runtime-status://dexterity/{lane_id}/{}", status.as_str()));
+        let event_id = format!("evt-model-lane-{}", Uuid::now_v7());
+        lane.last_recovery_event_ref = Some(event_id.clone());
+        lane.status = status.clone();
+        validate_lane(&lane)?;
+        let cloud = is_cloud_lane(&lane);
+        let stored = SurrealStoredModelLane { inner: lane, model_stable_anchor };
+        let payload = json!({
+            "schema_id": "hsk.model_lane_terminal@1",
+            "dexterity_kernel": "Dexterity",
+            "owner_account_id": &scope.owner_account_id,
+            "actor_principal_id": &scope.actor_principal_id,
+            "authenticated_session_id": &scope.authenticated_session_id,
+            "access_space_id": &scope.access_space_id,
+            "workspace_id": &scope.workspace_id,
+            "lane_id": &stored.inner.lane_id,
+            "run_id": &stored.inner.run_id,
+            "status": status.as_str(),
+            // A cloud reason can carry raw provider text, so the ledger keeps only the ending itself.
+            "reason": if cloud { status.as_str() } else { reason },
+            "previous_event_ledger_event_id": &existing.event_ledger_event_id,
+            "previous_event_ledger_seq": existing.event_ledger_seq,
+            "record": &stored,
+        });
+        Ok(Self { stored, event_id, payload })
+    }
+}
+
+/// The reason of a lane whose process ended before anybody stored the end of the session.
+const CRASHED_LANE_REASON: &str = "process ended before the end of the session was stored";
+
+/// What the clean-up after a crash does with one session. See [`choose_cleanup`].
+#[allow(dead_code)] // MT-172 part A0: the clean-up that calls this comes with part A2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CleanupChoice<'a> {
+    /// The open lane gets this end.
+    EndLane { end: LaneEnd, reason: &'a str },
+    /// The lane is not touched. The events and the receipt follow this end.
+    EventsOnly { end: LaneEnd },
+    /// Nothing is changed. The word goes into the log.
+    Keep(&'static str),
+}
+
+/// Chooses the end of a session whose process `process_uuid` has a proven STOP. `lane` comes with the version of its
+/// event stream, `receipt` says whether a consent revocation wrote it. This function reads nothing and proves nothing:
+/// the STOP, the dead owner and the right of the acting login are checked by its caller.
+#[allow(dead_code)] // MT-172 part A0: the clean-up that calls this comes with part A2.
+fn choose_cleanup<'a>(
+    process_uuid: Uuid,
+    lane: Option<(&ModelLaneRecord, i64)>,
+    receipt: Option<(&'a DurableSessionCleanupReceipt, bool)>,
+) -> CleanupChoice<'a> {
+    use CleanupChoice::{EndLane, EventsOnly, Keep};
+    let stored = match receipt {
+        // The revocation owns the end of its lanes.
+        Some((_, true)) => return Keep("revocation_receipt"),
+        Some((receipt, false)) => {
+            let end = match receipt.terminal_state.as_str() {
+                "Completed" => LaneEnd::Completed,
+                "Failed" => LaneEnd::Failed,
+                "Cancelled" => LaneEnd::Cancelled,
+                _ => return Keep("row_damaged"),
+            };
+            if receipt.process_uuid != process_uuid {
+                return Keep("row_damaged");
+            }
+            if receipt.lane_id.is_none() {
+                return EventsOnly { end };
+            }
+            Some((receipt, end))
+        }
+        None => None,
+    };
+    let Some((lane, version)) = lane else {
+        return Keep("lane_missing");
+    };
+    if stored.is_some_and(|(receipt, _)| receipt.lane_id.as_deref() != Some(lane.lane_id.as_str())) {
+        return Keep("row_damaged");
+    }
+    // Before the look at the status: a lane that was started again belongs to its newer process, also when it ended.
+    if lane.process_ownership_ref.as_deref() != Some(format!("process-ledger://{process_uuid}").as_str()) {
+        return stored.map_or(Keep("changed"), |(_, end)| EventsOnly { end });
+    }
+    if let Some(end) = LaneEnd::of_status(&lane.status) {
+        // The lane wins, also when the receipt says otherwise. Without a receipt there is nothing left to do.
+        return if stored.is_some() { EventsOnly { end } } else { Keep("changed") };
+    }
+    let (end, reason) = stored.map_or((LaneEnd::Crashed, CRASHED_LANE_REASON), |(receipt, end)| {
+        (end, receipt.reason.as_str())
+    });
+    if is_cloud_lane_record(lane) {
+        // Completion needs a look at the consent, and the consent of an earlier login must not be used.
+        if end == LaneEnd::Completed {
+            return Keep("cloud_completion");
+        }
+        // The database knows only the first end of a cloud lane that was ready.
+        if lane.status != ModelLaneStatus::Ready || version != 1 {
+            return Keep("cloud_lane_not_ready");
+        }
+    }
+    EndLane { end, reason }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21997,6 +22134,207 @@ pub(super) mod lane_restart_model_tests {
         }
         assert!(!lane_restart_keeps_model(&with_profile(relaunched("profile-model", &planned)), &relaunched(&load, &planned)),
             "a dropped profile");
+    }
+}
+
+#[cfg(test)]
+mod lane_end_tests {
+    use super::*;
+    use crate::model_runtime::{registry::RuntimeBinding as Adapter, ModelId};
+    use crate::swarm_orchestration::ids::ModelInstanceId;
+
+    /// An open lane with a process, made from the records of a launch that needs no runtime.
+    fn open_lane(cloud: bool, process: Uuid) -> ModelLaneRecord {
+        let instance = ModelInstanceId::new(ModelId::new_v7(), 1);
+        let request = SpawnRequest::new(instance, Adapter::LlamaCpp, "lane-end", "parent-session");
+        let request = if cloud {
+            request
+                .with_cloud_provider(ProviderKind::ByokCloud, "gpt-4o")
+                .with_byok_cloud_provider(ByokCloudProvider::OpenAi)
+        } else {
+            request
+        };
+        let request = DexterityLaunchContract::attach_to_spawn_request(request, "WP-KERNEL-012", "MT-172")
+            .expect("launch contract");
+        let (_, mut lane) = build_failed_launch_records(&request, &SwarmError::FactoryFailed("no runtime".into()))
+            .expect("launch records");
+        lane.status = ModelLaneStatus::Ready;
+        lane.recovery_state = ModelLaneRecoveryState::Restartable;
+        lane.process_ownership_ref = Some(format!("process-ledger://{process}"));
+        lane.no_os_process_reason_ref = None;
+        lane.failstate_code = None;
+        lane.startup_failure_ref = None;
+        lane.reason_ref = None;
+        validate_lane(&lane).expect("a valid open lane");
+        ModelLaneRecord { inner: lane, event_ledger_event_id: "evt-launch".into(), event_ledger_seq: 7 }
+    }
+
+    fn receipt(lane: Option<&ModelLaneRecord>, process: Uuid, terminal_state: &str) -> DurableSessionCleanupReceipt {
+        DurableSessionCleanupReceipt {
+            instance_id: "instance".into(),
+            lane_id: lane.map(|lane| lane.lane_id.clone()),
+            process_uuid: process,
+            terminal_event_id: Uuid::now_v7(),
+            resource_evicted_event_id: Uuid::now_v7(),
+            status: "cleanup_pending".into(),
+            terminal_state: terminal_state.into(),
+            reason: "stored reason".into(),
+            exit_code: 1,
+            last_error: None,
+        }
+    }
+
+    fn scope() -> SurrealModelLaneScope {
+        SurrealModelLaneScope {
+            owner_account_id: "account".into(),
+            actor_principal_id: "principal".into(),
+            authenticated_session_id: "login".into(),
+            access_space_id: "space".into(),
+            workspace_id: "workspace".into(),
+        }
+    }
+
+    /// The expected record and payload are written out here, because the database compares them as a whole.
+    #[test]
+    fn every_end_of_a_lane_has_the_record_and_payload_that_the_database_demands() {
+        for (cloud, anchor) in [(false, None), (true, Some("anchor".to_owned()))] {
+            let existing = open_lane(cloud, Uuid::now_v7());
+            let id = existing.lane_id.clone();
+            for (end, status, recovery, code, word) in [
+                (LaneEnd::Completed, "completed", "terminal", Value::Null, "completed"),
+                (LaneEnd::Failed, "failed", "reclaimable", json!("failed"), "failed"),
+                (LaneEnd::Cancelled, "cancelled", "terminal", json!("cancelled"), "cancelled"),
+                (LaneEnd::Crashed, "failed", "reclaimable", json!("CX-MM-013"), "crashed"),
+            ] {
+                let ended = EndedLane::build(&existing, anchor.clone(), &scope(), end, "raw reason").expect("an end");
+                assert!(ended.event_id.starts_with("evt-model-lane-"), "{}", ended.event_id);
+                let mut record = serde_json::to_value(&existing.inner).expect("lane as JSON");
+                record["status"] = json!(status);
+                record["recovery_state"] = json!(recovery);
+                record["failstate_code"] = code;
+                if status == "failed" {
+                    record["startup_failure_ref"] = json!(format!("terminal-failure://dexterity/{id}"));
+                }
+                record["reason_ref"] = json!(format!("terminal-reason://dexterity/{id}/{word}"));
+                record["recovery_hint_ref"] = json!("usermanual://model-lane-launch-adapters#recovery");
+                record["last_runtime_status_ref"] = json!(format!("runtime-status://dexterity/{id}/{status}"));
+                record["last_recovery_event_ref"] = json!(&ended.event_id);
+                if let Some(anchor) = &anchor {
+                    record["model_stable_anchor"] = json!(anchor);
+                }
+                assert_eq!(serde_json::to_value(&ended.stored).expect("stored lane as JSON"), record, "{end:?}");
+                assert_eq!(
+                    ended.payload,
+                    json!({
+                        "schema_id": "hsk.model_lane_terminal@1",
+                        "dexterity_kernel": "Dexterity",
+                        "owner_account_id": "account",
+                        "actor_principal_id": "principal",
+                        "authenticated_session_id": "login",
+                        "access_space_id": "space",
+                        "workspace_id": "workspace",
+                        "lane_id": id,
+                        "run_id": existing.run_id,
+                        "status": status,
+                        "reason": if cloud { status } else { "raw reason" },
+                        "previous_event_ledger_event_id": "evt-launch",
+                        "previous_event_ledger_seq": 7,
+                        "record": record,
+                    }),
+                    "{end:?}"
+                );
+            }
+        }
+        let mut existing = open_lane(false, Uuid::now_v7());
+        existing.inner.startup_failure_ref = Some("startup-failure://first".into());
+        let ended = EndedLane::build(&existing, None, &scope(), LaneEnd::Failed, "reason").expect("an end");
+        assert_eq!(ended.stored.inner.startup_failure_ref.as_deref(), Some("startup-failure://first"));
+    }
+
+    #[test]
+    fn an_open_lane_gets_the_end_of_its_receipt_or_that_of_a_crash() {
+        use CleanupChoice::{EndLane, EventsOnly, Keep};
+        let process = Uuid::now_v7();
+        for status in [
+            ModelLaneStatus::Planned, ModelLaneStatus::Ready, ModelLaneStatus::Running, ModelLaneStatus::Waiting,
+            ModelLaneStatus::Reclaimable,
+        ] {
+            let mut lane = open_lane(false, process);
+            lane.inner.status = status;
+            for (word, end) in [
+                ("Completed", LaneEnd::Completed), ("Failed", LaneEnd::Failed), ("Cancelled", LaneEnd::Cancelled),
+            ] {
+                let receipt = receipt(Some(&lane), process, word);
+                assert_eq!(
+                    choose_cleanup(process, Some((&lane, 3)), Some((&receipt, false))),
+                    EndLane { end, reason: "stored reason" }
+                );
+            }
+            assert_eq!(
+                choose_cleanup(process, Some((&lane, 3)), None),
+                EndLane { end: LaneEnd::Crashed, reason: "process ended before the end of the session was stored" }
+            );
+        }
+
+        let lane = open_lane(false, process);
+        let lost = receipt(None, process, "Failed");
+        assert_eq!(choose_cleanup(process, None, Some((&lost, false))), EventsOnly { end: LaneEnd::Failed });
+        let named = receipt(Some(&lane), process, "Failed");
+        assert_eq!(choose_cleanup(process, None, Some((&named, false))), Keep("lane_missing"));
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&named, true))), Keep("revocation_receipt"));
+        assert_eq!(choose_cleanup(Uuid::now_v7(), Some((&lane, 1)), Some((&named, false))), Keep("row_damaged"));
+        let unknown = receipt(Some(&lane), process, "COMPLETED");
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&unknown, false))), Keep("row_damaged"));
+        let mut foreign = named.clone();
+        foreign.lane_id = Some("another-lane".into());
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&foreign, false))), Keep("row_damaged"));
+    }
+
+    #[test]
+    fn an_ended_lane_and_a_lane_with_a_newer_process_are_not_touched() {
+        use CleanupChoice::{EventsOnly, Keep};
+        let (process, newer) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut lane = open_lane(false, process);
+        let stored = receipt(Some(&lane), process, "Completed");
+        lane.inner.status = ModelLaneStatus::Cancelled;
+        assert_eq!(
+            choose_cleanup(process, Some((&lane, 2)), Some((&stored, false))),
+            EventsOnly { end: LaneEnd::Cancelled },
+            "the lane wins"
+        );
+        assert_eq!(choose_cleanup(process, Some((&lane, 2)), None), Keep("changed"));
+        // Red when the end of the newer process is taken for the end of the older one.
+        for status in [ModelLaneStatus::Running, ModelLaneStatus::Failed] {
+            let mut restarted = open_lane(false, newer);
+            restarted.inner.lane_id = lane.lane_id.clone();
+            restarted.inner.status = status;
+            assert_eq!(
+                choose_cleanup(process, Some((&restarted, 3)), Some((&stored, false))),
+                EventsOnly { end: LaneEnd::Completed }
+            );
+            assert_eq!(choose_cleanup(process, Some((&restarted, 3)), None), Keep("changed"));
+        }
+    }
+
+    #[test]
+    fn a_cloud_lane_is_never_completed_and_ends_only_from_its_first_ready_state() {
+        use CleanupChoice::{EndLane, Keep};
+        let process = Uuid::now_v7();
+        let mut lane = open_lane(true, process);
+        let completed = receipt(Some(&lane), process, "Completed");
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), Some((&completed, false))), Keep("cloud_completion"));
+        let cancelled = receipt(Some(&lane), process, "Cancelled");
+        assert_eq!(
+            choose_cleanup(process, Some((&lane, 1)), Some((&cancelled, false))),
+            EndLane { end: LaneEnd::Cancelled, reason: "stored reason" }
+        );
+        assert_eq!(
+            choose_cleanup(process, Some((&lane, 1)), None),
+            EndLane { end: LaneEnd::Crashed, reason: CRASHED_LANE_REASON }
+        );
+        assert_eq!(choose_cleanup(process, Some((&lane, 2)), None), Keep("cloud_lane_not_ready"));
+        lane.inner.status = ModelLaneStatus::Running;
+        assert_eq!(choose_cleanup(process, Some((&lane, 1)), None), Keep("cloud_lane_not_ready"));
     }
 }
 

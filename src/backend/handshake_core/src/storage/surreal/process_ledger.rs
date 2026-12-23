@@ -101,7 +101,9 @@ impl SurrealModelLaneStaleSessionSource {
         self
     }
 
-    fn owner_is_confirmed_dead(&self, owner: &ProcessRuntimeOwner) -> bool {
+    /// Whether the program that owned the process is gone: its lease was free twice, at least the confirmation gap
+    /// apart. The first look only starts the gap and answers `false`.
+    pub(crate) fn owner_is_confirmed_dead(&self, owner: &ProcessRuntimeOwner) -> bool {
         let observed_free = runtime_owner_loopback_lease_is_free(owner);
         let mut observations = self
             .dead_owner_first_observed_free
@@ -1419,6 +1421,60 @@ fn restart_lifecycle_scope(
         row.access_space_id.as_deref(),
         row.workspace_id.as_deref(),
     ])
+}
+
+/// Reasons of a STOP without an exit code that still prove the end of the process. `kill:term` and `kill:int` are
+/// missing on purpose: they only say that the process was asked to end. The two reasons of GenieX are written after the
+/// child was reaped, and after the session, which has no process of its own, was unloaded.
+const STOP_REASONS_OF_A_PROVEN_END: [&str; 9] = [
+    "in_process_runtime_ended",
+    "status:ended",
+    "status:killed:kill",
+    "status:killed:term",
+    "status:killed:int",
+    "kill:kill",
+    "pidless-session-start-durability-timeout-aborted",
+    "genie_x_child_reaped",
+    "genie-x-session-closed",
+];
+
+/// The CLI bridge writes a STOP only after its whole process tree ended.
+const STOP_REASON_PREFIX_OF_A_PROVEN_END: &str = "official_cli_bridge_";
+
+/// Reasons that a claim of the reclaim pass or a dropped holder leaves behind. They say nothing about the process.
+const STOP_REASONS_WITHOUT_AN_END: [&str; 2] =
+    ["kill_succeeded_pending_stop", "reserved-lifecycle-holder-dropped"];
+
+/// Whether the stored STOP of a process row proves that the process ended. `Err` holds the word for the log. The reason
+/// decides and not `reclaim_state`, because a STOP written by the holder of a claim leaves that field set.
+///
+/// An exit code counts as a proof although it is not always the real one: every writer that gives a code writes after
+/// a proven end. The reclaim pass writes `reclaim` with an invented -1, but only after a confirmed kill.
+#[allow(dead_code)] // MT-172 part A0: the clean-up after a crash, which calls this, comes with part A2.
+pub(crate) fn stop_proves_process_end(
+    started_at: DateTime<Utc>,
+    stopped_at: Option<DateTime<Utc>>,
+    exit_code: Option<i64>,
+    stop_reason: Option<&str>,
+) -> Result<(), &'static str> {
+    let Some(stopped_at) = stopped_at else {
+        return Err("no_stop");
+    };
+    let reason = stop_reason.unwrap_or_default();
+    if reason.starts_with("reclaim_") || STOP_REASONS_WITHOUT_AN_END.contains(&reason) {
+        return Err("no_stop");
+    }
+    if stopped_at < started_at {
+        return Err("stop_before_start");
+    }
+    if reason.trim().is_empty()
+        || (exit_code.is_none()
+            && !STOP_REASONS_OF_A_PROVEN_END.contains(&reason)
+            && !reason.starts_with(STOP_REASON_PREFIX_OF_A_PROVEN_END))
+    {
+        return Err("stop_reason_unknown");
+    }
+    Ok(())
 }
 
 /// The STOP of a row that ended together with its runtime: nothing is killed, no exit
@@ -4989,6 +5045,42 @@ mod tests {
         authenticated_session_id: String,
         access_space_id: String,
         workspace_id: String,
+    }
+
+    #[test]
+    fn only_a_stop_that_says_how_the_process_ended_proves_its_end() {
+        let start = Utc::now();
+        let later = Some(start + chrono::Duration::seconds(1));
+        let proves = |exit_code, reason| stop_proves_process_end(start, later, exit_code, reason);
+        for reason in [
+            "in_process_runtime_ended", "status:ended", "status:killed:kill", "status:killed:term",
+            "status:killed:int", "kill:kill", "pidless-session-start-durability-timeout-aborted",
+            "genie_x_child_reaped", "genie-x-session-closed",
+            "official_cli_bridge_timeout_kill", "official_cli_bridge_unwind_guard_kill",
+        ] {
+            assert_eq!(proves(None, Some(reason)), Ok(()), "{reason}");
+        }
+        // A request to end is no end. With an exit code the process has ended, whatever the reason is.
+        for reason in ["kill:term", "kill:int", "official_cli", "another reason"] {
+            assert_eq!(proves(None, Some(reason)), Err("stop_reason_unknown"), "{reason}");
+            assert_eq!(proves(Some(1), Some(reason)), Ok(()), "{reason}");
+        }
+        // The reclaim pass knows no exit code and writes -1 after a confirmed kill.
+        assert_eq!(proves(Some(-1), Some("reclaim")), Ok(()));
+        assert_eq!(proves(None, Some("reclaim")), Err("stop_reason_unknown"));
+        for reason in [None, Some(""), Some("  ")] {
+            assert_eq!(proves(Some(0), reason), Err("stop_reason_unknown"), "{reason:?}");
+        }
+        for reason in [
+            "reclaim_claimed", "reclaim_kill_in_progress", "kill_succeeded_pending_stop",
+            "reserved-lifecycle-holder-dropped",
+        ] {
+            assert_eq!(proves(Some(0), Some(reason)), Err("no_stop"), "{reason}");
+        }
+        assert_eq!(stop_proves_process_end(start, None, Some(0), Some("kill:kill")), Err("no_stop"));
+        assert_eq!(stop_proves_process_end(start, Some(start), Some(0), Some("exit")), Ok(()));
+        let earlier = Some(start - chrono::Duration::seconds(1));
+        assert_eq!(stop_proves_process_end(start, earlier, Some(0), Some("exit")), Err("stop_before_start"));
     }
 
     #[test]
