@@ -235,17 +235,31 @@ struct InferEventEmitter {
 }
 
 impl InferEventEmitter {
+    /// The worker runs beside the request that generates, so it takes the login of that request along:
+    /// only inside it does the recorder store an owner, and only for an event of the workspace the
+    /// request is authorized for. A generation without a signed-in request stays without an owner.
     fn new(recorder: Option<Arc<dyn FlightRecorder>>) -> Self {
         let Some(recorder) = recorder else {
             return Self { tx: None };
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<InferEmitMessage>();
-        let worker = async move {
+        let caller = crate::storage::surreal::current_record_user_scope();
+        let wsids: Vec<String> = caller.iter().filter_map(|scope| scope.workspace_id.clone()).collect();
+        let events = async move {
             while let Some((event, acknowledgement)) = rx.recv().await {
+                let event = event.with_wsids(wsids.clone());
                 emit_infer(&Some(recorder.clone()), event).await;
                 if let Some(acknowledgement) = acknowledgement {
                     let _ = acknowledgement.send(());
                 }
+            }
+        };
+        let worker = async move {
+            match caller {
+                Some(scope) => {
+                    crate::storage::surreal::with_current_record_user_scope(scope, events).await
+                }
+                None => events.await,
             }
         };
         match tokio::runtime::Handle::try_current() {
@@ -1695,6 +1709,74 @@ mod tests {
             end.get("tokens_generated").and_then(|v| v.as_u64()),
             Some(20)
         );
+    }
+
+    /// The inference events belong to the login whose request generates: its session finds them in its
+    /// own workspace, another session does not, and without a signed-in request they have no owner.
+    #[cfg(feature = "duckdb-flight-recorder")]
+    #[tokio::test]
+    async fn infer_events_belong_to_the_login_that_generates() {
+        use crate::flight_recorder::{duckdb::DuckDbFlightRecorder, EventFilter};
+        use crate::storage::surreal::resource_authority::{RecordUserScope, ResourceAction};
+
+        const WORKSPACE: &str = "ws-infer-owner";
+        let recorder = Arc::new(DuckDbFlightRecorder::new_in_memory(7).expect("recorder"));
+        let mut rt = CliBridgeModelRuntime::new(
+            Arc::new(ChunkSpawner { chunks: vec![b"x".to_vec()] }),
+            good_config(),
+        )
+        .with_invocation_context(test_invocation_context())
+        .with_lane_observability(Arc::new(CloudLaneObservability {
+            flight_recorder: recorder.clone(),
+            consent: None,
+        }));
+        let id = rt.load(official_cli_load_spec("claude-sonnet")).await.expect("load");
+        let owned_by = |session: &str| {
+            DuckDbFlightRecorder::events_of_sessions(
+                &recorder.connection(),
+                EventFilter { wsid: Some(WORKSPACE.to_owned()), ..Default::default() },
+                &[session.to_owned()],
+            )
+            .expect("read the events of a session")
+        };
+
+        // No signed-in request: both events are stored, neither has an owner.
+        rt.generate(gen_req(id)).collect::<Vec<_>>().await;
+        let stored = recorder.list_events(EventFilter::default()).await.expect("list the events");
+        assert_eq!(stored.len(), 2);
+        assert!(stored.iter().all(|event| event.wsids.is_empty()));
+
+        let session = Uuid::now_v7().to_string();
+        let caller = RecordUserScope {
+            grant_id: None,
+            workspace_id: Some(WORKSPACE.to_owned()),
+            session_token: "0".repeat(64),
+            channel_binding_hash: None,
+            resource_id: Uuid::now_v7().to_string(),
+            session_id: session.clone(),
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Create,
+        };
+        // The request ends before the stream is read, as at a launch.
+        let stream = crate::storage::surreal::with_current_record_user_scope(caller, async {
+            rt.generate(gen_req(id))
+        })
+        .await;
+        assert_eq!(stream.collect::<Vec<_>>().await.len(), 2, "one text and the end");
+        let stored = recorder.list_events(EventFilter::default()).await.expect("list the events");
+        assert_eq!(stored.len(), 4);
+        let mut own = stored
+            .iter()
+            .filter(|event| event.wsids == [WORKSPACE])
+            .map(|event| event.event_id)
+            .collect::<Vec<_>>();
+        own.sort();
+        assert_eq!(own.len(), 2);
+        let mut owned = owned_by(&session);
+        owned.sort();
+        assert_eq!(owned, own);
+        assert!(owned_by(&Uuid::now_v7().to_string()).is_empty());
+        assert!(stored.iter().all(|event| !event.payload.to_string().contains(&"0".repeat(64))));
     }
 
     /// Without observability, generate() emits NO FR events but produces the

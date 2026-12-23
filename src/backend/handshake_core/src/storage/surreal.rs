@@ -1193,6 +1193,13 @@ pub(crate) fn current_record_user_scope() -> Option<resource_authority::RecordUs
     RECORD_USER_SCOPE.try_with(Clone::clone).ok()
 }
 
+/// Runs `operation` for the signed-in request `scope`, on a task that does not inherit it.
+pub(crate) fn with_current_record_user_scope<T>(
+    scope: resource_authority::RecordUserScope, operation: impl Future<Output = T>,
+) -> impl Future<Output = T> {
+    RECORD_USER_SCOPE.scope(scope, operation)
+}
+
 pub(crate) struct ContextOperationCancellation {
     cancelled: AtomicBool,
     notification: tokio::sync::Notify,
