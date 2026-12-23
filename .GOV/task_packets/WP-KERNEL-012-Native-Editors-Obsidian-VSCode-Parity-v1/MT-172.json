@@ -52134,5 +52134,15 @@
     "recorded_at_utc": "2026-12-23T06:22:19.679177+00:00",
     "finding": "a CRDT proposal cannot be promoted after a later update of its document; 98efa4d0 had no such check (storage/surreal/model_lane.rs 1045)",
     "decision": "PROTECTION, stays: refusing a stale promotion is the purpose of the check, and the records of this MT demand stale promotion rejection. Named to the final validator."
+  },
+  "host_lead_20261223_commit_batch_3_done": {
+    "recorded_at_utc": "2026-12-23T06:23:55.582408+00:00",
+    "by": "af7b957f013b5deab",
+    "head": "3899e660ff499d91a6afeae8ed1dd983b8ff5607",
+    "tree": "a0c02f5362dc6d1804837baf9ea134f90aaf011b",
+    "commits": 36,
+    "checked_by_host_lead": "head, tree, number of commits and a clean working tree",
+    "state": "local test copy r52/c2 only; not pushed, not compiled, not tested",
+    "134b_received": "9a533aa852b73415bd1446c9f602ff49cffa57646d9b14e9d5d97dedfdb52957, abdb3223ddf00424f, on top of 134; reviewers af19d44964f4edc04 and a6b0cac3c7533c6be; its files are in both path lists"
   }
 }
