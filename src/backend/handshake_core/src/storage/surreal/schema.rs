@@ -16731,6 +16731,187 @@ mod tests {
         pinned.to_owned()
     }
 
+    /// A signed-in user cannot set a password verifier or credential revision, not even of the own
+    /// account: the field permissions keep the stored values and only the rest of the update is
+    /// applied. The store's own connection has no field permissions. For it the event
+    /// `wp012_local_account_credential_revision` refuses every change of only one of the two.
+    #[tokio::test]
+    async fn local_account_password_changes_only_together_with_its_credential_revision() {
+        use crate::storage::surreal::{
+            local_accounts::password_verifier,
+            resource_authority::{RecordUserScope, ResourceAction},
+        };
+        use std::time::Duration;
+
+        #[derive(Clone, Debug, PartialEq, SurrealValue)]
+        struct Credential {
+            password_verifier: Option<String>,
+            credential_revision: i64,
+        }
+        #[derive(SurrealValue)]
+        struct CredentialWrite {
+            account: RecordId,
+            password_verifier: Option<String>,
+            credential_revision: i64,
+        }
+        #[derive(SurrealValue)]
+        struct AccountBinding {
+            account: RecordId,
+        }
+
+        async fn stored(storage: &SurrealStorage, account: &RecordId) -> Credential {
+            let binding = AccountBinding { account: account.clone() };
+            let rows = storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        database
+                            .query_values::<Credential, _>(
+                                "SELECT password_verifier, credential_revision FROM $account;",
+                                binding,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .expect("read the stored credential");
+            let [row] = rows.as_slice() else {
+                panic!("exactly one account expected");
+            };
+            row.clone()
+        }
+
+        /// Returns how many rows were updated.
+        async fn write(
+            storage: &SurrealStorage,
+            account: &RecordId,
+            credential: Credential,
+        ) -> Result<usize, SurrealStorageError> {
+            let binding = CredentialWrite {
+                account: account.clone(),
+                password_verifier: credential.password_verifier,
+                credential_revision: credential.credential_revision,
+            };
+            storage
+                .with_data_operation(move |database| {
+                    Box::pin(async move {
+                        // The nonce step is the one change that a signed-in user may make here.
+                        database
+                            .query_values::<RecordId, _>(
+                                "UPDATE $account SET password_verifier = $password_verifier,
+                                     credential_revision = $credential_revision,
+                                     authorization_touch_nonce =
+                                         (authorization_touch_nonce ?? 0) + 1
+                                 RETURN VALUE id;",
+                                binding,
+                            )
+                            .await
+                    })
+                })
+                .await
+                .map(|rows| rows.len())
+        }
+
+        let directory = tempfile::tempdir().expect("isolated store directory");
+        let storage = open_test_storage(&directory).await.expect("open the store");
+        bootstrap_schema(&storage).await.expect("canonical schema");
+        let owner = storage
+            .setup_local_owner(
+                "Owner",
+                password_verifier("first password value").expect("first verifier"),
+                vec!["fs.read".to_owned(), "fs.write".to_owned()],
+            )
+            .await
+            .expect("set up the owner");
+        let issued = storage
+            .login_local_owner("Owner", "first password value".to_owned())
+            .await
+            .expect("log in");
+        let channel = "a".repeat(64);
+        let session = storage
+            .exchange_session_credential(
+                &issued.account_id,
+                &issued.principal_id,
+                &issued.access_space_id,
+                &issued.token,
+                &channel,
+                Duration::from_secs(60),
+            )
+            .await
+            .expect("open the session");
+        let context = storage
+            .authenticate_local_session(&session.token, &channel)
+            .await
+            .expect("authenticate the session");
+        let scope = RecordUserScope {
+            grant_id: None,
+            workspace_id: None,
+            session_token: session.token.clone(),
+            channel_binding_hash: Some(channel),
+            resource_id: owner.account_id.clone(),
+            session_id: context.session_id,
+            capability_id: "fs.write".to_owned(),
+            action: ResourceAction::Update,
+        };
+
+        let account = RecordId::new("local_accounts", owner.account_id.clone());
+        let before = stored(&storage, &account).await;
+        assert_eq!(before.credential_revision, 1);
+        let new_verifier = password_verifier("second password value").expect("second verifier");
+        let changed = Credential {
+            password_verifier: Some(new_verifier),
+            credential_revision: 2,
+        };
+        let only_verifier = Credential {
+            credential_revision: 1,
+            ..changed.clone()
+        };
+        let only_revision = Credential {
+            credential_revision: 2,
+            ..before.clone()
+        };
+
+        for forged in [&changed, &only_verifier, &only_revision] {
+            let updated = storage
+                .with_record_user_scope(scope.clone(), write(&storage, &account, forged.clone()))
+                .await
+                .expect("the permitted rest of the update is applied");
+            assert_eq!(updated, 1, "the user reaches the own account");
+            assert!(
+                stored(&storage, &account).await == before,
+                "a signed-in user must not change the credential"
+            );
+        }
+
+        for (refused, reason) in [
+            (&only_verifier, "HSK-CREDENTIAL-REVISION-CHANGE"),
+            (&only_revision, "HSK-CREDENTIAL-REVISION-UNCHANGED"),
+        ] {
+            let error = write(&storage, &account, refused.clone())
+                .await
+                .expect_err("the event refuses half a credential change");
+            assert!(error.to_string().contains(reason), "{error}");
+            assert!(
+                stored(&storage, &account).await == before,
+                "a refused change must leave the row as it was"
+            );
+        }
+
+        let updated = write(&storage, &account, changed.clone())
+            .await
+            .expect("the full credential change is accepted");
+        assert_eq!(updated, 1);
+        assert!(stored(&storage, &account).await == changed);
+        assert!(storage
+            .login_local_owner("Owner", "first password value".to_owned())
+            .await
+            .is_err());
+        storage
+            .login_local_owner("Owner", "second password value".to_owned())
+            .await
+            .expect("log in with the new password");
+        storage.shutdown().await.expect("close the store");
+    }
+
     /// MT-141 R9: the upgrade DDL is byte-identical (whitespace-normalised) to the fresh-script
     /// `asset_id` definition, it carries the composite constraint, every older lineage's upgrade
     /// query carries it, and the lineage pins moved.
