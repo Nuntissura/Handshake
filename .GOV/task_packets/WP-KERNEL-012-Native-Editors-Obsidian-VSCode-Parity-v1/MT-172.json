@@ -50931,5 +50931,24 @@
       "a row that failed only because the recorder was down can wait up to 10 minutes after a long outage, a restart tries all at once",
       "a row that stays refused costs about 6 logins an hour"
     ]
+  },
+  "host_lead_20261223_hash_of_61c_part_2_v4": {
+    "recorded_at_utc": "2026-12-23T05:37:15.481513+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/61c-part-2-v4-missing-proofs.patch",
+    "sha256": "e0fd675a1383e635c8ea1e569687b254fb1b6625bd7c58482976618e7d80b7e2",
+    "why": "no earlier record held it, found by af7b957f013b5deab at commit 4a8d2631; the tree after the release equals the replay by the host lead with this file"
+  },
+  "host_lead_20261223_reland_slices_s3_s6_s8": {
+    "recorded_at_utc": "2026-12-23T05:37:15.481513+00:00",
+    "judged_by": "a668e1b86ce6575e9, by reading; the host lead read persist_and_attempt_terminal, run_shutdown and kill of the gVisor adapter",
+    "table_of_the_54_rows": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/withdrawn-work-judgement.tsv",
+      "sha256": "f2bc5c75c219ca9794f4ed4c44572e54aa4727ef074ece83e3dc79e594fe766d",
+      "result": "4 block, all slice S5; 48 only in the withdrawn work and demanded by no clause found; 2 went with llm/ollama.rs"
+    },
+    "S3": "the test is there and planned; open until green on the final head",
+    "S6": "BLOCKS in part, contract names head-first delivery: patch_130, ad1ca30f2ac10807d after 112. A new terminal event is delivered only after the older waiting ones; a row that remains at shutdown is reported.",
+    "S8": "BLOCKS, contract names typed shutdown: patch_131, af7b957f013b5deab after 116. run_shutdown turns every error into text, while the manual promises the two types.",
+    "gvisor_kill": "BLOCKS under F5: kill marks the entry in memory and answers success while a running exec goes on. patch_124c, ac958711ea80ac78b, same head as 124, 124b and 126."
   }
 }
