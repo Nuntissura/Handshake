@@ -58743,5 +58743,64 @@
     "222d": {
       "a672583dc5aa3fd19": "parts 1 and 2 GO; part 3 accepts any other refusal, 222d-v2 ordered with the exact text"
     }
+  },
+  "host_lead_20261223_patch_224": {
+    "recorded_at_utc": "2026-12-23T09:20:34.904640+00:00",
+    "author": "a2539380c15b9591e",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/224-document-delete-in-folder-stage-card-or-tag.patch",
+    "sha256": "0b10800cfdf3b17ed69fe84661f9ca3b8c04d20215787c1dcfb289fb96fea055",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "af19d44964f4edc04"
+    ],
+    "schema_counts": "372 and 165",
+    "order_224_v2": "the index source of the document is asked for memory.propose (update), the right that its table asks for, and no longer for fs.write; the check came with 456dc63a and refuses a person the delete of the own document although the delete right on the document is checked; delete and fs.write on the document itself stay",
+    "named_limits": [
+      "an edge or wikilink to a block that the person may only read refuses the delete; meant as protection of the rows of others",
+      "a placement on a board that the person may not write refuses the delete"
+    ]
+  },
+  "host_lead_20261223_patch_221b": {
+    "recorded_at_utc": "2026-12-23T09:20:34.904640+00:00",
+    "author": "ac958711ea80ac78b",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/221b-artifact-publication-releases-the-authority-lock.patch",
+    "sha256": "85b290451ee2fd4a6b50f8b818b208b7653cc8dc1284b67a54e0a0881f26c126",
+    "reviewers": [
+      "a7712e22ec5e7484e",
+      "a2539380c15b9591e"
+    ],
+    "exception": "resource_authority.rs: one new read function that serves only the release of the lock, and tests",
+    "limit": "a worker lost by a panic outside of the callback keeps the lock until a restart"
+  },
+  "host_lead_20261223_registry_extraction_cannot_start": {
+    "recorded_at_utc": "2026-12-23T09:20:34.904640+00:00",
+    "found_by": "ac958711ea80ac78b",
+    "basis": "source reading only",
+    "finding": "capability_registry_build with stage extract fails in its first step, because the recheck refuses a publication without an artifact",
+    "judgement": "the stage does not exist at 98efa4d0; it came with 999cbf81 (2026-11-08); no patch in MT-172: it belongs to the open whole-WP condition registry_publication, owner MT-185, parent MT-174 (packet.json#/operator_decision_20261222_mt172_pass_scope)"
+  },
+  "host_lead_20261223_legacy_documents_routes": {
+    "recorded_at_utc": "2026-12-23T09:20:34.904640+00:00",
+    "found_by": "a37e1919321a7c901, af19d44964f4edc04",
+    "basis": "source reading only",
+    "finding": "GET and DELETE /documents/:id, PUT /documents/:id/blocks and POST /documents/:id/atelier/apply worked at 98efa4d0 and answer 403 for everybody; the old web app still calls them",
+    "since": "456dc63a (2026-09-20)",
+    "read_by_host_lead": "MT-154 D-154-1 retires the collection route, names /knowledge/documents as the only document surface and forbids owner rules on the table documents; it does not name these four routes",
+    "judgement": "no repair, because rights on that table are forbidden by the ruling; EXCEPTION REQUESTED by name for the four routes, and named for the Operator: applying Atelier role suggestions to a document has no proven successor yet",
+    "corrects": "dropped-requests-v2.tsv row 42"
+  },
+  "host_lead_20261223_reviews_hundred_nineteenth_round": {
+    "recorded_at_utc": "2026-12-23T09:20:34.904640+00:00",
+    "basis": "source reading only",
+    "225": {
+      "a37e1919321a7c901": "GO",
+      "abdb3223ddf00424f": "open"
+    },
+    "222d-v2": {
+      "sha256": "216eda57817da52cf26d337cd6f7187e8bcbca8460c9434eea3132cac7ac3332",
+      "a672583dc5aa3fd19": "GO",
+      "abdb3223ddf00424f": "open"
+    },
+    "replayed": "220-v3, 221, 221b, 222a-v2, 222b, 222c, 222d-v2, 225, 224 on e5095ddd give 2e03739176ec386a48cdde0c1c345192fdf8ec4c"
   }
 }
