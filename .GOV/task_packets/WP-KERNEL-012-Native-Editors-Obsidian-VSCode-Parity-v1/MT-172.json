@@ -53328,5 +53328,38 @@
       "compile_reading_of_21_patches": "no certain fault, one doubt: Send of document_index.run in backend_runtime/mod.rs 683 (140b)",
       "early_warning": "151: the table permission may hide a changed row before Rust compares it"
     }
+  },
+  "host_lead_20261223_operator_list_draft_7": {
+    "recorded_at_utc": "2026-12-23T07:01:06.259632+00:00",
+    "path": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/files-outside-allowed-paths-draft-7.txt",
+    "sha256": "b63c2c896f7b96e872171f3e0b714b8aa57acb71c98b9ffe2e68298c07f81fbe",
+    "author": "aae5c5a0251ecda21",
+    "corrections": [
+      "schema_revision166.rs is allowed by operator_decisions_20261127_unblock/write_paths_added",
+      "storage/surreal/resource_authority.rs is allowed by picotask_plan/additional_allocated_paths/3"
+    ]
+  },
+  "host_lead_20261223_path_exceptions_154_and_158": {
+    "recorded_at_utc": "2026-12-23T07:01:06.259632+00:00",
+    "basis": "packet.json operator_delegation_20261221; goes on the final Operator list",
+    "exceptions": [
+      {
+        "file": "src/backend/handshake_core/src/storage/surreal/loom_search.rs",
+        "only": "REINDEX_QUERY, its caller and tests",
+        "patch": "154"
+      },
+      {
+        "file": "app/src-tauri/src/commands/swarm_runtime.rs",
+        "only": "the FlightRecorderSwarmSink callbacks and what a change of MT-172 broke in this file",
+        "patch": "158"
+      },
+      {
+        "file": "app/src-tauri/Cargo.lock",
+        "only": "the entry of handshake_companion",
+        "patch": "158"
+      }
+    ],
+    "reason": "the callback does not compile against the backend since 34fb6f34, a loss of MT-172; four required checks use this app",
+    "158": "ordered from aae5c5a0251ecda21, reviewers a6addd25ecae27ab8 and a7712e22ec5e7484e"
   }
 }
