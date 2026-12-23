@@ -51970,5 +51970,121 @@
       "the checks 32, 33, 34 and 38 of MT-172 use this app"
     ],
     "decision": "the callback is a loss by 34fb6f34 and blocks; its repair follows the errors of the check. First a check-only build of handshake_core with all tests on the whole stack, because no patch after 70 was ever compiled, then the check of the app, in one separate clone with a made-up commit that is never pushed: the whole stack plus the lock entry (62276074). Each step needs its own release with head, tree and command."
+  },
+  "host_lead_20261223_commit_release_batch_3": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "decision": "COMMIT_RELEASE to af7b957f013b5deab, clone r52/c2 only, no push, no build",
+    "base": "0e994004f3e7f8c291e5a2347164c14291f9eabc, tree 2f4a547c09cbcd840bc83202c6353db281b1f87a",
+    "order": [
+      "121-v2",
+      "124",
+      "124b",
+      "124c",
+      "124d",
+      "126",
+      "126-v2",
+      "126b",
+      "118-v3",
+      "122",
+      "128-v2",
+      "128b",
+      "128c",
+      "112a-v3",
+      "112b-v2",
+      "119",
+      "119b",
+      "123",
+      "129",
+      "115b-v2",
+      "124c-v2",
+      "124d-v2",
+      "133",
+      "124e",
+      "124f",
+      "116-v2",
+      "131",
+      "130-v2",
+      "112c-v2",
+      "132",
+      "123b",
+      "134",
+      "139",
+      "139b",
+      "123c",
+      "135"
+    ],
+    "result_tree": "a0c02f5362dc6d1804837baf9ea134f90aaf011b, restore to revision 171 EQUAL",
+    "condition": "each patch has two reviewers by source reading; every file hash equals the recorded one; the final tree equals the result tree, otherwise stop",
+    "message_corrections": {
+      "135": "the handoff behaves as before 34fb6f34 again; the cause of a failed diagnostics read was in the answer before and is now only in the log",
+      "128b": "a replay of a stage capture that arrives after the commit of the new capture and before its event is recorded can write the event first; that event has no owner and stays hidden"
+    },
+    "not_in_it": [
+      "127-v2",
+      "108b-v2",
+      "138",
+      "136",
+      "141",
+      "127b",
+      "125"
+    ]
+  },
+  "host_lead_20261223_reviews_thirty_fourth_round": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "basis": "source reading only, nothing compiled or run",
+    "complete": {
+      "123c": "af19d44964f4edc04 ACCEPT, a6b0cac3c7533c6be GO",
+      "128b, 128c, 135": "a6b0cac3c7533c6be GO, a2539380c15b9591e GO",
+      "139 with 139b": "a7712e22ec5e7484e GO, a6b0cac3c7533c6be GO for the lease part"
+    },
+    "decision_recovery_failed_id": "the random id stays. 98efa4d0 stored no such checkpoint and 121-v2 lets the recovery skip these rows; a crash between its write and the confirmation of the claim leaves a second row. Limit.",
+    "141": "a9eabae6616a587d7e5109c31d1dd9eaed9766a4f7937e808f0289852f37f73d: a7712e22ec5e7484e GO, af19d44964f4edc04 ACCEPT WITH CONDITIONS: the refusal expected in its first test does not happen",
+    "125": "59af7f105a327f5a0de1c56546078476786bea3a9d0c71181f8ec07a3cc4a95f: NOT YET by a6b0cac3c7533c6be, a_refused_run_read_stores_the_stage_as_failed_and_starts_nothing expects a store that the database refuses; the author corrects it",
+    "received": {
+      "138": "7d89e0188d1da08f945182402b6cffbc6bc9bdb00825649a785224bb8a05509e, only together with 112c-v2",
+      "127b": "454f7fbcf99cb75d3b66b03f47ded8806a6c298486572cfaa3732f3a5beb8362"
+    },
+    "whole_stack": "with 127-v2, 108b-v2, 138, 136, 141, 127b and 125 applies, tree f01cb7df34a859eaac12b77db7f008c80972beaa, restore EQUAL"
+  },
+  "host_lead_20261223_gap_read_e_f_h": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "tables": {
+      "gap-read-e.tsv": "2dfd6e761e0fc8583e8188e31e8e42910ca3fb6bf035663dcc179b3327d8bf9d, 345 rows, a6addd25ecae27ab8",
+      "gap-read-f.tsv": "8611d06cab684da1453db9ca1b71b2431b70a83996b8b86981d7f3752da56650, 520 rows, af7b957f013b5deab",
+      "gap-read-h.tsv": "c0ef53b170cedd22d86c234f165cea91240a4758d6271bfc90e60b93b51fe8bc, 1835 rows, a37e1919321a7c901"
+    },
+    "result": "no new lost product behaviour, by reading. 19 rows of E are lost proof: the behaviour is in the code and no test shows it. A row NO_LOSS counts as proof only after its successor ran green.",
+    "ordered": {
+      "144": "a2539380c15b9591e: tests for the rows 1 to 6 of E, the owner refusal of a changed checkpoint event sequence and the stored cloud refusal fields",
+      "145": "a6addd25ecae27ab8: tests for the rows 7 to 11 of E, sandbox_adapter_trait_tests with 21 methods, a stale row in the kind registry test, and the feature that operator_chat_capture_tests needs",
+      "eight rows NOT_READ of F": "a37e1919321a7c901, because their reader wrote or changed these tests"
+    },
+    "open": "part G by ac958711ea80ac78b"
+  },
+  "host_lead_20261223_shutdown_after_refusals": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "fact": "by reading, since fb5624af (2026-10-22) one operation that ended with a refusal stays unsettled and makes the shutdown report that it is unproven: first owner setup, password login and session exchange for members and administrators, enrollment over HTTP, redemption and revocation. An ordinary shutdown after a refusal finished before, so this blocks.",
+    "rule": "a finished failure counts as settled when it is proven that nothing was written, that the rollback succeeded, or that the commit succeeded and only a later read failed. A read-back that does not match, a failed cancel, a failed commit and a lost worker stay unsettled.",
+    "141b": "ad1ca30f2ac10807d: the first test of 141 gets a refusal that happens; drain accepts Database in phase transaction_worker and a failed read after a proven commit",
+    "142": "ad1ca30f2ac10807d: setup, the two logins and the two exchanges, by their recorded cancel result. storage/surreal/resource_authority.rs is in picotask_plan.additional_allocated_paths; path exception for storage/surreal/local_accounts.rs, only FirstOwnerSetupOperation::drain and its test",
+    "143": "ad1ca30f2ac10807d, design first: the enrollment drains in api/authority.rs and member_recipient_startup.rs, and whether retained_invitation_service.rs has the fault"
+  },
+  "host_lead_20261223_spec_router_owner": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "finding": "a6b0cac3c7533c6be, by reading: since 9044e6fc (2026-10-20) a SpecRouter job started with artifact authority that ends with an error keeps the state running until the stall check of the next start, and a prompt-injection stop no longer sets it to Poisoned; workflows.rs 11283-11298 and 11332-11353",
+    "checked_by_host_lead": "both places read; ArtifactPublicationUnresolved is absent at 98efa4d0, 34fb6f34~1 and 34fb6f34",
+    "owner": "MT-174: the source map gives workflows.rs to it and its scope.allowed_paths names the file; MT-172 may touch it only for the Ollama removal",
+    "state": "OPEN whole-WP condition, not settled by a PASS of MT-172"
+  },
+  "host_lead_20261223_compile_check_3_preparation": {
+    "recorded_at_utc": "2026-12-23T06:18:35.050866+00:00",
+    "by": "a668e1b86ce6575e9",
+    "allowed_now": "one clone r52/app-clone with one detached commit that is never pushed: the whole stack f01cb7df34a859eaac12b77db7f008c80972beaa plus the 18 lines of lock-entry-of-the-companion.diff (62276074) in app/src-tauri/Cargo.lock; preparing both commands",
+    "not_allowed_yet": "any cargo command that compiles. The release follows when head, tree, exact commands and script hashes are reported.",
+    "order_of_runs": [
+      "check-only of handshake_core with all tests and the features of the builds",
+      "check-only of the desktop app"
+    ],
+    "purpose": "diagnosis; no proof for MT-172"
   }
 }
