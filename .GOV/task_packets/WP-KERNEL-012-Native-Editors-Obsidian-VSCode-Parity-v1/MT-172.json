@@ -64536,5 +64536,32 @@
     ],
     "form_of_the_import_row_fixed_for_the_rust_part_of_101_e": "payload.summary with record_id and kind as text and observed_at_unix_ms as a number",
     "state": "not compiled, not run"
+  },
+  "host_lead_20261223_101_e3_and_e0": {
+    "recorded_at_utc": "2026-12-23T13:54:45.184819+00:00",
+    "101_e3": {
+      "sha256": "5d93dee38e46f2d40e9e612fc771d1138b9f279dab84e5488207ab24bf39f9b5",
+      "by": "abdb3223ddf00424f",
+      "content": "fn::wp012_model_registry_process_read answers false for a process without model_artifact_sha256 before it asks for the length",
+      "counts": "471 and 198 stay: the function already stands in MODEL_REGISTRY_DECLARATIONS with its complete old text"
+    },
+    "101_e0": {
+      "sha256": "4c3940b488679c9cf71a366f1983bfb9f4e81cb6df7db7d09765b247cde0aca8",
+      "by": "a2539380c15b9591e",
+      "content": "a getter in process_ledger/batcher.rs for the backend run, used by watcher part c and the Rust part of 101-e"
+    },
+    "replayed_by_the_host_lead": {
+      "base": "a0e8a0e704e7a3498ec07ac50ead4cdc8a3a9c3f",
+      "101-e3": "d49f133fedf9ac3a169a2d678d86ee3091fad496",
+      "101-e0": "5be31e10818659fbc3aa46a02805ab6906e39000",
+      "B1b-c1": "8e2ed9a110476c2c894d7ec85679928ab58e0c40, restore EQUAL, 372 functions, 0 wrong"
+    },
+    "path_exception_on_the_delegation": "storage/surreal/model_registry_schema.surql for 101-e3, one line",
+    "reviews_open": [
+      "101-e3: a6addd25ecae27ab8 (code), af19d44964f4edc04 (rights), difference only",
+      "101-e0: read together with part c"
+    ],
+    "probe_25": "the file is made again when the answer on the double fields of model_lane_authority is in",
+    "state": "not compiled, not run"
   }
 }
