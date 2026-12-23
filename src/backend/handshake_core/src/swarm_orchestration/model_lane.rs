@@ -1879,6 +1879,7 @@ impl ModelLaneStore {
             &next_execution,
             &changed_attempt,
             expected_claim,
+            &events,
         )?;
         if let Some(message) = message.as_ref() {
             validate_message(message)?;
@@ -11922,6 +11923,7 @@ fn validate_routing_commit_projection(
     next_execution: &super::routing_execution::ModelLaneRoutingExecutionState,
     changed_attempt: &super::routing_execution::ModelLaneRoutingStageState,
     expected_claim: Option<&super::routing_execution::ModelLaneRoutingStageClaim>,
+    events: &[NewKernelEvent],
 ) -> ModelLaneResult<()> {
     let next_revision = i64::try_from(next_execution.revision).map_err(|_| {
         ModelLaneError::InvalidInput("routing next revision exceeds durable range".into())
@@ -11943,8 +11945,29 @@ fn validate_routing_commit_projection(
             "routing commit does not bind revision, run, and changed attempt".into(),
         ));
     }
+    // Nothing of a new execution has a receipt yet. The rows get the right pointer, but the first receipts would
+    // keep an invented one for good.
+    if expected_revision == 0 {
+        let mut records = events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.aggregate_type.as_str(),
+                    "model_lane_routing_execution" | "model_lane_routing_stage_attempt"
+                )
+            })
+            .filter_map(|event| event.payload.get("record"));
+        if routing_record_names_a_receipt(&serde_json::to_value(next_execution)?)
+            || records.any(routing_record_names_a_receipt)
+        {
+            return Err(ModelLaneError::InvalidInput(
+                "routing creation names an EventLedger receipt that cannot exist yet".into(),
+            ));
+        }
+    }
     if let Some(claim) = expected_claim {
         if claim.execution_id != next_execution.execution_id
+            || claim.expected_run_id != next_execution.run_id
             || claim.stage_id != changed_attempt.stage_id
             || claim.attempt != changed_attempt.attempt
             || claim.lease_owner.trim().is_empty()
@@ -11956,6 +11979,23 @@ fn validate_routing_commit_projection(
         }
     }
     Ok(())
+}
+
+/// Whether the record of an execution or of a stage, or a stage inside it, has an EventLedger pointer.
+fn routing_record_names_a_receipt(record: &Value) -> bool {
+    fn named(record: &Value) -> bool {
+        record
+            .get("event_ledger_event_id")
+            .is_some_and(|id| id.as_str() != Some(""))
+            || record
+                .get("event_ledger_seq")
+                .is_some_and(|seq| seq.as_i64() != Some(0))
+    }
+    named(record)
+        || record
+            .get("stages")
+            .and_then(Value::as_object)
+            .is_some_and(|stages| stages.values().any(named))
 }
 
 fn routing_claim_to_surreal(
