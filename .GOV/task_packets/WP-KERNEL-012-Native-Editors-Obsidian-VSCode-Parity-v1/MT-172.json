@@ -67786,5 +67786,28 @@
     "run_by": "a668e1b86ce6575e9",
     "when": "after the PC restart",
     "production_check_without_test_features": "dropped; the real backend build shows the same"
+  },
+  "host_lead_production_build_release": {
+    "recorded_at_utc": "2026-12-23T19:08:23.204966+00:00",
+    "released": true,
+    "build": {
+      "head": "5979c3aafdc2ca0f49d9c6a3bf7455a2d6222058",
+      "tree": "c3469533dd51fcb6da95ab1656976c8811168882",
+      "input_sha256": "6eccbd936b8730c9638db609a41e5f7af204bf0a0ad2de9d44e3acad6e3cef20",
+      "scripts": {
+        "helpers.py": "91757e23943415ce554e0b65fe976a902e57deba952d348619067ab855684616",
+        "build.py": "c4971358df1d566424351f4e44431a5ccf0496ed825dacff3b589eaf80729062",
+        "run.sh": "c96805517222fe6aaeae1eff7d0aa84c36ff6a18bfd1aca3a10e9f01e88cc558"
+      }
+    },
+    "scripts_GO": "ad1ca30f2ac10807d, by comparison with the versions read before",
+    "conditions": [
+      "the final compile host_lead_20261223_final_compile_release ended COMPILED",
+      "ad1ca30f2ac10807d finds the input equal to the final head",
+      "r52/app-clone clean at the head",
+      "60 GB or more free for new programs"
+    ],
+    "run_by": "a672583dc5aa3fd19, once, in the background",
+    "after_it": "trial copy for the Operator before the test round"
   }
 }
