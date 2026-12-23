@@ -61396,5 +61396,31 @@
       "one test for that end"
     ],
     "open_for_design_101": "an installed permit blocks this watcher for every later operation id; to be solved before any code creates a palmistry_watcher resource"
+  },
+  "host_lead_20261223_review_a6b0_of_cleanup_design_3": {
+    "recorded_at_utc": "2026-12-23T11:57:17.721348+00:00",
+    "sha256": "de8ba3f247ff172faa5ee280bc2f86718c29b42befacc01451cf23908d339784",
+    "verdict": "not yet, contract side",
+    "decisions": {
+      "connection": "spec 2.3.13.12.4 forbids ordinary protected flows on the database owner's connection; the list reads as the acting record user through a reading branch of the table rules. The close too, unless af19d44964f4edc04 shows that this is less safe; an exception to that clause is not planned and would need the Operator",
+      "which_runs": "only runs that were cut off: a lane still open that no running program owns, or ended by the clean-up; not completed runs, not runs of another login that is working",
+      "open_lane": "the list returns the typed reason why a lane stays open as a computed field",
+      "texts": "the wording of a6b0cac3c7533c6be for R2-013 and R2-010 is the basis of version 4; R2-013 is free; packet and changelog get a line for the thirteenth unit",
+      "crash_report": "comes from a report record or the process row, never from the admission records of the watcher",
+      "proof": "a real second login on all eight existing routes and the recovery write, before and after the close"
+    },
+    "still_out": [
+      "af19d44964f4edc04",
+      "a6addd25ecae27ab8"
+    ],
+    "unaffected": "patch 247 (A0)"
+  },
+  "host_lead_20261223_intake_classification_500": {
+    "recorded_at_utc": "2026-12-23T11:57:17.721348+00:00",
+    "finding": "by reading of a6b0cac3c7533c6be, looked up by host: APPLY_CLASSIFICATIONS_STATEMENT (atelier/intake.rs 1791 ff.) writes its ledger row without the authority fields, which the shared text atelier_event_sql in atelier/mod.rs sets; the ledger rule refuses the row in a login, nothing stops, the classification is stored and the route answers 500",
+    "since": "the ledger write of this statement came with 34fb6f34; at 98efa4d0 and 00caecea the file has none",
+    "weight": "blocks: fault in code that MT-172 wrote, reached by a product route; not run",
+    "order": "patch 248, author a37e1919321a7c901, reviewers a6b0cac3c7533c6be and a7712e22ec5e7484e; the exact history is being confirmed by a6b0cac3c7533c6be",
+    "corrects": "dropped-writes.tsv, row intake.rs 1864 was marked true"
   }
 }
