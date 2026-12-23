@@ -56851,5 +56851,43 @@
     "main-15.rs": "0857cadd23b07834402695617b036ca88ab9b27f5db47ae28aa43140e8889cad",
     "expected": "SAME 83 DIFFERENT 0 PROVES NOTHING 0 parts without a result 0",
     "state": "NOT RELEASED, needs the GO of the reader aae5c5a0251ecda21 and a free machine"
+  },
+  "host_lead_20261223_reviews_eighty_ninth_round": {
+    "recorded_at_utc": "2026-12-23T08:22:22.174926+00:00",
+    "basis": "source reading only",
+    "af19d44964f4edc04": {
+      "193-v2 with 193b-v2": "ACCEPT",
+      "202-v2": "ACCEPT"
+    },
+    "both_reviewers_have_accepted": [
+      "193-v2 with 193b-v2"
+    ],
+    "open": {
+      "202-v2": "a7712e22ec5e7484e"
+    },
+    "limit_202": "a damaged row costs up to three more reads and writes no denial row"
+  },
+  "host_lead_20261223_gone_tests_part_2": {
+    "recorded_at_utc": "2026-12-23T08:22:22.174926+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "file": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/tests-gone-part-2.tsv",
+    "sha256": "9d6071ad5f43da750aad7ea710dfeb02bb0724f65ce1a6f9a38fc953cdbba71e",
+    "rows": "191-279",
+    "counts": {
+      "REPLACED": 57,
+      "REPLACED_WEAKER": 14,
+      "TEST_LOST": 8,
+      "REMOVED_ON_PURPOSE": 5,
+      "LOSS_OTHER_OWNER": 4,
+      "KNOWN": 1
+    },
+    "loss_in_a_file_of_mt172": "none found",
+    "other_owner_mt175": [
+      "254 a tab opened just after start is overwritten by the stored layout",
+      "256 a settings save of the desktop app erases stored theme colours and unknown fields, storage/surreal/workspace_settings.rs 731, the owner is to be checked",
+      "259 a confirmed discard is reported as rejected to the model",
+      "261 an old session limit can overwrite the one on the server"
+    ],
+    "next": "lost assertions in test files of MT-172 are to be restored, 208"
   }
 }
