@@ -57979,5 +57979,37 @@
       "replaces": "184c-v2"
     },
     "checked_by_host_lead": "replay on b65bd9502d17009b62940d658cbbb3605e95bee1: 216 gives 7c06b7f3d1f35a4cfef8900da904e329a6d88dbc, then 184c-v3 369d8fe37d59e45428396c7225a5b8787f9e92f2, then 217 446b2bd06981c8a5f6f20b8b72021d10a1fea705; restore script EQUAL, 0 wrong argument counts"
+  },
+  "host_lead_20261223_authority_lock_kept_after_a_refusal": {
+    "recorded_at_utc": "2026-12-23T08:57:48.764464+00:00",
+    "found_by": "a7712e22ec5e7484e",
+    "basis": "source reading only, no run; tree b65bd9502d17009b62940d658cbbb3605e95bee1",
+    "checked_by_host_lead": [
+      "read_owned_routing_authority_capture reserves a settlement entry of the kind Role in the phase CaptureReadPending",
+      "the RoutingCapture branch in storage/surreal.rs changes the phase only after an observed rollback of the read and otherwise returns the error; the entry stays",
+      "the lock is neither in 98efa4d0, 34fb6f34~1 nor 34fb6f34; it came with 57599788 (2026-10-14)"
+    ],
+    "from_the_report": [
+      "the entry holds the read side of the authority lock",
+      "logout, revocation, account disable, access space change and workspace delete wait 300 s for the write side and fail until the backend restarts",
+      "validator designation keeps the same lock after a refusal; other operations only when a request is dropped after its commit"
+    ],
+    "judgement": "BLOCKS under rule 2: MT-172's own code, the route is mounted, one refused request is enough, also with an unknown execution",
+    "decision": "221, author ac958711ea80ac78b, reviewers a7712e22ec5e7484e and a2539380c15b9591e: a read or a transaction that proved no effect releases its entry and the lock; after an observed commit the record of the operation stays, the lock does not outlive the request; an unknown outcome keeps today's protection; no schema change",
+    "path_exception_if_not_in_both_lists": [
+      "src/storage/surreal/resource_authority.rs: only the release of this lock",
+      "src/storage/surreal/resource_authority/validator_sessions.rs: only the release of this lock"
+    ],
+    "authority": "delegation of 2026-12-21, needs the explicit yes of the Operator"
+  },
+  "host_lead_20261223_reviews_hundred_fifth_round": {
+    "recorded_at_utc": "2026-12-23T08:57:48.764464+00:00",
+    "basis": "source reading only",
+    "a37e1919321a7c901": "GO for 207-v2 (25410da7728d97cbe32bb2c7d7e83253442c1fc8abf10b3527faf1002e228fa0) and 191c-v2 (93f102aeae61ed5d9054692f404bef1b205b73e7f00da40154085eb94f363cd2)",
+    "a7712e22ec5e7484e": "GO for 191c-v2",
+    "a672583dc5aa3fd19": "PASS for 184c-v3",
+    "aae5c5a0251ecda21": "PASS for 217",
+    "last_versions": "both reviewers of 191c-v2 name the same point: a time limit at the barrier, so that the test goes red instead of hanging; 207 corrects one error text",
+    "219": "also the count of ledger rows in model_lane_schema_surreal_tests.rs 708 that 191 makes false (found by af19d44964f4edc04): the original two rows stay asserted, the checkpoint row is named"
   }
 }
