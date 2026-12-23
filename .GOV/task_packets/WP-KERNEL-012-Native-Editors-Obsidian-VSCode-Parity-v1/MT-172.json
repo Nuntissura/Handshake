@@ -51788,5 +51788,43 @@
     "expected": "157 lines SAME, none DIFFERENT, none PROVES NOTHING",
     "rule": "No retry. A DIFFERENT, PROVES NOTHING or NO_RESULT line goes to the host lead before anyone changes an expected value.",
     "limits": "in-memory engine, no product proof"
+  },
+  "host_lead_20261223_patch_112c_v2_final": {
+    "recorded_at_utc": "2026-12-23T06:10:11.492040+00:00",
+    "author": "ad1ca30f2ac10807d",
+    "sha256": "ae83c94bf443c0d5b2a1c7d692d5b91c2075a3f1d61908103b71a27ce58bd6ac",
+    "difference": "112c-to-112c-v2.diff 343dcfbd3d2983b32805c06f82f83bc97dad5a8a772d9cad385f082646362e79",
+    "voids": "08173fd5 and ad05ecec, an earlier state of the same files",
+    "checked_by_host_lead": "hashes; the whole stack applies, tree d58fea5363491200cd56f14988d17f9f1a9caf92",
+    "open": "af19d44964f4edc04 and a6b0cac3c7533c6be, only the difference",
+    "adds": "the manual names CODEX_HOME, CLAUDE_CONFIG_DIR and GEMINI_CLI_HOME"
+  },
+  "host_lead_20261223_claude_tool_in_the_jail": {
+    "recorded_at_utc": "2026-12-23T06:10:11.492040+00:00",
+    "by": "ad1ca30f2ac10807d, source and official documentation, no tool started",
+    "facts": [
+      "the jail grants Codex its own folder, Claude and Gemini none",
+      "the login window of Claude runs outside the jail, the status check and the cloud step inside, so by the source a Claude step with a subscription login cannot work",
+      "Gemini is no accepted provider and is not offered; the manual says so",
+      "claude auth status ends with 1 when nobody is logged in, by the documentation; Handshake accepts logged out only with 0 and shows unavailable"
+    ],
+    "decision": "no loss of MT-172: 98efa4d0 had the same jail without a grant for Claude, and before 34fb6f34 the author found no production code that configured a Claude step, only tests. Open condition; by the author WP-1 MT-015 asks for Claude Code and Codex.",
+    "no_right_added": "a grant lets a jailed program read or change that login, so the Operator decides. Option of the author: a folder of its own for the Claude login inside Handshake, granted only to that tool; never the normal .claude folder of the person. Goes into the final list, together with the write access that Codex already has to its normal folder.",
+    "unverified": [
+      "whether claude.exe starts in the jail at all",
+      "the exact error a person sees",
+      "which Codex settings can start commands"
+    ]
+  },
+  "host_lead_20261223_probe_13_v3_reader_go": {
+    "recorded_at_utc": "2026-12-23T06:10:11.492040+00:00",
+    "reader": "ac958711ea80ac78b",
+    "GO_for": "4c53ee34dc0b703fa54bd3cdaee2d1eb4d2e7fda6622de951df927456c5d715f, 157 lines",
+    "effect": "the condition of host_lead_20261223_probe_13_v3_release is met"
+  },
+  "host_lead_20261223_patch_141_owner": {
+    "recorded_at_utc": "2026-12-23T06:10:11.492040+00:00",
+    "corrects": "host_lead_20261223_failed_workspace_creation_blocks_shutdown, author",
+    "author": "ad1ca30f2ac10807d instead of a672583dc5aa3fd19, who has 139b and the reason code"
   }
 }
