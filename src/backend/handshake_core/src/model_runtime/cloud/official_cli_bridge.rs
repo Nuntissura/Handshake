@@ -49,9 +49,9 @@ use crate::process_ledger::{
 };
 use crate::sandbox::{
     select, AdapterCapabilities, AdapterId, AttachedNetworkMode, AttachedProcessSpec,
-    AttachedSandboxProcess, AttachedStdioContract, BindMode, BindSpec,
-    HandshakeNativeSandboxAdapter, ImageRef, IsolationTier, NetPolicy, ProcessSpec,
-    RequiredCapability, ResourceLimits, SandboxAdapter, SandboxAdapterError,
+    AttachedSandboxProcess, AttachedStartSettlement, AttachedStdioContract, BindMode, BindSpec,
+    HandshakeNativeSandboxAdapter, ImageRef, IsolationTier, NetPolicy, OwnedAttachedSpawnError,
+    ProcessSpec, RequiredCapability, ResourceLimits, SandboxAdapter, SandboxAdapterError,
     SandboxAdapterRegistry, TrustClass, HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID,
 };
 
@@ -874,7 +874,10 @@ fn is_inherited_runtime_env_name(name: &str) -> bool {
         "XDG_CONFIG_HOME",
         "XDG_CACHE_HOME",
         "XDG_DATA_HOME",
+        // Folders of the tools; they hold the login and are no secret themselves.
         "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "GEMINI_CLI_HOME",
     ];
     ALLOWED
         .iter()
@@ -1589,6 +1592,9 @@ const CLI_START_DURABILITY_TIMEOUT: Duration = Duration::from_secs(5);
 const CLI_STOP_DURABILITY_TIMEOUT: Duration = Duration::from_secs(5);
 const CLI_ATTACHED_STARTUP_TIMEOUT_MS: u64 = 60_000;
 const CLI_PIPE_READER_CLEANUP_TIMEOUT: Duration = Duration::from_millis(500);
+const FAILED_CLI_START_END_ATTEMPTS: u32 = 12;
+const FAILED_CLI_START_END_TIMEOUT: Duration = Duration::from_secs(5);
+const FAILED_CLI_START_END_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1_000 });
 const CLI_ATTACHED_RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(100);
 const MAX_CLI_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PENDING_STREAM_CHUNKS: usize = 32;
@@ -1606,42 +1612,122 @@ fn attached_child_env(config: &CliBridgeConfig) -> BTreeMap<String, String> {
     env
 }
 
+/// A failed start whose child may still run.
+enum FailedCliStart {
+    Child(Box<dyn AttachedSandboxProcess>),
+    Open(AttachedStartSettlement),
+}
+
+impl FailedCliStart {
+    /// Releases the locks on the program files once the end of the start is proven. Without a
+    /// proof they stay until the backend ends.
+    fn release_when_ended(self, runtime: &tokio::runtime::Runtime, identity_locks: Vec<File>) {
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match self {
+            Self::Child(mut process) => (0..FAILED_CLI_START_END_ATTEMPTS).any(|attempt| {
+                if attempt > 0 {
+                    // An attempt can fail at once.
+                    thread::sleep(FAILED_CLI_START_END_PAUSE);
+                }
+                process
+                    .terminate_tree_and_wait_with_timeout(FAILED_CLI_START_END_TIMEOUT)
+                    .is_ok()
+            }),
+            Self::Open(settlement) => runtime.block_on(settlement).is_some(),
+        }))
+        .unwrap_or(false);
+        if !ended {
+            keep_program_files_locked(identity_locks);
+        }
+    }
+}
+
+fn keep_program_files_locked(identity_locks: Vec<File>) {
+    tracing::error!(
+        target: "handshake_core::official_cli_bridge",
+        "the end of a failed official CLI start is not proven; the locks on its program \
+         files stay until Handshake ends"
+    );
+    std::mem::forget(identity_locks);
+}
+
+/// Starts the child and returns it with the locks on its program files. After a failed start the
+/// locks stay until its end is proven; the caller does not wait for that.
 fn spawn_attached_blocking(
     adapter: Arc<dyn SandboxAdapter>,
     spec: AttachedProcessSpec,
     stdio: AttachedStdioContract,
     preflight_root: Option<Arc<PreflightDataRoot>>,
-) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
+    identity_locks: Vec<File>,
+) -> Result<(Box<dyn AttachedSandboxProcess>, Vec<File>), SandboxAdapterError> {
     let panic_adapter_id = adapter.capabilities().adapter_id;
-    let runtime_thread = thread::Builder::new()
+    let (answer, answered) = mpsc::sync_channel(1);
+    thread::Builder::new()
         .name("handshake-cli-attached".to_string())
         .spawn(move || {
             let adapter_id = adapter.capabilities().adapter_id;
-            let runtime = tokio::runtime::Builder::new_current_thread()
+            let runtime = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
-                .map_err(|err| SandboxAdapterError::SpawnFailed {
-                    adapter_id,
-                    reason: format!("failed to build attached-process runtime: {err}"),
-                })?;
+            {
+                Ok(runtime) => runtime,
+                Err(err) => {
+                    let _ = answer.send(Err(SandboxAdapterError::SpawnFailed {
+                        adapter_id,
+                        reason: format!("failed to build attached-process runtime: {err}"),
+                    }));
+                    return;
+                }
+            };
             if let Some(root) = preflight_root.as_ref() {
                 root.transferred_to_startup
                     .store(true, std::sync::atomic::Ordering::Release);
             }
-            let result = runtime.block_on(adapter.spawn_attached_with_stdio(spec, stdio));
-            // `spawn_handshake_native_attached` creates the process on a thread of its
+            let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                runtime.block_on(adapter.spawn_attached_owned_with_stdio(
+                    spec,
+                    stdio,
+                    crate::model_runtime::CancellationToken::new(),
+                    deadline,
+                ))
+            }));
+            let started = match started {
+                Ok(started) => started,
+                Err(panic) => {
+                    // The start may have left a child, and nothing is left that could prove its end.
+                    keep_program_files_locked(identity_locks);
+                    std::panic::resume_unwind(panic);
+                }
+            };
+            let (result, failed) = match started {
+                Ok(process) => (Ok((process, identity_locks)), None),
+                Err(OwnedAttachedSpawnError::BeforeSpawn(error)) => (Err(error), None),
+                Err(OwnedAttachedSpawnError::AfterSpawn { process, error }) => {
+                    (Err(error), Some((FailedCliStart::Child(process), identity_locks)))
+                }
+                Err(OwnedAttachedSpawnError::Unsettled { error, settlement, .. }) => {
+                    (Err(error), Some((FailedCliStart::Open(settlement), identity_locks)))
+                }
+            };
+            if let Some((start, identity_locks)) = failed {
+                let _ = answer.send(result);
+                start.release_when_ended(&runtime, identity_locks);
+                return;
+            }
+            // `spawn_handshake_native_attached_owned` creates the process on a thread of its
             // own, which ends and reclaims a late child after the startup deadline. The
             // bounded shutdown keeps any other blocking task of this runtime from
             // holding the caller.
             runtime.shutdown_timeout(CLI_ATTACHED_RUNTIME_SHUTDOWN_TIMEOUT);
-            result
+            // Without a receiver the child comes back and its drop ends it.
+            drop(answer.send(result));
         })
         .map_err(|err| SandboxAdapterError::SpawnFailed {
             adapter_id: panic_adapter_id.clone(),
             reason: format!("failed to create attached-process runtime thread: {err}"),
         })?;
-    runtime_thread
-        .join()
+    answered
+        .recv()
         .map_err(|_| SandboxAdapterError::SpawnFailed {
             adapter_id: panic_adapter_id,
             reason: "attached-process runtime thread panicked".to_string(),
@@ -3345,8 +3431,9 @@ impl LiveCliSpawner {
             spec,
             AttachedStdioContract::null_stdin_piped_output(),
             self.preflight_codex_home.clone(),
+            identity_locks,
         )
-        .map(|child| {
+        .map(|(child, identity_locks)| {
             GuardedCliChild::new(
                 child,
                 capabilities,
@@ -4194,6 +4281,263 @@ mod tests {
         SandboxAdapterError::SpawnFailed {
             adapter_id: AdapterId::new("reap_failure_test"),
             reason: "intentional terminate/reap failure".to_string(),
+        }
+    }
+
+    /// Its end fails at once until `ends_at`.
+    #[cfg(windows)]
+    struct LateEndingAttachedProcess {
+        ends_at: Instant,
+    }
+
+    #[cfg(windows)]
+    impl AttachedSandboxProcess for LateEndingAttachedProcess {
+        fn pid(&self) -> u32 {
+            9096
+        }
+
+        fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            None
+        }
+
+        fn take_stderr(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            None
+        }
+
+        fn try_wait(&mut self) -> Result<Option<ExitStatus>, SandboxAdapterError> {
+            Ok(None)
+        }
+
+        fn wait(&mut self) -> Result<ExitStatus, SandboxAdapterError> {
+            Err(fake_reap_failure())
+        }
+
+        fn terminate_tree_and_wait(&mut self) -> Result<ExitStatus, SandboxAdapterError> {
+            Err(fake_reap_failure())
+        }
+
+        fn terminate_tree_and_wait_with_timeout(
+            &mut self,
+            _timeout: Duration,
+        ) -> Result<crate::sandbox::adapter::AttachedTerminationOutcome, SandboxAdapterError> {
+            use std::os::windows::process::ExitStatusExt;
+
+            if Instant::now() < self.ends_at {
+                return Err(fake_reap_failure());
+            }
+            Ok(crate::sandbox::adapter::AttachedTerminationOutcome {
+                status: ExitStatus::from_raw(1),
+                killed: true,
+            })
+        }
+    }
+
+    /// A sandbox whose one attached start fails as the test says, or panics without a failure.
+    #[cfg(windows)]
+    struct FailedStartSandbox(Mutex<Option<OwnedAttachedSpawnError>>);
+
+    #[cfg(windows)]
+    #[async_trait::async_trait]
+    impl SandboxAdapter for FailedStartSandbox {
+        async fn spawn(
+            &self,
+            _spec: crate::sandbox::ProcessSpec,
+        ) -> Result<crate::sandbox::ProcessHandle, SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn exec(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _cmd: crate::sandbox::Command,
+        ) -> Result<crate::sandbox::ExecResult, SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn fs_bind(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _host_path: PathBuf,
+            _guest_path: PathBuf,
+            _mode: BindMode,
+        ) -> Result<(), SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn net_policy(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _policy: NetPolicy,
+        ) -> Result<(), SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn kill(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+            _signal: crate::sandbox::Signal,
+        ) -> Result<(), SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn status(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<crate::sandbox::ProcessStatus, SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn exit_code(
+            &self,
+            _handle: &crate::sandbox::ProcessHandle,
+        ) -> Result<Option<i32>, SandboxAdapterError> {
+            unreachable!("only an attached start is made")
+        }
+
+        async fn spawn_attached_owned_with_stdio(
+            &self,
+            _spec: AttachedProcessSpec,
+            _stdio: AttachedStdioContract,
+            _cancel: crate::model_runtime::CancellationToken,
+            _deadline: Instant,
+        ) -> Result<Box<dyn AttachedSandboxProcess>, OwnedAttachedSpawnError> {
+            Err(self.0.lock().unwrap().take().expect("one start"))
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            crate::sandbox::AdapterCapabilities::default_no_op_capabilities()
+        }
+    }
+
+    /// The program file of a start that failed with `failure`. The production lock on it denies
+    /// writing; this one allows deleting, so that the test can clean up under a kept lock.
+    #[cfg(windows)]
+    struct FailedStart {
+        _files: tempfile::TempDir,
+        program: PathBuf,
+        error: String,
+    }
+
+    #[cfg(windows)]
+    impl FailedStart {
+        fn new(failure: impl Into<Option<OwnedAttachedSpawnError>>) -> Self {
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+
+            let files = tempfile::tempdir().expect("create files root");
+            let program = files.path().join("program.exe");
+            std::fs::write(&program, b"program").expect("write program");
+            let lock = OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+                .open(&program)
+                .expect("lock the program");
+            // The registry of the application hands out decorated adapters.
+            let adapter = crate::sandbox::LedgerDecorator::new(
+                Arc::new(FailedStartSandbox(Mutex::new(failure.into()))),
+                test_ledger().0.as_ref().clone(),
+            );
+            let spec = AttachedProcessSpec {
+                executable_path: program.clone(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+                cwd: None,
+                binds: Vec::new(),
+                network_mode: AttachedNetworkMode::DenyAll,
+                trust_class: TrustClass::Trusted,
+                required_capabilities: BTreeSet::new(),
+                requested_isolation_tier: IsolationTier::Tier1Container,
+                requested_net_policy: NetPolicy::DenyAll,
+                resource_limits: ResourceLimits::default(),
+                startup_timeout_ms: 1_000,
+                ephemeral_cleanup_paths: Vec::new(),
+                execution_policy_ref: "test".to_string(),
+                resolved_execution_policy: None,
+                swarm_id: None,
+                worktree_id: None,
+                checkout_lease_id: None,
+                checkout_lease_owner_generation: None,
+                checkout_lease_canonical_working_dir: None,
+            };
+            let error = spawn_attached_blocking(
+                Arc::new(adapter),
+                spec,
+                AttachedStdioContract::null_stdin_piped_output(),
+                None,
+                vec![lock],
+            )
+            .err()
+            .expect("the start failed")
+            .to_string();
+            Self { _files: files, program, error }
+        }
+
+        fn is_locked(&self) -> bool {
+            OpenOptions::new().write(true).open(&self.program).is_err()
+        }
+
+        fn is_released(&self) -> bool {
+            (0..500).any(|_| {
+                thread::sleep(Duration::from_millis(20));
+                !self.is_locked()
+            })
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn program_files_stay_locked_until_an_open_start_has_ended() {
+        for late_child in [false, true] {
+            let (settle, settled) = tokio::sync::oneshot::channel();
+            let start = FailedStart::new(OwnedAttachedSpawnError::Unsettled {
+                error: fake_reap_failure(),
+                step: "test",
+                settlement: Box::pin(async move { settled.await.ok() }),
+            });
+            assert!(start.error.contains("intentional"), "{}", start.error);
+            thread::sleep(Duration::from_millis(200));
+            assert!(start.is_locked(), "a child may still come");
+            let end = if late_child {
+                crate::sandbox::SettledAttachedStart::Ended(Box::new(ReapFailingAttachedProcess {
+                    pid: 9094,
+                }))
+            } else {
+                crate::sandbox::SettledAttachedStart::NoChild
+            };
+            assert!(settle.send(end).is_ok(), "the locks wait for the end");
+            assert!(start.is_released());
+        }
+        let start = FailedStart::new(OwnedAttachedSpawnError::BeforeSpawn(fake_reap_failure()));
+        assert!(start.is_released(), "without a child nothing holds the program");
+        // Without the pauses all attempts are used up before the child can be ended.
+        let start = FailedStart::new(OwnedAttachedSpawnError::AfterSpawn {
+            process: Box::new(LateEndingAttachedProcess {
+                ends_at: Instant::now() + Duration::from_millis(150),
+            }),
+            error: fake_reap_failure(),
+        });
+        assert!(start.is_released(), "a later attempt ends the child");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn program_files_stay_locked_when_the_end_of_a_start_is_never_proven() {
+        let lost_owner = OwnedAttachedSpawnError::Unsettled {
+            error: fake_reap_failure(),
+            step: "test",
+            settlement: Box::pin(std::future::ready(None)),
+        };
+        let unreaped_child = OwnedAttachedSpawnError::AfterSpawn {
+            process: Box::new(ReapFailingAttachedProcess { pid: 9095 }),
+            error: fake_reap_failure(),
+        };
+        let after_all_attempts = FAILED_CLI_START_END_PAUSE * FAILED_CLI_START_END_ATTEMPTS
+            + Duration::from_millis(500);
+        for failure in [Some(lost_owner), Some(unreaped_child), None] {
+            let panics = failure.is_none();
+            let start = FailedStart::new(failure);
+            assert_eq!(start.error.contains("panicked"), panics, "{}", start.error);
+            thread::sleep(after_all_attempts);
+            assert!(start.is_locked());
         }
     }
 
@@ -6449,6 +6793,8 @@ mod tests {
             "HOME",
             "ComSpec",
             "CODEX_HOME",
+            "CLAUDE_CONFIG_DIR",
+            "GEMINI_CLI_HOME",
         ] {
             assert!(
                 is_inherited_runtime_env_name(runtime_var),
@@ -6460,6 +6806,10 @@ mod tests {
             "CODEX_ACCESS_TOKEN",
             "ANTHROPIC_API_KEY",
             "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "GEMINI_API_KEY",
+            "HTTPS_PROXY",
+            "NODE_EXTRA_CA_CERTS",
             "GITHUB_PAT",
             "DATABASE_URL",
             "KUBECONFIG",

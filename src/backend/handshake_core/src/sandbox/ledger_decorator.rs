@@ -15,8 +15,8 @@ use crate::process_ledger::{
 
 use super::{
     AdapterCapabilities, AttachedNetworkMode, AttachedProcessSpec, AttachedSandboxProcess,
-    AttachedStdioContract, BindMode, Command, ExecResult, NetPolicy, ProcessHandle, ProcessSpec,
-    ProcessStatus, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
+    AttachedStdioContract, BindMode, Command, ExecResult, NetPolicy, OwnedAttachedSpawnError,
+    ProcessHandle, ProcessSpec, ProcessStatus, SandboxAdapter, SandboxAdapterError, Signal, SnapshotRef,
 };
 
 #[derive(Clone)]
@@ -172,6 +172,16 @@ impl SandboxAdapter for LedgerDecorator {
         stdio: AttachedStdioContract,
     ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
         self.inner.spawn_attached_with_stdio(spec, stdio).await
+    }
+
+    async fn spawn_attached_owned_with_stdio(
+        &self,
+        spec: AttachedProcessSpec,
+        stdio: AttachedStdioContract,
+        cancel: crate::model_runtime::CancellationToken,
+        deadline: std::time::Instant,
+    ) -> Result<Box<dyn AttachedSandboxProcess>, OwnedAttachedSpawnError> {
+        self.inner.spawn_attached_owned_with_stdio(spec, stdio, cancel, deadline).await
     }
 
     fn validate_attached_network_mode(

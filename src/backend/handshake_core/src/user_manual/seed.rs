@@ -3541,7 +3541,8 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  argv, or child pid, and provider response data is never interpolated into a command.\n\
                  Handshake preserves the provider-owned CLI profile/configuration: `claude auth status --json` \
                  and `codex login status` inspect the same profiles used by those official login commands, \
-                 including the configured `CODEX_HOME`. API-key/token environment variables are not inherited \
+                 including the configured `CODEX_HOME`. The folder variables `CODEX_HOME`, `CLAUDE_CONFIG_DIR` \
+                 and `GEMINI_CLI_HOME` are passed on when they are set. API-key/token environment variables are not inherited \
                  across this boundary, so Operator credentials are never required or substituted for the \
                  subscription session.\n\
                  - BYOK (available, not required): paste an Anthropic or OpenAI API key. The key is \

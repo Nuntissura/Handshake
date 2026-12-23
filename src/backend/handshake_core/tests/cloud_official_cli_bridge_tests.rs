@@ -24,7 +24,7 @@ use handshake_core::process_ledger::{
 use handshake_core::sandbox::{
     AdapterCapabilities, AdapterId, AttachedNetworkMode, AttachedProcessSpec,
     AttachedSandboxProcess, AttachedStdioContract, BindMode, Command as SandboxCommand, ExecResult,
-    HandshakeNativeSandboxAdapter, NetPolicy, ProcessHandle, ProcessSpec, ProcessStatus,
+    HandshakeNativeSandboxAdapter, NetPolicy, OwnedAttachedSpawnError, ProcessHandle, ProcessSpec, ProcessStatus,
     SandboxAdapter, SandboxAdapterError, SandboxAdapterRegistry, Signal,
 };
 
@@ -167,19 +167,13 @@ impl SandboxAdapter for ReapFailingSandboxAdapter {
         Err(self.unavailable())
     }
 
-    async fn spawn_attached(
-        &self,
-        _spec: AttachedProcessSpec,
-    ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
-        self.spawn_attached_with_stdio(_spec, AttachedStdioContract::null_stdin_piped_output())
-            .await
-    }
-
-    async fn spawn_attached_with_stdio(
+    async fn spawn_attached_owned_with_stdio(
         &self,
         _spec: AttachedProcessSpec,
         _stdio: AttachedStdioContract,
-    ) -> Result<Box<dyn AttachedSandboxProcess>, SandboxAdapterError> {
+        _cancel: handshake_core::model_runtime::CancellationToken,
+        _deadline: Instant,
+    ) -> Result<Box<dyn AttachedSandboxProcess>, OwnedAttachedSpawnError> {
         let (blocked_tx, blocked_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let (finished_tx, finished_rx) = mpsc::channel();
