@@ -56289,5 +56289,17 @@
     },
     "open_gap": "548 tests exist nowhere by their name, 372 of them are named in no table; without a judgement the proof about lost tests is not complete",
     "ordered": "a7712e22ec5e7484e writes the list of the 372, abdb3223ddf00424f judges them, a7712e22ec5e7484e checks a sample"
+  },
+  "host_lead_20261223_reviews_184_and_176b_v2": {
+    "recorded_at_utc": "2026-12-23T08:09:46.690970+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "verdict": "184, 184b and 176b-v2 accepted, 184 with a condition on texts",
+    "af19d44964f4edc04": "184 accepted with conditions in host_lead_20261223_reviews_eighty_first_round and 184b called right as the same hunk; 176b-v2 still open with it",
+    "condition": "184c, texts only: a client sets its derived id again after every applied update, because Yjs 13.6.27 takes a new random id when it applies its own earlier updates; one push is one step; comment in yjs_bridge.rs and row knowledge.crdt.push in src/user_manual/registry.rs; author ad1ca30f2ac10807d after 197a",
+    "limits": [
+      "Y.XmlHook, a lone surrogate in an embed or format value, and whole numbers from 2^63 to 2^64 are refused with an answer",
+      "a repeat of an earlier stored row with invented bytes is refused as invalid, the row stays",
+      "a client that pushes an empty difference is refused"
+    ]
   }
 }
