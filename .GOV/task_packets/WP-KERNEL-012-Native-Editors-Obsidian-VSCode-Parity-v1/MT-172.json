@@ -59493,5 +59493,25 @@
     "result": "59 selectors exist; four cases change (22, 40, 45, 52), expectations right by reading; paths of 40 and 45 are followed to their end next",
     "input_notes_corrected_sha256": "1c896bc0ab92e1d81b28ad5641aedd3637d6ab33f459c441a6f0f1a61d844a2d",
     "silent_writes_v3_sha256": "988de34154b96765675dad5819a585d347a681f270753bd09c67445bdbd4789d"
+  },
+  "host_lead_20261223_release_15_committed": {
+    "recorded_at_utc": "2026-12-23T09:42:11.335579+00:00",
+    "head": "3997c102ac51521d84a2421ba59c34f2b0ca1466",
+    "tree": "f02bab38898fee194e53e3928ea4ef938cec2519",
+    "runtime": "nothing compiled or run",
+    "held": "not to be built or tested before patch 214c"
+  },
+  "host_lead_20261223_protected_name_in_214": {
+    "recorded_at_utc": "2026-12-23T09:42:11.335579+00:00",
+    "found_by": "ac958711ea80ac78b with query_bindings.py",
+    "checked_by_host_lead": "function, bind and guard test read",
+    "finding": "ended_launch_access in storage/surreal/resource_authority.rs binds a variable named session, which SurrealDB 3.2.0 refuses; so the shutdown can never get the proof from the stored row that a login or a launch grant has ended, and it keeps exit code 1 there; the safe side, but patch 214 does not do what it promises, and protected_parameter_guard_tests would be red",
+    "missed_by": [
+      "a2539380c15b9591e",
+      "af19d44964f4edc04",
+      "host lead, who released it without this check"
+    ],
+    "order": "patch 214c: another name for the variable in text and bind, nothing else; author a3a61f433a76b1283; reviewers ac958711ea80ac78b and af19d44964f4edc04; release 16",
+    "rule_from_now_on": "query_bindings.py runs on the end tree of every release before I record it, beside the restore check and fn_arguments.py"
   }
 }
