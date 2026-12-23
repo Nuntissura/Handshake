@@ -1574,6 +1574,66 @@ pub(crate) enum OperatorRoutingAnswer {
     CandidateChanged,
 }
 
+/// The longest text in the list of the waiting stages, in characters.
+#[cfg(feature = "runtime-full")]
+const LISTED_TEXT_CHARS: usize = 20_000;
+/// The longest text in the answer for one waiting stage. The product takes at most 8 MiB from a model in one answer.
+#[cfg(feature = "runtime-full")]
+const WHOLE_TEXT_CHARS: usize = 8 * 1024 * 1024;
+
+/// A text of a waiting stage for a person, or why there is none. A text over `most` characters is marked as shortened.
+#[cfg(feature = "runtime-full")]
+fn told_text(text: Result<&str, &'static str>, most: usize) -> Value {
+    match text.and_then(|text| if text.trim().is_empty() { Err("has_no_text") } else { Ok(text) }) {
+        Ok(text) => {
+            let characters = text.chars().count();
+            let shown: String = text.chars().take(most).collect();
+            json!({ "text": shown, "shortened": characters > most, "characters": characters, "unreadable": null })
+        }
+        Err(reason) => json!({ "text": null, "shortened": false, "characters": null, "unreadable": reason }),
+    }
+}
+
+/// What the model of `waiting` made. Only a text with the hash that an approval names.
+#[cfg(feature = "runtime-full")]
+fn waiting_work(waiting: &super::model_lane::WaitingStage, most: usize) -> Value {
+    let hash = waiting.source.as_ref().and_then(|source| source.output_sha256.as_deref());
+    let text = match (&waiting.work, hash) {
+        (Some(work), Some(hash)) if work.payload_sha256 == hash
+            && super::model_lane::artifact_payload_has_hash(&work.diagnostic_payload, hash) =>
+        {
+            work.diagnostic_payload.pointer("/typed_output/proposal").and_then(Value::as_str).ok_or("has_no_text")
+        }
+        (Some(_), Some(_)) => Err("differs_from_its_hash"),
+        _ => Err("message_is_missing"),
+    };
+    told_text(text, most)
+}
+
+/// The text that the run of `waiting` began with. A message that holds only a summary of it is marked as shortened.
+#[cfg(feature = "runtime-full")]
+fn waiting_request(waiting: &super::model_lane::WaitingStage, most: usize) -> Value {
+    let Some(input) = &waiting.input else { return told_text(Err("message_is_missing"), most) };
+    let capture = input.diagnostic_payload.get("capture");
+    if waiting.execution.initial_input_sha256.as_ref() != Some(&input.payload_sha256)
+        || capture.is_some_and(|capture| !super::model_lane::artifact_payload_has_hash(capture, &input.payload_sha256))
+    {
+        return told_text(Err("differs_from_its_hash"), most);
+    }
+    // An approved artifact holds the chat message that was approved as its content.
+    let content = capture.and_then(|capture| match capture.get("artifact_version") {
+        Some(_) => capture.get("content"),
+        None => Some(capture),
+    });
+    let text = content.and_then(|content| ["text", "raw"].iter().find_map(|key| content.get(key)?.as_str()));
+    let mut told = told_text(Ok(text.unwrap_or(&input.summary)), most);
+    if text.is_none() && told["text"].is_string() {
+        told["shortened"] = true.into();
+        told["characters"] = Value::Null;
+    }
+    told
+}
+
 /// The approval of the operator for `stage`, as the answer to its `request`. It names the first input of the execution,
 /// because that is the artifact that the approval receipt of the selecting decision covers. The output that the stage
 /// asked about is named beside it.
@@ -6104,6 +6164,124 @@ impl OperatorChatLaunchService {
             Err(error) => return Err(error.into()),
         };
         Ok(messages.into_iter().map(transcript_row_from_message).collect())
+    }
+
+    /// The stages of the workspace of `scope` that wait for a person or a validator, with the texts and the values that a
+    /// decision needs. With `one` only that execution and stage, with its whole texts. Changes no state and no lease.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn waiting_stages(
+        &self,
+        one: Option<(&str, &str)>,
+        before: Option<i64>,
+        limit: usize,
+        scope: &ExactResourceScopeAttribution,
+    ) -> Result<Value, OperatorChatError> {
+        let store = self.coordinator.model_lane_store().ok_or_else(|| {
+            OperatorChatError::Invalid("the waiting stages require a ModelLaneStore".into())
+        })?;
+        let most = if one.is_some() { WHOLE_TEXT_CHARS } else { LISTED_TEXT_CHARS };
+        let found = Box::pin(store.stages_awaiting_authority(one, before, limit)).await?;
+        let waiting: Vec<Value> = found.waiting.iter()
+            .map(|waiting| self.told_waiting_stage(waiting, most, scope)).collect();
+        Ok(json!({ "waiting": waiting, "unreadable": found.unreadable, "next": found.next }))
+    }
+
+    #[cfg(feature = "runtime-full")]
+    fn told_waiting_stage(
+        &self,
+        waiting: &super::model_lane::WaitingStage,
+        most: usize,
+        scope: &ExactResourceScopeAttribution,
+    ) -> Value {
+        use super::routing::ModelLaneRoutingPolicy;
+        let (execution, stage, source) = (&waiting.execution, &waiting.stage, waiting.source.as_ref());
+        let (waits_for, policy) = match stage.dispatch_target {
+            ModelLaneRoutingDispatchTarget::Operator => ("operator", ModelLaneRoutingPolicy::OperatorLane),
+            _ => ("validator", ModelLaneRoutingPolicy::ValidatorLane),
+        };
+        let model = waiting.input.as_ref().zip(source).and_then(|(input, source)| {
+            let graph = ModelLaneRoutingGraph::for_policy(policy);
+            let models = super::routing_execution::planned_stage_models(&graph, &input.diagnostic_payload).ok()??;
+            Some(self.told_stage_model(models.get(&source.stage_id)?))
+        });
+        let work = waiting_work(waiting, most);
+        // A decision is only for a text that the person can see as a whole.
+        let candidate = source.filter(|_| work["text"].is_string() && work["shortened"] == json!(false))
+            .map(|source| json!({
+                "artifact_ref": source.output_ref,
+                "artifact_sha256": source.output_sha256,
+                "attempt": stage.attempt,
+            }));
+        let routing_request = execution.initial_input_ref.clone().zip(execution.initial_input_sha256.clone())
+            .map(|(initial_input_ref, initial_input_sha256)| OperatorChatRoutingLifecycleRequest {
+                execution_id: execution.execution_id.clone(),
+                selecting_decision_id: execution.selecting_decision_id.clone(),
+                authority: execution.authority.clone(),
+                context: ModelLaneRoutingExecutionContext {
+                    run_id: execution.run_id.clone(),
+                    trace_id: execution.trace_id.clone(),
+                    run_span_id: execution.run_span_id.clone(),
+                    coordinator_session_id: execution.coordinator_session_id.clone(),
+                    locus_ref: execution.locus_ref.clone(),
+                    work_packet_id: execution.work_packet_id.clone(),
+                    micro_task_id: execution.micro_task_id.clone(),
+                    task_board_id: execution.task_board_id.clone(),
+                    owner_session: execution.owner_session.clone(),
+                    initial_input_ref,
+                    initial_input_sha256,
+                },
+                stages: vec![OperatorChatRoutingStageRequest {
+                    stage_id: stage.stage_id.clone(),
+                    lane_id: None,
+                    selection: None,
+                    authority_lane_id: stage.lane_id.clone(),
+                }],
+            });
+        let validator = (waits_for == "validator")
+            .then(|| self.waiting_validator(&execution.execution_id, stage.lane_id.as_deref(), scope)).flatten()
+            .map(|validator| json!({
+                "designation_ref": validator.designation_ref,
+                "state": validator.state,
+                "ends_at_utc": validator.ends_at_utc.map(|end| end.to_rfc3339()),
+                "model": validator.model.as_ref().map(|model| self.told_stage_model(model)),
+            }));
+        let now = u64::try_from(Utc::now().timestamp_millis()).unwrap_or_default();
+        let lease_end = stage.lease_expires_at_unix_ms;
+        json!({
+            "execution_id": execution.execution_id,
+            "run_id": execution.run_id,
+            "stage_id": stage.stage_id,
+            "waits_for": waits_for,
+            "revision": execution.revision,
+            "asked_at_utc": waiting.asked.as_ref().map(|asked| &asked.created_at_utc),
+            "lease_ends_at_utc": lease_end.and_then(|end| i64::try_from(end).ok())
+                .and_then(chrono::DateTime::from_timestamp_millis).map(|end| end.to_rfc3339()),
+            "lease_has_ended": lease_end.is_none_or(|end| end <= now),
+            "request": waiting_request(waiting, most),
+            "work": work,
+            "model": model,
+            "candidate": candidate,
+            "routing_request": routing_request,
+            "validator": validator,
+        })
+    }
+
+    /// The name of a planned model. A local model is known by its file, and has a name only while it is in the catalog.
+    #[cfg(feature = "runtime-full")]
+    fn told_stage_model(&self, model: &super::routing_execution::RoutingStageModel) -> Value {
+        use super::routing_execution::RoutingStageModel as Model;
+        match model {
+            Model::Local { artifact_sha256 } => json!({
+                "name": self.catalog.as_deref().and_then(|catalog| catalog.entry_for_stable_anchor(artifact_sha256))
+                    .map(|entry| entry.display_name),
+                "kind": "local",
+                "provider": null,
+            }),
+            Model::OfficialCli { official_cli_provider, model } => {
+                json!({ "name": model, "kind": "official_cli", "provider": official_cli_provider })
+            }
+            Model::Byok { byok_provider, model } => json!({ "name": model, "kind": "byok", "provider": byok_provider }),
+        }
     }
 }
 

@@ -120,6 +120,14 @@ pub enum ModelLaneError {
 }
 
 impl ModelLaneError {
+    /// Whether the read of one run failed because of its stored rows. Any other error says nothing about these rows.
+    #[cfg(feature = "runtime-full")]
+    fn is_about_stored_rows(&self) -> bool {
+        matches!(self, Self::Surreal(SurrealStorageError::InvalidModelLaneRecord { .. }) | Self::InvalidInput(_)
+            | Self::AuthorityDenied(_) | Self::AmbiguousLookup(_) | Self::NotFound(_) | Self::IntegrityViolation(_)
+            | Self::Json(_))
+    }
+
     /// The refusal of a lane restart whose first launch grant does not hold any more.
     pub(crate) fn launch_grant_refused() -> Self {
         Self::AuthorityDenied(LANE_LAUNCH_GRANT_REFUSED.to_owned())
@@ -1410,6 +1418,119 @@ impl ModelLaneStore {
             String::new(), execution_id.clone(), move || async move {
                 store.routing_execution_snapshot_with_transaction(&execution_id, None).await
             }).await
+    }
+
+    /// The stages that wait for a person or a validator, by their stored requests, the newest first: at most `limit`, and
+    /// only those before the place `before`. With `one` only that execution and stage. A run whose state cannot be read
+    /// is named and not left out. Changes no state and no lease.
+    ///
+    /// One routing read covers the whole page, because each one checks the login of the caller again several times.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn stages_awaiting_authority(
+        &self, one: Option<(&str, &str)>, before: Option<i64>, limit: usize,
+    ) -> ModelLaneResult<WaitingStages> {
+        use crate::storage::surreal::{with_model_lane_operation, ContextCoordinationPurpose::SourceRead};
+        use crate::storage::surreal::resource_authority::{current_routing_original_sources, with_routing_original_sources};
+        /// Also requests that were answered before are looked at, so a page has an end without `limit` entries.
+        const LOOKED_AT: usize = 60;
+
+        let scope = self.surreal_read_scope("waiting stage list")?;
+        let provider = self.provider().await?;
+        // One more than are looked at shows whether there are older ones.
+        let mut requests = with_model_lane_operation(SourceRead,
+            provider.list_authority_requests(one, before.unwrap_or(i64::MAX), LOOKED_AT as i64 + 1, &scope)).await?;
+        let more = requests.len() > LOOKED_AT;
+        requests.truncate(LOOKED_AT);
+        let Some(first) = requests.iter().find_map(|(message_id, ..)| stage_of_authority_request(message_id))
+            .map(|(execution_id, _)| execution_id.to_owned())
+        else {
+            return Ok(WaitingStages { next: requests.last().filter(|_| more).map(|request| request.2), ..Default::default() });
+        };
+        let one = one.map(|(execution_id, stage_id)| (execution_id.to_owned(), stage_id.to_owned()));
+        let store = self.clone();
+        self.with_routing_read_operation("fs.read", SourceRead, String::new(), first, move || async move {
+            let captured = current_routing_original_sources()
+                .ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+            let mut found = WaitingStages::default();
+            let mut looked_at = 0;
+            for (message_id, run_id, _) in &requests {
+                if found.waiting.len() + found.unreadable.len() >= limit { break; }
+                looked_at += 1;
+                let Some((execution_id, stage_id)) = stage_of_authority_request(message_id) else { continue };
+                if one.as_ref().is_some_and(|one| (one.0.as_str(), one.1.as_str()) != (execution_id, stage_id)) { continue; }
+                let sources = captured.for_read_of_execution(execution_id)?;
+                let read = store.stage_awaiting_authority(execution_id, stage_id, message_id);
+                match with_routing_original_sources(sources, read).await {
+                    Ok(stage) => found.waiting.extend(stage),
+                    Err(error) if error.is_about_stored_rows() => {
+                        tracing::warn!(target: "handshake_core::swarm_orchestration", execution_id, stage_id, %error,
+                            "it is not known whether a stage waits, because its run cannot be read");
+                        found.unreadable.push(UnreadableRequest {
+                            execution_id: execution_id.to_owned(), run_id: run_id.clone(), stage_id: stage_id.to_owned(),
+                            reason: "run_cannot_be_read",
+                        });
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            if one.is_none() && (more || looked_at < requests.len()) {
+                found.next = requests[..looked_at].last().map(|request| request.2);
+            }
+            Ok(found)
+        }).await
+    }
+
+    /// The stage of the request `message_id`, when it still waits with that request. Read inside the routing read of its
+    /// execution.
+    #[cfg(feature = "runtime-full")]
+    async fn stage_awaiting_authority(
+        &self, execution_id: &str, stage_id: &str, message_id: &str,
+    ) -> ModelLaneResult<Option<WaitingStage>> {
+        use super::routing_execution::{ModelLaneRoutingExecutionStatus as Status, ModelLaneRoutingStageStateKind as State};
+        use crate::storage::surreal::resource_authority::{current_routing_original_sources, with_routing_original_sources};
+        let execution = self.routing_execution_snapshot_with_transaction(execution_id, None).await?
+            .ok_or_else(|| ModelLaneError::NotFound("the routing execution of an authority request".into()))?;
+        let stage = execution.stages.get(stage_id).filter(|stage| stage.state == State::AwaitingAuthority
+            && stage.authority_request_message_ref.as_deref() == Some(message_id)).cloned();
+        let Some(stage) = stage.filter(|_| matches!(execution.status, Status::Running | Status::AwaitingAuthority)) else {
+            return Ok(None);
+        };
+        let source = execution.stages.values()
+            .find(|source| source.output_ref.as_ref().is_some_and(|output| stage.input_refs.contains(output))).cloned();
+        let origin = current_routing_original_sources()
+            .ok_or(SurrealStorageError::TransactionAuthorityRequired)?
+            .with_execution_origin(execution.run_id.clone(), execution.selecting_decision_id.clone(),
+                execution.initial_input_ref.clone())?;
+        let input_id = execution.initial_input_ref.as_deref()
+            .and_then(|input| input.strip_prefix("model-lane-message://"));
+        let work_id = source.as_ref().and_then(|source| source.output_message_ref.as_deref());
+        let (asked, input, work) = with_routing_original_sources(origin, async {
+            Ok::<_, ModelLaneError>((
+                self.message_of_waiting_run(Some(message_id)).await?,
+                self.message_of_waiting_run(input_id).await?,
+                self.message_of_waiting_run(work_id).await?,
+            ))
+        }).await?;
+        Ok(Some(WaitingStage { stage, source, asked, input, work, execution }))
+    }
+
+    /// `None` when there is no such message, or when it differs from its receipt.
+    #[cfg(feature = "runtime-full")]
+    async fn message_of_waiting_run(&self, message_id: Option<&str>) -> ModelLaneResult<Option<ModelLaneMessageRecord>> {
+        let Some(message_id) = message_id else { return Ok(None) };
+        let scope = self.surreal_read_scope("message of a waiting stage")?;
+        let provider = self.provider().await?;
+        let read = async {
+            let Some(row) = provider.get(SurrealRecordKind::Message, message_id, &scope).await? else {
+                return Ok::<Option<ModelLaneMessageRecord>, ModelLaneError>(None);
+            };
+            provider.validate_event_link(SurrealRecordKind::Message, &row, &scope).await?;
+            surreal_message_record(row).map(Some)
+        };
+        match read.await {
+            Err(error) if error.is_about_stored_rows() => Ok(None),
+            read => read,
+        }
     }
 
     #[cfg(feature = "test-utils")]
@@ -15609,6 +15730,48 @@ fn earlier_chat(run_key: &str, rows: &[crate::storage::surreal::EarlierChatSumma
         run_id: run.aggregate_id.clone(), started_at: run.created_at,
         model: lanes.iter().find_map(|lane| lane.model.clone()), ended,
     })
+}
+
+/// The execution and the stage in the id of a stored authority request. An id of an execution can hold a `:`.
+#[cfg(feature = "runtime-full")]
+fn stage_of_authority_request(message_id: &str) -> Option<(&str, &str)> {
+    let mut parts = message_id.strip_prefix("routing-authority-request:")?.rsplitn(3, ':');
+    parts.next()?.parse::<u32>().ok()?;
+    let stage_id = parts.next().filter(|id| !id.trim().is_empty())?;
+    Some((parts.next().filter(|id| !id.trim().is_empty())?, stage_id))
+}
+
+/// One page of the stages that wait for a person or a validator. `next` is the `before` of the next page.
+#[cfg(feature = "runtime-full")]
+#[derive(Default)]
+pub(crate) struct WaitingStages {
+    pub(crate) waiting: Vec<WaitingStage>,
+    pub(crate) unreadable: Vec<UnreadableRequest>,
+    pub(crate) next: Option<i64>,
+}
+
+/// A stage that waits, with the stage whose output it asks about. A message that cannot be read is `None`.
+#[cfg(feature = "runtime-full")]
+pub(crate) struct WaitingStage {
+    pub(crate) execution: super::routing_execution::ModelLaneRoutingExecutionState,
+    pub(crate) stage: super::routing_execution::ModelLaneRoutingStageState,
+    pub(crate) source: Option<super::routing_execution::ModelLaneRoutingStageState>,
+    /// The request to the person or the validator.
+    pub(crate) asked: Option<ModelLaneMessageRecord>,
+    /// The first input of the execution.
+    pub(crate) input: Option<ModelLaneMessageRecord>,
+    /// The output that the stage asks about.
+    pub(crate) work: Option<ModelLaneMessageRecord>,
+}
+
+/// A request whose run cannot be read, so it is not known whether its stage still waits.
+#[cfg(feature = "runtime-full")]
+#[derive(Serialize)]
+pub(crate) struct UnreadableRequest {
+    execution_id: String,
+    run_id: String,
+    stage_id: String,
+    reason: &'static str,
 }
 
 /// One page of the chats that a person had under other logins. `next` is the `before` of the next page.

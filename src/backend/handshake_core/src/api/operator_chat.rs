@@ -347,6 +347,10 @@ pub fn scoped_routes(state: OperatorChatState) -> Router {
             guard("fs.read", ResourceAction::Read, get(scoped_list_earlier_chats)),
         )
         .route(
+            "/operator-chat/routing/waiting",
+            guard("fs.read", ResourceAction::Read, get(scoped_list_waiting_stages)),
+        )
+        .route(
             "/operator-chat/routing/lifecycle",
             post(scoped_execute_routing_lifecycle),
         )
@@ -1034,6 +1038,57 @@ async fn scoped_list_earlier_chats(
     .await
     .map(Json)
     .map_err(|error| launch_api_error(error.into()))
+}
+
+#[derive(Deserialize)]
+struct WaitingStagesQuery {
+    execution_id: Option<String>,
+    stage_id: Option<String>,
+    before: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// The routing stages of the open workspace that wait for a person or a validator, the newest first. With an execution and
+/// a stage only that one, with its whole texts; nothing when it does not wait any more. Changes no state and no lease.
+async fn scoped_list_waiting_stages(
+    state: State<OperatorChatState>,
+    scope: RequestAccountScope,
+    Extension(caller): Extension<crate::api::authority::AuthorizedResourceContext>,
+    Query(query): Query<WaitingStagesQuery>,
+) -> Result<Json<Value>, ApiError> {
+    require_operator_chat_exact_scope(&state, scope.exact())?;
+    let one = match (query.execution_id.as_deref(), query.stage_id.as_deref()) {
+        (None, None) => None,
+        (Some(execution_id), Some(stage_id)) if !execution_id.trim().is_empty() && !stage_id.trim().is_empty() => {
+            Some((execution_id, stage_id))
+        }
+        _ => return Err((StatusCode::BAD_REQUEST, Json(json!({"error": "bad_request"})))),
+    };
+    let (before, limit) = match one {
+        Some(_) => (None, 1),
+        None => (query.before, query.limit.unwrap_or(20).clamp(1, 20)),
+    };
+    #[cfg(feature = "runtime-full")]
+    {
+        let bootstrap = state.account_bootstrap.as_ref().ok_or_else(|| (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "role_authority_authentication_unavailable"})),
+        ))?;
+        let service = routing_service(&state)?;
+        let read = crate::storage::surreal::with_configured_capability_registry(
+            bootstrap.capability_registry.clone(),
+            Box::pin(service.waiting_stages(one, before, limit, scope.exact())),
+        );
+        read_as_caller(caller, scope.exact(), read).await.map(Json).map_err(launch_api_error)
+    }
+    #[cfg(not(feature = "runtime-full"))]
+    {
+        let _ = (caller, one, before, limit);
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "role_authority_authentication_unavailable"})),
+        ))
+    }
 }
 
 fn require_operator_chat_exact_scope(

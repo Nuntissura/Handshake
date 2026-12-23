@@ -435,6 +435,20 @@ impl RoutingOriginalSources {
         { return Err(ResourceAuthorityError::InvalidInput("routing original authority changed")); }
         Ok(())
     }
+    /// The same captured Read authority for another execution, so that one transaction can read several. It gives no
+    /// new right: a separate capture of the same login would hold the same, and the table permission checks each row.
+    #[cfg(feature = "runtime-full")]
+    pub(crate) fn for_read_of_execution(&self, execution_id: &str) -> Result<std::sync::Arc<Self>, ResourceAuthorityError> {
+        if self.original.action != ResourceAction::Read || execution_id.trim().is_empty() {
+            return Err(ResourceAuthorityError::InvalidInput("routing read of another execution differs"));
+        }
+        let mut selected = self.clone();
+        selected.run_id = String::new();
+        selected.execution_id = execution_id.to_owned();
+        selected.selecting_decision_id = None;
+        selected.input_ref = None;
+        Ok(std::sync::Arc::new(selected))
+    }
     pub(crate) fn with_selected_run(&self, run_id: String) -> Result<std::sync::Arc<Self>, ResourceAuthorityError> {
         if run_id.trim().is_empty() || (!self.run_id.is_empty() && self.run_id != run_id) {
             return Err(ResourceAuthorityError::InvalidInput("routing selected run changed"));

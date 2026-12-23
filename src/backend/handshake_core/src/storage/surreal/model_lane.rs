@@ -10766,6 +10766,64 @@ COMMIT TRANSACTION;
         Ok(rows)
     }
 
+    /// The stored requests of routing stages to a person or a validator, the newest first: at most `row_limit` before the
+    /// place `before`, each with its message id, its run and its place. With `stage` only those of that execution and
+    /// stage. Read under SourceRead with fs.read and before the routing transaction, as [`Self::replay_rows`].
+    #[cfg(feature = "runtime-full")]
+    pub(crate) async fn list_authority_requests(
+        &self, stage: Option<(&str, &str)>, before: i64, row_limit: i64, scope: &ModelLaneScope,
+    ) -> Result<Vec<(String, String, i64)>, SurrealStorageError> {
+        #[derive(Debug, SurrealValue)]
+        struct Request {
+            aggregate_id: String,
+            run_id: String,
+            event_seq: i64,
+        }
+        #[derive(SurrealValue)]
+        struct Bindings {
+            first_id: String,
+            end_id: String,
+            owner_account_id: String,
+            actor_principal_id: String,
+            authenticated_session_id: String,
+            access_space_id: String,
+            workspace_id: String,
+            before: i64,
+            row_limit: i64,
+        }
+        validate_scope(scope)?;
+        // Without a login the table permission is not asked, and the connection of the program gets every row.
+        super::current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
+        // The ids are `routing-authority-request:{execution}:{stage}:{attempt}`, and `;` is the character after `:`.
+        let prefix = stage.map_or_else(
+            || "routing-authority-request".to_owned(),
+            |(execution_id, stage_id)| format!("routing-authority-request:{execution_id}:{stage_id}"),
+        );
+        let bindings = Bindings {
+            first_id: format!("{prefix}:"),
+            end_id: format!("{prefix};"),
+            owner_account_id: scope.owner_account_id.clone(),
+            actor_principal_id: scope.actor_principal_id.clone(),
+            authenticated_session_id: scope.authenticated_session_id.clone(),
+            access_space_id: scope.access_space_id.clone(),
+            workspace_id: scope.workspace_id.clone(),
+            before,
+            row_limit,
+        };
+        let rows = self.storage.with_data_operation(|database| Box::pin(async move {
+            database.query_values_at::<Request, _>(
+                "LET $wp012_recovery_discovery_only = true;
+                 SELECT aggregate_id, run_id, event_seq FROM model_lane_authority
+                 WHERE record_kind = 'message' AND aggregate_id >= $first_id AND aggregate_id < $end_id
+                   AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id
+                   AND authenticated_session_id = $authenticated_session_id AND access_space_id = $access_space_id
+                   AND workspace_id = $workspace_id AND event_seq < $before
+                 ORDER BY event_seq DESC LIMIT $row_limit;", bindings, 1,
+            ).await
+        })).await?;
+        Ok(rows.into_iter().map(|row| (row.aggregate_id, row.run_id, row.event_seq)).collect())
+    }
+
     pub(crate) async fn list_kind(
         &self,
         kind: ModelLaneRecordKind,

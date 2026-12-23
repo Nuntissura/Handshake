@@ -33,7 +33,7 @@ use super::routing::{
 };
 use super::routing_execution::{
     check_stage_models, planned_stage_models, ModelLaneRoutingExecutionState, ModelLaneRoutingExecutionStatus,
-    ModelLaneRoutingStageStateKind, STAGE_MODELS,
+    ModelLaneRoutingStageStateKind, RoutingStageModel, STAGE_MODELS,
 };
 use super::{ModelInstanceId, ModelSessionState};
 use crate::storage::surreal::resource_authority::{
@@ -184,6 +184,15 @@ struct Reviewer {
     operator: RoleEvidenceConsumeSelector,
     /// The first receipt of the runner.
     receipt: role::RoleReceipt,
+}
+
+/// The designated validator of a waiting stage, as the list of the waiting stages shows it.
+pub(super) struct WaitingValidator {
+    pub(super) designation_ref: String,
+    /// `ready`, `busy` or `ended`.
+    pub(super) state: &'static str,
+    pub(super) ends_at_utc: Option<chrono::DateTime<Utc>>,
+    pub(super) model: Option<RoutingStageModel>,
 }
 
 struct StageReview {
@@ -691,6 +700,39 @@ impl OperatorChatLaunchService {
                 && producer.registered_principal() == &named.producer_registered_principal)
             .ok_or_else(ended)?;
         Ok(*registered.instance_id())
+    }
+
+    /// The validator that was designated for the waiting validator stage of `execution_id`, when this process still holds
+    /// the start of that route and `scope` designated it. Only reads.
+    pub(super) fn waiting_validator(
+        &self,
+        execution_id: &str,
+        lane_id: Option<&str>,
+        scope: &ExactResourceScopeAttribution,
+    ) -> Option<WaitingValidator> {
+        let route = self.validator_routes().of_execution(execution_id)
+            .filter(|route| lane_id == Some(route.lane_id.as_str()))?;
+        let designation = &route.started.get()?.reviewer.designation;
+        if designation.request().scope != *scope {
+            return None;
+        }
+        let coordinator = self.coordinator();
+        let state = self.designated_runner(designation).ok()
+            .and_then(|runner| coordinator.session_state(runner));
+        let state = match state {
+            Some(ModelSessionState::Ready) => "ready",
+            Some(ModelSessionState::Generating) => "busy",
+            _ => "ended",
+        };
+        let live = state != "ended";
+        Some(WaitingValidator {
+            designation_ref: format!("eventledger://validator-designation/{}", designation.event().event_id),
+            state,
+            ends_at_utc: coordinator.session_lease_end(route.runner).filter(|_| live),
+            model: coordinator.running_operator_chat_launches(scope).iter()
+                .find(|launch| live && launch.instance_id() == route.runner)
+                .and_then(|launch| RoutingStageModel::of_request(launch.committed_request())),
+        })
     }
 
     async fn review_validator_route(

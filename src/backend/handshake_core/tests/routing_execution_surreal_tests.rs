@@ -4180,6 +4180,88 @@ mod stage_launch {
         (status, serde_json::from_slice(&body).unwrap_or_default())
     }
 
+    /// What `GET /operator-chat/routing/waiting` answers to `login` on `router`.
+    async fn waiting_for(launch: &StageLaunch, router: &Router, login: &AuthenticatedModelLaneFixture, query: &str)
+        -> (StatusCode, Value) {
+        let request = Request::get(format!("/operator-chat/routing/waiting{query}"))
+            .header("x-hsk-session-token", &login.identity.session_token)
+            .header("x-hsk-channel-binding-token", &launch.channel.token)
+            .body(Body::empty()).expect("the question for the waiting stages");
+        let response = Box::pin(router.clone().oneshot(request)).await.expect("dispatch the mounted route");
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 4 * 1024 * 1024).await.expect("bounded answer");
+        (status, serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    /// The person sees the work that waits for a decision, and the listed values are enough for the approval. Another
+    /// person of the workspace and another workspace of the same person get nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_waiting_stage_shows_its_work_only_to_its_owner_and_can_be_approved_with_it() {
+        use handshake_core::test_harness::crdt_workspace::AuthenticatedModelLaneIdentity;
+        const DECISION: &str = "operator-decision";
+        let launch = StageLaunch::open("stage-waiting", ModelLaneRoutingPolicy::OperatorLane,
+            ProviderKind::OfficialCli, End::AtOnce, true).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::AwaitingAuthority);
+        let owner = &launch.seeded.authority;
+        let nothing = (StatusCode::OK, json!({ "waiting": [], "unreadable": [], "next": null }));
+
+        let (status, listed) = waiting_for(&launch, &launch.router, owner, "").await;
+        assert_eq!((status, listed["waiting"].as_array().map(Vec::len), &listed["unreadable"], &listed["next"]),
+            (StatusCode::OK, Some(1), &json!([]), &Value::Null), "{listed}");
+        let entry = &listed["waiting"][0];
+        let work = json!({ "text": OUTPUT, "shortened": false, "characters": OUTPUT.len(), "unreadable": null });
+        assert_eq!((&entry["execution_id"], &entry["stage_id"], &entry["waits_for"], &entry["lease_has_ended"],
+            &entry["work"], &entry["candidate"], &entry["validator"]),
+            (&json!(launch.seeded.execution_id), &json!(DECISION), &json!("operator"), &json!(false),
+            &work, &launch.approval_of(&batch.execution, DECISION)["candidate"], &Value::Null), "{entry}");
+        let one = |stage_id: &str| format!("?execution_id={}&stage_id={stage_id}", launch.seeded.execution_id);
+        let (status, single) = waiting_for(&launch, &launch.router, owner, &one(DECISION)).await;
+        assert_eq!((status, &single["waiting"][0]["work"]), (StatusCode::OK, &work), "{single}");
+
+        let colleague = owner.colleague("reader").await.expect("another person");
+        owner.grant_to(&colleague, ResourceKind::Workspace, &owner.identity.workspace_id, &[ResourceAction::Read]).await
+            .expect("the other person may read the workspace");
+        let other_workspace = AuthenticatedModelLaneTestOperation::create_workspace(&owner.storage,
+            &owner.identity.session_token, &owner.identity.channel_binding_hash,
+            handshake_core::storage::NewWorkspace { name: "another workspace of the same person".to_owned() }).await
+            .expect("create another workspace").id;
+        let scope = owner.identity.scope.clone()
+            .with_workspace(WorkspaceScopeRef::new(other_workspace.clone()).expect("workspace reference"));
+        AuthenticatedModelLaneFixture::register_active(&owner.storage, &scope).expect("register the scope");
+        let elsewhere = AuthenticatedModelLaneFixture {
+            storage: owner.storage.clone(),
+            lifecycle: owner.lifecycle.clone(),
+            capabilities: owner.capabilities.clone(),
+            identity: AuthenticatedModelLaneIdentity {
+                exact: ExactResourceScopeAttribution::try_from_resource_scope(&scope).expect("exact scope"),
+                scope,
+                workspace_id: other_workspace,
+                ..owner.identity.clone()
+            },
+        };
+        for (case, login) in [("another person", &colleague), ("another workspace", &elsewhere)] {
+            let database: Arc<dyn Database> = Arc::new(SurrealDatabase::new(login.storage.clone()));
+            let app = StageLaunch::mount(login,
+                AccountBootstrapState::new(database, login.storage.clone(), login.capabilities.clone()), &login.store(),
+                &launch.catalog, LocalFactory { ledger: launch.ledger.clone(), scope: launch.process_scope.clone(),
+                    end: End::AtOnce, probe: launch.probe.clone() });
+            for query in ["", &one(DECISION)] {
+                assert_eq!(waiting_for(&launch, &app.2, login, query).await, nothing, "{case} {query}");
+            }
+        }
+
+        let completed = dispatched(launch.post("authority", json!({
+            "execution_id": entry["execution_id"], "stage_id": entry["stage_id"],
+            "candidate": entry["candidate"], "routing_request": entry["routing_request"],
+        })).await);
+        assert_eq!(completed.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
+        assert_eq!(waiting_for(&launch, &launch.router, owner, "").await, nothing, "it does not wait any more");
+        drop(elsewhere); drop(colleague);
+        launch.assert_ended(&[&launch.plan], ModelLaneStatus::Completed, 0).await;
+        launch.finish().await;
+    }
+
     /// The Owner starts a validator runner that lives long enough for both reviews and the candidate. A request that is
     /// not exactly that starts nothing, and a spawned agent may not start one.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4477,6 +4559,13 @@ mod stage_launch {
             let (status, started) = post_as(&launch, &app, owner, "routing/lifecycle", &request).await;
             assert_eq!((status, &started["execution"]["status"]), (StatusCode::OK, &json!("awaiting_authority")), "{started}");
             assert_eq!(generations(), 2, "the first review and the candidate");
+            let (status, listed) = waiting_for(&launch, &app, owner, "").await;
+            let entry = &listed["waiting"][0];
+            assert_eq!((status, &entry["waits_for"], &entry["request"]["text"], &entry["work"]["text"], &entry["model"]["kind"]),
+                (StatusCode::OK, &json!("validator"), &json!("The text to approve."), &json!(OUTPUT), &json!("local")), "{listed}");
+            let validator = &entry["validator"];
+            assert_eq!((&validator["designation_ref"], &validator["state"], &validator["model"]["name"]),
+                (&request["decision"]["designation_ref"], &json!("ready"), &json!("gpt-5-codex")), "{listed}");
             let review = json!({
                 "execution_id": request["execution_id"], "stage_id": "validator-verdict",
                 "designation_ref": request["decision"]["designation_ref"],
