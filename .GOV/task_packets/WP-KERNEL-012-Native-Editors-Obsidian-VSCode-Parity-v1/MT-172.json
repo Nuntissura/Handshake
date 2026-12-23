@@ -48471,5 +48471,37 @@
       "af19d44964f4edc04",
       "a7712e22ec5e7484e"
     ]
+  },
+  "host_lead_20261223_lifecycle_one_wave": {
+    "recorded_at_utc": "2026-12-23T04:14:46.628973+00:00",
+    "found_by": "af19d44964f4edc04, source reading at 80770c73; callers and history checked by the host lead",
+    "finding": "POST /operator-chat/routing/lifecycle runs only one wave of stages. A run with several steps then stays running until someone posts again: local_first does not go on to the cloud, cloud_review and cloud_plan_local_execute stop after the first stage, parallel_debate stops before the join, and the decision stages are not requested.",
+    "before": "at 98efa4d0 and in the parent of f96d076e the route went through execute_production_routing_lifecycle and drive_routing_lifecycle, which runs until the execution waits for a decision, has ended or makes no progress",
+    "origin": "f96d076e (2026-10-26, MT-172 integration), operator_chat.rs now calls recover_routing_execution instead; the message gives no reason and no record names it",
+    "manual": "says that the route executes the graph",
+    "decision": "BLOCKING: lost behaviour from an MT-172 commit. Patch 88 restores it: after the first dispatch, which keeps the step for expired leases, the route goes on as drive_routing_lifecycle does and returns all dispatched stages. The publication lock is still given back before a model generates. POST recover stays at one wave, as at 98efa4d0.",
+    "tests": "Tests that stop between two waves set up that state in another way, by a stored execution and POST recover, and keep every assertion. New: each of the six policies goes with one POST to its end or to its wait for a decision; cancel, withdrawn consent and refused launch between two waves; a second POST during the run starts nothing twice.",
+    "author": "af7b957f013b5deab",
+    "reviewers": [
+      "af19d44964f4edc04",
+      "a7712e22ec5e7484e"
+    ],
+    "diagnosis": "before the early diagnosis, because about twenty of its cases are routing tests"
+  },
+  "host_lead_20261223_commit_release_87": {
+    "recorded_at_utc": "2026-12-23T04:14:46.628973+00:00",
+    "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/patches/87-failed-generation-lane-status.patch",
+    "sha256": "184a2a5fbabebb99f8f06c348c2e739fd5ffb2db6030594664603c54339bce0a",
+    "head_before": "628547e7c0e699b788eaed2769fa61f5af3a9bea",
+    "tree_after": "ed1b31a1c1fd692f353c09759ca61d26bc373521",
+    "reviews": "GO by af19d44964f4edc04",
+    "limit": "on a very slow machine the lane can stay open after the clean-up deadline of 750 ms; the test then fails on the count of live sessions, as before",
+    "by": "af7b957f013b5deab in r52/c2, one local commit, no push",
+    "proof": "source reading only"
+  },
+  "host_lead_20261223_lost_behaviour_search": {
+    "recorded_at_utc": "2026-12-23T04:14:46.628973+00:00",
+    "reason": "Twice a behaviour is missing that the product had before (the boot call and the lifecycle loop), and here the tests were written to the new behaviour, so no test run would have shown it.",
+    "ordered": "af19d44964f4edc04 compares, for f96d076e, 3fca9514, 34fb6f34 and the other MT-172 integration commits, every product caller before and after: route handlers, service functions, start and shutdown. Each replaced or dropped call without a recorded reason goes into a table."
   }
 }
