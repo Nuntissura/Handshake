@@ -445,6 +445,14 @@ impl AuthenticatedModelLaneFixture {
     /// approved by the login itself and valid for hours. The production writers check and store both.
     pub async fn record_consent_for(&self, lane: &crate::swarm_orchestration::model_lane::NewModelLane)
         -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
+        self.record_consent_with(lane, |_, _| {}).await
+    }
+
+    /// The same after `change`, which must keep the plan and the consent equal in what they share.
+    pub async fn record_consent_with(&self, lane: &crate::swarm_orchestration::model_lane::NewModelLane,
+        change: impl FnOnce(&mut crate::swarm_orchestration::model_lane::NewModelLaneCloudProjectionPlan,
+            &mut crate::swarm_orchestration::model_lane::NewModelLaneCloudConsentReceipt))
+        -> crate::swarm_orchestration::model_lane::ModelLaneResult<()> {
         use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
         use crate::swarm_orchestration::model_lane::{
             CloudExportDelegation, ModelLaneCloudConsentReceiptStatus, ModelLaneCloudConsentScope,
@@ -461,7 +469,7 @@ impl AuthenticatedModelLaneFixture {
         let micro_task_id = lane.micro_task_id.clone().expect("cloud lane microtask");
         let task_board_id = lane.task_board_id.clone().expect("cloud lane task board");
         let projection_plan_id = lane.projection_plan_ref.clone().expect("cloud lane projection plan");
-        let plan = NewModelLaneCloudProjectionPlan {
+        let mut plan = NewModelLaneCloudProjectionPlan {
             projection_plan_id: projection_plan_id.clone(),
             run_id: lane.run_id.clone(), trace_id: lane.trace_id.clone(), lane_id: Some(lane.lane_id.clone()),
             model_session_id: Some(lane.model_session_id.clone()), provider_kind: Some(provider),
@@ -482,7 +490,7 @@ impl AuthenticatedModelLaneFixture {
             idempotency_key: format!("projection-{}", lane.lane_id), created_at_utc: now.to_rfc3339(),
             user_manual_behavior_ref: MANUAL.into(), diagnostic_payload: json!({}),
         };
-        let receipt = NewModelLaneCloudConsentReceipt {
+        let mut receipt = NewModelLaneCloudConsentReceipt {
             consent_receipt_id: lane.consent_receipt_ref.clone().expect("cloud lane consent"), projection_plan_id,
             projection_plan_hash: String::new(),
             run_id: plan.run_id.clone(), trace_id: plan.trace_id.clone(), lane_id: plan.lane_id.clone(),
@@ -500,6 +508,7 @@ impl AuthenticatedModelLaneFixture {
             owner_session: plan.owner_session.clone(), idempotency_key: format!("consent-{}", lane.lane_id),
             created_at_utc: now.to_rfc3339(), user_manual_behavior_ref: MANUAL.into(), diagnostic_payload: json!({}),
         };
+        change(&mut plan, &mut receipt);
         let store = self.store();
         let create = self.operation(ResourceKind::Workspace, &self.identity.workspace_id, ResourceAction::Create, "fs.write").await?;
         create.run_with_configured_registry(self.capabilities.clone(), async {

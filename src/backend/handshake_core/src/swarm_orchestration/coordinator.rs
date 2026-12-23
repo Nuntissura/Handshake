@@ -3891,6 +3891,27 @@ impl SwarmCoordinator {
                     )));
                 }
             }
+            // A retry, a recovery and a later wave send the prompt again, so each start reads the consent again. A
+            // withdrawal after this read cancels the pending spawn that is registered above.
+            if request.provider == Some(crate::model_runtime::ProviderKind::OfficialCli) {
+                let consent = request
+                    .dexterity_launch
+                    .as_ref()
+                    .and_then(|launch| launch.consent_receipt_ref.as_deref());
+                if let (Some(store), Some(consent)) = (inner.model_lane_store.as_ref(), consent) {
+                    if let Err(err) = store.preflight_cli_consent(consent).await {
+                        drop(permit);
+                        self.note_routing_launch_error(
+                            request.routing_attempt.as_ref(),
+                            instance_id,
+                            &err,
+                        );
+                        return Err(SwarmError::LedgerFailed(format!(
+                            "Dexterity cloud consent preflight failed: {err}"
+                        )));
+                    }
+                }
+            }
             if let Err(err) =
                 DexterityLaunchAdapterRegistry::standard().preflight_spawn_request(&request)
             {
@@ -4843,7 +4864,16 @@ impl SwarmCoordinator {
                     let ended = !lane_covered && handle.cleanup.is_some();
                     let loading =
                         !handle.dexterity_model_lane_persisted && handle.cleanup.is_none();
-                    if !ended && !loading {
+                    // An official CLI or local session of a route names the consent too, but its lane is no cloud lane.
+                    // It was cancelled above; its own worker ends it and stores its lane.
+                    let without_cloud_lane = !lane_covered
+                        && matches!(
+                            handle.process_engine_kind,
+                            ProcessEngineKind::OfficialCliBridge
+                                | ProcessEngineKind::LlamaCpp
+                                | ProcessEngineKind::Candle
+                        );
+                    if !ended && !loading && !without_cloud_lane {
                         errors.push(SwarmError::LedgerFailed(
                             "CX-MM-007 live cleanup does not match the committed lane and process"
                                 .into(),

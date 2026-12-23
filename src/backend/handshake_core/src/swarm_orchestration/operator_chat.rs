@@ -2893,8 +2893,9 @@ impl OperatorChatLaunchService {
         Err(failure)
     }
 
-    /// Routing starts its lanes one at a time, while a SingleRun consent starts its lanes only as the one batch that
-    /// was approved. Without this check such a stage would fail later, after its execution is stored.
+    /// Routing starts its lanes one at a time, while a SingleRun consent starts BYOK lanes only as the one batch that
+    /// was approved. Without this check a BYOK stage would fail later, after its execution is stored. An official CLI
+    /// stage has no such batch: its launch checks only that a stored consent is approved, not withdrawn and current.
     async fn refuse_single_run_consent_in_routing(
         &self,
         store: &ModelLaneStore,
@@ -2903,7 +2904,16 @@ impl OperatorChatLaunchService {
         let Some(consent) = request.authority.cloud_consent_receipt_ref.as_deref() else {
             return Ok(());
         };
-        // A missing consent is refused by the launch of the stage that needs it.
+        let byok = request.stages.iter().any(|stage| {
+            stage
+                .selection
+                .as_ref()
+                .is_some_and(|selection| selection.lane_kind == OperatorChatLaneKind::Cloud)
+        });
+        if !byok {
+            return Ok(());
+        }
+        // The launch of a BYOK stage refuses a missing consent. The launch of an official CLI stage only records it.
         let scope = store
             .stored_cloud_consent(consent)
             .await?

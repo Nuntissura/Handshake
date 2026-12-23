@@ -2633,7 +2633,8 @@ mod stage_launch {
     };
     use handshake_core::swarm_orchestration::ids::ModelInstanceId;
     use handshake_core::swarm_orchestration::model_lane::{
-        ArtifactOperatorApprovalRequest, ModelLaneContextBundleArtifactBindingRecord,
+        ArtifactOperatorApprovalRequest, ModelLaneCloudConsentScope, ModelLaneCloudConsentTargetBinding,
+        ModelLaneContextBundleArtifactBindingRecord, NewModelLaneCloudConsentReceipt, NewModelLaneCloudProjectionPlan,
     };
     use handshake_core::swarm_orchestration::state::ModelSessionState;
     use handshake_core::swarm_orchestration::{
@@ -6398,6 +6399,222 @@ mod stage_launch {
         assert_eq!(launch.stored_messages_and_artifacts().await, [messages + 2, artifacts + 2], "one output per stage");
         launch.assert_lanes(2, &[(launch.plan.lane_of(PLAN), ModelLaneStatus::Completed, 0),
             (launch.plan.lane_of(EXECUTE), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    const CLOUD_PLAN: &str = "cloud-plan";
+    const WITHDRAWN: &str = "ConsentReceipt is revoked";
+    const EXPIRED: &str = "ConsentReceipt validity window is not current";
+
+    type ConsentChange = fn(&mut NewModelLaneCloudProjectionPlan, &mut NewModelLaneCloudConsentReceipt);
+
+    fn unchanged(_: &mut NewModelLaneCloudProjectionPlan, _: &mut NewModelLaneCloudConsentReceipt) {}
+    fn expired(_: &mut NewModelLaneCloudProjectionPlan, consent: &mut NewModelLaneCloudConsentReceipt) {
+        let now = chrono::Utc::now();
+        consent.valid_from_utc = (now - chrono::Duration::hours(2)).to_rfc3339();
+        consent.valid_until_utc = (now - chrono::Duration::hours(1)).to_rfc3339();
+    }
+    /// One consent for the whole run, with the lane of the CLI stage as its only target.
+    fn whole_run(plan: &mut NewModelLaneCloudProjectionPlan, consent: &mut NewModelLaneCloudConsentReceipt) {
+        let target = ModelLaneCloudConsentTargetBinding {
+            lane_id: plan.lane_id.take().expect("lane of the plan"),
+            model_session_id: plan.model_session_id.take().expect("session of the plan"),
+            provider_kind: plan.provider_kind.take().expect("provider of the plan"),
+            requested_model_id: plan.requested_model_id.take().expect("model of the plan"),
+            capability_snapshot_ref: "capability-snapshot://cli-consent".into(),
+            provider_endpoint_ref: plan.fan_out_targets[0].clone(),
+        };
+        (plan.consent_scope, plan.target_bindings) = (ModelLaneCloudConsentScope::SingleRun, vec![target]);
+        (consent.lane_id, consent.model_session_id, consent.provider_kind, consent.requested_model_id) = (None, None, None, None);
+        (consent.consent_scope, consent.target_bindings) = (plan.consent_scope, plan.target_bindings.clone());
+    }
+
+    impl StageLaunch {
+        /// Stores the consent that the request names, for the official CLI stage `stage_id`. No route stores a consent
+        /// for a CLI lane. The writer takes only a BYOK provider, and the check of a CLI launch does not compare it.
+        async fn store_cli_consent(&self, stage_id: &str, change: ConsentChange) {
+            let mut lane = self.launched_lane(stage_id);
+            assert_eq!(lane.provider_kind, ModelLaneProviderKind::OfficialCli);
+            assert_eq!(lane.consent_receipt_ref, self.plan.request.authority.cloud_consent_receipt_ref);
+            lane.projection_plan_ref = Some(format!("cloud-projection-plan://{}", lane.lane_id));
+            self.seeded.authority.record_consent_with(&lane, |plan, consent| {
+                plan.provider_kind = Some("openai".into());
+                consent.provider_kind = plan.provider_kind.clone();
+                change(plan, consent);
+            }).await.expect("store the consent for the CLI stage");
+        }
+        async fn withdraw_consent(&self) {
+            let consent = self.plan.request.authority.cloud_consent_receipt_ref.as_deref().expect("the named consent");
+            let cancelled = timeout(PUBLICATION, signed_in(&self.seeded.authority, ResourceAction::Update, async {
+                Ok(Box::pin(self.coordinator.revoke_cloud_consent_receipt(consent, "operator-action://cli-consent",
+                    "no longer wanted")).await)
+            })).await.expect("a withdrawal does not wait for the stage").expect("sign in for the withdrawal")
+                .expect("withdraw the consent");
+            assert!(cancelled.is_empty(), "no cloud lane is stored: {cancelled:?}");
+        }
+        /// The last dispatched stage failed on its consent before the program started, and that ended the execution.
+        /// `started` sessions had started before.
+        async fn assert_consent_refused(&self, batch: &ModelLaneRoutingDispatchBatch, stage_id: &str, attempt: u32,
+            reason: &str, started: usize) {
+            let last = batch.dispatched.last().expect("a dispatched stage");
+            assert_eq!((last.stage_id.as_str(), last.state), (stage_id, ModelLaneRoutingStageStateKind::Failed), "{last:?}");
+            let stage = &batch.execution.stages[stage_id];
+            assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::Failed, attempt), "{stage:?}");
+            let detail = stage.detail.as_deref().expect("the reason of the refusal");
+            assert!(detail.contains("Dexterity cloud consent preflight failed") && detail.contains(reason), "{detail}");
+            assert!(stage.output_ref.is_none(), "{stage:?}");
+            assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Failed);
+            assert_eq!(self.seeded.snapshot().await.as_ref(), Some(&batch.execution));
+            assert_eq!(self.probe.instances.lock().expect("instance probe").len(), started, "calls of the factory");
+            assert_eq!(self.probe.prompts.lock().expect("prompt probe").len(), started, "sent prompts");
+            assert_eq!(self.coordinator.live_session_count(), 0);
+        }
+    }
+
+    /// Red when the launch of an official CLI session does not read its stored consent: the program then starts.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cli_stage_does_not_start_without_a_valid_stored_consent() {
+        for (label, change, withdrawn, retry, reason) in [
+            ("cli-consent-withdrawn", unchanged as ConsentChange, true, false, WITHDRAWN),
+            ("cli-consent-expired", expired as ConsentChange, false, false, EXPIRED),
+            ("cli-consent-retry", unchanged as ConsentChange, true, true, WITHDRAWN),
+        ] {
+            let launch = StageLaunch::create(label, ModelLaneRoutingPolicy::CloudPlanLocalExecute, End::AtOnce).await;
+            launch.store_cli_consent(CLOUD_PLAN, change).await;
+            if retry {
+                launch.store_stage(CLOUD_PLAN, 1, 1, (ModelLaneRoutingStageStateKind::Scheduled, "initial", "pending", None)).await;
+                launch.store_stage(CLOUD_PLAN, 1, 2, (ModelLaneRoutingStageStateKind::Claimed, "claim", "claimed",
+                    Some(("stopped-worker", "stopped-fence", now_ms() - 1_000)))).await;
+            }
+            if withdrawn { launch.withdraw_consent().await; }
+            let batch = launch.dispatch(if retry { "recover" } else { "lifecycle" }).await;
+            launch.assert_consent_refused(&batch, CLOUD_PLAN, if retry { 2 } else { 1 }, reason, 0).await;
+            launch.finish().await;
+        }
+    }
+
+    /// The database hides a damaged consent row, so its read gives no row. Red when that counts as a reference without
+    /// a stored consent, which starts the program.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cli_stage_does_not_start_when_its_stored_consent_cannot_be_read() {
+        let launch = StageLaunch::create("cli-consent-damaged", ModelLaneRoutingPolicy::CloudPlanLocalExecute, End::AtOnce).await;
+        launch.store_cli_consent(CLOUD_PLAN, unchanged).await;
+        {
+            let storage = &launch.seeded.authority.storage;
+            let (inspector, mutator) = (storage.test_inspector(), storage.test_mutator());
+            let table = inspector.table_selector("model_lane_cloud_authority").await.expect("select the cloud authority");
+            let field = |name: &str| table.field(name).expect("cataloged field");
+            let stored = inspector.project(&table, &[field("kind")], RowFilter::FieldEquals {
+                field: field("kind"), value: "consent_receipt".into(),
+            }).await.expect("read the consent as root");
+            assert_eq!(stored.len(), 1, "one stored consent");
+            mutator.update_row(&table, stored[0].record_id.key_string().expect("string record key"),
+                &[TestFieldMutation::new(field("record_json"), TestMutationValue::string("{}"))]).await.expect("damage the consent");
+        }
+        let batch = launch.dispatch("lifecycle").await;
+        launch.assert_consent_refused(&batch, CLOUD_PLAN, 1, "is stored but cannot be read", 0).await;
+        launch.finish().await;
+    }
+
+    /// The consent is withdrawn while the first wave ends. Red when the launch of the second wave does not read it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_consent_withdrawn_between_two_waves_starts_no_cli_stage() {
+        const REVIEW: &str = "cloud-review";
+        let launch = StageLaunch::create("cli-consent-wave", ModelLaneRoutingPolicy::CloudReview, End::AtOnce).await;
+        launch.store_cli_consent(REVIEW, unchanged).await;
+        let unload = Probe::hold(&launch.probe.hold_unload);
+        let withdraw = async {
+            unload.reached("model unload").await;
+            launch.withdraw_consent().await;
+            unload.release.notify_one();
+        };
+        let (batch, ()) = tokio::join!(launch.dispatch("lifecycle"), withdraw);
+        assert_eq!(stages_of(&batch), [("local-candidate", ModelLaneRoutingStageStateKind::Succeeded),
+            (REVIEW, ModelLaneRoutingStageStateKind::Failed)], "{:?}", batch.dispatched);
+        launch.assert_consent_refused(&batch, REVIEW, 1, WITHDRAWN, 1).await;
+        launch.assert_lanes(1, &[(launch.plan.lane_id.as_str(), ModelLaneStatus::Completed, 0)]).await;
+        launch.finish().await;
+    }
+
+    /// A drain interrupts the CLI stage while it generates. With its consent still valid, a recovery after a new start
+    /// of the backend sends the prompt again. Withdrawn or expired in the meantime, it starts nothing; that is red when
+    /// the resumed launch does not read the consent again. So that no clock decides, the expired consent is stored after
+    /// the interruption: the first launch finds an unknown reference, and only the resumed one finds the expired consent.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_interrupted_cli_stage_sends_its_prompt_again_only_with_a_valid_consent() {
+        for (label, change, withdrawn, refusal) in [
+            ("cli-resume-valid", unchanged as ConsentChange, false, None),
+            ("cli-resume-withdrawn", unchanged as ConsentChange, true, Some(WITHDRAWN)),
+            ("cli-resume-expired", expired as ConsentChange, false, Some(EXPIRED)),
+        ] {
+            let mut launch = StageLaunch::create(label, ModelLaneRoutingPolicy::CloudPlanLocalExecute, End::OnCancel).await;
+            let late = refusal == Some(EXPIRED);
+            if !late { launch.store_cli_consent(CLOUD_PLAN, change).await; }
+            let mut execute = Box::pin(launch.post("lifecycle", launch.payload()));
+            tokio::select! {
+                response = &mut execute => panic!("{label}: the stage ended before the drain: {response:?}"),
+                () = launch.wait_for_generation() => {}
+            }
+            let (response, drained) = tokio::join!(execute, launch.coordinator.drain_all());
+            drained.expect("drain the coordinator");
+            assert_eq!(response, failed_closed(), "{label}");
+            let stage = launch.stored_stage(CLOUD_PLAN).await;
+            assert_eq!((stage.state, stage.attempt), (ModelLaneRoutingStageStateKind::InFlight, 1), "{label}: {stage:?}");
+            let lane_id = launch.plan.lane_of(CLOUD_PLAN).to_owned();
+            launch.assert_lanes(1, &[(lane_id.as_str(), ModelLaneStatus::Cancelled, 0)]).await;
+
+            launch.start_again();
+            if late { launch.store_cli_consent(CLOUD_PLAN, change).await; }
+            if withdrawn { launch.withdraw_consent().await; }
+            launch.pass_lease_of(CLOUD_PLAN).await;
+            let batch = launch.dispatch("recover").await;
+            if let Some(reason) = refusal {
+                launch.assert_consent_refused(&batch, CLOUD_PLAN, 2, reason, 1).await;
+                launch.assert_lanes(1, &[(lane_id.as_str(), ModelLaneStatus::Cancelled, 0)]).await;
+            } else {
+                assert_eq!(batch.dispatched.first().map(|stage| (stage.stage_id.as_str(), stage.state)),
+                    Some((CLOUD_PLAN, ModelLaneRoutingStageStateKind::Succeeded)), "{:?}", batch.dispatched);
+                assert_eq!(batch.execution.stages[CLOUD_PLAN].attempt, 2);
+                assert_eq!(launch.probe.prompts.lock().expect("prompt probe").len(), 2, "the prompt is sent again");
+            }
+            launch.finish().await;
+        }
+    }
+
+    /// The consent is withdrawn while the CLI stage generates, or while the local stage before it does. Red when the
+    /// withdrawal reports "live cleanup does not match the committed lane and process" for such a session.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_withdrawn_consent_cancels_a_running_stage_without_a_cloud_lane() {
+        for (label, policy, running, cli) in [
+            ("cli-withdraw-running", ModelLaneRoutingPolicy::CloudPlanLocalExecute, CLOUD_PLAN, CLOUD_PLAN),
+            ("local-withdraw-running", ModelLaneRoutingPolicy::CloudReview, "local-candidate", "cloud-review"),
+        ] {
+            let launch = StageLaunch::create(label, policy, End::OnCancel).await;
+            launch.store_cli_consent(cli, unchanged).await;
+            let withdraw = async {
+                launch.wait_for_generation_of(running).await;
+                launch.withdraw_consent().await;
+            };
+            let (batch, ()) = timeout(Duration::from_secs(120), async { tokio::join!(launch.dispatch("lifecycle"), withdraw) })
+                .await.expect("the withdrawal ends the generation");
+            assert_eq!(stages_of(&batch), [(running, ModelLaneRoutingStageStateKind::Failed)], "{label}: {:?}", batch.dispatched);
+            assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Failed, "{label}");
+            assert!(batch.execution.stages[running].output_ref.is_none(), "{label}");
+            launch.assert_lanes(1, &[(launch.plan.lane_of(running), ModelLaneStatus::Cancelled, 0)]).await;
+            launch.finish().await;
+        }
+    }
+
+    /// Red when the routing refuses a consent for a whole run although no stage is BYOK. That a BYOK stage refuses it
+    /// is proven by `a_routing_stage_refuses_a_consent_for_a_whole_run`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cli_stage_runs_under_a_consent_for_a_whole_run() {
+        let launch = StageLaunch::create("cli-consent-run", ModelLaneRoutingPolicy::CloudPlanLocalExecute, End::AtOnce).await;
+        launch.store_cli_consent(CLOUD_PLAN, whole_run).await;
+        let batch = launch.dispatch("lifecycle").await;
+        assert_eq!(stages_of(&batch), [(CLOUD_PLAN, ModelLaneRoutingStageStateKind::Succeeded),
+            ("local-execute", ModelLaneRoutingStageStateKind::Succeeded)], "{:?}", batch.dispatched);
+        assert_eq!(batch.execution.status, ModelLaneRoutingExecutionStatus::Succeeded);
         launch.finish().await;
     }
 }

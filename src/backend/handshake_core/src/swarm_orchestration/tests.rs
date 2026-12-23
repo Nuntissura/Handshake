@@ -5652,6 +5652,48 @@ mod lane_restart {
         launches.cleanup().await;
     }
 
+    /// A direct official CLI launch whose contract names a consent. Withdrawn, it is refused before the factory: red
+    /// when the launch does not read the consent. A reference without a stored consent reaches the factory, as before.
+    #[tokio::test]
+    async fn a_cli_launch_reads_its_stored_consent_and_only_records_an_unknown_one() {
+        const CONSENT: &str = "cloud-consent-receipt://direct-cli";
+        let mut launches = Launches::of("cli-consent-direct", cli_request()).await;
+        let mut lane = launches.launch(0);
+        lane.projection_plan_ref = Some("cloud-projection-plan://direct-cli".into());
+        lane.consent_receipt_ref = Some(CONSENT.into());
+        launches.authority.record_consent_with(&lane, |plan, consent| {
+            // The writer takes only a BYOK provider. The check of a CLI launch does not compare it.
+            plan.provider_kind = Some("openai".into());
+            consent.provider_kind = plan.provider_kind.clone();
+        }).await.expect("store the consent");
+        let (ledger, _drain) = ledger_pair();
+        let factory = ControllableFactory::new(FactoryBehavior::AlwaysFail, Duration::from_millis(1), ledger.clone());
+        let (failure, calls) = (factory.fail_message.clone(), factory.create_calls.clone());
+        let coordinator = SwarmCoordinator::new_with_model_lane_store(SwarmConfig::new(RunBudget::defaulted(8)),
+            Arc::new(factory), Arc::new(RecordingSwarmSink::new()), ledger, launches.store.clone());
+        signed_in(&launches.authority, ResourceAction::Update, Box::pin(async {
+            Ok(coordinator.revoke_cloud_consent_receipt(CONSENT, "operator-action://direct-cli", "no longer wanted").await)
+        })).await.expect("sign in for the withdrawal").expect("withdraw the consent");
+
+        for (reference, started) in [(CONSENT, 0), ("cloud-consent-receipt://never-stored", 1)] {
+            let mut request = launches.request.clone();
+            request.dexterity_launch.as_mut().expect("launch contract").consent_receipt_ref = Some(reference.into());
+            let error = signed_in(&launches.authority, ResourceAction::Create, Box::pin(async {
+                Ok(coordinator.spawn_session_for_existing_run(request, launches.run.clone()).await)
+            })).await.expect("sign in for the launch").expect_err("no session starts");
+            assert_eq!(calls.load(Ordering::SeqCst), started, "{reference}: {error:?}");
+            match &error {
+                SwarmError::LedgerFailed(text) if started == 0 => assert!(
+                    text.contains("Dexterity cloud consent preflight failed") && text.contains("ConsentReceipt is revoked"), "{text}"),
+                SwarmError::FactoryFailed(text) if started == 1 => assert!(text.contains(&failure), "{text}"),
+                other => panic!("{reference}: {other:?}"),
+            }
+            assert_eq!(coordinator.live_session_count(), 0);
+        }
+        drop(coordinator);
+        launches.cleanup().await;
+    }
+
     /// A failed lane gets no exception from the consent check, in the writer or in the database alone.
     #[tokio::test]
     async fn a_failed_cloud_lane_needs_the_session_and_the_model_of_its_consent() {

@@ -5349,7 +5349,14 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  stored as Failed before anything is generated. A BYOK cloud model cannot run as a stage of a \
                  routed workflow at present: the stage is refused before the provider is called and is stored \
                  as Failed. An Official CLI model can run as the cloud stage, and a local model as a local \
-                 stage. The request must still carry a `cloud_consent_receipt_ref` for the cloud stage. A \
+                 stage. The request must still carry a `cloud_consent_receipt_ref` for the cloud stage. \
+                 For an Official CLI stage a stored consent must be approved, not withdrawn and inside \
+                 its time window at every start of the stage: the first one, a retry, a recovery and a \
+                 later wave. Otherwise the stage is stored as Failed with the reason and the program is \
+                 not started; when the consent cannot be read, nothing starts either. A reference to a \
+                 consent that is not stored is only recorded, not checked. A resumed Official CLI stage \
+                 sends its prompt again, after its consent was checked again. Withdrawing the consent \
+                 cancels a running Official CLI or local stage of the route. A \
                  third expired attempt is still stored as Failed, which can start the cloud stage. \
                  Routing recovery preserves the canonical lane_id: \
                  `dispatch_ready_routing_stages` sets \
@@ -6134,9 +6141,11 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  is null when you or someone else revoked the consent first; repeat that revocation \
                  instead. A launch that succeeds after its caller disconnected leaves its lanes running: revoke \
                  the consent to end them.\n\n\
-                 A routing stage cannot use a `single_run` consent: the routing lifecycle is refused \
-                 before it starts with `routing_single_run_consent_unsupported`. Give each cloud \
-                 stage a `single_lane` consent.\n\n\
+                 A BYOK routing stage cannot use a `single_run` consent: a routing lifecycle with such a \
+                 stage is refused before it starts with `routing_single_run_consent_unsupported`. Give \
+                 each BYOK stage a `single_lane` consent. An Official CLI stage accepts either scope, \
+                 because only the approval, the withdrawal and the time window of a stored consent are \
+                 checked for it.\n\n\
                  WIRE CONTRACT CHANGE — `POST /operator-chat/cloud/single-run/grant-launch` now \
                  REQUIRES `export_delegation` inside `projection_plan`. A grant body whose \
                  `projection_plan` omits it does not deserialize, so a caller that worked before \

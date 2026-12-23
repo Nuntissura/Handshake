@@ -51,7 +51,7 @@ use handshake_core::swarm_orchestration::model_lane::{
 };
 use handshake_core::swarm_orchestration::operator_chat::{
     OperatorChatError, OperatorChatLaneKind, OperatorChatLaunchService,
-    OperatorChatRoutingLifecycleRequest, OperatorChatSelection,
+    OperatorChatRoutingLifecycleRequest, OperatorChatRoutingStageRequest, OperatorChatSelection,
     OperatorChatSingleRunCloudConsentGrant, OperatorChatSingleRunCloudLaunchRequest,
     OperatorChatSingleRunCloudLaunched, OPERATOR_CHAT_FAILED_SINGLE_RUN_REVOKED_BY,
 };
@@ -3764,7 +3764,7 @@ fn a_repeated_launch_request_leaves_the_running_batch_alone() {
 }
 
 /// Case h. Red when `execute_routing_lifecycle` or `recover_routing_lifecycle` does not call
-/// `refuse_single_run_consent_in_routing` first.
+/// `refuse_single_run_consent_in_routing` first. The consent is refused because of the BYOK stage.
 #[test]
 fn a_routing_stage_refuses_a_consent_for_a_whole_run() {
     run_batch_test("batch-routing", || async {
@@ -3796,7 +3796,12 @@ fn a_routing_stage_refuses_a_consent_for_a_whole_run() {
                 initial_input_ref: "artifact://mt006/batch-routing/input".into(),
                 initial_input_sha256: "c".repeat(64),
             },
-            stages: Vec::new(),
+            stages: vec![OperatorChatRoutingStageRequest {
+                stage_id: "cloud-review".into(),
+                lane_id: Some("lane-batch-routing".into()),
+                selection: Some(checkout.cloud("openai", "gpt-4o-mini")),
+                authority_lane_id: None,
+            }],
         };
         let executed =
             create_as(&harness, rig.service.execute_routing_lifecycle(request.clone())).await;

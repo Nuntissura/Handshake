@@ -10504,12 +10504,7 @@ impl ModelLaneStore {
     pub(crate) async fn stored_cloud_consent(
         &self, consent_receipt_id: &str,
     ) -> ModelLaneResult<Option<ModelLaneCloudConsentReceiptRecord>> {
-        use crate::storage::surreal::{ContextCoordinationPurpose, resource_authority::ResourceAction};
-        let purpose = match crate::storage::surreal::current_record_user_scope().map(|scope| scope.action) {
-            Some(ResourceAction::Create) => ContextCoordinationPurpose::CloudLane,
-            Some(ResourceAction::Update) => ContextCoordinationPurpose::CloudConsentRevocation,
-            _ => return Err(ModelLaneError::AuthorityDenied("cloud consent read lacks its original authenticated operation".into())),
-        };
+        let purpose = cloud_consent_read_purpose()?;
         let scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
         crate::storage::surreal::with_model_lane_operation(purpose, async {
             let store = self.cloud_authority().await?;
@@ -10520,6 +10515,68 @@ impl ModelLaneStore {
             validate_cloud_consent_authority_surreal(&consent, &row)?;
             Ok(Some(consent))
         }).await
+    }
+
+    /// The consent check at every start of an official CLI session. A stored consent must be approved, not withdrawn
+    /// and inside its time window. A reference without a stored consent is only recorded and passes; a consent that
+    /// cannot be read refuses the start.
+    pub(crate) async fn preflight_cli_consent(
+        &self,
+        consent_receipt_id: &str,
+    ) -> ModelLaneResult<()> {
+        let Some(consent) = self.stored_cloud_consent(consent_receipt_id).await? else {
+            return self.require_absent_cloud_consent(consent_receipt_id).await;
+        };
+        require_approved_cloud_consent(&consent)?;
+        require_current_cloud_consent(&consent)
+    }
+
+    /// The database hides a consent row that is damaged or that the operation may not read, so a read without a
+    /// result does not prove that no consent is stored. This proves it: the operation may read consents, and no
+    /// receipt of the consent exists. The receipt is a row of its own, so a damaged consent row does not hide it.
+    async fn require_absent_cloud_consent(&self, consent_receipt_id: &str) -> ModelLaneResult<()> {
+        const FOUND: &str = "LET $scope = { kind: 'consent_receipt', owner_account_id: $owner_account_id, \
+                actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, \
+                access_space_id: $access_space_id, workspace_id: $workspace_id }; \
+            RETURN IF !fn::wp012_cloud_source_access($scope, $wp012_original_resource, $wp012_original_grant, \
+                $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, \
+                $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, \
+                $wp012_original_subject_id) { 'denied' } \
+            ELSE IF array::len((SELECT VALUE event_id FROM model_lane_cloud_event_ledger \
+                WHERE aggregate_kind = 'consent_receipt' AND aggregate_id = $consent_receipt_id \
+                    AND owner_account_id = $owner_account_id AND actor_principal_id = $actor_principal_id \
+                    AND authenticated_session_id = $authenticated_session_id \
+                    AND access_space_id = $access_space_id AND workspace_id = $workspace_id LIMIT 1)) != 0 { 'receipt' } \
+            ELSE { 'absent' };";
+        let scope = cloud_model_lane_scope(&require_exact_cloud_launch_scope(&self.access)?);
+        let bindings = json!({
+            "consent_receipt_id": consent_receipt_id,
+            "owner_account_id": scope.owner_account_id,
+            "actor_principal_id": scope.actor_principal_id,
+            "authenticated_session_id": scope.authenticated_session_id,
+            "access_space_id": scope.access_space_id,
+            "workspace_id": scope.workspace_id,
+        });
+        let found = crate::storage::surreal::with_model_lane_operation(
+            cloud_consent_read_purpose()?,
+            self.surreal_storage().with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values_at::<String, _>(FOUND, bindings, 1)
+                        .await
+                })
+            }),
+        )
+        .await?;
+        match found.first().map(String::as_str) {
+            Some("absent") => Ok(()),
+            Some("receipt") => Err(ModelLaneError::IntegrityViolation(format!(
+                "ConsentReceipt {consent_receipt_id} is stored but cannot be read"
+            ))),
+            _ => Err(ModelLaneError::AuthorityDenied(format!(
+                "the current operation cannot read ConsentReceipt {consent_receipt_id}"
+            ))),
+        }
     }
 
     /// Reads the stored run of an approved batch, if there is one, and checks that every lane can join it.
@@ -16892,19 +16949,7 @@ fn validate_cloud_launch_pair(
         &check.run_id,
     )?;
     ensure_cloud_authority_target("ProjectionPlan", &projection.inner, check)?;
-    if consent.revoked_at_utc.is_some()
-        || consent.revocation_ref.is_some()
-        || consent.status == ModelLaneCloudConsentReceiptStatus::Revoked
-    {
-        return Err(ModelLaneError::InvalidInput(
-            "ConsentReceipt is revoked".into(),
-        ));
-    }
-    if consent.status != ModelLaneCloudConsentReceiptStatus::Approved || !consent.approved {
-        return Err(ModelLaneError::InvalidInput(
-            "ConsentReceipt is not approved".into(),
-        ));
-    }
+    require_approved_cloud_consent(consent)?;
     require_equal(
         "ConsentReceipt.run_id",
         &consent.run_id,
@@ -16921,6 +16966,44 @@ fn validate_cloud_launch_pair(
             ))
         })?;
     }
+    require_current_cloud_consent(consent)
+}
+
+/// A Create reads a consent as a launch does, an Update as a revocation does.
+fn cloud_consent_read_purpose(
+) -> ModelLaneResult<crate::storage::surreal::ContextCoordinationPurpose> {
+    use crate::storage::surreal::{resource_authority::ResourceAction, ContextCoordinationPurpose};
+    match crate::storage::surreal::current_record_user_scope().map(|scope| scope.action) {
+        Some(ResourceAction::Create) => Ok(ContextCoordinationPurpose::CloudLane),
+        Some(ResourceAction::Update) => Ok(ContextCoordinationPurpose::CloudConsentRevocation),
+        _ => Err(ModelLaneError::AuthorityDenied(
+            "cloud consent read lacks its original authenticated operation".into(),
+        )),
+    }
+}
+
+fn require_approved_cloud_consent(
+    consent: &ModelLaneCloudConsentReceiptRecord,
+) -> ModelLaneResult<()> {
+    if consent.revoked_at_utc.is_some()
+        || consent.revocation_ref.is_some()
+        || consent.status == ModelLaneCloudConsentReceiptStatus::Revoked
+    {
+        return Err(ModelLaneError::InvalidInput(
+            "ConsentReceipt is revoked".into(),
+        ));
+    }
+    if consent.status != ModelLaneCloudConsentReceiptStatus::Approved || !consent.approved {
+        return Err(ModelLaneError::InvalidInput(
+            "ConsentReceipt is not approved".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn require_current_cloud_consent(
+    consent: &ModelLaneCloudConsentReceiptRecord,
+) -> ModelLaneResult<()> {
     let now = Utc::now();
     let valid_from = parse_utc("ConsentReceipt.valid_from_utc", &consent.valid_from_utc)?;
     let valid_until = parse_utc("ConsentReceipt.valid_until_utc", &consent.valid_until_utc)?;
