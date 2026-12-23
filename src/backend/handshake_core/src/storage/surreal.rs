@@ -2864,6 +2864,9 @@ enum AuthenticatedTransactionRetention {
         retention: resource_authority::RoleAuthorityTransactionRetention,
         phase: RoleTransactionPhase,
     },
+    /// A role operation that committed and whose request ended before it published its result. Nothing is published any
+    /// more, so neither the captured rights nor the publication lock are kept; the operation id stays taken.
+    RolePublicationEnded,
 }
 
 enum RoleTransactionPhase {
@@ -2871,6 +2874,8 @@ enum RoleTransactionPhase {
     CaptureReadObserved,
     PreEnginePrepared,
     EnginePending,
+    /// The request has gone while its transaction can still commit. The entry alone holds the publication lock now.
+    EnginePendingRequestEnded,
     CommitObservedPublicationPending,
 }
 
@@ -4526,7 +4531,7 @@ impl SurrealStorage {
         }
         self.authenticated_transaction(operation_id, Some(cancellation), Some(
             AuthenticatedTransactionRetention::Role {
-                retention,
+                retention: retention.for_settlement(),
                 phase: RoleTransactionPhase::EnginePending,
             },
         ), operation).await
@@ -4538,10 +4543,39 @@ impl SurrealStorage {
     ) -> Result<(), SurrealStorageError> {
         self.reserve_transaction_settlement(retention.operation_id(), Some(
             AuthenticatedTransactionRetention::Role {
-                retention,
+                retention: retention.for_settlement(),
                 phase: RoleTransactionPhase::PreEnginePrepared,
             },
         ))
+    }
+
+    /// The last part that the request of a role operation held has gone: it was refused, it failed, it published its
+    /// result, or its caller dropped it. Gives back what only the running request needed, so that the publication lock
+    /// does not outlive it. A transaction that can still commit keeps the lock until the engine has answered.
+    pub(crate) fn end_role_request(&self, operation_id: uuid::Uuid, request_id: uuid::Uuid) {
+        let mut settlements = self.inner.transaction_settlements.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(Some(AuthenticatedTransactionRetention::Role { retention, phase })) =
+            settlements.get_mut(&operation_id) else { return };
+        if retention.request_id() != request_id {
+            return;
+        }
+        let ended = match phase {
+            // No transaction was submitted that could commit.
+            RoleTransactionPhase::CaptureReadPending
+            | RoleTransactionPhase::CaptureReadObserved
+            | RoleTransactionPhase::PreEnginePrepared => settlements.remove(&operation_id),
+            RoleTransactionPhase::EnginePending => {
+                *phase = RoleTransactionPhase::EnginePendingRequestEnded;
+                None
+            }
+            RoleTransactionPhase::EnginePendingRequestEnded => None,
+            RoleTransactionPhase::CommitObservedPublicationPending => settlements.insert(
+                operation_id, Some(AuthenticatedTransactionRetention::RolePublicationEnded)),
+        };
+        // The entry holds the lock and captured rights; it goes away outside of the map's own lock.
+        drop(settlements);
+        drop(ended);
     }
 
     pub(crate) async fn read_owned_routing_authority_capture(
@@ -4552,7 +4586,8 @@ impl SurrealStorage {
         if !capture.belongs_to(self) {
             return Err(SurrealStorageError::TransactionRetentionMismatch { operation_id }.into());
         }
-        let retention = capture.retention().clone();
+        // Only `capture` keeps the request alive: on every way out its end removes the entry.
+        let retention = capture.retention().for_settlement();
         self.reserve_transaction_settlement(operation_id, Some(
             AuthenticatedTransactionRetention::Role {
                 retention: retention.clone(),
@@ -4885,6 +4920,8 @@ impl SurrealStorage {
             let transaction_storage = storage.clone();
             let transaction_runcreate_retention = runcreate_retention.clone();
             let transaction_association_retention = association_worker_retention.clone();
+            let commit_submitted = Arc::new(AtomicBool::new(false));
+            let worker_commit_submitted = commit_submitted.clone();
             let result = storage
                 .with_lease(move |client| {
                     Box::pin(async move {
@@ -5111,6 +5148,7 @@ impl SurrealStorage {
                                 // Once commit begins, await its outcome; an attached
                                 // external mirror cannot be undone or replayed safely.
                                 authority_mutation_submitted();
+                                worker_commit_submitted.store(true, Ordering::Release);
                                 transaction
                                     .commit()
                                     .await
@@ -5182,8 +5220,13 @@ impl SurrealStorage {
             if let Err(error) = &result {
                 tracing::error!(error = %error, "embedded transaction controller failed");
             }
+            // An error that proves that nothing was written: the engine was never asked to commit (only that request
+            // makes it write, a failed cancel included), or it rejected the commit with a definite write conflict.
+            let without_effect = result.as_ref().err().is_some_and(|error|
+                !commit_submitted.load(Ordering::Acquire) || Self::is_definite_transaction_conflict(error));
             if let Some(operation_id) = settlement_id {
                 let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
+                let mut role_publication_ended = false;
                 let mut settlements = storage.inner.transaction_settlements.lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if let TransactionSettlementMode::JobReadback(expected) = &settlement_mode {
@@ -5244,14 +5287,16 @@ impl SurrealStorage {
                         | ActualSettlement::CaptureReadRollbackObserved
                         | ActualSettlement::WorkspaceArtifactCanonicalReadRollbackObserved => false,
                     },
-                    Some(Some(AuthenticatedTransactionRetention::Role { retention, phase })) => match observed {
+                    Some(Some(AuthenticatedTransactionRetention::Role { phase, .. })) => match observed {
                         ActualSettlement::CommitObserved => {
+                            role_publication_ended = matches!(phase, RoleTransactionPhase::EnginePendingRequestEnded);
                             *phase = RoleTransactionPhase::CommitObservedPublicationPending;
                             false
                         }
                         ActualSettlement::CancelNoEffectObserved
-                        | ActualSettlement::CallbackPanicRollbackObserved => !retention.retains_capture_on_failure(),
-                        ActualSettlement::Unobserved => false,
+                        | ActualSettlement::CallbackPanicRollbackObserved => true,
+                        // Without that proof the commit may have happened: the entry and its lock stay.
+                        ActualSettlement::Unobserved => without_effect,
                         ActualSettlement::CaptureReadRollbackObserved
                         | ActualSettlement::JobReadbackRollbackObserved
                         | ActualSettlement::WorkspaceArtifactCanonicalReadRollbackObserved => false,
@@ -5275,10 +5320,14 @@ impl SurrealStorage {
                             return Err(E::from(SurrealStorageError::TransactionRetentionMismatch { operation_id }));
                         }
                         retention.observe_worker_phase(*phase, observation).map_err(E::from)?;
+                        if without_effect { retention.observe_worker_without_effect(*phase); }
                         false
                     }
+                    Some(Some(AuthenticatedTransactionRetention::RolePublicationEnded)) => false,
+                    // The entry of an activation holds the publication lock as well.
+                    Some(Some(AuthenticatedTransactionRetention::Activation(_))) => result.is_ok() || without_effect,
                     Some(Some(AuthenticatedTransactionRetention::OriginalRunCreate(_))) => false,
-                    // Preserve the existing Activation and unretained settlement behavior.
+                    // Preserve the existing unretained settlement behavior.
                     Some(Some(AuthenticatedTransactionRetention::FirstOwnerWorkspace(_)))
                     | Some(Some(AuthenticatedTransactionRetention::FirstOwnerWorkspaceRecovery(_)))
                     | Some(Some(AuthenticatedTransactionRetention::FirstOwnerSetup(_)))
@@ -5288,8 +5337,16 @@ impl SurrealStorage {
                     Some(_) => result.is_ok(),
                     None => false,
                 };
+                let ended = if remove {
+                    settlements.remove(&operation_id)
+                } else if role_publication_ended {
+                    settlements.insert(operation_id, Some(AuthenticatedTransactionRetention::RolePublicationEnded))
+                } else {
+                    None
+                };
+                drop(settlements);
+                drop(ended);
                 if remove {
-                    settlements.remove(&operation_id);
                     tracing::info!(%operation_id, "authenticated transaction settlement observed");
                 } else {
                     tracing::error!(%operation_id, "authenticated transaction retains custody pending canonical resolution or publication");

@@ -3011,12 +3011,11 @@ impl SurrealStorage {
         }
         let fence = std::sync::Arc::new(self.authority_publication_read().await?);
         issuance.revalidate(self).await?;
-        let retention = RoleAuthorityTransactionRetention {
-            owner: std::sync::Arc::new(OwnedRoleTransaction::ProtectedRoleConsumption(OwnedProtectedRoleConsumption {
+        let retention = RoleAuthorityTransactionRetention::for_request(self,
+            OwnedRoleTransaction::ProtectedRoleConsumption(OwnedProtectedRoleConsumption {
                 operation_id: issuance.protected_publication_operation_id, issuance: issuance.clone(), registry: bootstrap.capability_registry.as_ref().clone(),
                 body: std::sync::OnceLock::new(),
-            })), fence,
-        };
+            }), fence);
         let provider = super::model_lane::SurrealModelLaneStore::initialize(self.clone()).await?;
         let worker_provider = provider.clone();
         let worker_storage = self.clone();
@@ -3155,10 +3154,9 @@ impl RoleAuthorityConsumptionPermit {
             return Err(ResourceAuthorityError::InvalidInput("prepared routing custody identity changed"));
         }
         match self.capture {
-            RoleConsumptionCapture::Consumer(capture) => Ok(RoleAuthorityTransactionRetention {
-                owner: std::sync::Arc::new(OwnedRoleTransaction::Consumer(capture)),
-                fence: std::sync::Arc::new(storage.authority_publication_read().await?),
-            }),
+            RoleConsumptionCapture::Consumer(capture) => Ok(RoleAuthorityTransactionRetention::for_request(storage,
+                OwnedRoleTransaction::Consumer(capture),
+                std::sync::Arc::new(storage.authority_publication_read().await?))),
             RoleConsumptionCapture::Routing(_) => Err(ResourceAuthorityError::InvalidInput(
                 "routing capture cannot replace its original retention")),
         }
@@ -3454,18 +3452,57 @@ enum OperatorConsumptionReadback {
     },
 }
 
+/// The running request of one role operation. Every clone of the retention that the request holds shares it; the entry
+/// of the operation in the storage does not. Its end, on whatever way, releases the publication lock of that entry.
+struct RoleAuthorityRequest {
+    storage: std::sync::Weak<super::SurrealStorageInner>,
+    operation_id: Uuid,
+    request_id: Uuid,
+}
+
+impl Drop for RoleAuthorityRequest {
+    fn drop(&mut self) {
+        if let Some(inner) = self.storage.upgrade() {
+            SurrealStorage { inner }.end_role_request(self.operation_id, self.request_id);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct RoleAuthorityTransactionRetention {
     owner: std::sync::Arc<OwnedRoleTransaction>,
     fence: std::sync::Arc<tokio::sync::OwnedRwLockReadGuard<()>>,
+    request_id: Uuid,
+    /// `None` in the entry of the storage, and for a designation, whose association releases the lock itself.
+    request: Option<std::sync::Arc<RoleAuthorityRequest>>,
 }
 
 impl RoleAuthorityTransactionRetention {
-    pub(crate) fn operation_id(&self) -> Uuid { self.owner.operation_id() }
-
-    pub(super) fn retains_capture_on_failure(&self) -> bool {
-        matches!(self.owner.as_ref(), OwnedRoleTransaction::RoutingCapture(_))
+    fn for_request(
+        storage: &SurrealStorage, owner: OwnedRoleTransaction,
+        fence: std::sync::Arc<tokio::sync::OwnedRwLockReadGuard<()>>,
+    ) -> Self {
+        let request_id = Uuid::now_v7();
+        let request = std::sync::Arc::new(RoleAuthorityRequest {
+            storage: std::sync::Arc::downgrade(&storage.inner), operation_id: owner.operation_id(), request_id,
+        });
+        Self { owner: std::sync::Arc::new(owner), fence, request_id, request: Some(request) }
     }
+
+    fn for_designation(
+        owner: OwnedRoleTransaction, fence: std::sync::Arc<tokio::sync::OwnedRwLockReadGuard<()>>,
+    ) -> Self {
+        Self { owner: std::sync::Arc::new(owner), fence, request_id: Uuid::now_v7(), request: None }
+    }
+
+    /// The part that the storage keeps in the entry of the operation. It does not keep the request alive.
+    pub(super) fn for_settlement(&self) -> Self {
+        Self { owner: self.owner.clone(), fence: self.fence.clone(), request_id: self.request_id, request: None }
+    }
+
+    pub(super) fn request_id(&self) -> Uuid { self.request_id }
+
+    pub(crate) fn operation_id(&self) -> Uuid { self.owner.operation_id() }
 
     pub(crate) fn matches_retention(&self, other: &Self) -> bool {
         self.operation_id() == other.operation_id()
@@ -4531,14 +4568,13 @@ impl SurrealStorage {
             run_id: String::new(), execution_id: execution_id.clone(), selecting_decision_id: None, input_ref: None,
             create_index: Some(1), additional_create: std::sync::Arc::new(tokio::sync::OnceCell::new()),
         });
-        let retention = RoleAuthorityTransactionRetention {
-            owner: std::sync::Arc::new(OwnedRoleTransaction::RoutingCapture(OwnedRoutingCapture {
+        let retention = RoleAuthorityTransactionRetention::for_request(self,
+            OwnedRoleTransaction::RoutingCapture(OwnedRoutingCapture {
                 operation_id, auth, source_create, owner_read, sources, storage: self.clone(), registry: bootstrap.capability_registry.clone(),
                 request: RoutingCaptureRequest { execution_id, stage_id, response_message_id },
                 execution_fence: std::sync::OnceLock::new(),
                 command: std::sync::OnceLock::new(),
-            })), fence,
-        };
+            }), fence);
         Ok(RoutingAuthorityCaptureTransaction { storage: self.clone(), retention, store, provider })
     }
 
@@ -4550,10 +4586,8 @@ impl SurrealStorage {
             return self.execute_operator_approval(permit).await;
         }
         let scope = permit.auth.record_user_scope();
-        let retention = RoleAuthorityTransactionRetention {
-            owner: std::sync::Arc::new(OwnedRoleTransaction::Owner(permit)),
-            fence: std::sync::Arc::new(self.authority_publication_read().await?),
-        };
+        let retention = RoleAuthorityTransactionRetention::for_request(self, OwnedRoleTransaction::Owner(permit),
+            std::sync::Arc::new(self.authority_publication_read().await?));
         let operation_id = retention.operation_id();
         let provider = super::model_lane::SurrealModelLaneStore::initialize(self.clone()).await?;
         let worker_retention = retention.clone();
@@ -4594,10 +4628,8 @@ impl SurrealStorage {
         permit: WorkspaceOwnerActionPermit,
     ) -> Result<crate::swarm_orchestration::model_lane::WorkspaceOwnerActionResult, ResourceAuthorityError> {
         let scope = permit.auth.record_user_scope();
-        let retention = RoleAuthorityTransactionRetention {
-            owner: std::sync::Arc::new(OwnedRoleTransaction::Owner(permit)),
-            fence: std::sync::Arc::new(self.authority_publication_read().await?),
-        };
+        let retention = RoleAuthorityTransactionRetention::for_request(self, OwnedRoleTransaction::Owner(permit),
+            std::sync::Arc::new(self.authority_publication_read().await?));
         let operation_id = retention.operation_id();
         let provider = super::model_lane::SurrealModelLaneStore::initialize(self.clone()).await?;
         let worker_storage = self.clone();
@@ -14579,5 +14611,392 @@ mod settled_failure_tests {
         let read: AccountError = Box::new(ResourceAuthorityError::Storage(refused_query()));
         assert!(original_account_storage_error(&read).is_some_and(read_got_no_answer));
         assert!(original_account_storage_error(&original_account_fault("injected")).is_none());
+    }
+}
+
+#[cfg(all(test, feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
+mod role_publication_lock_tests {
+    //! How long a protected operation holds the read side of the authority publication lock. While it is held, every
+    //! logout, revocation and other change of rights waits.
+    use super::*;
+    use crate::swarm_orchestration::model_lane::{ArtifactOperatorApprovalRequest, WorkspaceOwnerActionCommand};
+    use crate::swarm_orchestration::resource_scope::ResourceAccessGrantAssociation;
+    use crate::test_harness::crdt_workspace::AuthenticatedModelLaneFixture;
+    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+
+    /// Far below the 300 s that a change of rights waits by default, far above what a free lock needs.
+    const LIMIT: Duration = Duration::from_secs(20);
+    const NAVIGATION: &str = "model_lane.navigation.read";
+    const CONFLICT_WRITE: &str = "UPDATE publication_lock_conflict:one SET n += 1;";
+
+    /// The callback of a transaction stops here until the test lets it go on.
+    #[derive(Clone)]
+    struct Stop { reached: Arc<Semaphore>, go_on: Arc<Semaphore> }
+
+    impl Stop {
+        fn new() -> Self { Self { reached: Arc::new(Semaphore::new(0)), go_on: Arc::new(Semaphore::new(0)) } }
+        async fn here(&self) {
+            self.reached.add_permits(1);
+            self.go_on.acquire().await.expect("the stop stays open").forget();
+        }
+        async fn wait_reached(&self) {
+            tokio::time::timeout(LIMIT, self.reached.acquire()).await
+                .expect("the transaction reaches the stop").expect("the stop stays open").forget();
+        }
+    }
+
+    struct Case { isolated: IsolatedSurrealTestStore, fixture: AuthenticatedModelLaneFixture, storage: SurrealStorage }
+
+    impl Case {
+        async fn open(label: &str) -> Self {
+            let isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
+            let fixture = AuthenticatedModelLaneFixture::create(isolated.storage(), label, &[NAVIGATION]).await
+                .expect("signed-in owner with a workspace");
+            let storage = isolated.storage().clone();
+            Self { isolated, fixture, storage }
+        }
+
+        async fn close(self) {
+            let Self { mut isolated, fixture, storage } = self;
+            drop((fixture, storage));
+            isolated.cleanup().await.expect("remove the database");
+        }
+
+        fn bootstrap(&self) -> crate::AccountBootstrapState {
+            crate::AccountBootstrapState::new(
+                Arc::new(crate::storage::surreal::SurrealDatabase::new(self.storage.clone())),
+                self.storage.clone(), self.fixture.capabilities.clone(),
+            )
+        }
+
+        fn credentials(&self) -> RoleAuthorityAuthInput {
+            RoleAuthorityAuthInput::new(
+                self.fixture.identity.session_token.clone(), self.fixture.identity.channel_binding_hash.clone())
+        }
+
+        fn request(&self, capability: &str, action: ResourceAction) -> AuthorizationRequest {
+            AuthorizationRequest {
+                session_token: self.fixture.identity.session_token.clone(),
+                channel_binding_hash: Some(self.fixture.identity.channel_binding_hash.clone()),
+                capability_id: capability.to_owned(), resource_kind: ResourceKind::Workspace,
+                external_resource_id: self.fixture.identity.workspace_id.clone(), action,
+            }
+        }
+
+        async fn fence(&self) -> Arc<tokio::sync::OwnedRwLockReadGuard<()>> {
+            Arc::new(self.storage.authority_publication_read().await.expect("the lock is free"))
+        }
+
+        /// The genuine permit of an artifact approval by the owner, with the lock that its execution takes.
+        async fn owner_action(&self, operation_id: Uuid) -> RoleAuthorityTransactionRetention {
+            use handshake_role_authority::domain as role;
+            let hash = || role::ContentSha256::from_hex(&sha256_hex(b"publication lock")).expect("hash");
+            let text = |name: &str| format!("publication-lock-{name}");
+            let approval = role::ApproveOperatorArtifact {
+                action: role::ActionKey {
+                    action_id: text("action"), request_id: text("request"), idempotency_key: text("key") },
+                scope: self.fixture.identity.exact.clone(),
+                run: role::RunBinding {
+                    run_id: text("run"), trace_id: text("trace"), coordinator_session_id: text("coordinator"),
+                    owner_session: text("owner"), work_packet_id: "WP-KERNEL-012".into(), micro_task_id: "MT-172".into(),
+                    task_board_id: text("board"), locus_binding_ref: text("locus"), launch_plan_hash: hash() },
+                subject: role::ArtifactSubject {
+                    artifact_ref: text("artifact"), manifest_ref: text("manifest"), version: "1".into(), sha256: hash() },
+                expected: role::ExpectedBase {
+                    aggregate_id: text("aggregate"), aggregate_version: 1, base_ref: None, base_vector_ref: None,
+                    schema_id: text("schema") },
+                retention: role::RetentionBinding {
+                    policy_ref: text("policy"), authority_class: "Owner".into(), replay_policy_ref: text("replay"),
+                    artifact_retention_ttl_days: None },
+            };
+            let permit = Box::pin(self.storage.capture_workspace_owner_action(
+                &self.bootstrap(), self.credentials(), self.request("fs.write", ResourceAction::Create),
+                WorkspaceOwnerActionCommand::IssueArtifactApproval(ArtifactOperatorApprovalRequest { operation_id, approval }),
+            )).await.expect("the owner may approve");
+            RoleAuthorityTransactionRetention::for_request(
+                &self.storage, OwnedRoleTransaction::Owner(permit), self.fence().await)
+        }
+
+        /// The capture of an authority request, as the service takes it before it reads the execution.
+        async fn authority_request(&self) -> RoutingAuthorityCaptureTransaction {
+            Box::pin(self.storage.capture_routing_authority_transaction(
+                &self.bootstrap(), self.credentials(), self.fixture.store(),
+                "no-such-execution", "no-such-stage", "no-such-message",
+            )).await.expect("the owner may acknowledge in this workspace")
+        }
+
+        /// Runs `operation` as the transaction of `retention`, signed in and with the right checked first.
+        fn execute<F>(&self, retention: &RoleAuthorityTransactionRetention, scope: RecordUserScope, operation: F)
+            -> impl std::future::Future<Output = Result<(), ResourceAuthorityError>> + Send + 'static
+        where F: for<'a> FnOnce(super::super::SurrealTransactionContext<'a>)
+                -> super::super::SurrealTransactionOperation<'a, (), ResourceAuthorityError> + Send + 'static,
+        {
+            let (storage, retention) = (self.storage.clone(), retention.clone());
+            async move {
+                storage.with_record_user_scope(scope, storage.with_owned_role_authenticated_transaction(
+                    retention.operation_id(), super::super::ContextOperationCancellation::new(), retention.clone(), operation,
+                )).await
+            }
+        }
+
+        async fn assert_lock_free(&self, case: &str) {
+            let gate = self.storage.inner.authority_publication_gate.clone();
+            assert!(tokio::time::timeout(LIMIT, gate.write_owned()).await.is_ok(), "{case}: the lock is free");
+        }
+
+        fn lock_is_held(&self) -> bool {
+            self.storage.inner.authority_publication_gate.clone().try_write_owned().is_err()
+        }
+
+        async fn assert_logout(&self, case: &str) {
+            tokio::time::timeout(LIMIT, self.storage.revoke_session(&self.fixture.identity.session_id)).await
+                .unwrap_or_else(|_| panic!("{case}: the logout waits for the lock"))
+                .unwrap_or_else(|error| panic!("{case}: the logout: {error}"));
+        }
+
+        async fn prepare_conflict(&self) {
+            self.storage.test_admin_query(
+                "DEFINE TABLE publication_lock_conflict SCHEMALESS PERMISSIONS FULL; \
+                 CREATE publication_lock_conflict:one SET n = 0;".to_owned(),
+            ).await.expect("define the table").check().expect("create the contested row");
+        }
+
+        /// Another writer commits to the contested row while the transaction waits at `stop`.
+        async fn write_in_between(&self, stop: &Stop) {
+            stop.wait_reached().await;
+            self.storage.test_admin_query(CONFLICT_WRITE.to_owned()).await
+                .expect("the other writer").check().expect("the other writer commits first");
+            stop.go_on.add_permits(1);
+        }
+    }
+
+    fn scope_of(retention: &RoleAuthorityTransactionRetention) -> RecordUserScope {
+        retention.owner.auth().record_user_scope()
+    }
+
+    #[track_caller]
+    fn assert_conflict(outcome: Result<(), ResourceAuthorityError>, case: &str) {
+        let Err(ResourceAuthorityError::Storage(error)) = &outcome else { panic!("{case}: a write conflict: {outcome:?}") };
+        assert!(SurrealStorage::is_definite_transaction_conflict(error), "{case}: a write conflict: {error:?}");
+    }
+
+    fn refused() -> ResourceAuthorityError { ResourceAuthorityError::InvalidInput("refused by the test") }
+
+    /// Red without the repair: the entry of the refused read keeps the lock and the logout waits.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_logout_goes_through_after_an_authority_request_for_an_unknown_execution() {
+        let case = Case::open("lock-unknown-execution").await;
+        let capture = case.authority_request().await;
+        let operation_id = capture.operation_id();
+        assert!(Box::pin(case.storage.read_owned_routing_authority_capture(capture)).await.is_err(), "refused");
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "nothing is left of a refused request");
+        case.assert_logout("unknown execution").await;
+        case.close().await;
+    }
+
+    /// Red without the repair, each of the four: the entry of a routing capture outlived every one of these ends.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_authority_request_that_ends_without_a_commit_frees_the_lock() {
+        let case = Case::open("lock-without-commit").await;
+
+        let capture = case.authority_request().await;
+        let read = SurrealStorage::with_operation_deadline(std::time::Instant::now(),
+            Box::pin(case.storage.read_owned_routing_authority_capture(capture))).await;
+        assert!(read.is_err(), "no time is left for the read");
+        case.assert_lock_free("no budget").await;
+
+        // Read and prepared, then the caller goes away before it starts the engine.
+        let capture = case.authority_request().await;
+        case.storage.reserve_role_preparation(capture.retention.clone()).expect("prepared");
+        assert!(case.lock_is_held(), "the running request holds the lock");
+        drop(capture);
+        case.assert_lock_free("dropped before the engine").await;
+
+        // The consumption is refused after the capture was prepared.
+        let capture = case.authority_request().await;
+        case.storage.reserve_role_preparation(capture.retention.clone()).expect("prepared");
+        let outcome = case.execute(&capture.retention, scope_of(&capture.retention),
+            |_transaction| Box::pin(async { Err(refused()) })).await;
+        assert!(outcome.is_err(), "refused");
+        assert!(!case.storage.transaction_settlement_pending(capture.operation_id()), "rolled back");
+        drop(capture);
+        case.assert_lock_free("refused consumption").await;
+
+        // The caller goes away while the transaction runs.
+        let capture = case.authority_request().await;
+        let operation_id = capture.operation_id();
+        case.storage.reserve_role_preparation(capture.retention.clone()).expect("prepared");
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let running = tokio::spawn(case.execute(&capture.retention, scope_of(&capture.retention),
+            move |_transaction| Box::pin(async move { callback.here().await; Ok(()) })));
+        stop.wait_reached().await;
+        running.abort();
+        drop(capture);
+        case.assert_lock_free("dropped in the transaction").await;
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "rolled back");
+        case.close().await;
+    }
+
+    /// Red without the repair: the entry of the committed operation keeps the lock.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_request_that_goes_away_after_its_commit_leaves_its_record_and_not_the_lock() {
+        let case = Case::open("lock-after-commit").await;
+        let operation_id = Uuid::now_v7();
+        let retention = case.owner_action(operation_id).await;
+        case.execute(&retention, scope_of(&retention), |_transaction| Box::pin(async { Ok(()) })).await.expect("commits");
+        assert!(case.lock_is_held(), "until the result is published");
+        drop(retention);
+        case.assert_lock_free("dropped after the commit").await;
+        assert!(case.storage.transaction_settlement_pending(operation_id), "the record of the operation stays");
+
+        let repeat = case.owner_action(operation_id).await;
+        let outcome = case.execute(&repeat, scope_of(&repeat), |_transaction| Box::pin(async { Ok(()) })).await;
+        assert!(matches!(&outcome, Err(ResourceAuthorityError::Storage(
+            SurrealStorageError::TransactionSettlementPending { operation_id: pending })) if *pending == operation_id),
+            "the repeat is answered as before: {outcome:?}");
+        drop(repeat);
+        assert!(case.storage.transaction_settlement_pending(operation_id), "the repeat does not remove the record");
+        case.assert_logout("after the commit").await;
+        case.close().await;
+    }
+
+    /// Green without the repair for this kind of operation; it guards the ordinary way.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_repeat_after_a_published_operation_frees_the_lock() {
+        let case = Case::open("lock-repeat").await;
+        let operation_id = Uuid::now_v7();
+        let retention = case.owner_action(operation_id).await;
+        case.execute(&retention, scope_of(&retention), |_transaction| Box::pin(async { Ok(()) })).await.expect("commits");
+        case.storage.complete_role_publication(RoleAuthorityPublicationCompletion {
+            operation_id, owner: retention.owner.clone() }).expect("published");
+        drop(retention);
+        let repeat = case.owner_action(operation_id).await;
+        let outcome = case.execute(&repeat, scope_of(&repeat), |_transaction| Box::pin(async { Err(refused()) })).await;
+        assert!(outcome.is_err(), "refused");
+        drop(repeat);
+        case.assert_logout("refused repeat").await;
+        case.close().await;
+    }
+
+    /// Green without the repair: the protection between check, commit and publication is the old one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_revocation_waits_for_an_accepted_request_until_its_result_is_published() {
+        let case = Case::open("lock-concurrent-revocation").await;
+        let operation_id = Uuid::now_v7();
+        let retention = case.owner_action(operation_id).await;
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let running = tokio::spawn(case.execute(&retention, scope_of(&retention),
+            move |_transaction| Box::pin(async move { callback.here().await; Ok(()) })));
+        stop.wait_reached().await;
+        let (storage, session) = (case.storage.clone(), case.fixture.identity.session_id.clone());
+        let revocation = tokio::spawn(async move { storage.revoke_session(&session).await });
+        tokio::time::timeout(LIMIT, async {
+            // The fair lock turns new readers away as soon as the revocation stands in the queue.
+            while case.storage.inner.authority_publication_gate.try_read().is_ok() { tokio::task::yield_now().await; }
+        }).await.expect("the revocation waits for the lock");
+        assert!(!revocation.is_finished(), "no revocation between check and commit");
+        stop.go_on.add_permits(1);
+        running.await.expect("the request runs to its end").expect("commits");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!revocation.is_finished(), "no revocation between commit and publication");
+        case.storage.complete_role_publication(RoleAuthorityPublicationCompletion {
+            operation_id, owner: retention.owner.clone() }).expect("published");
+        drop(retention);
+        tokio::time::timeout(LIMIT, revocation).await.expect("the revocation goes on")
+            .expect("the revocation runs to its end").expect("revoked");
+        case.close().await;
+    }
+
+    /// Red without the repair: an error of the engine counted as an unknown end.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_owner_action_without_a_submitted_commit_or_with_a_write_conflict_frees_the_lock() {
+        let case = Case::open("lock-owner-conflict").await;
+
+        // The sign-in of the transaction fails, so it never begins.
+        let operation_id = Uuid::now_v7();
+        let retention = case.owner_action(operation_id).await;
+        let mut stranger = scope_of(&retention);
+        stranger.session_token = "not the token of a session".to_owned();
+        let outcome = case.execute(&retention, stranger, |_transaction| Box::pin(async { Ok(()) })).await;
+        assert!(outcome.is_err(), "the sign-in is refused");
+        drop(retention);
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "nothing was submitted");
+        case.assert_lock_free("refused sign-in").await;
+
+        case.prepare_conflict().await;
+        let operation_id = Uuid::now_v7();
+        let retention = case.owner_action(operation_id).await;
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let running = tokio::spawn(case.execute(&retention, scope_of(&retention),
+            move |transaction| Box::pin(async move {
+                let written: Vec<surrealdb::types::Value> = transaction.query_values_at(CONFLICT_WRITE, (), 0).await?;
+                assert_eq!(written.len(), 1, "the signed-in owner writes the contested row");
+                callback.here().await;
+                Ok(())
+            })));
+        case.write_in_between(&stop).await;
+        assert_conflict(running.await.expect("the request runs to its end"), "owner action");
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "the engine wrote nothing");
+        drop(retention);
+        case.assert_logout("write conflict of an owner action").await;
+        case.close().await;
+    }
+
+    /// Red without the repair: the entry of the activation keeps the lock after the conflict.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_workspace_activation_with_a_write_conflict_frees_the_lock() {
+        let case = Case::open("lock-activation-conflict").await;
+        case.prepare_conflict().await;
+        let identity = &case.fixture.identity;
+        let decision = case.storage.authorize_protected_resource(case.request(NAVIGATION, ResourceAction::Read)).await
+            .expect("the owner may navigate");
+        let bindings = NavigationActivationBindings {
+            token_hash: sha256_hex(identity.session_token.as_bytes()), channel_hash: identity.channel_binding_hash.clone(),
+            session_record: RecordId::new("authenticated_sessions", identity.session_id.clone()),
+            resource: RecordId::new("protected_resources", decision.resource_id.clone()),
+            original_grant: Some(RecordId::new("resource_grants", decision.grant_id.clone())),
+            workspace: identity.workspace_id.clone(),
+        };
+        let registry = case.fixture.capabilities.clone();
+        let facts = case.storage.with_transaction(move |transaction| Box::pin(async move {
+            navigation_activation_facts(&transaction, bindings, &registry).await
+        })).await.expect("the facts of the activation");
+        let operation_id = Uuid::now_v7();
+        let captured = case.storage.capture_activation_authority(operation_id,
+            RecordUserScope {
+                grant_id: Some(decision.grant_id.clone()), workspace_id: Some(identity.workspace_id.clone()),
+                session_token: identity.session_token.clone(),
+                channel_binding_hash: Some(identity.channel_binding_hash.clone()),
+                resource_id: decision.resource_id.clone(), session_id: identity.session_id.clone(),
+                capability_id: NAVIGATION.to_owned(), action: ResourceAction::Read,
+            },
+            ResourceAccessGrantAssociation {
+                exact: identity.exact.clone(), resource_id: decision.resource_id.clone(),
+                grant_id: decision.grant_id.clone(), grant_version: facts.grant_version,
+                policy_version: facts.policy_versions[0], capability_id: NAVIGATION.to_owned(),
+                action: "read".to_owned(), purpose: "navigation_read".to_owned(),
+            }, &case.fixture.capabilities).await.expect("the activation is captured");
+
+        let stop = Stop::new();
+        let callback = stop.clone();
+        let (storage, fence) = (case.storage.clone(), case.fence().await);
+        let running = tokio::spawn(async move {
+            storage.with_owned_activation_transaction(captured, fence, super::super::ContextOperationCancellation::new(),
+                move |transaction| Box::pin(async move {
+                    let _: Vec<surrealdb::types::Value> = transaction.query_values_at(CONFLICT_WRITE, (), 0).await?;
+                    callback.here().await;
+                    Ok::<_, ResourceAuthorityError>(())
+                })).await
+        });
+        case.write_in_between(&stop).await;
+        assert_conflict(running.await.expect("the activation runs to its end"), "activation");
+        assert!(!case.storage.transaction_settlement_pending(operation_id), "the engine wrote nothing");
+        case.assert_logout("write conflict of an activation").await;
+        case.close().await;
     }
 }

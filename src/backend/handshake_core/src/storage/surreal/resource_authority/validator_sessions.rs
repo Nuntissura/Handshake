@@ -2621,9 +2621,12 @@ impl ValidatorAssociationRoleCapture {
     }
 }
 
+#[derive(Default)]
 struct ValidatorAssociationDesignationState {
     engine_started: bool,
     engine_observation: Option<ValidatorAssociationEngineObservation>,
+    /// The worker ended with an error that proves that nothing was written.
+    engine_without_effect: bool,
     callback_result: Option<Box<dyn std::any::Any + Send>>,
     callback_original: Option<Result<Box<dyn std::any::Any + Send>, Box<dyn std::any::Any + Send>>>,
     callback_panic: Option<Box<dyn std::any::Any + Send>>,
@@ -2635,6 +2638,15 @@ struct ValidatorAssociationDesignationState {
     readback: Option<std::sync::Arc<super::super::model_lane::RunnerDesignationReadback>>,
     outcome: Option<Result<crate::swarm_orchestration::model_lane::WorkspaceOwnerActionResult,
         ValidatorAssociationFault>>,
+}
+
+impl ValidatorAssociationDesignationState {
+    /// The designation may have committed and nobody has seen the answer. Only then the publication lock has to stay
+    /// when the attempt is over.
+    fn engine_outcome_unknown(&self) -> bool {
+        self.engine_started && !self.engine_without_effect && matches!(self.engine_observation,
+            None | Some(ValidatorAssociationEngineObservation::Unobserved))
+    }
 }
 
 impl ValidatorAssociationTransactionRetention {
@@ -2765,13 +2777,13 @@ impl OwnedValidatorAssociation {
             return Err(ResourceAuthorityError::InvalidInput("designation parent capture changed").into());
         }
         let scope = auth.record_user_scope();
-        let role = super::RoleAuthorityTransactionRetention {
-            owner: std::sync::Arc::new(super::OwnedRoleTransaction::Owner(super::WorkspaceOwnerActionPermit {
+        let role = super::RoleAuthorityTransactionRetention::for_designation(
+            super::OwnedRoleTransaction::Owner(super::WorkspaceOwnerActionPermit {
                 auth, role_evidence_read: Some(read), registry: std::sync::Arc::new(owner.registry.clone()),
                 command: WorkspaceOwnerActionCommand::IssueRunnerDesignation(stage.request.clone()),
-            })),
-            fence: std::sync::Arc::new(owner.storage.authority_publication_read().await?),
-        };
+            }),
+            std::sync::Arc::new(owner.storage.authority_publication_read().await?),
+        );
         stage.role.set(ValidatorAssociationRoleCapture::from_retention(&role)).map_err(|_| ResourceAuthorityError::InvalidInput("designation original role already installed"))?;
         let provider = super::super::model_lane::SurrealModelLaneStore::initialize(owner.storage.clone()).await?;
         owner.require_current_sources().await?;
@@ -2835,7 +2847,37 @@ impl OwnedValidatorAssociation {
     }
 }
 
+/// One request that waits for the attempt of a designation. When it goes away before the attempt has ended, the attempt
+/// goes on in the background: a parked attempt would keep the publication lock, or its place in the queue of that lock.
+/// The attempt stays bounded by the original deadline and by the statement timeout.
+struct WaitingDesignationRequest {
+    stage: std::sync::Arc<ValidatorAssociationDesignation>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl Drop for WaitingDesignationRequest {
+    fn drop(&mut self) {
+        if self.stage.state.lock().unwrap_or_else(|p| p.into_inner()).outcome.is_some() { return; }
+        let stage = std::sync::Arc::clone(&self.stage);
+        self.runtime.spawn(async move {
+            let mut slot = stage.future.lock().await;
+            if let Some(attempt) = slot.as_mut() { attempt.as_mut().await; }
+            *slot = None;
+        });
+    }
+}
+
 impl ValidatorAssociationDesignation {
+    /// The attempt is over and publishes nothing any more. Its observations stay; the publication lock stays only for a
+    /// commit whose outcome is unknown.
+    fn end_attempt(&self, result: Result<crate::swarm_orchestration::model_lane::WorkspaceOwnerActionResult,
+        ValidatorAssociationFault>) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.engine_outcome_unknown() {
+            if let Some(role) = self.role.get() { role.release_publication_fence(); }
+        }
+        state.outcome = Some(result);
+    }
     fn retain_engine_wait(&self, result: Result<std::sync::Arc<super::super::model_lane::RunnerDesignationReadback>, ResourceAuthorityError>) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if state.engine_wait.is_none() { state.engine_wait = Some(result); }
@@ -2880,12 +2922,7 @@ impl ValidatorAssociationIssuanceHandle {
                 request: request.clone(), producer: std::sync::Arc::clone(&producer),
                 event_id: format!("evt-model-lane-{}", Uuid::now_v7()),
                 role: std::sync::OnceLock::new(),
-                state: std::sync::Mutex::new(ValidatorAssociationDesignationState {
-                    engine_started: false, engine_observation: None, callback_result: None,
-                    callback_original: None, callback_panic: None,
-                    engine_wait: None, publication_read: None, worker_join: None, publication_confirmed: false, query_observations: Vec::new(),
-                    readback: None, outcome: None,
-                }),
+                state: std::sync::Mutex::new(ValidatorAssociationDesignationState::default()),
                 future: tokio::sync::Mutex::new(None),
             })
         }));
@@ -2921,14 +2958,18 @@ impl ValidatorAssociationIssuanceHandle {
                         Ok(result) => result,
                         Err(payload) => Err(ValidatorAssociationFault::Panicked(payload)),
                     };
-                    driver_stage.state.lock().unwrap_or_else(|p| p.into_inner()).outcome = Some(result);
+                    driver_stage.end_attempt(result);
                 }));
             }
             // The pinned future stays INSIDE the original frame. Cancellation
-            // drops only this borrow/guard; next same-input caller polls it.
+            // drops only this borrow/guard; WaitingDesignationRequest then
+            // finishes it, and a next same-input caller reads its outcome.
             slot.as_mut().expect("original designation future installed").as_mut().await;
             // outcome owns the complete result before completed future drops.
             *slot = None;
+        };
+        let _waiting = WaitingDesignationRequest {
+            stage: std::sync::Arc::clone(&stage), runtime: tokio::runtime::Handle::current(),
         };
         if tokio::time::timeout_at(owner.original_deadline.into(), run).await.is_err() {
             return Err(self.retain_publication_failure(ValidatorAssociationFault::OriginalDeadlineReached {
@@ -3145,6 +3186,13 @@ impl ValidatorAssociationTransactionRetention {
                 state.initial_read.observation = Some(observed);
                 Ok(())
             }
+        }
+    }
+    /// The worker of a designation ended with an error, and it is proven that nothing was written.
+    pub(crate) fn observe_worker_without_effect(&self, phase: ValidatorAssociationWorkerPhase) {
+        if phase != ValidatorAssociationWorkerPhase::Designation { return; }
+        if let Some(stage) = self.frame.designation.get() {
+            stage.state.lock().unwrap_or_else(|p| p.into_inner()).engine_without_effect = true;
         }
     }
     pub(crate) fn retain_worker_callback_value<T: Send + 'static>(&self,
@@ -3370,5 +3418,25 @@ impl ValidatorAssociationReadbackGuard<'_> {
     pub(crate) fn matches_transaction(&self,
         transaction: &super::super::SurrealTransactionContext<'_>) -> bool {
         std::ptr::eq(self.transaction, transaction)
+    }
+}
+
+#[cfg(test)]
+mod designation_lock_tests {
+    use super::{ValidatorAssociationDesignationState as State, ValidatorAssociationEngineObservation as Observation};
+
+    /// Without the repair there was no such rule: only a confirmed publication released the lock.
+    #[test]
+    fn only_an_unknown_commit_keeps_the_lock_after_the_attempt() {
+        let ended = |engine_started, engine_observation, engine_without_effect| State {
+            engine_started, engine_observation, engine_without_effect, ..State::default()
+        }.engine_outcome_unknown();
+        assert!(!ended(false, None, false), "refused before the engine");
+        assert!(!ended(true, Some(Observation::CancelNoEffectObserved), false), "refused in the transaction");
+        assert!(!ended(true, Some(Observation::CallbackPanicRollbackObserved), false), "rolled back after a panic");
+        assert!(!ended(true, Some(Observation::CommitObserved), false), "committed, and the attempt is over");
+        assert!(!ended(true, Some(Observation::Unobserved), true), "a proven write conflict");
+        assert!(ended(true, Some(Observation::Unobserved), false), "the end of the commit is unknown");
+        assert!(ended(true, None, false), "the worker was lost");
     }
 }
