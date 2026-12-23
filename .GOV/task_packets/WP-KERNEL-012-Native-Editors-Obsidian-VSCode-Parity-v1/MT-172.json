@@ -55363,5 +55363,40 @@
     "recorded_at_utc": "2026-12-23T07:47:14.060011+00:00",
     "old_kind_rows": "NO_LOSS, a store of 98efa4d0 is refused as a whole and no accepted revision can hold such rows",
     "launch_session_for_scope": "decided by host_lead_20261223_local_chat_needs_a_profile; the key decisions_115 in the delivered table was wrong"
+  },
+  "host_lead_20261223_doubtful_rows_finished": {
+    "recorded_at_utc": "2026-12-23T07:48:12.803996+00:00",
+    "by": "a672583dc5aa3fd19, source reading only",
+    "table": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/closeout-drafts/doubtful-rows-repair.tsv",
+    "sha256": "bc21fae4d02d0896a4dec94d1b883d680678dadf2b38ad0b6601a035f1a6e6e7",
+    "rows": 59,
+    "repairs_ordered": {
+      "181": "model swap of a micro task, row 10",
+      "182": "a CLI answer above 8 MiB is an error, row 14",
+      "184": "the Yjs push decodes the update, row 33, MT-017 AC-3 and MT-009 AC-4",
+      "185": "a routed CLI step stores the answer, row 34, MT-017 AC-9",
+      "186": "content hash of the consent for one run, row 42",
+      "187": "operator decision and validator verdict only from their lanes, row 47 of version 2, MT-004 AC-1",
+      "188": "an unstored promotion receipt is denied, row 56, test only",
+      "189": "two job routes are reached by a test again, row 49 of version 2",
+      "190": "setup of the live VM lane test, row 62"
+    },
+    "open_origin": [
+      "row 43: an injection no longer marks the job Poisoned",
+      "row 52: last_actor_kind always HUMAN"
+    ],
+    "no_patch_in_mt172": {
+      "28 any origin and governance export": "same before, no source clause, MT-171 proposed",
+      "29 role mailbox and control plane": "same before, no owner",
+      "30 dcc_projection": "MT-154",
+      "31 debug bundle": "MT-156 AC-156-2, although it stands at PASS_V2",
+      "50 of version 2": "the native chat pane cannot start a cloud or command-line model, same at 98efa4d0, MT-212 proposed"
+    },
+    "waits_for_operator": [
+      "row 12, with the watcher",
+      "rows 19, 41, 45"
+    ],
+    "base_tree_of_new_patches": "d7f7e7825306b931785e6d92038f20abf5e524df",
+    "state": "by reading only"
   }
 }
