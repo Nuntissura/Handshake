@@ -47054,5 +47054,20 @@
       "growth allowed: 12.0 GB"
     ],
     "state": "scripts in review with a7712e22ec5e7484e; input.json is a draft; build and run each need their own release"
+  },
+  "host_lead_20261223_probe_8_received": {
+    "recorded_at_utc": "2026-12-23T03:25:26.052641+00:00",
+    "refines": "host_lead_20261223_attachment_event_derived_field",
+    "author": "aae5c5a0251ecda21",
+    "source": "Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/engine-probe/proposed-attachment-event/main-8.rs",
+    "sha256": "21e2b72fec7801b034d2a2b8a85406cfec7ef4cc8d288b265540e2f6bd3f1f90",
+    "expected_last_line": "## finished: SAME 146 DIFFERENT 0",
+    "reader": "a668e1b86ce6575e9",
+    "state": "NOT RELEASED",
+    "decision": "77 carries the strict form: the name in $mutable, and the event also demands that the stored field equals fn::wp012_model_lane_navigation_source_input($after, false). It closes the case in which a lane write under recovery discovery would store NONE. If the probe contradicts the strict form, 77 returns to me.",
+    "corrections_by_author": [
+      "a forged value is not refused but replaced by the derived one before the event runs; only a value of the wrong type is refused",
+      "by reading, other runs of the scope do not always fail; a read that checks the extended row ends with an error"
+    ]
   }
 }
